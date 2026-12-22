@@ -683,8 +683,10 @@ async function startHome(
       server.listen(0, '127.0.0.1', resolve);
     });
     origin = 'http://127.0.0.1:' + server.address().port;
+    if (!device && !demo && owner.profile) await owner.startLibraries(run);
   } catch (e) {
     pairing.stop();
+    server.close();
     await owner.close();
     throw e;
   }

@@ -25,7 +25,7 @@ C.Popup {
         heroic:"Sign in to GOG in Heroic. Show your local game list here to play or start installation in Heroic.",
         steam:"Open the Steam client to browse your library and play installed games.",
         retroarch:"Use RetroArch to choose a core and load your own games.",
-        jellyfin:"Open your local media library. To add media, choose “Copy for Jellyfin” from a file’s menu in Files.",
+        jellyfin:"In Files, open a folder and choose More actions → Library access to share current and future media.",
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""

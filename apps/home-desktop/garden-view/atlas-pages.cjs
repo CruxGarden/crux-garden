@@ -342,10 +342,14 @@ async function atlasPages(
   // Large previews read loose bytes asynchronously. Check the actual chain
   // against the selected placement before opening and again before replying.
   // Reach the installation's Files root via current membership only.
-  async function visibleOriginal(id) {
-    return !!(await db.get(
-      `WITH RECURSIVE chain(id) AS (
-        SELECT ? UNION SELECT n.parent FROM chain a
+  const visibleOriginal = (id) => visibleWithin(id, shell.filesRoot);
+  async function visibleWithin(id, root) {
+    return (await membersWithin([id], root)).length === 1;
+  }
+  async function membersWithin(ids, root) {
+    return db.all(
+      `WITH RECURSIVE chain(member,id) AS (
+        SELECT value,value FROM json_each(?) UNION SELECT a.member,n.parent FROM chain a
         CROSS JOIN atlas_nodes n ON n.id=a.id
         JOIN cruxes c ON c.id=a.id
         JOIN dimensions d ON d.target_id=a.id AND d.source_id=n.parent
@@ -354,9 +358,9 @@ async function atlasPages(
           AND NOT EXISTS (SELECT 1 FROM dimensions other WHERE other.target_id=d.target_id
             AND other.rowid<>d.rowid AND other.home_id=d.home_id AND other.deleted IS NULL
             AND other.type='garden' AND other.kind='membership')
-      ) SELECT 1 FROM chain WHERE id=?`,
-      [id, shell.filesRoot, homeId, authorId, homeId, shell.filesRoot],
-    ));
+      ) SELECT member FROM chain WHERE id=?`,
+      [ids, root, homeId, authorId, homeId, root],
+    );
   }
   // A saved version belongs to a note through Growth. Never substitute a
   // cached parent or an ordinary folder link for that live relationship.
@@ -1084,6 +1088,7 @@ async function atlasPages(
       `SELECT n.title,n.note,n.version,n.garden,n.tags,n.parent,p.title location,
         c.created,c.updated,substr(c.description,1,480) description,
         json_extract(c.meta,'$.files.file') file,json_extract(c.meta,'$.files.size') size,
+        json_extract(c.meta,'$.files.mimeType') mimeType,
         n.captured,json_extract(c.meta,'$.files.album') album,
         json_extract(c.meta,'$.files.tracks') tracks,
         json_extract(c.meta,'$.files.part') part,
@@ -1395,6 +1400,8 @@ async function atlasPages(
     resolveAddress,
     visible,
     visibleOriginal,
+    visibleWithin,
+    membersWithin,
     visibleVersion,
     // Verify exact identities against live ownership, placement and the Atlas
     // projection. In particular, two copies can have identical display names.

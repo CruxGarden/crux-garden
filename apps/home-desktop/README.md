@@ -495,13 +495,31 @@ This is branch work. The current team downloads predate these controls.
 
 **Use your Heroic library on desktop.** Refresh your GOG library in Heroic, then open **Games → Heroic → Show my GOG games**. Find a title and choose **Install in Heroic** or **Play in Heroic**. Heroic handles the request. The list comes from Heroic's local cache and can be out of date. Installed games and installer backups are independent.
 
-**Add media to Jellyfin on desktop.** In Files, select original audio or video files and choose **Copy for Jellyfin**. You can copy up to 128 files at once, including subtitles. Pick a destination with room for a second copy. Add the new Music and Videos subfolders to Jellyfin as Music and Home Videos and Photos, respectively. Check server read permissions, who can see each library and whether metadata lookups are enabled. Only the selected files are copied. Future imports, edits and deletions do not carry over.
+**Make a separate copy only when needed.** For ongoing access use [live media libraries](#live-media-libraries). In Files, select original audio or video files and choose **Copy for Jellyfin**. You can copy up to 128 files at once, including subtitles. Pick a destination with room for a second copy. Add the new Music and Videos subfolders to Jellyfin as Music and Home Videos and Photos, respectively. Check server read permissions, who can see each library and whether metadata lookups are enabled. Only the selected files are copied. Future imports, edits and deletions do not carry over.
 
 **Include subtitles.** Select the video and the subtitle files together in the same folder. For `Glade.mp4`, examples include `Glade.srt`, `Glade.eng.srt` and `Glade.fr.forced.vtt`. Use UTF-8 SRT or WebVTT up to 4 MiB per track. A language code of two or three letters and a forced or SDH label are optional. If two videos could match, copy each video with its tracks separately. Selecting a video alone leaves its separate subtitles behind.
 
 **Look up an article offline.** Start Kiwix Serve locally with an indexed Wikipedia archive, for example `kiwix-serve -i 127.0.0.1 -p 8080 --blockexternal path/to/wikipedia.zim`. In Gyro choose **Wikipedia** or enter “Gyro, search Wikipedia for bioluminescence.” Search works with AI off. The query goes to the local service and results stay outside the conversation. Desktop can open the article in a browser. TV shows excerpts. Supply your own archive and server.
 
 When Kiwix lists several indexed Wikipedia archives, choose **Editions** after a search to run the same words against a different language or topic. The dialog remembers your choice while open. Editing clears the old results without sending keystrokes. Closing the dialog resets the choice. Home considers the first 24 catalog entries for Wikipedia and starts with the most recent indexed English edition when present. If the chosen archive disappears, Home asks you to search again.
+
+#### Live media libraries
+
+1. Open the folder you want to share in **Files → More actions → Library access**. Choose **Jellyfin** or **Other player**, select **Music**, **Videos** or both, then confirm. This includes subfolders and future imports. Each destination gets one independent folder. For a more selective library, start with an empty folder.
+2. For Jellyfin on macOS, choose **Mount folder** and copy the folder path. Home remembers the mount for the next launch. On other desktop systems use a read-only WebDAV mount with the private address on the same computer. A compatible player can also read its own WebDAV address directly.
+3. Give the Jellyfin server access to the mounted Music and Videos subfolders. Choose **Music** and **Home Videos and Photos** respectively. Check viewer access, disable third-party lookups for personal footage and enable scheduled scans. Keep Home open while scanning or playing. [Jellyfin storage guidance](https://jellyfin.org/docs/general/administration/storage/) explains why scanning an unavailable mount can remove entries.
+4. Choose **Import files here**, drop files into that folder, or move existing originals there. The virtual library updates automatically. Run a Jellyfin scan to see changes immediately. Moving items out or using Trash removes access. Restore brings them back. **Stop sharing** disconnects that destination without deleting originals.
+
+The private address grants read access to anyone who has it on this computer. Keep it out of chat and screenshots. Player caches, thumbnails and transcodes can still use disk space. The [type registry](garden-view/media-types.cjs) covers WAV, MP3, AAC, M4A, FLAC, Ogg audio, Opus, MP4, MOV, MKV and WebM. Live sharing excludes external subtitles and artwork. The desktop trial does not install Jellyfin or enable a TV or network share.
+
+**Repeat the integration check on a Mac.** Use a built Home runtime with Node 22, FFmpeg with libx264 and Docker Desktop. Preload the test image, then run from the repository root.
+
+```sh
+docker pull jellyfin/jellyfin@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+HOME_RUNTIME=/absolute/path/to/kit/runtime node apps/home-desktop/tests/jellyfin-live.cjs
+```
+
+The [test](tests/jellyfin-live.cjs) generates its own media, mounts a temporary profile, restarts Home and runs a disposable local server with external networking disabled. It needs no account or personal library.
 
 For a local service build, run `cmake --build build --target check-companions` to exercise desktop discovery and local protocol fixtures. Run the Home executable with `--check-home-navigation --check-companions --ai-off --silent` to check the installed scene in a temporary profile. The check suppresses external launches and discovery. On Linux device builds, the [scene check](tests/CompanionCheck.inc) sends synthetic controller events through the active window, including the GOG review confirmation. The [OS build](../../os/poc/compile) runs it with a temporary profile. Physical controller discovery and input permissions still need a hardware check. Add `--screenshots` to capture the current version in a scratch directory.
 

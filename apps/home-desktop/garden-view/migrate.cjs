@@ -1778,12 +1778,21 @@ async function transfer({
             input.initialFiles = [
               put('original', await readReviewed(job, file)),
             ];
+          const mimeType = await require('./media-types.cjs').mediaType(
+            title,
+            file.size,
+            input.initialFiles[0].bytes,
+            store,
+            file.sha256,
+          );
+          if (mimeType) input.initialFiles[0].put.mimeType = mimeType;
           input.description =
             title + '   ·   ' + file.size.toLocaleString('en-US') + ' bytes';
           input.meta = {
             files: {
               ...context.metadata(entry),
               file: 'original',
+              ...(mimeType ? { mimeType } : {}),
               size: file.size,
               type: 'File',
               art: 11,

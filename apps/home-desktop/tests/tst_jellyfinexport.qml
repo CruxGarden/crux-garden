@@ -1,4 +1,4 @@
-// Run with JellyfinExport, ServiceLabel, ServiceMarks, ControlFrost,
+// Run with MediaLibrary, JellyfinExport, ServiceLabel, ServiceMarks, ControlFrost,
 // RouteTransition, RouteMotion and the generated scene's Palettes.js.
 import QtQuick
 import QtTest
@@ -28,15 +28,47 @@ Item {
     function apply(op,i,v) { command=op; sent=v; busy=true }
 
     JellyfinExport { id:panel; owner:root }
+    MediaLibrary { id:library; owner:root }
     TestCase {
         name:"JellyfinExport"
         when:windowShown
         function cleanup() {
             root.busy=false
             panel.close()
+            library.close()
             root.sent=null
             root.revision="one"
             root.command=""
+        }
+        function test_libraryConsent() {
+            root.rows.push({id:"folder",title:"Music folder",garden:true})
+            const i=root.rows.length-1
+            library.review(i)
+            tryCompare(library,"opened",true)
+            compare(root.sent.action,"status")
+            root.busy=false
+            library.received({mediaLibrary:{available:["Music","Videos"]}})
+            const share=findChild(library.contentItem,"confirmLibrary")
+            verify(!share.visible)
+            findChild(library.contentItem,"shareMusic").click()
+            verify(share.visible)
+            share.click()
+            compare(root.sent.action,"share")
+            compare(root.sent.folders,["Music"])
+            compare(root.sent.consent,"current-and-future")
+            root.busy=false
+            library.received({mediaLibrary:{folders:["Music"],title:"Music folder",url:"fixture",canMount:true}})
+            verify(!share.visible)
+            const mount=findChild(library.contentItem,"mountLibrary")
+            verify(mount.visible)
+            mount.click()
+            compare(root.sent.action,"mount")
+            root.busy=false
+            library.received({mediaLibrary:{folders:["Music"],title:"Music folder",url:"fixture",path:"/example"}})
+            verify(!mount.visible)
+            findChild(library.contentItem,"revokeLibrary").click()
+            compare(root.sent.action,"revoke")
+            root.rows.pop()
         }
         function test_noImplicitConsent() {
             panel.review([2])

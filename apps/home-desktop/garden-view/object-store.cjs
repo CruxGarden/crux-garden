@@ -274,6 +274,55 @@ function blobStore(runtime, dir, state) {
     return {
       read: async (key) => read(key),
       preview: { read: async (key) => read(key, maxPreviewBytes) },
+      // Media libraries never hand out a writable path or materialize
+      // a player copy. Small packed files are verified in memory.
+      async mediaPrefix({ fingerprint, size }) {
+        if (size <= packLimit) return read(fingerprint, packLimit);
+        for await (const data of chunks(
+          location(fingerprint),
+          size,
+          Math.min(size, maxPreviewBytes),
+        ))
+          return data;
+      },
+      async *mediaRange({ fingerprint, size }, start, end) {
+        if (
+          !Number.isSafeInteger(size) ||
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start < 0 ||
+          end < start ||
+          end >= size
+        )
+          throw corrupt();
+        if (size <= packLimit) {
+          const data = read(fingerprint, packLimit);
+          if (data?.length !== size) throw corrupt();
+          yield data.subarray(start, end + 1);
+          return;
+        }
+        const file = await fs.promises.open(
+          location(fingerprint),
+          fs.constants.O_RDONLY |
+            fs.constants.O_NOFOLLOW |
+            fs.constants.O_NONBLOCK,
+        );
+        try {
+          const stat = await file.stat();
+          if (!stat.isFile() || stat.size !== size) throw corrupt();
+          for (let offset = start; offset <= end; ) {
+            const buf = Buffer.allocUnsafe(
+              Math.min(256 * 1024, end - offset + 1),
+            );
+            const { bytesRead } = await file.read(buf, 0, buf.length, offset);
+            if (!bytesRead) throw corrupt();
+            offset += bytesRead;
+            yield buf.subarray(0, bytesRead);
+          }
+        } finally {
+          await file.close();
+        }
+      },
       async previewPrefix({ fingerprint: key, size }) {
         if (!Number.isSafeInteger(size) || size <= maxPreviewBytes)
           throw corrupt();

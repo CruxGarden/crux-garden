@@ -597,6 +597,7 @@ async function openFiles(
           type: info.type,
           art: info.art,
           file: info.file,
+          ...(info.mimeType ? { mimeType: info.mimeType } : {}),
           collection:
             info.file === 'original' ? collectionFor(r.title) : undefined,
           size: info.size,
@@ -884,6 +885,7 @@ async function openFiles(
             type: r.type,
             art: r.art,
             file: r.file,
+            ...(r.mimeType ? { mimeType: r.mimeType } : {}),
             size: r.size,
             initialLayout: r.layout,
             uses: (r.useIds ?? r.uses.map((k) => rows[k].id)).map(
@@ -1308,7 +1310,33 @@ async function openFiles(
         ? !!record.note && rights.modifiable
         : rights.canCreate;
     }
+    const libraries = new Map();
     async function request(msg, signal, rechecking) {
+      if (msg.op === 'mediaLibrary') {
+        try {
+          const library = libraries.get(msg.value?.app);
+          requireOk(
+            library &&
+              msg.windowed === true &&
+              !msg.browser &&
+              msg.revision === revision,
+          );
+          requireOk(
+            msg.value?.action === 'revoke' ||
+              (!pending && visibleUntil === undefined),
+          );
+          return {
+            revision,
+            mediaLibrary: await library.manage(msg.id, msg.value),
+          };
+        } catch {
+          return {
+            revision,
+            error:
+              'Could not update library access. Reopen Files and check the folder.',
+          };
+        }
+      }
       if (msg.op === 'jellyfinExport') {
         try {
           const current = () =>
@@ -3274,6 +3302,27 @@ async function openFiles(
         requireOk(meta.files?.file === 'original');
         return { title: row.title, tags: meta.tags || [] };
       },
+      async startLibraries(run) {
+        requireOk(!libraries.size && profile && shell && service);
+        for (const app of require('./media-types.cjs').applications.keys()) {
+          libraries.set(
+            app,
+            await require('./media-library.cjs').mediaLibrary({
+              app,
+              db,
+              profile,
+              directory: dir,
+              settings,
+              projection,
+              store,
+              shell,
+              run,
+              revision: () =>
+                !pending && visibleUntil === undefined && revision,
+            }),
+          );
+        }
+      },
       pairingScope: Object.freeze({ ...scope }),
       openDuringBuild,
       currentRevision: () => revision,
@@ -3313,6 +3362,9 @@ async function openFiles(
       navigate,
       gyro,
       close: async () => {
+        await Promise.all(
+          [...libraries.values()].map((library) => library.stop()),
+        );
         tagAccess.abort();
         rule.reset();
         try {

@@ -20,11 +20,11 @@ Item {
     property bool columns:false
     readonly property string mode:trash?"List":columns?"Columns":rows[folder].layout || "Grid"
     readonly property bool linear:mode==="List" || mode==="Columns"
-    readonly property bool dialogVisible: mediaCopy.visible || exportLocations.visible || remotePicker.picking || camera.showing || sheet.visible || review.visible
+    readonly property bool dialogVisible: liveLibrary.visible || mediaCopy.visible || exportLocations.visible || remotePicker.picking || camera.showing || sheet.visible || review.visible
     readonly property bool dialogReady: exportLocations.opened || (sheet.opened && !review.visible) || (review.opened && !sheet.visible)
     // A dismissed sheet can still be fading. It no longer owns the draft
     // or blocks a new request, but Qt still routes pointer input to it.
-    readonly property bool editing: mediaCopy.visible || !!host.homeScene?.inCompanions || exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
+    readonly property bool editing: liveLibrary.visible || mediaCopy.visible || !!host.homeScene?.inCompanions || exportLocations.visible || remotePicker.picking || camera.showing || filters.showing || find.activeFocus || (sheet.visible && !sheet.exit.running) ||
                                     (review.visible && !review.exit.running)
     readonly property var searchMatches: find.text.trim() ? items : null
     property string requestedId:""
@@ -1043,6 +1043,7 @@ Item {
             }
             ui.busy=false
             if (!ui.importing) ui.pausing=false
+            if (ui.command==="mediaLibrary") { liveLibrary.received(reply); return }
             if (ui.command==="jellyfinExport") { mediaCopy.received(reply); return }
             if (ui.command==="layout") {
                 const anchor=ui.changingLayout
@@ -1509,6 +1510,7 @@ Item {
             chooseExport(label==="Choose split export"?"parts":label==="Choose export folder"?"export":"incoming")
         }
         if(label==="Export copy") exportFile.open()
+        if(label==="Library access") liveLibrary.review(folder)
         if(label==="Copy for Jellyfin") mediaCopy.review([i])
         if(label==="Load edited copy") editedCopy.open()
         if(label==="Swap sides") host.reversed=!host.reversed
@@ -1536,6 +1538,7 @@ Item {
         if(dialog==="Options") return ["Favorites","Trash",sortByName?"Manual order":"Sort by name"]
               .concat(canSelect?["Select"]:[]).concat(canUndo?["Undo"]:[]).concat(canRedo?["Redo"]:[]).concat(clipboard?["Paste"]:[])
               .concat(host.layoutMode===1?["Swap sides"]:[])
+              .concat(mediaCopy.available && !trash && !favorites && !collection && !searching ? ["Library access"] : [])
               .concat(fixedClock?[]:["Gyro in Files"])
               .concat(host.embedded && host.homeScene.linked && !trash?["Show in Library"]:[])
               .concat(fileSession.browserAvailable?["Open in browser"]:[])
@@ -1807,6 +1810,10 @@ Item {
         defaultSuffix:"json"; nameFilters:["JSON files (*.json)"]
         onAccepted:if(ui.activity?.receipt) ui.apply("saveReceipt",0,{
             index:ui.activity.index, stamp:ui.activity.stamp, url:selectedFile.toString()})
+    }
+    MediaLibrary {
+        id:liveLibrary; owner:ui
+        onImportHere:importFiles.open()
     }
     JellyfinExport {
         id:mediaCopy; owner:ui

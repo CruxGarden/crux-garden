@@ -99,6 +99,7 @@ Rectangle {
     readonly property var metadata: [
         ["Matched",matched],
         ["Size",sizeText(item.size)],
+        ["Media type",item.mimeType],
         ["Pixels",item.pixelWidth && item.pixelHeight ? item.pixelWidth+" × "+item.pixelHeight : ""],
         ["Album",item.album],
         ["Export part",item.part?String(item.part):""],
