@@ -37,7 +37,8 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
   });
   const [input, change] = useState('');
   const [copied, copy] = useState('');
-  const [lines, log] = useState<Line[]>([]);
+  const [lines, log] = useState<(Line & { sequence?: number })[]>([]);
+  const [delivered, acknowledge] = useState(0);
   const [useRelay, enableRelay] = useState(false);
   const [interruption, announce] = useState('');
   const [route, showRoute] = useState('');
@@ -46,9 +47,9 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
   const password = useRef<HTMLInputElement>(null);
   const [failed, fail] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
-  function append(mine: boolean, body: string) {
+  function append(mine: boolean, body: string, sequence?: number) {
     const at = Date.now();
-    log((previous) => [...previous.slice(-199), { mine, body, at }]);
+    log((previous) => [...previous.slice(-199), { mine, body, at, sequence }]);
   }
   useEffect(() => {
     const el = dialog.current!;
@@ -96,6 +97,7 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
     change('');
     copy('');
     log([]);
+    acknowledge(0);
     fail(false);
     set({ state: 'preparing' });
     try {
@@ -103,6 +105,7 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
         (next) => {
           if (peer.current !== active) return;
           if (next.state === 'message') append(false, next.value);
+          else if (next.state === 'receipt') acknowledge(next.sequence);
           else set(next);
         },
         relay,
@@ -325,9 +328,18 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
       {event.state === 'error' && (
         <>
           <p role="alert">{event.value}</p>
+          {(active?.lastSent ?? 0) > delivered && (
+            <p>
+              The other Garden didn’t confirm every message. Check before
+              resending.
+            </p>
+          )}
           <button
             onClick={() => {
+              peer.current = null;
               change('');
+              log([]);
+              acknowledge(0);
               set({ state: 'choose' });
             }}
           >
@@ -351,9 +363,13 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
                 keep a copy. Home does not record calls.
               </p>
             )}
-            {lines.map(({ mine, body }, i) => (
+            {lines.map(({ mine, body, sequence }, i) => (
               <div key={i} className={mine ? 'mine' : 'theirs'}>
-                <small>{mine ? 'You' : 'Visitor'}</small>
+                <small>
+                  {mine ? 'You' : 'Visitor'}
+                  {sequence !== undefined &&
+                    (sequence <= delivered ? ' · Delivered' : ' · Sending…')}
+                </small>
                 <div dir="auto">{body}</div>
               </div>
             ))}
@@ -366,7 +382,7 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
                 fail(true);
                 return;
               }
-              append(true, input);
+              append(true, input, active.lastSent);
               change('');
               fail(false);
             }}

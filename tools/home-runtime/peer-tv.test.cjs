@@ -132,6 +132,15 @@ test(
     }
     await select(a, 'Numbers match');
     await select(b, 'Numbers match');
+    const input = a.getByLabel('Visit message', { exact: true });
+    await input.fill('On the TV');
+    await input.press('Enter');
+    await b.getByRole('log').getByText('On the TV').waitFor();
+    await a.getByRole('log').getByText('You · Delivered').waitFor();
+    assert.equal(
+      await input.evaluate((el) => el === document.activeElement),
+      true,
+    );
     // A remote user poised to start audio must never confirm a surprise video
     // request with the very same OK press, even with persistent device grants.
     await a.getByRole('button', { name: 'Audio call' }).focus();

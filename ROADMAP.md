@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family chat](#peer-to-peer-garden-connections).** Two Homes now confirm live text delivery. The direct and family relay fixtures each observed two receipts, Opus audio and VP8 video with synthetic devices. Keep the next trial focused on saved contacts, real networks and living-room echo.
+
 **December 23 · [Mobile Calendar](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone).** A transient deadline read failure can now recover on both phones while Calendar is open. Tests cover a due item, remote cancellation, denial and a second lost read. Keep chime ownership at Home. Phone background alerts still need a separate design for revocation.
 
 **December 23 · [TV consent](os/poc/visit/README.md).** The Fedora trial now checks the native Cancel and Allow once decisions in order alongside camera and microphone results. Two simulated TVs can take the full connection window to compare numbers. Both architecture checks need another run before a physical TV trial.
@@ -1648,6 +1650,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · Live delivery.** [Visit family](apps/home-desktop/README.md#visit-family) confirms arrival at the other Home while the visit is open. Interrupting a visit with outstanding text shows a warning. A prior visit cannot mark new text delivered. Still need durable identities and duplicate prevention before retrying messages between visits.
 
 **December 23 · Camera choice.** [Visit family](apps/home-desktop/README.md#visit-family) lets either person end video without interrupting the conversation. Keep Pause reversible. Switching to audio releases the cameras and requires a new call for video. The TV remote starts on Decline for incoming calls and lands on Mute when connected. Check that both camera lights go out on real hardware.
 

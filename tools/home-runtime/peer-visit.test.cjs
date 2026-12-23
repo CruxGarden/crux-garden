@@ -175,6 +175,17 @@ test(
           .waitFor();
         assert.equal(await captures(page), 0);
       }
+      // Hold the first receipt. Successful local enqueue is not delivery.
+      await b.evaluate(() => {
+        const send = RTCDataChannel.prototype.send;
+        RTCDataChannel.prototype.send = function (data) {
+          if (this.label === 'messages' && data === 'a:1') {
+            window.releaseReceipt = () => send.call(this, data);
+            RTCDataChannel.prototype.send = send;
+          } else send.call(this, data);
+        };
+      });
+      let receipts = 0;
       const hello = 'Hello 🌿\n<em>From home</em>';
       for (const [source, target, text] of [
         [a, b, hello],
@@ -184,6 +195,13 @@ test(
         await button(source, 'Send').click();
         await target.getByRole('log').getByText(text).waitFor();
         assert.equal(await target.getByRole('log').locator('em').count(), 0);
+        const log = source.getByRole('log');
+        if (source === a) {
+          assert.equal(await log.locator('.mine small').innerText(), 'You · Sending…');
+          await b.evaluate(() => window.releaseReceipt());
+        }
+        await log.getByText('You · Delivered', { exact: true }).waitFor();
+        receipts++;
       }
       const payload = Buffer.alloc(1024 * 1024 + 7, 123);
       const file = {
@@ -233,6 +251,20 @@ test(
         await button(a, 'Mute').click();
         await button(a, 'Unmute').click();
         if (kind === 'Video') {
+          // Check the codecs carrying real packets in each direction. Keep
+          // connection IDs, network addresses and raw statistics out of CI.
+          for (const page of [a, b]) {
+            const codecs = await page.evaluate(async () => {
+              const stats = await window.probe.peers.at(-1).getStats();
+              return [...stats.values()]
+                .filter((row) => row.type === 'inbound-rtp' && row.bytesReceived > 0)
+                .map((row) => stats.get(row.codecId)?.mimeType)
+                .filter((name) => /^(audio|video)\/[a-z0-9.-]+$/i.test(name));
+            });
+            assert.ok(codecs.some((name) => name.startsWith('audio/')));
+            assert.ok(codecs.some((name) => name.startsWith('video/')));
+            t.diagnostic('VISIT_CODECS ' + codecs.sort().join(' '));
+          }
           await button(b, 'Pause video').click();
           await button(b, 'Resume video').click();
           await button(b, 'Mute').click();
@@ -263,8 +295,26 @@ test(
       await button(a, 'Save on this Home').click();
       assert.equal((await result).status(), 200);
       await a.getByText('Conversation saved.').waitFor();
+      // Lose a receipt right before the recipient leaves. The sender must
+      // know delivery is uncertain, even though text actually arrived.
+      await a.evaluate(() => {
+        const send = RTCDataChannel.prototype.send;
+        RTCDataChannel.prototype.send = function (data) {
+          if (this.label !== 'messages' || data !== 'a:2') send.call(this, data);
+        };
+      });
+      await b.getByLabel('Visit message', { exact: true }).fill('See you soon');
+      await button(b, 'Send').click();
+      await a.getByRole('log').getByText('See you soon').waitFor();
       await button(a, 'Leave visit').click();
       await button(b, 'Start over').waitFor();
+      await b.getByText(/didn’t confirm every message/).waitFor();
+      await button(b, 'Start over').click();
+      await b.getByPlaceholder('Paste invitation').fill('invalid');
+      await button(b, 'Join visit').click();
+      await button(b, 'Start over').waitFor();
+      assert.equal(await b.getByText('Save conversation').count(), 0);
+      assert.equal(await b.getByText(/didn’t confirm every message/).count(), 0);
       for (const page of [b, a]) {
         await page.reload();
         await page.getByRole('button', { name: 'Visit', exact: true }).click();
@@ -284,6 +334,7 @@ test(
             homes: origins.size,
             bytes: payload.length,
             route: relay ? 'relay' : 'direct',
+            receipts,
             camerasBeforeConsent,
             afterSwitch,
             tracks,

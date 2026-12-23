@@ -38,7 +38,12 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
           wait(true);
           report(false);
           try {
-            await request(token, { op: 'save', title: name.trim(), lines });
+            // Delivery numbers belong only to the live visit.
+            await request(token, {
+              op: 'save',
+              title: name.trim(),
+              lines: lines.map(({ mine, body, at }) => ({ mine, body, at })),
+            });
             remember(lines.at(-1));
           } catch {
             report(true);

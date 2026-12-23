@@ -35,4 +35,4 @@ For a manual test on an isolated graphical session, use `/tmp/visit-build/crux-v
 
 ## Limits
 
-The Fedora 44 ARM64 run used Qt 6.11.3, headless Cage and software rendering. It passed without a system bus, GPU, mDNS or Xwayland. It did not connect two peers. The TV trial excludes saved history and file access. Test x86-64, actual controller and remote input, Home handoff, the audio source and echo cancellation, camera access and indicators, relay connectivity and GPU load separately. A real-device build needs a separate permission review. This helper always selects simulated media.
+The [x86-64 and ARM64 runs](https://github.com/CruxGarden/crux-garden/actions/runs/51374037653) passed on Fedora 44 with headless Cage and software rendering. Each checked one Qt client with simulated media. The TV trial excludes saved history and file access. Test actual controller and remote input, Home handoff, the audio source and echo cancellation, camera access and indicators, relay connectivity and GPU load separately. A real-device build needs a separate permission review. This helper always selects simulated media.

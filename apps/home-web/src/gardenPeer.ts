@@ -14,7 +14,11 @@ const validText = (text: unknown): text is string =>
 function description(
   code: string,
   type: RTCSdpType,
-): { description: RTCSessionDescriptionInit; voiceOnly: boolean } {
+): {
+  description: RTCSessionDescriptionInit;
+  voiceOnly: boolean;
+  receipts: boolean;
+} {
   if (!code.startsWith(prefix) || code.length > codeLimit) throw Error();
   const data = JSON.parse(atob(code.slice(prefix.length)));
   if (
@@ -34,6 +38,7 @@ function description(
   return {
     description: { type, sdp: data.sdp },
     voiceOnly: data.voiceOnly === true,
+    receipts: data.receipts === true,
   };
 }
 
@@ -89,7 +94,8 @@ export type VisitState =
   | 'connected';
 export type VisitEvent =
   | { state: VisitState; value?: string }
-  | { state: 'error' | 'message'; value: string };
+  | { state: 'error' | 'message'; value: string }
+  | { state: 'receipt'; sequence: number };
 
 export class GardenPeer {
   private pc: RTCPeerConnection;
@@ -143,14 +149,8 @@ export class GardenPeer {
       if (data === confirmation && !this.remote) {
         this.remote = true;
         if (this.local) this.connected();
-      } else if (
-        this.local &&
-        this.remote &&
-        typeof data === 'string' &&
-        data.startsWith('t:') &&
-        validText(data.slice(2))
-      ) {
-        this.emit({ state: 'message', value: data.slice(2) });
+      } else if (this.local && this.remote && typeof data === 'string') {
+        this.receiveText(data);
       } else this.fail();
     };
     this.pc.onconnectionstatechange = () => {
@@ -204,6 +204,7 @@ export class GardenPeer {
   private async applyCode(code: string, type: RTCSdpType) {
     const remote = description(code, type);
     this.voiceOnly = remote.voiceOnly;
+    this.receipts = remote.receipts;
     await this.pc.setRemoteDescription(remote.description);
   }
   get audio() {
@@ -256,7 +257,13 @@ export class GardenPeer {
       const value =
         prefix +
         btoa(
-          JSON.stringify({ type, sdp, until: this.expires, voiceOnly: true }),
+          JSON.stringify({
+            type,
+            sdp,
+            until: this.expires,
+            voiceOnly: true,
+            receipts: invitation === undefined || this.receipts,
+          }),
         );
       if (value.length > codeLimit) throw Error();
       this.emit({
@@ -298,6 +305,36 @@ export class GardenPeer {
     clearTimeout(this.deadline);
     this.emit({ state: 'connected' });
   }
+  // One reliable, ordered channel for one visit. Count each direction
+  // independently. A receipt confirms arrival at Home, never a human read.
+  private receipts = false;
+  private sent = 0;
+  private received = 0;
+  private delivered = 0;
+  get lastSent() {
+    return this.receipts ? this.sent : undefined;
+  }
+  private receiveText(data: string) {
+    if (this.receipts && data.startsWith('a:')) {
+      if (this.delivered >= this.sent || data !== 'a:' + (this.delivered + 1))
+        return this.fail();
+      this.emit({ state: 'receipt', sequence: ++this.delivered });
+      return;
+    }
+    const prefix = this.receipts ? 'm:' + (this.received + 1) + ':' : 't:';
+    if (!data.startsWith(prefix) || data.length > prefix.length + messageLimit)
+      return this.fail();
+    const value = data.slice(prefix.length);
+    if (!validText(value)) return this.fail();
+    this.emit({ state: 'message', value });
+    if (this.receipts) {
+      try {
+        this.text.send('a:' + ++this.received);
+      } catch {
+        this.fail();
+      }
+    }
+  }
   send(text: string) {
     if (
       this.closed ||
@@ -309,7 +346,9 @@ export class GardenPeer {
     )
       return false;
     try {
-      this.text.send('t:' + text);
+      const prefix = this.receipts ? 'm:' + (this.sent + 1) + ':' : 't:';
+      this.text.send(prefix + text);
+      this.sent++;
       return true;
     } catch {
       return false;

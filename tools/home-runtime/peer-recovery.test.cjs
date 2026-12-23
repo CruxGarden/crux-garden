@@ -173,6 +173,66 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
   assert.equal(await page.evaluate(() => a.pc.signalingState), 'closed');
 });
 
+async function textPair(t, legacy = false) {
+  const page = await setup(t);
+  await page.evaluate(async (legacy) => {
+    const offer = (code) => {
+      if (!legacy) return code;
+      const [prefix, body] = code.split('.');
+      const data = JSON.parse(atob(body));
+      delete data.receipts;
+      return prefix + '.' + btoa(JSON.stringify(data));
+    };
+    window.a = makePeer();
+    window.b = makePeer();
+    await a.peer.start();
+    await b.peer.start(offer(a.events[0].value));
+    await a.peer.finish(b.events[0].value);
+  }, legacy);
+  await page.waitForFunction(() =>
+    [a, b].every((p) => p.events.at(-1).state === 'compare'),
+  );
+  await page.evaluate(() => {
+    a.peer.confirm();
+    b.peer.confirm();
+  });
+  await page.waitForFunction(() =>
+    [a, b].every((p) => p.events.at(-1).state === 'connected'),
+  );
+  return page;
+}
+
+test('receipts only advance for matching messages in the current visit', async (t) => {
+  const page = await textPair(t);
+  await page.evaluate(() => {
+    a.peer.send('first');
+    a.peer.send('second');
+  });
+  await page.waitForFunction(() => a.events.at(-1).sequence === 2);
+  await page.evaluate(() => b.peer.text.send('a:3'));
+  await page.waitForFunction(() => a.events.at(-1).state === 'error');
+  assert.deepEqual(
+    await page.evaluate(() =>
+      a.events.filter((e) => e.state === 'receipt').map((e) => e.sequence),
+    ),
+    [1, 2],
+  );
+  assert.deepEqual(
+    await page.evaluate(() =>
+      b.events.filter((e) => e.state === 'message').map((e) => e.value),
+    ),
+    ['first', 'second'],
+  );
+});
+
+test('a visit without negotiated receipts keeps plain messages', async (t) => {
+  const page = await textPair(t, true);
+  assert.equal(await page.evaluate(() => a.peer.send('a:1')), true);
+  await page.waitForFunction(() => b.events.at(-1).state === 'message');
+  assert.equal(await page.evaluate(() => a.peer.lastSent), undefined);
+  assert.equal(await page.evaluate(() => b.events.at(-1).value), 'a:1');
+});
+
 test('without a candidate Home emits no code and closes the peer', async (t) => {
   const page = await setup(t);
   const result = await page.evaluate(async () => {

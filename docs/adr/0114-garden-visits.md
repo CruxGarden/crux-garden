@@ -22,6 +22,10 @@ The invitation and reply contain session descriptions, including connectivity in
 
 ## Data and controls
 
+**December 23 · Live text delivery.** Two capable Homes opt into receipts in the invitation and reply. The ordered data channel numbers messages from one in each direction. A Home acknowledges only the next valid message after handing it to the live conversation. Only the next matching receipt for an outstanding message can advance delivery. Stop the visit on a sequence violation. Without this capability, continue using plain text with no delivery label.
+
+Delivered means the other Home reported receipt. It makes no claim about reading, disk storage or a future connection. Never retry automatically if a visit ends with unconfirmed text. The counters expire with the connection and stay out of saved conversations. A future inbox needs durable IDs and deduplication across visits before any offline replay.
+
 In this trial the owner can save up to 200 visible text messages as a named local snapshot. The personal API scopes each snapshot to the Home profile. The private files are plaintext on disk under `Home-v1/visits`. They are excluded from Atlas, Gyro, device grants and Home backup. OS-level copies remain possible. Deleting a local snapshot cannot recall another person's copy. File offers require a separate accept and download action. No file is opened automatically.
 
 For release, use private per-person history with stable message IDs, delivery acknowledgements, retention controls and a deliberate backup choice. Never show private history on an unattended TV. Keep the shared screen separate from the owner API. A shared screen may receive only the approved call and explicitly selected items. Prove safe return using [ADR 0112](0112-tv-clients.md). The [TV probe](../../os/poc/visit/) is for synthetic media only.
