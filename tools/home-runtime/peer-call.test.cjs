@@ -107,8 +107,15 @@ test('peer calls require consent and release late, failed and active captures', 
     invite('video');
     receive('ready ' + id);
     receive('accept ' + id);
+    receive('voice ' + id);
+    receive('downgrade ' + id);
   });
   await status('Incoming video call');
+  // Peers that did not advertise support keep ordinary audio/video calls.
+  assert.equal(
+    await page.getByRole('button', { name: 'Audio only' }).count(),
+    0,
+  );
   await page.keyboard.press('Enter');
   await status('Incoming video call');
   await click('Decline');
@@ -116,7 +123,7 @@ test('peer calls require consent and release late, failed and active captures', 
   await released();
 
   await page.evaluate(() => invite('video'));
-  await click('Accept');
+  await click('Answer with video');
   await page.evaluate(() => receive('end ' + id));
   await status('Call ended.');
   await page.evaluate(() => {
@@ -136,7 +143,7 @@ test('peer calls require consent and release late, failed and active captures', 
   await released();
 
   await page.evaluate(() => invite('video'));
-  await click('Accept');
+  await click('Answer with video');
   await page.evaluate(() => {
     window.failVideo = true;
     requests[2].allow();
@@ -145,7 +152,7 @@ test('peer calls require consent and release late, failed and active captures', 
   await released();
 
   await page.evaluate(() => invite('video'));
-  await click('Accept');
+  await click('Answer with video');
   await page.evaluate(() => {
     window.failVideo = false;
     requests[3].allow();

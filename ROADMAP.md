@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family visits](#peer-to-peer-garden-connections).** The browser and TV trial can answer video calls with audio alone or switch to audio during a call. Two simulated Homes passed direct and family relay tests. Saved contacts, independent networks, physical TVs and mobile visits are still open.
+
 **December 23 · [Build checks](.github/workflows/home-desktop.yml).** Both OS architectures and ARM disk installation passed on b7cd328. The next desktop build cleared the browser connection test and stopped on an outdated Go version in the test fixture. Reproduced and corrected locally. Check the replacement builds. [Calendar alerts](parity/features/calendar-alerts.json) now cover a timer started on another device while desktop or web awaits a cancellation reply. Six cases per phone platform remain planned.
 
 **December 23 · Interrupted work.** Restore preserves files it detects another writer changed. The browser now follows a short timer created on another device during an outstanding Calendar cancellation. In the TV administrator menu, arrow keys choose the app to review. Login and typed permission remain separate. A stalled [visit](#peer-to-peer-garden-connections) now offers recovery after 30 seconds. The x86 image check passed on b7cd328. Recheck ARM and desktop packaging, including the browser connection test.
@@ -1642,6 +1644,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · Camera choice.** [Visit family](apps/home-desktop/README.md#visit-family) lets either person end video without interrupting the conversation. Keep Pause reversible. Switching to audio releases the cameras and requires a new call for video. The TV remote starts on Decline for incoming calls and lands on Mute when connected. Check that both camera lights go out on real hardware.
 
 **December 23 · Unreachable homes.** After the caller submits the reply, allow 30 seconds to open the channels before offering a fresh invitation or a household relay. The existing five-minute limit still applies when exchanging codes and comparing digits. No fallback is contacted automatically. Test with an unresponsive connection and let both people take longer than 30 seconds to compare the numbers.
 

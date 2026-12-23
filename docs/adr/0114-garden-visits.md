@@ -8,6 +8,8 @@ A family should be able to choose someone on the TV, hear their voice, see them 
 
 Use a [WebRTC peer connection](https://webrtc.org/getting-started/peer-connections) for the first visit. Audio, video and ordered data channels share one connection. Keep call consent, file acceptance and text separate. The two clients negotiate capability before either captures media. A call needs a fresh answer. Both sides must be ready before either sends microphone or camera content. Leaving releases both devices. No call recording.
 
+Both codes advertise support for audio-only answers with an optional `voiceOnly` flag. It grants no permissions. For a pending video invitation, a matching `voice` answer limits capture to microphones. On a connected video call either side can release its camera immediately and send `downgrade` for the current call. The receiver also stops its camera. Neither side changes its microphone or mute state. Unlike a temporary pause, this cannot be reversed within that call. Older Homes keep the original controls. Test with synthetic devices on direct and family relay routes before checking both camera indicators on actual TVs.
+
 The invitation and reply contain session descriptions, including connectivity information. Share them privately. Compare a short number derived from both session fingerprints over a separate trusted channel. A matching display helps verify this visit. It is neither a saved contact nor a long-term identity. There is no directory and no public invitation service. A visitor never needs the local browser URL or its owner credential.
 
 ## Getting through to family

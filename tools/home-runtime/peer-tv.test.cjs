@@ -102,9 +102,28 @@ test(
       await page.getByText('Call declined.').waitFor();
       assert.equal(await page.evaluate(() => window.tracks.length), 0);
     }
+    // The recipient can answer a video invitation with just their voice.
+    await select(b, 'Video call');
+    await a.getByText('Incoming video call').waitFor();
+    await a.keyboard.press('ArrowUp');
+    assert.equal(await a.locator(':focus').innerText(), 'Audio only');
+    await a.keyboard.press('Enter');
+    for (const page of [a, b]) {
+      await page.getByText('Audio call connected').waitFor();
+      assert.deepEqual(
+        await page.evaluate(() => window.tracks.map((t) => t.kind)),
+        ['audio'],
+      );
+    }
+    await select(a, 'End call');
+    await b.getByText('Call ended.').waitFor();
     await select(b, 'Audio call');
     await a.getByText('Incoming audio call').waitFor();
-    assert.equal(await a.evaluate(() => window.tracks.length), 0);
+    for (const page of [a, b])
+      assert.deepEqual(
+        await page.evaluate(() => window.tracks.map((t) => t.readyState)),
+        ['ended'],
+      );
     await select(a, 'Accept');
     for (const page of [a, b])
       await page.getByText('Audio call connected').waitFor();
@@ -114,45 +133,68 @@ test(
     await select(a, 'Video call');
     await b.getByText('Incoming video call').waitFor();
     await b.keyboard.press('ArrowUp');
-    assert.equal(await b.locator(':focus').innerText(), 'Accept');
+    await b.keyboard.press('ArrowUp');
+    assert.equal(await b.locator(':focus').innerText(), 'Answer with video');
     assert.equal(
-      await b
-        .locator(':focus')
-        .evaluate((el) =>
-          el.dispatchEvent(
-            new KeyboardEvent('keydown', {
-              key: 'Enter',
-              repeat: true,
-              cancelable: true,
-              bubbles: true,
-            }),
-          ),
+      await b.locator(':focus').evaluate((el) =>
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'Enter',
+            repeat: true,
+            cancelable: true,
+            bubbles: true,
+          }),
         ),
+      ),
       false,
     );
-    await select(b, 'Accept');
+    await select(b, 'Answer with video');
     for (const page of [a, b]) {
       await page.getByText('Video call connected').waitFor();
+      assert.equal(await page.locator(':focus').innerText(), 'Mute');
       await page.waitForFunction(
         () =>
           document.querySelector('video[aria-label="Other Garden"]')
             ?.videoWidth > 0,
       );
     }
-    await select(a, 'Turn camera off');
+    await select(a, 'Pause video');
     assert.equal(
       await a.evaluate(
         () => window.tracks.find((t) => t.kind === 'video').enabled,
       ),
       false,
     );
+    await select(a, 'Mute');
+    // A participant can release both cameras even after a temporary pause.
+    await select(b, 'Switch to audio');
+    for (const page of [a, b]) {
+      await page.getByText('Audio call connected').waitFor();
+      assert.equal(await page.locator('video').count(), 0);
+      assert.deepEqual(
+        await page.evaluate(() =>
+          window.tracks
+            .filter((t) => t.readyState === 'live')
+            .map((t) => [t.kind, t.enabled]),
+        ),
+        [['audio', page === b]],
+      );
+      await page.waitForFunction(
+        () =>
+          document.querySelector('audio[aria-label="Other Garden"]')
+            ?.currentTime > 0,
+      );
+    }
+    assert.equal(await a.locator(':focus').innerText(), 'Unmute');
+    assert.equal(await b.locator(':focus').innerText(), 'Mute');
+    await select(a, 'Unmute');
     await a.keyboard.press('Escape');
     await a.waitForFunction(() => document.title === 'Visit ended');
     await b.getByRole('button', { name: 'Start over' }).waitFor();
     for (const page of [a, b]) {
       assert.deepEqual(
         await page.evaluate(() => window.tracks.map((t) => t.readyState)),
-        ['ended', 'ended', 'ended'],
+        ['ended', 'ended', 'ended', 'ended'],
       );
     }
     assert.deepEqual(errors, []);

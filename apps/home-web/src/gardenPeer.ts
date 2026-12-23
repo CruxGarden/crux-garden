@@ -14,7 +14,7 @@ const validText = (text: unknown): text is string =>
 function description(
   code: string,
   type: RTCSdpType,
-): RTCSessionDescriptionInit {
+): { description: RTCSessionDescriptionInit; voiceOnly: boolean } {
   if (!code.startsWith(prefix) || code.length > codeLimit) throw Error();
   const data = JSON.parse(atob(code.slice(prefix.length)));
   if (
@@ -31,7 +31,10 @@ function description(
     !candidate.test(data.sdp)
   )
     throw Error();
-  return { type, sdp: data.sdp };
+  return {
+    description: { type, sdp: data.sdp },
+    voiceOnly: data.voiceOnly === true,
+  };
 }
 
 function gather(pc: RTCPeerConnection) {
@@ -192,6 +195,17 @@ export class GardenPeer {
     }
     return '';
   }
+  // Offer audio-only answers and camera release only when both Homes
+  // understand them. The flag never grants access to any device.
+  private voiceOnly = false;
+  get supportsVoiceOnly() {
+    return this.voiceOnly;
+  }
+  private async applyCode(code: string, type: RTCSdpType) {
+    const remote = description(code, type);
+    this.voiceOnly = remote.voiceOnly;
+    await this.pc.setRemoteDescription(remote.description);
+  }
   get audio() {
     return this.pc.getTransceivers()[0]!;
   }
@@ -228,7 +242,7 @@ export class GardenPeer {
         for (const kind of ['audio', 'video'])
           this.pc.addTransceiver(kind, { direction: 'sendrecv' });
       } else {
-        await this.pc.setRemoteDescription(description(invitation, 'offer'));
+        await this.applyCode(invitation, 'offer');
         for (const t of this.pc.getTransceivers()) t.direction = 'sendrecv';
       }
       await this.pc.setLocalDescription();
@@ -240,7 +254,10 @@ export class GardenPeer {
           'No direct route available. Try another network or browser.',
         );
       const value =
-        prefix + btoa(JSON.stringify({ type, sdp, until: this.expires }));
+        prefix +
+        btoa(
+          JSON.stringify({ type, sdp, until: this.expires, voiceOnly: true }),
+        );
       if (value.length > codeLimit) throw Error();
       this.emit({
         state: invitation === undefined ? 'invite' : 'reply',
@@ -261,7 +278,7 @@ export class GardenPeer {
     this.connectingTimer = window.setTimeout(() => this.fail(noRoute), 30000);
     this.emit({ state: 'connecting' });
     try {
-      await this.pc.setRemoteDescription(description(reply, 'answer'));
+      await this.applyCode(reply, 'answer');
     } catch {
       this.fail('This reply is invalid or expired. Start a new visit.');
     }

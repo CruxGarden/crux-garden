@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Link = {
   tv?: boolean;
+  supportsVoiceOnly?: boolean;
   channel: RTCDataChannel;
   audio: RTCRtpTransceiver;
   video: RTCRtpTransceiver;
@@ -62,12 +63,33 @@ function Playback({
   );
 }
 
-export function PeerCall({ channel, audio, video, tv }: Link) {
+export function PeerCall({
+  channel,
+  audio,
+  video,
+  tv,
+  supportsVoiceOnly,
+}: Link) {
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
   const [remote, setRemote] = useState<MediaStream>();
+  const micButton = useRef<HTMLButtonElement>(null);
   const timeout = useRef<number | undefined>(undefined);
+
+  // The TV remote loses its target when the answer buttons disappear.
+  // Leave someone typing a message or using another control undisturbed.
+  useLayoutEffect(() => {
+    if (!tv || call?.phase !== 'connected') return;
+    const focused = document.activeElement;
+    if (
+      !focused ||
+      focused === document.body ||
+      focused instanceof HTMLDialogElement ||
+      focused.closest('.peer-call')
+    )
+      micButton.current?.focus();
+  }, [tv, call?.phase]);
 
   // Keep one synchronous identity across channel events, permission prompts and
   // React renders. A cancelled prompt may resolve during a later call.
@@ -130,13 +152,52 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
     setCall({ ...active });
   }
 
-  async function answer(invitation: Call) {
+  function switchToAudio(localRequest: boolean) {
+    const active = current.current;
+    if (
+      !supportsVoiceOnly ||
+      active?.phase !== 'connected' ||
+      active.kind !== 'video' ||
+      !active.local
+    )
+      return;
+    // This is permanent for this call. Release the camera before sending
+    // the request and leave the current mic track and mute state alone.
+    // Keep remote navigation in the call when a focused video action goes
+    // away. Never pull focus out of the chat or another control.
+    if (document.activeElement?.hasAttribute('data-video-control'))
+      micButton.current?.focus();
+    active.kind = 'audio';
+    for (const track of active.local.getVideoTracks()) {
+      track.stop();
+      active.local.removeTrack(track);
+    }
+    video.receiver.track.enabled = false;
+    void video.sender.replaceTrack(null).catch(() => {});
+    if (localRequest && !send('downgrade', active.id)) {
+      finish('Couldn’t switch to audio. Call ended.');
+      return;
+    }
+    setRemote(new MediaStream([audio.receiver.track]));
+    setCall({ ...active });
+  }
+
+  async function answer(invitation: Call, audioOnly = false) {
     if (current.current !== invitation) return;
-    if (invitation.phase === 'incoming' && !send('accept', invitation.id)) {
+    if (audioOnly && (!supportsVoiceOnly || invitation.kind !== 'video'))
+      return;
+    if (
+      invitation.phase === 'incoming' &&
+      !send(audioOnly ? 'voice' : 'accept', invitation.id)
+    ) {
       finish('Couldn’t answer the call.');
       return;
     }
-    const active: Call = { ...invitation, phase: 'connecting' };
+    const active: Call = {
+      ...invitation,
+      kind: audioOnly ? 'audio' : invitation.kind,
+      phase: 'connecting',
+    };
     current.current = active;
     setCall({ ...active });
     try {
@@ -180,7 +241,9 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
     function receive({ data }: MessageEvent) {
       if (typeof data !== 'string' || data.length > 48) return;
       const match =
-        /^(audio|video|accept|decline|ready|end) ([a-f0-9-]{36})$/.exec(data);
+        /^(audio|video|accept|voice|downgrade|decline|ready|end) ([a-f0-9-]{36})$/.exec(
+          data,
+        );
       if (!match) return;
       const [, action, id] = match;
       if (!id) return;
@@ -189,8 +252,12 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
         if (active) send('decline', id);
         else ring(action, id);
       } else if (active?.id === id) {
-        if (action === 'accept' && active.phase === 'outgoing')
-          void answer(active);
+        if (
+          (action === 'accept' || action === 'voice') &&
+          active.phase === 'outgoing'
+        )
+          void answer(active, action === 'voice');
+        if (action === 'downgrade') switchToAudio(false);
         if (action === 'ready' && active.phase === 'connecting') {
           active.remoteReady = true;
           connect(active);
@@ -211,7 +278,7 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
       window.removeEventListener('pagehide', disconnect);
       disconnect();
     };
-  }, [channel, audio, video]);
+  }, [channel, audio, video, supportsVoiceOnly]);
 
   function toggle(track: MediaStreamTrack) {
     track.enabled = !track.enabled;
@@ -250,8 +317,17 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
         <>
           {/* Never let a focused Audio call button become consent to video. */}
           <button key="accept" type="button" onClick={() => void answer(call)}>
-            Accept
+            {call.kind === 'video' ? 'Answer with video' : 'Accept'}
           </button>
+          {supportsVoiceOnly && call.kind === 'video' && (
+            <button
+              key="voice"
+              type="button"
+              onClick={() => void answer(call, true)}
+            >
+              Audio only
+            </button>
+          )}
           <button
             type="button"
             key="decline"
@@ -266,13 +342,27 @@ export function PeerCall({ channel, audio, video, tv }: Link) {
           {remote && <Playback stream={remote} />}
           {camera && call.local && <Playback stream={call.local} preview />}
           {mic && (
-            <button type="button" onClick={() => toggle(mic)}>
+            <button ref={micButton} type="button" onClick={() => toggle(mic)}>
               {mic.enabled ? 'Mute' : 'Unmute'}
             </button>
           )}
           {camera && (
-            <button type="button" onClick={() => toggle(camera)}>
-              {camera.enabled ? 'Turn camera off' : 'Turn camera on'}
+            <button
+              data-video-control
+              type="button"
+              onClick={() => toggle(camera)}
+            >
+              {camera.enabled ? 'Pause video' : 'Resume video'}
+            </button>
+          )}
+          {camera && supportsVoiceOnly && (
+            <button
+              key="switch"
+              data-video-control
+              type="button"
+              onClick={() => switchToAudio(true)}
+            >
+              Switch to audio
             </button>
           )}
           <button type="button" onClick={() => finish('Call ended.')}>

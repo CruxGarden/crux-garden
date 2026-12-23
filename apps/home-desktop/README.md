@@ -36,6 +36,8 @@ In the personal desktop preview choose **Apps → Visit family**. This opens the
 4. Send text, choose **Audio call** or **Video call**, or offer a file up to 16 MiB. The other person chooses whether to accept. A received file still needs **Download file**.
 5. **Save conversation** keeps a named copy of up to 200 recent text messages. Find it later under **Visit → Saved conversations**. Anyone using the unlocked owner session can read it. These plaintext copies stay outside Home backups. Neither calls nor attachments are saved in the transcript. **Leave visit** clears the live session.
 
+When both Homes support it, choose **Audio only** on an incoming video call to talk without opening either camera. On TV the remote starts on **Decline**. Press Up once for **Audio only**, twice for **Answer with video**. During video, **Pause video** temporarily hides your picture. **Switch to audio** releases both cameras and keeps each microphone as it was. To use video again, end the call and start a new one.
+
 For separate networks you can enable **Family relay** before creating or joining. Supply your own TURN server address, user and password. The browser will contact it when enabled and show **Direct** or **Via relay** once a path is known. If the Homes cannot connect within 30 seconds after you submit the reply, choose **Start over** and exchange fresh codes. Home will only contact a relay you enable. A saved contact list and automatic invitations between homes are still in development. The shared TV session does not open the private owner browser.
 
 ## Smart Home

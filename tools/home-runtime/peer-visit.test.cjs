@@ -200,14 +200,27 @@ test(
       await b.getByRole('link', { name: 'Download file' }).click();
       assert(fs.readFileSync(await (await download).path()).equals(payload));
       await button(b, 'Dismiss').click();
-      for (const kind of ['Audio', 'Video']) {
-        await button(a, kind + ' call').click();
-        await button(b, 'Accept').waitFor();
+      let camerasBeforeConsent = 0;
+      const afterSwitch = [];
+      for (const [invitation, answer, kind] of [
+        ['Audio', 'Accept', 'Audio'],
+        ['Video', 'Audio only', 'Audio'],
+        ['Video', 'Answer with video', 'Video'],
+      ]) {
+        await button(a, invitation + ' call').click();
+        const accept = button(b, answer);
+        await accept.waitFor();
         for (const page of [a, b]) assert.equal(await captures(page), 0);
-        await button(b, 'Accept').click();
+        await accept.click();
         for (const page of [a, b]) {
           await page.getByText(kind + ' call connected').waitFor();
           assert.equal(await captures(page), kind === 'Video' ? 2 : 1);
+          if (answer === 'Audio only') {
+            // Count even a camera that opened briefly and then stopped.
+            camerasBeforeConsent += await page.evaluate(() =>
+              window.probe.tracks.filter((t) => t.kind === 'video').length,
+            );
+          }
           await page.waitForFunction((video) => {
             const media = document.querySelector(
               '.peer-call [aria-label="Other Garden"]',
@@ -220,8 +233,20 @@ test(
         await button(a, 'Mute').click();
         await button(a, 'Unmute').click();
         if (kind === 'Video') {
-          await button(b, 'Turn camera off').click();
-          await button(b, 'Turn camera on').click();
+          await button(b, 'Pause video').click();
+          await button(b, 'Resume video').click();
+          await button(b, 'Mute').click();
+          await button(a, 'Switch to audio').click();
+          for (const page of [a, b]) {
+            await page.getByText('Audio call connected').waitFor();
+            afterSwitch.push(await page.evaluate(() =>
+              window.probe.tracks
+                .filter((t) => t.readyState === 'live')
+                .map((t) => [t.kind, t.enabled]),
+            ));
+            assert.equal(await page.locator('.peer-call video').count(), 0);
+          }
+          await button(b, 'Unmute').click();
         }
         await button(a, 'End call').click();
         for (const page of [a, b]) {
@@ -229,6 +254,9 @@ test(
           assert.equal(await captures(page), 0);
         }
       }
+      assert.equal(camerasBeforeConsent, 0);
+      assert.deepEqual(afterSwitch, [[['audio', true]], [['audio', false]]]);
+      const tracks = (await captures(a)) + (await captures(b));
       await a.getByText('Save conversation', { exact: true }).click();
       await a.getByLabel('Conversation name').fill('Family weekend');
       const result = a.waitForResponse((r) => r.url().endsWith('/api/visits'));
@@ -256,7 +284,9 @@ test(
             homes: origins.size,
             bytes: payload.length,
             route: relay ? 'relay' : 'direct',
-            tracks: await captures(b),
+            camerasBeforeConsent,
+            afterSwitch,
+            tracks,
           }),
       );
       assert.deepEqual(errors, []);
