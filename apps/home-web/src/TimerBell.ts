@@ -183,22 +183,27 @@ export function useTimerBell(token: string) {
       }
     }
     armed.current = next;
-    // A local deadline requests an authoritative read. A cancelled timer
-    // cannot fire simply because its former deadline passed.
-    if (next.size) {
-      const delay = Math.min(...next.values()) - now;
-      // Retry a lost read once, never a command. A newer observation or a
-      // retired tab invalidates the retry. Long reminders use the regular poll.
-      if (delay < 2_147_483_647) {
-        deadline.current = window.setTimeout(
-          async () => {
-            if (!(await refresh()) && armed.current === next)
-              deadline.current = window.setTimeout(refresh, 1000);
-          },
-          Math.max(250, delay),
-        );
-      }
+    // A deadline only requests a read. After one lost retry, keep checking
+    // later reminders even when a pending save blocks ordinary polling.
+    function schedule(after: number) {
+      let at = Infinity;
+      for (const time of next.values())
+        if (time > after) at = Math.min(at, time);
+      const delay = at - Date.now();
+      if (delay >= 2_147_483_647) return; // Long reminders use the regular poll.
+      deadline.current = window.setTimeout(
+        async () => {
+          // On wake a single read covers all deadlines already crossed.
+          const through = Math.max(at, Date.now());
+          if ((await refresh()) || armed.current !== next) return;
+          deadline.current = window.setTimeout(async () => {
+            if (!(await refresh()) && armed.current === next) schedule(through);
+          }, 1000);
+        },
+        Math.max(250, delay),
+      );
     }
+    schedule(0);
     if (due.length && active() && audio.current) void claim(audio.current, due);
   }
 

@@ -250,7 +250,7 @@ C.Popup {
         } else if (readingResume && !resumeAvailable) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
-        } else if (!closeButton.focus && !clientStatus.focus) focusTV()
+        } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus) focusTV()
     }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
@@ -773,7 +773,19 @@ C.Popup {
                             width:parent.width
                             font.pixelSize:panel.host.sky.topicTitle
                         }
-                        Ink { width:parent.width; visible:!panel.listing && !panel.approved && !panel.checkInstall && !panel.installing; text:panel.descriptions[panel.client] || "" }
+                        GuideStep {
+                            id:clientInstructions; objectName:"companionInstructions"
+                            padding:0
+                            visible:!panel.listing && !panel.approved && !panel.checkInstall && !panel.installing
+                            text:panel.descriptions[panel.client] || ""
+                            // Open can push both first-launch instructions and the way
+                            // back to Home offscreen. Keep Left as a direct way out.
+                            readonly property bool separate:television && panel.status==="ready" && visible &&
+                                height+clientStatus.height+2*copy.spacing+action.height>panel.viewportLimit
+                            KeyNavigation.up:action.KeyNavigation.left
+                            KeyNavigation.left:KeyNavigation.up
+                            KeyNavigation.down:clientStatus.separate ? clientStatus : action
+                        }
                         LocalCode {
                             visible:television && panel.store && !!modules.length
                             objectName:"gogCode"
@@ -784,11 +796,13 @@ C.Popup {
                             id:clientStatus; objectName:"companionStatus"
                             padding:0; quiet:true; font.pixelSize:15
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
+                            readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
+                                height+copy.spacing+action.height>panel.viewportLimit
                             text:activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
-                                activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. Press Down to choose Open." : panel.helper
-                            KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.left:KeyNavigation.up
+                                activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. "+panel.helper+" Press Down to choose Open." : panel.helper
+                            KeyNavigation.up:clientInstructions.separate ? clientInstructions : KeyNavigation.left
+                            KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.down:returnToTitle ? tvGames : action.visible && action.enabled ? action : null
                         }
                         Choice {
@@ -815,8 +829,7 @@ C.Popup {
                                 } else { panel.fromTitle=false; appHandoff.openSelected() }
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.up:television && (panel.approved || panel.retry) &&
-                                clientStatus.height+copy.spacing+height>panel.viewportLimit ? clientStatus : KeyNavigation.left
+                            KeyNavigation.up:clientStatus.separate ? clientStatus : clientInstructions.separate ? clientInstructions : KeyNavigation.left
                             KeyNavigation.down:setupButton.visible ? setupButton : website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
                         }
                         Choice {

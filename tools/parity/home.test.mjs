@@ -55,6 +55,15 @@ test('Calendar on Home requires the same four owner journeys on desktop and web'
   assert.ok(qt.writeOnly.includes('tools/parity/probes/owner/'));
 });
 
+test('Household requires both owner entry points for grants and tab handoff', () => {
+  const { rows } = run(0, 'plan', '--feature', 'household', '--level', 'ui');
+  for (const target of ['desktop', 'web']) {
+    const required = rows.filter(row => row.target === target && row.required);
+    assert.deepEqual(required.map(row => row.test).sort(),
+      ['appliance-access', 'background-reminder', 'calendar-access']);
+  }
+});
+
 test('personal Files assigns shared outcomes with separate client and test paths', () => {
   const jobs = run(0, 'dispatch', '--feature', 'personal-files');
   const owners = {

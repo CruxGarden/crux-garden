@@ -26,6 +26,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 23 · After installation.** On short TV screens where Open would hide essential text, the [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) provides D-pad stops for first-launch and return instructions. OK over those stops is inert. Left exits directly. The [Qt tests](../../apps/home-desktop/tests/tst_heroic.qml) cover all four clients. The trusted console still owns consent. The shared controller alone cannot establish who is holding it.
+
 **December 23 · Short screens.** The [confirmation action](../../apps/home-desktop/garden-view/CompanionPanel.qml) wraps the full client name and repeats the remaining approval time when focusing Install would scroll the countdown offscreen. The [controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover resizing, expiry and withdrawal. Losing approval returns focus to Check again. The next press cannot start an installation.
 
 **December 23.** While Home tracks a pending installation, [the TV panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) offers a shortcut to that installation within Games and identifies the relevant shelf from other areas. It omits hidden client names. Keep installed apps usable. Show owner setup again after completion or failure without moving focus. This is a convenience for the current Home session. The system helper remains responsible for enforcing the single transaction.

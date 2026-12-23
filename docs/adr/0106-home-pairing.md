@@ -56,6 +56,8 @@ Both phone clients can filter recent Calendar activity to skipped occurrences. A
 
 ### Calendar alerts in the local browser
 
+**December 23 · Pending save.** A hidden browser tab may lose a deadline check and its retry while ordinary polling is waiting for a save. The [timer](../../apps/home-web/src/TimerBell.ts) continues to the next distinct armed deadline. A replacement observation or a retired tab invalidates the earlier schedule. The [Chromium test](../../tools/home-runtime/browser.test.cjs) checks the ID and instant of the surviving reminder with one claim and one cancellation. Actual delivery during browser suspension is still subject to the platform.
+
 [Alert sound](../../apps/home-web/src/TimerBell.ts) requires a user gesture, an audio context and an exclusive Web Lock scoped to the browser origin. It lasts for one tab visit. Reload or page exit releases the lock. No notification permission, device token or household content is saved.
 
 While enabled the tab listens for anonymous signals over authenticated loopback `GET /api/agenda/changes`. A single byte on connection and after each committed Calendar change prompts a new read. Phone credentials cannot open this stream. A hidden tab requests deadlines and due flags using `tick` with `alerts: true`. It receives no title or history. The ordinary tick still omits reminder deadlines. Only a previously observed pending item freshly confirmed due within 15 seconds can ring. A missed deadline read gets one retry. The running browser can suspend timers and audio, so this does not replace the device's alert path.

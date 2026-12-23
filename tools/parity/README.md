@@ -37,10 +37,10 @@ npm run --silent parity -- check --feature household-controls --target desktop -
 npm run --silent parity -- check --feature calendar --target desktop --target web --level ui --strict
 npm run --silent parity -- check --feature calendar-alerts --target desktop --target web --level ui --strict
 npm run --silent parity -- check --feature calendar --level logic --strict
-npm run --silent parity -- check --feature household --target web --level ui --strict
+npm run --silent parity -- check --feature household --target desktop --target web --level ui --strict
 ```
 
-For the Month check, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired household trials separately cover finding a task by date, changing months, returning and completing the task.
+For the desktop checks, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired household trials separately cover finding a task by date, changing months, returning and completing the task.
 
 AC-household-22 uses the [desktop owner](probes/household.cjs) with a controlled clock. Arm a timer and reminder for the same time. Claim just one, check the optional shutdown handoff, then claim the other. Expect one chime, no repeated slot and two history entries.
 
@@ -50,7 +50,9 @@ AC-calendar-alerts-5 holds a cancellation while a different reminder comes due. 
 
 [Household controls](../../parity/features/household-controls.json) groups the three common UI journeys previously covered by AC-household-5, 6 and 17. Qt drives the real panels with scripted replies. Chromium checks the bundled app against a disposable owner. Both cancel a voice request before confirming a fresh one and check the lamp, 70 degree target and Evening controls. The [owner probe](probes/household.cjs) verifies which devices actually receive a retry.
 
-[Calendar on Home](../../parity/features/calendar-owner.json) carries the former AC-household-4, 10, 13 and 20 into a shared desktop and web check. Keep the same numbered cases under AC-calendar-owner. Both clients must pass all four. The remaining household UI checks cover browser tab handoff and the two browser permission screens. Running those three against desktop still reports planned work.
+[Calendar on Home](../../parity/features/calendar-owner.json) carries the former AC-household-4, 10, 13 and 20 into a shared desktop and web check. Keep the same numbered cases under AC-calendar-owner. Both clients must pass all four. The three household UI cases now run twice. For the web target Chromium uses an in-process Home. For the desktop target the [Qt fixture](probes/owner/handoff.cpp) starts the packaged FileSession in a temporary profile on macOS with AI off. A [private pipe](probes/owner/handoff.cjs) takes the URLs from Open in browser and Manage devices to Chromium. These are desktop actions that deliberately use local browser controls. The test invokes FileSession directly and does not drive the Files menu or the system browser.
+
+AC-household-8 and 9 verify separate Calendar and appliance permissions, withdrawal and continued Files access. Only the temporary test bundle restricts phone pairing to loopback. AC-household-21 sends a reminder through FileSession, holds Chromium in the background, drops a deadline read and verifies one simulated chime across two tabs. All three checks require a Qt launch on the desktop target. Keep launch fragments and invitation codes out of test reports. The TV has no permission-management shortcut.
 
 On macOS, the [Qt test](probes/owner/tst_owner.qml) uses the same Qt SDK, CMake, Ninja and runtime dependencies as the desktop build. It starts the packaged Home service through [FileSession](../../apps/home-desktop/garden-view/FileSession.h) under a temporary profile. It drops the first successful save reply, retries via the remote control path, snoozes the reminder, cancels an edit and saves the next one. The test reopens the same profile in a new owner process to check Activity and the event time. A live timer expires with Calendar closed. The test samples the stereo waveform in memory at 48 kHz and checks for silence on reopen and on a second muted timer. It never starts an audio device.
 

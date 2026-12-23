@@ -696,15 +696,16 @@ internal class CalendarPanel(
             }
             null
         }
+        val fromMonth = timeline == Timeline.MONTH
+        val originalAt = item?.getLong("at")
         val at = Calendar.getInstance().apply {
-            if (item == null) {
-                add(Calendar.MINUTE, 10)
-                if (timeline == Timeline.MONTH && selectedDay != LocalDate.now()) {
-                    timeInMillis = AgendaMonth(selectedDay).scheduleDate(timeInMillis)
-                }
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            } else timeInMillis = item.getLong("at")
+            if (originalAt == null) {
+                val now = timeInMillis
+                val proposed = (now / 60_000 + 10) * 60_000
+                timeInMillis = if (fromMonth) {
+                    AgendaMonth(selectedDay).scheduleDate(proposed, now)
+                } else proposed
+            } else timeInMillis = originalAt
         }
         val originalMinute = at.timeInMillis / 60000
         fun date() = DateFormat.getDateInstance().format(at.time)
@@ -742,6 +743,10 @@ internal class CalendarPanel(
                 title.error = "Enter a title"
                 return@setOnClickListener
             }
+            if (!scheduleTimeAllowed(at.timeInMillis, originalAt, fromMonth, System.currentTimeMillis())) {
+                Toast.makeText(host, "Choose a future time.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
             val change = JSONObject().put("title", name).put("repeat", repeat())
                 .put("condition", condition()).put("missed", missed())
             if (item == null) {
@@ -755,13 +760,7 @@ internal class CalendarPanel(
                 val minute = at.timeInMillis / 60000
                 // The native controls only display minutes. Preserve exact delivery
                 // times (including a snooze) if the user didn't change the date/time.
-                if (minute != originalMinute) {
-                    if (minute * 60000 <= System.currentTimeMillis()) {
-                        Toast.makeText(host, "Choose a future time to reschedule.", Toast.LENGTH_LONG).show()
-                        return@setOnClickListener
-                    }
-                    change.put("at", minute * 60000)
-                }
+                if (minute != originalMinute) change.put("at", minute * 60000)
             }
             dialog.dismiss()
             request(change)

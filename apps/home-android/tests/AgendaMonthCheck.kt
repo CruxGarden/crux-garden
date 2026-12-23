@@ -26,9 +26,23 @@ fun main() {
     check(entries[march.selected.minusDays(1)] == listOf(start - 1))
     check(entries[march.selected] == listOf(start, end - 1))
     check(entries[march.selected.plusDays(1)] == listOf(end))
-    val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone)
-    check(march.scheduleDate(defaultTime.toInstant().toEpochMilli()) ==
+    val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone).toInstant().toEpochMilli()
+    check(march.scheduleDate(defaultTime, defaultTime - 600_000) ==
         march.selected.atTime(17, 0).atZone(zone).toInstant().toEpochMilli())
+    // On the 23-hour day a new item at 23:55 must not jump to tomorrow.
+    val late = end - 5 * 60_000
+    val last = march.scheduleDate(late + 600_000, late)
+    check(last == end - 60_000)
+    check(scheduleTimeAllowed(last, null, true, late))
+    check(!scheduleTimeAllowed(last, null, true, last))
+    check(!scheduleTimeAllowed(last + 30_000, null, true, last + 1))
+    check(!scheduleTimeAllowed(start, null, true, late))
+    check(scheduleTimeAllowed(start, null, false, late))
+    check(scheduleTimeAllowed(start, start + 17_000, true, late))
+    check(!scheduleTimeAllowed(start, start + 60_000, false, late))
+    // 01:30 after the fall-back must keep the second instant.
+    val folded = Instant.parse("2024-11-03T09:30:00Z").toEpochMilli()
+    check(grid(11, 3).scheduleDate(folded, folded - 600_000) == folded)
 
     val now = 1_800_000_000_000L
     fun delay(vararg offsets: Long) = calendarReadDelay(now, offsets.map { now + it })

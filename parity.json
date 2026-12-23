@@ -25,6 +25,7 @@
         "tools/parity/probes/react.tsx",
         "tools/parity/probes/calendar.ts",
         "tools/parity/household_web.py",
+        "tools/parity/test_household_web.py",
         "tools/parity/probes/files/browser.cjs",
         "tools/home-runtime/browser.test.cjs"
       ]
@@ -271,6 +272,13 @@
       "level": "ui",
       "target": "web",
       "environment": "Chromium with the bundled Home owner in an isolated directory",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt FileSession on macOS opening its bundled Devices and Calendar controls in Chromium",
       "command": ["python3", "-B", "tools/parity/household_web.py"]
     },
     {

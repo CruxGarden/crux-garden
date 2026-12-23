@@ -21,10 +21,23 @@ internal class AgendaMonth(
     val weeks = (offset + first.lengthOfMonth() + 6) / 7
     fun move(months: Long): LocalDate = first.plusMonths(months)
     fun day(milliseconds: Long): LocalDate = Instant.ofEpochMilli(milliseconds).atZone(zone).toLocalDate()
-    fun scheduleDate(defaultTime: Long): Long {
+    fun scheduleDate(defaultTime: Long, now: Long): Long {
+        // Preserve the exact instant across a repeated hour. If the usual
+        // lead time crosses midnight, use the last minute of Today.
+        if (day(defaultTime) == selected) return defaultTime
+        if (day(now) == selected) return selected.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 60_000
         val time = Instant.ofEpochMilli(defaultTime).atZone(zone).toLocalTime()
         return selected.atTime(time).atZone(zone).toInstant().toEpochMilli()
     }
+}
+
+// Unchanged edits keep Home's exact delivery time, including a snooze.
+// Only regular Agenda adds may set a time that has already passed.
+internal fun scheduleTimeAllowed(at: Long, original: Long?, fromMonth: Boolean, now: Long): Boolean {
+    val minute = at / 60_000
+    if (original != null && minute == original / 60_000) return true
+    if (original == null && !fromMonth) return true
+    return minute * 60_000 > now
 }
 
 // Home owns the clock and computes the new delivery time. The occurrence

@@ -1803,6 +1803,65 @@ async function pairPhone(page) {
   return { phone, token };
 }
 
+test('Month view keeps a late draft on Today and refuses a past minute', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-late-month-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'America/Los_Angeles',
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  await page.clock.setFixedTime(new Date('2024-03-11T06:55:00Z'));
+  const writes = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/agenda') && request.postDataJSON()?.op === 'add')
+      writes.push(request.postDataJSON().creationId);
+  });
+  await page.goto(home.url);
+  const click = (name) => page.getByRole('button', { name, exact: true }).click();
+  await click('Calendar');
+  await click('Month');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('New reminder, task or event').click();
+  const input = dialog.getByLabel('When');
+  assert.equal(await input.inputValue(), '2024-03-10T23:59');
+  await dialog.getByLabel('Title').fill('Lantern');
+  await input.fill('2024-03-10T23:54');
+  await click('Save');
+  await dialog.getByText('Choose a future time.').waitFor();
+  assert.equal(await dialog.getByLabel('Title').inputValue(), 'Lantern');
+  assert.deepEqual(writes, []);
+
+  // Home saved the original before the reply was lost. After midnight
+  // the client must be able to recover it, but only as the same draft.
+  const lose = async (route) => {
+    if (route.request().postDataJSON().op !== 'add') return route.continue();
+    assert.equal((await route.fetch()).status(), 200);
+    await route.abort();
+  };
+  await page.route('**/api/agenda', lose);
+  await input.fill('2024-03-10T23:59');
+  await click('Save');
+  await dialog.getByText('Reconnect to Home', { exact: false }).waitFor();
+  await page.unroute('**/api/agenda', lose);
+  await page.clock.setFixedTime(new Date('2024-03-11T07:01:00Z'));
+  await dialog.getByLabel('Title').fill('Another');
+  await click('Save');
+  await dialog.getByText('Choose a future time.').waitFor();
+  assert.equal(writes.length, 1);
+  await dialog.getByLabel('Title').fill('Lantern');
+  await click('Save');
+  await dialog.getByLabel('Title').waitFor({ state: 'hidden' });
+  assert.ok(writes[0]);
+  assert.deepEqual(writes, [writes[0], writes[0]]);
+  assert.equal(await dialog.locator('section strong').count(), 1);
+});
+
 test('Month view groups local days, crosses years and opens the selected schedule', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-month-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -1925,6 +1984,14 @@ test('Month view groups local days, crosses years and opens the selected schedul
   );
 });
 
+// In desktop Parity runs these journeys start from the private Qt owner.
+// The standalone web checks use the ordinary in-process Home fixture.
+function householdOwner(t, dir) {
+  return process.env.GARDEN_QT_OWNER_PROBE
+    ? require('../parity/probes/owner/handoff.cjs')(t)
+    : startHome(process.env.HOME_RUNTIME, dir, { loopbackPairing: true });
+}
+
 test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
   let home, browser;
@@ -1933,9 +2000,7 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
     await home?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  home = await startHome(process.env.HOME_RUNTIME, dir, {
-    loopbackPairing: true,
-  });
+  home = await householdOwner(t, dir);
   browser = await chromium.launch();
   const page = await browser.newPage({
     ...interactive,
@@ -1997,7 +2062,7 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   other.on('request', (r) => {
     if (new URL(r.url()).pathname === '/api/devices') calls.push(r.method());
   });
-  await other.goto(home.url.replace('#', '#devices:'));
+  await other.goto(home.devicesUrl ?? home.url.replace('#', '#devices:'));
   const devices = other.getByRole('dialog', { name: 'Devices' });
   await devices.getByText(/Calendar · Shared/).waitFor();
   assert.ok(other.url() === new URL(home.url).origin + '/');
@@ -2302,9 +2367,7 @@ test('Appliance access requires one-hour owner approval and keeps Files on revoc
     fs.rmSync(dir, { recursive: true, force: true });
   });
   await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
-  home = await startHome(process.env.HOME_RUNTIME, dir, {
-    loopbackPairing: true,
-  });
+  home = await householdOwner(t, dir);
   browser = await chromium.launch();
   const page = await browser.newPage({
     ...interactive,
@@ -2323,7 +2386,11 @@ test('Appliance access requires one-hour owner approval and keeps Files on revoc
   await press('Check lights and thermostats');
   await dialog.getByText('Hall', { exact: true }).waitFor();
   await press('Back');
-  await press('Devices');
+  if (home.devicesUrl) {
+    // Simulate a fresh window from the personal desktop's Manage devices.
+    await page.goto('about:blank');
+    await page.goto(home.devicesUrl);
+  } else await press('Devices');
   const { phone, token } = await pairPhone(page);
   const lights = (data = { op: 'status' }) => phone('/api/lights', token, data);
   const denied = { status: 403, body: '' };
@@ -2489,7 +2556,7 @@ test('Calendar timer sound is opt-in, fires once outside Calendar and stays quie
 async function audibleCalendar(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-background-bell-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  const home = await householdOwner(t, dir);
   t.after(() => home.close());
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -3105,25 +3172,47 @@ test('Month view and Agenda filter by Home’s due state without changing delive
 });
 
 test('Calendar sound checks an unrelated deadline through a stalled Calendar save', async (t) => {
+  const result = await stalledCalendarSave(t, false);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'pending-save': result }));
+});
+
+test('Calendar sound preserves a later reminder after two lost deadline reads during a save', async (t) => {
+  await stalledCalendarSave(t, true);
+});
+
+async function stalledCalendarSave(t, loseFirstDeadline) {
   const { first, home } = await audibleCalendar(t);
   const at = Date.now() + 5500;
+  let keep;
   for (const [i, title] of ['Keep this reminder', 'Cancel this reminder'].entries()) {
-    await home.navigate({
+    const reply = await home.navigate({
       v: 1,
       op: 'household',
       id: 'household-' + (760 + i),
       area: 'agenda',
-      value: { op: 'add', kind: 'reminder', title, at, creationId: '1709000000000-' + (i + 1) },
+      value: {
+        op: 'add', kind: 'reminder', title,
+        at: loseFirstDeadline && i === 0 ? at + 3000 : at,
+        creationId: '1709000000000-' + (i + 1),
+      },
     });
+    if (i === 0) keep = reply.result.items[0];
   }
   const row = first.getByText('Cancel this reminder', { exact: true }).locator('..');
   await first.getByText('Keep this reminder', { exact: true }).waitFor();
   const held = Promise.withResolvers();
   const release = Promise.withResolvers();
-  let writes = 0, claims = 0;
+  let writes = 0, lost = 0;
+  const claims = [];
   await first.route('**/api/agenda', async (route) => {
-    const { op } = route.request().postDataJSON();
-    if (op === 'chime') ++claims;
+    const { op, deadlines } = route.request().postDataJSON();
+    if (op === 'chime') claims.push(deadlines);
+    // Drop both checks for the earlier reminder. The hidden tab must
+    // check the next deadline independently, before the save resolves.
+    if (loseFirstDeadline && op === 'tick' && writes && lost < 2) {
+      ++lost;
+      return route.abort();
+    }
     if (op !== 'cancel') return route.continue();
     ++writes;
     const response = await route.fetch();
@@ -3154,7 +3243,9 @@ test('Calendar sound checks an unrelated deadline through a stalled Calendar sav
   }
   await first.getByText('Cancel this reminder', { exact: true }).waitFor({ state: 'hidden' });
   await first.getByText(/reminder · .* · Due$/).waitFor();
-  const result = [writes, claims, await first.evaluate(() => window.chimes)];
+  assert.equal(lost, loseFirstDeadline ? 2 : 0);
+  assert.deepEqual(claims, [[{ id: keep.id, at: keep.at }]]);
+  const result = [writes, claims.length, await first.evaluate(() => window.chimes)];
   assert.deepEqual(result, [1, 1, 1]);
-  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'pending-save': result }));
-});
+  return result;
+}

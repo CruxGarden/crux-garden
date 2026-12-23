@@ -140,6 +140,40 @@ Item {
                 verify(!button.checked)
             } finally { row.alerts=null }
         }
+        function test_lateMonthDraft() {
+            panel.present("calendar")
+            ready()
+            control("monthView").click()
+            ready()
+            const today=new Date(2024,2,10,23,55)
+            panel.selectDate(today)
+            panel.startSchedule(null,today.getTime())
+            const when=control("scheduleTime")
+            compare(when.text,"2024-03-10 23:59")
+            control("scheduleTitle").text="Lantern"
+            when.text="2020-01-01 09:00"
+            control("saveSchedule").click()
+            compare(panel.notice,"Choose a future time.")
+            verify(panel.adding)
+            compare(control("scheduleTitle").text,"Lantern")
+            compare(root.changes.length,0)
+            when.text="2024-03-10 23:59"
+            root.editError="Lost save"
+            panel.saveSchedule(today.getTime())
+            ready()
+            compare(root.changes.length,1)
+            const after=today.getTime()+5*60000
+            control("scheduleTitle").text="Another"
+            panel.saveSchedule(after)
+            compare(panel.notice,"Choose a future time.")
+            compare(root.changes.length,1)
+            control("scheduleTitle").text="Lantern"
+            root.editError=""
+            panel.saveSchedule(after)
+            ready()
+            compare(root.changes.length,2)
+            compare(root.changes[1],root.changes[0])
+        }
         function test_localDays() {
             // The Parity runner sets Pacific time. Local midnights are 23 hours apart.
             const start=new Date(2024,2,10).getTime()

@@ -86,6 +86,8 @@ C.Popup {
     }
     property bool adding: false
     property string creationId: ""
+    property string lastAdd: ""
+    onAddingChanged:if (!adding) lastAdd=""
     property var editing: null
     property bool needsRefresh: false
     readonly property var repeats: ["none","daily","weekly"]
@@ -304,7 +306,7 @@ C.Popup {
     function localTime(stamp) {
         return Qt.formatDateTime(new Date(stamp),"yyyy-MM-dd hh:mm")
     }
-    function startSchedule(item) {
+    function startSchedule(item,now=Date.now()) {
         if (busy) return
         notice=""; needsRefresh=false; history=false; dueOnly=false
         // Retain the reviewed version even if a poll or another client
@@ -312,8 +314,14 @@ C.Popup {
         editing=item ? Object.assign({},item,{displayTime:localTime(item.at)}) : null
         creationId=item ? "" : Date.now()+"-"+Math.floor(Math.random()*1000000000)
         title.text=item ? item.title : ""
-        const nextHour=new Date(Date.now()+3600000)
-        if (month && !item) nextHour.setFullYear(year,monthIndex,selectedDate.getDate())
+        const nextHour=new Date(now+3600000)
+        if (month && !item) {
+            // A late draft for Today must stay on the chosen calendar day.
+            const today=selectedDate.toDateString()===new Date(now).toDateString()
+            if (today && selectedDate.toDateString()!==nextHour.toDateString())
+                nextHour.setTime(new Date(year,monthIndex,selectedDate.getDate()+1).getTime()-60000)
+            else if (!today) nextHour.setFullYear(year,monthIndex,selectedDate.getDate())
+        }
         when.text=item ? editing.displayTime : localTime(nextHour.getTime())
         kind.index=0
         repeat.index=item ? repeats.indexOf(item.repeat) : 0
@@ -338,7 +346,7 @@ C.Popup {
         needsRefresh=true
         back.forceActiveFocus(Qt.TabFocusReason)
     }
-    function saveSchedule() {
+    function saveSchedule(now=Date.now()) {
         if (!adding || busy || needsRefresh) return
         const draft={title:title.text.trim(),repeat:repeats[repeat.index],
             condition:conditions[days.index],missed:miss.index?"skip":"latest"}
@@ -357,7 +365,13 @@ C.Popup {
                 notice="Enter a valid local date and time."; return
             }
             draft.at=stamp.getTime()
-            if ((month || editing) && draft.at<=Date.now()) { notice="Choose a future time."; return }
+            // A lost save response may cross the scheduled minute. Home
+            // can still reconcile the exact creation receipt without a second add.
+            const add=editing ? "" : JSON.stringify(draft)
+            if ((month || editing) && draft.at<=now && (!add || add!==lastAdd)) {
+                notice="Choose a future time."; return
+            }
+            lastAdd=add
         }
         send(draft)
     }

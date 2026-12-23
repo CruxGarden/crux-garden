@@ -10,15 +10,23 @@ import tempfile
 from probes import ROOT, run
 
 
-def owner_runner(work, source, scene):
+def owner_runner(work, source, scene=None):
     # Use the same process layout as the Mac package. The disposable kit
     # includes the SQLite runtime and no user data or cloud registrations.
     if sys.platform != "darwin":
-        raise RuntimeError("The Calendar owner probe requires macOS packaging paths")
+        raise RuntimeError("The Home owner probe requires macOS packaging paths")
     node = shutil.which("node")
     if not node:
         raise RuntimeError("Node required for the Home service")
     run(node, "tools/home-runtime/build.mjs", source)
+    if scene is None:
+        # Restrict invitations to loopback in this disposable bundle only.
+        host = source / "runtime/home.cjs"
+        script = host.read_text()
+        flag = "loopbackPairing = false"
+        if script.count(flag) != 1:
+            raise RuntimeError("Cannot isolate desktop pairing")
+        host.write_text(script.replace(flag, "loopbackPairing = true"))
     resources = work / "Resources"
     resources.mkdir()
     (resources / "files").symlink_to(source / "runtime", target_is_directory=True)
@@ -27,9 +35,10 @@ def owner_runner(work, source, scene):
     build = work / "build"
     run(Path(os.environ["QT_HOST"]) / "bin/qt-cmake", "-G", "Ninja", "-S", probe,
         "-B", build, f"-DKIT={source}", "-DCMAKE_BUILD_TYPE=Release",
-        f"-DCMAKE_OSX_ARCHITECTURES={platform.machine()}")
+        f"-DOWNER_HANDOFF={int(scene is None)}", f"-DCMAKE_OSX_ARCHITECTURES={platform.machine()}")
     run("cmake", "--build", build, "--parallel", "2")
-    shutil.copy(probe / "tst_owner.qml", scene)
+    if scene is not None:
+        shutil.copy(probe / "tst_owner.qml", scene)
     return build / "owner-check"
 
 

@@ -1,5 +1,7 @@
 """Observe the bundled owner UI. Test fixtures never contact a real phone or microphone."""
 import json
+import re
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -7,12 +9,17 @@ import tempfile
 from probes import run
 
 
-def observe(work, feature):
+def observe(work, feature, target="web"):
     kit = work / "kit"
     run("apps/home-desktop/source-kit", kit)
     # CI installs tools/home-runtime once before running Parity. Do not
     # replace dependencies while another platform is running its own trial.
-    run("node", "tools/home-runtime/build.mjs", kit / "src")
+    bridge = ""
+    if target == "desktop" and feature == "household":
+        from household_qt import owner_runner
+        bridge = str(owner_runner(work, kit / "src"))
+    else:
+        run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
         "personal-files": "^Files (preview|history)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
@@ -26,10 +33,18 @@ def observe(work, feature):
         "weather": "# WEATHER_UI ",
         "personal-files": "# FILES_UI ",
     }.get(feature, "# HOUSEHOLD_UI ")
-    output = run("node", "--test", "--test-reporter=tap",
-                 "--test-name-pattern=" + pattern,
-                 "tools/home-runtime/browser.test.cjs",
-                 HOME_RUNTIME=str(kit / "src/runtime"))
+    try:
+        output = run("node", "--test", "--test-reporter=tap",
+                     "--test-name-pattern=" + pattern,
+                     "tools/home-runtime/browser.test.cjs",
+                     HOME_RUNTIME=str(kit / "src/runtime"), GARDEN_QT_OWNER_PROBE=bridge)
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        # Browser errors can echo a launch fragment or invitation.
+        match = re.search(r'browser[.]test[.]cjs:(\d+):', str(error))
+        where = f" at browser.test.cjs line {match[1]}" if match else ""
+        raise RuntimeError(f"{target} browser trial failed{where}") from None
+    if bridge and output.splitlines().count("# QT_HANDOFF") != 3:
+        raise ValueError("Each desktop journey must start through Qt")
     observed = {}
     for line in output.splitlines():
         if line.startswith(prefix):
@@ -43,5 +58,5 @@ def observe(work, feature):
 if __name__ == "__main__":
     request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory() as scratch:
-        data = observe(Path(scratch), request["feature"])
+        data = observe(Path(scratch), request["feature"], request["target"])
         print(json.dumps({name: data[name] for name in request["tests"]}))

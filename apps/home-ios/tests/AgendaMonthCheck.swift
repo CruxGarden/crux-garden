@@ -29,7 +29,22 @@ import Foundation
     precondition(entries[march.selected] == [start, end - 1])
     precondition(entries[date(3, 11)] == [end])
     let observed = [9, 10, 11].map { entries[date(3, $0)]?.count ?? 0 }
-    precondition(march.scheduleDate(defaultTime: date(1, 10, 17)) == date(3, 10, 17))
+    precondition(march.scheduleDate(defaultTime: date(1, 10, 17), now: date(1, 10, 16)) == date(3, 10, 17))
+    // On the 23-hour day a new item at 23:55 must not jump to tomorrow.
+    let late = date(3, 11).addingTimeInterval(-300)
+    let last = march.scheduleDate(defaultTime: late.addingTimeInterval(3600), now: late)
+    precondition(last == date(3, 11).addingTimeInterval(-60))
+    precondition(scheduleTimeAllowed(last, original: nil, fromMonth: true, now: late))
+    precondition(!scheduleTimeAllowed(last, original: nil, fromMonth: true, now: last))
+    precondition(!scheduleTimeAllowed(last.addingTimeInterval(30), original: nil, fromMonth: true,
+                                      now: last.addingTimeInterval(1)))
+    precondition(!scheduleTimeAllowed(march.selected, original: nil, fromMonth: true, now: late))
+    precondition(scheduleTimeAllowed(march.selected, original: nil, fromMonth: false, now: late))
+    precondition(scheduleTimeAllowed(march.selected, original: start + 17_000, fromMonth: true, now: late))
+    precondition(!scheduleTimeAllowed(march.selected, original: start + 60_000, fromMonth: false, now: late))
+    // 01:30 after the fall-back must keep the second instant.
+    let folded = ISO8601DateFormatter().date(from: "2024-11-03T09:30:00Z")!
+    precondition(grid(11, 3).scheduleDate(defaultTime: folded, now: folded.addingTimeInterval(-3600)) == folded)
     calendar.timeZone = TimeZone(identifier: "America/Asuncion")!
     let october = AgendaMonth(selected: date(10, 2, year: 2023), calendar: calendar)!
     precondition(october.dates[1] == october.selected)

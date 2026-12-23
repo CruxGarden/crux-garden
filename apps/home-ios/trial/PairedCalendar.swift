@@ -259,9 +259,8 @@ struct PairedCalendar: View {
 
   private func begin(_ item: HomeAgenda.Item? = nil) {
     draft = ScheduleDraft(item)
-    if timelineView == .month, item == nil, let month = AgendaMonth(selected: selectedDay),
-      !month.calendar.isDateInToday(selectedDay) {
-      draft.date = month.scheduleDate(defaultTime: draft.date)
+    if timelineView == .month, item == nil, let month = AgendaMonth(selected: selectedDay) {
+      draft.date = month.scheduleDate(defaultTime: draft.date, now: Date())
     }
     screen = .schedule
     if timelineView == .activity { timelineView = .agenda }
@@ -389,8 +388,14 @@ struct PairedCalendar: View {
     }
     Text("Times are shown on this phone. Repeating schedules follow Home’s time zone.")
       .font(.footnote).foregroundStyle(style.color(\.quiet))
+    if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
     Button(draft.original == nil ? "Save schedule" : "Save changes") {
       guard draft.valid && !stale else { return }
+      guard scheduleTimeAllowed(draft.date, original: draft.original?.at,
+                                fromMonth: timelineView == .month, now: Date()) else {
+        notice = "Choose a future time."
+        return
+      }
       send(draft.packet)
     }.buttonStyle(PlasmaButton(style: style)).disabled(!draft.valid || stale)
   }
@@ -604,7 +609,7 @@ struct PairedCalendar: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
           if screen == .agenda { Text("Calendar").font(.largeTitle.bold()) }
-          if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
+          if screen != .schedule && !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
           if let agenda {
             switch screen {
             case .agenda:

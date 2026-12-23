@@ -165,9 +165,14 @@ function localValue(at: number) {
     .slice(0, 16);
 }
 function draftTime(date: Date, previous = '') {
-  return (
-    localValue(date.getTime()).slice(0, 10) + (previous.slice(10) || 'T09:00')
-  );
+  const now = new Date();
+  if (!previous && sameDay(date, now)) {
+    const later = new Date(now.getTime() + 3600000);
+    if (sameDay(date, later)) return localValue(later.getTime());
+    const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+    return localValue(midnight.getTime() - 60000);
+  }
+  return localValue(date.getTime()).slice(0, 10) + (previous.slice(10) || 'T09:00');
 }
 function Countdown({ at }: { at: number }) {
   const [now, update] = useState(() => Date.now());
@@ -229,6 +234,7 @@ export function Household({ token }: { token: string }) {
   const focusMonth = useRef(false);
   const [day, setDay] = useState(() => new Date());
   const whenInput = useRef<HTMLInputElement>(null);
+  const lastAdd = useRef('');
   const dueOnly = view === 'due';
   const dueFilter = useRef<HTMLButtonElement>(null);
   const agendaTab = useRef<HTMLButtonElement>(null);
@@ -492,6 +498,7 @@ export function Household({ token }: { token: string }) {
           edit(undefined);
           panel.current?.querySelectorAll('form').forEach((form) => {
             delete form.dataset.creationId;
+            lastAdd.current = '';
             form.reset();
           });
           report('');
@@ -644,6 +651,9 @@ export function Household({ token }: { token: string }) {
                         report('Choose a valid local time.');
                         return;
                       }
+                      // Unchanged edits preserve the owner's exact instant,
+                      // including seconds, snoozes and the repeated DST hour.
+                      const unchanged = editing && localValue(editing.at) === when;
                       data.delete('at');
                       // One save receipt per draft, even if the owner committed
                       // the first request but its response never arrived.
@@ -659,23 +669,29 @@ export function Household({ token }: { token: string }) {
                             id: editing.id,
                             occurrence: editing.occurrence,
                             revision: editing.revision,
-                            ...(localValue(editing.at) === when ? {} : { at }),
+                            ...(unchanged ? {} : { at }),
                           }
                         : {
                             op: 'add',
                             at,
                             creationId: form.dataset.creationId,
                           };
-                      if (
-                        await run('agenda', {
-                          ...Object.fromEntries(data),
-                          ...change,
-                        })
-                      ) {
+                      const draft = { ...Object.fromEntries(data), ...change };
+                      const add = editing ? '' : JSON.stringify(draft);
+                      // A receipt can arrive after the minute has passed.
+                      // Only an exact retry can reuse that creation ID then.
+                      if ((month || editing) && !unchanged && at <= Date.now() &&
+                          (!add || add !== lastAdd.current)) {
+                        report('Choose a future time.');
+                        return;
+                      }
+                      lastAdd.current = add;
+                      if (await run('agenda', draft)) {
                         if (month) setDay(new Date(at));
                         if (dueOnly) setView('agenda');
                         edit(undefined);
                         delete form.dataset.creationId;
+                        lastAdd.current = '';
                         form.reset();
                         form.closest('details')?.removeAttribute('open');
                       }

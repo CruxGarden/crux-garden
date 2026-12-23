@@ -986,6 +986,52 @@ Item {
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvFirstLaunchHelp_data() { return test_tvInstall_data() }
+        function test_tvFirstLaunchHelp(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                session.installingClient=data.id
+                tv(data.area)
+                for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+                const message=control("companionStatus"),instructions=control("companionInstructions")
+                const view=panel.contentItem
+                session.finishInstall(true)
+                for (let i=0;i<8 && message.activeFocus;i++) keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                // Fit the return shortcut beside Open for two clients. The
+                // other two need a separate reading stop for both paragraphs.
+                const clipped=data.id==="retroarch" || data.id==="jellyfin"
+                const target=Math.round(message.height+(clipped ? 32 : 64))
+                window.height+=target-view.height
+                tryCompare(view,"height",target)
+                fullyVisible("companionOpen")
+                keyClick(Qt.Key_Up)
+                if (clipped) {
+                    focused("companionStatus")
+                    verify(message.text.includes("Guide") && message.text.includes("quit"))
+                    keyClick(Qt.Key_Select)
+                    for (let i=0;i<8 && message.activeFocus;i++) keyClick(Qt.Key_Up)
+                }
+                focused("companionInstructions")
+                compare(instructions.text,panel.descriptions[data.id])
+                root.active=false
+                root.active=true
+                keyClick(Qt.Key_Select)
+                focused("companionInstructions")
+                for (let i=0;i<12 && (message.activeFocus || instructions.activeFocus);i++) keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                if (!clipped) fullyVisible("companionStatus")
+                compare(session.launches,0)
+                compare(session.installs,0)
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Left)
+                focused(panel.games ? "companion_"+data.id : "companionBack")
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvShortMediaStatus() {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height

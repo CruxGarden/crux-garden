@@ -36,9 +36,25 @@ struct AgendaMonth {
     calendar.startOfDay(for: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
   }
 
-  func scheduleDate(defaultTime: Date) -> Date {
+  func scheduleDate(defaultTime: Date, now: Date) -> Date {
+    // Keep the exact instant across a repeated hour. If the usual lead time
+    // crosses midnight, offer the last minute of Today on the selected date.
+    if calendar.isDate(defaultTime, inSameDayAs: selected) { return defaultTime }
+    if calendar.isDate(now, inSameDayAs: selected),
+      let day = calendar.dateInterval(of: .day, for: selected) {
+      return day.end.addingTimeInterval(-60)
+    }
     let time = calendar.dateComponents([.hour, .minute], from: defaultTime)
     return calendar.date(
       bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: selected) ?? selected
   }
+}
+
+// Compare the minute the picker will send. Unchanged edits leave Home's
+// exact timestamp alone, even for a due item. Agenda allows backdated adds.
+func scheduleTimeAllowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {
+  let minute = Int64(date.timeIntervalSince1970 / 60)
+  if let original, minute == original / 60_000 { return true }
+  if original == nil && !fromMonth { return true }
+  return Double(minute * 60) > now.timeIntervalSince1970
 }
