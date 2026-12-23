@@ -79,6 +79,7 @@ Use **Apps → Calendar → New** or **Calendar → New reminder, task or event*
 
 - Choose **Month** and select a day to see its scheduled items. **Today** returns to the current date. Dates reflect the device’s local time, including snoozes. Only the next occurrence of each repeat appears. On TV, use the arrows to move by day or week. **New** starts with the selected date.
 - To change an active reminder, task or event, choose **Edit**. You can rename it, change its next time, repeat schedule, day condition or missed occurrence setting. If another client has already changed it, refresh and review the new version.
+- On a paired phone, open **Activity** on iOS or **History** on Android. Choose **Show skipped** to see recent missed dates that Home skipped. When the same schedule has a later occurrence, **View in Month** opens its current date. This leaves the schedule unchanged.
 - **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
 - Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
 - If a save loses its reply, refresh Calendar before entering another item. Home recognizes a retry of the same draft while it still has the item or its activity record. Starting a new draft deliberately creates another item, even with the same title and time.
@@ -173,6 +174,12 @@ In the browser, search titles and note text, create Gardens, write notes, rename
 Drop files into a writable folder in the local browser and confirm the import. You can organize imported files in the browser. Open the desktop app to read the originals, export a verified copy or run Migrate. For large or interrupted transfers, use the [desktop workflow](#migrate-on-desktop).
 
 The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
+
+## Undo changes in the local browser
+
+In Files, choose **Undo** or **Redo** next to the action name. You can reverse creating an item, editing a note, renaming, tagging, moving, sending to Trash and restoring. Use ⌘Z on Mac or Ctrl+Z on Windows and Linux. Hold Shift with the same shortcut for Redo. In a text field these shortcuts edit the text.
+
+You can step back through up to 50 consecutive changes from this tab. Reloading or a change in another tab, on a phone or in the desktop app ends that sequence. If a connection drops, check Files before repeating the action. You can still open **Trash** to recover an item after reloading.
 
 ## Pair a personal phone
 

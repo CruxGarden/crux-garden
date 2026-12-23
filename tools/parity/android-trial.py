@@ -361,6 +361,27 @@ def connected(runtime, screen):
         if CALENDAR_ONLY:
             owner.step('calendar-view')
             print('CALENDAR_UI ' + json.dumps(calendar_view()))
+            owner.step('skipped-start')
+            action('Refresh')
+            action('History')
+            action('Show skipped (2)')
+            filtered = wait_for_text('Show all activity')
+            labels = [n['text'] for n in filtered]
+            if ('Return maps' not in labels or 'Weekend walk' not in labels or
+                    'Collect lanterns' in labels or not any(s.startswith('Next · Forest walk ·') for s in labels)):
+                raise ValueError('Skipped history did not show the renamed series and one-off')
+            skipped = sum(label.endswith(' · Skipped') for label in labels)
+            links = labels.count('View in Month')
+            action('View in Month')
+            grid = wait_for_text('Today')
+            count, = [int(match[1]) for n in grid if n['selected'] == 'true'
+                      and (match := re.fullmatch(r'.+, (\d+) items?', n['content-desc']))]
+            call('shell', 'input', 'swipe', '520', '1830', '520', '850', '300')
+            visible = wait_for_text('Skip if more than a minute late')
+            titles = [n['text'] for n in visible]
+            if 'Forest walk' not in titles or 'Event · Weekly' not in titles or 'Weekend walk' in titles:
+                raise ValueError('History opened the wrong event in Month')
+            print('CALENDAR_SKIPPED ' + json.dumps([skipped, links, count]))
             action('Upcoming')
             owner.step('series-start')
             action('Refresh')

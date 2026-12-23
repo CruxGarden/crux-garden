@@ -103,8 +103,17 @@ static bool approvals() {
     if (!offer.accept("games","steam",9,reply) || offer.remainingMs(now)!=30000 ||
         offer.remainingMs(now+29999)!=1 || offer.remainingMs(now+30000)!=0 ||
         offer.remainingMs(now+86400000)!=0 || offer.remainingMs(-1)!=0) return false;
+    if (offer.confirms("games","steam",10,reply) || offer.confirms("games","heroic",9,reply) ||
+        offer.confirms("films","steam",9,reply)) return false;
+    for (const auto &other:QList<QByteArray>{"","DENIED\n",reply+"\n","OFFER heroic "+token+tail,
+            "OFFER steam "+QByteArray(32,'0')+tail,
+            "OFFER steam "+token+" "+QByteArray::number(now+60000)+"\n"}) {
+        if (offer.confirms("games","steam",9,other)) return false;
+    }
+    if (!offer.confirms("games","steam",9,reply) || offer.remainingMs(now)!=30000) return false;
     const auto command=offer.take("games","steam",9);
-    if (command!="INSTALL steam "+token+"\n" || !offer.take("games","steam",9).isEmpty()) return false;
+    if (command!="INSTALL steam "+token+"\n" || offer.confirms("games","steam",9,reply) ||
+        !offer.take("games","steam",9).isEmpty()) return false;
 #ifdef Q_OS_LINUX
     if (!exchange("STATUS\n",reply,reply) || !exchange(command,"INSTALLED\n","INSTALLED\n",Peer::Delayed) ||
         !exchange(command,"FAILED\n","FAILED\n") || !exchange(command,{},{}) ||

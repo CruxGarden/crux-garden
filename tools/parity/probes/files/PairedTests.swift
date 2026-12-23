@@ -88,6 +88,32 @@ final class NavigationTests: XCTestCase {
       result.lifetime = .keepAlways
       add(result)
 
+      _ = try await step("skipped-start")
+      try tap("Refresh Calendar")
+      try tap("Activity")
+      try tap("Show skipped (2)")
+      XCTAssertTrue(app.buttons["Show all activity"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.staticTexts["Return maps"].exists)
+      XCTAssertTrue(app.staticTexts["Weekend walk"].exists)
+      XCTAssertFalse(app.staticTexts["Collect lanterns"].exists)
+      let skipped = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Skipped ·")).count
+      let links = app.buttons.matching(NSPredicate(format: "label == %@", "View in Month")).count
+      XCTAssertTrue(app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH %@", "Next · Forest walk ·")).firstMatch.exists)
+      try tap("View in Month")
+      XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 8))
+      let markedDay = try XCTUnwrap(days("1 item").allElementsBoundByIndex.first { $0.isSelected })
+      let selected = try selectedCount(markedDay)
+      if !app.staticTexts["Forest walk"].isHittable { app.swipeUp() }
+      XCTAssertTrue(app.staticTexts["Forest walk"].waitForExistence(timeout: 8))
+      XCTAssertTrue(app.staticTexts["Weekly"].exists)
+      XCTAssertTrue(app.staticTexts["Skip if more than a minute late"].exists)
+      XCTAssertFalse(app.staticTexts["Weekend walk"].exists)
+      let reviewed = XCTAttachment(string: "[\(skipped),\(links),\(selected)]")
+      reviewed.name = "calendar-skipped"
+      reviewed.lifetime = .keepAlways
+      add(reviewed)
+      if !app.buttons["Agenda"].isHittable { app.swipeDown() }
       try tap("Agenda")
       _ = try await step("series-start")
       try tap("Refresh Calendar")

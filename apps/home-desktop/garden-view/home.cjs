@@ -107,9 +107,34 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
   };
 }
 
-async function browserCommand(owner, input, tag, shelf) {
+async function browserCommand(owner, input, tag, shelf, ticket) {
   if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
   const windowed = !!shelf;
+  async function write(msg) {
+    const reply = ticket
+      ? await owner.browserWrite(msg, ticket, input.op)
+      : await owner.request(msg);
+    if (!reply || reply.progress) return [409];
+    if (reply.error) return [422];
+    const data = snapshot(reply);
+    if (ticket && reply.history) data.history = reply.history;
+    return [200, data];
+  }
+  if (input?.op === 'undo' || input?.op === 'redo') {
+    if (
+      !ticket ||
+      !windowed ||
+      Object.keys(input).length !== 2 ||
+      typeof input.revision !== 'string'
+    )
+      return [400];
+    return write({
+      op: input.op,
+      revision: input.revision,
+      windowed: true,
+      browser: true,
+    });
+  }
   const state =
     input && windowed
       ? await owner.browserContext(input)
@@ -166,7 +191,7 @@ async function browserCommand(owner, input, tag, shelf) {
         return [400];
       value = { title: input.title };
     }
-    const changed = await owner.request({
+    return write({
       windowed,
       browser: windowed,
       op: op === 'restore' ? 'trash' : op,
@@ -175,7 +200,6 @@ async function browserCommand(owner, input, tag, shelf) {
       expectedParent: parent,
       value,
     });
-    return changed.error ? [422] : [200, snapshot(changed)];
   }
   if (
     !['create', 'edit'].includes(input.op) ||
@@ -208,7 +232,7 @@ async function browserCommand(owner, input, tag, shelf) {
       description: input.text,
     };
   } else if (target.text === undefined) return [400];
-  const result = await owner.request({
+  return write({
     windowed,
     browser: windowed,
     op: input.op,
@@ -216,7 +240,6 @@ async function browserCommand(owner, input, tag, shelf) {
     revision: state.revision,
     value,
   });
-  return result.error ? [422] : [200, snapshot(result)];
 }
 
 function serialQueue() {
@@ -767,6 +790,9 @@ async function startHome(
           req.headers['if-none-match'],
           path === '/api/shelf'
             ? { id, start, query, project: params.get('view') === 'files' }
+            : undefined,
+          !phone && input && path === '/api/shelf'
+            ? req.headers['x-home-history']
             : undefined,
         );
         // Even a rejected owner mutation advances its revision.

@@ -6184,3 +6184,121 @@ test('Files preview serves only current local originals and never extends a phon
   assert.equal((await read(link)).status, 409);
   assert.equal((await read(path(item, trash.revision))).status, 404);
 });
+
+test('Browser history can only reverse unbroken edits in the same local tab', async (t) => {
+  const { home, call, code } = await phoneSession(t);
+  const { token } = await call('/api/pair', code, {});
+  const { origin, hash } = new URL(home.url);
+  const headers = {
+    Authorization: 'Bearer ' + hash.slice(1),
+    'Content-Type': 'application/json',
+  };
+  const get = async () =>
+    (await fetch(origin + '/api/shelf', { headers })).json();
+  const post = (input, ticket = 'start', path = '/api/shelf') =>
+    fetch(origin + path, {
+      headers: { ...headers, 'X-Home-History': ticket },
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  let current = await get();
+  const root = current.items[0].id;
+  async function write(input, ticket = current.history?.ticket) {
+    const response = await post(
+      { ...input, revision: current.revision },
+      ticket,
+    );
+    assert.equal(response.status, 200);
+    current = await response.json();
+    assert.ok(current.history.ticket && current.history.ticket !== ticket);
+  }
+  const leaf = {
+    op: 'create',
+    id: root,
+    title: 'Leaf',
+    text: 'Alpha',
+    garden: false,
+  };
+  await write(leaf);
+  const id = current.focus,
+    old = current.history.ticket;
+  assert.equal(current.history.undo, 'create');
+  assert.equal((await get()).history, undefined);
+  await write({ op: 'edit', id, text: 'Beta' });
+  await write({ op: 'rename', id, parent: root, title: 'Petal' });
+  const undo = () => ({ op: 'undo', revision: current.revision });
+  assert.equal((await call('/api/shelf', token, undo())).status, 403);
+  assert.equal((await post(undo(), old)).status, 409);
+  assert.equal(
+    (await post({ ...undo(), id }, current.history.ticket)).status,
+    400,
+  );
+  assert.equal(
+    (await post(undo(), current.history.ticket, '/api/files')).status,
+    400,
+  );
+  await write({ op: 'undo' });
+  assert.equal(current.items.find((i) => i.id === id).title, 'Leaf');
+  assert.equal(current.history.redo, 'rename');
+  await write({ op: 'undo' });
+  assert.equal(current.items.find((i) => i.id === id).text, 'Alpha');
+  await write({ op: 'undo' });
+  assert.ok(!current.items.some((i) => i.id === id));
+  assert.equal(current.history.undo, undefined);
+  await write({ op: 'redo' });
+  assert.equal(current.focus, id);
+  await write({ op: 'edit', id, text: 'Gamma' });
+  assert.equal(current.history.redo, undefined);
+  assert.equal(
+    (await post({ ...undo(), op: 'redo' }, current.history.ticket)).status,
+    409,
+  );
+  // Undo the restore independently from the original move to Trash.
+  await write({ ...leaf, title: 'Canopy', text: '', garden: true });
+  const parent = current.focus;
+  const findLeaf = () => current.items.find((item) => item.id === id);
+  await write({ op: 'syncTags', id, parent: root, text: 'dawn' });
+  await write({ op: 'move', id, parent: root, to: parent });
+  await write({ op: 'trash', id, parent });
+  assert.equal(findLeaf(), undefined);
+  await write({ op: 'restore', id, parent });
+  assert.equal(current.history.undo, 'restore');
+  assert.equal(findLeaf().parent, parent);
+  await write({ op: 'undo' });
+  assert.equal(findLeaf(), undefined);
+  assert.equal(current.history.undo, 'trash');
+  await write({ op: 'undo' });
+  assert.equal(findLeaf().parent, parent);
+  await write({ op: 'undo' });
+  assert.equal(findLeaf().parent, root);
+  assert.deepEqual(findLeaf().tags, ['dawn']);
+  await write({ op: 'undo' });
+  assert.deepEqual(findLeaf().tags ?? [], []);
+  await write({ op: 'redo' });
+  assert.deepEqual(findLeaf().tags, ['dawn']);
+  assert.equal(findLeaf().text, 'Gamma');
+
+  const prior = current.history.ticket;
+  await write({ ...leaf, title: 'Other tab' }, 'start');
+  assert.equal((await post(undo(), prior)).status, 409);
+  await write({ op: 'undo' });
+  assert.equal(current.history.undo, undefined);
+  assert.equal((await post(undo(), current.history.ticket)).status, 409);
+  const desktop = await home.request({
+    op: 'edit',
+    id,
+    revision: current.revision,
+    value: 'Native',
+  });
+  assert.ok(!desktop.error);
+  assert.equal(
+    (
+      await post(
+        { op: 'redo', revision: desktop.revision },
+        current.history.ticket,
+      )
+    ).status,
+    409,
+  );
+  assert.equal((await get()).items.find((i) => i.id === id).text, 'Native');
+});

@@ -37,6 +37,17 @@ internal class CalendarPanel(
     private val history = control("History") { show(Timeline.HISTORY) }
     private val tabs = listOf(upcoming, month, history)
     private var timeline = Timeline.UPCOMING
+    private var skippedOnly = false
+    private val skippedFilter = control("") {
+        if (active && !writing && inHistory && agenda != null) {
+            skippedOnly = !skippedOnly
+            render()
+            list.setSelection(0)
+        }
+    }.apply { visibility = GONE }
+    private val skippedHint = label(
+        "Home skips these occurrences when they are more than a minute late. Only recent activity is kept.", 14
+    ).apply { setTextColor(style.quiet); visibility = GONE }
     private var selectedDay = LocalDate.now()
     private val monthHeader = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
     // Let the grid scroll away with the agenda on short screens.
@@ -81,6 +92,8 @@ internal class CalendarPanel(
         }, full, wrap)
         panel.addView(notice, full, wrap)
         panel.addView(recovery, full, wrap)
+        panel.addView(skippedFilter, full, wrap)
+        panel.addView(skippedHint, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
         show(Timeline.UPCOMING)
     }
@@ -122,6 +135,9 @@ internal class CalendarPanel(
         agenda = null
         unconfirmed = null
         showRecovery()
+        skippedFilter.text = ""
+        skippedFilter.visibility = GONE
+        skippedHint.visibility = GONE
         selectedDay = LocalDate.now()
         monthHeader.removeAllViews()
         monthHeader.visibility = GONE
@@ -142,6 +158,7 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
+        skippedFilter.isEnabled = active && !writing && agenda != null
         for (button in tabs + listOf(newItem, newTimer, ask)) {
             button.visibility = if (agenda == null) GONE else VISIBLE
             button.isEnabled = agenda != null && !writing
@@ -235,6 +252,7 @@ internal class CalendarPanel(
 
     private fun show(value: Timeline) {
         timeline = value
+        skippedOnly = false
         for ((index, button) in tabs.withIndex()) {
             button.isSelected = index == value.ordinal
         }
@@ -328,6 +346,21 @@ internal class CalendarPanel(
         if (!inHistory && nextTimer(data) > 0) postDelayed(countdown, 1000)
         val source = data.getJSONArray(if (inHistory) "history" else "items")
         val items = List(source.length()) { source.getJSONObject(it) }
+        val skipped = if (inHistory) items.filter { it.getString("state") == "skipped" } else emptyList()
+        skippedFilter.visibility = if (skippedOnly || skipped.isNotEmpty()) VISIBLE else GONE
+        skippedFilter.text = if (skippedOnly) "Show all activity" else "Show skipped (${skipped.size})"
+        skippedHint.visibility = if (skippedOnly) VISIBLE else GONE
+        // A recurring schedule can be renamed or snoozed. Only offer a later
+        // occurrence from this snapshot, never a title match or a guessed date.
+        val schedules = data.getJSONArray("items")
+        val byId = if (skipped.isEmpty()) emptyMap() else (0 until schedules.length()).associate {
+            val item = schedules.getJSONObject(it)
+            item.getString("id") to item
+        }
+        fun nextDelivery(row: JSONObject): JSONObject? {
+            if (row.optString("state") != "skipped") return null
+            return byId[row.getString("id")]?.takeIf { it.getLong("occurrence") > row.getLong("occurrence") }
+        }
         monthHeader.removeAllViews()
         monthHeader.visibility = if (timeline == Timeline.MONTH) VISIBLE else GONE
         val rows = if (timeline == Timeline.MONTH) {
@@ -335,11 +368,12 @@ internal class CalendarPanel(
             val groups = items.groupBy { grid.day(it.getLong("at")) }
             drawMonth(grid, groups.mapValues { it.value.size })
             groups[selectedDay].orEmpty()
-        } else items
+        } else if (skippedOnly) skipped else items
         val due = data.getJSONArray("due").length()
         notice.text = when {
             timeline == Timeline.MONTH && due > 0 -> "$due due now in Upcoming"
             timeline == Timeline.MONTH -> ""
+            rows.isEmpty() && skippedOnly -> "No skipped items in recent activity."
             rows.isEmpty() -> if (inHistory) "No activity yet." else "No upcoming items."
             due > 0 -> "$due due now"
             else -> ""
@@ -351,7 +385,7 @@ internal class CalendarPanel(
             override fun getCount() = rows.size
             override fun getItem(i: Int) = rows[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun isEnabled(i: Int) = !inHistory
+            override fun isEnabled(i: Int) = !inHistory || nextDelivery(getItem(i)) != null
             override fun areAllItemsEnabled() = !inHistory
             override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
                 val row = getItem(i)
@@ -375,6 +409,8 @@ internal class CalendarPanel(
                     addView(label("").apply { setTextColor(style.quiet) })
                     addView(label("", 14).apply { setTextColor(style.quiet) })
                     addView(label("", 14).apply { setTextColor(style.quiet) })
+                    addView(label("", 14).apply { setTextColor(style.quiet) })
+                    addView(control("View in Month") {})
                     style.control(this, 16)
                 }
                 (line.getChildAt(0) as TextView).text = row.getString("title")
@@ -407,6 +443,27 @@ internal class CalendarPanel(
                         else -> ""
                     }
                     visibility = if (text.isEmpty()) GONE else VISIBLE
+                }
+                val next = nextDelivery(row)
+                (line.getChildAt(5) as TextView).apply {
+                    text = when {
+                        next != null -> "Next · " +
+                            (if (row.getString("title") == next.getString("title")) "" else next.getString("title") + " · ") +
+                            format.format(Date(next.getLong("at")))
+                        row.optString("missed") == "skip" -> "Skip if more than a minute late"
+                        else -> ""
+                    }
+                    visibility = if (text.isEmpty()) GONE else VISIBLE
+                }
+                line.getChildAt(6).apply {
+                    visibility = if (next == null) GONE else VISIBLE
+                    if (next == null) setOnClickListener(null)
+                    else setOnClickListener {
+                        if (active && !writing && inHistory && agenda === data) {
+                            selectedDay = AgendaMonth(selectedDay).day(next.getLong("at"))
+                            show(Timeline.MONTH)
+                        }
+                    }
                 }
                 return line
             }

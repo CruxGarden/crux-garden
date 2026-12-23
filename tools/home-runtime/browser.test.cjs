@@ -2695,7 +2695,74 @@ test('Files preview shows inert code and small images in Files and Atlas Meta', 
     (await page.locator('article img, article pre').count()) === 0;
   assert.equal(unsupported, true);
   t.diagnostic(
-    'FILE_PREVIEW_UI ' +
+    'FILES_UI ' +
       JSON.stringify({ 'local-preview': [inert, length, width, unsupported] }),
   );
+});
+
+test('Files history reverses saved changes, preserves typing undo and stops at a desktop edit', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-history-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(8500);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const replay = [];
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/api/shelf')) {
+      const { op } = req.postDataJSON();
+      if (['undo', 'redo'].includes(op)) replay.push(op);
+    }
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.goto(home.url);
+  await button('New Crux').click();
+  await page.getByLabel('Name').fill('Leaf');
+  await page.getByLabel('Note').fill('First verse');
+  await button('Save').click();
+  await button('Undo creation').waitFor();
+  const initial = await home.request({ op: 'read' });
+  const id = initial.rows.find((x) => x.title === 'Leaf').id;
+  await button('Undo creation').click();
+  await button('Redo creation').click();
+  await button('Edit note').click();
+  const note = page.getByLabel('Note');
+  await note.fill('Second verse');
+  await note.press('End');
+  await note.press('x');
+  await note.press('ControlOrMeta+z');
+  assert.equal(await note.inputValue(), 'Second verse');
+  await button('Save').click();
+  await button('Undo note edit').waitFor();
+  await page.locator('article .note').click();
+  await page.keyboard.press('Control+z');
+  await button('Redo note edit').waitFor();
+  const first = await page.locator('article .note').innerText();
+  await page.keyboard.press('Control+Shift+z');
+  await button('Undo note edit').waitFor();
+  const second = await page.locator('article .note').innerText();
+  const saved = await home.request({ op: 'read' });
+  const same = saved.rows.some((x) => x.id === id && x.description === second);
+  await home.request({
+    op: 'edit',
+    id,
+    value: 'Desktop verse',
+    revision: saved.revision,
+  });
+  await page.getByText('Desktop verse', { exact: true }).waitFor();
+  const count = await page
+    .getByRole('button', { name: /^(Undo|Redo) / })
+    .count();
+  const result = [first, second, same, count];
+  assert.deepEqual(result, ['First verse', 'Second verse', true, 0]);
+  assert.deepEqual(replay, ['undo', 'redo', 'undo', 'redo']);
+  assert.deepEqual(errors, []);
+  t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-history': result }));
 });

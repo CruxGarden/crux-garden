@@ -1199,6 +1199,10 @@ async function openFiles(
       }
       return canOrganize();
     }
+    // Only the last local writing tab can replay its own uninterrupted run.
+    // Key by the actual bounded stack entries. Never copy note bodies or
+    // expose an inverse command (or another client's stack) to the browser.
+    let browserHistory;
     function recordUndo(inverse) {
       if (!inverse.length) return;
       undo.push(inverse);
@@ -3371,6 +3375,36 @@ async function openFiles(
         if (textName(detail.title) && typeof detail.text === 'string')
           return { text: detail.text, truncated: !!detail.truncated };
         return {};
+      },
+      async browserWrite(msg, ticket, action) {
+        const entries =
+          browserHistory?.ticket === ticket &&
+          browserHistory?.revision === revision
+            ? browserHistory.entries
+            : new WeakMap();
+        const reversing = msg.op === 'undo';
+        const replay = reversing || msg.op === 'redo';
+        const [from, to] = reversing ? [undo, redo] : [redo, undo];
+        if (msg.revision !== revision || (replay && (pending || staged)))
+          return null;
+        const label = replay ? entries.get(from.at(-1)) : action;
+        if (!label) return null;
+        const previous = to.at(-1);
+        const result = deliver(
+          await request(replay ? { ...msg, id: root } : msg),
+        );
+        if (result.error || result.progress) return result;
+        const entry = to.at(-1);
+        if (entry?.length && entry !== previous) entries.set(entry, label);
+        browserHistory = { ticket: randomUUID(), revision, entries };
+        return {
+          ...result,
+          history: {
+            ticket: browserHistory.ticket,
+            undo: entries.get(undo.at(-1)),
+            redo: entries.get(redo.at(-1)),
+          },
+        };
       },
       async browserContext(input) {
         if (!paged) return request({ op: 'read', browser: true });

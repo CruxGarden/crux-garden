@@ -17,12 +17,19 @@ struct HomeAgenda: Decodable {
   }
 
   struct Record: Decodable {
-    let title, state, kind: String
+    let id, title, state, kind: String
     let at, occurrence: Int64
   }
 
   let items: [Item]
   let history: [Record]
+
+  // Home may have renamed, snoozed or cancelled the series since it skipped.
+  // Only link to a later occurrence that is actually in this snapshot.
+  func nextDelivery(after event: Record) -> Item? {
+    guard event.state == "skipped" else { return nil }
+    return items.first { $0.id == event.id && $0.occurrence > event.occurrence }
+  }
 }
 
 struct TimerReview: Decodable {
@@ -116,6 +123,7 @@ struct PairedCalendar: View {
   @State private var timer = TimerDraft()
   private enum Timeline { case agenda, month, activity }
   @State private var timelineView = Timeline.agenda
+  @State private var skippedOnly = false
   @State private var selectedDay = Date()
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
@@ -132,6 +140,7 @@ struct PairedCalendar: View {
     cancellation = nil
     notice = ""
     timelineView = .agenda
+    skippedOnly = false
     selectedDay = Date()
     closeEditor()
   }
@@ -386,6 +395,9 @@ struct PairedCalendar: View {
         Text(item.repeat.capitalized + (item.condition == "always" ? "" : " · " + item.condition))
           .font(.footnote).foregroundStyle(style.color(\.quiet))
       }
+      if item.missed == "skip" {
+        Text("Skip if more than a minute late").font(.footnote).foregroundStyle(style.color(\.quiet))
+      }
       ViewThatFits(in: .horizontal) {
         HStack { actions(item) }
         VStack(alignment: .leading) { actions(item) }
@@ -470,22 +482,46 @@ struct PairedCalendar: View {
     ForEach(selected) { item in row(item) }
   }
 
+  @ViewBuilder private func activity(_ snapshot: HomeAgenda) -> some View {
+    let skipped = snapshot.history.filter { $0.state == "skipped" }
+    let records = skippedOnly ? skipped : snapshot.history
+    if skippedOnly || !skipped.isEmpty {
+      Button(skippedOnly ? "Show all activity" : "Show skipped (\(skipped.count))") {
+        skippedOnly.toggle()
+      }.buttonStyle(PlasmaButton(style: style))
+      if skippedOnly {
+        Text("Home skips these occurrences when they are more than a minute late. Only recent activity is kept.")
+          .font(.footnote).foregroundStyle(style.color(\.quiet))
+      }
+    }
+    if records.isEmpty { Text(skippedOnly ? "No skipped items in recent activity." : "No activity yet.") }
+    ForEach(records.indices, id: \.self) { index in
+      let event = records[index]
+      VStack(alignment: .leading, spacing: 5) {
+        Text(event.title).font(.headline)
+        Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
+        Text(event.kind.capitalized + " · Scheduled for " + timestamp(event.occurrence))
+          .font(.footnote).foregroundStyle(style.color(\.quiet))
+        if let next = snapshot.nextDelivery(after: event) {
+          Text("Next · " + (next.title == event.title ? "" : next.title + " · ") + timestamp(next.at))
+            .font(.subheadline)
+          Button("View in Month") {
+            selectedDay = Date(timeIntervalSince1970: Double(next.at) / 1000)
+            timelineView = .month
+          }.buttonStyle(PlasmaButton(style: style))
+            .accessibilityHint(next.title + " · " + timestamp(next.at))
+        }
+      }
+    }
+  }
+
   @ViewBuilder private func timeline(_ snapshot: HomeAgenda) -> some View {
     PlasmaSegments(style: style, selection: $timelineView,
                    items: [("Agenda", .agenda), ("Month", .month), ("Activity", .activity)])
     if timelineView == .month, let month = AgendaMonth(selected: selectedDay) {
       calendarGrid(month, snapshot)
     } else if timelineView == .activity {
-      if snapshot.history.isEmpty { Text("No activity yet.") }
-      ForEach(snapshot.history.indices, id: \.self) { index in
-        let event = snapshot.history[index]
-        VStack(alignment: .leading, spacing: 5) {
-          Text(event.title).font(.headline)
-          Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
-          Text(event.kind.capitalized + " · Scheduled for " + timestamp(event.occurrence))
-            .font(.footnote).foregroundStyle(style.color(\.quiet))
-        }
-      }
+      activity(snapshot)
     } else {
       if snapshot.items.isEmpty { Text("No upcoming schedules.") }
       ForEach(snapshot.items) { item in row(item) }
@@ -541,7 +577,8 @@ struct PairedCalendar: View {
             }
           }
         }.disabled(pending != nil && !polling)
-      }.id(screen).scrollDismissesKeyboard(.interactively)
+      }.id(screen).id(timelineView).scrollDismissesKeyboard(.interactively)
+        .onChange(of: timelineView) { skippedOnly = false }
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(.dark)

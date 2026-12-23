@@ -331,13 +331,31 @@ public:
 #ifdef HOME_DEVICE
         // Only the focused owner guide polls. Leave the guide and its focus
         // alone on absent or unrelated offers, including during a VT switch.
-        if (state!="missing" && state!="installFailed" && state!="approvalExpired") return;
+        if (state!="missing" && state!="installFailed" && state!="approvalExpired" && state!="approvalLost") return;
         if (!active) return probe.cancel();
         if (!canInstall()) return;
         probe.request("STATUS\n",[this,request=generation,prior=state](const QByteArray &reply) {
             if (request!=generation || state!=prior || !canInstall() || tvAvailable()) return;
             if (approval.accept(role,client,generation,reply)) tickApproval();
         });
+#else
+        Q_UNUSED(active)
+#endif
+    }
+    Q_INVOKABLE void checkHeldOffer(bool active) {
+#ifdef HOME_DEVICE
+        if (state!="approved") return;
+        probe.cancel();
+        if (!active || !canInstall()) return;
+        // The owner can withdraw the offer or start another review while
+        // this panel is open. Require a fresh selection for any replacement.
+        const auto checked=[this,request=generation](const QByteArray &reply) {
+            if (request!=generation || state!="approved" || approval.confirms(role,client,request,reply)) return;
+            const bool expired=!approval.remainingMs();
+            cancelReview();
+            update(expired ? "approvalExpired" : "approvalLost");
+        };
+        if (!probe.request("STATUS\n",checked)) checked({});
 #else
         Q_UNUSED(active)
 #endif
@@ -355,6 +373,7 @@ public:
     Q_INVOKABLE void installApproved() {
 #ifdef HOME_DEVICE
         if (state!="approved") return;
+        probe.cancel();
         reviewDeadline.stop();
         if (!approvedFor(role,client)) { approval={}; return update("installFailed"); }
         const auto command=approval.take(role,client,generation);

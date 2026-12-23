@@ -426,11 +426,34 @@ async function main() {
           await api('devices', { op: 'calendar', id: phone.id, enabled: true });
         },
       ]);
-      let series, delivery;
-      steps.push(['series-start', async () => {
+      let missed;
+      steps.push(['skipped-start', async () => {
         const { items } = await api('agenda', { op: 'list' });
         assert.equal(items.length, 3);
         for (const { id, occurrence, revision } of items)
+          await api('agenda', { op: 'cancel', id, occurrence, revision });
+        const late = Date.now() - 3_600_000;
+        await api('agenda', {
+          op: 'add', kind: 'reminder', title: 'Return maps', at: late, missed: 'skip',
+        });
+        const { items: [walk] } = await api('agenda', {
+          op: 'add', kind: 'event', title: 'Weekend walk', at: late, repeat: 'weekly', missed: 'skip',
+        });
+        // Only the schedule identity still connects the skipped occurrence
+        // to its new title. A different event now uses the old title.
+        await api('agenda', {
+          op: 'edit', id: walk.id, occurrence: walk.occurrence, revision: walk.revision, title: 'Forest walk',
+        });
+        missed = await api('agenda', {
+          op: 'add', kind: 'event', title: 'Weekend walk', at: Date.now() + 2 * 86_400_000,
+        });
+        assert.equal(missed.history.filter((event) => event.state === 'skipped').length, 2);
+      }]);
+      let series, delivery;
+      steps.push(['series-start', async () => {
+        // Reviewing the next occurrence must leave schedules and history untouched.
+        assert.deepEqual(await api('agenda', { op: 'list' }), missed);
+        for (const { id, occurrence, revision } of missed.items)
           await api('agenda', { op: 'cancel', id, occurrence, revision });
         const added = await api('agenda', {
           op: 'add', kind: 'task', title: 'Water seedlings',

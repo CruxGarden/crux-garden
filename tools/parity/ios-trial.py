@@ -89,7 +89,7 @@ def main():
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     if runtime and calendar_only:
-        pending = {"calendar-ui"}
+        pending = {"calendar-ui", "calendar-skipped"}
     elif runtime and review_only:
         pending = {"review-access"}
     for test in json.loads((screens / "manifest.json").read_text()):
@@ -101,6 +101,8 @@ def main():
                     print("REVIEW_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "calendar-ui":
                     print("CALENDAR_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "calendar-skipped":
+                    print("CALENDAR_SKIPPED " + json.dumps(json.loads(source.read_text())))
                 elif name == "calendar-counts":
                     print("HOUSEHOLD_MONTH " + json.dumps(json.loads(source.read_text())))
                 else:

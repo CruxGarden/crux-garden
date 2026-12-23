@@ -44,6 +44,21 @@ Item {
         property var offer:({valid:true})
         property int setupProbes:0
         property bool waiting:false
+        property int heldProbes:0
+        property bool checkingHeld:false
+        property bool ownerAvailable:true
+        function checkHeldOffer(active) {
+            checkingHeld=active
+            if (active) {
+                heldProbes++
+                if (!ownerAvailable) replyToHeld(false)
+            }
+        }
+        function replyToHeld(same) {
+            if (!checkingHeld) return
+            checkingHeld=false
+            if (!same) status="approvalLost"
+        }
         function checkSetupOffer(active) {
             waiting=active
             if (active) setupProbes++
@@ -138,6 +153,9 @@ Item {
             root.appHandoff.offer={valid:true}
             root.appHandoff.setupProbes=0
             root.appHandoff.waiting=false
+            root.appHandoff.heldProbes=0
+            root.appHandoff.checkingHeld=false
+            root.appHandoff.ownerAvailable=true
         }
         function cleanup() {
             panel.close()
@@ -328,6 +346,9 @@ Item {
             keyClick(Qt.Key_Return)
             compare(session.installs,1)
             compare(session.status,"installing")
+            verify(!session.checkingHeld)
+            session.replyToHeld(false)
+            compare(session.status,"installing")
             verify(!control("companionInstallConfirm").enabled)
             verify(!control("companionOpen").enabled)
             verify(!control("companionOpen").visible)
@@ -344,6 +365,81 @@ Item {
             keyClick(Qt.Key_Select)
             compare(root.launched,data.id)
             compare(session.launches,1)
+        }
+        function test_tvWithdrawnBeforeReview() {
+            const session=root.appHandoff
+            session.held="jellyfin"
+            tv("films")
+            session.ownerAvailable=false
+            keyClick(Qt.Key_Select)
+            compare(session.status,"approvalLost")
+            verify(!panel.reviewingInstall && !panel.approved)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            verify(control("companionSetup").visible)
+            verify(!panel.approvalTime)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            tryCompare(session,"waiting",true,500)
+            session.ownerAvailable=true
+            session.replyToSetup()
+            focused("companionOpen")
+            verify(panel.approved && !panel.reviewingInstall)
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvChangedDuringReview() {
+            const session=root.appHandoff
+            session.held="steam"
+            session.approvalSeconds=42
+            tv()
+            panel.choose(3)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("companionInstallConfirm")
+            compare(session.heldProbes,1)
+            session.replyToHeld(true)
+            verify(control("companionInstallConfirm").activeFocus)
+            verify(panel.approvalTime.includes("0:42"))
+            tryCompare(session,"heldProbes",2,4000)
+            // A fresh approval for the same app cannot replace this review.
+            session.replyToHeld(false)
+            focused("companionOpen")
+            verify(!panel.reviewingInstall && !panel.approved)
+            verify(panel.helper.includes("approval") && !panel.approvalTime)
+            panel.confirmInstall()
+            compare(session.installs,0)
+            session.approvalSeconds=119
+            keyClick(Qt.Key_Select)
+            verify(panel.approved && !panel.reviewingInstall)
+            verify(panel.approvalTime.includes("1:59"))
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvHeldCheckInterrupted() {
+            const session=root.appHandoff
+            session.held="jellyfin"
+            tv("music")
+            keyClick(Qt.Key_Select)
+            verify(session.checkingHeld)
+            root.active=false
+            verify(!session.checkingHeld)
+            session.replyToHeld(false)
+            compare(session.status,"approved")
+            root.active=true
+            verify(session.checkingHeld && !panel.reviewingInstall)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            verify(!session.checkingHeld)
+            tv()
+            session.replyToHeld(false)
+            compare(session.status,"ready")
+            focused("companion_gog")
+            compare(session.installs,0)
         }
         function test_tvInstallBackAndExpiry() {
             const session=root.appHandoff
@@ -368,6 +464,8 @@ Item {
             verify(control("companionApprovalTime").text.includes("0:05"))
             session.approvalSeconds=0
             session.status="approvalExpired"
+            verify(!session.checkingHeld)
+            session.replyToHeld(false)
             focused("companionOpen")
             verify(!panel.reviewingInstall)
             verify(panel.helper.includes("expired"))

@@ -82,7 +82,11 @@ def observe(work, target, *, review_only=False, lighting_only=False):
         snooze = single(output, 'CALENDAR_SNOOZE ')
         if len(snooze) != 3 or any(type(value) is not bool for value in snooze):
             raise ValueError('Invalid Calendar snooze observation')
-        return {'calendar-month': values, 'paired-retry': retry, 'paired-snooze': snooze}
+        skipped = single(output, 'CALENDAR_SKIPPED ')
+        if len(skipped) != 3 or any(type(n) is not int or n < 0 for n in skipped):
+            raise ValueError('Invalid Calendar skipped observation')
+        return {'calendar-month': values, 'paired-retry': retry, 'paired-snooze': snooze,
+                'paired-skipped': skipped}
     if review_only:
         return {'review-revocation': review_result(output)}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()

@@ -2,6 +2,12 @@
 
 **December 18, 2026 · Local preview.** Extends [one Home installation](0104-home-installation.md). The Qt app still owns the process lifetime. The installed service serves the built React client on loopback and uses one SQLite owner for Qt, web and paired edits. Sharing is initially off.
 
+## Undo in the local browser
+
+**December 23.** The local Files tab can reverse its own uninterrupted sequence of saves. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) retains up to 50 undo entries across clients. An opaque, rotating ticket marks the tab holding the latest save. A private weak map ties action names to the exact inverse entries issued to that tab. Reversal requires the current revision, matching ticket, and a matching top entry. An unrelated change ends the sequence. A new save clears Redo. Text fields keep their native shortcuts.
+
+The [loopback endpoint](../../apps/home-desktop/garden-view/home.cjs) accepts just the direction and revision in a replay request. It never accepts a command list, file path or destination for replay. The tab keeps its ticket only in memory and sends it in a request header. Reads cannot recover it. Paired clients cannot obtain or use it. A lost response causes the tab to refresh and discard its ticket. It never replays the request automatically.
+
 ## Original previews in the local browser
 
 **December 23.** The [Files and Atlas preview](../../apps/home-web/src/OriginalPreview.tsx) requests one currently selected original by ID and revision. Only the same-origin browser with the local owner token may use this read. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) reuses the Atlas visibility and content checks. The response contains either inert UTF-8 text with a truncation flag, a validated PNG or JPEG data URL with dimensions, or an empty object for unsupported formats. Neither storage paths nor arbitrary commands are request fields. Keep image data out of shelf and graph responses. Changing the selection or revision clears the displayed preview and aborts the previous request.
@@ -31,6 +37,8 @@ A [timer](../../apps/home-desktop/README.md#gyro-timers-and-voice) is a one-time
 **December 22 · Calendar retry.** After an uncertain new schedule submission a phone may hold that one packet in memory until the view closes, the app leaves the foreground, access ends or the user writes again. A fresh authorized read must precede an explicit retry. Send the original request unchanged. The owner checks the receipt against active entries and retained history. No background replay. This does not authorize retry of an appliance change. Committed external Calendar changes signal Qt to reread through its private pipe. No titles, times or device data travel in that signal.
 
 Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw all permissions.
+
+Both phone clients can filter recent Calendar activity to skipped occurrences. A later occurrence links to Month only when the same owner snapshot supplies a matching schedule ID with a newer occurrence. The phone uses its current delivery time, including snoozes, and never guesses the next date from a title. This path only reads the existing Calendar grant.
 
 ### Calendar alerts in the local browser
 

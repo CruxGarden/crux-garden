@@ -27,10 +27,11 @@ class HouseholdPairTests(unittest.TestCase):
         self.assertEqual(criteria['AC-calendar-4']['require'], ['ios->desktop', 'android->desktop'])
         self.assertEqual(criteria['AC-calendar-4']['expected'], [3, 2, False])
         self.assertEqual(criteria['AC-calendar-5']['expected'], [True, True, True])
+        self.assertEqual(criteria['AC-calendar-6']['expected'], [2, 1, 1])
 
     @patch('household_pair.run')
     def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
-        receipts = '\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]'
+        receipts = '\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]\nCALENDAR_SKIPPED [2,1,1]'
         run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,true]' + receipts]
         self.assertEqual(check_calendar(Path('/fresh'), 'ios'), {'calendar-month': [2, 1, 0, True]})
         run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,false]' + receipts]
@@ -40,12 +41,13 @@ class HouseholdPairTests(unittest.TestCase):
     @patch('household_pair.run')
     def test_calendar_ui_requires_selected_counts_and_today_from_the_fresh_trial(self, run):
         # Keep actual counts even when wrong. Only the criterion decides a match.
-        marker = 'CALENDAR_UI [2,3,0,false]\nCALENDAR_RETRY [3,4,true]\nCALENDAR_SNOOZE [false,true,false]'
+        marker = ('CALENDAR_UI [2,3,0,false]\nCALENDAR_RETRY [3,4,true]\n'
+                  'CALENDAR_SNOOZE [false,true,false]\nCALENDAR_SKIPPED [3,0,2]')
         for client in ('ios', 'android'):
             run.side_effect = ['', '', marker]
             self.assertEqual(observe(Path('/fresh'), client),
                              {'calendar-month': [2, 3, 0, False], 'paired-retry': [3, 4, True],
-                              'paired-snooze': [False, True, False]})
+                              'paired-snooze': [False, True, False], 'paired-skipped': [3, 0, 2]})
             self.assertEqual(run.call_args.kwargs['GARDEN_CALENDAR_TRIAL'], '1')
             self.assertEqual(run.call_args.args[-1], f'tools/parity/{client}-trial.py')
         for result in ['HOUSEHOLD_MONTH [1,0,1]', marker + '\n' + marker,
@@ -57,7 +59,7 @@ class HouseholdPairTests(unittest.TestCase):
 
     @patch('household_pair.run')
     def test_retry_needs_one_fresh_owner_observation(self, run):
-        month = 'CALENDAR_UI [2,1,0,true]\nCALENDAR_SNOOZE [true,true,true]\n'
+        month = 'CALENDAR_UI [2,1,0,true]\nCALENDAR_SNOOZE [true,true,true]\nCALENDAR_SKIPPED [2,1,1]\n'
         receipt = 'CALENDAR_RETRY [3,2,false]'
         for result in ['', receipt + '\n' + receipt, 'CALENDAR_RETRY [3,2,0]',
                        'CALENDAR_RETRY [true,2,false]', 'CALENDAR_RETRY [3,-1,false]']:
@@ -67,7 +69,7 @@ class HouseholdPairTests(unittest.TestCase):
 
     @patch('household_pair.run')
     def test_snooze_requires_one_fresh_boolean_triplet(self, run):
-        month = 'CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]\n'
+        month = 'CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SKIPPED [2,1,1]\n'
         valid = 'CALENDAR_SNOOZE [true,true,true]'
         for result in ['', valid + '\n' + valid, 'CALENDAR_SNOOZE [true,1,true]',
                        'CALENDAR_SNOOZE [true,true]', 'CALENDAR_SNOOZE [true,false,true,true]']:
@@ -75,12 +77,22 @@ class HouseholdPairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe(Path('/fresh'), 'android')
 
+    @patch('household_pair.run')
+    def test_skipped_needs_three_fresh_nonnegative_ui_counts(self, run):
+        prior = 'CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]\n'
+        valid = 'CALENDAR_SKIPPED [2,1,1]'
+        for result in ['', valid + '\n' + valid, 'CALENDAR_SKIPPED [2,true,1]',
+                       'CALENDAR_SKIPPED [2,1]', 'CALENDAR_SKIPPED [-1,1,1]']:
+            run.side_effect = ['', '', prior + result]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'ios')
+
     def test_mobile_pair_checks_use_live_runners(self):
         root = Path(__file__).resolve().parents[2]
         manifest = json.loads((root / 'parity.json').read_text())
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
-            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze'}),
+            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
         ]:

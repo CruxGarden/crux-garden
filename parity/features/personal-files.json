@@ -11,6 +11,14 @@
       "expected": [true, 4096, 1, true]
     },
     {
+      "id": "AC-personal-files-7",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-history",
+      "expect": "Undo and redo a creation and a note edit within one local Files tab. Preserve text undo and identity, then drop replay controls on an external change.",
+      "expected": ["First verse", "Second verse", true, 0]
+    },
+    {
       "id": "AC-personal-files-1",
       "level": "logic",
       "require": "all",

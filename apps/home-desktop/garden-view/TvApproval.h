@@ -70,6 +70,11 @@ public:
     bool matches(const QString &role,const QString &client,quint64 generation) const {
         return remainingMs()>0 && visit==generation && area==role && key==client;
     }
+    // A status check must never replace a reviewed nonce or renew its deadline.
+    bool confirms(const QString &role,const QString &client,quint64 generation,const QByteArray &reply) const {
+        return matches(role,client,generation) &&
+            reply=="OFFER "+key.toLatin1()+" "+nonce+" "+QByteArray::number(expiry)+"\n";
+    }
     QByteArray take(const QString &role,const QString &client,quint64 generation) {
         const bool ok=matches(role,client,generation);
         const auto token=std::exchange(nonce,{});

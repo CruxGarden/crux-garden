@@ -52,6 +52,8 @@ npm run --silent parity -- check --feature calendar --level pair --target 'ios->
 npm run --silent parity -- check --feature calendar --level pair --target 'android->desktop' --strict
 ```
 
+AC-calendar-6 filters two skipped occurrences on each phone. Only one still has a later occurrence on Home. The trial opens its new date after a rename, verifies one item there and checks that the owner's agenda is unchanged.
+
 AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-5 snoozes a daily task and renames it. The owner checks the exact snooze time, the original occurrence in completion history and the next local day. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
 
 The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Ten UI checks cover save retries, schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer and reminder sound. The audio test inspects the samples without playing them. CI also runs [Swift cancellation](../../apps/home-ios/tests/GyroReviewCheck.swift) and [Android delayed upload](../../apps/home-android/tests/ReviewUploadCheck.kt) checks without live services. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
@@ -300,6 +302,8 @@ Switch between Graph and Meta without losing selection. Assign two tags
 and find the same item once by a case-insensitive tag query. The shared
 checks cover these five outcomes. They leave gesture design and rendering
 to each client.
+
+The two web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and paired replay attempts.
 
 **Atlas Meta** shows dates in local time, a media type when known and a
 folder trail of up to three levels. The [browser check](../../tools/home-runtime/browser.test.cjs)

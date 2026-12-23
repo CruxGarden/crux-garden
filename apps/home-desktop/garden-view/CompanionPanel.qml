@@ -43,18 +43,19 @@ C.Popup {
     // against the current catalog and recheck the status on the next visit.
     property string returnInstallClient:""
     readonly property bool expired:television && status==="approvalExpired"
+    readonly property bool approvalLost:television && status==="approvalLost"
     readonly property string approvalTime:{
         if (!approved) return ""
         const seconds=appHandoff.approvalSeconds
         return "Owner approval expires in "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+"."
     }
-    readonly property bool checkInstall:television && (expired || status==="installFailed" || (status==="approved" && !approved))
+    readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
     property bool showingSetup:false
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
-    readonly property bool canSetup:television && (status==="missing" || status==="installFailed" || expired) &&
+    readonly property bool canSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
     property int setupChecks:0
@@ -69,6 +70,13 @@ C.Popup {
             ++panel.setupChecks
             appHandoff.checkSetupOffer(true)
         }
+    }
+    Timer {
+        // The original three-minute deadline bounds these read-only checks.
+        interval:3000; repeat:true
+        running:panel.approved && panel.opened && panel.host.active
+        onTriggered:if (running) appHandoff.checkHeldOffer(true)
+        onRunningChanged:if (!running) appHandoff?.checkHeldOffer(false)
     }
     readonly property bool running:television && status==="running"
     readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
@@ -92,6 +100,7 @@ C.Popup {
         if (status==="checking") return "Checking this computer…"
         if (approved) return approvalTime+" Choose Install to review this download."
         if (expired) return "Owner approval expired. Ask the owner to approve "+labels[client]+" again, then choose Check again."
+        if (approvalLost) return "Home couldn’t verify the owner’s approval for "+labels[client]+". Check again or ask the owner to review setup."
         if (installing) return games ?
             "Installation will continue if you browse other launchers or press Back. Reopen this panel to return to "+labels[client]+"." :
             "Press Back to leave. Installation will continue. Return here to check progress."
@@ -131,6 +140,8 @@ C.Popup {
     function reviewInstall() {
         if (!opened || !host.active || !approved) return
         if (!appHandoff.approvedFor(role,client)) { appHandoff.select(role,client); return }
+        appHandoff.checkHeldOffer(true)
+        if (!approved) return
         reviewingInstall=true
         view.contentY=0
         installCancel.forceActiveFocus(Qt.TabFocusReason)
@@ -285,6 +296,7 @@ C.Popup {
         function onActiveChanged() {
             if (television) {
                 if (!panel.host.active) panel.reviewingInstall=false
+                else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
                 panel.focusTV()
                 return
             }

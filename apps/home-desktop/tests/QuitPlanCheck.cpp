@@ -3,8 +3,10 @@
 #include "../garden-view/QuitPlan.h"
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QProcess>
 #include <QTemporaryDir>
+#include <cstdio>
 
 static int checkFrames() {
     const auto empty=readQuitPlan("{\"navigation\":{}}\r\n{\"quitAlerts\":[]}\r\n");
@@ -30,7 +32,8 @@ static int checkFrames() {
 
 static int checkOwner(const QString &node,const QString &host) {
     QTemporaryDir profile;
-    if (!profile.isValid()) return 5;
+    if (!profile.isValid() || !QDir(profile.path()).mkdir("Home-v1")) return 5;
+    const auto directory=profile.filePath("Home-v1");
     QProcessEnvironment env;
     for (const auto key:{"SystemRoot","WINDIR"})
         if (qEnvironmentVariableIsSet(key)) env.insert(key,qEnvironmentVariable(key));
@@ -42,14 +45,20 @@ static int checkOwner(const QString &node,const QString &host) {
                            {"at",second*1000+ms}};
     };
     QJsonArray items;
-    auto run=[&](QJsonArray commands,bool optIn,const QJsonArray &expected,bool wrongProfile=false) {
+    auto run=[&](const char *phase,QJsonArray commands,bool optIn,const QJsonArray &expected,bool wrongProfile=false) {
+        // Never log the private pipe, browser grant, or test profile path.
+        std::fprintf(stderr,"Starting Calendar handoff (%s)\n",phase);
+        std::fflush(stderr);
         QProcess child;
         auto launch=env;
         if (wrongProfile) launch.insert("CRUX_HOME_EXPECTED_PROFILE",QString(64,'0'));
         child.setProcessEnvironment(launch);
         child.setWorkingDirectory(profile.path());
-        child.start(node,{"--jitless",host,profile.path(),"off","home"});
-        if (!child.waitForStarted()) return false;
+        child.start(node,{"--jitless",host,directory,"off","home"});
+        if (!child.waitForStarted(10000)) {
+            std::fprintf(stderr,"Calendar owner launch failed for %s (%d)\n",phase,int(child.error()));
+            return false;
+        }
         int serial=0;
         for (const auto command:commands) {
             QJsonObject packet{{"v",1},{"id","household-"+QString::number(++serial)},
@@ -58,8 +67,15 @@ static int checkOwner(const QString &node,const QString &host) {
         }
         if (optIn) child.write(R"({"op":"quitAlerts"})" "\n");
         child.closeWriteChannel();
-        if (!child.waitForFinished(30000) || child.exitStatus()!=QProcess::NormalExit)
+        if (!child.waitForFinished(30000)) {
+            std::fprintf(stderr,"Calendar owner did not finish %s (%d)\n",phase,int(child.error()));
+            child.kill();
+            child.waitForFinished(5000);
             return false;
+        }
+        std::fprintf(stderr,"Calendar owner finished %s (exit %d, status %d)\n",phase,child.exitCode(),int(child.exitStatus()));
+        std::fflush(stderr);
+        if (child.exitStatus()!=QProcess::NormalExit) return false;
         const auto output=child.readAllStandardOutput();
         if (wrongProfile) return child.exitCode()!=0 && output.isEmpty();
         if (child.exitCode()!=0) return false;
@@ -77,15 +93,15 @@ static int checkOwner(const QString &node,const QString &host) {
     };
     // The first quit saves a reminder without exporting it. The next opt-in
     // must recover that reminder and coalesce another in the same UTC second.
-    if (!run({add(1)},false,{}) || items.size()!=1) return 6;
+    if (!run("opt-out",{add(1)},false,{}) || items.size()!=1) return 6;
     // A failed profile check must not issue a grant or any replacement plan.
-    if (!run({},true,{},true)) return 11;
-    if (!run({add(999),add(1100)},true,{second+1,second+2}) || items.size()!=3) return 7;
+    if (!run("profile rejection",{},true,{},true)) return 11;
+    if (!run("coalescing",{add(999),add(1100)},true,{second+1,second+2}) || items.size()!=3) return 7;
     QJsonArray cancel;
     for (const auto item:items)
         cancel.append(QJsonObject{{"op","cancel"},{"id",item.toObject()["id"]}});
-    if (!run(cancel,true,{}) || !items.isEmpty()) return 8;
-    if (!run({QJsonObject{{"op","list"}}},false,{}) || !items.isEmpty()) return 9;
+    if (!run("cancel",cancel,true,{}) || !items.isEmpty()) return 8;
+    if (!run("reopen",{QJsonObject{{"op","list"}}},false,{}) || !items.isEmpty()) return 9;
     return 0;
 }
 
@@ -96,6 +112,6 @@ int main(int argc,char **argv) {
     if (argc==1) return 0;
     if (argc!=3) return 10;
     const auto result=checkOwner(app.arguments().at(1),app.arguments().at(2));
-    if (!result) qInfo("Calendar quit export, coalescing, cancellation and reopen passed");
+    if (!result) std::fprintf(stderr,"Calendar quit export, coalescing, cancellation and reopen passed\n");
     return result;
 }

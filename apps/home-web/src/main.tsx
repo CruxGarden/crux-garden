@@ -4,7 +4,7 @@ import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
 import { Plasma, surfaceStyle, lightingAt } from './Plasma';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination, FolderTrail } from './Atlas';
@@ -21,7 +21,18 @@ type Item = {
   modifiable: boolean;
   canCreate: boolean;
 };
+type Replay = { op: 'undo' | 'redo'; revision: string };
+const changeNames = {
+  create: 'creation',
+  rename: 'rename',
+  edit: 'note edit',
+  syncTags: 'tag change',
+  move: 'move',
+  trash: 'move to Trash',
+  restore: 'restore',
+};
 type Garden = {
+  history?: { ticket: string; undo?: Draft['op']; redo?: Draft['op'] };
   progress?: unknown;
   shelf?: {
     ids: string[];
@@ -49,16 +60,22 @@ history.replaceState(location.hash ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
 async function files(
-  draft?: Draft,
+  draft?: Draft | Replay,
   revision?: string,
   params = '',
+  ticket?: string,
 ): Promise<Garden | null> {
   const response = await fetch('/api/shelf' + params, {
     method: draft ? 'POST' : 'GET',
     headers: {
       Authorization: 'Bearer ' + key,
       ...(revision ? { 'If-None-Match': '"' + revision + '"' } : {}),
-      ...(draft ? { 'Content-Type': 'application/json' } : {}),
+      ...(draft
+        ? {
+            'Content-Type': 'application/json',
+            'X-Home-History': ticket ?? 'start',
+          }
+        : {}),
     },
     body: draft ? JSON.stringify(draft) : undefined,
   });
@@ -126,6 +143,7 @@ function App() {
       window.addEventListener('beforeunload', guard);
       return () => window.removeEventListener('beforeunload', guard);
     }
+    if (saving) return;
     let previous = '',
       retry: number | undefined;
     const params =
@@ -150,7 +168,13 @@ function App() {
         report('');
         if (next) {
           previous = next.revision;
-          setGarden(next);
+          // Reads never issue a history ticket. Preserve it only for this
+          // tab while paging through the very same Files revision.
+          setGarden((old) =>
+            old?.revision === next.revision
+              ? { ...next, history: old.history }
+              : next,
+          );
         }
       } catch (e) {
         if (!active) return;
@@ -176,7 +200,7 @@ function App() {
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
     };
-  }, [editing, selected, query, start, reload]);
+  }, [editing, saving, selected, query, start, reload]);
   const items = garden?.items ?? [];
   const current = items.find((i) => i.id === selected) ?? items[0];
   const folder = current?.garden
@@ -243,16 +267,16 @@ function App() {
       garden: gardenType,
     });
   }
-  async function submit() {
-    if (!draft || saving) return;
+  async function submit(command: Draft | Replay | undefined = draft) {
+    if (!command || saving) return;
     save(true);
     try {
-      const next = await files(draft);
+      const next = await files(command, undefined, '', garden?.history?.ticket);
       if (next) {
         setGarden(next);
         setRestore(
-          draft.op === 'trash'
-            ? { ...draft, op: 'restore', revision: next.revision }
+          command.op === 'trash'
+            ? { ...command, op: 'restore', revision: next.revision }
             : undefined,
         );
         select(next.focus, false);
@@ -260,11 +284,58 @@ function App() {
         edit(undefined);
       }
     } catch (e) {
-      report(message(e));
+      if (command.op === 'undo' || command.op === 'redo') {
+        // A lost reply can mean the owner already applied the change.
+        // Refresh once and require another explicit edit before replay.
+        setGarden((old) => old && { ...old, history: undefined });
+        noteDrop(
+          'Couldn’t confirm that change. Check Files before continuing.',
+        );
+      } else report(message(e));
     } finally {
       save(false);
     }
   }
+  const history = !atlas && !draft ? garden?.history : undefined;
+  // Bind the shortcut in the same commit as its button. A fast Redo
+  // immediately after Undo must see the new revision before the next paint.
+  useLayoutEffect(() => {
+    if (!history || !garden || saving || uploading) return;
+    const revision = garden.revision;
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.altKey ||
+        !(e.ctrlKey || e.metaKey)
+      )
+        return;
+      const target = e.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        target.isContentEditable ||
+        (target !== document.body && !target.closest('.panes')) ||
+        target.closest('input,textarea,select,[role=textbox],dialog') ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const key = e.key.toLowerCase();
+      const op =
+        key === 'z'
+          ? e.shiftKey
+            ? 'redo'
+            : 'undo'
+          : key === 'y' && e.ctrlKey && !e.shiftKey
+            ? 'redo'
+            : undefined;
+      if (!op || !history?.[op]) return;
+      e.preventDefault();
+      void submit({ op, revision });
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  });
   return (
     <main
       data-light={light.nearest}
@@ -274,7 +345,7 @@ function App() {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           e.dataTransfer.dropEffect =
-            folder?.canCreate && !editing && !uploading && !atlas
+            folder?.canCreate && !editing && !saving && !uploading && !atlas
               ? 'copy'
               : 'none';
           drag(true);
@@ -287,7 +358,14 @@ function App() {
       onDrop={async (e) => {
         e.preventDefault();
         drag(false);
-        if (!folder?.canCreate || !garden || editing || uploading || atlas)
+        if (
+          !folder?.canCreate ||
+          !garden ||
+          editing ||
+          saving ||
+          uploading ||
+          atlas
+        )
           return;
         setUploading(true);
         noteDrop('Preparing files…');
@@ -352,12 +430,15 @@ function App() {
       {!garden && !error && <p role="status">Opening your Garden…</p>}
       {folder && current && garden && (
         <>
-          {!draft && restore && restore.revision === garden.revision && (
-            <div role="status" className="notice">
-              Moved {restore.title} to Trash.{' '}
-              <button onClick={() => edit(restore)}>Restore</button>
-            </div>
-          )}
+          {!draft &&
+            !saving &&
+            restore &&
+            restore.revision === garden.revision && (
+              <div role="status" className="notice">
+                Moved {restore.title} to Trash.{' '}
+                <button onClick={() => edit(restore)}>Restore</button>
+              </div>
+            )}
           <nav aria-label="Location">
             <button
               disabled={editing}
@@ -389,7 +470,7 @@ function App() {
               </button>
             ))}
           </nav>
-          <div className="panes">
+          <div className="panes" inert={saving && !editing}>
             <section aria-label="Files" hidden={!!draft}>
               <div className="actions">
                 <button className="primary" onClick={() => create(false)}>
@@ -409,6 +490,20 @@ function App() {
                     })
                   }
                 />
+                {(['undo', 'redo'] as const).map((op) => {
+                  const action = history?.[op];
+                  return action ? (
+                    <button
+                      key={op}
+                      disabled={saving || uploading}
+                      onClick={() =>
+                        void submit({ op, revision: garden.revision })
+                      }
+                    >
+                      {op === 'undo' ? 'Undo' : 'Redo'} {changeNames[action]}
+                    </button>
+                  ) : null;
+                })}
               </div>
               <input
                 type="search"
