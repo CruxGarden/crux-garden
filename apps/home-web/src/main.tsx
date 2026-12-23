@@ -55,7 +55,11 @@ type Draft = {
   text: string;
   revision: string;
 };
-const key = location.hash.slice(1) || sessionStorage.getItem('home') || '';
+// Consume the fixed desktop destination before the first render. Only the
+// normal credential survives a reload. No action or grant is encoded here.
+const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
+const key =
+  devicesLink?.[1] || location.hash.slice(1) || sessionStorage.getItem('home') || '';
 history.replaceState(location.hash ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
@@ -99,6 +103,7 @@ function localHour() {
 }
 
 function App() {
+  const [visitDevices, setVisitDevices] = useState(!!devicesLink);
   const [over, drag] = useState(false);
   const [dropStatus, noteDrop] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -414,7 +419,13 @@ function App() {
           {picker}
         </div>
         {garden && <Household token={key} />}
-        {garden && <Connections token={key} />}
+        {garden && (
+          <Connections
+            token={key}
+            visit={visitDevices}
+            visited={() => setVisitDevices(false)}
+          />
+        )}
       </header>
       {dropStatus && (
         <p className="notice" role="status">

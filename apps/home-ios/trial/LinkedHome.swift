@@ -88,7 +88,7 @@ private struct Link: Codable {
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
       case 400 where path == "/api/lights": throw SmartHomeIssue.stale
-      case 403: throw LinkError.access
+      case 401, 403: throw LinkError.access
       case 409: throw LinkError.conflict
       default: throw LinkError.rejected
       }
@@ -401,6 +401,7 @@ struct LinkedHome: View {
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
+            due.enabled = false
             history = HomeHistory()
             graphStart = 0
             lastFile = ""
@@ -408,8 +409,9 @@ struct LinkedHome: View {
             query = ""
             searching = false
             retryVisit = nil
-          } else if let location {
-            retryVisit = location
+          } else {
+            due.hide()
+            if let location { retryVisit = location }
           }
           interruption = rejected ? .revoked : .offline
           destination = nil

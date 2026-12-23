@@ -7,6 +7,7 @@ type Devices = {
   host?: string;
   active: boolean;
   pending: boolean;
+  invitationId?: string;
   pairAgain?: boolean;
   code?: string;
   devices: {
@@ -18,9 +19,18 @@ type Devices = {
     appliances?: { ids: string[]; until: number };
   }[];
 };
-export function Connections({ token }: { token: string }) {
+export function Connections({
+  token,
+  visit,
+  visited,
+}: {
+  token: string;
+  visit: boolean;
+  visited: () => void;
+}) {
   const panel = useRef<HTMLDialogElement>(null);
   const [state, set] = useState<Devices>();
+  const polling = useRef<AbortController | null>(null);
   const [error, report] = useState('');
   const [busy, wait] = useState(false);
   const [name, label] = useState('My phone');
@@ -31,39 +41,70 @@ export function Connections({ token }: { token: string }) {
     id: string;
     area: 'calendar' | 'appliances';
   }>();
+  function open() {
+    if (!panel.current || panel.current.open) return;
+    panel.current.showModal();
+    void request();
+  }
+  useEffect(() => {
+    if (visit) {
+      visited();
+      open();
+    }
+  }, [visit]);
   useEffect(() => {
     if (!state || busy) return;
-    // Refresh temporary grants while the panel is open. Other tabs can end
-    // the Home Assistant session, and access can expire during a review.
+    // Another owner tab can revoke Calendar or a whole device even when
+    // nothing is due to expire. Returning to this tab must recheck access.
     const until = Math.min(
       ...state.devices.map((d) => d.appliances?.until ?? Infinity),
     );
-    if (!state.pending && !Number.isFinite(until)) return;
     const control = new AbortController();
+    polling.current = control;
+    let reading = false;
+    async function refresh() {
+      if (reading || document.hidden || !panel.current?.open) return;
+      reading = true;
+      try {
+        const response = await fetch('/api/devices', {
+          headers: { Authorization: 'Bearer ' + token },
+          signal: AbortSignal.any([control.signal, AbortSignal.timeout(10000)]),
+        });
+        if (!response.ok) throw Error();
+        const current: Devices = await response.json();
+        if (control.signal.aborted || !panel.current?.open) return;
+        // The invitation code is returned only to the tab that requested it.
+        if (current.invitationId && current.invitationId === state?.invitationId)
+          current.code = state.code;
+        if (JSON.stringify(current.devices) !== JSON.stringify(state?.devices))
+          setReview(undefined);
+        set(current);
+      } catch {
+        if (control.signal.aborted || !panel.current?.open) return;
+        setReview(undefined);
+        set(undefined);
+        report('Couldn’t check device access. Reconnect to review it.');
+      } finally {
+        reading = false;
+      }
+    }
     const timer = setInterval(
-      async () => {
-        try {
-          const response = await fetch('/api/devices', {
-            headers: { Authorization: 'Bearer ' + token },
-            signal: control.signal,
-          });
-          if (!response.ok) return;
-          const current: Devices = await response.json();
-          if (!current.pending && !control.signal.aborted) set(current);
-        } catch {
-          /* Preserve the current controls while offline. */
-        }
-      },
+      refresh,
       state.pending
         ? 2000
         : Math.max(1000, Math.min(15000, until - Date.now())),
     );
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       control.abort();
     };
   }, [state, busy, token]);
   async function request(body?: { op: string; [key: string]: unknown }) {
+    polling.current?.abort();
     wait(true);
     report('');
     setReview(undefined);
@@ -119,10 +160,7 @@ export function Connections({ token }: { token: string }) {
       <button
         className="devices"
         disabled={busy}
-        onClick={() => {
-          panel.current?.showModal();
-          void request();
-        }}
+        onClick={open}
       >
         Devices
       </button>
@@ -131,6 +169,7 @@ export function Connections({ token }: { token: string }) {
         className="connections household"
         aria-label="Devices"
         onClose={() => {
+          polling.current?.abort();
           set(undefined);
           setReview(undefined);
         }}

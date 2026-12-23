@@ -223,6 +223,17 @@ Rectangle {
                         pane.deviceRequest=host.navigation.inspectDevices(pane.item.id,host.revision,host.paneIndex)
                     }
                 }
+                PathButton {
+                    objectName:"atlasManageDevices"
+                    visible:pane.canInspectDevices && !!pane.devicePage && !pane.host.privateView &&
+                            typeof fileSession!=="undefined" && !!fileSession && fileSession.browserAvailable
+                    text:"Manage in browser"
+                    onClicked:{
+                        if (!visible) return
+                        if (fileSession.openDevices()) pane.hideDevices()
+                        else pane.host.feedback="Couldn’t open the browser."
+                    }
+                }
                 Ink {
                     width:parent.width
                     visible:!!pane.devicePage

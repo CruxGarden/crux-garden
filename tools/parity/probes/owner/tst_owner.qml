@@ -52,6 +52,7 @@ Item {
         function openHome() {
             verify(fixture.reopen())
             tryCompare(root,"linked",true,15000)
+            verify(fixture.checkDevicesLink())
             panel.present("calendar")
             tryCompare(panel,"opened",true)
             ready()

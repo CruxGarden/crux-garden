@@ -1480,6 +1480,7 @@ Item {
         sheet.close()
         if(label==="Show in Library") revealInGarden()
         if(label==="Show in Atlas" || label==="Growth") showInAtlas(i)
+        if(label==="Manage devices" && !fileSession.openDevices()) toast("Couldn’t open the browser.")
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
         if(label==="Convert to Garden") apply("grow",i,true,i)
@@ -1554,7 +1555,7 @@ Item {
               .concat(mediaCopy.available && !trash && !favorites && !collection && !searching ? ["Library access"] : [])
               .concat(fixedClock?[]:["Gyro in Files"])
               .concat(host.embedded && host.homeScene.linked && !trash?["Show in Library"]:[])
-              .concat(fileSession.browserAvailable?["Open in browser"]:[])
+              .concat(fileSession.browserAvailable?["Open in browser","Manage devices"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
         if(r.modifiable===false) return canShowAtlas ? ["Open","Show in Atlas"] : ["Open"]

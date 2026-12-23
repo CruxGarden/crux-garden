@@ -24,9 +24,9 @@ struct CalendarDueCountCheck {
     await badge.pending?.value
     precondition(badge.count == nil && badge.enabled)
 
-    // A delayed success or denial after hiding cannot affect the next visit.
-    // A second poll must wait until the cancelled read has actually finished.
-    for late in [Reply(count: 8), nil] {
+    // Hide while Home is replying. A success is stale, but an explicit
+    // denial still ends the current choice even if access is restored.
+    for (late, replaced) in [(Reply(count: 8), false), (nil, false), (nil, true)] {
       await receive(4)
       var release: CheckedContinuation<Reply?, Never>?
       var finished = false
@@ -39,6 +39,10 @@ struct CalendarDueCountCheck {
       badge.refresh { preconditionFailure("Overlapping count reads") }
       badge.hide()
       precondition(badge.enabled && badge.count == nil)
+      if replaced {
+        badge.enabled = false
+        badge.enabled = true
+      }
       badge.refresh {
         precondition(finished && badge.enabled && badge.count == nil)
         return Reply(count: 3)
@@ -46,7 +50,13 @@ struct CalendarDueCountCheck {
       await Task.yield()
       release!.resume(returning: late)
       await badge.pending?.value
-      precondition(badge.enabled && badge.count == 3)
+      if late == nil && !replaced {
+        precondition(!badge.enabled && badge.count == nil)
+        badge.refresh { preconditionFailure("No automatic re-enable after denial") }
+        badge.enabled = true
+      } else {
+        precondition(badge.enabled && badge.count == 3)
+      }
     }
     badge.refresh { nil }
     await badge.pending?.value

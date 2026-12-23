@@ -467,6 +467,9 @@ return. Android also updates open Home dialogs and menus. System date and time
 pickers keep their platform styling.
 
 Run each phone trial on a prepared Mac. Leave the emulator port free.
+Xcode starts its own SwiftUI macro sandbox. An extra sandbox around the
+iOS command can prevent compilation before any screen is checked.
+Use the disposable simulator and loopback fixture built into the trial.
 
 ```sh
 npm run --silent parity -- check --feature lighting --level pair --target 'ios->desktop' --strict

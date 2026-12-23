@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +8,20 @@ from household_pair import check_calendar, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
+    @patch('household_pair.run')
+    def test_ios_reports_a_blocked_macro_without_repeating_the_build_log(self, run):
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work) / 'trial/build.log'
+            log.parent.mkdir()
+            log.write_text("private code\nsandbox-exec: sandbox_apply: Operation not permitted\n"
+                           "external macro implementation type 'SwiftUIMacros.StateMacro' could not be found")
+            run.side_effect = ['', '', RuntimeError('private draft')]
+            with self.assertRaises(RuntimeError) as error:
+                observe(Path(work), 'ios->desktop', lighting_only=True)
+            self.assertEqual(str(error.exception),
+                             'ios paired trial failed while starting the SwiftUI macro sandbox. '
+                             'Run the native trial locally for diagnostics.')
+
     @patch('household_pair.run')
     def test_lighting_uses_the_disposable_android_observation(self, run):
         def check():

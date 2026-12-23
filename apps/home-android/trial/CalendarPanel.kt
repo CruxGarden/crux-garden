@@ -180,7 +180,7 @@ internal class CalendarPanel(
         erase()
     }
 
-    private fun updateCountChoice() {
+    fun updateCountChoice() {
         val available = active && agenda != null && timeline == Timeline.UPCOMING
         countHeader.visibility = if (available) VISIBLE else GONE
         countChoice.isEnabled = available && !writing

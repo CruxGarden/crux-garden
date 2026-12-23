@@ -461,6 +461,13 @@ public:
                                       const QString &current,const QString &selected) const {
         return exportPicker.checked(key,requested,current,selected);
     }
+    Q_INVOKABLE bool openDevices() const {
+        if (!browserAvailable()) return false;
+        // Keep the owner credential in the fragment, outside HTTP and QML.
+        auto url=browserUrl;
+        url.setFragment("devices:"+url.fragment());
+        return QDesktopServices::openUrl(url);
+    }
     Q_INVOKABLE bool openBrowser() const {
         return browserAvailable() && QDesktopServices::openUrl(browserUrl);
     }

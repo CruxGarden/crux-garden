@@ -7,9 +7,15 @@ import Foundation
   struct Reply: Decodable { let count: Int }
 
   @Published var enabled = false {
-    didSet { if !enabled { hide() } }
+    didSet {
+      if !enabled {
+        choice &+= 1
+        hide()
+      }
+    }
   }
   @Published private(set) var count: Int?
+  private var choice = 0
   private(set) var pending: Task<Void, Never>?
   private var expiry: Task<Void, Never>?
   private let lifetime: Duration
@@ -35,6 +41,7 @@ import Foundation
     guard enabled else { return }
     if let pending, !pending.isCancelled { return }
     let previous = pending
+    let requestedChoice = choice
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil } }
       // A fast hide and return can outpace cancellation of a network read.
@@ -43,10 +50,14 @@ import Foundation
       // A stalled request cannot extend the life of a remote observation.
       let deadline = ContinuousClock.now.advanced(by: lifetime)
       do {
-        let reply = try await request()
+        // Hiding invalidates the number, but an explicit refusal still
+        // ends this opt-in. Never turn off a newer choice or pairing.
+        guard let reply = try await request() else {
+          if requestedChoice == choice { enabled = false }
+          return
+        }
         guard !Task.isCancelled else { return }
         clearCount()
-        guard let reply else { enabled = false; return }
         guard ContinuousClock.now < deadline, (1...256).contains(reply.count) else { return }
         count = reply.count
         expiry = Task { @MainActor in

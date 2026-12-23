@@ -54,10 +54,13 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
         log = work / 'trial/build.log'
         where = ''
         if client == 'ios' and log.is_file():
-            match = re.search(r'NavigationTests[.]swift:(\d+):(?:\d+:)? error:',
-                              log.read_text(errors='replace'))
+            build = log.read_text(errors='replace')
+            match = re.search(r'NavigationTests[.]swift:(\d+):(?:\d+:)? error:', build)
             if match:
                 where = f' at PairedTests.swift line {match[1]}'
+            elif ('sandbox-exec: sandbox_apply: Operation not permitted' in build and
+                  "external macro implementation type 'SwiftUIMacros." in build):
+                where = ' while starting the SwiftUI macro sandbox'
         if client == 'android':
             source = r'android-trial[.]py", line ([0-9]{1,5}), in '
             match = re.search(source + r'(?:submit|calendar_view|replay_note|file_access|revoked_review)\b', str(error))

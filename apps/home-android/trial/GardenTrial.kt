@@ -461,8 +461,9 @@ class GardenTrial : Activity() {
             }
             runOnUiThread {
                 val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
-                filesDue.finish(read, SystemClock.elapsedRealtime(), result.getOrNull(),
-                    denied = status == 401 || status == 403)
+                val denied = status == 401 || status == 403
+                filesDue.finish(read, SystemClock.elapsedRealtime(), result.getOrNull(), denied)
+                if (denied) (household as? CalendarPanel)?.updateCountChoice()
                 updateDueCount()
             }
         }.start()

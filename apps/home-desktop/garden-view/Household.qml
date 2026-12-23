@@ -132,9 +132,9 @@ C.Popup {
     readonly property var thermostats: devices.thermostats || []
     property double timerAt:0
     property double nextDeadline:0
-    property bool retriedDeadline:false
+    property double retriedDeadline:0
     property double writePollAt:0
-    onNextDeadlineChanged:{ retriedDeadline=false; writePollAt=0 }
+    onNextDeadlineChanged:{ retriedDeadline=0; writePollAt=0 }
     property var armedTimers:({})
     property var chimeRequests:({})
     property bool allowTimerSounds:false
@@ -191,31 +191,42 @@ C.Popup {
             for (const id in armedTimers) if (armedTimers[id]<=now) delete armedTimers[id]
         }
     }
+    // One read covers every armed deadline. After sleep or a lost reply,
+    // an older deadline must not consume a later reminder's retry window.
+    function latestAlert(now) {
+        if (!nextDeadline || now<nextDeadline) return 0
+        let latest=0
+        for (const id in armedTimers) {
+            const at=armedTimers[id]
+            if (at<=now && at>latest) latest=at
+        }
+        return now-latest<=15000 ? latest : 0
+    }
     // A native event-loop clock keeps ticking without rendered frames.
     // Poll the owner at a deadline or every 15 seconds to discover changes.
-    function calendarPulse() {
+    function calendarPulse(now=Date.now()) {
         if (!linked) return
-        const now=Date.now()
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
         if (calendar && busy) {
             // A foreground list can still be in flight when a game takes
             // focus. Its 22s UI timeout exceeds the 15s alert window. Retire
             // only a read, never the user's save, dismissal or cancellation.
-            if (!nextDeadline || now<nextDeadline || now-nextDeadline>15000) return
+            const at=latestAlert(now)
+            if (!at || retriedDeadline===at) return
             if (action!=="list") {
                 // A save can outlive the sound window. Leave it pending and
                 // check unrelated deadlines without requesting any titles.
-                if (!allowTimerSounds || retriedDeadline) return
+                if (!allowTimerSounds) return
                 if (writePollAt && now-writePollAt<5000) return
-                if (writePollAt) retriedDeadline=true
+                if (writePollAt>=at) retriedDeadline=at
                 writePollAt=now
                 calendarDirty=true
                 readDeadlines()
                 return
             }
-            if (age<5000 || retriedDeadline) return
-            retriedDeadline=true
+            if (age<5000) return
+            retriedDeadline=at
             deadline.stop()
             calendarDirty=false
             request=""
@@ -224,8 +235,9 @@ C.Popup {
             if (pollId) {
                 // A lost tick would otherwise consume the whole chime window.
                 // Retry once, giving the replacement read its own reply ID.
-                if (age<5000 || now-nextDeadline>15000 || retriedDeadline) return
-                retriedDeadline=true
+                const at=latestAlert(now)
+                if (age<5000 || !at || retriedDeadline===at) return
+                retriedDeadline=at
             }
         }
         refreshDue()

@@ -246,6 +246,7 @@ async function devices(
       }
       state.port = live.address().port;
       invite = {
+        id: randomUUID(),
         name: input.name.trim(),
         code: secret(),
         edit: input.edit === true,
@@ -312,6 +313,7 @@ async function devices(
       host: state?.host,
       active: !!live,
       pending: !!invite,
+      invitationId: invite?.id,
       ...(pairAgain ? { pairAgain: true } : {}),
       code,
       devices:

@@ -11,6 +11,7 @@ class OwnerCheck final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject *session READ session NOTIFY changed)
     QTemporaryDir scratch;
+    QUrl captured;
     std::unique_ptr<FileSession> current;
 public:
     QObject *session() const { return current.get(); }
@@ -21,6 +22,18 @@ public:
         current=std::make_unique<FileSession>(scratch.filePath("Home-v1"));
         emit changed();
         return current->launch();
+    }
+    Q_INVOKABLE bool checkDevicesLink() {
+        if (!current || !current->browserAvailable()) return false;
+        const auto home=current->localUrl();
+        auto devices=home;
+        devices.setFragment("devices:"+home.fragment());
+        QDesktopServices::setUrlHandler("http",this,"capture");
+        const bool valid=current->openDevices() && captured==devices &&
+                         current->openBrowser() && captured==home;
+        QDesktopServices::unsetUrlHandler("http");
+        captured.clear();
+        return valid;
     }
     // Inspect the shipped stereo waveform without touching an output device.
     Q_INVOKABLE QVariantList measureBell() const {
@@ -42,6 +55,7 @@ public:
 signals:
     void changed();
 public slots:
+    void capture(const QUrl &url) { captured=url; }
     void qmlEngineAvailable(QQmlEngine *engine) {
         engine->rootContext()->setContextProperty("fixture",this);
     }

@@ -439,6 +439,62 @@ Item {
                 fullyVisible("companionSetup")
             } finally { window.width=w; window.height=h }
         }
+        function test_tvConfirmCountdown_data() {
+            return [{tag:"short",area:"music",id:"jellyfin",w:260,h:182},
+                    {tag:"narrow",area:"games",id:"retroarch",w:202,h:178,withdraw:true},
+                    {tag:"larger text",area:"films",id:"jellyfin",w:320,h:216,large:true}]
+        }
+        function test_tvConfirmCountdown(data) {
+            const session=root.appHandoff,window=root.Window.window
+            const w=window.width,h=window.height
+            const timer=control("companionApprovalTime"),size=timer.font.pixelSize
+            try {
+                window.width=data.w
+                window.height=data.h
+                session.held=data.id
+                session.approvalSeconds=42
+                tv(data.area)
+                if (panel.games) { panel.choose(4); keyClick(Qt.Key_Right) }
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                focused("companionInstallConfirm")
+                if (data.large) timer.font.pixelSize=28
+                fullyVisible("companionInstallConfirm")
+                fullyVisible("companionConfirmLabel")
+                const label=control("companionConfirmLabel"),clock=control("companionConfirmTime")
+                compare(label.text,"Install "+panel.labels[data.id])
+                verify(!label.truncated && label.contentWidth<=label.width+1)
+                fullyVisible("companionConfirmTime")
+                verify(clock.text.includes("0:42"))
+                session.approvalSeconds=9
+                verify(clock.text.includes("0:09"))
+                // Return to the full countdown without changing the selected action.
+                window.height=360
+                tryCompare(clock,"visible",false)
+                fullyVisible("companionApprovalTime")
+                window.height=data.h
+                fullyVisible("companionConfirmTime")
+                focused("companionInstallConfirm")
+                if (data.withdraw) {
+                    session.checkHeldOffer(true)
+                    session.replyToHeld(false)
+                } else {
+                    session.approvalSeconds=0
+                    session.status="approvalExpired"
+                }
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                compare(control("companionOpen").text,"Check again")
+                verify(!clock.visible && !control("companionInstallConfirm").enabled)
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally {
+                timer.font.pixelSize=size
+                window.width=w
+                window.height=h
+            }
+        }
         function test_tvCompactApproval_data() {
             return [{tag:"Jellyfin",id:"jellyfin",area:"music",w:320,h:240},
                     {tag:"Steam",id:"steam",area:"games",w:384,h:216}]

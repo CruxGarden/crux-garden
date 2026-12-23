@@ -60,4 +60,22 @@ fun main() {
     }
     state.forget()
     check(state.poll(other, 100_000) == null)
+
+    // The same visit can be interrupted while a denial is in flight.
+    // Restoring the grant must not restore that user's prior opt-in.
+    state.choose(first, true)
+    val hidden = checkNotNull(state.poll(first, 0))
+    state.hide()
+    check(state.poll(first, 1) == null)
+    state.finish(hidden, 2, null, denied = true)
+    check(!state.enabled(first) && state.poll(first, 3) == null && state.count == 0)
+
+    // A stale refusal cannot disable an explicitly opted-in replacement.
+    state.choose(first, true)
+    val disconnected = checkNotNull(state.poll(first, 4))
+    state.forget()
+    state.choose(other, true)
+    state.finish(disconnected, 5, null, denied = true)
+    state.finish(checkNotNull(state.poll(other, 6)), 7, 2)
+    check(state.enabled(other) && state.count == 2)
 }

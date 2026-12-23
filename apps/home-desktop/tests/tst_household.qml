@@ -16,6 +16,7 @@ Item {
     property bool holdChime:false
     property string chimeRequest:""
     property int claims:0
+    property var claimed:[]
     property bool holdList:false
     property bool holdPoll:false
     property bool refusePoll:false
@@ -35,6 +36,7 @@ Item {
         if (area==="lights" && holdLights) return true
         if (data.op==="chime") {
             ++claims
+            claimed=data.deadlines
             chimeRequest=serial
             if (!holdChime) householdReply(serial,{play:true})
             return true
@@ -80,7 +82,7 @@ Item {
             panel.updateTimers([],Date.now())
             root.visible=true;root.linked=true;root.holdList=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
             root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
-            root.muted=false;root.silent=false;root.claims=0;bell.clear()
+            root.muted=false;root.silent=false;root.claims=0;root.claimed=[];bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
         function test_firstCalendarReadAfterRetry() {
@@ -587,6 +589,79 @@ Item {
             compare(bell.count,0)
             root.holdPoll=false
             ready()
+        }
+        function test_writeAllowsLaterReminder_data() {
+            return [{tag:"wake",lost:false},{tag:"lost-retry",lost:true}]
+        }
+        function test_writeAllowsLaterReminder(row) {
+            panel.present("calendar")
+            ready()
+            const now=Date.now()
+            const first=now-(row.lost?12000:17000)
+            const later=first+6000
+            const reminder={id:"later",at:later,due:false}
+            panel.updateTimers([timer("first",first)],first-1000,0,[reminder])
+            root.holdPoll=true
+            panel.send({op:"cancel",id:"other",occurrence:first})
+            const save=panel.request
+            root.visible=false
+            let lost=""
+            if (row.lost) {
+                panel.calendarPulse(first)
+                panel.calendarPulse(first+5000)
+                compare(root.polls,2)
+                lost=panel.pollId
+            }
+            // A stale first timer or its lost retry must not suppress a
+            // second reminder while the original write is still pending.
+            panel.calendarPulse(now)
+            panel.calendarPulse(now)
+            compare(root.polls,row.lost?3:1)
+            const latest=panel.pollId
+            verify(latest!=="" && latest!==lost)
+            const due={count:2,timers:[timer("first",first,true)],
+                reminders:[{id:"later",at:later,due:true}]}
+            if (lost) root.householdReply(lost,due)
+            compare(root.claims,0)
+            root.householdReply(latest,due)
+            compare(panel.request,save)
+            compare(root.changes.length,1)
+            compare(root.claimed.map(d=>d.id),row.lost?["first","later"]:["later"])
+            compare(bell.count,1)
+            root.holdPoll=false
+            root.schedules=due.timers.concat([{id:"later",at:later,due:true,kind:"reminder",title:"Later",repeat:"none"}])
+            ready()
+            tryCompare(panel,"calendarDirty",false)
+            tryCompare(panel,"pollId","")
+            compare(root.claims,1)
+            compare(bell.count,1)
+        }
+        function test_slowReadAllowsLaterReminder_data() {
+            return [{tag:"list",list:true},{tag:"tick",list:false}]
+        }
+        function test_slowReadAllowsLaterReminder(row) {
+            const now=Date.now()
+            const first=now-17000
+            const later=now-500
+            panel.updateTimers([timer("first",first),timer("later",later)],first-1000)
+            root.holdList=true
+            root.holdPoll=true
+            if (row.list) panel.present("calendar")
+            else panel.refreshDue()
+            const old=row.list?panel.request:panel.pollId
+            verify(old!=="")
+            root.visible=false
+            panel.lastPollAt=now-6000
+            panel.calendarPulse(now)
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==old)
+            const due=[timer("first",first,true),timer("later",later,true)]
+            root.householdReply(old,{count:2,timers:due,items:due,due})
+            compare(root.claims,0)
+            root.householdReply(retry,{count:2,timers:due})
+            compare(root.claimed,[{id:"later",at:later}])
+            compare(bell.count,1)
+            compare(root.changes,[])
         }
         function test_backgroundLostDeadlineReply() {
             const at=Date.now()-11000

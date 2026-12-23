@@ -49,11 +49,12 @@ C.Popup {
     property Item resumeFocus:null
     readonly property bool expired:television && status==="approvalExpired"
     readonly property bool approvalLost:television && status==="approvalLost"
-    readonly property string approvalTime:{
+    readonly property string approvalClock:{
         if (!approved) return ""
         const seconds=appHandoff.approvalSeconds
-        return "Owner approval expires in "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+"."
+        return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")
     }
+    readonly property string approvalTime:approvalClock ? "Owner approval expires in "+approvalClock+"." : ""
     readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
@@ -657,6 +658,28 @@ C.Popup {
                     visible:panel.reviewingInstall; width:parent.width; centered:true
                     enabled:visible && panel.canConfirm
                     text:panel.canConfirm ? "Install "+panel.labels[panel.client] : "Checking approval…"
+                    // Keep the exact app and deadline readable with Install focused.
+                    // Measure the primary label alone so adding the clock cannot
+                    // change the decision about whether the full countdown fits.
+                    verticalPadding:Math.max(6,(installCancel.height-installLabel.implicitHeight)/2)
+                    implicitHeight:contentItem.implicitHeight+topPadding+bottomPadding
+                    Accessible.description:installTime.visible ? panel.approvalTime : ""
+                    contentItem:Column {
+                        Ink {
+                            id:installLabel; objectName:"companionConfirmLabel"
+                            width:parent.width; horizontalAlignment:Text.AlignHCenter
+                            color:installConfirm.background.ink; wrapMode:Text.Wrap
+                            text:installConfirm.text
+                        }
+                        Ink {
+                            id:installTime; objectName:"companionConfirmTime"
+                            width:parent.width; horizontalAlignment:Text.AlignHCenter
+                            color:installConfirm.background.ink
+                            visible:panel.canConfirm && approvalTimeLabel.height+2*reviewGuide.spacing+installCancel.height+
+                                installLabel.implicitHeight+installConfirm.topPadding+installConfirm.bottomPadding>panel.viewportLimit
+                            text:panel.approvalClock+" left"
+                        }
+                    }
                     onClicked:panel.confirmInstall()
                     KeyNavigation.up:installCancel
                 }

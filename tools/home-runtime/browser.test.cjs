@@ -260,6 +260,23 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await page.getByLabel('Allow rename', { exact: false }).check();
   await page.getByText('Create pairing code').click();
   await page.getByLabel('Pairing code').waitFor();
+  // Even if a different invitation replaces this one between two reads,
+  // the old code must disappear and the replacement must stay private.
+  const owner = new URL(home.url);
+  const replaced = await fetch(owner.origin + '/api/devices', {
+    method: 'POST',
+    headers: {
+      Origin: owner.origin,
+      Authorization: 'Bearer ' + owner.hash.slice(1),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ op: 'invite', host: '127.0.0.1', name: 'Other phone' }),
+  });
+  assert.equal(replaced.status, 200);
+  await replaced.body.cancel();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText('An invitation is pending.').waitFor();
+  assert.equal(await page.getByLabel('Pairing code').count(), 0);
   await page.getByText('Cancel invitation').click();
   await page.getByText('Create pairing code').waitFor();
   assert.equal(
@@ -1970,6 +1987,22 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
       .evaluate((el) => el.scrollWidth <= el.clientWidth),
   );
 
+  // A second local owner tab can stay open while another revokes access.
+  const other = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  other.setDefaultTimeout(10000);
+  const calls = [];
+  other.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/api/devices') calls.push(r.method());
+  });
+  await other.goto(home.url.replace('#', '#devices:'));
+  const devices = other.getByRole('dialog', { name: 'Devices' });
+  await devices.getByText(/Calendar · Shared/).waitFor();
+  assert.ok(other.url() === new URL(home.url).origin + '/');
+  assert.deepEqual(calls, ['GET']);
+
   // Lose only the reply. Recovery must read the grant instead of replaying a write.
   const methods = [];
   await page.route('**/api/devices', async (route) => {
@@ -1982,6 +2015,15 @@ test('Calendar permission is separate from Files, revocable and confirmed by Hom
   await press('Retry connection');
   await device.getByText(/Calendar · Private/).waitFor();
   assert.deepEqual(methods, ['POST', 'GET']);
+  await other.bringToFront();
+  await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await devices.getByText(/Calendar · Private/).waitFor();
+  assert.ok(calls.length > 1 && calls.every((method) => method === 'GET'));
+  await devices.getByRole('button', { name: 'Done' }).click();
+  await other.reload();
+  await other.getByRole('button', { name: 'Devices', exact: true }).waitFor();
+  assert.equal(await devices.isVisible(), false);
+  await other.close();
   const revoked = await calendar();
   const files = await phone('/api/shelf', token);
   assert.deepEqual(revoked, denied);

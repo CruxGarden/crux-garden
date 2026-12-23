@@ -6,6 +6,7 @@ internal class FilesDueCount<Owner : Any> {
     class Read(val started: Long) {
         var current = true
             internal set
+        internal var sameChoice = true
     }
 
     private var optedIn: Owner? = null
@@ -18,11 +19,12 @@ internal class FilesDueCount<Owner : Any> {
     fun enabled(owner: Owner) = optedIn === owner
 
     fun choose(owner: Owner, show: Boolean) {
-        hide()
-        optedIn = if (show) owner else null
+        forget()
+        if (show) optedIn = owner
     }
 
     fun forget() {
+        reading?.sameChoice = false
         hide()
         optedIn = null
     }
@@ -58,8 +60,10 @@ internal class FilesDueCount<Owner : Any> {
     fun finish(read: Read, now: Long, value: Any?, denied: Boolean = false) {
         if (reading !== read) return
         reading = null
+        // Focus loss invalidates a count, but a denial still ends the
+        // current opt-in unless the user has made a new choice.
+        if (denied && read.sameChoice) return forget()
         if (!read.current) return
-        if (denied) return forget()
         // Allow five seconds for a routine refresh without flickering, but
         // never extend an old count's lifetime while waiting for Home.
         expires = read.started + 20_000
