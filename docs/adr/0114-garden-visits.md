@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 23 · One-way interruptions.** Require a matching reply to each control check before renewing the browser's timeout. During guest removal, drop the organizer's old streams and standby ticket immediately. If the original request stalls, allow one independent connection to the same reviewed gateway. Require the current organizer session, a fresh challenge and a proof naming that guest and committed room revision. The connection cannot admit anyone. Rebuild the remaining roster before approving recovery. The [three-person checks](../../tools/home-runtime/family-room/split.test.mjs) cover a dropped action before primary loss and a silent return path while media still flows. A second connection to the same gateway cannot resolve a complete partition.
+
+**Two-Home diagnostics.** The [web Parity adapter](../../tools/parity/garden-visits.cjs) now preserves only known connection states and a fixed comparison failure category from the [visit fixture](../../tools/home-runtime/peer-visit.test.cjs). Keep codes, network addresses, raw browser messages and SDP out of failure reports.
+
 **December 23 · Invitation signaling.** With code comparison, include each gateway's WSS address and certificate fingerprint in the review. Each [Home process](../../tools/home-runtime/family-room/gateway-link.mjs) checks the agreed TLS endpoint before the browser can send an invitation. Keep the browser's private local path separate from the gateway address used for the signed proof. The page server cannot accept room sessions. A broken link allows recovery within prior consent. Forget requires confirmation from that Home and ends its connection. A withdrawal during registration blocks any delayed grant.
 
 [Restart tests](../../tools/home-runtime/family-room/introduction.test.mjs) replace whole processes using scratch identities. Known contacts still confirm every visit. The interactive demo keeps no durable contacts. Initial trust, detection of a distant host failure and LiveKit media protection remain separate work. Keep these services on loopback.

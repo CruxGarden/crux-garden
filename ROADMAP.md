@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** A lost removal can be retried without choosing another host in the local trial. The [USB guide](docs/projects/os/first-install.md) covers bare boards, USB keyboard receivers and shutdown. TV setup keeps focus across a window change. Android rechecks a pending reminder when the resume request spans its deadline.
+
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** The paired local trial checks the identity of the call gateway on each connection. [TV installation](docs/adr/0112-tv-clients.md) counts setup time against owner approval, the [Fedora helper](docs/adr/0104-home-installation.md) can wait out a busy registration, and [both phones](docs/adr/0106-home-pairing.md) identify which lights will retry. Physical devices and independent networks remain untested.
 
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** Local group introductions now check consent directly between services. The controller returns to the selected game, Android checks permissions during slow requests and [Calendar](parity/features/calendar-alerts.json) handles a pending reply that arrived after a timer expired. The [USB walkthrough](docs/projects/os/first-install.md) covers which connector to use.
@@ -1670,6 +1672,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [One-way control failure](tools/home-runtime/family-room/split.test.mjs).** The three-person loopback trial now recovers a lost removal through a separate connection to the same gateway. A missing reply to control checks ends capture even while media flows. Next exercise isolation of the entire gateway and independent revocation between Homes. The harness still observes process exit. A timeout cannot authorize takeover.
 
 **December 23 · [Reviewed room connections](tools/home-runtime/family-room/README.md#compare-a-group-code).** The local trial checks both invitation gateways against the reviewed certificates, rejects a late registration after cancellation and tests remembering or forgetting a contact across process restarts. Next test a lost control path independently of media and owner withdrawal during a split. A real family still needs trusted introductions without a harness, safe host handoff between machines, protected media and a TV walkthrough.
 

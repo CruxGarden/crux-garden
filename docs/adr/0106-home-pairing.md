@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 23 · Returning near a deadline.** On Android, compare the pending item's deadline with the start of the request. If the reply crossed it, [check again](../../apps/home-android/trial/AgendaMonth.kt) after one second even if the reply was several seconds late. One fresh read covers multiple elapsed deadlines. The owner determines what is due. A stale response cannot trigger a notification or a write. The [timing tests](../../apps/home-android/tests/AgendaMonthCheck.kt) include a clock difference and a second timer.
+
 **December 23 · Deadline refresh.** If the foreground Calendar loses the list response when a timer comes due, retry that read once after a second, within 15 seconds of the deadline. Leave the decision about what is due to Home. Cancel the retry on loss of focus or a superseding request. Refusals, invalid responses and writes never take this path. This is a foreground recovery check only. See [phone checks](../../tools/parity/README.md).
 
 **December 23 · Late refusals.** Losing focus hides the due count. An explicit access refusal received after focus loss still turns off that visit’s opt-in. Apply this to a Calendar list, edit or timer review even when the panel has closed and a grant has since returned. Tie the refusal to the choice in effect when the request started. A new choice or pairing invalidates the previous request. Check the [iPhone](../../apps/home-ios/tests/CalendarDueCountCheck.swift) and [Android](../../apps/home-android/tests/FilesDueCountCheck.kt) cases. Suspended clients can only learn of a withdrawal when they receive a response.

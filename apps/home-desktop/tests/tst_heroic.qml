@@ -203,6 +203,7 @@ Item {
         }
         function control(name) { return findChild(panel.contentItem,name) }
         function focused(name) { tryCompare(control(name),"activeFocus",true) }
+        function switchWindows() { root.active=false; root.active=true }
         function fullyVisible(name) {
             const item=control(name)
             tryVerify(()=>{
@@ -839,6 +840,29 @@ Item {
             session.offer.valid=false
             keyClick(Qt.Key_Select)
             verify(!panel.reviewingInstall)
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvExpiredSetupInterrupted_data() { return test_tvOwnerSetup_data() }
+        function test_tvExpiredSetupInterrupted(data) {
+            const session=root.appHandoff
+            session.held=data.id
+            tv(data.area)
+            if (panel.games) { panel.choose(data.moves); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("companionInstallConfirm")
+            session.approvalSeconds=0
+            session.status="approvalExpired"
+            focused("companionOpen")
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            switchWindows()
+            focused("companionSetup")
+            fullyVisible("companionSetup")
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            compare(session.status,"approvalExpired")
             compare(session.installs,0)
             compare(session.launches,0)
         }
@@ -1639,6 +1663,8 @@ Item {
             focused("companionSetup")
             compare(control("companionSetup").text,"View "+data.tag+" installation")
             compare(control("companionSetupCommand").text,"")
+            switchWindows()
+            focused("companionSetup")
             keyClick(Qt.Key_Select)
             compare(panel.client,data.pending)
             focused("companion_"+data.pending)
@@ -1876,7 +1902,6 @@ Item {
         }
         function test_tvInstalledGameControls(data) {
             const session=root.appHandoff
-            function switchWindows() { root.active=false; root.active=true }
             tv()
             session.offer={valid:true,missing:true}
             for (let i=0;i<data.client.moves;i++) keyClick(Qt.Key_Down)

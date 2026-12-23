@@ -205,14 +205,14 @@ internal class CalendarPanel(
         poll = null
     }
 
-    private fun schedulePoll() {
+    private fun schedulePoll(requestStartedAt: Long) {
         if (!active) return
         val items = agenda?.getJSONArray("items") ?: return
         val pending = (0 until items.length()).mapNotNull { i ->
             val item = items.getJSONObject(i)
             if (item.optBoolean("due")) null else item.getLong("at")
         }
-        val next = calendarPoll(System.currentTimeMillis(), pending)
+        val next = calendarPoll(System.currentTimeMillis(), pending, requestStartedAt)
         poll = Runnable { request(background = true, scheduled = next) }.also { postDelayed(it, next.delay) }
     }
 
@@ -245,6 +245,7 @@ internal class CalendarPanel(
             clearData()
             notice.text = denied
         }
+        val requestStartedAt = System.currentTimeMillis()
         Thread {
             val result = runCatching {
                 owner.call("/api/agenda", input, upload).also {
@@ -262,7 +263,7 @@ internal class CalendarPanel(
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
-                    schedulePoll()
+                    schedulePoll(requestStartedAt)
                     val seconds = reviewedSeconds(result.getOrNull()?.opt("seconds"))
                     if (seconds == null) notice.text = "Try a timer from 1 second to 24 hours, or use Timer."
                     else confirmTimer(seconds)
@@ -276,7 +277,7 @@ internal class CalendarPanel(
                         agenda?.getJSONArray("items")?.toString() == it.getJSONArray("items").toString()
                     agenda = it
                     if (sameMonth) {
-                        schedulePoll()
+                        schedulePoll(requestStartedAt)
                         return@runOnUiThread
                     }
                     controls()
@@ -297,7 +298,7 @@ internal class CalendarPanel(
                         }
                         render()
                     }
-                    schedulePoll()
+                    schedulePoll(requestStartedAt)
                 }.onFailure { error ->
                     fun failed() {
                         val status = (error as? HomeLink.Failure)?.status

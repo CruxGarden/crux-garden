@@ -421,7 +421,9 @@ C.Popup {
                 // into Open or Play. An actual client exit still restores the title.
                 const browsing=panel.listing && panel.tvReady &&
                     (tvGames.focus || scan.focus || action.focus || options.itemAt(panel.current)?.focus)
-                if (!browsing) panel.followTVState()
+                // Keep OK on Owner setup or View installation instead of Check again.
+                const onSetup=setupButton.visible && setupButton.focus
+                if (!browsing && !onSetup) panel.followTVState()
                 if (panel.host.active && panel.opened) Qt.callLater(view.revealFocus)
                 return
             }

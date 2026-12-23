@@ -17,7 +17,41 @@ export function session(invitation, update, control) {
     clearTimeout(silence);
     silence = setTimeout(() => leave('Connection closed'), 6500);
   }
-  let removing, removalTimeout;
+  let removing, removalTimeout, retryRemoval, withdrawal;
+  function clearRemoval() {
+    clearTimeout(removalTimeout);
+    clearTimeout(retryRemoval);
+    withdrawal?.close();
+    withdrawal = removing = null;
+  }
+  // If the main link dropped the organizer's message, try one new
+  // connection to the very same gateway. Never activate a standby here.
+  function retryDismiss(target, epoch) {
+    if (ended || removing !== target || !resume || pending) return;
+    const link = new WebSocket(controlUrl);
+    withdrawal = link;
+    const timeout = setTimeout(() => link.close(), 3000);
+    link.onclose = () => clearTimeout(timeout);
+    link.onmessage = async (event) => {
+      link.onmessage = null;
+      try {
+        const { type, nonce } = JSON.parse(event.data);
+        if (type !== 'challenge') return link.close();
+        const request = { id: state.id, dismiss: resume, target, epoch };
+        const proof = await window.proveVisit(link.url, nonce, request);
+        if (
+          ended ||
+          link !== withdrawal ||
+          link.readyState !== WebSocket.OPEN ||
+          !proof
+        )
+          return link.close();
+        link.send(JSON.stringify({ ...request, proof }));
+      } catch {
+        link.close();
+      }
+    };
+  }
   let current,
     pending,
     source,
@@ -53,7 +87,7 @@ export function session(invitation, update, control) {
     if (ended) return;
     ended = true;
     clearTimeout(retry);
-    clearTimeout(removalTimeout);
+    clearRemoval();
     clearTimeout(silence);
     clearTimeout(deadline);
     resume = standbyTicket = null;
@@ -123,7 +157,8 @@ export function session(invitation, update, control) {
     let opened = false;
     const channel = new WebSocket(takeOver ? backupUrl : controlUrl);
     socket = channel;
-    let challenged = false;
+    let challenged = false,
+      awaiting;
     channel.onopen = () => {
       opened = true;
     };
@@ -180,8 +215,17 @@ export function session(invitation, update, control) {
         return;
       }
       if (msg.type === 'ping') {
-        watchControl();
-        send({ type: 'pong' });
+        awaiting = msg.check;
+        send({ type: 'pong', check: awaiting });
+        return;
+      }
+      // A one-way partition can keep delivering pings even though the
+      // gateway no longer hears us. Require a fresh round trip.
+      if (msg.type === 'received') {
+        if (awaiting && msg.check === awaiting) {
+          awaiting = null;
+          watchControl();
+        }
         return;
       }
       if (msg.type === 'granted') {
@@ -246,8 +290,7 @@ export function session(invitation, update, control) {
         patch({ changing: false });
       }
       if (msg.type === 'commit') {
-        clearTimeout(removalTimeout);
-        removing = null;
+        clearRemoval();
         const old = current;
         current = pending;
         pending = null;
@@ -289,11 +332,17 @@ export function session(invitation, update, control) {
       // Even if the primary dies before acknowledging the removal, never
       // rejoin with a ticket that includes the person being removed.
       if (ended || !state.owner || removing || deadline) return;
+      if (!current?.members.some((m) => m.id === id && id !== state.id)) return;
+      const epoch = current.epoch;
       removing = id;
+      retryRemoval = setTimeout(() => retryDismiss(id, epoch), 800);
       standby(null);
       reset();
       patch({ status: 'Removing guest', changing: true });
-      removalTimeout = setTimeout(() => leave('Connection closed'), 15000);
+      removalTimeout = setTimeout(
+        () => leave('Visit ended. Could not confirm guest removal.'),
+        15000,
+      );
       send({ type: 'remove', id });
     },
   };

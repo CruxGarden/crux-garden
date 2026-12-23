@@ -6,6 +6,47 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 
+function visitDiagnostic(states, category) {
+  return 'VISIT_STATE ' + states.join(' ') + ' ' + category;
+}
+
+test('Parity preserves the visit failure category and omits private data', (t) => {
+  // Exercise the actual TAP reporter and adapter with a failed scratch test.
+  const cwd = fs.mkdtempSync(join(tmpdir(), 'visit-diagnostic-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const dir = join(cwd, 'tools/home-runtime');
+  fs.mkdirSync(dir, { recursive: true });
+  const states = ['have-local-offer/complete/new/new/none', 'unavailable'];
+  const diagnostic = visitDiagnostic(states, 'invalid');
+  fs.writeFileSync(
+    join(dir, 'peer-visit.test.cjs'),
+    `require('node:test')('comparison', (t) => {
+      t.diagnostic('VISIT_STATE unavailable unavailable invitationsecret');
+      t.diagnostic('${diagnostic}');
+      throw Error('replysecret 1234 5678');
+    });`,
+  );
+  const result = require('node:child_process').spawnSync(
+    process.execPath,
+    [join(__dirname, '../parity/garden-visits.cjs')],
+    {
+      cwd,
+      // The fixture starts its own test runner.
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      encoding: 'utf8',
+      input: JSON.stringify({
+        feature: 'garden-visits',
+        level: 'ui',
+        target: 'web',
+        tests: ['direct'],
+      }),
+    },
+  );
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
+  assert.doesNotMatch(result.stderr, /invitationsecret|replysecret|1234 5678/);
+});
+
 // Two independent local services, ephemeral profiles, synthetic media. Only
 // the codes displayed by Visit cross from one browser context to the other.
 test(
@@ -63,6 +104,20 @@ test(
           constructor(config) {
             super(config);
             probe.peers.push(this);
+          }
+          visitState() {
+            return [
+              this.signalingState,
+              this.iceGatheringState,
+              this.iceConnectionState,
+              this.connectionState,
+              this.sctp?.state || 'none',
+            ].join('/');
+          }
+          close() {
+            // GardenPeer closes the transport before rendering the alert.
+            this.beforeClose ??= this.visitState();
+            super.close();
           }
           // Withhold unreachable direct candidates at the test boundary.
           // Both browsers still gather and choose paths with production policy.
@@ -170,19 +225,19 @@ test(
             page
               .evaluate(() => {
                 const pc = window.probe.peers.at(-1);
-                return [
-                  pc.signalingState,
-                  pc.iceConnectionState,
-                  pc.connectionState,
-                  pc.sctp?.state || 'none',
-                ].join('/');
+                return pc.beforeClose || pc.visitState();
               })
               .catch(() => 'unavailable'),
           ),
         );
         const category =
-          error.message.match(/^Visit failed: ([a-z]+)$/)?.[1] || 'comparison';
-        t.diagnostic('VISIT_STATE ' + state.join(' ') + ' ' + category);
+          error.message.match(/^Visit failed: ([a-z]+)$/)?.[1] ||
+          (error.name === 'TimeoutError'
+            ? 'timeout'
+            : error.code === 'ERR_ASSERTION'
+              ? 'mismatch'
+              : 'comparison');
+        t.diagnostic(visitDiagnostic(state, category));
         throw Error('Could not compare visits');
       }
       await button(a, 'Numbers match').click();

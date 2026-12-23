@@ -212,6 +212,7 @@ export async function startTrial({
       let seat,
         pulse,
         lastReply,
+        outstanding,
         waiting = false;
       const nonce = randomBytes(32).toString('base64url');
 
@@ -238,7 +239,8 @@ export async function startTrial({
         pulse = setInterval(() => {
           // A silent peer must not start another grace period forever.
           if (performance.now() - lastReply >= 8000) return end(seat, 4008);
-          seat.send({ type: 'ping' });
+          outstanding = randomBytes(16).toString('base64url');
+          seat.send({ type: 'ping', check: outstanding });
         }, 2000);
         seat.resume = randomBytes(32).toString('base64url');
         seat.send({ type: 'granted', resume: seat.resume, keptEpoch });
@@ -266,6 +268,25 @@ export async function startTrial({
           if (waiting) return reject();
           if (!seat) {
             clearTimeout(timeout);
+            // A second socket may carry one narrowly scoped withdrawal.
+            // Never admit it, issue a new credential or change the media host.
+            if (msg.dismiss !== undefined) {
+              const owner = sessions.get(names[0]);
+              if (
+                !owner?.resume ||
+                owner.ws?.readyState !== WebSocket.OPEN ||
+                owner.resume !== msg.dismiss ||
+                !room.current ||
+                room.current.epoch !== msg.epoch ||
+                !room.current.ids.includes(owner.id) ||
+                !room.current.ids.includes(msg.target) ||
+                msg.target === owner.id ||
+                !verified(owner.pin, url, nonce, owner.id, msg)
+              )
+                return reject();
+              revoke(msg.target);
+              return ws.close(1000);
+            }
             if (msg.resume !== undefined) {
               const prior = sessions.get(msg.id);
               if (
@@ -343,7 +364,10 @@ export async function startTrial({
           const { id } = seat;
           if (seat.ws !== ws || sessions.get(id) !== seat) return reject();
           if (msg.type === 'pong') {
+            if (!outstanding || msg.check !== outstanding) return;
             lastReply = performance.now();
+            seat.send({ type: 'received', check: outstanding });
+            outstanding = null;
           } else if (msg.type === 'join') {
             if (
               typeof msg.video !== 'boolean' ||
@@ -369,7 +393,7 @@ export async function startTrial({
             room.members.has(msg.id) &&
             msg.id !== id
           ) {
-            end(sessions.get(msg.id), 4003);
+            revoke(msg.id);
           } else room.receive(id, msg);
         } catch {
           reject();

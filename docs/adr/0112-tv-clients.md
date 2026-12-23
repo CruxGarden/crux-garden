@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Returning to setup.** If the viewer changes windows while focused on Owner setup or View installation, keep OK on that action while it remains visible. The [remote checks](../../apps/home-desktop/tests/tst_heroic.qml) cover expired approvals and a pending installation on another shelf. Returning must neither launch a game nor run an installer.
+
 **December 23 · Owner approval expiry.** Start the three-minute clock as soon as the owner finishes review. Account lookup, creating the listener, printing instructions and time asleep all count. [Setup delay tests](../../os/poc/test_approve_client.py) advance the clock before and during the printed instructions. An expired offer closes without running an installer and releases the socket and lock.
 
 **December 23 · Controller return.** The controller's east button sends Escape. From a game list it now behaves like remote Back, returning to the launcher with the title selected. A brief loss of window focus while browsing must preserve the exact action. [Offscreen journeys](../../apps/home-desktop/tests/tst_heroic.qml) start with an absent app and exercise owner review, Install, launch, game selection and return.

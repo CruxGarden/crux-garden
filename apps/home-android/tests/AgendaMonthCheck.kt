@@ -67,7 +67,7 @@ fun main() {
     check(march.scheduleDate(yesterday - 3_600_000) == corrected)
 
     val now = 1_800_000_000_000L
-    fun poll(vararg offsets: Long) = calendarPoll(now, offsets.map { now + it })
+    fun poll(vararg offsets: Long) = calendarPoll(now, offsets.map { now + it }, requestStartedAt = now)
     fun delay(vararg offsets: Long) = poll(*offsets).delay
 
     check(delay() == 15_000L)
@@ -81,7 +81,23 @@ fun main() {
     check(delay(-2_000, 2_000) == 2_100L)
     check(delay(-2_000) == 15_000L)
 
+    // On resume, Home may still have seen the timer pending when it
+    // answered. A later timer must not postpone the fresh list read.
+    val elapsed = now - 2_500
+    val later = now + 6_500
+    val resumed = calendarPoll(now, listOf(elapsed, later), requestStartedAt = now - 3_500)
+    check(resumed == CalendarPoll(1_000, elapsed))
+    check(calendarPoll(now, listOf(elapsed, now - 15_500), now - 16_000) == resumed)
+    check(calendarPoll(now, emptyList(), now - 3_500) == CalendarPoll(15_000))
+    // If Home still reports pending, do not loop on a fast phone clock.
+    val recheck = now + resumed.delay
+    check(calendarPoll(recheck, listOf(elapsed), recheck) == CalendarPoll(15_000))
+    check(calendarPoll(recheck, listOf(elapsed, later), recheck) == CalendarPoll(5_600, later))
+
     val timeout = java.net.SocketTimeoutException()
+    check(resumed.mayRetry("list", timeout, recheck))
+    check(!resumed.mayRetry("list", timeout, elapsed + 15_001))
+    check(!resumed.mayRetry("timer", timeout, recheck))
     val deadline = poll(-2_000, 2_000, 9_000)
     check(deadline.deadline == now + 2_000)
     check(!poll().mayRetry("list", timeout, now + 15_000))

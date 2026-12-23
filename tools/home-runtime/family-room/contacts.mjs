@@ -6,7 +6,7 @@ import { generateKeyPairSync, sign, verify } from 'node:crypto';
 function message(url, nonce, id, request) {
   if (typeof nonce !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(nonce))
     return null;
-  const keys = ['invitation', 'resume', 'ticket'].filter((key) =>
+  const keys = ['invitation', 'resume', 'ticket', 'dismiss'].filter((key) =>
     Object.hasOwn(request, key),
   );
   if (keys.length !== 1) return null;
@@ -15,6 +15,13 @@ function message(url, nonce, id, request) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(token))
     return null;
   if (mode !== 'invitation' && request.id !== id) return null;
+  if (
+    mode === 'dismiss' &&
+    (typeof request.target !== 'string' ||
+      !/^[A-Za-z]{1,32}$/.test(request.target) ||
+      !Number.isSafeInteger(request.epoch))
+  )
+    return null;
   return Buffer.from(
     JSON.stringify([
       'Crux Garden family trial v1',
@@ -24,6 +31,7 @@ function message(url, nonce, id, request) {
       mode,
       token,
       request.epoch ?? null,
+      ...(mode === 'dismiss' ? [request.target] : []),
     ]),
   );
 }

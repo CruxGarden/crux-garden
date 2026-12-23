@@ -78,15 +78,19 @@ internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
             (error is SocketTimeoutException || error is SocketException || error is EOFException)
 }
 
-internal fun calendarPoll(now: Long, pending: Iterable<Long>): CalendarPoll {
+internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long): CalendarPoll {
     var poll = CalendarPoll(15_000L)
     for (at in pending) {
-        val delay = when (val remaining = at - now) {
-            in 1L..15_000L -> minOf(15_000L, remaining + 100)
-            in -999L..0L -> 1_000L
+        val remaining = at - now
+        val delay = when {
+            remaining in 1L..15_000L -> minOf(15_000L, remaining + 100)
+            // A resume read can spend several seconds in transit. Once a
+            // fresh read starts after this deadline it cannot cross it again.
+            remaining <= 0 && (remaining > -1_000L || at > requestStartedAt) -> 1_000L
             else -> continue
         }
-        if (delay < poll.delay || (delay == poll.delay && at < (poll.deadline ?: Long.MAX_VALUE)))
+        // One read covers all crossed deadlines. Keep the newest for the retry window.
+        if (delay < poll.delay || (delay == poll.delay && at > (poll.deadline ?: Long.MIN_VALUE)))
             poll = CalendarPoll(delay, at)
     }
     return poll

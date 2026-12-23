@@ -12,10 +12,15 @@ Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a T
 
 ## First power-on of a new build
 
-1. Leave the installer unplugged. Connect a wired keyboard and a display. If the processor includes integrated graphics, try the motherboard video output first. Otherwise use the graphics card. Select the correct input on the TV.
-2. Turn on the power supply and press the case power button. Tap the firmware setup key shown at startup. Allow several minutes for the first DDR5 memory check. If the display stays blank, check the TV input and try the other graphics output if available.
-3. In firmware, confirm the processor, memory capacity, cooling and blank internal drive. Leave tuning at defaults. Stop if the drive is missing or the processor overheats. Shut down before connecting the USB stick.
-4. Look up the one-time boot menu key for your board. For example, on ASRock B650I Lightning WiFi use [F2 or Delete for setup](https://download.asrock.com/Manual/Software/AMD%20X670/Software_BIOS%20Setup%20Guide_English.pdf) and [F11 for the boot menu](https://download.asrock.com/Manual/RAID/B650I%20Lightning%20WiFi/English.pdf#page=13).
+**Keyboard.** Use a USB keyboard or a wireless keyboard with its own paired USB receiver. For a [Logitech K400](https://www.logitech.com/assets/42364/2/k400-quick-start-guide.pdf#page=1), plug the receiver into a rear USB port and switch the keyboard on before starting the PC. Leave it plugged in alongside the installer. If the top row controls media, hold **Fn** with the boot key. Make sure the keyboard works in firmware before proceeding. Bluetooth pairing inside Home comes later.
+
+**Testing without a case.** With power disconnected, support the board on a dry, nonconductive surface. Use a momentary PC power switch connected to the two power-button pins in your board's manual. For a brief bench test without a switch, see [Intel's procedure](https://www.intel.com/content/www/us/en/gaming/resources/how-to-build-a-gaming-pc.html). The [ASRock B650I Lightning WiFi diagram](https://download.asrock.com/Manual/B650I%20Lightning%20WiFi.pdf#page=43) identifies the PWRBTN# and GND pair on PANEL1. If unsure, stop. Never leave a jumper across them.
+
+**Which key?** Check the motherboard manual before powering on. For the ASRock B650I Lightning WiFi use [Delete or F2 for setup](https://download.asrock.com/Manual/Software/AMD%20X670/Software_BIOS%20Setup%20Guide_English.pdf) and [F11 for the boot menu](https://download.asrock.com/Manual/RAID/B650I%20Lightning%20WiFi/English.pdf#page=13). On other boards the keys can differ.
+
+1. Leave the installer unplugged. Connect the keyboard or its receiver and a display. If the processor includes integrated graphics, try the motherboard video output first. Otherwise use the graphics card. Select the correct input on the TV.
+2. Turn on the power supply and start the PC. Immediately tap the setup key repeatedly (**Delete** on the ASRock above) until the BIOS or UEFI settings appear. Start tapping even if the screen is still dark. Allow several minutes for the first DDR5 memory check. If the display stays blank, check the TV input and try the other graphics output if available.
+3. In firmware, confirm the processor, memory capacity, cooling and blank internal drive. Leave tuning at defaults. Stop if the drive is missing or the processor overheats. Once the firmware is idle, press the power button briefly to shut down before connecting the installer. Never cut power during a firmware update or installation.
 
 ## Download and verify
 
@@ -33,14 +38,18 @@ For the unsigned ISO, run the command for your computer in the download folder. 
 ## Install
 
 1. **Flash the USB.** Open [balenaEtcher](https://etcher.io/), select the ISO, then select the **USB stick** by name and capacity. Choose **Flash**. Wait for verification and eject the stick. Decline any prompt to format it. Copying the ISO onto the stick as a file won't boot.
-2. **Boot the new PC.** Connect the keyboard, display and USB. Turn the PC on and press the one-time boot menu key shown at startup. Choose **UEFI** for the USB stick. Select **Test this media & install Crux Garden OS (Home POC)**. Stop if the check fails. Installation works offline.
+2. **Boot the new PC.** Connect the keyboard, display and USB. Start the PC and immediately tap the boot menu key repeatedly (**F11** on the ASRock above). Choose the **UEFI** entry that names your USB stick. Select **Test this media & install Crux Garden OS (Home POC)**. Stop if the check fails. Installation works offline.
 3. **Choose the internal drive.** At the text menu, type the number beside **Installation Destination** and press **Enter**. “Kickstart insufficient” means the installer needs your selection. Match the blank drive by model and capacity. Select only that drive. Choose **Use Free Space**, then **Standard Partition**. Press **c** and **Enter** to continue at each screen. If the drive is missing, unfamiliar or needs space reclaimed, stop. Use **q** at the main menu to quit.
 4. **Create your maintenance login.** Open **User creation**, enable **Create user**, set a username and password and keep **Administrator** checked. The installer uses a US keyboard layout. Save with **c** and **Enter**. The installer can skip this account and the root login is locked.
 5. **Confirm installation.** Check the selected disk and administrator one last time. Press **b** and **Enter** to start writing to the internal drive. Wait for the completion prompt. Remove the USB, then press **Enter** to reboot. If needed, choose the internal drive in the boot menu.
 
 ## Check the result
 
-Home should appear automatically. Press **F12** to open the system menu. Choose **Restart** and check that Home starts again with the USB disconnected. For networking use Ethernet or **Settings → Wi-Fi** where available. [Set up local AI on the team build](../../../apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device).
+Home should appear automatically. Press **F12** to open the system menu. Use Left and Right to choose an action and Enter to select it. If the keyboard controls sound, try **Fn + F12**.
+
+1. **Check the SSD.** Choose **Restart**, confirm and make sure Home starts again with the USB disconnected.
+2. **Connect to the network.** Use Ethernet or open **Settings → Wi-Fi**. On the team build you can also press **F12** and choose **Wi-Fi**. Choose your network, enter the password if prompted, select **Connect…**, review the prompt and choose **Connect**. Look for **Connected**. [Set up local AI on the team build](../../../apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device).
+3. **Shut down.** Save any open work. Press **F12**, select **Shut down** and confirm. If the menu is unavailable, use **Ctrl+Alt+F2**, sign in with the maintenance account and run `sudo systemctl poweroff`.
 
 - **Installer appears again** · Quit before starting another installation. Remove the USB and boot the internal drive.
 - **Blank screen** · Check the display input. Try **Ctrl+Alt+F2**, sign in with your maintenance account and run `systemctl status greetd --no-pager`. On a fresh install, record errors before trying `sudo systemctl restart greetd`. Log out and press **Ctrl+Alt+F1** to return.
