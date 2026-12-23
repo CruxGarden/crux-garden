@@ -130,6 +130,41 @@ export function useTimerBell(token: string) {
     }
   }
 
+  // A Web Lock only coordinates tabs in this browser profile. Ask the
+  // running owner to arbitrate between profiles and the native Home window.
+  async function claim(
+    context: AudioContext,
+    deadlines: Pick<Timer, 'id' | 'at'>[],
+  ) {
+    if (context.state !== 'running') return;
+    try {
+      const reply = await fetch('/api/agenda', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ op: 'chime', deadlines }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!reply.ok || (await reply.json()).play !== true) return;
+    } catch {
+      // A lost acknowledgement may already have consumed the chime.
+      return;
+    }
+    if (
+      active() &&
+      audio.current === context &&
+      deadlines.some(({ at }) => Date.now() - at <= 15000)
+    ) {
+      try {
+        ring(context);
+      } catch {
+        stop();
+      }
+    }
+  }
+
   function observe(
     timers: Timer[],
     refresh: () => Promise<boolean | undefined>,
@@ -138,13 +173,13 @@ export function useTimerBell(token: string) {
     if (document.hidden && !active()) return;
     const now = Date.now();
     const next = new Map<string, number>();
-    let notify = false;
+    const due: Pick<Timer, 'id' | 'at'>[] = [];
     for (const timer of timers) {
       const tracked = armed.current.get(timer.id) === timer.at;
       if (!timer.due) {
         if (timer.at > now || tracked) next.set(timer.id, timer.at);
       } else if (tracked && now >= timer.at && now - timer.at <= 15000) {
-        notify = true;
+        due.push({ id: timer.id, at: timer.at });
       }
     }
     armed.current = next;
@@ -164,14 +199,7 @@ export function useTimerBell(token: string) {
         );
       }
     }
-    if (notify && active() && audio.current) {
-      try {
-        ring(audio.current);
-      } catch {
-        // A missing output device must not make a saved timer look like a failed request.
-        stop();
-      }
-    }
+    if (due.length && active() && audio.current) void claim(audio.current, due);
   }
 
   return { enabled, active, toggle, observe };

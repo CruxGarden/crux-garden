@@ -708,6 +708,8 @@ async function startHome(
         if (!lights || (phone && !allowed())) return send(403);
         if (controls && !phone.appliances.permits(input)) return send(403);
         if (req.method !== 'POST') return send(405);
+        // A phone can never silence a local chime, even with Calendar.
+        if (calendar && input.op === 'chime') return send(403);
         if (calendar && !['list', 'add', 'timer', 'reviewTimer'].includes(input.op) &&
             !Number.isSafeInteger(input.occurrence)) return send(400);
         const alerts = !phone && path === '/api/agenda' && input.op === 'tick' && input.alerts === true;

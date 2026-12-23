@@ -15,10 +15,15 @@ def observe(work):
     app = ROOT / "apps/home-desktop"
     scene = work / "scene"
     scene.mkdir()
-    for path in (kit / "src/tv/Palettes.js", app / "ControlFrost.qml",
-                 app / "navigation/RouteTransition.qml", app / "navigation/RouteMotion.qml",
-                 app / "garden-view/Household.qml", app / "garden-view/GyroRequests.js",
-                 app / "tests/tst_household.qml"):
+    files = [kit / "src/tv/Palettes.js", app / "ControlFrost.qml",
+             app / "navigation/RouteTransition.qml", app / "navigation/RouteMotion.qml",
+             app / "tests/tst_household.qml", app / "tests/tst_gyrotemperature.qml"]
+    files.extend(app / "garden-view" / name for name in (
+        "Household.qml", "GyroRequests.js", "GyroChat.qml", "HomeText.qml",
+        "ServiceLabel.qml", "ServiceMarks.js", "HomeDocument.qml",
+        "HomeMedia.qml", "LocalCode.qml",
+    ))
+    for path in files:
         shutil.copy(path, scene)
     output = run(Path(os.environ["QT_HOST"]) / "bin/qmltestrunner", "-input", scene,
                  QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",

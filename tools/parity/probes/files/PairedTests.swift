@@ -120,6 +120,58 @@ final class NavigationTests: XCTestCase {
       XCTAssertFalse(app.staticTexts["Pear tree"].exists)
       return
     }
+    func revokedReview(timer: Bool) async throws -> [Int] {
+      let name = timer ? "timer" : "light"
+      let title = timer ? "Calendar" : "Smart Home"
+      if !timer { try tap("Home options") }
+      try tap(title)
+      let denial = app.staticTexts.matching(
+        NSPredicate(format: "label CONTAINS %@", "allow " + title)).firstMatch
+      let forbidden = timer
+        ? ["New timer", "New schedule", "Ask Gyro", "Confirm timer", "Review", "Speak", "Month"]
+        : ["Ask Gyro", "Turn on Study", "Confirm Study On", "Review", "Speak"]
+      func count() throws -> Int {
+        guard denial.waitForExistence(timeout: 12) else { throw NSError(domain: "Missing denial " + name, code: 1) }
+        let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", forbidden)).count
+        let details = app.staticTexts.matching(NSPredicate(
+          format: "label IN %@", ["Study", "Turn Study on?", "Start a timer for 1 hour?"])).count
+        return buttons + details + app.textFields.count
+      }
+      let initial = try count()
+      _ = try await step(timer ? "review-calendar" : "review-light")
+      try tap("Refresh " + title)
+      if !timer {
+        XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Hall"].exists)
+      }
+      try tap("Ask Gyro")
+      let words = app.textFields[timer ? "Timer request" : "Smart Home request"]
+      XCTAssertTrue(words.waitForExistence(timeout: 8))
+      words.tap()
+      words.typeText(timer ? "Set a one-hour timer\n" : "Turn on the Study light\n")
+      try tap("Review")
+      _ = try await step(name + "-held")
+      XCUIDevice.shared.press(.home)
+      _ = try await step(name + "-revoke")
+      app.activate()
+      XCTAssertTrue(denial.waitForExistence(timeout: 12))
+      _ = try await step(name + "-release")
+      try await Task.sleep(for: .seconds(1))
+      let after = try count()
+      try tap("Done")
+      return [initial, after]
+    }
+    if "FIXTURE_REVIEW" == "1" {
+      let calAccess = try await revokedReview(timer: true)
+      let lamps = try await revokedReview(timer: false)
+      let files = app.buttons["Dewdrop"].waitForExistence(timeout: 10)
+      _ = try await step("review-return")
+      let access = XCTAttachment(string: "[\(calAccess[0]),\(lamps[0]),\(calAccess[1]),\(lamps[1]),\(files)]")
+      access.name = "review-access"
+      access.lifetime = .keepAlways
+      add(access)
+      return
+    }
     let library = XCTAttachment(screenshot: app.screenshot())
     library.name = "library"
     library.lifetime = .keepAlways

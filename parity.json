@@ -182,6 +182,34 @@
       "command": ["python3", "-B", "tools/parity/household_qt.py"]
     },
     {
+      "feature": "household-controls",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Gyro reviews and Smart Home controls with synthetic transcripts and owner replies",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled owner web app in Chromium with synthetic speech, paired phone and loopback Home Assistant",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
       "feature": "household",
       "level": "ui",
       "target": "web",

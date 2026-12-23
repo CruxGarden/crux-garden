@@ -2380,6 +2380,7 @@ test('Calendar timer sound is opt-in, fires once outside Calendar and stays quie
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
   await click('Alert sound');
   await start();
+  await page.waitForFunction(() => window.alertsPlayed.length === 1);
   await open();
   await page.getByText('Time’s up').waitFor();
   await click('Dismiss');
@@ -2450,6 +2451,33 @@ async function audibleCalendar(t) {
     .waitFor();
   return { first, home, calendar, sound };
 }
+
+test('Calendar sound stays quiet when desktop claims the same alert first', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  const owner = async (id, value) => (await home.navigate({
+    v: 1, op: 'household', id: 'household-' + id, area: 'agenda', value,
+  })).result;
+  let claimed;
+  await first.route('**/api/agenda', async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op !== 'chime') return route.continue();
+    // The desktop read the same due timer while the browser was sending.
+    assert.deepEqual(Object.keys(body.deadlines[0]).sort(), ['at', 'id']);
+    claimed = await owner(502, body);
+    await route.continue();
+  });
+  const decision = first.waitForResponse((res) =>
+    res.url().endsWith('/api/agenda') && res.request().postDataJSON().op === 'chime',
+  );
+  await owner(501, { op:'timer', seconds:3, nonce:'1710100100111-5' });
+  const response = await decision;
+  assert.deepEqual(claimed, { play:true });
+  assert.deepEqual(await response.json(), { play:false });
+  await first.getByText('Time’s up').waitFor();
+  const played = await first.evaluate(() => window.chimes);
+  assert.equal(played, 0);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'claimed-elsewhere': [claimed.play, played] }));
+});
 
 test('Calendar sound follows an opted-in tab through a lost reminder read without replay', async (t) => {
   const { first, home, calendar, sound } = await audibleCalendar(t);

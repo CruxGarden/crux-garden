@@ -28,9 +28,11 @@ Revocation blocks further reads at Home. It cannot recall previously delivered i
 
 ### Calendar alerts in the local browser
 
-[Alert sound](../../apps/home-web/src/TimerBell.ts) requires a user gesture, an audio context and an exclusive Web Lock scoped to the browser origin. It lasts for one tab visit. A different browser profile or Qt can still chime independently. Reload or page exit releases the lock. No notification permission, device token or household content is saved.
+[Alert sound](../../apps/home-web/src/TimerBell.ts) requires a user gesture, an audio context and an exclusive Web Lock scoped to the browser origin. It lasts for one tab visit. Reload or page exit releases the lock. No notification permission, device token or household content is saved.
 
 While enabled the tab listens for anonymous signals over authenticated loopback `GET /api/agenda/changes`. A single byte on connection and after each committed Calendar change prompts a new read. Phone credentials cannot open this stream. A hidden tab requests deadlines and due flags using `tick` with `alerts: true`. It receives no title or history. The ordinary tick still omits reminder deadlines. Only a previously observed pending item freshly confirmed due within 15 seconds can ring. A missed deadline read gets one retry. The running browser can suspend timers and audio, so this does not replace the device's alert path.
+
+The [Calendar owner](../../apps/home-desktop/garden-view/agenda.cjs) arbitrates sound across Qt and local browser profiles. After a pending reminder becomes due, each audible client sends only its observed IDs and delivery times to `chime`. The owner serializes these requests with edits, checks the saved due state without advancing it, and grants playback once per delivery within 15 seconds. Claims never dismiss an alert. The bounded in-memory record expires with the owner. Startup ignores already due reminders. A paired phone cannot claim playback, even with Calendar access. A lost grant reply, a muted output or suspension can mean silence. Keep the due item visible and never replay an uncertain sound.
 
 ### Cancelling a phone review
 

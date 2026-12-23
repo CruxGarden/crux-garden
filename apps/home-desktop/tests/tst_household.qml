@@ -11,6 +11,10 @@ Item {
     property bool linked:true
     property bool muted:false
     property bool silent:false
+    property bool holdLights:false
+    property var devices:null
+    property bool holdChime:false
+    property string chimeRequest:""
     property bool holdPoll:false
     property bool refusePoll:false
     property int polls:0
@@ -25,8 +29,18 @@ Item {
     signal calendarChanged()
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
+        if (area==="lights" && holdLights) return true
+        if (data.op==="chime") {
+            chimeRequest=serial
+            if (!holdChime) householdReply(serial,{play:true})
+            return true
+        }
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
         const due=schedules.filter(item=>item.due)
+        if (area==="lights" && devices) {
+            Qt.callLater(()=>householdReply(serial,devices))
+            return true
+        }
         if (data.op==="tick") {
             ++polls
             if (refusePoll) return false
@@ -60,6 +74,7 @@ Item {
             root.changes=[];root.schedules=[];root.editError="";root.television=false
             panel.updateTimers([],Date.now())
             root.visible=true;root.linked=true;root.holdPoll=false;root.refusePoll=false;root.polls=0
+            root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
             root.muted=false;root.silent=false;bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
@@ -207,6 +222,41 @@ Item {
             compare(panel.nextDeadline,0)
             compare(panel.dueCount,0)
             compare(bell.count,1)
+        }
+        function test_slowApplianceDoesNotBlockClock() {
+            root.holdLights=true
+            panel.present("smartHome")
+            tryCompare(panel,"opened",true)
+            verify(panel.busy)
+            const request=panel.request
+            const at=Date.now()-100
+            panel.updateTimers([timer("tea",at)],at-1000)
+            root.schedules=[timer("tea",at,true)]
+            panel.calendarPulse()
+            tryCompare(bell,"count",1,1500)
+            compare(panel.request,request)
+            root.householdReply(request,{connected:true,lights:[]})
+            ready()
+            verify(panel.devices.connected)
+        }
+        function test_chimeDeniedOrRetired() {
+            root.holdChime=true
+            for (const outcome of ["claimed","muted","disconnected","accepted"]) {
+                const at=Date.now()-100
+                panel.updateTimers([timer(outcome,at)],at-1000)
+                panel.updateTimers([timer(outcome,at,true)],at)
+                const id=root.chimeRequest
+                verify(id!=="")
+                compare(bell.count,0)
+                if (outcome==="muted") { root.muted=true;root.muted=false }
+                if (outcome==="disconnected") { root.linked=false;root.linked=true }
+                root.householdReply(id,{play:outcome!=="claimed"})
+                root.householdReply(id,{play:true})
+                compare(bell.count,outcome==="accepted"?1:0)
+                if (outcome==="claimed")
+                    console.log("HOUSEHOLD_UI "+JSON.stringify({"claimed-elsewhere":[id!=="",bell.count]}))
+                root.chimeRequest=""
+            }
         }
         function test_backgroundOwnerAlertOnce() {
             const at=Date.now()-100
@@ -494,6 +544,55 @@ Item {
             panel.proposal={target:99,unit:"",name:""}
             verify(!findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
             compare(root.changes.length,0)
+        }
+        function test_eveningAndManualControls(){
+            const snapshot=(study,den,failed=[],applied=1)=>({
+                connected:true,applied,failedIds:failed,
+                lights:[{id:"light.study",name:"Lamp",state:study},
+                    {id:"light.den",name:"Lamp",state:den},
+                    {id:"light.porch",name:"Porch",state:"unavailable"}],
+                thermostats:["hall","shed"].map(id=>({id:"climate."+id,name:id,state:"heat",
+                    current:19,target:20,min:15,max:28,step:0.5,unit:"°C",adjustable:id==="hall"}))
+            })
+            root.devices=snapshot("off","off")
+            panel.present("smartHome")
+            ready()
+            const adjustable=panel.thermostats.filter(zone=>control("setTemperature_"+zone.id).enabled).length
+            compare(adjustable,1)
+            verify(!control("switch_light.porch").enabled)
+            verify(!control("evening_light.porch").enabled)
+            for (let step=0;step<5;step++) control("raise_climate.hall").click()
+            compare(root.changes.length,0)
+            control("setTemperature_climate.hall").click()
+            ready()
+            compare(root.changes[0],{op:"temperature",id:"climate.hall",target:22.5})
+            root.devices=snapshot("off","off",[],0)
+            control("switch_light.study").click()
+            ready()
+            compare(panel.notice,"Change not verified. Check the device.")
+            for (const name of ["study","den"]) control("evening_light."+name).click()
+            root.devices=snapshot("on","off",["light.den"])
+            control("runEvening").click()
+            ready()
+            compare(root.changes[2],{op:"evening",ids:["light.study","light.den"]})
+            const failures=panel.devices.failedIds
+            verify(control("retryLights").visible)
+            root.devices=snapshot("on","on")
+            control("retryLights").click()
+            ready()
+            // The owner, never the UI, resolves the failure list.
+            compare(root.changes[3],{op:"retry"})
+            verify(!control("retryLights").visible)
+            root.devices=snapshot("off","on")
+            control("switch_light.study").click()
+            ready()
+            compare(root.changes[4],{op:"setLight",id:"light.study",on:false})
+            console.log("HOUSEHOLD_UI "+JSON.stringify({controls:[
+                root.changes[0].target,failures,panel.lamps[0].state,panel.lamps[1].state,adjustable]}))
+            root.devices=snapshot("unavailable","on")
+            panel.send({op:"status"})
+            ready()
+            compare(panel.selected,["light.den"])
         }
         function test_switch(){
             panel.present("smartHome")

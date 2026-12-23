@@ -9,6 +9,7 @@ const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
   const calendarOnly = process.argv[4] === '--calendar-only';
+  const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
   const realNow = Date.now;
   let offset = 0;
@@ -121,7 +122,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !calendarOnly && i <= 98; i++) {
+    for (let i = 1; !calendarOnly && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -261,9 +262,10 @@ async function main() {
       [
         'appliances',
         async () => {
-          await new Promise((resolve, reject) =>
-            appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
-          );
+          if (!appliances.listening)
+            await new Promise((resolve, reject) =>
+              appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
+            );
           const { revision } = await api('lights', {
             op: 'inspect',
             token: 'fixture-only',
@@ -465,6 +467,93 @@ async function main() {
         await api('devices', { op: 'calendar', id: phone.id, enabled: false });
       }]);
     }
+    if (reviewOnly) {
+      // Only hold a successful proposal from the disposable owner's paired TLS route.
+      // The user may leave the panel after Home prepares a response but before delivery.
+      const started = channel('http.server.request.start');
+      let held;
+      function hold(path, matches) {
+        const { promise, resolve } = Promise.withResolvers();
+        held = promise;
+        function capture({ request, response }) {
+          if (!request.socket.encrypted || request.url !== path) return;
+          const end = response.end;
+          response.end = function (...args) {
+            if (response.statusCode === 200 && matches(JSON.parse(args[0]))) {
+              started.unsubscribe(capture);
+              resolve(() => end.apply(this, args));
+              return this;
+            }
+            return end.apply(this, args);
+          };
+        }
+        started.subscribe(capture);
+      }
+      const ready = async () => {
+        let timer;
+        try {
+          await Promise.race([
+            held,
+            new Promise((_, reject) => { timer = setTimeout(reject, 10000); }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+      const release = async () => {
+        const send = await held;
+        held = null;
+        send();
+      };
+      const phone = async () => {
+        const { devices } = await api('devices');
+        assert.equal(devices.length, 1);
+        return devices[0];
+      };
+      const reviews = [
+        ['review-calendar', async () => {
+          const device = await phone();
+          assert.ok(!device.calendar && !device.appliances);
+          await api('devices', { op: 'calendar', id: device.id, enabled: true });
+          hold('/api/agenda', (value) => value.seconds === 3600);
+        }],
+        ['timer-held', ready],
+        ['timer-revoke', async () => {
+          const device = await phone();
+          assert.ok(device.calendar && !device.appliances);
+          await api('devices', { op: 'calendar', id: device.id, enabled: false });
+        }],
+        ['timer-release', release],
+        ['review-light', async () => {
+          const device = await phone();
+          assert.ok(!device.calendar && !device.appliances);
+          await new Promise((resolve, reject) =>
+            appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
+          );
+          const { revision } = await api('lights', {
+            op: 'inspect', token: 'fixture-only',
+            endpoint: 'http://127.0.0.1:' + appliances.address().port,
+          });
+          await api('devices', { op: 'appliances', id: device.id, ids: ['light.study'], revision });
+          hold('/api/lights', (value) =>
+            value.kind === 'light' && value.id === 'light.study' && value.on === true);
+        }],
+        ['light-held', ready],
+        ['light-revoke', async () => {
+          const device = await phone();
+          assert.ok(device.appliances && !device.calendar);
+          await api('devices', { op: 'appliances', id: device.id, ids: [] });
+        }],
+        ['light-release', release],
+        ['review-return', async () => {
+          const device = await phone();
+          assert.ok(!device.calendar && !device.appliances && !held);
+          const { items, history } = await api('agenda', { op: 'list' });
+          observed.review = [items.length + history.length, writes.length];
+        }],
+      ];
+      steps.splice(1, steps.length - 1, ...reviews);
+    }
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -515,6 +604,10 @@ async function main() {
           console.log('CALENDAR_RETRY ' + JSON.stringify([
             calendarAdds.length, items.length, !!devices[0].calendar,
           ]));
+          return;
+        }
+        if (reviewOnly) {
+          console.log('REVIEW_OWNER ' + JSON.stringify(observed.review));
           return;
         }
         assert.ok(concurrentEdit);

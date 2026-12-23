@@ -16,7 +16,8 @@ def observe(work, feature):
     pattern = {
         "calendar": "^Month view",
         "calendar-alerts": "^Calendar sound",
-        "household": "^Gyro speech|^Calendar|^Appliance access",
+        "household": "^Calendar|^Appliance access",
+        "household-controls": "^Gyro speech|^Calendar and Smart Home",
         "weather": "^Weather follows",
     }[feature]
     prefix = "# WEATHER_UI " if feature == "weather" else "# HOUSEHOLD_UI "

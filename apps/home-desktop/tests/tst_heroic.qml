@@ -431,6 +431,65 @@ Item {
             compare(session.installs,0)
             compare(session.launches,0)
         }
+        function test_tvExpiredRecheckBack_data() {
+            return [{tag:"Games",area:"games"},{tag:"Films",area:"films"},{tag:"Music",area:"music"}]
+        }
+        function test_tvExpiredRecheckBack(data) {
+            const session=root.appHandoff
+            session.held=data.area==="games" ? "steam" : "jellyfin"
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("companionInstallConfirm")
+            session.approvalSeconds=0
+            session.status="approvalExpired"
+            focused("companionOpen")
+            session.offer.pending=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            keyClick(Qt.Key_Select)
+            verify(panel.opened && !panel.reviewingInstall)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false,500)
+            compare(session.client,"")
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvWaitBack_data() {
+            return [
+                {tag:"owner check",waiting:"checking"},
+                {tag:"installation",waiting:"installing"},
+                {tag:"resume",waiting:"running"}
+            ]
+        }
+        function test_tvWaitBack(data) {
+            const session=root.appHandoff
+            if (data.waiting==="checking") { session.held="jellyfin"; session.offer.pending=true }
+            if (data.waiting==="installing") session.installingClient="jellyfin"
+            if (data.waiting==="running") session.runningClient="jellyfin"
+            tv("films")
+            compare(session.status,data.waiting)
+            keyClick(Qt.Key_Select)
+            verify(panel.opened && !panel.reviewingInstall)
+            keyClick(Qt.Key_Up)
+            const backButton=control("companionBack")
+            tryCompare(backButton,"activeFocus",true,500)
+            if (data.waiting==="checking") session.status="approved"
+            if (data.waiting==="installing") session.finishInstall(true)
+            if (data.waiting==="running") session.canResume=true
+            wait(0)
+            verify(backButton.activeFocus)
+            keyClick(Qt.Key_Down)
+            focused(data.waiting==="running" ? "companionResume" : "companionOpen")
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"visible",false)
+            compare(session.installs,0)
+            compare(session.launches,0)
+            compare(session.resumptions,0)
+        }
         function test_tvInstallAsyncCheck() {
             const session=root.appHandoff
             session.held="jellyfin"
@@ -542,6 +601,13 @@ Item {
             keyClick(Qt.Key_Select)
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"visible",false)
+            compare(session.installingClient,"jellyfin")
+            tv("music")
+            verify(panel.installing)
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
             tv("films")

@@ -30,6 +30,7 @@ Install the Home runtime dependencies and Chromium first. The web check prepares
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
 npm run --silent parity -- check --feature household --target desktop --level logic --strict
+npm run --silent parity -- check --feature household-controls --target desktop --target web --level ui --strict
 npm run --silent parity -- check --feature calendar --target desktop --target web --level ui --strict
 npm run --silent parity -- check --feature calendar-alerts --target desktop --target web --level ui --strict
 npm run --silent parity -- check --feature calendar --level logic --strict
@@ -38,7 +39,9 @@ npm run --silent parity -- check --feature household --target web --level ui --s
 
 For the Month check, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired household trials separately cover finding a task by date, changing months, returning and completing the task.
 
-[Calendar alerts](../../parity/features/calendar-alerts.json) covers an external save and cancellation overlapping a poll and a lost deadline read followed by one chime. The Qt check hides Calendar. The Chromium checks simulate the Page Visibility change, drop a real read, hold a stale reply and verify the handoff between two tabs using a simulated audio output. Check actual browser throttling and audio separately. The [packaged pipe test](../home-runtime/home.test.cjs) separately checks that a browser save sends only one anonymous wake. The [hidden-window test](../../apps/home-desktop/tests/CalendarAlertsCheck.cpp) runs the native clock without an exposed window or audio output.
+[Calendar alerts](../../parity/features/calendar-alerts.json) covers an external save and cancellation overlapping a poll and a lost deadline read followed by one chime. A second client that loses the playback claim must stay quiet. The Qt check hides Calendar and also tests a slow appliance request. The Chromium checks simulate the Page Visibility change, drop a real read, hold a stale reply and verify the handoff between two tabs using a simulated audio output. Check actual browser throttling and audio separately. The [packaged pipe test](../home-runtime/home.test.cjs) separately checks that a browser save sends only one anonymous wake. The [hidden-window test](../../apps/home-desktop/tests/CalendarAlertsCheck.cpp) runs the native clock without an exposed window or audio output.
+
+[Household controls](../../parity/features/household-controls.json) groups the three common UI journeys previously covered by AC-household-5, 6 and 17. Qt drives the real panels with scripted replies. Chromium checks the bundled app against a disposable owner. Both cancel a voice request before confirming a fresh one and check the lamp, 70 degree target and Evening controls. The [owner probe](probes/household.cjs) verifies which devices actually receive a retry.
 
 The web household check also drops the response after a successful reminder save. Retrying the same form must leave just one pending item, delivery and history entry (AC-household-20).
 
@@ -345,9 +348,14 @@ open until they run at those levels.
 
 Use the same Xcode, Android SDK and Java setup as the sample trials. Install Home runtime dependencies as above. [The adapter](household_pair.py) builds a fresh Home service and boots a disposable phone. Run the two checks in sequence on the Mac test host. Allow up to 20 minutes
 for the full iPhone tour and 27 for Android, including device cleanup.
-The iPhone build and tour share a 750-second limit. The Android tour starts
-checking its 25-minute limit before each device command. These are budgets
-for the entire run. Individual interactions still use their own shorter waits.
+The published CLI limits each runner to 15 minutes. The longer budgets above apply when running the native scripts directly. Run permission withdrawal separately so it has its own fresh phone and time budget. The fixture holds valid Gyro replies for a timer and a light, backgrounds the phone, withdraws each grant and then releases the reply after the phone sees the denial. No appliance or Calendar control should return. Files must stay available. Only counts and the Files result enter the report.
+
+```sh
+npm run --silent parity -- check --feature household-controls --level pair --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature household-controls --level pair --target 'android->desktop' --strict
+```
+
+Run the longer household tours separately.
 
 ```sh
 npm run --silent parity -- check --feature household --level pair --target 'ios->desktop' --strict

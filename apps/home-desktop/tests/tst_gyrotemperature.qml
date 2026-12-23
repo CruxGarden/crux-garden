@@ -23,18 +23,21 @@ Item {
     property bool connected:true
     property var changes:[]
     property var lights:[]
+    property bool lightsOnly:false
     signal calendarChanged()
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
         if (data.op==="disconnect") connected=false
         if (!["tick","status","list","refresh","disconnect"].includes(data.op)) changes.push(data)
+        if (data.op==="setLight") root.lights=root.lights.map(lamp=>lamp.id===data.id ?
+            Object.assign({},lamp,{state:data.on?"on":"off"}) : lamp)
         if (data.op==="timer") {
             Qt.callLater(()=>householdReply(serial,{items:[{id:"single",kind:"reminder",title:"1-hour timer",timerSeconds:data.seconds,at:Date.now()+1000*data.seconds,repeat:"none"}],due:[],history:[]}))
             return true
         }
         Qt.callLater(()=>householdReply(serial,connected ? {
             connected:true,applied:1,failedIds:[],lights:root.lights,
-            thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
+            thermostats:lightsOnly?[]:["Den","Hall"].map(name=>({name,id:"climate."+name.toLowerCase(),state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
         }:{connected:false,lights:[],thermostats:[]}))
         return true
@@ -65,7 +68,7 @@ Item {
         function cleanup(){
             panel.close()
             tryCompare(panel,"visible",false)
-            root.changes=[];root.lights=[];root.connected=true;root.linked=true
+            root.lightsOnly=false;root.changes=[];root.lights=[];root.connected=true;root.linked=true
         }
         function startVoice(){
             const count=microphone.starts
@@ -104,19 +107,58 @@ Item {
             compare(root.changes.length,0)
         }
         function test_voiceReview(){
-            const dialog=startVoice()
-            microphone.deliver("Gyro, set the temperature to seventy degrees.","")
-            compare(root.changes.length,0)
-            verify(!panel.visible)
-            const review=findChild(dialog.contentItem,"speechReview")
-            verify(review.visible)
-            review.click()
-            ready()
-            compare(panel.proposal.target,70)
-            compare(root.changes.length,0)
-            findChild(panel.contentItem,"setTemperature_climate.Hall").click()
-            compare(root.changes.length,1)
-            compare(root.changes[0].target,70)
+            const starts=microphone.starts
+            for (const confirm of [false,true]) {
+                const dialog=startVoice()
+                microphone.deliver("Gyro, set the temperature to seventy degrees.","")
+                compare(root.changes.length,0)
+                verify(!panel.visible)
+                const review=findChild(dialog.contentItem,"speechReview")
+                verify(review.visible)
+                review.click()
+                ready()
+                compare(panel.proposal.target,70)
+                const before=root.changes.length
+                compare(before,0)
+                const hall=findChild(panel.contentItem,"setTemperature_climate.hall")
+                compare(hall.text,"Set 70°F")
+                if (!confirm) {
+                    findChild(panel.contentItem,"householdBack").click()
+                    tryCompare(panel,"visible",false)
+                    continue
+                }
+                hall.click()
+                ready()
+                compare(root.changes.length,1)
+                const change=root.changes[0]
+                compare(change.target,70)
+                console.log("HOUSEHOLD_UI "+JSON.stringify({dictation:[
+                    microphone.starts-starts===2,before,change.id,change.target,root.changes.length]}))
+            }
+        }
+        function test_lightOnlyReview(){
+            root.lightsOnly=true
+            root.lights=[{id:"light.study",name:"Study",state:"off"}]
+            for (const confirm of [false,true]) {
+                const dialog=startVoice()
+                microphone.deliver("Gyro, turn on the Study light.","")
+                findChild(dialog.contentItem,"speechReview").click()
+                ready()
+                compare(panel.thermostats.length,0)
+                compare(root.changes.length,0)
+                const before=panel.lamps[0].state
+                if (!confirm) {
+                    findChild(panel.contentItem,"householdBack").click()
+                    tryCompare(panel,"visible",false)
+                    continue
+                }
+                findChild(panel.contentItem,"confirmLight").click()
+                ready()
+                compare(root.changes.length,1)
+                compare(panel.lamps[0].state,"on")
+                console.log("HOUSEHOLD_UI "+JSON.stringify({"light-request":[
+                    before,panel.lamps[0].state,root.changes.length,root.changes[0].id]}))
+            }
         }
         function test_typedLight(){
             root.lights=[{id:"light.study",name:"Study",state:"off"},{id:"light.den",name:"Den",state:"on"}]
@@ -242,11 +284,11 @@ Item {
             verify(chat.offerTemperature("Gyro, set the temperature to 70 degrees"))
             ready()
             compare(root.changes.length,0)
-            verify(findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
-            const hall=findChild(panel.contentItem,"setTemperature_climate.Hall")
+            verify(findChild(panel.contentItem,"setTemperature_climate.den").enabled)
+            const hall=findChild(panel.contentItem,"setTemperature_climate.hall")
             compare(hall.text,"Set 70°F")
             hall.click()
-            compare(root.changes,[{op:"temperature",id:"climate.Hall",target:70}])
+            compare(root.changes,[{op:"temperature",id:"climate.hall",target:70}])
             ready()
         }
         function test_localHelp(){

@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from household_pair import check_calendar, observe
+from household_pair import check_calendar, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
@@ -53,20 +53,38 @@ class HouseholdPairTests(unittest.TestCase):
     def test_mobile_pair_checks_use_live_runners(self):
         root = Path(__file__).resolve().parents[2]
         manifest = json.loads((root / 'parity.json').read_text())
-        feature = json.loads((root / 'parity/features/household.json').read_text())
         directions = {'ios->desktop', 'android->desktop'}
-        checks = [item for item in feature['criteria'] if item['level'] == 'pair']
-        self.assertEqual({item['test'] for item in checks},
-                         {'grant', 'scene-retry', 'timer-review', 'gyro-review', 'light-review',
-                          'calendar-month'})
-        for check in checks:
-            self.assertEqual(set(check['require']), directions)
-            self.assertIn('expected', check)
-        runners = [r for r in manifest['runners']
-                   if r['feature'] == 'household' and r['level'] == 'pair']
-        self.assertEqual({r['target'] for r in runners}, directions)
-        for runner in runners:
-            self.assertEqual(runner['command'][-1], 'tools/parity/household_pair.py')
+        for name, tests in [
+            ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
+            ('household-controls', {'review-revocation'}),
+        ]:
+            feature = json.loads((root / f'parity/features/{name}.json').read_text())
+            checks = [item for item in feature['criteria'] if item['level'] == 'pair']
+            self.assertEqual({item['test'] for item in checks}, tests)
+            for check in checks:
+                self.assertEqual(set(check['require']), directions)
+                self.assertIn('expected', check)
+            runners = [r for r in manifest['runners']
+                       if r['feature'] == name and r['level'] == 'pair']
+            self.assertEqual({r['target'] for r in runners}, directions)
+            for runner in runners:
+                self.assertEqual(runner['command'][-1], 'tools/parity/household_pair.py')
+
+    @patch('household_pair.run')
+    def test_review_withdrawal_needs_both_fresh_observations(self, run):
+        # A leaked action, lost Files session or owner write must reach the comparison.
+        ui = 'REVIEW_UI [0,0,1,2,false]'
+        owner = 'REVIEW_OWNER [1,3]'
+        for target in ('ios', 'android'):
+            run.side_effect = ['', '', owner + '\n' + ui]
+            self.assertEqual(observe(Path('/fresh'), target + '->desktop', review_only=True),
+                             {'review-revocation': [0, 0, 1, 2, False, 1, 3]})
+            self.assertEqual(run.call_args.kwargs['GARDEN_REVIEW_TRIAL'], '1')
+        for record in [ui, owner, ui+'\n'+ui+'\n'+owner, owner+'\n'+ui+'\n'+owner,
+                       ui+'\nREVIEW_OWNER [false,0]', ui+'\nREVIEW_OWNER [1,-1]',
+                       'REVIEW_UI [0,0,0,0,1]\n'+owner, 'REVIEW_UI [0,0,true]\n'+owner]:
+            with self.assertRaises(ValueError):
+                review_result(record)
 
     @patch('household_pair.run')
     def test_only_new_owner_observations_reach_parity(self, run):
@@ -77,6 +95,7 @@ class HouseholdPairTests(unittest.TestCase):
             run.side_effect = ['', '', 'unrelated line\n' + marker + '\n' + month + '\n']
             self.assertEqual(observe(work, target + '->desktop'),
                              {'grant': [True, False], 'calendar-month': [1, 0, 1]})
+            self.assertEqual(run.call_args.kwargs['GARDEN_REVIEW_TRIAL'], '0')
             self.assertEqual(run.call_args.args[-1], 'tools/parity/' + target + '-trial.py')
             self.assertGreater(run.call_args.kwargs['timeout'], 1500 if target == 'android' else 960)
             self.assertEqual(run.call_args.kwargs['GARDEN_PAIRED_RUNTIME'], str(work / 'kit/src/runtime'))

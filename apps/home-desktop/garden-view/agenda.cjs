@@ -16,6 +16,7 @@ const reference = ['id', 'occurrence', 'revision'];
 const actions = {
   list: [],
   tick: [],
+  chime: ['deadlines'],
   reviewTimer: ['text'],
   timer: ['seconds', 'nonce'],
   add: ['kind', 'creationId', ...editable],
@@ -312,6 +313,10 @@ function createAgenda({ db, profile, now = Date.now }) {
     'Home profile unavailable.',
   );
   const key = 'home:agenda:1:' + profile;
+  // One running owner serves Qt and every local browser. Clients only
+  // request playback after observing pending -> due, never on first load.
+  // This in-memory receipt is independent of dismissal and calendar history.
+  const played = new Map();
   async function execute(input, allowed, onCommit) {
     check(allowed(), 'Calendar access ended.');
     check(
@@ -353,6 +358,41 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
+    if (input.op === 'chime') {
+      const { deadlines } = input;
+      check(
+        Array.isArray(deadlines) &&
+          deadlines.length > 0 &&
+          deadlines.length <= maxItems &&
+          deadlines.every(
+            (d) => d && typeof d.id === 'string' && time(d.at) &&
+              Object.keys(d).length === 2,
+          ),
+      );
+      // Never advance a schedule to satisfy a sound request. Only an
+      // already committed delivery still due on this owner qualifies.
+      const current = now();
+      const due = new Map(
+        state.items
+          .filter((s) => s.due && s.kind === 'reminder')
+          .map((s) => [s.id, s.at]),
+      );
+      for (const [id, at] of played)
+        if (due.get(id) !== at) played.delete(id);
+      let play = false;
+      for (const { id, at } of deadlines) {
+        if (
+          due.get(id) === at &&
+          current >= at &&
+          current - at <= 15000 &&
+          played.get(id) !== at
+        ) {
+          played.set(id, at);
+          play = true;
+        }
+      }
+      return { play };
+    }
     const poll = input.op === 'list' || input.op === 'tick';
     let changed = evaluate(state, stamp);
     if (input.op === 'timer') {

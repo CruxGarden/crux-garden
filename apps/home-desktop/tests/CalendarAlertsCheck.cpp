@@ -38,7 +38,14 @@ Window {
     signal calendarChanged()
     signal householdReply(string id,var result)
     function household(id,area,value) {
-        if (area!=="agenda" || value.op!=="tick") return false
+        if (area!=="agenda") return false
+        if (value.op==="chime") {
+            if (value.deadlines.length!==1 || value.deadlines[0].id!=="fixture" ||
+                value.deadlines[0].at!==deadline) return false
+            Qt.callLater(()=>householdReply(id,{play:true}))
+            return true
+        }
+        if (value.op!=="tick") return false
         ++polls
         // A phone saves the reminder just after an empty poll. The next
         // periodic read is 15 seconds away, well past this test's deadline.

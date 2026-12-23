@@ -142,8 +142,10 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
-        for (button in tabs + listOf(newItem, newTimer, ask))
+        for (button in tabs + listOf(newItem, newTimer, ask)) {
+            button.visibility = if (agenda == null) GONE else VISIBLE
             button.isEnabled = agenda != null && !writing
+        }
         list.isEnabled = !writing
     }
 

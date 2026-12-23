@@ -60,6 +60,15 @@ function Install-HomeTest($path, $expected, $source) {
     if ($check.ExitCode -ne 0) { throw "Installed scene failed with $($check.ExitCode)" }
     $service = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-home-service' -Wait -PassThru
     if ($service.ExitCode -ne 0) { throw "Installed Home service failed with $($service.ExitCode)" }
+    # Exercise the installed runtime with a fresh temporary Calendar.
+    # This probe never submits a notification or schedules a task.
+    $before = $env:Path
+    try {
+        $env:Path = (Join-Path $target 'bin') + ';' + $before
+        & .\build\home-quit-plan-check.exe "$target\files\node.exe" "$target\files\home.cjs"
+    } finally {
+        $env:Path = $before
+    }
     if ((Get-Content $marker) -ne 'retained') { throw 'Profile marker missing' }
 }
 try {

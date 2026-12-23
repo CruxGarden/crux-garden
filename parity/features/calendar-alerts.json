@@ -3,6 +3,14 @@
   "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
   "criteria": [
     {
+      "id": "AC-calendar-alerts-3",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "claimed-elsewhere",
+      "expect": "After observing a pending reminder or timer become due, request playback. If another local client already claimed the delivery, keep the alert visible and make no sound.",
+      "expected": [true, 0]
+    },
+    {
       "id": "AC-calendar-alerts-1",
       "level": "ui",
       "require": [

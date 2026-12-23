@@ -371,7 +371,10 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-speech-check PRIVATE Qt6::Gui)
   add_executable(home-alerts-check EXCLUDE_FROM_ALL tests/CalendarAlertsCheck.cpp)
   target_link_libraries(home-alerts-check PRIVATE Qt6::Quick Qt6::Multimedia)
+  add_executable(home-quit-plan-check EXCLUDE_FROM_ALL tests/QuitPlanCheck.cpp)
+  target_link_libraries(home-quit-plan-check PRIVATE Qt6::Core)
   add_custom_target(check-companions
+    COMMAND home-quit-plan-check
     COMMAND home-speech-check
     COMMAND home-retro-check
     COMMAND home-tv-focus-check
@@ -381,5 +384,5 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

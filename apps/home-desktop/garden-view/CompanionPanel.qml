@@ -190,7 +190,7 @@ C.Popup {
     }
     onClientChanged:{ reviewingInstall=false; showingSetup=false }
     onRoleChanged:{ reviewingInstall=false; showingSetup=false }
-    onCanResumeChanged:if (running) focusTV()
+    onCanResumeChanged:if (running && !closeButton.activeFocus) focusTV()
     onStatusChanged:if (television && opened) {
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
         showingSetup=false
@@ -350,6 +350,8 @@ C.Popup {
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
         C.ScrollBar.vertical:C.ScrollBar {}
+        // Leave OK inert while waiting. A D-pad can still reach Back.
+        KeyNavigation.up:television && view.activeFocus ? closeButton : null
         Keys.onBackPressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Keys.onEscapePressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Column {
@@ -556,8 +558,13 @@ C.Popup {
                             onClicked:{
                                 if (panel.approved) panel.reviewInstall()
                                 else if (panel.status==="changed") appHandoff.loadGames()
-                                else if (panel.retry) { panel.forgetGames(); appHandoff.select(panel.role,panel.client) }
-                                else { panel.fromTitle=false; appHandoff.openSelected() }
+                                else if (panel.retry) {
+                                    panel.forgetGames()
+                                    appHandoff.select(panel.role,panel.client)
+                                    // Check again becomes disabled. Keep Back and Escape
+                                    // inside the panel while waiting for a reply.
+                                    if (television && panel.status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
+                                } else { panel.fromTitle=false; appHandoff.openSelected() }
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton

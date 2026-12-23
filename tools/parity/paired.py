@@ -7,12 +7,14 @@ import tempfile
 
 
 @contextmanager
-def paired_owner(runtime, *, calendar_only=False):
+def paired_owner(runtime, *, calendar_only=False, review_only=False):
     fixture = Path(__file__).parent / 'probes/files/linked.cjs'
     with tempfile.TemporaryDirectory(prefix='paired-home-') as profile:
         args = ['node', fixture, Path(runtime).resolve(), profile]
         if calendar_only:
             args.append('--calendar-only')
+        elif review_only:
+            args.append('--review-only')
         with subprocess.Popen(args,
                               text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
             try:
@@ -24,7 +26,7 @@ def paired_owner(runtime, *, calendar_only=False):
                         if host.returncode:
                             raise RuntimeError('Home could not verify the paired trial')
                         for result in output.splitlines():
-                            if result.startswith(('HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ')):
+                            if result.startswith(('HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ', 'REVIEW_OWNER ')):
                                 print(result)
                         return
                 raise RuntimeError('Missing owner')

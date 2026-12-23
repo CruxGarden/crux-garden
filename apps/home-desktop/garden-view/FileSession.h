@@ -23,6 +23,7 @@
 #include "ExportVolumes.h"
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
+#include "QuitPlan.h"
 #endif
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
@@ -357,12 +358,8 @@ public:
         }
 #ifdef HOME_QUIT_ALERTS
         if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
-            const auto output=child.readAllStandardOutput().trimmed();
-            const auto last=output.mid(output.lastIndexOf('\n')+1);
-            // Only an explicit empty plan can retire the previous session's
-            // slots. A missing or malformed export is not an empty Calendar.
-            const auto plan=QJsonDocument::fromJson(last).object().value("quitAlerts");
-            if (plan.isArray()) quitAlerts.schedule(plan.toArray(),quitSound);
+            if (const auto plan=readQuitPlan(child.readAllStandardOutput()))
+                quitAlerts.schedule(*plan,quitSound);
         }
 #endif
     }

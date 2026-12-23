@@ -74,6 +74,7 @@ C.Popup {
         }
         lastPollAt=0
         armedTimers={}
+        chimeRequests={}
         nextDeadline=0
         timerAt=0
         dueCount=0
@@ -95,6 +96,7 @@ C.Popup {
     property bool retriedDeadline:false
     onNextDeadlineChanged: retriedDeadline=false
     property var armedTimers:({})
+    property var chimeRequests:({})
     property bool allowTimerSounds:false
     signal timerCompleted()
     property double clockNow:Date.now()
@@ -109,14 +111,15 @@ C.Popup {
     function updateTimers(timers,now,firstAt,reminders=[]) {
         if (!linked) return
         const armed={}
-        let next=0, ring=false
+        const deadlines=[]
+        let next=0
         for (const timer of timers.concat(reminders)) {
             const at=timer.at
             if (!timer.due) {
                 if (at>now || armedTimers[timer.id]===at) armed[timer.id]=at
                 if (!next || at<next) next=at
             } else if (armedTimers[timer.id]===at && now>=at && now-at<=15000) {
-                ring=true
+                deadlines.push({id:timer.id,at})
             }
         }
         // Drop cancellations, past deliveries and silenced alerts. Keep a
@@ -128,11 +131,20 @@ C.Popup {
         // The profile handshake precedes this first usable snapshot. Keep
         // the system’s anonymous slots pending until Calendar owns the deadlines.
         afterQuit.alerts?.calendarReady()
-        if (ring && allowTimerSounds && linked) timerCompleted()
+        if (deadlines.length && allowTimerSounds && linked) {
+            // The browser can observe the same delivery. Only play if the
+            // owner grants this request, even when Calendar isn't visible.
+            for (const id in chimeRequests)
+                if (chimeRequests[id]<now) delete chimeRequests[id]
+            const id="household-"+(++serial)
+            chimeRequests[id]=Math.max(...deadlines.map(d=>d.at))+15000
+            if (!session.household(id,"agenda",{op:"chime",deadlines})) delete chimeRequests[id]
+        }
     }
     onAllowTimerSoundsChanged: {
         // Turning sound on cannot revive a deadline passed while muted.
-        if (allowTimerSounds) {
+        if (!allowTimerSounds) chimeRequests={}
+        else {
             const now=Date.now()
             for (const id in armedTimers) if (armedTimers[id]<=now) delete armedTimers[id]
         }
@@ -195,7 +207,7 @@ C.Popup {
         // A review belongs to one owner inventory. Discard it before a
         // change or refresh, including a failed or interrupted operation.
         if (value.op!=="status") lightReview=null
-        pollId=""
+        if (calendar) pollId=""
         notice=""; action=value.op
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
@@ -273,12 +285,13 @@ C.Popup {
     property bool calendarDirty:false
     onBusyChanged: if (!busy && calendarDirty) Qt.callLater(refreshCalendar)
     function refreshCalendar() {
-        if (!calendarDirty || busy || !linked) return
+        if (!calendarDirty || (calendar && busy) || !linked) return
         calendarDirty=false
         refreshDue()
     }
     function refreshDue() {
-        if (!linked || !session || busy) return
+        // A slow device request must not consume a reminder’s chime window.
+        if (!linked || !session || (calendar && busy)) return
         lastPollAt=Date.now()
         if (visible && calendar && !adding && !history && host.visible && host.active!==false) {
             send({op:"list"})
@@ -304,6 +317,13 @@ C.Popup {
             Qt.callLater(panel.refreshCalendar)
         }
         function onHouseholdReply(id,result) {
+            if (id && panel.chimeRequests[id]!==undefined) {
+                const expiry=panel.chimeRequests[id]
+                delete panel.chimeRequests[id]
+                if (result.play===true && panel.linked && panel.allowTimerSounds && Date.now()<=expiry)
+                    panel.timerCompleted()
+                return
+            }
             if (id && id===panel.pollId) {
                 panel.pollId=""
                 if (!result.error && Number.isInteger(result.count) && result.count>=0) {
@@ -337,7 +357,7 @@ C.Popup {
                     panel.lightReview=null
                     panel.notice="Connect Home Assistant, then ask Gyro again."
                 }
-                panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id))
+                panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id && ["on","off"].includes(l.state)))
                 if (op==="temperature" || op==="setLight") {
                     panel.notice=result.applied===1?"Change verified.":"Change not verified. Check the device."
                     if (op==="temperature" && result.applied===1) panel.proposal=null
@@ -657,7 +677,7 @@ C.Popup {
                         Strip {
                             visible:zone.valid; width:parent.width
                             Action { text:"−"; Accessible.name:"Lower target"; onClicked:zone.adjust(-1) }
-                            Action { text:"+"; Accessible.name:"Raise target"; onClicked:zone.adjust(1) }
+                            Action { objectName:"raise_"+zone.modelData.id; text:"+"; Accessible.name:"Raise target"; onClicked:zone.adjust(1) }
                             Action {
                                 objectName:"setTemperature_"+zone.modelData.id
                                 text:"Set "+(zone.target??"—")+zone.unit; enabled:!panel.busy && zone.valid
@@ -674,9 +694,9 @@ C.Popup {
                         "Turn a light on or off, or select up to 16 for Evening. Compatible lights use 35% brightness and warm white.":"No lights found." }
                     Strip {
                         width:parent.width; visible:!!panel.lamps.length
-                        Action { text:"Run Evening ("+panel.selected.length+")"; enabled:panel.selected.length>0 && !panel.busy
+                        Action { objectName:"runEvening"; text:"Run Evening ("+panel.selected.length+")"; enabled:panel.selected.length>0 && !panel.busy
                             onClicked:panel.send({op:"evening",ids:panel.selected}) }
-                        Action { text:"Retry failed lights"; visible:!!panel.devices.failedIds?.length; onClicked:panel.send({op:"retry"}) }
+                        Action { objectName:"retryLights"; text:"Retry failed lights"; visible:!!panel.devices.failedIds?.length; enabled:!panel.busy; onClicked:panel.send({op:"retry"}) }
                     }
                 }
                 Repeater {
@@ -697,8 +717,9 @@ C.Popup {
                                 onClicked:panel.send({op:"setLight",id:lamp.modelData.id,on:lamp.modelData.state!=="on"})
                             }
                             Action {
+                                objectName:"evening_"+lamp.modelData.id
                                 text:lamp.chosen?"Remove from Evening":"Add to Evening"; checked:lamp.chosen
-                                enabled:lamp.chosen || panel.selected.length<16
+                                enabled:!panel.busy && ["on","off"].includes(lamp.modelData.state) && (lamp.chosen || panel.selected.length<16)
                                 onClicked:panel.selected=lamp.chosen ? panel.selected.filter(id=>id!==lamp.modelData.id):panel.selected.concat([lamp.modelData.id])
                             }
                         }

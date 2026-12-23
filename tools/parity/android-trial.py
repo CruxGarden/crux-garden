@@ -18,8 +18,9 @@ SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
+REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
-FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY
+FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY and not REVIEW_ONLY
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -261,7 +262,45 @@ def connected(runtime, screen):
                 return [first, second, third, True]
         return [first, second, third, False]
 
-    with paired_owner(runtime, calendar_only=CALENDAR_ONLY) as owner:
+    def revoked_review(owner, timer):
+        name = 'timer' if timer else 'light'
+        title = 'Calendar' if timer else 'Smart Home'
+        denial = ('Allow Calendar for this phone in Devices on Home.' if timer
+                  else 'Share devices with this phone in Devices on Home.')
+        hidden = {'Ask Gyro', 'Review', 'Speak', 'Start timer', 'Turn on', 'Review light',
+                  'Turn on Study', 'Turn on Study?', 'Study', 'Start timer for 1 hour?',
+                  'New', 'Timer', 'Month', 'Upcoming', 'History'}
+
+        def count():
+            nodes = wait_for_text(denial)
+            return sum(n['class'] == 'android.widget.EditText' or
+                       n['text'] in hidden or n['content-desc'] in hidden for n in nodes)
+
+        action('Home options')
+        action(title)
+        initial = count()
+        owner.step('review-calendar' if timer else 'review-light')
+        action('Refresh')
+        shared = wait_for_text('Ask Gyro')
+        if not timer and (not any(n['content-desc'] == 'Turn on Study' for n in shared)
+                          or any(n['text'] == 'Hall' for n in shared)):
+            raise ValueError('Expected the Study light alone')
+        action('Ask Gyro')
+        action('Timer request' if timer else 'Light request')
+        call('shell', 'input', 'text', 'Set%sa%sone-hour%stimer' if timer else 'Turn%son%sthe%sStudy%slight')
+        action('Review')
+        owner.step(name + '-held')
+        call('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+        owner.step(name + '-revoke')
+        call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
+        wait_for_text(denial)
+        owner.step(name + '-release')
+        after = count()
+        action('Close')
+        wait_for_text('Dewdrop')
+        return initial, after
+
+    with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
@@ -295,6 +334,13 @@ def connected(runtime, screen):
             denied = wait_for_text('Allow Calendar for this phone in Devices on Home.')
             if any(n['text'] in ('Retry save', 'Pear') for n in denied):
                 raise ValueError('Phone retained Calendar after denial')
+            return
+        if REVIEW_ONLY:
+            calendar = revoked_review(owner, True)
+            lamp = revoked_review(owner, False)
+            files = any(n['text'] == 'Dewdrop' for n in wait_for_text('Library'))
+            owner.step('review-return')
+            print('REVIEW_UI ' + json.dumps([calendar[0], lamp[0], calendar[1], lamp[1], files]))
             return
         check_colors('night')
         for key in ('dawn', 'twilight', 'midnight', 'local', 'day'):

@@ -1068,6 +1068,62 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   assert.deepEqual(await call('/api/lights', token, status), denied);
 });
 
+test('one local chime across desktop and browser, never claimed by a paired phone', async (t) => {
+  let now = Date.now();
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => now }),
+  );
+  const { web, native, request } = await fixture(t);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  await web('devices', { op: 'calendar', id: phone.id, enabled: true });
+  const at = now + 2000;
+  for (const kind of ['task', 'reminder', 'reminder']) {
+    await native('agenda', { op: 'add', title: 'Private', kind, at });
+  }
+  const { items } = await web('agenda', list);
+  const packet = (rows) => ({
+    op: 'chime',
+    deadlines: rows.map(({ id, at }) => ({ id, at })),
+  });
+  const reminders = items.filter((item) => item.kind === 'reminder');
+  const command = packet(reminders);
+  const quiet = { play: false };
+  assert.deepEqual(await native('agenda', command), quiet);
+  now = at;
+  assert.deepEqual(await native('agenda', command), quiet); // no delivery yet
+  const { due } = await web('agenda', list);
+  assert.equal(due.length, 3);
+  assert.equal((await call('/api/agenda', token, command)).status, 403);
+  assert.equal((await request('agenda', { ...command, title: 'No' })).status, 400);
+  assert.deepEqual(await native('agenda', packet(items.filter((i) => i.kind === 'task'))), quiet);
+  assert.deepEqual(await web('agenda', packet([{ ...reminders[0], at: at - 1 }])), quiet);
+  const results = await Promise.all([
+    native('agenda', command), web('agenda', command), web('agenda', command),
+  ]);
+  assert.deepEqual(results.map(r => r.play).sort(), [false, false, true]);
+  assert.deepEqual(await native('agenda', packet([reminders[1]])), quiet);
+  assert.deepEqual((await web('agenda', list)).due, due);
+  const { id, occurrence } = reminders[0];
+  await native('agenda', { op: 'snooze', id, occurrence, at: now + 60000 });
+  now += 60000;
+  const later = (await web('agenda', list)).due.find(item => item.id === id);
+  assert.deepEqual(await web('agenda', command), quiet);
+  assert.deepEqual(await web('agenda', packet([later])), { play: true });
+  const create = async () => {
+    const { items } = await native('agenda', { op:'add', kind:'reminder', title:'Another', at: ++now });
+    return items.find(item => item.at === now);
+  };
+  const cancelled = await create();
+  await native('agenda', { op:'dismiss', id:cancelled.id, occurrence:cancelled.occurrence });
+  assert.deepEqual(await web('agenda', packet([cancelled])), quiet);
+  const late = await create();
+  now += 15001;
+  assert.deepEqual(await web('agenda', packet([late])), quiet);
+});
+
 test('nearby timers survive concurrent phone, browser and desktop checks and a restart', async (t) => {
   // Advance only Calendar. TLS, device authorization and the machine's
   // clock must continue using real time throughout this integration test.
