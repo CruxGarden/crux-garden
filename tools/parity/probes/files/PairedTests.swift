@@ -61,7 +61,36 @@ final class NavigationTests: XCTestCase {
     calendar.name = "calendar"
     calendar.lifetime = .keepAlways
     add(calendar)
+    try tap("Month")
+    let marked = app.buttons.matching(NSPredicate(format: "value == %@", "1 item"))
+    let emptyDay = app.staticTexts["No items on this day in the current agenda."]
+    XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 8))
+    let initialCount = marked.count
+    XCTAssertEqual(initialCount, 1)
+    let month = XCTAttachment(screenshot: app.screenshot())
+    month.name = "calendar-month"
+    month.lifetime = .keepAlways
+    add(month)
+    try tap("Next month")
+    XCTAssertTrue(emptyDay.waitForExistence(timeout: 8))
+    XCTAssertFalse(task.exists)
+    let nextCount = marked.count
+    XCTAssertEqual(nextCount, 0)
+    try tap("Today")
+    XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(marked.firstMatch.isSelected)
+    let restoredCount = marked.count
+    XCTAssertEqual(restoredCount, 1)
+    marked.firstMatch.tap()
+    XCTAssertTrue(task.waitForExistence(timeout: 8))
+    let counts = XCTAttachment(string: "[\(initialCount),\(nextCount),\(restoredCount)]")
+    counts.name = "calendar-counts"
+    counts.lifetime = .keepAlways
+    add(counts)
     try tap("Complete")
+    XCTAssertTrue(emptyDay.waitForExistence(timeout: 8))
+    XCTAssertFalse(marked.firstMatch.exists)
+    try tap("Agenda")
     XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 10))
     try tap("New schedule")
     let scheduleTitle = app.textFields["Title"]

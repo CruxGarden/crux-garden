@@ -7,14 +7,15 @@ import tempfile
 from probes import run
 
 
-def observe(work):
+def observe(work, feature):
     kit = work / "kit"
     run("apps/home-desktop/source-kit", kit)
     # CI installs tools/home-runtime once before running Parity. Do not
     # replace dependencies while another platform is running its own trial.
     run("node", "tools/home-runtime/build.mjs", kit / "src")
+    pattern = "^Month view" if feature == "calendar" else "^Gyro speech|^Calendar|^Appliance access"
     output = run("node", "--test", "--test-reporter=tap",
-                 "--test-name-pattern=^Gyro speech|^Calendar|^Appliance access",
+                 "--test-name-pattern=" + pattern,
                  "tools/home-runtime/browser.test.cjs",
                  HOME_RUNTIME=str(kit / "src/runtime"))
     observed = {}
@@ -30,5 +31,5 @@ def observe(work):
 if __name__ == "__main__":
     request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory() as scratch:
-        data = observe(Path(scratch))
+        data = observe(Path(scratch), request["feature"])
         print(json.dumps({name: data[name] for name in request["tests"]}))

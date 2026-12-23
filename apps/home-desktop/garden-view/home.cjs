@@ -432,9 +432,15 @@ async function startHome(
       if (area === 'agenda') {
         const result = await betweenItems(() => owner.agenda.run(value, calendarAllowed));
         if (value.op === 'tick') {
-          const timers = result.items.filter(item => item.timerSeconds)
-            .map(({ id, at, due }) => ({ id, at, due }));
-          return { count: result.due.length, ...(timers.length ? { timerAt: timers[0].at, timers } : {}) };
+          const deadline = ({ id, at, due }) => ({ id, at, due });
+          const timers = result.items.filter(item => item.timerSeconds).map(deadline);
+          // Only native Home arms reminder chimes. No title, history or
+          // additional schedule data goes to the web or pairing transports.
+          const reminders = transport === lights ? result.items
+            .filter(item => item.kind === 'reminder' && !item.timerSeconds).map(deadline) : [];
+          return { count: result.due.length,
+            ...(timers.length ? { timerAt: timers[0].at, timers } : {}),
+            ...(reminders.length ? { reminders } : {}) };
         }
         return result;
       }

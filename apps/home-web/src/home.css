@@ -640,3 +640,85 @@ header {
 .household input:not([type='checkbox']) {
   width: 100%;
 }
+.household:has(.calendar-tabs) {
+  width: min(30rem, 92vw);
+}
+.household .calendar-tabs {
+  gap: 0.35rem;
+}
+.calendar-tabs button {
+  padding-inline: 0.75rem;
+}
+.calendar-tabs button[aria-pressed='true'],
+.month-days button[aria-pressed='true'] {
+  background: var(--action);
+}
+.calendar-month {
+  margin-top: 0.75rem;
+}
+.month-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.month-heading h3 {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+.month-heading button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.6rem;
+}
+.month-heading button[aria-label] {
+  font-size: 1.5rem;
+}
+.month-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.month-days span,
+.calendar-month p {
+  font-size: 0.9rem;
+  color: var(--quiet);
+}
+.month-days button {
+  position: relative;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0 0 0.25rem;
+  background: transparent;
+}
+.month-days button[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--quiet);
+}
+.month-days button:hover:not([aria-pressed='true']) {
+  background: var(--field);
+}
+.month-days button.scheduled::after {
+  content: '';
+  position: absolute;
+  bottom: 0.25rem;
+  left: calc(50% - 0.16rem);
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: var(--pill);
+  background: currentColor;
+}
+@media (max-width: 480px) {
+  .household:has(.calendar-tabs) {
+    padding-inline: 0.8rem;
+  }
+  .calendar-tabs button {
+    min-height: 2.5rem;
+    padding-inline: 0.5rem;
+    font-size: 0.9rem;
+  }
+  .month-heading h3 {
+    font-size: clamp(1rem, 4.5vw, 1.17rem);
+  }
+}

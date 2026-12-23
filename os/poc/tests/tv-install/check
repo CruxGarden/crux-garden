@@ -28,7 +28,6 @@ flatpak build-update-repo --gpg-sign="$key" repo
 # Import the test repository's signing key through a .flatpakrepo file.
 printf '[Flatpak Repo]\nTitle=Fixture\nUrl=file://%s/repo\nGPGKey=%s\n' \
     "$work" "$(base64 -w0 pub.gpg)" > fixture.flatpakrepo
-flatpak remote-add --system --from flathub "$work/fixture.flatpakrepo"
 
 # The application and runtime contain only text. Substitute a signed local
 # source and drive the actual owner prompt without typing any credentials.
@@ -40,6 +39,20 @@ import subprocess
 from unittest.mock import patch
 
 values = runpy.run_path('/opt/approve-client')['install'].__globals__
+values['FLATHUB_REPO'] = str(Path.cwd() / 'fixture.flatpakrepo')
+with patch('builtins.input', return_value='') as answer:
+    try:
+        values['setup_source']()
+    except values['Refused'] as error:
+        assert 'cancelled' in str(error)
+    else:
+        raise AssertionError('Source accepted without owner confirmation')
+    answer.assert_called_once()
+with patch('builtins.input', return_value='ADD FLATHUB') as answer:
+    values['setup_source']()
+    # A configured source must be left alone on subsequent invocations.
+    values['setup_source']()
+    answer.assert_called_once()
 repo = Path.cwd() / 'repo'
 values['URLS'] = {repo.as_uri()}
 values['LIFETIME'] = 30

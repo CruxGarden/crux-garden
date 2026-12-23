@@ -11,6 +11,9 @@ Item {
     property bool linked:true
     property bool muted:false
     property bool silent:false
+    property bool holdPoll:false
+    property bool refusePoll:false
+    property int polls:0
     property string outfitFamily:"Helvetica"
     property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
     property var sky:Palette.daylight
@@ -24,8 +27,12 @@ Item {
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
         const due=schedules.filter(item=>item.due)
         if (data.op==="tick") {
+            ++polls
+            if (refusePoll) return false
+            if (holdPoll) return true
             const timers=schedules.filter(item=>item.timerSeconds)
-            Qt.callLater(()=>householdReply(serial,{count:due.length,timers,timerAt:timers[0]?.at}))
+            const reminders=schedules.filter(item=>item.kind==="reminder" && !item.timerSeconds)
+            Qt.callLater(()=>householdReply(serial,{count:due.length,timers,reminders,timerAt:timers[0]?.at}))
             return true
         }
         Qt.callLater(()=>householdReply(serial,area==="lights" ? {
@@ -44,9 +51,70 @@ Item {
             panel.close();tryCompare(panel,"visible",false)
             root.changes=[];root.schedules=[];root.editError="";root.television=false
             panel.updateTimers([],Date.now())
+            root.visible=true;root.linked=true;root.holdPoll=false;root.refusePoll=false;root.polls=0
             root.muted=false;root.silent=false;bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
+        function test_localDays() {
+            // The Parity runner sets Pacific time. Local midnights are 23 hours apart.
+            const start=new Date(2024,2,10).getTime()
+            const end=new Date(2024,2,11).getTime()
+            root.schedules=[start-1,start,end-1,end].map((at,i)=>timer("t"+i,at,true))
+            panel.present("calendar")
+            ready()
+            control("monthView").click()
+            ready()
+            panel.selectDate(new Date(2024,2,10,12))
+            const counts=[9,10,11].map(day=>control("calendarDay_"+day).count)
+            compare(counts,[1,2,1])
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"local-days":counts,"day-hours":(end-start)/3600000}))
+        }
+        function test_month() {
+            const at=(m,d,h)=>new Date(2032,m,d,h,0).getTime()
+            const item=(id,stamp)=>({id,title:id,kind:"task",at:stamp,occurrence:stamp,due:false,
+                                      repeat:"none",condition:"always",missed:"latest"})
+            root.schedules=[item("late",at(1,29,23)),item("early",at(1,29,0)),item("next",at(2,1,0))]
+            panel.present("calendar")
+            ready()
+            control("monthView").click()
+            ready()
+            panel.selectDate(new Date(2032,0,31,12))
+            control("nextMonth").click()
+            compare(panel.selectedDate.getDate(),29)
+            const counts=[]
+            const rows=control("agendaRows")
+            tryCompare(rows,"count",2)
+            counts.push(rows.count)
+            compare(control("calendarDay_29").count,2)
+            control("editSchedule_late").click()
+            compare(control("scheduleTitle").text,"late")
+            keyClick(Qt.Key_Escape)
+            ready()
+            verify(panel.month && !panel.adding)
+            control("nextMonth").click()
+            control("calendarDay_1").click()
+            tryCompare(rows,"count",1)
+            counts.push(rows.count)
+            control("calendarDay_1").forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Right)
+            tryCompare(control("calendarDay_2"),"activeFocus",true)
+            tryCompare(rows,"count",0)
+            counts.push(rows.count)
+            keyClick(Qt.Key_Down)
+            tryCompare(control("calendarDay_9"),"activeFocus",true)
+            control("newSchedule").click()
+            verify(control("scheduleTime").text.startsWith("2032-03-09 "))
+            keyClick(Qt.Key_Escape)
+            ready()
+            control("calendarToday").click()
+            counts.push(panel.selectedDate.toDateString()===new Date().toDateString())
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"calendar-month":counts}))
+            compare(counts,[2,1,0,true])
+            control("agendaView").click()
+            ready()
+            tryCompare(rows,"count",3)
+            compare(root.changes.length,0)
+        }
         function test_timerVisibleAndReopened() {
             const at=Date.now()-1000
             panel.updateTimers([timer("tea",at)],at-1000)
@@ -75,6 +143,91 @@ Item {
             compare(panel.timerAt,0)
             compare(panel.nextDeadline,0)
             compare(panel.dueCount,0)
+            compare(bell.count,1)
+        }
+        function test_backgroundOwnerAlertOnce() {
+            const at=Date.now()-100
+            root.visible=false
+            panel.updateTimers([timer("tea",at)],at-1000)
+            root.schedules=[timer("tea",at,true)]
+            panel.refreshDue()
+            tryCompare(bell,"count",1)
+            compare(panel.dueCount,1)
+            root.visible=true
+            panel.refreshDue()
+            tryCompare(panel,"pollId","")
+            compare(bell.count,1)
+        }
+        function test_backgroundReminderAndTimerCoalesce() {
+            const at=Date.now()-100
+            const reminder={id:"flowers",at,kind:"reminder",title:"Flowers",repeat:"none",due:false}
+            root.visible=false
+            panel.updateTimers([],at-1000,0,[reminder])
+            compare(panel.timerAt,0)
+            compare(panel.nextDeadline,at)
+            root.schedules=[Object.assign({},reminder,{due:true})]
+            panel.calendarPulse()
+            tryCompare(bell,"count",1)
+            compare(panel.timerAt,0)
+            compare(panel.nextDeadline,0)
+            panel.updateTimers([timer("tea",at)],at-1000,0,[reminder])
+            root.schedules.push(timer("tea",at,true))
+            panel.calendarPulse()
+            tryCompare(bell,"count",2)
+            compare(panel.dueCount,2)
+            root.visible=true
+            panel.present("calendar")
+            ready()
+            compare(bell.count,2)
+        }
+        function test_backgroundPollLossAndDisconnection() {
+            const at=Date.now()-100
+            root.visible=false
+            root.refusePoll=true
+            panel.updateTimers([timer("tea",at)],at-1000)
+            panel.calendarPulse()
+            compare(panel.pollId,"")
+            root.refusePoll=false
+            root.holdPoll=true
+            panel.calendarPulse()
+            const old=panel.pollId
+            verify(old!=="")
+            panel.calendarPulse()
+            compare(panel.pollId,old)
+            compare(root.polls,2)
+            root.linked=false
+            compare(panel.pollId,"")
+            compare(panel.timerAt,0)
+            root.linked=true
+            root.householdReply(old,{count:1,timers:[timer("tea",at,true)]})
+            compare(panel.timerAt,0)
+            compare(bell.count,0)
+        }
+        function test_backgroundReminderMutedRescheduledAndSnoozed() {
+            root.visible=false
+            const at=Date.now()-100
+            function reminder(deadline,due) {
+                return {id:"same",at:deadline,due:due,kind:"reminder",title:"Flowers",repeat:"none"}
+            }
+            root.muted=true
+            panel.updateTimers([],at-1000,0,[reminder(at,false)])
+            root.schedules=[reminder(at,true)]
+            root.muted=false
+            panel.refreshDue()
+            tryCompare(panel,"pollId","")
+            compare(bell.count,0)
+            panel.updateTimers([],at-1000,0,[reminder(at-100,false)])
+            panel.refreshDue()
+            tryCompare(panel,"pollId","")
+            compare(bell.count,0)
+            const snooze=at+600000
+            panel.updateTimers([],at,0,[reminder(snooze,false)])
+            panel.updateTimers([],snooze,0,[reminder(snooze,true)])
+            panel.updateTimers([],snooze+100,0,[reminder(snooze,true)])
+            compare(bell.count,1)
+            root.silent=true
+            panel.updateTimers([],snooze,0,[reminder(snooze+5000,false)])
+            panel.updateTimers([],snooze+5000,0,[reminder(snooze+5000,true)])
             compare(bell.count,1)
         }
         function test_timerMutedAndSilent() {

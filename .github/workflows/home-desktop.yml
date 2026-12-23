@@ -126,7 +126,7 @@ jobs:
       - name: Check shared controls, keyboard focus, PDF pages and Wi-Fi navigation
         if: runner.os == 'macOS'
         run: |
-          cmake --build build --target home-pdf-check check-companions
+          cmake --build build --target home-pdf-check home-alerts-check check-companions
           QT_QPA_PLATFORM=offscreen build/home-pdf-check
           mkdir "$RUNNER_TEMP/frost-test"
           cp build/scene/{ControlFrost.qml,Palettes.js} apps/home-desktop/tests/tst_controlfrost.qml "$RUNNER_TEMP/frost-test/"
@@ -136,6 +136,8 @@ jobs:
           cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/tests/{tst_gyrotemperature.qml,tst_household.qml,tst_heroic.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"
+          QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            build/home-alerts-check "$RUNNER_TEMP/frost-test"
           QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             "$RUNNER_TEMP/Qt/6.9.3/macos/bin/qmltestrunner" -input "$RUNNER_TEMP/frost-test"
       - name: Sign and notarize

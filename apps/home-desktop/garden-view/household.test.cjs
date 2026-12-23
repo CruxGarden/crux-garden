@@ -94,7 +94,10 @@ test('native and browser use the same persisted owner agenda across restarts', a
   const initial = await native('agenda', start);
   const [{ id, occurrence }] = initial.due;
   assert.deepEqual(await web('agenda', list), initial);
-  assert.deepEqual(await native('agenda', { op: 'tick' }), { count: 1 });
+  assert.deepEqual(await native('agenda', { op: 'tick' }), {
+    count: 1,
+    reminders: [{ id, at: start.at, due: true }],
+  });
   assert.deepEqual(await web('agenda', { op: 'tick' }), { count: 1 });
   assert.equal(initial.history.length, 1);
   const future = Date.now() + 3600000;
@@ -106,6 +109,11 @@ test('native and browser use the same persisted owner agenda across restarts', a
   });
   assert.deepEqual(snoozed.due, []);
   assert.equal(snoozed.history[0].state, 'snoozed');
+  assert.deepEqual(await native('agenda', { op: 'tick' }), {
+    count: 0,
+    reminders: [{ id, at: future, due: false }],
+  });
+  assert.deepEqual(await web('agenda', { op: 'tick' }), { count: 0 });
   const token = key();
   await restart();
   assert.equal((await request('agenda', list, { token })).status, 401);

@@ -1,4 +1,5 @@
 import { useTimerBell } from './TimerBell';
+import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
 import { useEffect, useRef, useState } from 'react';
 
@@ -163,6 +164,11 @@ function localValue(at: number) {
     .toISOString()
     .slice(0, 16);
 }
+function draftTime(date: Date, previous = '') {
+  return (
+    localValue(date.getTime()).slice(0, 10) + (previous.slice(10) || 'T09:00')
+  );
+}
 function Countdown({ at }: { at: number }) {
   const [now, update] = useState(() => Date.now());
   useEffect(() => {
@@ -193,7 +199,11 @@ export function Household({ token }: { token: string }) {
   const [area, show] = useState<Area>('agenda');
   const [agenda, setAgenda] = useState<Agenda>();
   const [editing, edit] = useState<Entry>();
-  const [history, seeHistory] = useState(false);
+  const [view, setView] = useState<'agenda' | 'month' | 'history'>('agenda');
+  const [day, setDay] = useState(() => new Date());
+  const whenInput = useRef<HTMLInputElement>(null);
+  const history = view === 'history';
+  const month = view === 'month';
   const [lights, setLights] = useState<Lights>();
   const [ids, select] = useState<string[]>([]);
   const [notice, notify] = useState<Receipt>();
@@ -287,7 +297,8 @@ export function Household({ token }: { token: string }) {
   function open(target: Area) {
     setVisible(true);
     show(target);
-    seeHistory(false);
+    setView('agenda');
+    setDay(new Date());
     if (!panel.current?.open) panel.current?.showModal();
     void run(target, { op: target === 'agenda' ? 'list' : 'status' });
   }
@@ -300,7 +311,17 @@ export function Household({ token }: { token: string }) {
       ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
     });
   }
-  const rows = history ? agenda?.history : agenda?.items;
+  const rows = history
+    ? agenda?.history
+    : month
+      ? agenda?.items.filter((item) => sameDay(new Date(item.at), day))
+      : agenda?.items;
+  function selectDay(date: Date) {
+    setDay(date);
+    // Keep a draft's clock time when picking another date.
+    const input = whenInput.current;
+    if (input) input.value = draftTime(date, input.value);
+  }
   const thermostats = lights?.thermostats ?? [];
   const names = new Map<string, number>();
   for (const device of [...(lights?.lights ?? []), ...thermostats])
@@ -355,16 +376,19 @@ export function Household({ token }: { token: string }) {
           {area === 'agenda' ? (
             <>
               {!editing && (
-                <div className="actions">
+                <div className="actions calendar-tabs">
                   <button
-                    aria-pressed={!history}
-                    onClick={() => seeHistory(false)}
+                    aria-pressed={view === 'agenda'}
+                    onClick={() => setView('agenda')}
                   >
                     Agenda
                   </button>
+                  <button aria-pressed={month} onClick={() => setView('month')}>
+                    Month
+                  </button>
                   <button
                     aria-pressed={history}
-                    onClick={() => seeHistory(true)}
+                    onClick={() => setView('history')}
                   >
                     Activity
                   </button>
@@ -386,7 +410,14 @@ export function Household({ token }: { token: string }) {
                   )}
                 </div>
               )}
-              {visible && !pending && !history && !editing && (
+              {month && !editing && (
+                <CalendarMonth
+                  date={day}
+                  select={selectDay}
+                  items={agenda?.items ?? []}
+                />
+              )}
+              {visible && !pending && view === 'agenda' && !editing && (
                 <GyroRequest
                   startTimer={(seconds) =>
                     void run('agenda', {
@@ -446,6 +477,7 @@ export function Household({ token }: { token: string }) {
                           ...change,
                         })
                       ) {
+                        if (month) setDay(new Date(at));
                         edit(undefined);
                         form.reset();
                         form.closest('details')?.removeAttribute('open');
@@ -477,10 +509,17 @@ export function Household({ token }: { token: string }) {
                     <label>
                       When
                       <input
+                        ref={whenInput}
                         type="datetime-local"
                         required
                         name="at"
-                        defaultValue={editing ? localValue(editing.at) : ''}
+                        defaultValue={
+                          editing
+                            ? localValue(editing.at)
+                            : month
+                              ? draftTime(day)
+                              : ''
+                        }
                       />
                     </label>
                     <label>
@@ -529,8 +568,14 @@ export function Household({ token }: { token: string }) {
                   </form>
                 </details>
               )}
-              {rows?.length === 0 && (
-                <p>{history ? 'No activity yet.' : 'No upcoming items.'}</p>
+              {!editing && rows?.length === 0 && (
+                <p>
+                  {history
+                    ? 'No activity yet.'
+                    : month
+                      ? 'No items on this day.'
+                      : 'No upcoming items.'}
+                </p>
               )}
               {!editing &&
                 rows?.map((item) => (

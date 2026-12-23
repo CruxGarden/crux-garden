@@ -1,4 +1,4 @@
-"""Run the actual mobile clients and collect only the disposable owner's observations."""
+"""Collect disposable owner observations and the mobile month view's marked-day counts."""
 import json
 from pathlib import Path
 import re
@@ -39,7 +39,17 @@ def observe(work, target):
                if line.startswith('HOUSEHOLD_PAIR ')]
     if len(records) != 1:
         raise ValueError('Expected a single owner observation after the native trial')
-    return json.loads(records[0])
+    data = json.loads(records[0])
+    months = [line.removeprefix('HOUSEHOLD_MONTH ') for line in output.splitlines()
+              if line.startswith('HOUSEHOLD_MONTH ')]
+    if len(months) != 1:
+        raise ValueError('Expected a single month observation after the native trial')
+    counts = json.loads(months[0])
+    if (not isinstance(counts, list) or len(counts) != 3 or
+            any(type(count) is not int or not 0 <= count <= 31 for count in counts)):
+        raise ValueError('Invalid month observation')
+    data['calendar-month'] = counts
+    return data
 
 
 if __name__ == '__main__':

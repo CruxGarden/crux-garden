@@ -11,6 +11,7 @@ import secrets
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import textwrap
 import time
@@ -18,6 +19,7 @@ import time
 CLIENTS = {'heroic': 'com.heroicgameslauncher.hgl', 'steam': 'com.valvesoftware.Steam',
            'retroarch': 'org.libretro.RetroArch', 'jellyfin': 'org.jellyfin.JellyfinDesktop'}
 SYSTEM = Path('/var/lib/flatpak')
+FLATHUB_REPO = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 URLS = {'https://dl.flathub.org/repo', 'https://dl.flathub.org/repo/'}
 DIRECTORY = Path('/run/crux-client-approval')
 LIFETIME = 180
@@ -336,9 +338,28 @@ def install(key):
         return True
 
 
+def setup_source():
+    """Only the owner console may opt in to the fixed system source."""
+    tool = '/usr/bin/flatpak'
+    try:
+        names = subprocess.run([tool, 'remotes', '--system', '--columns=name'],
+                               check=True, stdout=subprocess.PIPE, timeout=15).stdout
+        if b'flathub' in names.splitlines():
+            return  # install() still validates the actual URL, keys and verification settings.
+        print('Flathub is a third-party app source. This adds its signing key and')
+        print('repository for all users. It stays configured if you cancel the app.')
+        print(FLATHUB_REPO)
+        require(input('Type ADD FLATHUB to trust this source, anything else cancels > ')
+                == 'ADD FLATHUB', 'Source setup cancelled.')
+        subprocess.run([tool, 'remote-add', '--system', '--if-not-exists', '--from', 'flathub', FLATHUB_REPO],
+                       check=True, stdin=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused('Could not prepare Flathub. Check the network and system sources.') from None
+
+
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in CLIENTS:
-        sys.exit('Use sudo crux-approve-client heroic|steam|retroarch|jellyfin')
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in CLIENTS or sys.argv[2:] not in ([], ['--setup']):
+        sys.exit('Use sudo crux-approve-client heroic|steam|retroarch|jellyfin [--setup]')
     try:
         require(os.geteuid() == 0 and int(os.environ.get('SUDO_UID', '0')) > 0
                 and int(os.environ['SUDO_UID']) != pwd.getpwnam('greetd').pw_uid
@@ -348,6 +369,8 @@ def main():
         os.chdir('/')
         os.environ.clear()
         os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
+        if sys.argv[2:]:
+            setup_source()
         install(sys.argv[1])
     except Refused as error:
         sys.exit(str(error))

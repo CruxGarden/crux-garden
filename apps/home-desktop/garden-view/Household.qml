@@ -12,6 +12,41 @@ C.Popup {
     required property var session
     property bool calendar: true
     property bool history: false
+    property bool month: false
+    property date selectedDate: new Date()
+    readonly property int year: selectedDate.getFullYear()
+    readonly property int monthIndex: selectedDate.getMonth()
+    readonly property int firstWeekday: Qt.locale().firstDayOfWeek % 7
+    readonly property int offset: (new Date(year,monthIndex,1).getDay()+7-firstWeekday)%7
+    readonly property int daysInMonth: new Date(year,monthIndex+1,0).getDate()
+    // Use the owner's actual next timestamp, including a snooze. Never infer
+    // occurrences from the recurrence label or a fixed 24-hour interval.
+    readonly property var byDay: {
+        const groups={}
+        if (month && calendar && linked) for (const item of agenda.items || []) {
+            const date=new Date(item.at)
+            if (date.getFullYear()!==year || date.getMonth()!==monthIndex) continue
+            const day=date.getDate()
+            if (!groups[day]) groups[day]=[]
+            groups[day].push(item)
+        }
+        return groups
+    }
+    function selectDate(date) {
+        selectedDate=new Date(date.getFullYear(),date.getMonth(),date.getDate(),12)
+    }
+    function moveMonth(step) {
+        const last=new Date(year,monthIndex+step+1,0).getDate()
+        selectDate(new Date(year,monthIndex+step,Math.min(last,selectedDate.getDate()),12))
+    }
+    function showCalendar(view) {
+        month=view==="month"
+        history=view==="activity"
+        adding=false
+        scroll.contentY=0
+        if (month) selectDate(new Date())
+        send({op:"list"})
+    }
     property bool adding: false
     property var editing: null
     property bool needsRefresh: false
@@ -25,13 +60,22 @@ C.Popup {
     readonly property var reviewedLamp: lightReview && devices.connected ?
         GyroRequests.resolveLight(lightReview,lamps) : null
     readonly property bool linked:host.linked
-    onLinkedChanged:if (!linked && lightReview) close()
+    onLinkedChanged: if (!linked) {
+        pollId=""
+        lastPollAt=0
+        armedTimers={}
+        nextDeadline=0
+        timerAt=0
+        dueCount=0
+        if (lightReview) close()
+    }
     property string notice: ""
     property string request: ""
     property string action: ""
     property int serial: 0
     property int dueCount: 0
     property string pollId: ""
+    property double lastPollAt:0
     readonly property bool busy: request!==""
     readonly property real u: television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
     readonly property var lamps: devices.lights || []
@@ -48,12 +92,13 @@ C.Popup {
         const pair=n=>String(n).padStart(2,"0")
         return "Timer · "+(seconds>=3600 ? Math.floor(seconds/3600)+":" : "")+pair(Math.floor(seconds/60)%60)+":"+pair(seconds%60)
     }
-    // A clock crossing only prompts a read. Sound requires the same timer
+    // A clock crossing only prompts a read. Sound requires the same ID
     // and delivery time to change from pending to due in Home's reply.
-    function updateTimers(timers,now,firstAt) {
+    function updateTimers(timers,now,firstAt,reminders=[]) {
+        if (!linked) return
         const armed={}
         let next=0, ring=false
-        for (const timer of timers) {
+        for (const timer of timers.concat(reminders)) {
             const at=timer.at
             if (!timer.due) {
                 if (at>now || armedTimers[timer.id]===at) armed[timer.id]=at
@@ -68,7 +113,7 @@ C.Popup {
         clockNow=now
         nextDeadline=next
         timerAt=firstAt || timers[0]?.at || 0
-        if (ring && allowTimerSounds && host.visible && host.linked) timerCompleted()
+        if (ring && allowTimerSounds && linked) timerCompleted()
     }
     onAllowTimerSoundsChanged: {
         // Turning sound on cannot revive a deadline passed while muted.
@@ -77,14 +122,15 @@ C.Popup {
             for (const id in armedTimers) if (armedTimers[id]<=now) delete armedTimers[id]
         }
     }
-    // Keep the countdown local between owner polls. Re-read the stored deadline on wake.
-    Timer {
-        interval:1000; repeat:true
-        running:panel.timerAt>0 && panel.host.linked && (panel.nextDeadline>0 || (panel.visible && panel.calendar))
-        onTriggered:{
-            panel.clockNow=Date.now()
-            if (panel.nextDeadline>0 && panel.clockNow>=panel.nextDeadline && !panel.pollId) panel.refreshDue()
-        }
+    // A native event-loop clock keeps ticking without rendered frames.
+    // Poll the owner at a deadline or every 15 seconds to discover changes.
+    function calendarPulse() {
+        if (!linked) return
+        const now=Date.now()
+        if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
+        const age=now-lastPollAt
+        if (age>=0 && age<15000 && (pollId || !nextDeadline || now<nextDeadline)) return
+        refreshDue()
     }
     function startTimer(seconds) {
         if (busy || visible) return
@@ -93,7 +139,7 @@ C.Popup {
     function present(role,initial,light) {
         if (visible) return
         calendar=role==="calendar"
-        history=false; adding=false; proposal=null
+        history=false; month=false; adding=false; proposal=null
         lightReview=light || null
         selected=[]; notice=""; devices={}; agenda={}
         open()
@@ -149,7 +195,9 @@ C.Popup {
         // changes the schedule before the owner presses Save.
         editing=item ? Object.assign({},item,{displayTime:localTime(item.at)}) : null
         title.text=item ? item.title : ""
-        when.text=item ? editing.displayTime : localTime(Date.now()+3600000)
+        const nextHour=new Date(Date.now()+3600000)
+        if (month && !item) nextHour.setFullYear(year,monthIndex,selectedDate.getDate())
+        when.text=item ? editing.displayTime : localTime(nextHour.getTime())
         kind.index=0
         repeat.index=item ? repeats.indexOf(item.repeat) : 0
         days.index=item ? conditions.indexOf(item.condition) : 0
@@ -165,7 +213,7 @@ C.Popup {
         back.forceActiveFocus(Qt.TabFocusReason)
     }
     function leave() {
-        if (!editing) { close(); return }
+        if (!editing && !(month && adding)) { close(); return }
         if (!busy) { endSchedule(); send({op:"list"}) }
     }
     function refreshBeforeRetry() {
@@ -192,17 +240,20 @@ C.Popup {
                 notice="Enter a valid local date and time."; return
             }
             draft.at=stamp.getTime()
-            if (editing && draft.at<=Date.now()) { notice="Choose a future time."; return }
+            if ((month || editing) && draft.at<=Date.now()) { notice="Choose a future time."; return }
         }
         send(draft)
     }
     function refreshDue() {
-        if (!host.linked || !session || busy || !host.visible) return
-        if (visible && calendar && !adding && !history) { send({op:"list"}); return }
+        if (!linked || !session || busy) return
+        lastPollAt=Date.now()
+        if (visible && calendar && !adding && !history && host.visible && host.active!==false) {
+            send({op:"list"})
+            return
+        }
         pollId="household-"+(++serial)
-        session.household(pollId,"agenda",{op:"tick"})
+        if (!session.household(pollId,"agenda",{op:"tick"})) pollId=""
     }
-    Timer { interval:15000; repeat:true; triggeredOnStart:true; running:panel.host.linked; onTriggered:panel.refreshDue() }
     Timer {
         id:deadline; interval:22000
         onTriggered:{ panel.request=""; panel.lightReview=null; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
@@ -210,11 +261,11 @@ C.Popup {
     Connections {
         target:panel.session
         function onHouseholdReply(id,result) {
-            if (id===panel.pollId) {
+            if (id && id===panel.pollId) {
                 panel.pollId=""
                 if (result.count!==undefined) {
                     panel.dueCount=result.count
-                    panel.updateTimers(result.timers || [],Date.now(),result.timerAt)
+                    panel.updateTimers(result.timers || [],Date.now(),result.timerAt,result.reminders || [])
                 }
                 return
             }
@@ -230,7 +281,8 @@ C.Popup {
             }
             if (panel.calendar) {
                 panel.dueCount=result.due.length
-                panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now())
+                panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
+                    result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
                 if (op==="timer") panel.notice="Timer started. Keep Home open for the alert."
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
@@ -257,7 +309,7 @@ C.Popup {
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
     onAboutToHide:lightReview=null
-    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; title.clear(); editing=null; needsRefresh=false; adding=false }
+    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
     background: Rectangle { radius:panel.host.sky.sheetRadius*panel.u; color:panel.host.finishColors.panel }
@@ -268,9 +320,10 @@ C.Popup {
     component Hint:Copy { color:panel.host.quietInk; font.pixelSize:14*panel.u }
     component Action:C.Button {
         id:button
+        property bool resting:true
         horizontalPadding:14*panel.u; verticalPadding:8*panel.u
         background:ControlFrost {
-            bright:false; resting:true; chosen:button.checked; mood:panel.host.finishColors
+            bright:false; resting:button.resting; chosen:button.checked; mood:panel.host.finishColors
             pressed:button.down; hovered:button.hovered; keyboard:button.visualFocus
         }
         contentItem:Copy { text:button.text; color:button.enabled?button.background.ink:panel.host.quietInk
@@ -301,6 +354,9 @@ C.Popup {
         const next=focus.nextItemInFocusChain(down)
         if (!next) return
         next.forceActiveFocus(Qt.TabFocusReason)
+        reveal(next)
+    }
+    function reveal(next) {
         const y=next.mapToItem(body,0,0).y
         if (next===back) scroll.contentY=0
         else if (y<scroll.contentY) scroll.contentY=Math.max(0,y)
@@ -328,9 +384,90 @@ C.Popup {
                 id:body; width:scroll.width-8*panel.u; spacing:10*panel.u
                 Strip {
                     width:parent.width; visible:panel.calendar && !panel.editing
-                    Action { text:"Agenda"; checked:!panel.history&&!panel.adding; onClicked:{panel.history=false; panel.adding=false; panel.send({op:"list"})} }
+                    Action { text:"Agenda"; objectName:"agendaView"; checked:!panel.history&&!panel.month&&!panel.adding; onClicked:panel.showCalendar("agenda") }
+                    Action { text:"Month"; objectName:"monthView"; checked:panel.month&&!panel.adding; onClicked:panel.showCalendar("month") }
                     Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
-                    Action { text:"Activity"; checked:panel.history; onClicked:{panel.history=true; panel.adding=false; panel.send({op:"list"})} }
+                    Action { text:"Activity"; checked:panel.history; onClicked:panel.showCalendar("activity") }
+                }
+                Column {
+                    id:monthView
+                    visible:panel.month && panel.calendar && !panel.adding
+                    width:parent.width; spacing:5*panel.u
+                    Row {
+                        width:parent.width; spacing:4*panel.u
+                        Action {
+                            id:previous; text:"‹"; objectName:"previousMonth"
+                            Accessible.name:"Previous month"; onClicked:panel.moveMonth(-1)
+                            KeyNavigation.right:today
+                        }
+                        Copy {
+                            text:panel.selectedDate.toLocaleDateString(Qt.locale(),"MMMM yyyy")
+                            width:parent.width-previous.width-today.width-following.width-3*parent.spacing
+                            anchors.verticalCenter:parent.verticalCenter
+                            horizontalAlignment:Text.AlignHCenter
+                        }
+                        Action {
+                            id:today; text:"Today"; objectName:"calendarToday"
+                            onClicked:panel.selectDate(new Date())
+                            KeyNavigation.right:following
+                            KeyNavigation.down:cells.itemAt(panel.selectedDate.getDate()-1+panel.offset)
+                        }
+                        Action {
+                            id:following; text:"›"; objectName:"nextMonth"
+                            Accessible.name:"Next month"; onClicked:panel.moveMonth(1)
+                            KeyNavigation.down:cells.itemAt(panel.selectedDate.getDate()-1+panel.offset)
+                        }
+                    }
+                    Grid {
+                        id:dates; width:parent.width; columns:7; spacing:2*panel.u
+                        readonly property real cellWidth:Math.floor((width-6*spacing)/7)
+                        Repeater {
+                            model:monthView.visible ? 7 : 0
+                            Hint {
+                                required property int index
+                                width:dates.cellWidth; horizontalAlignment:Text.AlignHCenter
+                                text:Qt.locale().standaloneDayName((panel.firstWeekday+index)%7,Locale.ShortFormat)
+                            }
+                        }
+                        Repeater {
+                            id:cells
+                            model:monthView.visible ? panel.offset+panel.daysInMonth : 0
+                            Action {
+                                id:cell
+                                required property int index
+                                readonly property int day:index-panel.offset+1
+                                readonly property int count:panel.byDay[day]?.length || 0
+                                objectName:"calendarDay_"+day
+                                resting:false
+                                width:dates.cellWidth; height:32*panel.u
+                                horizontalPadding:0; verticalPadding:2*panel.u
+                                enabled:day>0
+                                opacity:enabled ? 1 : 0
+                                checked:day===panel.selectedDate.getDate()
+                                focusPolicy:checked || activeFocus ? Qt.StrongFocus : Qt.ClickFocus
+                                text:enabled ? day+(count?" •":"") : ""
+                                Accessible.name:enabled ? new Date(panel.year,panel.monthIndex,day).toLocaleDateString(Qt.locale(),Locale.LongFormat)+", "+count+" scheduled" : ""
+                                onClicked:panel.selectDate(new Date(panel.year,panel.monthIndex,day,12))
+                                onActiveFocusChanged:if (activeFocus) panel.reveal(cell)
+                                Keys.onPressed:event=>{
+                                    const step=event.key===Qt.Key_Right ? 1 : event.key===Qt.Key_Left ? -1 :
+                                        event.key===Qt.Key_Down ? 7 : event.key===Qt.Key_Up ? -7 : 0
+                                    if (!step) return
+                                    event.accepted=true
+                                    if (day+step<1) today.forceActiveFocus(Qt.TabFocusReason)
+                                    else if (day+step>panel.daysInMonth) panel.stepFocus(true)
+                                    else {
+                                        panel.selectDate(new Date(panel.year,panel.monthIndex,day+step,12))
+                                        cells.itemAt(index+step).forceActiveFocus(Qt.TabFocusReason)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Hint {
+                        width:parent.width
+                        text:panel.selectedDate.toLocaleDateString(Qt.locale(),"dddd, MMMM d")+" · Next occurrences only"
+                    }
                 }
                 Column {
                     width:parent.width; spacing:8*panel.u; visible:panel.calendar && panel.adding
@@ -356,10 +493,11 @@ C.Popup {
                         onClicked:panel.saveSchedule()
                     }
                 }
-                Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?"No activity yet.":"No upcoming items." }
+                Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?"No activity yet.":panel.month?"Nothing scheduled for this day.":"No upcoming items." }
                 Repeater {
                     id:items
-                    model:!panel.calendar || panel.adding ? [] : (panel.history?panel.agenda.history:panel.agenda.items)||[]
+                    objectName:"agendaRows"
+                    model:!panel.calendar || panel.adding ? [] : (panel.history?panel.agenda.history:panel.month?panel.byDay[panel.selectedDate.getDate()]:panel.agenda.items)||[]
                     delegate: Column {
                         id:row
                         required property var modelData

@@ -132,7 +132,19 @@ static QAudioSink *playTimerBell(QQuickWindow *window) {
     return sink;
 }
 
+// QML animation timers may pause when Home is minimized or behind a game.
+// Keep the owner poll on the event loop, independent of frame presentation.
+static void startCalendarClock(QQuickWindow *window) {
+    if (window->metaObject()->indexOfMethod("calendarPulse()")<0) return;
+    auto clock = new QTimer(window);
+    QObject::connect(clock,&QTimer::timeout,window,[window] {
+        QMetaObject::invokeMethod(window,"calendarPulse");
+    });
+    clock->start(1000);
+}
+
 static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window) {
+    startCalendarClock(window);
     auto effect = new QSoundEffect(window);
     effect->setLoopCount(QSoundEffect::Infinite);
     effect->setVolume(0);
@@ -143,17 +155,18 @@ static std::pair<QSoundEffect *, QSoundEffect *> soundscape(QQuickWindow *window
     auto update = new QTimer(effect);
     QObject::connect(update,&QTimer::timeout,effect,[effect,storm,window,previous=25.,
             bell=QPointer<QAudioSink>(),lastCue=0]() mutable {
-        const bool quiet = window->property("muted").toBool() || !window->isVisible() ||
-                           window->property("clientForeground").toBool();
+        const bool muted = window->property("muted").toBool();
+        const bool quiet = muted || !window->isVisible() || window->property("clientForeground").toBool();
+        const bool allowBell = !muted && window->property("linked").toBool();
         const int cue = window->property("timerChimeCount").toInt();
-        if (quiet && bell) {
+        if (!allowBell && bell) {
             bell->reset();
             bell->deleteLater();
             bell.clear();
         }
         if (cue != lastCue) {
             lastCue = cue;
-            if (!quiet && !bell) bell = playTimerBell(window);
+            if (allowBell && !bell) bell = playTimerBell(window);
         }
         if (effect->status()!=QSoundEffect::Ready) return;
         const float volume = quiet ? 0 : .68f-.38f*window->property("shot").toFloat();

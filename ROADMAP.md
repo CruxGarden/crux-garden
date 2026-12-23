@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 22 · [TV setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar](apps/home-desktop/README.md#calendar) and [alerts](apps/home-desktop/README.md#gyro-timers-and-voice).** The TV guides the owner through adding a source and approving one app. The administrator still needs a keyboard. Month is available in Qt, the local browser and both paired phone clients. Desktop and TV can chime behind a game while Home is running. All four calendar implementations passed [local date checks](parity/features/calendar.json).
+
+**Next.** Test real TV sign-in, installation, game return and controller compatibility. Controller-only owner approval needs a separate trusted input path. Evaluate opt-in OS scheduling for alerts after quitting, with edits, cancellations, profile changes, clock changes and one delivery per occurrence. Keep the service lifetime in [ADR 0104](docs/adr/0104-home-installation.md) intact. Prioritize the remaining Atlas and Files journeys by platform. A phone must never inherit appliance access from Files.
+
 **December 22 · [Controller paging](apps/home-desktop/README.md#from-the-couch).** TV users can page through installed Heroic and Steam games and seek by a minute in Home. [Both installers passed](https://github.com/CruxGarden/crux-garden/actions/runs/51207629621) at the earlier recovery fix. The expanded MVP still needs background alerts and month navigation, full browser and mobile coverage, easier TV installation without the administrator console and real-world validation. No public release.
 
 **December 22 · [Installing TV apps](docs/adr/0112-tv-clients.md#single-installation-approval).** Home follows one approved install across Back and app changes. It shows a failed attempt as soon as the installer reports it and offers Open only after checking the installed app. A signed offline fixture verified failure and recovery. Each owner review still requires the administrator console. Real storefront and controller checks remain.
@@ -47,8 +51,8 @@
 | Area | Implemented | Still open |
 | --- | --- | --- |
 | [Smart Home](apps/home-desktop/README.md#smart-home) | Local Qt and browser manual switches, Evening scene and failed-only retry, thermostat setpoint and observed state. Gyro opens a temperature review on Qt, local web and paired phones. Paired phones have separate, revocable controls with expiry. Stale actions require a new review. | Test actual voice and appliance response, including the TV remote |
-| [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity. Owner web grant and revocation, native phone agenda and history, editing and manual or Gyro timers across clients | Monthly views, delivery beyond the open app, additional permitted actions and multi-person testing |
-| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with seven registered UI checks. Mobile Calendar and Smart Home have separate owner grants. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
+| [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity. Owner web grant and revocation, month and agenda views, editing and manual or Gyro timers across clients. Qt can chime while minimized | Delivery after quit, additional permitted actions and multi-person testing |
+| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with eight household UI checks plus month navigation. Mobile Calendar and Smart Home have separate owner grants. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
 
 **After the private MVP.** Keep remote Garden networking, Builder, story mode and custom personas outside these checks. A managed media server and automatic third-party player installation need their own review.
 

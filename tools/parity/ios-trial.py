@@ -73,12 +73,17 @@ def main():
     screens = output / "screens"
     pending = {"home", "films", "film", "preview", "returned", "map", "meta", "score", "waves", "restored", "trashed", "recovered", "tagged"}
     if runtime:
-        pending = {"library", "persist", "tags", "dawn", "offline", "revoked"}
+        pending = {"library", "persist", "tags", "dawn", "offline", "revoked",
+                   "calendar-month", "calendar-counts"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]
             if name in pending:
-                shutil.copyfile(screens / attachment["exportedFileName"], output / f"{name}.png")
+                source = screens / attachment["exportedFileName"]
+                if name == "calendar-counts":
+                    print("HOUSEHOLD_MONTH " + json.dumps(json.loads(source.read_text())))
+                else:
+                    shutil.copyfile(source, output / f"{name}.png")
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")

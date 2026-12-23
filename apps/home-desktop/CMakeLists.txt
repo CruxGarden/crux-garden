@@ -343,6 +343,8 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-kiwix-check PRIVATE Qt6::Network Qt6::Gui)
   add_executable(home-speech-check EXCLUDE_FROM_ALL tests/SpeechCheck.cpp speech/SpeechSession.h)
   target_link_libraries(home-speech-check PRIVATE Qt6::Gui)
+  add_executable(home-alerts-check EXCLUDE_FROM_ALL tests/CalendarAlertsCheck.cpp)
+  target_link_libraries(home-alerts-check PRIVATE Qt6::Quick Qt6::Multimedia)
   add_custom_target(check-companions
     COMMAND home-speech-check
     COMMAND home-retro-check

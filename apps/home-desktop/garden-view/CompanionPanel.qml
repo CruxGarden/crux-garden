@@ -42,6 +42,10 @@ C.Popup {
     readonly property bool checkInstall:television && (status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
+    property bool showingSetup:false
+    readonly property bool canSetup:television && (status==="missing" || status==="installFailed") &&
+        (games ? ["heroic","steam","retroarch"].includes(client) :
+                 (role==="films" || role==="music") && client==="jellyfin")
     readonly property bool running:television && status==="running"
     readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
     readonly property bool canResume:running && !!appHandoff?.canResume
@@ -111,12 +115,14 @@ C.Popup {
         focusTV()
     }
     function back() {
+        if (showingSetup) { showingSetup=false; setupButton.forceActiveFocus(Qt.TabFocusReason); return }
         if (!reviewingInstall) { close(); return }
         reviewingInstall=false
         focusTV()
     }
     function focusTV() {
         if (!television || !opened || !host.active) return
+        if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
         if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
         else if (!games && (installing || status==="checking")) {
             view.contentY=0
@@ -155,15 +161,16 @@ C.Popup {
         else if (games && sameClient && (status==="ready" || status==="installFailed"))
             focusAfterCheck(options.itemAt(current))
     }
-    onClientChanged:reviewingInstall=false
-    onRoleChanged:reviewingInstall=false
+    onClientChanged:{ reviewingInstall=false; showingSetup=false }
+    onRoleChanged:{ reviewingInstall=false; showingSetup=false }
     onCanResumeChanged:if (running) focusTV()
     onStatusChanged:if (television && opened) {
-        const interrupted=(listing && (retry || approved)) || reviewingInstall
+        const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
+        showingSetup=false
         reviewingInstall=false
         if (retry || status==="changed" || approved || installing) forgetGames()
         if (interrupted || status==="failed" || status==="changed") focusTV()
-        else if (!games && view.activeFocus && status!=="checking") focusAfterCheck(view)
+        else if (view.activeFocus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
     Connections {
@@ -252,6 +259,7 @@ C.Popup {
         }
     }
     onAboutToHide:{
+        showingSetup=false
         reviewingInstall=false
         if (television ? ["checking","approved","installing"].includes(status) :
                 status==="checking" && hasLibrary) appHandoff.clear()
@@ -337,8 +345,50 @@ C.Popup {
                     anchors.right:parent.right
                     text:"Back"; centered:true
                     onClicked:panel.back()
-                    KeyNavigation.down:panel.reviewingInstall ? installCancel : panel.running ? resumeButton :
+                    KeyNavigation.down:panel.showingSetup ? setupCheck : panel.reviewingInstall ? installCancel : panel.running ? resumeButton :
                         panel.games ? options.itemAt(panel.current) : panel.installing ? null : action
+                }
+            }
+            Column {
+                visible:panel.showingSetup
+                enabled:visible
+                width:body.width; spacing:12
+                Ink {
+                    width:parent.width; font.pixelSize:panel.host.sky.topicTitle
+                    text:"Set up "+panel.labels[panel.client]
+                }
+                Ink {
+                    width:parent.width
+                    text:"The owner needs a keyboard for approval. Press Ctrl+Alt+F2, sign in as the administrator and run"
+                }
+                Rectangle {
+                    width:parent.width; height:command.height+24
+                    color:panel.host.finishColors.inset; radius:panel.host.sky.tileRadius
+                    Ink {
+                        id:command; objectName:"companionSetupCommand"
+                        x:12; y:12; width:parent.width-24
+                        text:panel.showingSetup && panel.canSetup ? "sudo crux-approve-client "+panel.client+" --setup" : ""
+                    }
+                }
+                Ink {
+                    width:parent.width
+                    text:"Review Flathub and the app permissions. If you approve, leave the command running. Press Ctrl+Alt+F1 and check here within three minutes."
+                }
+                Ink {
+                    width:parent.width; color:panel.host.quietInk
+                    text:"After installation, return to Ctrl+Alt+F2 and sign out."
+                }
+                Choice {
+                    id:setupCheck; objectName:"companionCheckApproval"
+                    width:parent.width; centered:true; chosen:true; text:"Check approval"
+                    KeyNavigation.up:closeButton
+                    onClicked:{
+                        if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
+                        panel.showingSetup=false
+                        view.forceActiveFocus(Qt.TabFocusReason)
+                        appHandoff.select(panel.role,panel.client)
+                        if (panel.status!=="checking") panel.focusAfterCheck(view)
+                    }
                 }
             }
             Column {
@@ -389,7 +439,7 @@ C.Popup {
                 }
             }
             Item {
-                visible:!panel.running && !panel.reviewingInstall
+                visible:!panel.running && !panel.reviewingInstall && !panel.showingSetup
                 enabled:visible
                 width:body.width
                 height:Math.max(list.height,details.y+details.height)
@@ -469,7 +519,20 @@ C.Popup {
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.down:website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
+                            KeyNavigation.down:setupButton.visible ? setupButton : website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
+                        }
+                        Choice {
+                            id:setupButton; objectName:"companionSetup"
+                            visible:panel.canSetup
+                            width:parent.width; centered:true; text:"Owner setup"
+                            KeyNavigation.up:action
+                            KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
+                            onClicked:{
+                                if (!panel.canSetup || !panel.host.active || !panel.opened) return
+                                panel.showingSetup=true
+                                view.contentY=0
+                                panel.focusTV()
+                            }
                         }
                         Choice {
                             id:backup; objectName:"backupInstallers"

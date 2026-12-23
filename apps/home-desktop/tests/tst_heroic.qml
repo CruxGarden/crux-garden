@@ -137,6 +137,46 @@ Item {
                 {tag:"Jellyfin",id:"jellyfin",area:"films",moves:0}
             ]
         }
+        function test_tvOwnerSetup_data() { return test_tvInstall_data() }
+        function test_tvOwnerSetup(data) {
+            const session=root.appHandoff
+            tv(data.area)
+            if (data.moves) {
+                panel.choose(data.moves)
+                keyClick(Qt.Key_Right)
+            }
+            session.status="missing"
+            focused("companionOpen")
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            compare(control("companionSetupCommand").text,"sudo crux-approve-client "+data.id+" --setup")
+            verify(!control("companionOpen").enabled)
+            keyClick(Qt.Key_Back)
+            focused("companionSetup")
+            keyClick(Qt.Key_Return)
+            focused("companionCheckApproval")
+            root.active=false
+            session.held=data.id
+            session.offer.pending=true
+            root.active=true
+            focused("companionCheckApproval")
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            keyClick(Qt.Key_Select)
+            verify(panel.opened && !panel.reviewingInstall)
+            session.status="approved"
+            focused("companionOpen")
+            verify(panel.approved && !panel.showingSetup && !panel.reviewingInstall)
+            verify(!control("companionSetup").visible)
+            compare(session.installs,0)
+            compare(session.launches,0)
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            keyClick(Qt.Key_Back)
+            compare(session.installs,0)
+        }
         function test_tvInstall(data) {
             const session=root.appHandoff
             session.held=data.id

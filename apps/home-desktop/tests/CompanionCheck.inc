@@ -94,6 +94,11 @@ if (!call("visitView",{"calendar"}) || !wait(houseReady) ||
     !household->property("calendar").toBool() || !household->property("notice").toString().isEmpty())
     return 123;
 capture("Calendar.png");
+key(Qt::Key_Down);
+key(Qt::Key_Down);
+key(Qt::Key_Return);
+if (!wait([&]{return houseReady() && household->property("month").toBool();})) return 123;
+capture("CalendarMonth.png");
 if (!dismissHouse() || !call("visitView",{"smartHome"}) || !wait(houseReady) ||
     household->property("calendar").toBool() || !household->property("notice").toString().isEmpty())
     return 124;
@@ -132,6 +137,13 @@ for (const auto id:{"heroic","steam","retroarch"}) {
     if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="companionOpen") return 84;
     key(Qt::Key_Return);
     if (panel->property("status").toString()!="missing") return 84;
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
+    if (!panel->property("showingSetup").toBool() || !window->activeFocusItem() ||
+        window->activeFocusItem()->objectName()!="companionCheckApproval") return 84;
+    if (QString(id)=="heroic") capture("OwnerSetup.png");
+    key(Qt::Key_Escape);
+    if (panel->property("showingSetup").toBool() || !panel->property("opened").toBool()) return 84;
     key(Qt::Key_Left);
 }
 #else

@@ -275,8 +275,8 @@
 +        }
 +    }
 +    property int timerChimeCount: 0
-+    Household {
-+        id: household; host: win; session: fileSession
++    function calendarPulse() { household.calendarPulse() }
++    Household { id: household; host: win; session: fileSession
 +        allowTimerSounds: !win.muted && !args.includes("--silent")
 +        onTimerCompleted: win.timerChimeCount++
 +    }

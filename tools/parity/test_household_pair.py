@@ -14,7 +14,8 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         checks = [item for item in feature['criteria'] if item['level'] == 'pair']
         self.assertEqual({item['test'] for item in checks},
-                         {'grant', 'scene-retry', 'timer-review', 'gyro-review', 'light-review'})
+                         {'grant', 'scene-retry', 'timer-review', 'gyro-review', 'light-review',
+                          'calendar-month'})
         for check in checks:
             self.assertEqual(set(check['require']), directions)
             self.assertIn('expected', check)
@@ -28,12 +29,15 @@ class HouseholdPairTests(unittest.TestCase):
     def test_only_new_owner_observations_reach_parity(self, run):
         work = Path('/fresh')
         marker = 'HOUSEHOLD_PAIR {"grant":[true,false]}'
+        month = 'HOUSEHOLD_MONTH [1,0,1]'
         for target in ['ios', 'android']:
-            run.side_effect = ['', '', 'unrelated line\n' + marker + '\n']
-            self.assertEqual(observe(work, target + '->desktop'), {'grant': [True, False]})
+            run.side_effect = ['', '', 'unrelated line\n' + marker + '\n' + month + '\n']
+            self.assertEqual(observe(work, target + '->desktop'),
+                             {'grant': [True, False], 'calendar-month': [1, 0, 1]})
             self.assertEqual(run.call_args.args[-1], 'tools/parity/' + target + '-trial.py')
             self.assertEqual(run.call_args.kwargs['GARDEN_PAIRED_RUNTIME'], str(work / 'kit/src/runtime'))
-        for result in ['no observation', marker + '\n' + marker]:
+        for result in ['no observation', marker + '\n' + marker, marker,
+                       '\n'.join((marker, month, month)), marker + '\nHOUSEHOLD_MONTH [true,0,1]']:
             run.side_effect = ['', '', result]
             with self.assertRaises(ValueError):
                 observe(work, 'ios->desktop')

@@ -1,4 +1,5 @@
 """Optional compact UI smoke test. Boot a new disposable AVD and never use a personal device."""
+import json
 import os
 from pathlib import Path
 import re
@@ -191,8 +192,26 @@ def connected(runtime, screen):
         owner.step('calendar')
         action('Refresh')
         screen('calendar-due','Water herbs','Task · Due')
+        action('Month')
+        month = screen('calendar-month', 'Today', 'Water herbs')
+        def marked(nodes):
+            return [n for n in nodes if n['content-desc'].endswith(', 1 item')]
+        action('Next month')
+        empty = 'No items on this day in the current agenda.'
+        following = screen('calendar-next', 'Today', empty)
+        if any(n['text'] == 'Water herbs' for n in following):
+            raise ValueError('A task appeared in the wrong month')
+        action('Today')
+        today = screen('calendar-today', 'Today', 'Water herbs')
+        counts = [len(marked(nodes)) for nodes in (month, following, today)]
+        if counts != [1, 0, 1] or marked(today)[0]['selected'] != 'true':
+            raise ValueError('Expected one marked date selected after returning to Today')
+        action(marked(today)[0]['content-desc'])
+        print('HOUSEHOLD_MONTH ' + json.dumps(counts))
         action('Water herbs')
         action('Complete')
+        if marked(screen('calendar-completed', 'Today', empty)):
+            raise ValueError('Completed task still marked in the month')
         action('History')
         screen('calendar-history','Water herbs','Task · Completed')
         action('New')

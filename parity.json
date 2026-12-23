@@ -10,6 +10,7 @@
         "experiments/plasma-daylight/",
         "tools/parity/probes/home.h",
         "tools/parity/probes/household.cjs",
+        "tools/parity/household_qt.py",
         "tools/parity/probes/garden.h",
         "tools/home-runtime/home.test.cjs"
       ]
@@ -21,6 +22,7 @@
       "paths": [
         "apps/home-web/",
         "tools/parity/probes/react.tsx",
+        "tools/parity/probes/calendar.ts",
         "tools/parity/household_web.py",
         "tools/parity/probes/files/browser.cjs",
         "tools/home-runtime/browser.test.cjs"
@@ -55,6 +57,7 @@
   "contract": [
     "apps/home-scene/",
     "tools/parity/probes.py",
+    "tools/parity/calendar.py",
     "tools/parity/garden.py",
     "tools/parity/home_navigation.py",
     "tools/parity/files.py",
@@ -82,6 +85,48 @@
       "target": "android->desktop",
       "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
       "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin local dates on JVM",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift Calendar on macOS",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "web",
+      "environment": "React calendar in Node",
+      "command": ["python3", "-B", "tools/parity/calendar.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "logic",
+      "target": "desktop",
+      "environment": "Qt Home panel offscreen",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled calendar in Chromium against a disposable Home owner",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home household panel with an isolated owner fixture",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
     },
     {
       "feature": "household",

@@ -382,6 +382,36 @@ class TransactionTests(unittest.TestCase):
 
 
 class ApprovalTests(unittest.TestCase):
+    def test_configured_source_is_never_replaced(self):
+        with patch.object(approval.subprocess, 'run') as run, patch('builtins.input') as ask:
+            run.return_value.stdout = b'other\nflathub\n'
+            approval.setup_source()
+            ask.assert_not_called()
+            run.assert_called_once()
+
+    def test_first_use_is_separate_from_app_approval(self):
+        for answer in ('', 'INSTALL steam', 'ADD FLATHUB'):
+            with patch.object(approval.subprocess, 'run') as run, redirect_stdout(io.StringIO()), \
+                    patch('builtins.input', return_value=answer):
+                run.return_value.stdout = b'flathub-test\n'
+                if answer != 'ADD FLATHUB':
+                    with self.assertRaises(approval.Refused):
+                        approval.setup_source()
+                    run.assert_called_once()
+                    continue
+                approval.setup_source()
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(run.call_args.args[0], ['/usr/bin/flatpak', 'remote-add', '--system',
+                                 '--if-not-exists', '--from', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
+
+    def test_setup_failures_stop_before_installation(self):
+        with patch.object(approval.subprocess, 'run', side_effect=OSError()), self.assertRaises(approval.Refused):
+            approval.setup_source()
+        with patch.object(approval.sys, 'argv', ['tool', 'steam', '--setup', 'other']), \
+                patch.object(approval, 'setup_source') as setup, self.assertRaises(SystemExit):
+            approval.main()
+        setup.assert_not_called()
+
     def test_review_escapes_controls_and_needs_exact_phrase(self):
         for answer in ('', 'yes', 'INSTALL steam', 'INSTALL jellyfin'):
             with patch('builtins.input', return_value=answer), redirect_stdout(io.StringIO()) as output:
@@ -393,7 +423,8 @@ class ApprovalTests(unittest.TestCase):
     def test_no_root_or_shared_tv_or_pipe(self):
         for effective, origin, tty in ((UID, '101', True), (0, str(UID), True),
                                         (0, '101', False), (0, '0', True)):
-            with patch.object(approval.sys, 'argv', ['tool', 'steam']), \
+            with patch.object(approval.sys, 'argv', ['tool', 'steam', '--setup']), \
+                    patch.object(approval, 'setup_source') as setup, \
                     patch.object(os, 'geteuid', return_value=effective), \
                     patch.object(os, 'environ', {'SUDO_UID': origin}), \
                     patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID)), \
@@ -401,6 +432,7 @@ class ApprovalTests(unittest.TestCase):
                     self.assertRaises(SystemExit):
                 approval.main()
             install.assert_not_called()
+            setup.assert_not_called()
 
 
 if __name__ == '__main__':

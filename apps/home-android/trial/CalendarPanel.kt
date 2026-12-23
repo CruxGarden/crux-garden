@@ -3,11 +3,17 @@ package garden.crux.home
 import android.app.*
 import android.graphics.Typeface
 import android.text.InputFilter
+import android.text.SpannableString
+import android.text.style.UnderlineSpan
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONObject
 import java.text.DateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -24,12 +30,19 @@ internal class CalendarPanel(
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
     private val newTimer = control("Timer") { chooseTimer() }
-    private val upcoming = control("Upcoming") { showHistory(false) }
-    private val history = control("History") { showHistory(true) }
-    private val list = ListView(host)
+    private enum class Timeline { UPCOMING, MONTH, HISTORY }
+    private val upcoming = control("Upcoming") { show(Timeline.UPCOMING) }
+    private val month = control("Month") { show(Timeline.MONTH) }
+    private val history = control("History") { show(Timeline.HISTORY) }
+    private val tabs = listOf(upcoming, month, history)
+    private var timeline = Timeline.UPCOMING
+    private var selectedDay = LocalDate.now()
+    private val monthHeader = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
+    // Let the grid scroll away with the agenda on short screens.
+    private val list = ListView(host).apply { addHeaderView(monthHeader, null, false) }
     private val timerFace = Typeface.create(Typeface.DEFAULT, 500, false)
     private var agenda: JSONObject? = null
-    private var inHistory = false
+    private val inHistory get() = timeline == Timeline.HISTORY
     private var active = false
     private var writing = false
     private var serial = 0
@@ -39,6 +52,7 @@ internal class CalendarPanel(
         override fun run() {
             if (!active || inHistory || agenda == null) return
             for (i in 0 until list.childCount) {
+                if (list.firstVisiblePosition + i < list.headerViewsCount) continue
                 val row = list.getChildAt(i) as LinearLayout
                 val clock = row.getChildAt(2) as TextView
                 (clock.tag as? Long)?.let { clock.text = remaining(it) }
@@ -50,8 +64,7 @@ internal class CalendarPanel(
 
     init {
         panel.addView(LinearLayout(host).apply {
-            addView(upcoming, weight())
-            addView(history, weight())
+            tabs.forEach { addView(it, weight()) }
         }, full, wrap)
         panel.addView(Space(host), full, dp(6))
         panel.addView(LinearLayout(host).apply {
@@ -61,7 +74,7 @@ internal class CalendarPanel(
         }, full, wrap)
         panel.addView(notice, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
-        showHistory(false)
+        show(Timeline.UPCOMING)
     }
 
     override fun refreshData() = request()
@@ -78,8 +91,12 @@ internal class CalendarPanel(
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
         agenda = null
+        selectedDay = LocalDate.now()
+        monthHeader.removeAllViews()
+        monthHeader.visibility = GONE
         list.onItemClickListener = null
         list.adapter = null
+        show(Timeline.UPCOMING)
         notice.text = ""
         controls()
     }
@@ -94,7 +111,7 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
-        for (button in listOf(newItem, newTimer, ask, history, upcoming))
+        for (button in tabs + listOf(newItem, newTimer, ask))
             button.isEnabled = agenda != null && !writing
         list.isEnabled = !writing
     }
@@ -140,7 +157,12 @@ internal class CalendarPanel(
                 result.onSuccess {
                     agenda = it
                     controls()
-                    if (mutation) showHistory(false) else render()
+                    if (mutation && (timeline != Timeline.MONTH || op == "timer")) {
+                        show(Timeline.UPCOMING)
+                    } else {
+                        if (mutation && input.has("at")) selectedDay = AgendaMonth(selectedDay).day(input.getLong("at"))
+                        render()
+                    }
                     schedulePoll()
                 }.onFailure {
                     erase()
@@ -155,14 +177,78 @@ internal class CalendarPanel(
         }.start()
     }
 
-    private fun showHistory(value: Boolean) {
-        inHistory = value
-        for (button in listOf(upcoming, history)) {
-            button.isSelected = (button == history) == value
+    private fun show(value: Timeline) {
+        timeline = value
+        for ((index, button) in tabs.withIndex()) {
+            button.isSelected = index == value.ordinal
             button.background = Plasma.fill(if (button.isSelected) style.active else style.rest, dp(24).toFloat())
         }
         render()
         list.setSelection(0)
+    }
+
+    private fun showDate(day: LocalDate) {
+        if (!active || writing || agenda == null || timeline != Timeline.MONTH) return
+        selectedDay = day
+        render()
+        list.setSelection(0)
+    }
+
+    private fun drawMonth(grid: AgendaMonth, counts: Map<LocalDate, Int>) {
+        val fullDate = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
+        val today = LocalDate.now()
+        val heading = grid.first.format(DateTimeFormatter.ofPattern("LLLL uuuu"))
+        fun arrow(text: String, description: String, step: Long) = control(text) {
+            showDate(grid.move(step))
+        }.apply {
+            contentDescription = description
+            layoutParams = LayoutParams(dp(48), wrap)
+            textSize = 22f
+        }
+        monthHeader.addView(LinearLayout(host).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(arrow("‹", "Previous month", -1))
+            addView(label(heading, 18).apply { gravity = Gravity.CENTER; isAccessibilityHeading = true }, weight())
+            addView(arrow("›", "Next month", 1))
+            addView(control("Today") { showDate(LocalDate.now()) })
+        })
+        fun column() = LayoutParams(0, wrap, 1f)
+        monthHeader.addView(LinearLayout(host).apply {
+            for (day in grid.weekdayLabels) addView(label(day, 14).apply {
+                gravity = Gravity.CENTER
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, column())
+        })
+        repeat(grid.weeks) { week ->
+            monthHeader.addView(LinearLayout(host).apply {
+                repeat(7) { weekday ->
+                    val day = week * 7 + weekday - grid.offset + 1
+                    if (day !in 1..grid.first.lengthOfMonth()) addView(Space(host), column())
+                    else {
+                        val date = grid.first.withDayOfMonth(day)
+                        val count = counts[date] ?: 0
+                        val marker = if (count > 0) "•" else " "
+                        addView(control("$day\n$marker") { showDate(date) }.apply {
+                            setPadding(0, 0, 0, 0)
+                            gravity = Gravity.CENTER
+                            isSingleLine = false
+                            isSelected = date == selectedDay
+                            if (date == today) text = SpannableString(text).apply {
+                                setSpan(UnderlineSpan(), 0, day.toString().length, 0)
+                            }
+                            background = if (isSelected) Plasma.fill(style.active, dp(20).toFloat()) else null
+                            contentDescription = date.format(fullDate) + if (count == 1) ", 1 item" else ", $count items"
+                        }, column())
+                    }
+                }
+            })
+        }
+        monthHeader.addView(label("Dots mark items in this phone’s time zone. Repeating schedules show only the next occurrence from Home.", 14))
+        monthHeader.addView(label(selectedDay.format(fullDate), 18).apply {
+            setPadding(0, dp(12), 0, dp(6))
+            isAccessibilityHeading = true
+        })
+        if (selectedDay !in counts) monthHeader.addView(label("No items on this day in the current agenda."))
     }
 
     private fun nextTimer(data: JSONObject): Long {
@@ -184,10 +270,21 @@ internal class CalendarPanel(
         val data = agenda ?: return
         removeCallbacks(countdown)
         if (!inHistory && nextTimer(data) > 0) postDelayed(countdown, 1000)
-        val rows = data.getJSONArray(if (inHistory) "history" else "items")
+        val source = data.getJSONArray(if (inHistory) "history" else "items")
+        val items = List(source.length()) { source.getJSONObject(it) }
+        monthHeader.removeAllViews()
+        monthHeader.visibility = if (timeline == Timeline.MONTH) VISIBLE else GONE
+        val rows = if (timeline == Timeline.MONTH) {
+            val grid = AgendaMonth(selectedDay)
+            val groups = items.groupBy { grid.day(it.getLong("at")) }
+            drawMonth(grid, groups.mapValues { it.value.size })
+            groups[selectedDay].orEmpty()
+        } else items
         val due = data.getJSONArray("due").length()
         notice.text = when {
-            rows.length() == 0 -> if (inHistory) "No activity yet." else "No upcoming items."
+            timeline == Timeline.MONTH && due > 0 -> "$due due now in Upcoming"
+            timeline == Timeline.MONTH -> ""
+            rows.isEmpty() -> if (inHistory) "No activity yet." else "No upcoming items."
             due > 0 -> "$due due now"
             else -> ""
         }
@@ -195,8 +292,8 @@ internal class CalendarPanel(
         val top = list.getChildAt(0)?.top ?: 0
         val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
         list.adapter = object : BaseAdapter() {
-            override fun getCount() = rows.length()
-            override fun getItem(i: Int) = rows.getJSONObject(i)
+            override fun getCount() = rows.size
+            override fun getItem(i: Int) = rows[i]
             override fun getItemId(i: Int) = i.toLong()
             override fun isEnabled(i: Int) = !inHistory
             override fun areAllItemsEnabled() = !inHistory
@@ -235,8 +332,8 @@ internal class CalendarPanel(
             }
         }
         list.setSelectionFromTop(first, top)
-        list.setOnItemClickListener { _, _, i, _ ->
-            if (!inHistory && !writing) rows.optJSONObject(i)?.let(::actions)
+        list.setOnItemClickListener { parent, _, i, _ ->
+            if (!inHistory && !writing) (parent.getItemAtPosition(i) as? JSONObject)?.let(::actions)
         }
     }
 
@@ -390,6 +487,9 @@ internal class CalendarPanel(
         val at = Calendar.getInstance().apply {
             if (item == null) {
                 add(Calendar.MINUTE, 10)
+                if (timeline == Timeline.MONTH && selectedDay != LocalDate.now()) {
+                    timeInMillis = AgendaMonth(selectedDay).scheduleDate(timeInMillis)
+                }
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             } else timeInMillis = item.getLong("at")

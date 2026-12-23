@@ -49,9 +49,10 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 
 In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
 
-Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). **Keep Home open for alerts.** Reopening it restores the countdown or shows the missed reminder. Closing the app or putting the computer to sleep does not schedule a background alarm.
+Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). **Keep Home running and the computer awake for alerts.** Reopening it restores the countdown or shows the missed reminder. Closing the app or putting the computer to sleep does not schedule a background alarm.
 
-- Desktop and TV play one soft chime if Home is visible with sound on when the timer comes due. You can leave Calendar. Muting Home silences the chime. Overdue timers do not chime again on startup.
+- With sound on, desktop and TV can chime for a timer or reminder while Home is minimized or behind a game. You keep focus and no title appears over the game. Tasks and events stay visual. Simultaneous alerts share a chime. Muted or overdue alerts do not replay.
+- Home must see the pending item before it comes due and confirm its delivery within 15 seconds. A schedule created on another device can take up to 15 seconds to appear. For very short timers, use the device running Home.
 - In the local browser, choose **Calendar → Timer sound** to enable the chime for this tab until reload. Keep the tab visible. Browser sound starts off so opening another tab does not automatically duplicate alerts.
 - On a [paired phone](#pair-a-personal-phone) with Calendar access, open Calendar. Choose **New timer** on iOS or **Timer** on Android, set the duration and press **Start timer**. Stop it early or dismiss it when due. Phone alerts are visual in Calendar. Keep Home running and the phone connected.
 
@@ -68,6 +69,7 @@ For voice in the Qt conversation, open the microphone control or press **Ctrl+Sh
 
 Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
 
+- Choose **Month** and select a day to see its scheduled items. **Today** returns to the current date. Dates reflect the device’s local time, including snoozes. Only the next occurrence of each repeat appears. On TV, use the arrows to move by day or week. **New** starts with the selected date.
 - To change an active reminder, task or event, choose **Edit**. You can rename it, change its next time, repeat schedule, day condition or missed occurrence setting. If another client has already changed it, refresh and review the new version.
 - **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
 - Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
@@ -561,7 +563,7 @@ This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth
 
 Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
 
-The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). If the owner approved a new install, choose the client within three minutes, select **Check again** if needed, then **Install**. Confirm with the D-pad and OK. Back leaves an accepted install running. You can use another installed launcher while you wait. Return to the same client to see its status. Select **Open** to launch or **Check again** if installation could not be confirmed.
+If the app is missing, move down from **Check again** to **Owner setup**. Follow the [owner instructions](../../os/poc/README.md#optional-game-and-media-clients-on-tv) with a keyboard, then select **Check approval**. If the owner approved a new install, choose the client within three minutes, select **Check again** if needed, then **Install**. Confirm with the D-pad and OK. Back leaves an accepted install running. You can use another installed launcher while you wait. Return to the same client to see its status. Select **Open** to launch or **Check again** if installation could not be confirmed.
 
 Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 

@@ -107,7 +107,9 @@ struct PairedCalendar: View {
   private enum Screen { case agenda, schedule, timer, gyro }
   @State private var screen = Screen.agenda
   @State private var timer = TimerDraft()
-  @State private var history = false
+  private enum Timeline { case agenda, month, activity }
+  @State private var timelineView = Timeline.agenda
+  @State private var selectedDay = Date()
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
   @State private var polling = false
@@ -121,7 +123,8 @@ struct PairedCalendar: View {
     agenda = nil
     cancellation = nil
     notice = ""
-    history = false
+    timelineView = .agenda
+    selectedDay = Date()
     closeEditor()
   }
 
@@ -151,7 +154,10 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
-        if write { closeEditor() }
+        if write {
+          if screen == .schedule && timelineView == .month { selectedDay = draft.date }
+          closeEditor()
+        }
       } catch {
         guard !Task.isCancelled else { return }
         if let issue = error as? CalendarIssue {
@@ -189,8 +195,12 @@ struct PairedCalendar: View {
 
   private func begin(_ item: HomeAgenda.Item? = nil) {
     draft = ScheduleDraft(item)
+    if timelineView == .month, item == nil, let month = AgendaMonth(selected: selectedDay),
+      !month.calendar.isDateInToday(selectedDay) {
+      draft.date = month.scheduleDate(defaultTime: draft.date)
+    }
     screen = .schedule
-    history = false
+    if timelineView == .activity { timelineView = .agenda }
     notice = ""
   }
 
@@ -361,12 +371,70 @@ struct PairedCalendar: View {
     }
   }
 
+  private func monthButton(_ month: AgendaMonth, _ step: Int) -> some View {
+    Button {
+      if let next = month.move(step) { selectedDay = next }
+    } label: {
+      Image(systemName: step < 0 ? "chevron.backward" : "chevron.forward")
+        .frame(width: 44, height: 44).contentShape(Rectangle())
+    }.accessibilityLabel(step < 0 ? "Previous month" : "Next month")
+  }
+
+  @ViewBuilder private func calendarGrid(_ month: AgendaMonth, _ snapshot: HomeAgenda) -> some View {
+    let entries = Dictionary(grouping: snapshot.items) { month.day($0.at) }
+    let selected = entries[month.selected] ?? []
+    HStack {
+      monthButton(month, -1)
+      Text(month.first, format: .dateTime.month(.wide).year()).font(.headline)
+        .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
+      monthButton(month, 1)
+      Button("Today") { selectedDay = Date() }.frame(minHeight: 44)
+    }.buttonStyle(.plain)
+    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 2) {
+      ForEach(0..<7, id: \.self) { index in
+        Text(month.weekdayLabels[index]).font(.caption.bold()).accessibilityHidden(true)
+      }
+      ForEach(0..<month.offset, id: \.self) { _ in Color.clear.frame(height: 1) }
+      ForEach(month.dates, id: \.self) { date in
+        let count = entries[date]?.count ?? 0
+        let chosen = date == month.selected
+        Button { selectedDay = date } label: {
+          Text(date, format: .dateTime.day())
+            .font(.body.monospacedDigit()).underline(month.calendar.isDateInToday(date))
+            .lineLimit(1).minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay(alignment: .bottom) {
+              if count > 0 { Circle().frame(width: 5, height: 5).padding(.bottom, 4) }
+            }
+            .background(chosen ? style.color(\.action) : .clear, in: Capsule())
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+          .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+          .accessibilityValue(count == 1 ? "1 item" : "\(count) items")
+          .accessibilityAddTraits(chosen ? .isSelected : [])
+      }
+    }
+    Text("Dots mark items in this phone’s time zone. Repeating schedules show only the next occurrence from Home.")
+      .font(.footnote)
+    if snapshot.items.contains(where: { $0.due && month.day($0.at) != month.selected }) {
+      Button("View all due items in Agenda") { timelineView = .agenda }
+        .buttonStyle(PlasmaButton(style: style))
+    }
+    Text(month.selected, format: .dateTime.weekday(.wide).month(.wide).day())
+      .font(.headline).accessibilityAddTraits(.isHeader)
+    if selected.isEmpty { Text("No items on this day in the current agenda.") }
+    ForEach(selected) { item in row(item) }
+  }
+
   @ViewBuilder private func timeline(_ snapshot: HomeAgenda) -> some View {
-    Picker("Calendar view", selection: $history) {
-      Text("Agenda").tag(false)
-      Text("Activity").tag(true)
+    Picker("Calendar view", selection: $timelineView) {
+      Text("Agenda").tag(Timeline.agenda)
+      Text("Month").tag(Timeline.month)
+      Text("Activity").tag(Timeline.activity)
     }.pickerStyle(.segmented)
-    if history {
+    if timelineView == .month, let month = AgendaMonth(selected: selectedDay) {
+      calendarGrid(month, snapshot)
+    } else if timelineView == .activity {
       if snapshot.history.isEmpty { Text("No activity yet.") }
       ForEach(snapshot.history.indices, id: \.self) { index in
         let event = snapshot.history[index]
@@ -397,14 +465,14 @@ struct PairedCalendar: View {
         if pending != nil && !polling { ProgressView() }
         if screen == .agenda {
           if agenda != nil {
-            Button("Ask Gyro") { screen = .gyro; history = false; notice = "" }
+            Button("Ask Gyro") { screen = .gyro; timelineView = .agenda; notice = "" }
               .frame(minHeight: 44).disabled(pending != nil && !polling)
           }
           Button { send() } label: {
             Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
           }.accessibilityLabel("Refresh Calendar").disabled(pending != nil && !polling)
           if agenda != nil {
-            Button { screen = .timer; history = false; notice = "" } label: {
+            Button { screen = .timer; timelineView = .agenda; notice = "" } label: {
               Image(systemName: "timer").frame(width: 44, height: 44)
             }.accessibilityLabel("New timer").disabled(pending != nil && !polling)
             Button { begin() } label: {

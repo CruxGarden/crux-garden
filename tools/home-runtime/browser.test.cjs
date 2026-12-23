@@ -1178,6 +1178,128 @@ async function pairPhone(page) {
   return { phone, token };
 }
 
+test('Month view groups local days, crosses years and opens the selected schedule', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-month-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'Pacific/Honolulu',
+    reducedMotion: 'reduce',
+    viewport: { width: 375, height: 735 },
+  });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  // Both entries fall on Dec 31 in Honolulu, but on different UTC dates.
+  await page.clock.setFixedTime(new Date('2095-12-15T19:00:00Z'));
+  for (const [index, title, when] of [
+    [1, 'Prepare lanterns', '2095-12-31T20:00:00Z'],
+    [2, 'Light lanterns', '2096-01-01T09:30:00Z'],
+  ]) {
+    await home.navigate({
+      v: 1,
+      id: 'household-' + index,
+      op: 'household',
+      area: 'agenda',
+      value: { op: 'add', kind: 'task', title, at: Date.parse(when) },
+    });
+  }
+  const dialog = page.getByRole('dialog');
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  const month = dialog.getByRole('group', { name: 'Month view' });
+  const entries = dialog.locator('section');
+  await page.goto(home.url);
+  await click('Calendar');
+  await click('Month');
+  await month
+    .getByRole('button', { name: /December 31, 2095, 2 items/ })
+    .click();
+  const first = await entries.count();
+  assert.deepEqual(await entries.locator('strong').allTextContents(), [
+    'Prepare lanterns',
+    'Light lanterns',
+  ]);
+  await click('Edit Light lanterns');
+  assert.equal(
+    await dialog.getByLabel('When').inputValue(),
+    '2095-12-31T23:30',
+  );
+  await dialog.getByLabel('Title').fill('Light lanterns outside');
+  await click('Save changes');
+  await entries.getByText('Light lanterns outside').waitFor();
+  await click('Next month');
+  await month.getByRole('heading', { name: 'January 2096' }).waitFor();
+  const secondDay = month.getByRole('button', {
+    name: /January 2, 2096, 0 items/,
+  });
+  await secondDay.click();
+  await dialog.getByText('New reminder, task or event').click();
+  assert.equal(
+    (await dialog.getByLabel('When').inputValue()).slice(0, 10),
+    '2096-01-02',
+  );
+  await dialog.getByLabel('Title').fill('Collect lanterns');
+  await dialog.getByLabel('When').fill('2096-01-02T15:45');
+  await click('Agenda');
+  await click('Month');
+  assert.equal(
+    await dialog.getByLabel('When').inputValue(),
+    '2096-01-02T15:45',
+  );
+  await secondDay.press('ArrowRight');
+  assert.equal(
+    await dialog.getByLabel('When').inputValue(),
+    '2096-01-03T15:45',
+  );
+  await secondDay.click();
+  assert.equal(
+    await dialog.getByLabel('When').inputValue(),
+    '2096-01-02T15:45',
+  );
+  await click('Save');
+  await entries.getByText('Collect lanterns').waitFor();
+  const second = await entries.count();
+  await month
+    .getByRole('button', { name: /January 2, 2096, 1 item/ })
+    .press('ArrowRight');
+  await dialog.getByText('No items on this day.').waitFor();
+  const empty = await entries.count();
+  assert.match(
+    await page.locator(':focus').getAttribute('aria-label'),
+    /January 3, 2096/,
+  );
+  await page.keyboard.press('PageDown');
+  await page.keyboard.press('End');
+  assert.match(
+    await page.locator(':focus').getAttribute('aria-label'),
+    /February 29, 2096/,
+  );
+  await click('Previous month');
+  await month.getByRole('heading', { name: 'January 2096' }).waitFor();
+  await click('Today');
+  const today = month.locator('[aria-current="date"][aria-pressed="true"]');
+  const restored = (await today.getAttribute('aria-label')).includes(
+    'December 15, 2095',
+  );
+  assert.ok(
+    await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  );
+  await click('Agenda');
+  await entries.getByText('Light lanterns outside').waitFor();
+  assert.equal(await entries.count(), 3);
+  assert.deepEqual(errors, []);
+  const observed = [first, second, empty, restored];
+  assert.deepEqual(observed, [2, 1, 0, true]);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' + JSON.stringify({ 'calendar-month': observed }),
+  );
+});
+
 test('Calendar permission is separate from Files, revocable and confirmed by Home', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pair-'));
   let home, browser;

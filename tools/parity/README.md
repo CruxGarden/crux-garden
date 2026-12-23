@@ -30,8 +30,12 @@ Install the Home runtime dependencies and Chromium first. The web check prepares
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
 npm run --silent parity -- check --feature household --target desktop --level logic --strict
+npm run --silent parity -- check --feature calendar --target desktop --target web --level ui --strict
+npm run --silent parity -- check --feature calendar --level logic --strict
 npm run --silent parity -- check --feature household --target web --level ui --strict
 ```
+
+For the Month check, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired phone trials cover finding a task by date, changing months, returning and completing the task. Keep the direct UI and paired evidence distinct.
 
 The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Eight UI checks cover schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer sound. The audio test inspects the samples without playing them. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
 
