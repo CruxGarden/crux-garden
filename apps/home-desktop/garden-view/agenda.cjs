@@ -386,7 +386,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       );
       for (const [id, at] of played)
         if (due.get(id) !== at) played.delete(id);
-      let play = false;
+      const claimed = new Set();
       for (const { id, at } of deadlines) {
         if (
           due.get(id) === at &&
@@ -394,11 +394,15 @@ function createAgenda({ db, profile, now = Date.now }) {
           current - at <= alertWindowMs &&
           played.get(id) !== at
         ) {
-          played.set(id, at);
-          play = true;
+          claimed.add(at);
         }
       }
-      return { play };
+      // Views can have different subsets armed. One valid request covers
+      // every committed reminder at that exact instant, including during
+      // shutdown. Other deadlines and each item's history stay independent.
+      for (const [id, at] of due)
+        if (claimed.has(at)) played.set(id, at);
+      return { play: claimed.size > 0 };
     }
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     let changed = evaluate(state, stamp);

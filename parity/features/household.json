@@ -2,6 +2,7 @@
   "title": "Manage the household calendar, lights and thermostats",
   "goal": "Use the Home owner to keep schedules and confirm device changes. Use an isolated Home Assistant fixture, with separate household permissions from Files.",
   "criteria": [
+    {"id":"AC-household-22","level":"logic","require":["desktop"],"test":"shared-chime","expect":"A timer and reminder due together reach different views. Allow one chime, no repeat at shutdown and separate history for each.","expected":[true,0,false,2]},
     {"id":"AC-household-21","level":"ui","require":["web"],"test":"background-reminder","expect":"Enable alert sound in one tab. Hide it and lose the first reminder read. The retry chimes once without returning a title. Transferring sound to a second tab must not replay the alert.","expected":[1,1,0]},
     {"id":"AC-household-20","level":"ui","require":["web"],"test":"retry-save","expect":"Lose the response after Home saves a reminder, retry the same draft and check for one active item, one delivery and one history entry.","expected":[1,1,1]},
     {"id":"AC-household-19","level":"pair","require":["ios->desktop","android->desktop"],"test":"calendar-month","expect":"Find the paired task in Month. Check the next month is empty, return to Today, complete the task on its marked date and verify Home recorded completion.","expected":[1,0,1]},

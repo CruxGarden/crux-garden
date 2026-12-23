@@ -14,13 +14,36 @@ const {
   timerRequest,
 } = require('../../../apps/home-desktop/garden-view/GyroRequests.js');
 
-async function timer() {
+function memoryStore() {
   const store = new Map();
-  const db = {
+  return {
     get: async (_, [key]) =>
       store.has(key) ? { value: store.get(key) } : undefined,
     putSetting: async (key, value) => store.set(key, value),
   };
+}
+
+async function sharedChime() {
+  const db = memoryStore();
+  let now = Date.UTC(2030, 0, 1);
+  const owner = createAgenda({ db, profile: 'shared', now: () => now });
+  const at = now + 2000;
+  await owner.run({ op: 'timer', seconds: 2, nonce: '1234-2' });
+  await owner.run({ op: 'add', kind: 'reminder', title: 'Water', at });
+  now = at;
+  const { due } = await owner.run({ op: 'tick' });
+  const claim = ({ id, at }) =>
+    owner.run({ op: 'chime', deadlines: [{ id, at }] });
+  const first = await claim(due[0]);
+  // Check the shutdown plan before the other view claims its reminder.
+  const slots = await owner.quitDeadlines(at - 1);
+  const second = await claim(due[1]);
+  const { history } = await owner.run({ op: 'list' });
+  return [first.play, slots.length, second.play, history.length];
+}
+
+async function timer() {
+  const db = memoryStore();
   let now = Date.UTC(2030, 0, 1);
   const open = () => createAgenda({ db, profile: 'timer', now: () => now }).run;
   const { seconds } = timerRequest('Gyro, set a one-hour timer');
@@ -42,12 +65,7 @@ async function timer() {
 }
 
 async function schedule() {
-  const store = new Map();
-  const db = {
-    get: async (_, [key]) =>
-      store.has(key) ? { value: store.get(key) } : undefined,
-    putSetting: async (key, value) => store.set(key, value),
-  };
+  const db = memoryStore();
   let time = Date.UTC(2030, 0, 1, 12);
   const open = () =>
     createAgenda({ db, profile: 'parity', now: () => time }).run;
@@ -142,6 +160,7 @@ async function probe() {
     return {
       due: await schedule(),
       timer: await timer(),
+      'shared-chime': await sharedChime(),
       thermostat: [
         input.target,
         input.unit,

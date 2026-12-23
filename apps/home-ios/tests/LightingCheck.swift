@@ -23,7 +23,7 @@ let source = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])
 let presets = try JSONDecoder().decode([String: Preset].self, from: source)
 let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 
-enum Sample { case library, calendarTitle, selectedAgenda }
+enum Sample { case library, heading, selectedAgenda, deviceName, deviceButton }
 
 func check(_ name: String, _ colors: Surfaces, _ sample: Sample = .library) {
     let url = folder.appendingPathComponent(name + ".png")
@@ -62,7 +62,7 @@ func check(_ name: String, _ colors: Surfaces, _ sample: Sample = .library) {
                      "\(name) missing \(role) #\(hex)")
     }
     // Scale with the capture. Require broad flat fills, not isolated dots
-    // of a similar color in the scene. Each Calendar crop must also contain
+    // of a similar color in the scene. Each crop must also contain
     // its own text in the expected ink.
     switch sample {
     case .library:
@@ -70,18 +70,20 @@ func check(_ name: String, _ colors: Surfaces, _ sample: Sample = .library) {
         require("field", colors.field, 0.002)
         require("rest", colors.rest, 0.002)
         require("action", colors.action, 0.002)
-        require("ink", colors.ink, 0.00005)
-    case .calendarTitle:
+    case .heading:
         require("panel", colors.panel, 0.35)
-        require("ink", colors.ink, 0.003)
     case .selectedAgenda:
         require("action", colors.action, 0.35)
-        require("ink", colors.ink, 0.003)
+    case .deviceName:
+        require("field", colors.field, 0.35)
+    case .deviceButton:
+        require("rest", colors.rest, 0.35)
     }
+    require("ink", colors.ink, sample == .library ? 0.00005 : 0.003)
 }
 
 func checkCalendar(_ colors: Surfaces, suffix: String = "") {
-    check("calendar-title" + suffix, colors, .calendarTitle)
+    check("calendar-title" + suffix, colors, .heading)
     check("calendar-agenda" + suffix, colors, .selectedAgenda)
 }
 
@@ -91,6 +93,7 @@ if CommandLine.arguments.contains("--calendar") {
 } else if CommandLine.arguments.contains("--all-weather") {
     var verifiedLibrary = Set<String>()
     var verifiedCalendar = Set<String>()
+    var verifiedSmart = Set<String>()
     for preset in presets.values {
         var conditions = preset.weather
         conditions["clear"] = preset.clear
@@ -100,10 +103,15 @@ if CommandLine.arguments.contains("--calendar") {
             verifiedLibrary.insert(suffix)
             checkCalendar(palette, suffix: suffix)
             verifiedCalendar.insert(suffix)
+            check("smart-title" + suffix, palette, .heading)
+            check("smart-study" + suffix, palette, .deviceName)
+            check("smart-button" + suffix, palette, .deviceButton)
+            verifiedSmart.insert(suffix)
         }
     }
     print("LIGHTING_UI [\(verifiedLibrary.count)]")
     print("PAIRED_CALENDAR_COLORS [\(verifiedCalendar.count)]")
+    print("PAIRED_SMART_COLORS [\(verifiedSmart.count)]")
 } else {
     for preset in presets.values { check("lighting-" + preset.name, preset.clear) }
     let night = presets["night"]!

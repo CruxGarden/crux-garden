@@ -44,6 +44,9 @@ C.Popup {
     property string returnInstallClient:""
     // A visit that opened on Resume still needs a fresh launcher selection.
     property bool resumeVisit:false
+    // The compositor can withdraw Resume just before the client exits.
+    // Remember the D-pad target through that intermediate focus change.
+    property Item resumeFocus:null
     readonly property bool expired:television && status==="approvalExpired"
     readonly property bool approvalLost:television && status==="approvalLost"
     readonly property string approvalTime:{
@@ -207,7 +210,18 @@ C.Popup {
     // read-only message even if the installation or player finished meanwhile.
     function followTVState(resumeAvailable=false) {
         if (!opened || !host.active) return
-        const readingResume=resumeNotice.focus || runningStatus.focus
+        // A short screen also focuses the waiting text automatically.
+        // Preserve the warning only when it actually had focus.
+        const readingResume=resumeNotice.focus || (runningStatus.focus && resumeFocus===resumeNotice)
+        const onResume=resumeFocus===resumeButton
+        if (!running) resumeFocus=null
+        if (onResume && !running) {
+            // Keep an OK press intended for Resume from launching the client again.
+            if (!closeButton.focus && !readingResume && (status==="returned" || status==="failed")) {
+                clientStatus.forceActiveFocus(Qt.TabFocusReason)
+                return
+            }
+        }
         if ((resumeVisit || readingResume) && !running) {
             // Keep the row through a late deployment or focus change until
             // the viewer navigates again. Media has only Back and the action.
@@ -385,6 +399,7 @@ C.Popup {
     }
     onAboutToHide:{
         if (games && installing) returnInstallClient=client
+        resumeFocus=null
         setupClient=""
         showingSetup=false
         checkingSetup=false
@@ -640,6 +655,7 @@ C.Popup {
                     id:resumeNotice; objectName:"resumeProblem"; visible:!!text
                     quiet:true; padding:0
                     text:panel.running ? appHandoff.resumeProblem : ""
+                    onActiveFocusChanged:if (activeFocus) panel.resumeFocus=resumeNotice
                     onVisibleChanged:if (!visible && focus && panel.running) panel.followTVState()
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeButton
@@ -649,8 +665,12 @@ C.Popup {
                     visible:panel.canResume
                     width:parent.width; centered:true; chosen:true
                     text:"Resume "+panel.runningName
+                    onActiveFocusChanged:if (activeFocus && !panel.resumeVisit) panel.resumeFocus=resumeButton
                     KeyNavigation.up:resumeNotice.visible && resumeNotice.height+parent.spacing+height>panel.viewportLimit ? resumeNotice : closeButton
-                    onClicked:if (panel.canResume && panel.opened && panel.host.active) appHandoff.resume()
+                    onClicked:if (panel.canResume && panel.opened && panel.host.active) {
+                        panel.resumeFocus=null
+                        appHandoff.resume()
+                    }
                 }
             }
             Item {
@@ -702,6 +722,9 @@ C.Popup {
                         id:copy
                         x:20; y:20+swap.offset; opacity:swap.progress
                         width:parent.width-40; spacing:panel.listing ? 9 : 14
+                        // A newly focused action can replace an equally tall
+                        // sibling, moving after focus without resizing the view.
+                        onPositioningComplete:if (television) Qt.callLater(view.revealFocus)
                         Ink {
                             visible:panel.games || panel.installing
                             text:panel.installing ? "Installing "+panel.labels[panel.client]+"…" : panel.labels[panel.client] || ""
@@ -718,11 +741,13 @@ C.Popup {
                         GuideStep {
                             id:clientStatus; objectName:"companionStatus"
                             padding:0; quiet:true; font.pixelSize:15
-                            // A late deployment must not turn OK on this message into Open.
-                            text:activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. Press Down to choose Open." : panel.helper
+                            readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
+                            text:activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
+                                " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
+                                activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. Press Down to choose Open." : panel.helper
                             KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.left:KeyNavigation.up
-                            KeyNavigation.down:action.visible && action.enabled ? action : null
+                            KeyNavigation.down:returnToTitle ? tvGames : action.visible && action.enabled ? action : null
                         }
                         Choice {
                             id:action; objectName:"companionOpen"

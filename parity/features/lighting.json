@@ -3,6 +3,14 @@
   "goal": "Local time follows the user's clock. Each manual choice holds a specific point in the day.",
   "criteria": [
     {
+      "id": "AC-lighting-9",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "paired-smart-colors",
+      "expect": "With a separate grant for one simulated lamp, check the Smart Home panel, text and lamp controls against Qt for every light and weather combination. Leave the lamp untouched.",
+      "expected": [20]
+    },
+    {
       "id": "AC-lighting-8",
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],

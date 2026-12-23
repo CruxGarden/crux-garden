@@ -22,6 +22,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 **December 23 · Reopening Resume.** A player can exit between highlighting Resume and pressing OK. If the viewer reopened the panel on Resume, return to the Games row they left, including an installation still in progress. Keep that row through late status changes until the viewer navigates. On a shelf without rows, return to Back. An OK intended for the previous process must never start another client. The [TV tests](../../apps/home-desktop/tests/tst_heroic.qml) exercise the race with a simulated Steam exit.
 
+**December 23 · Resume in the original panel.** A viewer can also return with Guide and leave the original panel open. Keep track of the focused Resume action through a temporary loss of the client window. If the client exits before the viewer activates Resume, put focus on the read-only result. Down then selects the previous game or the appropriate launcher action. Respect an explicit move to Back. An accepted Resume ends that protection so ordinary exits can still return directly to the prior selection. The [controller fixture](../../apps/home-desktop/tests/tst_heroic.qml) covers all four clients and a 260 × 182 viewport.
+
 ## Single installation approval
 
 **December 23.** While Home tracks a pending installation, [the TV panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) offers a shortcut to that installation within Games and identifies the relevant shelf from other areas. It omits hidden client names. Keep installed apps usable. Show owner setup again after completion or failure without moving focus. This is a convenience for the current Home session. The system helper remains responsible for enforcing the single transaction.
@@ -41,6 +43,8 @@ After review opens, the TV rechecks the original approval immediately, on return
 When the owner installs directly, check for the existing system deployment even if no approval listener is running. If the guide discovers it, leave focus on the result or Back. Returning from another window while reading an explanation must never silently turn OK into Open, Retry or Resume. If the app disappears or another app takes its place in the list, close the guide.
 
 On a small owner console, paginate the resolved plan with room for the complete warning and typed approval on the last page. Keep the app name and page number visible throughout. If the screen becomes too small for those pages, stop the review before accepting approval.
+
+After a client recheck, **Owner setup** can replace the game scan action without changing the height of the details column. A fast D-pad press can focus it before Qt positions it. Recheck the current focus when the column finishes layout. The [384 × 216 test](../../apps/home-desktop/tests/tst_heroic.qml) exercises this sequence without delaying input.
 
 ## Controller pairing
 

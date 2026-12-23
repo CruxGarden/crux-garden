@@ -41,6 +41,8 @@ npm run --silent parity -- check --feature household --target web --level ui --s
 
 For the Month check, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired household trials separately cover finding a task by date, changing months, returning and completing the task.
 
+AC-household-22 uses the [desktop owner](probes/household.cjs) with a controlled clock. Arm a timer and reminder for the same time. Claim just one, check the optional shutdown handoff, then claim the other. Expect one chime, no repeated slot and two history entries.
+
 AC-calendar-alerts-5 holds a cancellation while a different reminder comes due. Qt and Chromium must request delivery of the other reminder once, leave the cancellation pending and refresh after the reply. The delayed item must stay silent. This exercises a running Home with sound enabled.
 
 [Calendar alerts](../../parity/features/calendar-alerts.json) covers an external save and cancellation overlapping a poll and a lost deadline read followed by one chime. A second client that loses the playback claim must stay quiet. The Qt check hides Calendar and also tests a slow appliance request. The Chromium checks simulate the Page Visibility change, drop a real read, hold a stale reply and verify the handoff between two tabs using a simulated audio output. Check actual browser throttling and audio separately. The [packaged pipe test](../home-runtime/home.test.cjs) separately checks that a browser save sends only one anonymous wake. The [hidden-window test](../../apps/home-desktop/tests/CalendarAlertsCheck.cpp) runs the native clock without an exposed window or audio output.
@@ -478,6 +480,8 @@ without losing the draft, focus or menu choices. The host clock and personal
 devices stay untouched.
 
 AC-lighting-8 opens Calendar on those same two phones for each of the 20 combinations. The disposable Home grants Calendar access separately after pairing. Check the heading and its backdrop within Calendar and sample the selected Agenda tab separately. A match elsewhere in the Library must not count. Require a complete set of samples from this run and an empty schedule and history afterward.
+
+AC-lighting-9 checks Smart Home on those same visits. Confirm that granting Calendar left appliance access off, then grant just the simulated Study light. Capture the heading, lamp name and unpressed switch separately. Require all 20 sets of colors on each phone and zero commands to the simulated appliance. The [owner fixture](probes/files/linked.cjs) listens only on loopback.
 
 AC-calendar-10 uses the [Calendar UI command](#check-smart-home-and-calendar)
 to check the open Calendar panel and selected Agenda tab under those same

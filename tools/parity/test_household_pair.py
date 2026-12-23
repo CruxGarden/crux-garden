@@ -11,11 +11,11 @@ class HouseholdPairTests(unittest.TestCase):
     def test_lighting_uses_the_disposable_android_observation(self, run):
         def check():
             return observe(Path('/fresh'), 'android->desktop', lighting_only=True)
-        run.side_effect = ['', '', 'LIGHTING_UI [4,true,true]\nPAIRED_CALENDAR_COLORS [8]']
-        self.assertEqual(check(), {'paired-surfaces': [4], 'paired-calendar-colors': [8]})
+        run.side_effect = ['', '', 'LIGHTING_UI [4,true,true]\nPAIRED_CALENDAR_COLORS [8]\nPAIRED_SMART_COLORS [5]']
+        self.assertEqual(check(), {'paired-surfaces': [4], 'paired-calendar-colors': [8], 'paired-smart-colors': [5]})
         self.assertEqual(run.call_args.kwargs['GARDEN_LIGHTING_TRIAL'], '1')
         for bad in ('[]', '[true,true,true]', '[5,0,1]', '[20,false,true]', '[20,true,false]', '[20]'):
-            run.side_effect = ['', '', 'LIGHTING_UI ' + bad + '\nPAIRED_CALENDAR_COLORS [20]']
+            run.side_effect = ['', '', 'LIGHTING_UI ' + bad + '\nPAIRED_CALENDAR_COLORS [20]\nPAIRED_SMART_COLORS [20]']
             with self.assertRaises(ValueError):
                 check()
 
@@ -23,22 +23,24 @@ class HouseholdPairTests(unittest.TestCase):
     def test_lighting_requires_one_observed_ios_count(self, run):
         def check():
             return observe(Path('/fresh'), 'ios->desktop', lighting_only=True)
-        run.side_effect = ['', '', 'LIGHTING_UI [19]\nPAIRED_CALENDAR_COLORS [13]']
-        self.assertEqual(check(), {'paired-surfaces': [19], 'paired-calendar-colors': [13]})
+        run.side_effect = ['', '', 'LIGHTING_UI [19]\nPAIRED_CALENDAR_COLORS [13]\nPAIRED_SMART_COLORS [9]']
+        self.assertEqual(check(), {'paired-surfaces': [19], 'paired-calendar-colors': [13], 'paired-smart-colors': [9]})
         self.assertEqual(run.call_args.kwargs['GARDEN_LIGHTING_TRIAL'], '1')
         for bad in ('[]', '[true]', '[-1]', '[20,true,true]', '[20]\nLIGHTING_UI [20]'):
-            run.side_effect = ['', '', 'LIGHTING_UI ' + bad + '\nPAIRED_CALENDAR_COLORS [20]']
+            run.side_effect = ['', '', 'LIGHTING_UI ' + bad + '\nPAIRED_CALENDAR_COLORS [20]\nPAIRED_SMART_COLORS [20]']
             with self.assertRaises(ValueError):
                 check()
 
     @patch('household_pair.run')
-    def test_lighting_requires_a_separate_calendar_observation(self, run):
-        marker = 'PAIRED_CALENDAR_COLORS '
-        for bad in ['', marker + '[0,1]', marker + '[-1]', marker + '[true]',
-                    marker + '[20]\n' + marker + '[20]']:
-            run.side_effect = ['', '', 'LIGHTING_UI [20]\n' + bad]
-            with self.assertRaises(ValueError):
-                observe(Path('/fresh'), 'ios->desktop', lighting_only=True)
+    def test_lighting_requires_independent_observations(self, run):
+        for name, other in [('CALENDAR', 'SMART'), ('SMART', 'CALENDAR')]:
+            marker = f'PAIRED_{name}_COLORS '
+            complete = f'LIGHTING_UI [20]\nPAIRED_{other}_COLORS [20]\n'
+            for bad in ['', marker + '[0,1]', marker + '[-1]', marker + '[true]',
+                        marker + '[20]\n' + marker + '[20]']:
+                run.side_effect = ['', '', complete + bad]
+                with self.assertRaises(ValueError):
+                    observe(Path('/fresh'), 'ios->desktop', lighting_only=True)
 
     def test_calendar_pair_and_desktop_have_the_same_acceptance_value(self):
         feature = Path(__file__).resolve().parents[2] / 'parity/features/calendar.json'
@@ -143,7 +145,7 @@ class HouseholdPairTests(unittest.TestCase):
         for name, tests in [
             ('personal-files', {'paired-history'}),
             ('files-access', {'withdrawal'}),
-            ('lighting', {'paired-surfaces', 'paired-calendar-colors'}),
+            ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
@@ -235,6 +237,16 @@ class HouseholdPairTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, '^android paired trial failed') as error:
             observe(work, 'android->desktop')
         self.assertNotIn('private build log', str(error.exception))
+
+        # A long traceback may have lost the outer connected() frame.
+        # Even in that case only a source line should reach the report.
+        run.side_effect = ['', '', RuntimeError(
+            '  File "/ignored/android-trial.py", line 582, in editor_bounds\n'
+            '  File "/ignored/android-trial.py", line 150, in wait_for_text\nprivate search')]
+        with self.assertRaises(RuntimeError) as error:
+            observe(work, 'android->desktop', lighting_only=True)
+        self.assertEqual(str(error.exception), 'android paired trial failed at android-trial.py line 582. '
+                         'Run the native trial locally for diagnostics.')
 
         # Report the source location at the failing step, never the input,
         # screenshot path, temporary directory or pairing credentials.

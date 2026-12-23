@@ -63,6 +63,12 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
             match = re.search(source + r'(?:submit|calendar_view|replay_note|file_access|revoked_review)\b', str(error))
             if not match:
                 match = re.search(source + r'connected\b', str(error))
+            # Long tracebacks can push connected() outside the retained tail.
+            # Keep just the source location of the first visible UI check.
+            if not match:
+                match = re.search(source + r'(?:editor_bounds|zone|calendar_colors|smart_colors|'
+                                  r'check_regions|frame_pixels|check_colors|wait_for_text|screen|action)\b',
+                                  str(error))
             if match:
                 where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
@@ -87,10 +93,14 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
             raise ValueError('Invalid paired lighting observation')
         if client == 'android' and not all(value is True for value in result[1:]):
             raise ValueError('Android search or menu did not follow the new light')
-        calendar = single(output, 'PAIRED_CALENDAR_COLORS ')
-        if len(calendar) != 1 or type(calendar[0]) is not int or calendar[0] < 0:
-            raise ValueError('Invalid paired Calendar color observation')
-        return {'paired-surfaces': result[:1], 'paired-calendar-colors': calendar}
+        def sample_count(marker):
+            count = single(output, marker + ' ')
+            if len(count) != 1 or type(count[0]) is not int or count[0] < 0:
+                raise ValueError(f'Invalid paired color observation for {marker}')
+            return count
+        return {'paired-surfaces': result[:1],
+                'paired-calendar-colors': sample_count('PAIRED_CALENDAR_COLORS'),
+                'paired-smart-colors': sample_count('PAIRED_SMART_COLORS')}
     if calendar_only:
         values = single(output, 'CALENDAR_UI ')
         if (len(values) != 4 or type(values[3]) is not bool or

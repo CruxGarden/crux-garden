@@ -421,13 +421,25 @@ async function main() {
       ],
       ['revoke-history', () => revoke('Reader')],
     ];
+    async function grantStudy(device) {
+      await new Promise((resolve, reject) =>
+        appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
+      );
+      const { revision } = await api('lights', {
+        op: 'inspect', token: 'fixture-only',
+        endpoint: 'http://127.0.0.1:' + appliances.address().port,
+      });
+      await api('devices', { op: 'appliances', id: device.id, ids: ['light.study'], revision });
+    }
     const calendarAdds = [];
     if (accessOnly) steps.splice(1, steps.findIndex(([name]) => name === 'second') - 1);
     if (lightingOnly) {
       steps.splice(1, steps.length - 1, ['lighting-calendar', async () => {
         const { devices: [phone] } = await api('devices');
-        assert.ok(!phone.calendar);
+        assert.ok(!phone.calendar && !phone.appliances);
         await api('devices', { op: 'calendar', id: phone.id, enabled: true });
+        assert.ok(!(await api('devices')).devices[0].appliances);
+        await grantStudy(phone);
       }]);
     }
     if (replayOnly) {
@@ -648,14 +660,7 @@ async function main() {
         ['review-light', async () => {
           const device = await phone();
           assert.ok(!device.calendar && !device.appliances);
-          await new Promise((resolve, reject) =>
-            appliances.once('error', reject).listen(0, '127.0.0.1', resolve),
-          );
-          const { revision } = await api('lights', {
-            op: 'inspect', token: 'fixture-only',
-            endpoint: 'http://127.0.0.1:' + appliances.address().port,
-          });
-          await api('devices', { op: 'appliances', id: device.id, ids: ['light.study'], revision });
+          await grantStudy(device);
           hold('/api/lights', (value) =>
             value.kind === 'light' && value.id === 'light.study' && value.on === true);
         }],
@@ -730,6 +735,8 @@ async function main() {
         }
         if (lightingOnly) {
           assert.equal(devices[0].calendar, true);
+          assert.ok(devices[0].appliances);
+          assert.equal(writes.length, 0);
           const { items, history } = await api('agenda', { op: 'list' });
           assert.deepEqual([items, history], [[], []]);
           return;

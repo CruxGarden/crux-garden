@@ -169,20 +169,32 @@ final class NavigationTests: XCTestCase {
       try tap(choice)
       try await Task.sleep(for: .milliseconds(850))
     }
+    // The Library behind the sheet shares its palette. Only count pixels
+    // from the visible heading or control being checked.
+    func capture(_ element: XCUIElement, as name: String) {
+      XCTAssertTrue(element.isHittable)
+      let image = XCTAttachment(screenshot: element.screenshot())
+      image.name = name
+      image.lifetime = .keepAlways
+      add(image)
+    }
     func captureAgenda(_ suffix: String = "") throws {
       try tap("Calendar")
       let agenda = app.buttons["Agenda"]
       XCTAssertTrue(agenda.waitForExistence(timeout: 8))
       XCTAssertTrue(agenda.isSelected)
-      // Scope color checks to the heading on its own panel and the selected
-      // control. The underlying Library uses the same colors.
-      for (name, element) in [("calendar-title", app.staticTexts["Calendar"]), ("calendar-agenda", agenda)] {
-        XCTAssertTrue(element.isHittable)
-        let capture = XCTAttachment(screenshot: element.screenshot())
-        capture.name = name + suffix
-        capture.lifetime = .keepAlways
-        add(capture)
-      }
+      capture(app.staticTexts["Calendar"], as: "calendar-title" + suffix)
+      capture(agenda, as: "calendar-agenda" + suffix)
+    }
+    func captureSmartHome(_ suffix: String) throws {
+      try tap("Home options")
+      try tap("Smart Home")
+      let lamp = app.buttons["Turn on Study"]
+      XCTAssertTrue(lamp.waitForExistence(timeout: 10))
+      // Observe the resting control without ever issuing a device command.
+      capture(app.staticTexts["Smart Home"], as: "smart-title" + suffix)
+      capture(app.staticTexts["Study"], as: "smart-study" + suffix)
+      capture(lamp, as: "smart-button" + suffix)
     }
     if calendarOnly {
       try await chooseLighting("Daylight")
@@ -483,6 +495,8 @@ final class NavigationTests: XCTestCase {
           let suffix = "-" + light + "-" + weather
           captureLibrary("lighting" + suffix)
           try captureAgenda(suffix)
+          try tap("Done")
+          try captureSmartHome(suffix)
           try tap("Done")
         }
       }

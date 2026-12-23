@@ -1169,6 +1169,34 @@ test('one local chime across desktop and browser, never claimed by a paired phon
   assert.deepEqual(await web('agenda', packet([late])), quiet);
 });
 
+test('desktop and web chime once even when each observes a different reminder at the same instant', async (t) => {
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  let now = Date.now();
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => now }),
+  );
+  const { web, native } = await fixture(t);
+  const at = now + 2000;
+  await native('agenda', { op: 'timer', seconds: 2, nonce: '305-1' });
+  await web('agenda', { op: 'add', kind: 'reminder', title: 'Tea', at });
+  await web('agenda', { op: 'add', kind: 'reminder', title: 'Next', at: at + 1 });
+  now = at;
+  const { due } = await native('agenda', list);
+  assert.equal(due.length, 2);
+  const packet = ({ id, at }) => ({ op: 'chime', deadlines: [{ id, at }] });
+  const claims = await Promise.all([
+    native('agenda', packet(due[0])),
+    web('agenda', packet(due[1])),
+  ]);
+  assert.deepEqual(claims.map((claim) => claim.play).sort(), [false, true]);
+  assert.deepEqual((await web('agenda', list)).due, due);
+  // A genuinely separate deadline remains audible even within the same second.
+  now++;
+  const next = (await web('agenda', list)).due.find((item) => item.at === now);
+  assert.deepEqual(await native('agenda', packet(next)), { play: true });
+});
+
 test('nearby timers survive concurrent phone, browser and desktop checks and a restart', async (t) => {
   // Advance only Calendar. TLS, device authorization and the machine's
   // clock must continue using real time throughout this integration test.
@@ -1343,6 +1371,8 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
   await add(450);
   await add(600);
   await add(1100);
+  // Only one of two simultaneous reminders is in the browser's claim.
+  await add(1100);
   await add(1800, 'task');
   await add(2300, 'event');
   await add(9000);
@@ -1372,10 +1402,11 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
   );
   await restart();
   const restored = await web('agenda', list);
-  assert.equal(restored.due.length, 8);
+  assert.equal(restored.due.length, 9);
+  assert.equal(restored.due.filter((item) => item.at === start + 1100).length, 2);
   assert.equal(
     restored.history.filter((item) => item.state === 'due').length,
-    8,
+    9,
   );
   assert.deepEqual(await quit(true, clock), [start / 1000 + 9]);
 });

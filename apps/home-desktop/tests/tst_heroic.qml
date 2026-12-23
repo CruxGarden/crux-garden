@@ -352,6 +352,36 @@ Item {
             keyClick(Qt.Key_Back)
             compare(session.installs,0)
         }
+        function test_tvSetupAfterRecheck() {
+            const window=root.Window.window, session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=384
+                window.height=216
+                tv()
+                panel.choose(3)
+                session.status="installFailed"
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                const setup=control("companionSetup")
+                tryCompare(panel.parent,"width",384)
+                setup.parent.forceLayout()
+                const oldY=setup.y
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Select)
+                const scan=control("scanSteam")
+                tryVerify(()=>scan.visible && scan.y>oldY)
+                fullyVisible("companionOpen")
+                // Scan and Owner setup swap slots without necessarily changing
+                // the column height. Move focus before the new layout settles.
+                session.status="missing"
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                tryVerify(()=>setup.y>oldY)
+                fullyVisible("companionSetup")
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvCompactApproval_data() {
             return [{tag:"Jellyfin",id:"jellyfin",area:"music",w:320,h:240},
                     {tag:"Steam",id:"steam",area:"games",w:384,h:216}]
@@ -1786,6 +1816,78 @@ Item {
             tryCompare(panel,"visible",false,500)
             compare(session.installs,0)
         }
+        function test_tvExitOnResume_data() {
+            return test_tvInstall_data().concat([
+                {tag:"Steam title",id:"steam",area:"games",moves:3,title:true},
+                {tag:"Heroic after focus loss",id:"heroic",area:"games",moves:2,inactive:true},
+                {tag:"Jellyfin window lost",id:"jellyfin",area:"music",lost:true},
+                {tag:"Steam crash",id:"steam",area:"games",moves:3,crash:true},
+                {tag:"Resume accepted",id:"jellyfin",area:"films",resume:true}
+            ])
+        }
+        function test_tvExitOnResume(data) {
+            const window=root.Window.window
+            const w=window.width,h=window.height
+            try {
+                if (data.lost || data.resume) {
+                    window.width=260
+                    window.height=182
+                    tryCompare(panel.parent,"height",182)
+                }
+                exitOnResume(data)
+            } finally { window.width=w; window.height=h }
+        }
+        function exitOnResume(data) {
+            const session=root.appHandoff
+            session.installingClient=data.id
+            tv(data.area)
+            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            session.finishInstall(true)
+            focused("companionOpen")
+            if (data.title) {
+                root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Pine",installed:true}]
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+                keyClick(Qt.Key_Down)
+            }
+            keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+            root.active=false
+            session.guideAvailable=true
+            session.canResume=true
+            root.active=true
+            focused("companionResume")
+            if (data.resume) {
+                keyClick(Qt.Key_Select)
+                compare(session.resumptions,1)
+                session.exitClient()
+                focused("companionOpen")
+                return
+            }
+            // The client can exit while OK intended for Resume is in flight.
+            if (data.inactive) root.active=false
+            if (data.lost) { session.canResume=false; wait(0) }
+            session.exitClient(!data.crash)
+            root.active=true
+            wait(0)
+            keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+            compare(session.resumptions,0)
+            compare(session.installs,0)
+            focused("companionStatus")
+            fullyVisible("companionStatus")
+            verify(control("companionStatus").text.includes(panel.labels[data.id]))
+            keyClick(Qt.Key_Down)
+            focused(data.title ? "tvGames" : "companionOpen")
+            if (data.title) compare(control("tvGames").currentIndex,1)
+            if (data.crash) compare(control("companionOpen").text,"Try again")
+            else {
+                keyClick(Qt.Key_Select)
+                compare(session.launches,2)
+                compare(root.launched,data.id)
+            }
+        }
         function test_tvGuideFromGame() {
             const session=root.appHandoff
             root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Pine",installed:true}]
@@ -1829,6 +1931,9 @@ Item {
             session.canResume=true
             focused("companionResume")
             session.exitClient()
+            focused("companionStatus")
+            verify(control("companionStatus").text.includes("game list"))
+            keyClick(Qt.Key_Down)
             focused("tvGames")
             compare(control("tvGames").currentIndex,1)
             verify(!resume.visible)

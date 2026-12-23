@@ -42,11 +42,41 @@ def hierarchy():
     # The first dump as a menu or keyboard opens can be empty.
     # Retry the read only. Never replay a gesture or print the private form.
     for _ in range(3):
-        xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
-        if '<?xml' in xml and '</hierarchy>' in xml:
-            return ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        try:
+            xml = call('exec-out', 'uiautomator', 'dump', '/dev/tty')
+            if '<?xml' in xml and '</hierarchy>' in xml:
+                return ET.fromstring(xml[xml.index('<?xml'):xml.index('</hierarchy>') + 12])
+        except (subprocess.CalledProcessError, ET.ParseError):
+            pass
         time.sleep(.4)
     raise RuntimeError('Android accessibility tree unavailable')
+
+
+def capture_frame(*, png=False):
+    # ADB can exit mid-capture. Retry the read on this device only and
+    # reject partial frames before sampling even a single control.
+    command = [ADB, '-s', SERIAL, 'exec-out', 'screencap']
+    if png:
+        command.append('-p')
+    for attempt in range(3):
+        if attempt:
+            time.sleep(.35)
+        result = subprocess.run(command, stdout=subprocess.PIPE, timeout=20)
+        raw = result.stdout
+        if result.returncode:
+            continue
+        if png:
+            if raw.startswith(b'\x89PNG\r\n\x1a\n') and raw.endswith(b'IEND\xaeB\x60\x82'):
+                return raw
+        else:
+            # API 35 emits a 16-byte header followed by uncompressed RGBA.
+            width = int.from_bytes(raw[:4], 'little')
+            height = int.from_bytes(raw[4:8], 'little')
+            if width and height and len(raw) == 16 + 4 * width * height:
+                if int.from_bytes(raw[8:12], 'little') != 1:
+                    raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+                return raw
+    raise RuntimeError('Could not capture a complete Android display frame')
 
 
 def check(out):
@@ -57,7 +87,7 @@ def check(out):
         texts = [n['text'] for n in nodes if n['text']]
         if heading not in texts or context not in texts:
             raise ValueError(f'Expected {heading} in {context}, observed {texts}')
-        png = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap', '-p'], timeout=20)
+        png = capture_frame(png=True)
         (out / f'{name}.png').write_bytes(png)
         return nodes
 
@@ -183,10 +213,7 @@ def connected(runtime, screen):
         while True:
             areas = [(name, bounds() if callable(bounds) else bounds, keys)
                      for name, (bounds, keys) in regions.items()]
-            # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
-            raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
-            if int.from_bytes(raw[8:12], 'little') != 1:
-                raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+            raw = capture_frame()
             missing = []
             for name, bounds, keys in areas:
                 pixels = frame_pixels(raw, bounds)
@@ -244,6 +271,18 @@ def connected(runtime, screen):
                 expected = 'true' if text == 'Upcoming' else 'false'
                 if node['enabled'] != 'true' or node['selected'] != expected:
                     raise ValueError('Expected an open agenda with Upcoming selected')
+            regions[text] = (node['bounds'], keys)
+        check_regions(light, weather, regions)
+
+    def smart_colors(panel, light, weather):
+        # Identify the lamp by its accessible action, but never activate it.
+        button, = [n for n in panel if n['content-desc'].startswith(('Turn on ', 'Turn off '))]
+        if button['content-desc'] != 'Turn on Study' or button['enabled'] != 'true':
+            raise ValueError('Expected only the shared Study light, initially off')
+        regions = {'Turn on Study': (button['bounds'], ('rest', 'ink'))}
+        for text, keys in [('Smart Home', ('panel', 'ink')), ('Study', ('field', 'ink')),
+                           ('Off', ('field', 'quiet'))]:
+            node, = [n for n in panel if n['text'] == text]
             regions[text] = (node['bounds'], keys)
         check_regions(light, weather, regions)
 
@@ -533,12 +572,15 @@ def connected(runtime, screen):
             return
         if LIGHTING_ONLY:
             owner.step('lighting-calendar')
-            # Only this freshly booted AVD changes zones. Shift the virtual
-            # local hour from early night to the flat part of Daylight.
+            # Keep automatic zone detection on the freshly booted AVD from
+            # overriding the shift from early night to the Daylight plateau.
+            call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')
+
             def zone(hour):
                 utc = int(call('shell', 'date', '-u', '+%H'))
                 offset = (hour - utc + 12) % 24 - 12
-                call('shell', 'cmd', 'alarm', 'set-timezone', f'Etc/GMT{-offset:+d}')
+                target = f'Etc/GMT{-offset:+d}' if offset else 'Etc/UTC'
+                call('shell', 'cmd', 'alarm', 'set-timezone', target)
                 time.sleep(1)
                 if int(call('shell', 'date', '+%H')) not in (hour, hour + 1):
                     raise ValueError('AVD time zone did not change')
@@ -581,6 +623,7 @@ def connected(runtime, screen):
             wait_for_text('Library')
             checked = set()
             calendars = set()
+            smart_panels = set()
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
@@ -603,12 +646,19 @@ def connected(runtime, screen):
                     calendar_colors(agenda, key, choice, empty=True)
                     calendars.add((key, choice))
                     action('Close', agenda)
+                    action('Home options', wait_for_text('Library'))
+                    action('Smart Home')
+                    panel = wait_for_text('Study')
+                    smart_colors(panel, key, choice)
+                    smart_panels.add((key, choice))
+                    action('Close', panel)
                 # Keep the current weather while changing presets, exercising
                 # both pickers independently without resetting after every row.
                 conditions = conditions[::-1]
             print('LIGHTING_UI ' + json.dumps([len(checked), editor['focused'] == 'true',
                                              lighting['enabled'] == 'true']))
             print('PAIRED_CALENDAR_COLORS ' + json.dumps([len(calendars)]))
+            print('PAIRED_SMART_COLORS ' + json.dumps([len(smart_panels)]))
             return
         if CALENDAR_ONLY:
             owner.step('calendar-view')
