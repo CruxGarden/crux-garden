@@ -36,6 +36,9 @@ def observation(output):
 def desktop(work, probe='lighting'):
     kit = work / 'kit'
     run('apps/home-desktop/source-kit', kit)
+    if probe == 'lighting':
+        import palette
+        palette.sync(kit / 'src')
     # Inject probes only into this disposable copy. Keep normal Home releases unchanged.
     source = kit / 'src/apps/home-desktop'
     shutil.copyfile(PROBES / 'home.h', source / 'demo-check.h')

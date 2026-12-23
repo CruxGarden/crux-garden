@@ -405,6 +405,141 @@ test('Weather follows the visible picker, route and lighting without resetting t
   console.log('WEATHER_UI ' + JSON.stringify({ manual: observed }));
 });
 
+test('Home uses Qt surfaces for every light and weather, dialogs and control states', async (t) => {
+  const palettes = require('../../apps/home-scene/lighting.json');
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-surfaces-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  await page.goto(home.url);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const files = page.getByRole('region', { name: 'Files' });
+  const light = page.getByLabel('Lighting');
+  const weather = page.getByLabel('Weather');
+  const rgb = (hex) =>
+    'rgb(' +
+    hex
+      .match(/../g)
+      .map((ch) => parseInt(ch, 16))
+      .join(', ') +
+    ')';
+  const colors = (locator) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.color];
+    });
+  await files.waitFor();
+  // Halfway from Qt's dawn stop (05:45) to daylight (08:30).
+  await light.selectOption('Night');
+  await page.clock.setFixedTime(new Date(2026, 5, 2, 7, 7, 30));
+  await light.selectOption('Local time');
+  await page.waitForFunction(() =>
+    getComputedStyle(document.querySelector('section[aria-label="Files"]'))
+      .backgroundColor === 'rgb(73, 76, 70)',
+  );
+  for (const [period, mood] of Object.entries(palettes)) {
+    await light.selectOption(mood.name);
+    await page.locator('main[data-light="' + period + '"]').waitFor();
+    for (const condition of ['Clear', 'Rain', 'Storm', 'Snow']) {
+      await weather.selectOption(condition);
+      await page.locator('main[data-weather="' + condition + '"]').waitFor();
+      const expected =
+        condition === 'Clear' ? mood : mood.weather[condition.toLowerCase()];
+      const actual = await page.evaluate(() => {
+        const style = (selector, pseudo) =>
+          getComputedStyle(document.querySelector(selector), pseudo);
+        return [
+          style('section[aria-label="Files"]').backgroundColor,
+          style('section[aria-label="Files"]').color,
+          style('input[type=search]').backgroundColor,
+          style('input[type=search]', '::placeholder').color,
+          style('header .devices').backgroundColor,
+          style('nav button:last-child').backgroundColor,
+          style('.center h1').color,
+          style('.center p').color,
+        ];
+      });
+      assert.deepEqual(
+        actual,
+        [
+          expected.panel,
+          expected.ink,
+          expected.field,
+          expected.quiet,
+          expected.rest,
+          expected.action,
+          expected.ink,
+          expected.quiet,
+        ].map(rgb),
+        mood.name + ' ' + condition,
+      );
+    }
+  }
+  const snow = palettes.midnight.weather.snow;
+  const calendar = button('Calendar');
+  await calendar.hover();
+  assert.deepEqual(await colors(calendar), [rgb(snow.hover), rgb(snow.ink)]);
+  await page.mouse.down();
+  assert.deepEqual(await colors(calendar), [rgb(snow.pressed), rgb(snow.ink)]);
+  await page.mouse.up();
+  const dialog = page.getByRole('dialog');
+  await dialog.waitFor();
+  await page.mouse.move(1, 1);
+  assert.deepEqual(await colors(dialog), [rgb(snow.panel), rgb(snow.ink)]);
+  await button('Agenda').waitFor();
+  assert.deepEqual(await colors(button('Agenda')), [
+    rgb(snow.action),
+    rgb(snow.ink),
+  ]);
+  await button('Month').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await colors(button('Agenda')), [
+    rgb(snow.active),
+    rgb(snow.activeInk),
+  ]);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  for (const name of ['Trash', 'Devices', 'Smart Home']) {
+    await button(name).click();
+    assert.deepEqual(await colors(dialog), [rgb(snow.panel), rgb(snow.ink)]);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  await button('New Crux').click();
+  assert.deepEqual(await colors(page.locator('article')), [
+    rgb(snow.panel),
+    rgb(snow.ink),
+  ]);
+  assert.deepEqual(await colors(page.locator('article textarea')), [
+    rgb(snow.field),
+    rgb(snow.ink),
+  ]);
+  await button('Cancel').click();
+  const duration = () =>
+    files.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));
+  assert.equal(await duration(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.ok((await duration()) > 0);
+  await weather.selectOption('Clear');
+  await light.selectOption('Daylight');
+  await page.waitForFunction(
+    ([panel, ink]) => {
+      const style = getComputedStyle(
+        document.querySelector('section[aria-label="Files"]'),
+      );
+      return style.backgroundColor === panel && style.color === ink;
+    },
+    [rgb(palettes.day.panel), rgb(palettes.day.ink)],
+  );
+});
+
 test('Home keeps one scene across Atlas, lighting changes and reduced motion', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-scene-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

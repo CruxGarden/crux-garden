@@ -241,7 +241,7 @@ struct PairedCalendar: View {
       if let proposal {
         Text("Start a timer for " + proposal.duration + "?").font(.headline)
         Text("Home keeps the timer running. Check Calendar in the app when it’s due.")
-          .font(.footnote)
+          .font(.footnote).foregroundStyle(style.color(\.quiet))
         Button("Confirm timer") {
           guard screen == .gyro, agenda != nil, proposal.valid else { return }
           send(TimerDraft.packet(seconds: proposal.seconds))
@@ -261,18 +261,16 @@ struct PairedCalendar: View {
 
   @ViewBuilder private var timerEditor: some View {
     Text("New timer").font(.largeTitle.bold())
-    Picker("Unit", selection: $timer.unit) {
-      Text("Seconds").tag(1)
-      Text("Minutes").tag(60)
-      Text("Hours").tag(3600)
-    }.pickerStyle(.segmented).onChange(of: timer.unit) {
-      timer.amount = min(timer.amount, timer.limit)
-    }
+    PlasmaSegments(style: style, selection: $timer.unit,
+                   items: [("Seconds", 1), ("Minutes", 60), ("Hours", 3600)])
+      .onChange(of: timer.unit) {
+        timer.amount = min(timer.amount, timer.limit)
+      }
     Picker("Duration", selection: $timer.amount) {
       ForEach(1...timer.limit, id: \.self) { value in Text(String(value)).tag(value) }
     }.pickerStyle(.wheel)
     Text("Home keeps the timer running. Check Calendar in the app when it’s due.")
-      .font(.footnote)
+      .font(.footnote).foregroundStyle(style.color(\.quiet))
     Button("Start timer") {
       guard (1...timer.limit).contains(timer.amount) else { return }
       send(TimerDraft.packet(seconds: timer.amount * timer.unit))
@@ -282,15 +280,11 @@ struct PairedCalendar: View {
   @ViewBuilder private var editor: some View {
     Text(draft.original == nil ? "New schedule" : "Edit " + draft.kind).font(.largeTitle.bold())
     if stale { Text("This schedule changed in Home. Cancel and reopen it to see the latest version.") }
-    TextField("Title", text: $draft.title)
-      .submitLabel(.done).padding(14).background(style.color(\.field), in: Capsule())
-    if draft.title.utf16.count > 160 { Text("Use up to 160 characters.").font(.footnote) }
+    PlasmaInput("Title", text: $draft.title, style: style).submitLabel(.done)
+    if draft.title.utf16.count > 160 { Text("Use up to 160 characters.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
     if draft.original == nil {
-      Picker("Type", selection: $draft.kind) {
-        Text("Reminder").tag("reminder")
-        Text("Task").tag("task")
-        Text("Event").tag("event")
-      }.pickerStyle(.segmented)
+      PlasmaSegments(style: style, selection: $draft.kind,
+                     items: [("Reminder", "reminder"), ("Task", "task"), ("Event", "event")])
     }
     DatePicker("When", selection: $draft.date)
     LabeledContent("Repeat") {
@@ -314,7 +308,7 @@ struct PairedCalendar: View {
       }
     }
     Text("Times are shown on this phone. Repeating schedules follow Home’s time zone.")
-      .font(.footnote)
+      .font(.footnote).foregroundStyle(style.color(\.quiet))
     Button(draft.original == nil ? "Save schedule" : "Save changes") {
       guard draft.valid && !stale else { return }
       send(draft.packet)
@@ -335,11 +329,11 @@ struct PairedCalendar: View {
             .font(.title.monospacedDigit()).accessibilityIdentifier("timerCountdown")
         }
       } else {
-        Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline)
+        Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
       }
       if item.repeat != "none" {
         Text(item.repeat.capitalized + (item.condition == "always" ? "" : " · " + item.condition))
-          .font(.footnote)
+          .font(.footnote).foregroundStyle(style.color(\.quiet))
       }
       ViewThatFits(in: .horizontal) {
         HStack { actions(item) }
@@ -388,11 +382,11 @@ struct PairedCalendar: View {
       Text(month.first, format: .dateTime.month(.wide).year()).font(.headline)
         .frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
       monthButton(month, 1)
-      Button("Today") { selectedDay = Date() }.frame(minHeight: 44)
-    }.buttonStyle(.plain)
+      Button { selectedDay = Date() } label: { Text("Today").padding(.horizontal, 8) }
+    }.buttonStyle(PlasmaButton(style: style, compact: true))
     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 2) {
       ForEach(0..<7, id: \.self) { index in
-        Text(month.weekdayLabels[index]).font(.caption.bold()).accessibilityHidden(true)
+        Text(month.weekdayLabels[index]).font(.caption.bold()).foregroundStyle(style.color(\.quiet)).accessibilityHidden(true)
       }
       ForEach(0..<month.offset, id: \.self) { _ in Color.clear.frame(height: 1) }
       ForEach(month.dates, id: \.self) { date in
@@ -406,16 +400,15 @@ struct PairedCalendar: View {
             .overlay(alignment: .bottom) {
               if count > 0 { Circle().frame(width: 5, height: 5).padding(.bottom, 4) }
             }
-            .background(chosen ? style.color(\.action) : .clear, in: Capsule())
             .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: chosen, flat: true))
           .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
           .accessibilityValue(count == 1 ? "1 item" : "\(count) items")
           .accessibilityAddTraits(chosen ? .isSelected : [])
       }
     }
     Text("Dots mark items in this phone’s time zone. Repeating schedules show only the next occurrence from Home.")
-      .font(.footnote)
+      .font(.footnote).foregroundStyle(style.color(\.quiet))
     if snapshot.items.contains(where: { $0.due && month.day($0.at) != month.selected }) {
       Button("View all due items in Agenda") { timelineView = .agenda }
         .buttonStyle(PlasmaButton(style: style))
@@ -427,11 +420,8 @@ struct PairedCalendar: View {
   }
 
   @ViewBuilder private func timeline(_ snapshot: HomeAgenda) -> some View {
-    Picker("Calendar view", selection: $timelineView) {
-      Text("Agenda").tag(Timeline.agenda)
-      Text("Month").tag(Timeline.month)
-      Text("Activity").tag(Timeline.activity)
-    }.pickerStyle(.segmented)
+    PlasmaSegments(style: style, selection: $timelineView,
+                   items: [("Agenda", .agenda), ("Month", .month), ("Activity", .activity)])
     if timelineView == .month, let month = AgendaMonth(selected: selectedDay) {
       calendarGrid(month, snapshot)
     } else if timelineView == .activity {
@@ -440,7 +430,7 @@ struct PairedCalendar: View {
         let event = snapshot.history[index]
         VStack(alignment: .leading, spacing: 5) {
           Text(event.title).font(.headline)
-          Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline)
+          Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
         }
       }
     } else {
@@ -456,17 +446,19 @@ struct PairedCalendar: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack(spacing: 12) {
-        Button(screen == .agenda ? "Done" : "Cancel") {
+        Button {
           if screen != .agenda { closeEditor(); notice = "" }
           else { clear(); dismiss() }
-        }.frame(minHeight: 44)
-          .disabled(screen == .gyro && pending != nil && !polling)
+        } label: {
+          Text(screen == .agenda ? "Done" : "Cancel").padding(.horizontal, 8)
+        }.disabled(screen == .gyro && pending != nil && !polling)
         Spacer()
         if pending != nil && !polling { ProgressView() }
         if screen == .agenda {
           if agenda != nil {
-            Button("Ask Gyro") { screen = .gyro; timelineView = .agenda; notice = "" }
-              .frame(minHeight: 44).disabled(pending != nil && !polling)
+            Button { screen = .gyro; timelineView = .agenda; notice = "" } label: {
+              Text("Ask Gyro").padding(.horizontal, 8)
+            }.disabled(pending != nil && !polling)
           }
           Button { send() } label: {
             Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
@@ -480,7 +472,7 @@ struct PairedCalendar: View {
             }.accessibilityLabel("New schedule").disabled(pending != nil && !polling)
           }
         }
-      }.buttonStyle(.plain)
+      }.buttonStyle(PlasmaButton(style: style, compact: true))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
           if screen == .agenda { Text("Calendar").font(.largeTitle.bold()) }
@@ -497,7 +489,7 @@ struct PairedCalendar: View {
       }.id(screen).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
-    .preferredColorScheme(style.name == "Daylight" ? .light : .dark)
+    .preferredColorScheme(.dark)
     .confirmationDialog(
       "Cancel “" + (cancellation?.title ?? "") + "” and all future occurrences?",
       isPresented: Binding(get: { cancellation != nil }, set: { if !$0 { cancellation = nil } }),

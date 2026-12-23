@@ -1,0 +1,59 @@
+"""Export the actual Qt Home colors without maintaining a second tint algorithm."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+TABLE = ROOT / 'apps/home-scene/lighting.json'
+CLOCK = ROOT / 'apps/home-web/src/solar.json'
+ORDER = ('dawn', 'day', 'twilight', 'night', 'midnight')
+
+
+def read_qt(source):
+    with tempfile.TemporaryDirectory() as temp:
+        view = Path(temp) / 'PanelColors.qml'
+        shutil.copyfile(source / 'tv/Palettes.js', view.with_name('Palettes.js'))
+        shutil.copyfile(Path(__file__).parent / 'probes' / view.name, view)
+        output = subprocess.check_output(
+            [Path(os.environ['QT_HOST']) / 'bin/qml', view],
+            env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'QT_QUICK_BACKEND': 'software'},
+            stderr=subprocess.STDOUT, text=True, timeout=30)
+    record, = [line.split('PALETTE ', 1)[1] for line in output.splitlines() if 'PALETTE ' in line]
+    data = json.loads(record)
+    if any(i < 0 for _, i in data['stops']):
+        raise ValueError('Qt uses a solar material with no matching preset')
+    return (dict(zip(ORDER, data['results'], strict=True)),
+            [[hour, ORDER[i]] for hour, i in data['stops']])
+
+
+def sync(source, *, write=False):
+    current = json.loads(TABLE.read_text())
+    # Keep the independent WebGL/Metal scene inputs. Only Qt owns the UI colors.
+    surfaces, stops = read_qt(source)
+    expected = {
+        key: dict(name=current[key]['name'], light=current[key]['light'], **colors)
+        for key, colors in surfaces.items()
+    }
+    if write:
+        TABLE.write_text(json.dumps(expected, indent=2) + '\n')
+        CLOCK.write_text(json.dumps(stops, indent=2) + '\n')
+        return
+    schedule_changed = json.loads(CLOCK.read_text()) != stops
+    if current != expected or schedule_changed:
+        changed = [key for key in ORDER if current.get(key) != expected[key]]
+        if schedule_changed:
+            changed.append('solar schedule')
+        raise ValueError(f'Home colors differ from Qt in {changed}. '
+                         'Run python3 tools/parity/palette.py KIT/src --write')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help='Prepared Home source kit src directory')
+    parser.add_argument('--write', action='store_true', help='Replace the shared UI colors')
+    args = parser.parse_args()
+    sync(args.source, write=args.write)

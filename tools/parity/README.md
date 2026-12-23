@@ -385,9 +385,33 @@ screens. The default Android runner uses software rendering. Where supported,
 set `GARDEN_AVD_HOST_GPU=1` to use the host GPU. A separate disposable AVD
 can select another unused even port with `GARDEN_AVD_PORT`.
 
-The [lighting table](../../apps/home-scene/lighting.json) supplies shared
-scene parameters and phone control colors. Its six values per light are
-daylight, signed warmth, canopy red, green, blue and Midnight weight.
+### Keep the Home palette in sync
+
+Desktop and OS Home define the colors in the source kit's `tv/Palettes.js`.
+The [Qt probe](probes/PanelColors.qml) samples ten sRGB colors for every
+combination of the five lights and four weather conditions. The browser
+and paired phones read those values from the [lighting table](../../apps/home-scene/lighting.json).
+The installer calls the same Qt function for Night and Daylight. The
+browser interpolates between presets on the [Qt schedule](../../apps/home-web/src/solar.json)
+in Local time. Phone lighting remains a manual choice.
+
+After changing the desktop colors, set `QT_HOST` as above and regenerate
+both JSON files from a fresh kit. Commit the generated files with the change.
+
+```sh
+work=$(mktemp -d)
+apps/home-desktop/source-kit "$work/kit"
+python3 -B tools/parity/palette.py "$work/kit/src" --write
+npm run --silent parity -- check --feature lighting --target desktop --level logic --strict
+```
+
+The desktop logic check compares the files against a fresh export without
+writing them. The browser test checks computed colors, including local time,
+and the paired trials check pixels on the Library screen. Native system menus
+and pickers follow platform appearance.
+
+The table's six independent shader inputs per light are daylight, signed
+warmth, canopy red, green, blue and Midnight weight.
 WebGL 2 and Android GLES 3 consume the fragment shader directly. Run
 `apps/home-scene/metal` with Qt 6.9.3 qsb on PATH to regenerate
 [Metal source](../../apps/home-ios/trial/Plasma.msl) for Xcode. Commit

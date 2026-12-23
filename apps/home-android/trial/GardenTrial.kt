@@ -19,12 +19,14 @@ class GardenTrial : Activity() {
     private var scene: Understory? = null
     private val styles by lazy {
         val data=JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
-        listOf("dawn","day","twilight","night","midnight").associateWith { LightingStyle(data.getJSONObject(it)) }
+        listOf("dawn","day","twilight","night","midnight").associateWith { key ->
+            GardenWeather.entries.associateWith { LightingStyle(data.getJSONObject(key), it) }
+        }
     }
     private var lighting="night"
     private var weather=GardenWeather.CLEAR
     private val style get() = styles.getValue(if(connected) lighting else "night")
-    private val textInk get() = if(connected && exploring && liveMode=="Graph")Plasma.ink else style.ink
+        .getValue(if (connected) weather else GardenWeather.CLEAR)
     private var hero = false
     override fun onResume(){super.onResume();scene?.onResume();household?.resume()}
     override fun onPause(){household?.clear();scene?.onPause();super.onPause()}
@@ -47,7 +49,7 @@ class GardenTrial : Activity() {
         state = lastNonConfigurationInstance as? State ?: State(GardenNavigation(initial))
         stage = FrameLayout(this)
         val root = object : FrameLayout(this) {
-            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas)
+            override fun onDraw(canvas: Canvas) = Plasma.forest(canvas, style)
         }
         val manager=getSystemService(android.app.ActivityManager::class.java)
         if(manager.deviceConfigurationInfo.reqGlEsVersion>=0x30000){
@@ -131,7 +133,7 @@ class GardenTrial : Activity() {
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-    private fun label(value: String, size: Int, tint: Int = textInk) = TextView(this).apply {
+    private fun label(value: String, size: Int, tint: Int = style.ink) = TextView(this).apply {
         text = value
         textSize = size.toFloat()
         setTextColor(tint)
@@ -139,24 +141,24 @@ class GardenTrial : Activity() {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    private fun View.action(name: String, run: () -> Unit) {
+    private fun View.action(name: String, graphNode: Boolean = false, segmented: Boolean = false, run: () -> Unit) {
         contentDescription = name
         isFocusable = true
         setOnClickListener { run() }
-        setOnFocusChangeListener { view, focused ->
+        if (!graphNode) style.control(this, segmented = segmented)
+        else setOnFocusChangeListener { view, focused ->
             view.foreground = if (focused) Plasma.fill(Color.TRANSPARENT, dp(20).toFloat()).apply {
-                setStroke(dp(2), Plasma.focus)
+                setStroke(dp(2), style.active)
             } else null
         }
     }
 
-    private fun pill(name: String, selected: Boolean = false, run: () -> Unit) =
+    private fun pill(name: String, selected: Boolean = false, segmented: Boolean = false, run: () -> Unit) =
         label(name, 16, style.ink).apply {
             gravity = Gravity.CENTER
             setPadding(dp(17), 0, dp(17), 0)
-            background = Plasma.fill(if (selected) style.active else Color.TRANSPARENT, dp(24).toFloat())
             isSelected = selected
-            action(name, run)
+            action(name, segmented = segmented, run = run)
         }
 
     private fun pearl(item: GardenItem, radius: Float) = object : View(this) {
@@ -179,9 +181,9 @@ class GardenTrial : Activity() {
         addView(pearl(item, 10f), dp(57), dp(52))
         val copy = column()
         copy.addView(label(item.title, 18))
-        copy.addView(label(subtitle, 14, Plasma.muted).apply { setPadding(0,dp(4),0,0) })
+        copy.addView(label(subtitle, 14, style.quiet).apply { setPadding(0,dp(4),0,0) })
         addView(copy, LinearLayout.LayoutParams(0,wrap,1f))
-        addView(label("›", 26, Plasma.muted))
+        addView(label("›", 26, style.quiet))
         action(item.title) { select(item) }
     }
 
@@ -189,7 +191,7 @@ class GardenTrial : Activity() {
         val titles = options.map { item -> nav.path(item.id).joinToString(" › ") { it.title } }.toTypedArray()
         android.app.AlertDialog.Builder(this).setTitle(title)
             .setItems(titles) { _, index -> action(options[index]); render() }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).showStyled(style)
     }
 
     private fun search(query: String) {
@@ -203,7 +205,7 @@ class GardenTrial : Activity() {
             hint = "Tags, separated by commas"
         }
         val dialog = android.app.AlertDialog.Builder(this).setTitle("Tags").setView(tags)
-            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).showStyled(style)
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (nav.updateTags(tags.text.toString())) { dialog.dismiss(); render() }
             else tags.error = "Use letters a–z, numbers or hyphens, up to 50 characters per tag."
@@ -212,32 +214,27 @@ class GardenTrial : Activity() {
 
     private fun actions(anchor: View) {
         val destinations = items.filter { nav.propose("move", nav.selection, it.id) != null }
-        PopupMenu(this, anchor).apply {
-            menu.add("Connect to Home").setOnMenuItemClickListener {connect();true}
-            menu.add("Search Files").setOnMenuItemClickListener {
+        style.choices(anchor) {
+            item("Connect to Home") { connect() }
+            item("Search Files") {
                 val query = EditText(this@GardenTrial).apply { hint = "Title, text or #tag"; setSingleLine() }
                 android.app.AlertDialog.Builder(this@GardenTrial).setTitle("Search Files").setView(query)
                     .setPositiveButton("Search") { _, _ ->
                         search(query.text.toString())
-                    }.setNegativeButton("Cancel", null).show()
-                true
+                    }.setNegativeButton("Cancel", null).showStyled(style)
             }
-            if (nav.current.modifiable) menu.add("Tags").setOnMenuItemClickListener { editTags(); true }
-            if (destinations.isNotEmpty()) menu.add("Move to").setOnMenuItemClickListener {
+            if (nav.current.modifiable) item("Tags") { editTags() }
+            if (destinations.isNotEmpty()) item("Move to") {
                 choose("Move to", destinations) { nav.move(nav.selection,it.id) }
-                true
             }
-            if (nav.current.modifiable) menu.add("Move to Trash").setOnMenuItemClickListener {
+            if (nav.current.modifiable) item("Move to Trash") {
                 android.app.AlertDialog.Builder(this@GardenTrial).setMessage("Move ${nav.current.title} to Trash?")
                     .setPositiveButton("Move to Trash") { _, _ -> nav.trashCurrent(); render() }
-                    .setNegativeButton("Cancel",null).show()
-                true
+                    .setNegativeButton("Cancel",null).showStyled(style)
             }
-            if (nav.recoverable.isNotEmpty()) menu.add("Restore").setOnMenuItemClickListener {
+            if (nav.recoverable.isNotEmpty()) item("Restore") {
                 choose("Restore", nav.recoverable) { nav.restore(it.id) }
-                true
             }
-            show()
         }
     }
 
@@ -247,9 +244,7 @@ class GardenTrial : Activity() {
         fun gap(height: Int) = page.addView(Space(this), full, dp(height))
         val header = row()
         if (nav.canGoBack || state.map) {
-            header.addView(pill("Back") { back() }.apply {
-                background = Plasma.fill(Plasma.panel,dp(24).toFloat())
-            }, wrap, dp(48))
+            header.addView(pill("Back") { back() }, wrap, dp(48))
         }
         header.addView(Space(this), LinearLayout.LayoutParams(0,1,1f))
         if (!nav.previewing) {
@@ -257,9 +252,9 @@ class GardenTrial : Activity() {
             more.action("File actions") { actions(more) }
             header.addView(more,dp(48),dp(48))
             val modes = row()
-            modes.background = Plasma.fill(Plasma.well, dp(26).toFloat())
+            modes.background = Plasma.fill(style.field, dp(26).toFloat())
             for (map in listOf(false,true)) {
-                modes.addView(pill(if (map) "Atlas" else "Browse", state.map==map) {
+                modes.addView(pill(if (map) "Atlas" else "Browse", state.map==map, segmented = true) {
                     state.map=map
                     render()
                 }, wrap, dp(48))
@@ -272,7 +267,7 @@ class GardenTrial : Activity() {
         gap(if (hero) 154 else 36)
         val path = nav.path(item.id).dropLast(1)
         val context = if (nav.previewing) "Preview" else path.joinToString("   ›   ") { it.title }.ifEmpty { "Files" }
-        page.addView(label(context, 15, Plasma.muted))
+        page.addView(label(context, 15, style.quiet))
         gap(9)
         page.addView(label(item.title, 35).apply {
             typeface = Typeface.DEFAULT
@@ -289,7 +284,7 @@ class GardenTrial : Activity() {
                         else Plasma.wave(canvas, width.toFloat(), height.toFloat(), item.title.hashCode())
                     }
                 }
-                cover.background = Plasma.fill(Plasma.panel, dp(25).toFloat())
+                cover.background = Plasma.fill(style.panel, dp(25).toFloat())
                 cover.clipToOutline = true
                 page.addView(cover,full,dp(255))
                 gap(26)
@@ -299,9 +294,9 @@ class GardenTrial : Activity() {
                 })
             }
             state.map -> {
-                val tabs=row().apply { background=Plasma.fill(Plasma.well,dp(25).toFloat()) }
+                val tabs=row().apply { background=Plasma.fill(style.field,dp(25).toFloat()) }
                 for (mode in GardenNavigation.AtlasMode.values()) {
-                    tabs.addView(pill(if(mode==GardenNavigation.AtlasMode.GRAPH) "Graph" else "Meta",nav.atlasMode==mode) {
+                    tabs.addView(pill(if(mode==GardenNavigation.AtlasMode.GRAPH) "Graph" else "Meta",nav.atlasMode==mode, segmented = true) {
                         nav.atlasMode=mode
                         render()
                     },LinearLayout.LayoutParams(0,dp(48),1f))
@@ -311,13 +306,13 @@ class GardenTrial : Activity() {
                 if (nav.atlasMode==GardenNavigation.AtlasMode.META) {
                     val info=nav.metadata
                     val panel=column().apply {
-                        background=Plasma.fill(Plasma.panel,dp(26).toFloat())
+                        background=Plasma.fill(style.panel,dp(26).toFloat())
                         setPadding(dp(22),dp(22),dp(22),dp(22))
                     }
                     panel.addView(pearl(info.item,15f),dp(78),dp(78))
                     panel.addView(label(sample.getJSONObject(item.id.toInt()).optString("type","Folder"),19))
                     info.parent?.let { parent -> panel.addView(listEntry(parent),full,wrap) }
-                    panel.addView(label("Connections   "+info.connections,16,Plasma.muted))
+                    panel.addView(label("Connections   "+info.connections,16,style.quiet))
                     info.item.tags.forEach { label ->
                         panel.addView(pill("#"+label) { search("#"+label) },wrap,dp(48))
                     }
@@ -336,18 +331,18 @@ class GardenTrial : Activity() {
                 }
                 val group = if (item.garden) children(item) else nav.linked
                 if (!item.garden && group.isNotEmpty()) {
-                    page.addView(label("Connections",17,Plasma.muted))
+                    page.addView(label("Connections",17,style.quiet))
                     gap(12)
                 }
                 if (group.isNotEmpty()) {
                     val list = column()
-                    list.background = Plasma.fill(Plasma.panel,dp(28).toFloat())
+                    list.background = Plasma.fill(style.panel,dp(28).toFloat())
                     group.forEach { list.addView(listEntry(it), full, wrap) }
                     page.addView(list,full,wrap)
                 }
             }
         }
-        scene?.light(style)
+        scene?.light(style) ?: stage.rootView.invalidate()
         scene?.layoutScene(hero,stage.paddingTop)
         stage.removeAllViews()
         stage.addView(ScrollView(this).apply { addView(page, full, wrap) }, full, full)
@@ -452,7 +447,7 @@ class GardenTrial : Activity() {
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Search"){_,_->val term=field.text.toString().trim()
                 exchange{readLive(liveId,0,term,follow=true)}
-            }.show()
+            }.showStyled(style)
     }
 
     private fun folders(item:GardenItem,id:String,start:Int=0)=exchange {
@@ -494,7 +489,7 @@ class GardenTrial : Activity() {
             .setView(code).setNegativeButton("Cancel",null)
             .setPositiveButton("Pair device"){_,_->val value=code.text.toString()
                 exchange { link=HomeLink.pair(this,value);connected=true;readLive() }
-            }.show()
+            }.showStyled(style)
     }
     private fun editLive(item:GardenItem,op:String) {
         val revision=snapshot!!.getString("revision")
@@ -516,26 +511,29 @@ class GardenTrial : Activity() {
         }
         form.addView(warning,0)
         val dialog=builder.setView(form)
-            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).show()
+            .setNegativeButton("Cancel",null).setPositiveButton("Save",null).showStyled(style)
         dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             change(op,item.id,item.parent,revision,title.text.toString(),text.text.toString(),dialog,warning)
         }
     }
     private val exploring get() = interruption == null && directory == null && bin == null
-    private fun showLive() {
+    private fun showLive(retheme: Boolean = false) {
         val map = exploring && liveMode=="Graph"
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
-        scene?.light(style,weather)
+        scene?.light(style,weather) ?: stage.rootView.invalidate()
         scene?.layoutScene(hero,stage.paddingTop)
         val page=column().apply {
             setPadding(dp(18),dp(18),dp(18),dp(22))
-            if(!map)background=Plasma.fill(style.frost,dp(30).toFloat())
+            background=Plasma.fill(style.panel,dp(30).toFloat())
         }
         val header=row().apply {
             setPadding(dp(15),0,dp(15),0)
             if(exploring){
                 if(visits.back==null && visits.forward==null){
-                    addView(label("Home",19,Plasma.ink).apply{setPadding(dp(12),0,0,0)})
+                    addView(label("Home",19).apply {
+                        setPadding(dp(14),0,dp(14),0)
+                        background=Plasma.fill(style.panel,dp(24).toFloat())
+                    },wrap,dp(48))
                 }else{
                     fun arrow(forward:Boolean) {
                         val rtl=resources.configuration.layoutDirection==View.LAYOUT_DIRECTION_RTL
@@ -543,7 +541,6 @@ class GardenTrial : Activity() {
                             text=if(forward != rtl)"→" else "←"
                             textSize=22f
                             setPadding(0,0,0,0)
-                            background=Plasma.fill(style.rest,dp(24).toFloat())
                         },dp(48),dp(48))
                     }
                     if(visits.back!=null)arrow(false)
@@ -551,52 +548,44 @@ class GardenTrial : Activity() {
                     if(visits.forward!=null)arrow(true)
                 }
                 addView(Space(context),LinearLayout.LayoutParams(0,1,1f))
-                if(liveMode=="Files")addView(pill("Search"){search()}.apply {setTextColor(Plasma.ink)},wrap,dp(48))
+                if(liveMode=="Files")addView(pill("Search"){search()},wrap,dp(48))
                 val options=pill("⋯"){}
-                options.background=Plasma.fill(style.rest,dp(24).toFloat())
                 options.action("Home options"){
-                    PopupMenu(this@GardenTrial,options).apply{
-                        menu.add("Calendar").setOnMenuItemClickListener {openPanel(::CalendarPanel);true}
-                        menu.add("Smart Home").setOnMenuItemClickListener {openPanel(::SmartHomePanel);true}
-                        val lights=menu.addSubMenu("Lighting")
-                        for((key,choice) in styles){
-                            lights.add(choice.name).setOnMenuItemClickListener {
-                                lighting=key
-                                getPreferences(MODE_PRIVATE).edit().putString("light",key).apply()
-                                showLive()
-                                true
+                    style.choices(options){
+                        item("Calendar") { openPanel(::CalendarPanel) }
+                        item("Smart Home") { openPanel(::SmartHomePanel) }
+                        item("Lighting") {
+                            style.choices(options) {
+                                for ((key, variants) in styles) item(variants.getValue(weather).name, key == lighting) {
+                                    lighting = key
+                                    getPreferences(MODE_PRIVATE).edit().putString("light",key).apply()
+                                    showLive(retheme = true)
+                                }
                             }
                         }
-                        val conditions=menu.addSubMenu("Weather · "+weather.label)
-                        for(choice in GardenWeather.entries) {
-                            conditions.add(choice.label).setChecked(choice==weather).setOnMenuItemClickListener {
-                                weather=choice
-                                getPreferences(MODE_PRIVATE).edit().putString("weather",choice.name).apply()
-                                scene?.light(style,choice)
-                                true
+                        item("Weather · "+weather.label) {
+                            style.choices(options) {
+                                for (choice in GardenWeather.entries) item(choice.label, choice == weather) {
+                                    weather = choice
+                                    getPreferences(MODE_PRIVATE).edit().putString("weather",choice.name).apply()
+                                    showLive(retheme = true)
+                                }
                             }
                         }
-                        conditions.setGroupCheckable(0,true,true)
-                        menu.add("Refresh").setOnMenuItemClickListener {exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group)};true}
-                        if(link?.manage==true)menu.add("Trash").setOnMenuItemClickListener {trash();true}
-                        menu.add("Forget on this phone").setOnMenuItemClickListener {
-                            if(!pending){
-                                forget()
-                            }
-                            true
-                        }
-                        show()
+                        item("Refresh") { exchange { readLive(liveId,at,filter,liveMode,restoreGroup=group) } }
+                        if (link?.manage == true) item("Trash") { trash() }
+                        item("Forget on this phone") { if (!pending) forget() }
                     }
                 }
                 addView(options,dp(48),dp(48))
             }
         }
-        fun control(name:String,action:()->Unit) = page.addView(pill(name,true,action),full,dp(50))
+        fun control(name:String,action:()->Unit) = page.addView(pill(name,true,run=action),full,dp(50))
         fun gap()=page.addView(Space(this),full,dp(12))
         fun actions(vararg buttons:Pair<String,()->Unit>){
             val line=row()
             for((name,action) in buttons){
-                line.addView(pill(name,true,action),LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(4)})
+                line.addView(pill(name,true,run=action),LinearLayout.LayoutParams(0,dp(50),1f).apply{marginEnd=dp(4)})
             }
             page.addView(line);gap()
         }
@@ -612,9 +601,18 @@ class GardenTrial : Activity() {
                 }
                 addView(scroll,full,full)
             }
+            val animate = android.animation.ValueAnimator.areAnimatorsEnabled()
+            if (retheme) {
+                val previous = (stage.getChildAt(0) as? LinearLayout)?.let { it.getChildAt(it.childCount-1) as? ScrollView }
+                val offset = previous?.scrollY ?: 0
+                val scroll = content.getChildAt(content.childCount-1)
+                scroll.post { scroll.scrollTo(0, offset) }
+                if (animate) android.transition.TransitionManager.beginDelayedTransition(stage,
+                    android.transition.Fade().setDuration(260))
+            }
             stage.removeAllViews()
             stage.addView(content,full,full)
-            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            if(!retheme && animate){
                 page.alpha=0f
                 page.translationY=dp(9).toFloat()
                 page.animate().alpha(1f).translationY(0f).setDuration(260).start()
@@ -691,7 +689,6 @@ class GardenTrial : Activity() {
                 val up=pill("‹"){}.apply {
                     textSize=28f
                     setPadding(0,0,0,0)
-                    background=Plasma.fill(style.rest,dp(24).toFloat())
                     action("Up"){exchange{readLive(item.parent,mode=liveMode,follow=true)}}
                 }
                 heading.addView(up,dp(48),dp(48))
@@ -704,12 +701,12 @@ class GardenTrial : Activity() {
             page.addView(heading)
             gap()
             val head=row().apply {
-                background=Plasma.fill(style.well,dp(28).toFloat())
+                background=Plasma.fill(style.field,dp(28).toFloat())
                 setPadding(dp(4),dp(4),dp(4),dp(4))
             }
             val openable=rows.getJSONObject(0).optBoolean("openable",true)
             for(mode in listOf("Files","Graph","Meta")){
-                head.addView(pill(mode,mode==liveMode){
+                head.addView(pill(mode,mode==liveMode, segmented = true){
                     if(!pending)when{
                         mode=="Files" -> exchange{readLive(if(openable)item.id else lastFile,if(filter.isBlank())0 else at,filter,restoreGroup=group)}
                         detail!=null || mode=="Graph" && filter.isNotEmpty() -> {liveMode=mode;showLive()}
@@ -739,7 +736,7 @@ class GardenTrial : Activity() {
                     val ancestors=meta.optJSONArray("ancestors")
                     if(ancestors!=null && ancestors.length()>0) {
                         gap()
-                        page.addView(label("Location",15))
+                        page.addView(label("Location",15,style.quiet))
                         val trail=row()
                         for(i in 0 until ancestors.length()){
                             val ancestor=ancestors.getJSONObject(i)
@@ -761,7 +758,7 @@ class GardenTrial : Activity() {
                     for((key,value) in atlas.facts(item.garden)){
                         gap()
                         page.addView(row().apply {
-                            addView(label(key,16),LinearLayout.LayoutParams(0,wrap,2f))
+                            addView(label(key,16,style.quiet),LinearLayout.LayoutParams(0,wrap,2f))
                             addView(label(value,16).apply{gravity=Gravity.END},LinearLayout.LayoutParams(0,wrap,3f))
                         },full,wrap)
                     }
@@ -778,18 +775,16 @@ class GardenTrial : Activity() {
                             if(link?.manage==true) {
                                 val more=pill("⋯"){}
                                 more.action("File options"){
-                                    PopupMenu(this,more).apply {
-                                        menu.add("Rename").setOnMenuItemClickListener{editLive(item,"rename");true}
-                                        menu.add("Move").setOnMenuItemClickListener{folders(item,all.first().id);true}
-                                        menu.add("Move to Trash").setOnMenuItemClickListener {
+                                    style.choices(more) {
+                                        item("Rename") { editLive(item,"rename") }
+                                        item("Move") { folders(item,all.first().id) }
+                                        item("Move to Trash") {
                                             android.app.AlertDialog.Builder(this@GardenTrial)
                                                 .setMessage("Move "+item.title+" to Trash?")
                                                 .setNegativeButton("Cancel",null).setPositiveButton("Confirm trash"){_,_->
                                                     change("trash",item.id,item.parent,revision)
-                                                }.show()
-                                            true
+                                                }.showStyled(style)
                                         }
-                                        show()
                                     }
                                 }
                                 tools.addView(more,dp(52),dp(48))
@@ -808,11 +803,10 @@ class GardenTrial : Activity() {
                     val folders=if(filter.isEmpty()) emptyList() else gardenPath(child.id,byId).dropLast(1)
                     val trail=folders.joinToString(" › "){it.title}
                     val cell=row().apply{
-                        background=Plasma.fill(style.rest,dp(20).toFloat())
                         addView(pearl(child,10f),dp(48),dp(52))
                         val title=column().apply {
                             addView(label(child.title,18))
-                            if(trail.isNotEmpty())addView(label(trail,14))
+                            if(trail.isNotEmpty())addView(label(trail,14,style.quiet))
                             setPadding(0,dp(6),dp(6),dp(6))
                         }
                         addView(title,LinearLayout.LayoutParams(0,wrap,1f))
@@ -824,12 +818,10 @@ class GardenTrial : Activity() {
                     else {
                         val places=pill("Folders",true){}
                         places.action("Folders for "+child.title){
-                            PopupMenu(this,places).apply {
-                                for(folder in folders)menu.add(folder.title).setOnMenuItemClickListener {
+                            style.choices(places) {
+                                for (folder in folders) item(folder.title) {
                                     exchange{readLive(folder.id,follow=true)}
-                                    true
                                 }
-                                show()
                             }
                         }
                         page.addView(row().apply {
@@ -865,7 +857,6 @@ class GardenTrial : Activity() {
         fun arrow(glyph:String,name:String,target:Int)=pill(glyph){jump(target)}.apply {
             textSize=28f
             setPadding(0,0,0,0)
-            background=Plasma.fill(style.rest,dp(24).toFloat())
             contentDescription=name
             isEnabled=target in 0 until total
             if(!isEnabled)visibility=View.INVISIBLE
@@ -877,15 +868,14 @@ class GardenTrial : Activity() {
                 gravity=Gravity.CENTER
                 stateDescription=range
                 action("Jump to group"){
-                    if(!pending)PopupMenu(context,this).apply {
+                    if (!pending) style.choices(this) {
                         fun choice(name:String,target:Int){
-                            menu.add(name).setOnMenuItemClickListener{jump(target);true}
+                            item(name) { jump(target) }
                         }
                         if(first>0)choice("First group",0)
                         if(first>limit)choice("Back $limit",first-limit)
                         if(first+limit<last)choice("Forward $limit",first+limit)
                         if(first<last)choice("Last group",last)
-                        show()
                     }
                 }
             },LinearLayout.LayoutParams(0,dp(48),1f))
@@ -905,7 +895,7 @@ class GardenTrial : Activity() {
         var panX = 0f
         var panY = 0f
         val tools = row().apply {
-            background = Plasma.fill(style.well, dp(28).toFloat())
+            background = Plasma.fill(style.field, dp(28).toFloat())
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         val map = object : ViewGroup(this) {
@@ -996,14 +986,14 @@ class GardenTrial : Activity() {
                     if (!active) {
                         val caption = label(item.title,14).apply {
                             gravity = Gravity.CENTER
-                            setShadowLayer(dp(6).toFloat(),0f,0f,Color.BLACK)
+                            background = Plasma.fill(style.field, dp(8).toFloat())
                         }
                         caption.maxLines = 2
                         caption.ellipsize = android.text.TextUtils.TruncateAt.END
                         node.addView(caption,
                             LinearLayout.LayoutParams(full,wrap))
                     }
-                    node.action(item.title) {
+                    node.action(item.title, graphNode = true) {
                         if(tap!=null)tap(item) else if (active) { state.map=false; render() } else select(item)
                     }
                     node.isSelected = active
@@ -1030,7 +1020,7 @@ class GardenTrial : Activity() {
                 val focus = points.last()
                 for ((i, item) in nearby.withIndex()) {
                     val point = points[i]
-                    paint.color = if (item.id == center.parent || item.parent == center.id) Plasma.stem else Plasma.link
+                    paint.color = if (item.id == center.parent || item.parent == center.id) this@GardenTrial.style.active else this@GardenTrial.style.quiet
                     canvas.drawLine(focus.x,focus.y,point.x,point.y,paint)
                 }
                 for ((i, point) in points.withIndex()) {
@@ -1041,7 +1031,7 @@ class GardenTrial : Activity() {
         }
 
         fun tool(title: String, name: String = title, run: () -> Unit) {
-            val button = pill(title, false, run).apply {
+            val button = pill(title, run = run).apply {
                 setPadding(0,0,0,0)
                 contentDescription = name
             }
@@ -1053,7 +1043,6 @@ class GardenTrial : Activity() {
             for (i in 0..1) {
                 val button = tools.getChildAt(i)
                 button.isSelected = (i == 1) == spatial
-                button.background = Plasma.fill(if (button.isSelected) style.active else Color.TRANSPARENT,dp(24).toFloat())
             }
             map.project()
         }

@@ -184,21 +184,106 @@ private struct Saved: Decodable {
 
 struct PlasmaButton: ButtonStyle {
   let style: LightingStyle
+  var compact = false
+  var chosen = false
+  var flat = false
+
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.body).padding(.horizontal, 16).frame(minHeight: 44)
-      .foregroundStyle(style.color(\.ink)).background(
-        style.color(configuration.isPressed ? \.action : \.rest), in: Capsule())
+    Control(options: self, configuration: configuration)
+  }
+
+  private struct Control: View {
+    let options: PlasmaButton
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @State private var hovered = false
+
+    private var background: Color {
+      let palette = options.style
+      if focused && enabled { return palette.color(\.active) }
+      if configuration.isPressed && enabled { return palette.color(\.pressed) }
+      if hovered && enabled { return palette.color(\.hover) }
+      if options.chosen { return palette.color(\.action) }
+      return options.flat ? .clear : palette.color(\.rest)
+    }
+
+    var body: some View {
+      configuration.label
+        .padding(.horizontal, options.compact ? 0 : 16)
+        .frame(minWidth: 44, minHeight: 44)
+        .foregroundStyle(options.style.color(!enabled ? \.quiet : focused ? \.activeInk : \.ink))
+        .background(background, in: Capsule())
+        .contentShape(Capsule())
+        .onHover { hovered = $0 }
+    }
   }
 }
+
+struct PlasmaSegments<Choice: Equatable>: View {
+  let style: LightingStyle
+  @Binding var selection: Choice
+  let items: [(String, Choice)]
+
+  var body: some View {
+    HStack(spacing: 0) {
+      ForEach(items.indices, id: \.self) { index in
+        let (title, value) = items[index]
+        let selected = value == selection
+        Button { selection = value } label: {
+          Text(title).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: selected, flat: true))
+          .accessibilityAddTraits(selected ? .isSelected : [])
+      }
+    }.padding(4).background(style.color(\.field), in: Capsule())
+  }
+}
+
+struct PlasmaInput: View {
+  private let label: String
+  @Binding private var text: String
+  private let style: LightingStyle
+  private let axis: Axis
+  private let secure: Bool
+  @FocusState private var focused: Bool
+
+  init(_ label: String, text: Binding<String>, style: LightingStyle,
+       axis: Axis = .horizontal, secure: Bool = false) {
+    self.label = label
+    _text = text
+    self.style = style
+    self.axis = axis
+    self.secure = secure
+  }
+
+  var body: some View {
+    let prompt = Text(label).foregroundStyle(style.color(\.quiet))
+    Group {
+      if secure {
+        SecureField(label, text: $text, prompt: prompt)
+      } else {
+        TextField(label, text: $text, prompt: prompt, axis: axis)
+      }
+    }.textFieldStyle(.plain).focused($focused).padding(13)
+      .foregroundStyle(style.color(\.ink))
+      .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
+      .overlay {
+        if focused {
+          RoundedRectangle(cornerRadius: 20).strokeBorder(style.color(\.active), lineWidth: 2)
+            .allowsHitTesting(false)
+        }
+      }
+  }
+}
+
 struct LinkedHome: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("home.light") private var mood = "night"
   @AppStorage("home.weather") private var weather = GardenWeather.clear
-  private var style: LightingStyle { LightingStyle.all[mood] ?? .night }
+  private var style: LightingStyle { LightingStyle.resolve(mood, weather) }
   private var well: Color { style.color(\.field) }
-  private var glass: Color { style.color(\.rest) }
-  private var active: Color { style.color(\.action) }
-  private var ink: Color { mode == 1 && browsing && interruption == nil ? Color.white : style.color(\.ink) }
+  private var quiet: Color { style.color(\.quiet) }
+  private var ink: Color { style.color(\.ink) }
   @State private var searching = false
   private enum Household: String, Identifiable {
     case calendar, appliances
@@ -352,14 +437,12 @@ struct LinkedHome: View {
   }
   @ViewBuilder private func editor(_ item: Shelf.Row, _ revision: String) -> some View {
     if ["create", "folder", "rename"].contains(op) {
-      TextField("Name", text: $title).textFieldStyle(.roundedBorder)
+      PlasmaInput("Name", text: $title, style: style)
     }
     if ["create", "edit", "syncTags"].contains(op) {
-      TextField(
-        op == "syncTags" ? "Tags, separated by commas" : "Note", text: $draft, axis: .vertical
-      )
-      .accessibilityIdentifier("liveDraft").lineLimit(3...12).padding().background(
-        glass, in: RoundedRectangle(cornerRadius: 20))
+      PlasmaInput(op == "syncTags" ? "Tags, separated by commas" : "Note",
+                  text: $draft, style: style, axis: .vertical)
+        .accessibilityIdentifier("liveDraft").lineLimit(3...12)
     }
     HStack {
       Button("Cancel") {
@@ -399,9 +482,9 @@ struct LinkedHome: View {
           Button("Move", systemImage: "folder") { folders(item, data.items.first!.id) }
           Button("Move to Trash", systemImage: "trash", role: .destructive) { confirming = true }
         } label: {
-          Image(systemName: "ellipsis").frame(width: 44, height: 44).background(glass, in: Circle())
+          Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }
-        .accessibilityLabel("File options").buttonStyle(.plain)
+        .accessibilityLabel("File options").buttonStyle(PlasmaButton(style: style, compact: true))
         .confirmationDialog(
           "Move " + item.title + " to Trash?", isPresented: $confirming, titleVisibility: .visible
         ) {
@@ -445,7 +528,7 @@ struct LinkedHome: View {
         Spacer()
         Button("Restore") { change("restore", row.id, row.parent, page.revision) }
       }.id("recover-" + row.id)
-        .padding().background(glass, in: RoundedRectangle(cornerRadius: 20))
+        .padding().background(well, in: RoundedRectangle(cornerRadius: 20))
     }
     if page.shelf.start > 0 {
       Button("Previous") { trash(max(0, page.shelf.start - page.shelf.limit)) }
@@ -472,7 +555,7 @@ struct LinkedHome: View {
       Text(meta.kind(folder: item.garden)).font(.headline)
       if let ancestors = meta.ancestors, !ancestors.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
-          Text("Location").font(.subheadline)
+          Text("Location").font(.subheadline).foregroundStyle(quiet)
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { breadcrumbs(ancestors) }
             VStack(alignment: .leading, spacing: 0) { breadcrumbs(ancestors) }
@@ -484,7 +567,9 @@ struct LinkedHome: View {
       }
       VStack(spacing: 12) {
         ForEach(meta.facts(folder: item.garden)) { fact in
-          LabeledContent(fact.id, value: fact.value).foregroundStyle(ink)
+          LabeledContent { Text(fact.value).foregroundStyle(ink) } label: {
+            Text(fact.id).foregroundStyle(quiet)
+          }
             .accessibilityElement(children: .combine).accessibilityLabel(fact.id)
             .accessibilityValue(fact.value).accessibilityIdentifier("atlas-" + fact.id)
         }
@@ -500,9 +585,7 @@ struct LinkedHome: View {
       if link?.edit == true && query.isEmpty { organize(item, data) }
       if searching || !query.isEmpty {
         HStack {
-          TextField("Search files or #tags", text: $term).padding(13).background(
-            well, in: Capsule()
-          )
+          PlasmaInput("Search files or #tags", text: $term, style: style)
           .onSubmit { browse(item.id, 0, term, follow: true) }
           Button("Search") { browse(item.id, 0, term, follow: true) }
           if !query.isEmpty {
@@ -526,20 +609,21 @@ struct LinkedHome: View {
               Pearl(item: child.pearl, diameter: 18)
               VStack(alignment: .leading, spacing: 3) {
                 Text(child.title)
-                if !path.isEmpty { Text(path).font(.footnote) }
+                if !path.isEmpty { Text(path).font(.footnote).foregroundStyle(quiet) }
               }
               Spacer()
               Image(systemName: "chevron.right")
             }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityLabel(child.title).accessibilityValue(path)
+          }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true)).accessibilityLabel(child.title).accessibilityValue(path)
           if !folders.isEmpty {
             Menu {
               ForEach(folders) { folder in
                 Button(folder.title, systemImage: "folder") { browse(folder.id, follow: true) }
               }
             } label: {
-              Image(systemName: "folder").frame(width: 44, height: 44).background(glass, in: Circle())
-            }.accessibilityLabel("Folders for " + child.title).accessibilityValue(path)
+              Image(systemName: "folder").frame(width: 44, height: 44)
+            }.buttonStyle(PlasmaButton(style: style, compact: true))
+              .accessibilityLabel("Folders for " + child.title).accessibilityValue(path)
           }
         }
       }
@@ -579,7 +663,7 @@ struct LinkedHome: View {
           Text(range).monospacedDigit()
           Image(systemName: "chevron.down").font(.caption)
         }.frame(minHeight: 44)
-      }.buttonStyle(.plain).foregroundStyle(ink)
+      }.buttonStyle(PlasmaButton(style: style))
         .accessibilityLabel("Jump to group").accessibilityValue(range)
       Spacer(minLength: 0)
       Button { jump(first + 6, in: page) } label: { Image(systemName: "chevron.right") }
@@ -600,10 +684,9 @@ struct LinkedHome: View {
           Button {
             browse(parent, 0, "", mode, follow: true)
           } label: {
-            Image(systemName: "chevron.left").frame(width: 44, height: 44).background(
-              glass, in: Circle())
+            Image(systemName: "chevron.left").frame(width: 44, height: 44)
           }
-          .foregroundStyle(style.color(\.ink)).accessibilityLabel("Up").buttonStyle(.plain)
+          .accessibilityLabel("Up").buttonStyle(PlasmaButton(style: style, compact: true))
         }
         Text(query.isEmpty ? item.title : query).font(.title.weight(.medium)).lineLimit(2)
         Spacer()
@@ -613,7 +696,7 @@ struct LinkedHome: View {
           } label: {
             Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
           }
-          .accessibilityLabel("Find").buttonStyle(.plain)
+          .accessibilityLabel("Find").buttonStyle(PlasmaButton(style: style, compact: true))
         }
       }
       HStack(spacing: 0) {
@@ -632,8 +715,8 @@ struct LinkedHome: View {
             }
           } label: {
             Text(["Files", "Graph", "Meta"][view]).frame(maxWidth: .infinity, minHeight: 44)
-              .background(mode == view ? active : .clear, in: Capsule()).contentShape(Capsule())
-          }.buttonStyle(.plain).accessibilityAddTraits(mode == view ? .isSelected : [])
+          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: mode == view, flat: true))
+            .accessibilityAddTraits(mode == view ? .isSelected : [])
         }
       }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
       if mode == 1 {
@@ -656,7 +739,7 @@ struct LinkedHome: View {
               browse(item.id, 0, "", 2)
             }
           }, style: style
-        ).id(graphStart).frame(height: 430).buttonStyle(.plain)
+        ).id(graphStart).frame(height: 430)
         if let page = data.shelf, page.total > 6 { graphPager(page) }
       } else {
         content(data, item)
@@ -753,15 +836,15 @@ struct LinkedHome: View {
         Button {
           household = .calendar
         } label: {
-          Image(systemName: "calendar").frame(width: 44, height: 44).background(glass, in: Circle())
+          Image(systemName: "calendar").frame(width: 44, height: 44)
         }
-        .foregroundStyle(style.color(\.ink)).accessibilityLabel("Calendar").buttonStyle(.plain)
+        .accessibilityLabel("Calendar").buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
         Menu {
           Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
             Picker("Lighting", selection: $mood) {
-              ForEach(["dawn", "day", "twilight", "night", "midnight"], id: \.self) { key in
+              ForEach(LightingStyle.keys, id: \.self) { key in
                 Text(LightingStyle.all[key]?.name ?? key).tag(key)
               }
             }
@@ -779,9 +862,9 @@ struct LinkedHome: View {
           if link?.manage == true { Button("Trash", systemImage: "trash") { trash() } }
           Button("Forget on this phone", role: .destructive, action: forget)
         } label: {
-          Image(systemName: "ellipsis").frame(width: 44, height: 44).background(glass, in: Circle())
+          Image(systemName: "ellipsis").frame(width: 44, height: 44)
         }
-        .foregroundStyle(style.color(\.ink)).accessibilityLabel("Home options").buttonStyle(.plain)
+        .accessibilityLabel("Home options").buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
       }
     }.padding(.horizontal, 16)
@@ -800,8 +883,8 @@ struct LinkedHome: View {
               Text(
                 "In Home, open Files in your browser and choose Devices. Paste the private code on the same Wi-Fi network."
               )
-              SecureField("Pairing code", text: $code).textInputAutocapitalization(.never)
-                .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+              PlasmaInput("Pairing code", text: $code, style: style, secure: true)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
               Button("Pair device") {
                 perform {
                   let invitation = try Link(code)
@@ -817,8 +900,7 @@ struct LinkedHome: View {
               if let data, let item = data.current { files(data, item) }
             }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(18).background(
-            mode == 1 && browsing && interruption == nil
-              ? Color.clear : style.color(\.panel).opacity(0.94),
+            style.color(\.panel),
             in: RoundedRectangle(cornerRadius: 30)
           )
           .padding(.horizontal, 14).padding(.top, hero ? 164 : 12)
@@ -835,9 +917,9 @@ struct LinkedHome: View {
             Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather)
           }.ignoresSafeArea().allowsHitTesting(false)
         }
-    }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood).foregroundStyle(ink).tint(
-      style.color(\.ink)
-    ).buttonStyle(PlasmaButton(style: style))
+    }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood)
+      .animation(reduced ? nil : .easeInOut(duration: 1), value: weather)
+      .foregroundStyle(ink).tint(ink).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
       .sheet(item: $household) { area in
         if let link, interruption == nil {

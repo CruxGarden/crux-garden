@@ -5,27 +5,10 @@ import android.graphics.drawable.GradientDrawable
 import kotlin.math.*
 import kotlin.random.Random
 
-internal class LightingStyle(private val data: org.json.JSONObject) {
-    val name = data.getString("name")
-    val light = FloatArray(6) { data.getJSONArray("light").getDouble(it).toFloat() }
-    private fun color(key:String) = Color.parseColor("#"+data.getString(key))
-    val ink=color("ink")
-    val frost=Color.valueOf(color("panel")).let { Color.argb(.94f,it.red(),it.green(),it.blue()) }
-    val well=color("field")
-    val active=color("action")
-    val rest=color("rest")
-}
-
 /** Sample content and low GPU fallback. */
 internal object Plasma {
-    val ink = Color.rgb(233, 248, 241)
-    val muted = Color.rgb(173, 206, 198)
-    val panel = Color.argb(220, 27, 55, 52)
-    val well = Color.argb(210, 6, 27, 26)
-    val active = Color.rgb(53, 100, 89)
-    val focus = Color.rgb(185, 239, 223)
-    val link = Color.argb(135, 248, 218, 157)
-    val stem = Color.argb(98, 144, 212, 208)
+    private val highlight = Color.rgb(233, 248, 241)
+    private val waterLine = Color.rgb(185, 239, 223)
     private val hues = listOf("#90E9D9", "#97B9FA", "#F9CE88", "#D7B5FC", "#E99A90", "#ACE49C")
         .map(Color::parseColor)
 
@@ -34,27 +17,29 @@ internal object Plasma {
         cornerRadius = radius
     }
 
-    fun forest(canvas: Canvas) {
+    fun forest(canvas: Canvas, style: LightingStyle) {
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.drawColor(Color.rgb(3, 16, 18))
-        for ((x, y, shade) in listOf(Triple(.2f, .13f, 0x94376f57), Triple(.76f, .45f, 0x70306a73),
-                Triple(.07f, .83f, 0x403f355f))) {
-            p.shader = RadialGradient(w*x, h*y, w*.84f, shade.toInt(), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        canvas.drawColor(style.field)
+        for ((x, y, shade) in listOf(Triple(.2f, .13f, style.panel), Triple(.76f, .45f, style.rest),
+                Triple(.07f, .83f, style.action))) {
+            p.shader = RadialGradient(w*x, h*y, w*.84f, shade, Color.TRANSPARENT, Shader.TileMode.CLAMP)
             canvas.drawPaint(p)
         }
         p.shader = null
         val rng = Random(23)
         repeat(110) {
-            p.color = Color.argb(rng.nextInt(10, 88), 176, 242, 221)
+            p.color = style.ink
+            p.alpha = rng.nextInt(10, 88)
             canvas.drawCircle(w*rng.nextFloat(), h*rng.nextFloat(), w*(.0006f+.0014f*rng.nextFloat()), p)
         }
         p.style = Paint.Style.STROKE
         p.strokeWidth = w*.001f
         repeat(45) {
             val f = it/44f
-            p.color = Color.argb(8+it/3, 115, 213, 189)
+            p.color = style.active
+            p.alpha = 8+it/3
             canvas.drawPath(Path().apply {
                 moveTo(.81f*w, 1.12f*h)
                 cubicTo(.31f*w, h*(.80f-.14f*f), 1.04f*w, h*(.96f-.18f*f), 1.16f*w, .59f*h)
@@ -70,17 +55,17 @@ internal object Plasma {
         canvas.drawCircle(x, y, r*2.4f, p)
         p.alpha = 255
         p.shader = RadialGradient(x-r*.34f, y-r*.4f, r*1.54f,
-            intArrayOf(Color.WHITE, color, Color.rgb(42, 84, 100), color, ink),
+            intArrayOf(Color.WHITE, color, Color.rgb(42, 84, 100), color, highlight),
             floatArrayOf(0f, .33f, .78f, .94f, 1f), Shader.TileMode.CLAMP)
         canvas.drawCircle(x, y, r, p)
     }
 
     fun wave(canvas: Canvas, w: Float, h: Float, seed: Int) {
-        canvas.drawColor(well)
+        canvas.drawColor(Color.rgb(6, 27, 26))
         val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = w * .0015f
-            shader = LinearGradient(0f, 0f, w, h, hues[seed.mod(hues.size)], focus, Shader.TileMode.CLAMP)
+            shader = LinearGradient(0f, 0f, w, h, hues[seed.mod(hues.size)], waterLine, Shader.TileMode.CLAMP)
             alpha = 115
         }
         repeat(70) { i ->
@@ -100,14 +85,14 @@ internal object Plasma {
         val tint = hues[seed.mod(hues.size)]
         val sky = Color.rgb(39, 62, 88)
         val water = Color.rgb(17, 48, 59)
-        p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(sky, tint, ink, tint, water),
+        p.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(sky, tint, highlight, tint, water),
             floatArrayOf(0f, .48f, .58f, .60f, 1f), Shader.TileMode.CLAMP)
         canvas.drawPaint(p)
         val sun = w*(.35f + .09f*seed.mod(4))
-        p.shader = RadialGradient(sun, .45f*h, .44f*h, ink, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(sun, .45f*h, .44f*h, highlight, Color.TRANSPARENT, Shader.TileMode.CLAMP)
         canvas.drawPaint(p)
         p.shader = null
-        p.color = ink
+        p.color = highlight
         canvas.drawCircle(sun, .45f*h, h*.073f, p)
         val rng = Random(seed)
         repeat(3) { layer ->

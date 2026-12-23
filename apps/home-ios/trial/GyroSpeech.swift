@@ -169,13 +169,12 @@ struct GyroRequestEditor: View {
 
   var body: some View {
     Text("Ask Gyro").font(.headline)
-    TextField(prompt, text: $speech.text)
+    PlasmaInput(prompt, text: $speech.text, style: style)
       .submitLabel(.done).autocorrectionDisabled().disabled(speech.active)
-      .padding(12).background(style.color(\.panel), in: Capsule())
-    if speech.text.utf16.count > 240 { Text("Use up to 240 characters.").font(.footnote) }
+    if speech.text.utf16.count > 240 { Text("Use up to 240 characters.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
     Text(speech.status.isEmpty
       ? "Try “" + example + "” Only text goes to Home when you tap Review."
-      : speech.status).font(.footnote)
+      : speech.status).font(.footnote).foregroundStyle(style.color(\.quiet))
     HStack {
       if speech.listening {
         Button("Finish") { speech.finish() }

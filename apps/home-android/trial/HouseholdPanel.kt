@@ -27,7 +27,7 @@ internal abstract class HouseholdPanel(
         text = name
         isAllCaps = false
         setTextColor(style.ink)
-        background = Plasma.fill(style.rest, dp(24).toFloat())
+        style.control(this)
         minWidth = 0
         minHeight = dp(48)
         setPadding(dp(10), 0, dp(10), 0)
@@ -35,6 +35,7 @@ internal abstract class HouseholdPanel(
     }
     protected fun weight() = LayoutParams(0, wrap, 1f).apply { marginEnd = dp(5) }
     protected val notice = label("").apply {
+        setTextColor(style.quiet)
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         setPadding(dp(8), dp(8), dp(8), dp(8))
     }
@@ -46,7 +47,7 @@ internal abstract class HouseholdPanel(
         setPadding(dp(14), dp(14), dp(14), dp(14))
         panel.apply {
             orientation = VERTICAL
-            background = Plasma.fill(style.frost, dp(30).toFloat())
+            background = Plasma.fill(style.panel, dp(30).toFloat())
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         addView(panel, full, full)

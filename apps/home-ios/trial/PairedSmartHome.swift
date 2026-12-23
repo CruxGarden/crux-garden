@@ -291,9 +291,9 @@ struct PairedSmartHome: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(zone.name).font(.headline)
       Text(zone.state.replacingOccurrences(of: "_", with: " ").capitalized
-        + " · Current " + zone.reading(zone.current)).font(.subheadline)
+        + " · Current " + zone.reading(zone.current)).font(.subheadline).foregroundStyle(style.color(\.quiet))
       Text("Target " + zone.reading(zone.target))
-      if zone.failed { Text("Target unconfirmed. Refresh to check.").font(.footnote) }
+      if zone.failed { Text("Target unconfirmed. Refresh to check.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
       if let target = zone.target, let step = zone.step, zone.permits(target) {
         let draft = targets[zone.id] ?? target
         HStack {
@@ -306,7 +306,7 @@ struct PairedSmartHome: View {
             .accessibilityLabel("Raise " + zone.name).disabled(!zone.permits(draft + step))
         }.buttonStyle(PlasmaButton(style: style))
       } else {
-        Text("Read only").font(.footnote)
+        Text("Read only").font(.footnote).foregroundStyle(style.color(\.quiet))
       }
     }
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -320,7 +320,7 @@ struct PairedSmartHome: View {
       HStack {
         VStack(alignment: .leading) {
           Text(lamp.name).font(.headline)
-          Text(lamp.state.capitalized).font(.subheadline)
+          Text(lamp.state.capitalized).font(.subheadline).foregroundStyle(style.color(\.quiet))
         }
         Spacer()
         if lamp.available {
@@ -330,7 +330,7 @@ struct PairedSmartHome: View {
             .buttonStyle(PlasmaButton(style: style))
         }
       }
-      if lamp.failed { Text("Unconfirmed. Refresh to check.").font(.footnote) }
+      if lamp.failed { Text("Unconfirmed. Refresh to check.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
       Toggle("Include in Evening", isOn: Binding(
         get: { evening.contains(lamp.id) },
         set: { include in
@@ -345,12 +345,12 @@ struct PairedSmartHome: View {
 
   @ViewBuilder private func controls(_ snapshot: SharedDevices) -> some View {
     Text("Access until " + snapshot.expiry.formatted(date: .abbreviated, time: .shortened))
-      .font(.footnote)
+      .font(.footnote).foregroundStyle(style.color(\.quiet))
     ForEach(snapshot.thermostats) { zone in thermostat(zone, revision: snapshot.revision) }
     ForEach(snapshot.lights) { lamp in light(lamp, revision: snapshot.revision) }
     if !snapshot.lights.isEmpty {
       Text("Evening turns on selected lights with warm white and 35% brightness where supported.")
-        .font(.footnote)
+        .font(.footnote).foregroundStyle(style.color(\.quiet))
       Button("Run Evening (\(evening.count))") {
         send(.evening(evening.sorted()), revision: snapshot.revision)
       }.buttonStyle(PlasmaButton(style: style)).disabled(evening.isEmpty)
@@ -366,17 +366,18 @@ struct PairedSmartHome: View {
   var body: some View {
     VStack(spacing: 12) {
       HStack {
-        Button("Done") { clear(); dismiss() }.frame(minHeight: 44)
+        Button { clear(); dismiss() } label: { Text("Done").padding(.horizontal, 8) }
         Spacer()
         if busy { ProgressView() }
         if !asking, devices?.canAsk == true {
-          Button("Ask Gyro") { notice = ""; asking = true }
-            .frame(minHeight: 44).disabled(busy)
+          Button { notice = ""; asking = true } label: {
+            Text("Ask Gyro").padding(.horizontal, 8)
+          }.disabled(busy)
         }
         Button { send() } label: {
           Image(systemName: "arrow.clockwise").frame(width: 44, height: 44)
         }.accessibilityLabel("Refresh Smart Home").disabled(busy)
-      }.buttonStyle(.plain)
+      }.buttonStyle(PlasmaButton(style: style, compact: true))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
           Text("Smart Home").font(.largeTitle.bold())
@@ -389,7 +390,7 @@ struct PairedSmartHome: View {
       }.id(asking).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
-    .preferredColorScheme(style.name == "Daylight" ? .light : .dark)
+    .preferredColorScheme(.dark)
     .onChange(of: phase, initial: true) {
       clear()
       if phase == .active { send() }

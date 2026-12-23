@@ -1,0 +1,144 @@
+package garden.crux.home
+
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+/** Resolved sRGB surfaces from Qt. Panel colors already include their backdrop. */
+internal class LightingStyle(data: JSONObject, weather: GardenWeather) {
+    val name = data.getString("name")
+    val light = FloatArray(6) { data.getJSONArray("light").getDouble(it).toFloat() }
+    private val colors = if (weather == GardenWeather.CLEAR) data
+        else data.getJSONObject("weather").getJSONObject(weather.name.lowercase())
+    private fun color(key: String) = Color.parseColor("#" + colors.getString(key))
+    val panel = color("panel")
+    val field = color("field")
+    val ink = color("ink")
+    val quiet = color("quiet")
+    val active = color("active")
+    val action = color("action")
+    val rest = color("rest")
+    private val states = arrayOf(
+        intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_focused),
+        intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_hovered),
+        intArrayOf(android.R.attr.state_selected), intArrayOf(android.R.attr.state_activated), intArrayOf()
+    )
+    private fun fills(base: Int) = ColorStateList(states, intArrayOf(field, active,
+        color("pressed"), color("hover"), action, action, base))
+    private fun label(base: Int) = ColorStateList(states, intArrayOf(quiet, color("activeInk"),
+        base, base, base, base, base))
+    private val buttons = fills(rest)
+    private val segments = fills(field)
+    private val text = label(ink)
+    private val secondary = label(quiet)
+
+    fun control(view: View, radius: Int = 24, segmented: Boolean = false) {
+        view.setDefaultFocusHighlightEnabled(false)
+        view.stateListAnimator = null
+        view.backgroundTintList = null
+        view.background = GradientDrawable().apply {
+            cornerRadius = radius * view.resources.displayMetrics.density
+            setColor(if (segmented) segments else buttons)
+        }
+        fun tint(node: View) {
+            if (node !== view) node.isDuplicateParentStateEnabled = true
+            if (node is TextView) node.setTextColor(if (node.currentTextColor == quiet) secondary else text)
+            if (node is ViewGroup) for (i in 0 until node.childCount) tint(node.getChildAt(i))
+        }
+        tint(view)
+    }
+
+    // Keep system date and time pickers intact. Style the app's forms and confirmations.
+    fun decorate(dialog: AlertDialog) {
+        if (dialog is DatePickerDialog || dialog is TimePickerDialog) return
+        val window = dialog.window ?: return
+        val density = dialog.context.resources.displayMetrics.density
+        window.setBackgroundDrawable(Plasma.fill(panel, 24 * density))
+        fun tint(view: View) {
+            when (view) {
+                is EditText -> {
+                    view.backgroundTintList = null
+                    view.background = Plasma.fill(field, 14 * density).apply {
+                        setStroke((2 * density).roundToInt(), ColorStateList(
+                            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(active, field)))
+                    }
+                    val pad = (12 * density).roundToInt()
+                    view.setPadding(pad, pad, pad, pad)
+                    view.setTextColor(ink)
+                    view.setHintTextColor(quiet)
+                    view.textCursorDrawable?.setTint(ink)
+                    view.highlightColor = action
+                }
+                is NumberPicker -> view.textColor = ink
+                is Spinner -> {
+                    view.backgroundTintList = ColorStateList.valueOf(ink)
+                    view.setPopupBackgroundDrawable(ColorDrawable(panel))
+                }
+                is ListView -> {
+                    view.selector = ColorDrawable(Color.TRANSPARENT)
+                    view.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+                        override fun onChildViewAdded(parent: View, child: View) = control(child, 0)
+                        override fun onChildViewRemoved(parent: View, child: View) {}
+                    })
+                }
+                is Button -> control(view)
+                is TextView -> view.setTextColor(ink)
+                is ViewGroup -> for (i in 0 until view.childCount) tint(view.getChildAt(i))
+            }
+        }
+        tint(window.decorView)
+    }
+
+    fun choices(anchor: View, build: Choices.() -> Unit) = Choices().apply(build).show(anchor)
+    private class Entry(val name: String, val selected: Boolean, val run: () -> Unit)
+    inner class Choices {
+        private val entries = mutableListOf<Entry>()
+        fun item(name: String, selected: Boolean = false, run: () -> Unit) {
+            entries.add(Entry(name, selected, run))
+        }
+        fun show(anchor: View) {
+            val context = anchor.context
+            fun dp(n: Int) = (n * anchor.resources.displayMetrics.density).roundToInt()
+            val popup = ListPopupWindow(context)
+            popup.anchorView = anchor
+            popup.isModal = true
+            popup.width = minOf(dp(245), anchor.rootView.width - dp(24))
+            popup.setDropDownGravity(Gravity.END)
+            popup.setBackgroundDrawable(Plasma.fill(panel, dp(16).toFloat()))
+            popup.setListSelector(ColorDrawable(Color.TRANSPARENT))
+            popup.setAdapter(object : BaseAdapter() {
+                override fun getCount() = entries.size
+                override fun getItem(i: Int) = entries[i]
+                override fun getItemId(i: Int) = i.toLong()
+                override fun getView(i: Int, recycled: View?, parent: ViewGroup): View =
+                    (recycled as? TextView ?: TextView(context)).apply {
+                        text = entries[i].name
+                        textSize = 16f
+                        gravity = Gravity.CENTER_VERTICAL
+                        minHeight = dp(48)
+                        setPadding(dp(16), dp(8), dp(16), dp(8))
+                        control(this, 12)
+                        isActivated = entries[i].selected
+                        stateDescription = if (isActivated) "Selected" else null
+                    }
+            })
+            popup.setOnItemClickListener { _, _, i, _ ->
+                popup.dismiss()
+                entries[i].run()
+            }
+            popup.show()
+        }
+    }
+}
+
+internal fun AlertDialog.Builder.showStyled(style: LightingStyle) = show().also(style::decorate)

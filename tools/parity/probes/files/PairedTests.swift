@@ -43,6 +43,19 @@ final class NavigationTests: XCTestCase {
     library.name = "library"
     library.lifetime = .keepAlways
     add(library)
+    // Capture the same owner-backed panel in each lighting preset.
+    // Restore Night before the independent weather and household checks.
+    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Night"] {
+      try tap("Home options")
+      try tap("Lighting")
+      try tap(choice)
+      try await Task.sleep(for: .milliseconds(850))
+      XCTAssertTrue(app.buttons["Dewdrop"].isHittable)
+      let panel = XCTAttachment(screenshot: app.screenshot())
+      panel.name = "lighting-" + choice
+      panel.lifetime = .keepAlways
+      add(panel)
+    }
     var priorWeather = "Clear"
     for choice in ["Rain", "Storm", "Snow", "Clear"] {
       try tap("Home options")

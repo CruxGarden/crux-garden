@@ -14,19 +14,19 @@ body {
   background: #041110;
 }
 main {
+  /* The backdrop remains available when the Plasma shader cannot run. */
   --deep: #020b0c;
   --glow: #245c4c;
-  --frost: #132f2bf0;
-  --ink: #edf9f4;
-  --quiet: #bbd7cc;
-  --action: #406456;
-  --field: #081e1e;
   --corner: 1.75rem;
   --pill: 2rem;
   --font: Outfit, system-ui;
   --title: Garamond, serif;
   --ease: 220ms ease;
-  --focus: 2px solid var(--ink);
+  --scene-motion: 480ms ease;
+  isolation: isolate;
+  color-scheme: dark;
+  accent-color: var(--active);
+  scrollbar-color: var(--quiet) var(--field);
   min-height: 100dvh;
   padding: clamp(1rem, 5vw, 5rem) max(4vw, (100vw - 68rem)/2);
   color: var(--ink);
@@ -39,42 +39,30 @@ main {
 main[data-light='day'] {
   --deep: #103929;
   --glow: #7ba166;
-  --frost: #c9dcc8ed;
-  --ink: #112d24;
-  --quiet: #325441;
-  --field: #e0eddb;
-  --action: #99bda1;
 }
 main[data-light='dawn'] {
   --deep: #1c1824;
   --glow: #ad6a80;
-  --frost: #412d3bf0;
-  --action: #795067;
-  --quiet: #ebced9;
-  --field: #2b1928;
 }
 main[data-light='twilight'] {
   --deep: #171212;
   --glow: #975839;
-  --frost: #352720ef;
-  --action: #785238;
-  --quiet: #f2d8bd;
-  --field: #221913;
 }
 main[data-light='midnight'] {
   --deep: #010610;
   --glow: #163349;
-  --frost: #102335ec;
-  --action: #33526d;
-  --quiet: #c2d8ed;
-  --field: #071323;
+}
+main ::selection {
+  background: var(--active);
+  color: var(--active-ink);
 }
 button,
 select,
 input,
 textarea {
   font: inherit;
-  color: inherit;
+  color: var(--ink);
+  text-shadow: none;
   background: var(--field);
   border: none;
   border-radius: var(--pill);
@@ -83,18 +71,26 @@ textarea {
     background-color var(--ease),
     color var(--ease);
 }
+button {
+  background: var(--rest);
+}
 button,
-select {
+select,
+summary {
   cursor: pointer;
 }
-button:focus-visible,
-select:focus-visible,
+input::placeholder,
+textarea::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+  transition: color var(--ease);
+}
 input:focus-visible,
 textarea:focus-visible {
-  outline: var(--focus);
+  outline: 2px solid var(--active);
   outline-offset: 3px;
 }
-button:disabled {
+:is(button, input, select, textarea):disabled {
   cursor: default;
   color: var(--quiet);
 }
@@ -108,7 +104,7 @@ nav,
 }
 header {
   font: clamp(1.7rem, 4vw, 2.6rem) var(--title);
-  color: #effff4;
+  text-shadow: 0 2px 7px var(--deep);
 }
 header img {
   width: 1.5em;
@@ -122,7 +118,6 @@ header .atmosphere {
 }
 header select {
   font: 1rem var(--font);
-  color: var(--ink);
 }
 nav {
   margin: 2rem 0 1rem;
@@ -131,18 +126,11 @@ nav {
 }
 nav button {
   white-space: nowrap;
-  background: var(--frost);
 }
 nav button + button::before {
   content: '›';
   margin-right: 0.65rem;
   color: var(--quiet);
-}
-nav button:last-child {
-  background: var(--action);
-}
-nav button:disabled {
-  color: var(--ink);
 }
 .panes {
   display: grid;
@@ -153,7 +141,8 @@ section,
 article,
 .notice {
   padding: 1.5rem;
-  background: var(--frost);
+  background: var(--panel);
+  color: var(--ink);
   border-radius: var(--corner);
   overflow-wrap: anywhere;
 }
@@ -198,15 +187,6 @@ label {
   fill: none;
   flex: none;
 }
-.primary,
-.row[aria-current='true'],
-button:hover:enabled {
-  background: var(--action);
-}
-button.primary:hover:enabled {
-  background: var(--ink);
-  color: var(--field);
-}
 .center {
   text-align: center;
   margin: 1.5rem auto;
@@ -220,7 +200,6 @@ textarea {
   width: 100%;
   display: block;
   margin: 0.5rem 0;
-  color: var(--ink);
 }
 textarea {
   min-height: 12rem;
@@ -259,6 +238,7 @@ label {
 @media (prefers-reduced-motion: reduce) {
   main {
     --ease: 0s;
+    --scene-motion: 0s;
   }
 }
 .row.match {
@@ -306,11 +286,7 @@ article select {
   width: 100%;
 }
 
-/* Atlas uses the active lighting palette, including the pearl's rim light. */
-nav button[aria-pressed='true'],
-.switch button[aria-pressed='true'] {
-  background: var(--action);
-}
+/* Atlas keeps the Plasma pearl on the scene. */
 article h1 {
   font: 500 clamp(1.7rem, 4vw, 2.5rem)/1.12 var(--font);
 }
@@ -350,9 +326,6 @@ article h1 {
   transform: translate(-50%, -50%);
   background: transparent;
 }
-.sky .pearl:hover:enabled {
-  background: transparent;
-}
 .pearl::before {
   content: '';
   width: 1.35rem;
@@ -388,7 +361,7 @@ article h1 {
   line-height: 1.08;
   text-wrap: balance;
   overflow: hidden;
-  text-shadow: 0 1px 5px var(--frost);
+  text-shadow: 0 1px 5px var(--deep);
 }
 .facts {
   display: grid;
@@ -407,10 +380,6 @@ article h1 {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.15em;
-}
-.facts summary:focus-visible {
-  outline: var(--focus);
-  outline-offset: 3px;
 }
 .facts ul {
   list-style: none;
@@ -477,13 +446,12 @@ article:has(.atlas) {
 }
 header .devices {
   font: 1rem var(--font);
-  color: var(--ink);
-  background: var(--frost);
 }
 .connections,
 .drop-hint {
-  background: var(--frost);
+  background: var(--panel);
   color: var(--ink);
+  text-shadow: none;
   font: 1rem var(--font);
   border: 0;
   border-radius: var(--corner);
@@ -550,10 +518,6 @@ header .devices {
   }
 }
 
-main {
-  isolation: isolate;
-  --scene-motion: 480ms ease;
-}
 .understory {
   position: fixed;
   inset: 0;
@@ -590,35 +554,25 @@ main:has(.understory[data-ready]) .presence {
 article:has(.center),
 article:has(.sky) {
   background: transparent;
-  color: #effff4;
   text-shadow: 0 2px 7px var(--deep);
 }
-article:has(.center) p {
-  color: inherit;
-}
-article:has(.center) button,
-article:has(.sky) button,
-article:has(.sky) .actions {
-  color: var(--ink);
-  text-shadow: none;
-}
-article:has(.sky) .pearl {
-  color: #effff4;
-}
-.pearl > span {
-  text-shadow: 0 1px 5px #021410;
-}
+main,
 section,
 article,
-.notice {
+.notice,
+.connections,
+.drop-hint,
+.switch,
+p,
+label,
+.facts dt,
+.facts li,
+.facts small,
+.month-days span,
+.match .folder-trail {
   transition:
     background-color var(--scene-motion),
-    color var(--ease);
-}
-@media (prefers-reduced-motion: reduce) {
-  main {
-    --scene-motion: 0s;
-  }
+    color var(--scene-motion);
 }
 .graph-tools {
   display: flex;
@@ -716,10 +670,6 @@ header {
 .calendar-tabs button {
   padding-inline: 0.75rem;
 }
-.calendar-tabs button[aria-pressed='true'],
-.month-days button[aria-pressed='true'] {
-  background: var(--action);
-}
 .calendar-month {
   margin-top: 0.75rem;
 }
@@ -763,9 +713,6 @@ header {
 .month-days button[aria-current='date'] {
   box-shadow: inset 0 0 0 1px var(--quiet);
 }
-.month-days button:hover:not([aria-pressed='true']) {
-  background: var(--field);
-}
 .month-days button.scheduled::after {
   content: '';
   position: absolute;
@@ -775,6 +722,48 @@ header {
   height: 0.32rem;
   border-radius: var(--pill);
   background: currentColor;
+}
+
+/* Same state precedence as ControlFrost. Keyboard focus wins over a saved
+   choice, hover and press. Text fields keep their separate editing cue. */
+nav button:last-child,
+button:is(.primary, [aria-current='true'], [aria-pressed='true']),
+option:checked {
+  background: var(--action);
+}
+option {
+  background: var(--field);
+  color: var(--ink);
+}
+select:enabled:hover,
+button:not(.pearl):enabled:hover,
+summary:hover {
+  background: var(--hover);
+}
+select:enabled:active,
+button:not(.pearl):enabled:active,
+summary:active {
+  background: var(--pressed);
+}
+select:enabled:focus-visible,
+button:not(.pearl):enabled:focus-visible,
+.sky .pearl:focus-visible,
+summary:focus-visible {
+  background: var(--active);
+  color: var(--active-ink);
+  outline: 2px solid transparent;
+  transition-duration: 0s;
+}
+button:focus-visible svg,
+button:focus-visible::before {
+  color: inherit;
+  stroke: currentColor;
+}
+.sky .pearl:focus-visible > span {
+  background: var(--active);
+  color: var(--active-ink);
+  text-shadow: none;
+  border-radius: var(--pill);
 }
 @media (max-width: 480px) {
   .household:has(.calendar-tabs) {

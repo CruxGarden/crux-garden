@@ -43,10 +43,10 @@ private struct Sample {
     }
 }
 
-let ink = Color(red: 0.89, green: 0.98, blue: 0.95)
-let well = Color(red: 0.035, green: 0.109, blue: 0.11)
-let glass = Color(red: 0.13, green: 0.251, blue: 0.237).opacity(0.75)
-let active = Color(red: 0.247, green: 0.404, blue: 0.37)
+// The standalone artwork keeps its night swatches. Controls and panels
+// follow the same stored lighting and weather as paired Home.
+private let ink = LightingStyle.night.color(\.ink)
+private let well = LightingStyle.night.color(\.field)
 
 private let hues = [
     Color(red: 0.56, green: 0.91, blue: 0.85), Color(red: 0.59, green: 0.73, blue: 0.98),
@@ -76,6 +76,11 @@ struct Pearl: View {
 
 private struct Explorer: View {
     let sample: Sample
+    @AppStorage("home.light") private var mood = "night"
+    @AppStorage("home.weather") private var weather = GardenWeather.clear
+    private var style: LightingStyle { LightingStyle.resolve(mood, weather) }
+    private var quiet: Color { style.color(\.quiet) }
+    private var panel: Color { style.color(\.panel) }
     @State private var nav: GardenNavigation
     @State private var map = false
     @State private var searching = false
@@ -113,9 +118,9 @@ private struct Explorer: View {
             ForEach(info.item.tags,id: \.self) { label in
                 Button("#"+label) { query="#"+label; searching=true }
             }
-            if let text=info.item.text, !text.isEmpty { Text(text).foregroundStyle(ink.opacity(0.8)) }
+            if let text=info.item.text, !text.isEmpty { Text(text).foregroundStyle(quiet) }
         }.padding(21).frame(maxWidth:.infinity,alignment:.leading)
-         .background(glass, in:RoundedRectangle(cornerRadius:27))
+         .background(panel, in:RoundedRectangle(cornerRadius:27))
     }
 
     var body: some View {
@@ -126,8 +131,8 @@ private struct Explorer: View {
                     Button { nav.back() } label: {
                         Label("Back", systemImage: "chevron.left")
                             .frame(height: 46).padding(.horizontal, 15)
-                            .background(glass, in: Capsule())
                     }
+                    .buttonStyle(PlasmaButton(style: style, compact: true))
                     .accessibilityIdentifier("back")
                     .disabled(!nav.canGoBack)
                     Spacer()
@@ -157,11 +162,11 @@ private struct Explorer: View {
                             }
                         } label: {
                             Image(systemName:"ellipsis.circle").frame(width:44,height:46)
-                        }.accessibilityLabel("File actions")
+                        }.buttonStyle(PlasmaButton(style: style, compact: true)).accessibilityLabel("File actions")
                         HStack(spacing: 0) {
                             mode("Browse", isMap: false)
                             mode("Atlas", isMap: true)
-                        }.padding(4).background(well, in: Capsule())
+                        }.padding(4).background(style.color(\.field), in: Capsule())
                     }
                 }
                 .font(.subheadline.weight(.medium))
@@ -171,7 +176,7 @@ private struct Explorer: View {
                             let path = nav.path(to: nav.selection).dropLast()
                             if !path.isEmpty {
                                 Text(path.map(\.title).joined(separator: "   ›   "))
-                                    .font(.subheadline).foregroundStyle(ink.opacity(0.78))
+                                    .font(.subheadline).foregroundStyle(quiet)
                                     .accessibilityIdentifier("breadcrumb")
                             }
                             Text(nav.current.title)
@@ -185,14 +190,12 @@ private struct Explorer: View {
                                 Button { nav.openPreview() } label: {
                                     Label("Open", systemImage: "arrow.up.right")
                                         .frame(height: 46).padding(.horizontal, 22)
-                                        .background(active, in: Capsule())
-                                }.accessibilityIdentifier("open")
+                                }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: true))
+                                .accessibilityIdentifier("open")
                             }
                             if map {
-                                Picker("Atlas view", selection:$nav.atlasMode) {
-                                    Text("Graph").tag(GardenNavigation.AtlasMode.graph)
-                                    Text("Meta").tag(GardenNavigation.AtlasMode.meta)
-                                }.pickerStyle(.segmented)
+                                PlasmaSegments(style: style, selection: $nav.atlasMode,
+                                               items: [("Graph", .graph), ("Meta", .meta)])
                                 if nav.atlasMode == .meta {
                                     inspector
                                 } else {
@@ -211,7 +214,7 @@ private struct Explorer: View {
             .padding(.horizontal, 19).padding(.top, 10)
             .background {
                 if !connected {
-                    Understory(hero:hero,center:viewport.safeAreaInsets.top+143)
+                    Understory(hero: hero, center: viewport.safeAreaInsets.top + 143, lighting: style, weather: weather)
                         .ignoresSafeArea().allowsHitTesting(false)
                 }
             }
@@ -223,10 +226,12 @@ private struct Explorer: View {
         .sheet(isPresented:$tagging) {
             NavigationStack {
                 Form {
-                    TextField("Tags, separated by commas",text:$tagDraft)
+                    PlasmaInput("Tags, separated by commas", text: $tagDraft, style: style)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .listRowBackground(style.color(\.field))
                     if tagError { Text("Use letters a–z, numbers or hyphens, up to 50 characters per tag.") }
                 }
+                .scrollContentBackground(.hidden).background(panel)
                 .navigationTitle("Tags")
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) { Button("Cancel") { tagging=false } }
@@ -240,14 +245,16 @@ private struct Explorer: View {
             NavigationStack {
                 List(nav.matches(query)) { item in
                     Button(item.title) { nav.select(item.id); searching=false }
-                }
+                        .listRowBackground(style.color(\.field))
+                }.scrollContentBackground(.hidden).background(panel)
                 .navigationTitle("Search Files")
                 .searchable(text:$query, prompt:"Title, text or #tag")
                 .toolbar { Button("Done") { searching=false } }
             }
         }
         .background(GardenSky().ignoresSafeArea())
-        .foregroundStyle(ink).buttonStyle(.plain)
+        .foregroundStyle(style.color(\.ink)).tint(style.color(\.ink))
+        .buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.selection)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: nav.previewing)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.26), value: map)
@@ -257,8 +264,8 @@ private struct Explorer: View {
     private func mode(_ title: String, isMap: Bool) -> some View {
         Button { map = isMap } label: {
             Text(title).frame(minWidth: 60, minHeight: 44).padding(.horizontal, 9)
-                .background(map == isMap ? active : .clear, in: Capsule())
         }
+        .buttonStyle(PlasmaButton(style: style, compact: true, chosen: map == isMap, flat: true))
         .accessibilityIdentifier(title)
         .accessibilityAddTraits(map == isMap ? .isSelected : [])
     }
@@ -279,7 +286,7 @@ private struct Explorer: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.body.weight(.medium))
                                 Text(sample.details[item.id]?.type ?? "Garden")
-                                    .font(.footnote).foregroundStyle(ink.opacity(0.75))
+                                    .font(.footnote).foregroundStyle(quiet)
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote)
@@ -289,12 +296,12 @@ private struct Explorer: View {
                     }.accessibilityIdentifier("row-" + item.id)
                     if item.id != visible.last?.id { Divider().padding(.leading, 56) }
                 }
-            }.background(glass, in: RoundedRectangle(cornerRadius: 27))
+            }.background(panel, in: RoundedRectangle(cornerRadius: 27))
         }
     }
 
     private var graph: some View {
-        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)},inspect:{nav.atlasMode = .meta})
+        PearlGraph(current:nav.current,neighbors:neighbors,select:{nav.select($0)},inspect:{nav.atlasMode = .meta},style: style)
     }
 
     private var preview: some View {
@@ -471,9 +478,8 @@ struct PearlGraph: View {
             withAnimation(reduce ? nil : .easeOut(duration: 0.22)) { spatial = is3D }
           } label: {
             Text(is3D ? "3D" : "2D").frame(minWidth: 44, minHeight: 44)
-              .background(spatial == is3D ? style.color(\.action) : .clear, in: Capsule())
-              .contentShape(Capsule())
-          }.accessibilityAddTraits(spatial == is3D ? .isSelected : [])
+          }.buttonStyle(PlasmaButton(style: style, compact: true, chosen: spatial == is3D, flat: true))
+            .accessibilityAddTraits(spatial == is3D ? .isSelected : [])
         }
         control("Zoom out", "minus") { camera.scale(0.8) }.disabled(camera.zoom <= 0.7)
         control("Zoom in", "plus") { camera.scale(1.25) }.disabled(camera.zoom >= 3)
@@ -503,7 +509,7 @@ struct PearlGraph: View {
               path.move(to: center)
               path.addLine(to: point)
             }
-          }.stroke(ink.opacity(0.26), lineWidth: 1)
+          }.stroke(style.color(\.rest), lineWidth: 1)
           // Give the center its own target so a single linked pearl never
           // inherits the whole graph as its VoiceOver activation area.
           Button(action: inspect) {
@@ -543,6 +549,6 @@ struct PearlGraph: View {
               .onEnded { camera.scale($0.magnification, around: $0.startAnchor) })
           .accessibilityElement(children: .contain)
       }
-    }.buttonStyle(.plain)
+    }.buttonStyle(PlasmaButton(style: style, compact: true, flat: true))
   }
 }

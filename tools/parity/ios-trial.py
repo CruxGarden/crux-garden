@@ -75,6 +75,8 @@ def main():
     if runtime:
         pending = {"library", "persist", "tags", "dawn", "offline", "revoked",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
+                   "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
+                   "lighting-Midnight", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
@@ -88,6 +90,11 @@ def main():
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
+    if runtime:
+        with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
+            check = Path(scratch) / "lighting"
+            run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)
+            run(check, "apps/home-scene/lighting.json", output)
     print(f"Garden navigation trial passed. See {output}")
 
 

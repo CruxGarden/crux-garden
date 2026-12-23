@@ -82,11 +82,23 @@ test('Home scene source and lighting stay in step across client builds', async (
   for (const style of Object.values(styles)) {
     assert.equal(style.light.length, 6);
     assert.ok(style.light.every(Number.isFinite));
-    const ink = luminance(style.ink);
-    for (const token of ['action', 'panel', 'rest', 'field']) {
-      const surface = luminance(style[token]);
-      assert.ok((Math.max(ink,surface)+0.05)/(Math.min(ink,surface)+0.05)>=4.5,
-        style.name + ' ' + token);
+    assert.deepEqual(Object.keys(style.weather), ['rain', 'storm', 'snow']);
+    for (const [weather, tones] of Object.entries({clear: style, ...style.weather})) {
+      function check(foreground, background, minimum = 4.5) {
+        const a = luminance(tones[foreground]), b = luminance(tones[background]);
+        const ratio = (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+        assert.ok(ratio >= minimum, [style.name, weather, foreground, background, ratio].join(' '));
+      }
+      for (const token of ['action', 'panel', 'rest', 'field', 'hover', 'pressed']) {
+        check('ink', token);
+        check('quiet', token, 3);
+      }
+      // Match ControlFrost's focus cue against surrounding, unpressed fills.
+      for (const token of ['panel', 'field', 'rest', 'action', 'hover']) {
+        check('active', token, 3);
+      }
+      check('quiet', 'panel');
+      check('activeInk', 'active');
     }
   }
 });

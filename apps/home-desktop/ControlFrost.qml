@@ -1,7 +1,7 @@
 import QtQuick
 import "Palettes.js" as Palette
 
-// Home supplies continuously tinted pairs. The Installer uses the default pairs.
+// Home and the Installer supply continuously tinted pairs.
 // A single brighter surface marks the keyboard or remote target. Saved choices stay muted.
 Rectangle {
     required property bool bright

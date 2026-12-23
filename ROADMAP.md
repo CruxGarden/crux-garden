@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Plasma colors](tools/parity/README.md#keep-the-home-palette-in-sync).** Web, iOS and Android use the desktop panel, field, text and control colors for Dawn, Daylight, Twilight, Night and Midnight in clear weather, rain, storm and snow. Web Local time follows the Qt lighting curve. The installer shares the Night and Daylight colors. Parity checks the generated values against Qt. Physical display checks and release remain open.
+
 **December 22 · [Atlas Meta](apps/home-desktop/README.md#meta-in-atlas).** The web app and paired phones show media details and local dates. Phones can now follow a parent from Meta and return to the selected item. Web adds an expandable sample of up to five titles. [TV owner review](os/poc/README.md#optional-game-and-media-clients-on-tv) shows combined download and installed sizes alongside free space. [Mac alerts](apps/home-desktop/README.md#gyro-timers-and-voice) survive a failed launch until Home opens the profile.
 
 **December 22 · [Manual weather](tools/parity/README.md#check-manual-weather) and [browser imports](apps/home-desktop/README.md#drop-files-into-home).** Web and paired phones now offer Clear, Rain, Storm and Snow with the same controls available in desktop Settings. Gyro shares the tint. Browser drops check conflicts before uploading and avoid replaying an uncertain import.

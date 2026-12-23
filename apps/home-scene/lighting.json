@@ -1,7 +1,297 @@
 {
-  "dawn":     { "name":"Dawn",     "light":[0.79,1,0.76,0.43,0.57,0], "panel":"412d3b", "action":"795067", "field":"2b1928", "ink":"fff1f7", "rest":"5a3e50" },
-  "day":      { "name":"Daylight", "light":[1,0,0.25,0.62,0.29,0],    "panel":"c9dcc8", "action":"99bda1", "field":"e0eddb", "ink":"112d24", "rest":"aecbb6" },
-  "twilight": { "name":"Twilight", "light":[0.72,-1,0.77,0.43,0.25,0],"panel":"352720", "action":"785238", "field":"221913", "ink":"fff6eb", "rest":"513b2c" },
-  "night":    { "name":"Night",    "light":[0,0,0.08,0.28,0.22,0],    "panel":"183430", "action":"406456", "field":"081e1e", "ink":"edf9f4", "rest":"2a463f" },
-  "midnight": { "name":"Midnight", "light":[0,0,0.07,0.16,0.28,1],    "panel":"102335", "action":"33526d", "field":"071323", "ink":"eef6ff", "rest":"213c53" }
+  "dawn": {
+    "name": "Dawn",
+    "light": [
+      0.79,
+      1,
+      0.76,
+      0.43,
+      0.57,
+      0
+    ],
+    "panel": "513e49",
+    "action": "795364",
+    "field": "302630",
+    "ink": "fff8f5",
+    "quiet": "e9d9df",
+    "rest": "664957",
+    "active": "ceb9c1",
+    "activeInk": "302630",
+    "hover": "7f5a6b",
+    "pressed": "825e6d",
+    "weather": {
+      "rain": {
+        "panel": "453e4b",
+        "action": "645467",
+        "field": "292630",
+        "ink": "f5f6fb",
+        "quiet": "dfd8e4",
+        "rest": "554a5a",
+        "active": "c1b8c6",
+        "activeInk": "292630",
+        "hover": "6b5c6e",
+        "pressed": "6e5f71"
+      },
+      "storm": {
+        "panel": "393439",
+        "action": "53474f",
+        "field": "232024",
+        "ink": "eae6e6",
+        "quiet": "d5cad0",
+        "rest": "463e44",
+        "active": "b6abb1",
+        "activeInk": "232024",
+        "hover": "594e55",
+        "pressed": "5c5158"
+      },
+      "snow": {
+        "panel": "4c4449",
+        "action": "6e5c65",
+        "field": "2e292e",
+        "ink": "fffdfb",
+        "quiet": "eadee3",
+        "rest": "5e5158",
+        "active": "ccbfc5",
+        "activeInk": "2e292e",
+        "hover": "74646c",
+        "pressed": "77676f"
+      }
+    }
+  },
+  "day": {
+    "name": "Daylight",
+    "light": [
+      1,
+      0,
+      0.25,
+      0.62,
+      0.29,
+      0
+    ],
+    "panel": "405942",
+    "action": "42664c",
+    "field": "21392e",
+    "ink": "f6fff5",
+    "quiet": "dcebd6",
+    "rest": "416047",
+    "active": "b7cbb5",
+    "activeInk": "21392e",
+    "hover": "4a6d54",
+    "pressed": "4e7057",
+    "weather": {
+      "rain": {
+        "panel": "3e544d",
+        "action": "426058",
+        "field": "223633",
+        "ink": "edfdfc",
+        "quiet": "d5e8de",
+        "rest": "405b53",
+        "active": "b1c8be",
+        "activeInk": "223633",
+        "hover": "4a6760",
+        "pressed": "4d6a63"
+      },
+      "storm": {
+        "panel": "3a443e",
+        "action": "3f4e46",
+        "field": "212b28",
+        "ink": "e4ece6",
+        "quiet": "ccd9cb",
+        "rest": "3c4942",
+        "active": "aab8ab",
+        "activeInk": "212b28",
+        "hover": "46554d",
+        "pressed": "4a5850"
+      },
+      "snow": {
+        "panel": "4d594f",
+        "action": "54655a",
+        "field": "2d3833",
+        "ink": "fbfffb",
+        "quiet": "e1eede",
+        "rest": "516054",
+        "active": "c0cdbe",
+        "activeInk": "2d3833",
+        "hover": "5b6c61",
+        "pressed": "5f6f64"
+      }
+    }
+  },
+  "twilight": {
+    "name": "Twilight",
+    "light": [
+      0.72,
+      -1,
+      0.77,
+      0.43,
+      0.25,
+      0
+    ],
+    "panel": "514439",
+    "action": "755637",
+    "field": "302923",
+    "ink": "fffbf4",
+    "quiet": "ece0ca",
+    "rest": "644d38",
+    "active": "cfbfa7",
+    "activeInk": "302923",
+    "hover": "7b5d40",
+    "pressed": "7e6143",
+    "weather": {
+      "rain": {
+        "panel": "454342",
+        "action": "61564a",
+        "field": "292828",
+        "ink": "f5f9fb",
+        "quiet": "e2ded2",
+        "rest": "544d47",
+        "active": "c3bdb2",
+        "activeInk": "292828",
+        "hover": "685d52",
+        "pressed": "6b6056"
+      },
+      "storm": {
+        "panel": "3b3735",
+        "action": "50473d",
+        "field": "232120",
+        "ink": "eae9e5",
+        "quiet": "d8d0c1",
+        "rest": "463f39",
+        "active": "b7afa1",
+        "activeInk": "232120",
+        "hover": "574e45",
+        "pressed": "5a5148"
+      },
+      "snow": {
+        "panel": "4e4844",
+        "action": "6b5d4f",
+        "field": "2f2c29",
+        "ink": "fffffa",
+        "quiet": "ede4d3",
+        "rest": "5d5349",
+        "active": "cec4b3",
+        "activeInk": "2f2c29",
+        "hover": "716456",
+        "pressed": "74675a"
+      }
+    }
+  },
+  "night": {
+    "name": "Night",
+    "light": [
+      0,
+      0,
+      0.08,
+      0.28,
+      0.22,
+      0
+    ],
+    "panel": "18352f",
+    "action": "426858",
+    "field": "0a231f",
+    "ink": "f5fff9",
+    "quiet": "d1e8dc",
+    "rest": "2e5044",
+    "active": "afc9bc",
+    "activeInk": "0a231f",
+    "hover": "4a6f5f",
+    "pressed": "4e7262",
+    "weather": {
+      "rain": {
+        "panel": "1c3132",
+        "action": "436261",
+        "field": "0e2020",
+        "ink": "ecfdff",
+        "quiet": "cbe5e2",
+        "rest": "304b4a",
+        "active": "aac6c3",
+        "activeInk": "0e2020",
+        "hover": "4a6968",
+        "pressed": "4e6c6b"
+      },
+      "storm": {
+        "panel": "1c2826",
+        "action": "404f4b",
+        "field": "101a19",
+        "ink": "e3ecea",
+        "quiet": "c3d7cf",
+        "rest": "2f3c3a",
+        "active": "a4b6af",
+        "activeInk": "101a19",
+        "hover": "475652",
+        "pressed": "4a5956"
+      },
+      "snow": {
+        "panel": "263431",
+        "action": "556861",
+        "field": "162120",
+        "ink": "fafffe",
+        "quiet": "d8ebe2",
+        "rest": "3f4f4a",
+        "active": "b8cbc3",
+        "activeInk": "162120",
+        "hover": "5d6e68",
+        "pressed": "60716b"
+      }
+    }
+  },
+  "midnight": {
+    "name": "Midnight",
+    "light": [
+      0,
+      0,
+      0.07,
+      0.16,
+      0.28,
+      1
+    ],
+    "panel": "112236",
+    "action": "324e69",
+    "field": "081323",
+    "ink": "edf5ff",
+    "quiet": "c3d4e6",
+    "rest": "223951",
+    "active": "a0b4c8",
+    "activeInk": "081323",
+    "hover": "3a5670",
+    "pressed": "3e5973",
+    "weather": {
+      "rain": {
+        "panel": "132030",
+        "action": "334b62",
+        "field": "0a121e",
+        "ink": "e5f3ff",
+        "quiet": "bdd2e8",
+        "rest": "24364a",
+        "active": "9cb2c8",
+        "activeInk": "0a121e",
+        "hover": "3b5269",
+        "pressed": "3f566c"
+      },
+      "storm": {
+        "panel": "141a22",
+        "action": "313d48",
+        "field": "0a0f15",
+        "ink": "dce3ed",
+        "quiet": "b6c4d4",
+        "rest": "232c36",
+        "active": "96a4b2",
+        "activeInk": "0a0f15",
+        "hover": "39444f",
+        "pressed": "3c4853"
+      },
+      "snow": {
+        "panel": "1a222c",
+        "action": "424f5c",
+        "field": "0e131b",
+        "ink": "f2f9ff",
+        "quiet": "c9d7e6",
+        "rest": "2f3a45",
+        "active": "a9b7c5",
+        "activeInk": "0e131b",
+        "hover": "4a5764",
+        "pressed": "4d5a67"
+      }
+    }
+  }
 }

@@ -1,17 +1,65 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import source from '../../home-scene/plasma.frag';
 import moods from '../../home-scene/lighting.json';
 import { weatherInputs, type Weather } from './Weather';
-export type Light = keyof typeof moods;
+import solar from './solar.json';
+
+type Light = keyof typeof moods;
+const stops = solar as [number, Light][];
+
+// Use the desktop's local clock curve for both the scene and the surfaces.
+export function lightingAt(hour: number) {
+  const i = stops.findIndex(([at], index) => index > 0 && hour <= at);
+  const a = stops[i - 1], b = stops[i];
+  if (!a || !b) throw new RangeError('Hour outside the local day');
+  const [start, first] = a;
+  const [end, last] = b;
+  const u = (hour - start) / (end - start);
+  const mix = u * u * (3 - 2 * u);
+  const blend = (a: number, b: number) => a + (b - a) * mix;
+  const scene = moods[first].light.map((v, j) => blend(v, moods[last].light[j]!));
+  return { first, last, blend, scene, nearest: mix < 0.5 ? first : last };
+}
+
+export function surfaceStyle(sky: ReturnType<typeof lightingAt>, weather: Weather) {
+  const tones = (light: Light) =>
+    weather === 'Clear'
+      ? moods[light]
+      : moods[light].weather[weather.toLowerCase() as Lowercase<typeof weather>];
+  const a = tones(sky.first);
+  const b = tones(sky.last);
+  function color(role: keyof typeof a) {
+    const channel = (hex: string, offset: number) =>
+      parseInt(hex.slice(offset, offset + 2), 16);
+    const rgb = [0, 2, 4].map((i) =>
+      Math.round(sky.blend(channel(a[role], i), channel(b[role], i))),
+    );
+    return 'rgb(' + rgb.join(', ') + ')';
+  }
+  return {
+    '--panel': color('panel'),
+    '--action': color('action'),
+    '--field': color('field'),
+    '--ink': color('ink'),
+    '--quiet': color('quiet'),
+    '--rest': color('rest'),
+    '--active': color('active'),
+    '--active-ink': color('activeInk'),
+    '--hover': color('hover'),
+    '--pressed': color('pressed'),
+  } as CSSProperties;
+}
+
 const vertex = `#version 300 es
 void main(){
   gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
 }`;
 
 // Stay mounted across route changes. No canvas input or access to Home data.
-export function Plasma({ light, weather }: { light: Light; weather: Weather }) {
+export function Plasma({ light, weather }: { light: number[]; weather: Weather }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const update = useRef<(name: Light) => void>(() => {});
+  const initial = useRef(light);
+  const update = useRef<(values: number[]) => void>(() => {});
   const setClimate = useRef<(name: Weather) => void>(() => {});
   useEffect(() => {
     const canvas = ref.current!;
@@ -37,8 +85,7 @@ export function Plasma({ light, weather }: { light: Light; weather: Weather }) {
     let goal = weatherInputs[canvas.parentElement!.dataset.weather as Weather];
     let currentWeather: readonly number[] = goal;
     let lastWeather = currentWeather;
-    const initial = canvas.parentElement!.dataset.light as Light;
-    let from = moods[initial].light,
+    let from = initial.current,
       target = from,
       current = from;
     function draw(now: number) {
@@ -148,9 +195,9 @@ export function Plasma({ light, weather }: { light: Light; weather: Weather }) {
       weatherStart = performance.now();
       repaint();
     };
-    update.current = (name) => {
+    update.current = (values) => {
       from = current;
-      target = moods[name].light;
+      target = values;
       start = performance.now();
       repaint();
     };

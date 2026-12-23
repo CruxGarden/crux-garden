@@ -21,7 +21,7 @@ internal class SmartHomePanel(
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Smart Home", close) {
     private val rows = LinearLayout(host).apply { orientation = VERTICAL }
-    private val gyro = GyroRequest(host)
+    private val gyro = GyroRequest(host, style)
     private var review: AlertDialog? = null
     private var active = false
     private var busy = false
@@ -197,7 +197,7 @@ internal class SmartHomePanel(
                 }
                 val confirmation = builder.setPositiveButton(confirm) { dialog, _ ->
                     if (review === dialog) send(command)
-                }.show()
+                }.showStyled(style)
                 review = confirmation
                 confirmation.setOnDismissListener { if (review === confirmation) review = null }
             }
@@ -243,7 +243,7 @@ internal class SmartHomePanel(
         fun command(action: String) = JSONObject().put("op", action).put("revision", reviewed)
         fun entry() = LinearLayout(host).apply {
             orientation = VERTICAL
-            background = Plasma.fill(style.well, dp(22).toFloat())
+            background = Plasma.fill(style.field, dp(22).toFloat())
             setPadding(dp(16), dp(14), dp(16), dp(14))
             rows.addView(this, LayoutParams(full, wrap).apply { bottomMargin = dp(12) })
         }
@@ -282,7 +282,7 @@ internal class SmartHomePanel(
                 }
                 val dialog = AlertDialog.Builder(host).setTitle(title)
                     .setMessage("Current target ${reading(target)} · $mode\nChoose ${reading(min)} to ${reading(max)} in ${reading(step)} steps.")
-                    .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Set", null).show()
+                    .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Set", null).showStyled(style)
                 review = dialog
                 dialog.setOnDismissListener { if (review === dialog) review = null }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -309,7 +309,7 @@ internal class SmartHomePanel(
             row.addView(label(title, 20))
             row.addView(LinearLayout(host).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(label(state.replaceFirstChar { it.uppercase() }), weight())
+                addView(label(state.replaceFirstChar { it.uppercase() }).apply { setTextColor(style.quiet) }, weight())
                 if (lamp.available) {
                     val action = if (state == "on") "Turn off" else "Turn on"
                     addView(control(action) {
@@ -324,6 +324,7 @@ internal class SmartHomePanel(
                 minHeight = dp(48)
                 setTextColor(style.ink)
                 buttonTintList = ColorStateList.valueOf(style.ink)
+                style.control(this)
                 choices.add(this)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selected.add(lightId) else selected.remove(lightId)

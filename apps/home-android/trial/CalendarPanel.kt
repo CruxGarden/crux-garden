@@ -26,7 +26,7 @@ internal class CalendarPanel(
     style: LightingStyle,
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
-    private val gyro = GyroRequest(host)
+    private val gyro = GyroRequest(host, style)
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
     private val newTimer = control("Timer") { chooseTimer() }
@@ -181,7 +181,6 @@ internal class CalendarPanel(
         timeline = value
         for ((index, button) in tabs.withIndex()) {
             button.isSelected = index == value.ordinal
-            button.background = Plasma.fill(if (button.isSelected) style.active else style.rest, dp(24).toFloat())
         }
         render()
         list.setSelection(0)
@@ -236,7 +235,6 @@ internal class CalendarPanel(
                             if (date == today) text = SpannableString(text).apply {
                                 setSpan(UnderlineSpan(), 0, day.toString().length, 0)
                             }
-                            background = if (isSelected) Plasma.fill(style.active, dp(20).toFloat()) else null
                             contentDescription = date.format(fullDate) + if (count == 1) ", 1 item" else ", $count items"
                         }, column())
                     }
@@ -311,8 +309,9 @@ internal class CalendarPanel(
                     orientation = VERTICAL
                     setPadding(dp(8), dp(13), dp(8), dp(13))
                     addView(label("", 19))
-                    addView(label(""))
-                    addView(label(""))
+                    addView(label("").apply { setTextColor(style.quiet) })
+                    addView(label("").apply { setTextColor(style.quiet) })
+                    style.control(this, 16)
                 }
                 (line.getChildAt(0) as TextView).text = row.getString("title")
                 val kind = if (timer) "Timer" else row.getString("kind").replaceFirstChar { it.uppercase() }
@@ -341,6 +340,7 @@ internal class CalendarPanel(
         dialogs.add(dialog)
         dialog.setOnDismissListener { dialogs.remove(dialog) }
         dialog.show()
+        if (dialog is AlertDialog) style.decorate(dialog)
         return dialog
     }
 
@@ -469,7 +469,12 @@ internal class CalendarPanel(
             val spinner = Spinner(host).apply {
                 minimumHeight = dp(48)
                 contentDescription = "Choose ${label.lowercase()}"
-                adapter = ArrayAdapter(host, android.R.layout.simple_spinner_dropdown_item, options.map { it.second })
+                adapter = object : ArrayAdapter<String>(host, android.R.layout.simple_spinner_dropdown_item, options.map { it.second }) {
+                    override fun getView(i: Int, view: View?, parent: ViewGroup) =
+                        (super.getView(i, view, parent) as TextView).apply { setTextColor(style.ink) }
+                    override fun getDropDownView(i: Int, view: View?, parent: ViewGroup) =
+                        super.getDropDownView(i, view, parent).also { style.control(it, 0) }
+                }
                 if (item != null) setSelection(options.indexOfFirst { it.first == item.getString(key) })
                 fields.addView(this, full, wrap)
             }

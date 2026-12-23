@@ -26,11 +26,15 @@ Window {
         fadeTime = 1
         light = daylight ? 1 : 0
     }
-    readonly property bool bright: light >= sky.inkThreshold
-    readonly property color mint: bright ? sky.accent : sky.nightAccent
-    readonly property color ink: bright ? sky.ink : sky.nightInk
-    readonly property color mist: bright ? sky.accent : sky.nightQuietInk
-    readonly property color line: bright ? sky.accent : sky.nightSelectionLine
+    // Crossfade only the two lights the installer offers. Let Home compute
+    // the foreground and control states for the same blend as the panel.
+    readonly property var night: Palettes.solar(Palettes.lightHours[4])
+    readonly property var day: Palettes.solar(Palettes.lightHours[2])
+    readonly property var finish: Palettes.surfaces(
+        {first: night.last, last: day.last, mix: light}, 0, 0, 0)
+    readonly property color mint: finish.nightAccent
+    readonly property color ink: finish.nightSelectedInk
+    readonly property color line: finish.inset
     readonly property bool busy: ["download", "verify", "unpack"].includes(setup.phase)
     property bool disk: false
     property bool arm: false
@@ -59,7 +63,7 @@ Window {
     }
     component Small: LabelText {
         font.pixelSize: 14
-        color: win.mist
+        color: win.mint
     }
     component ButtonText: Button {
         id: control
@@ -77,7 +81,8 @@ Window {
             horizontalAlignment: Text.AlignHCenter
         }
         background: ControlFrost {
-            bright: win.bright
+            bright: false
+            mood: win.finish
             chosen: control.primary
             resting: true
             hovered: control.hovered
@@ -126,7 +131,8 @@ Window {
                     }
                 }
                 background: ControlFrost {
-                    bright: win.bright
+                    bright: false
+                    mood: win.finish
                     chosen: choice.picked
                     hovered: choice.hovered
                     pressed: choice.down
@@ -287,12 +293,7 @@ Window {
                 property real edgeMix: win.sky.nightRim + win.light * (win.sky.dayRim - win.sky.nightRim)
                 property real sheen: win.sky.nightSheen + win.light * (win.sky.daySheen - win.sky.nightSheen)
                 property color pearl: win.mint
-                readonly property color dayTint: win.sky.tint
-                readonly property color nightTint: win.sky.nightTint
-                property color dark: Qt.rgba(nightTint.r + win.light * (dayTint.r - nightTint.r),
-                                             nightTint.g + win.light * (dayTint.g - nightTint.g),
-                                             nightTint.b + win.light * (dayTint.b - nightTint.b),
-                                             nightTint.a + win.light * (dayTint.a - nightTint.a))
+                property color dark: win.finish.panel
                 property real artwork: -win.sky.panelOpacity
                 property vector4d weatherLight: Qt.vector4d(0,0,0,0)
                 fragmentShader: "qrc:/silver.frag.qsb"
@@ -447,7 +448,7 @@ Window {
                         y: 325
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        color: win.bright ? win.sky.ink : win.theme[9]
+                        color: win.ink
                         text: "Flashing erases the selected drive. Check its name and capacity first."
                     }
                     Row {

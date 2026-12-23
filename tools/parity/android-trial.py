@@ -150,6 +150,20 @@ def check(out):
 
 def connected(runtime, screen):
     from paired import paired_owner
+    palettes = json.loads((ROOT / 'apps/home-scene/lighting.json').read_text())
+
+    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest')):
+        # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
+        # Verify large flat regions and solid glyph cores, not antialiased edges.
+        raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
+        if int.from_bytes(raw[8:12], 'little') != 1:
+            raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+        palette = palettes[light]
+        if weather != 'Clear':
+            palette = palette['weather'][weather.lower()]
+        for key in keys:
+            if raw.count(bytes.fromhex(palette[key] + 'ff'), 16) < 80:
+                raise ValueError(f'Missing {light} {weather} {key} pixels')
 
     def action(label):
         time.sleep(.5)
@@ -185,6 +199,14 @@ def connected(runtime, screen):
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        check_colors('night')
+        for key in ('dawn', 'twilight', 'midnight', 'day'):
+            action('Home options')
+            action('Lighting')
+            action(palettes[key]['name'])
+            time.sleep(.8)
+            screen('lighting-' + key, 'Library', 'Dewdrop')
+            check_colors(key)
         prior_weather = 'Clear'
         for choice in ('Rain', 'Storm', 'Snow', 'Clear'):
             action('Home options')
@@ -192,10 +214,12 @@ def connected(runtime, screen):
             action(choice)
             time.sleep(1.2)
             screen('weather-' + choice, 'Library', 'Dewdrop')
+            check_colors('day', choice)
             if choice == 'Snow':
                 call('shell','am','force-stop',PACKAGE)
                 call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
                 wait_for_text('Dewdrop')
+                check_colors('day', choice)
             prior_weather = choice
         action('Home options')
         action('Calendar')
@@ -204,6 +228,7 @@ def connected(runtime, screen):
         owner.step('calendar')
         action('Refresh')
         screen('calendar-due','Water herbs','Task · Due')
+        check_colors('day', keys=('panel', 'action', 'ink', 'quiet', 'rest'))
         action('Month')
         month = screen('calendar-month', 'Today', 'Water herbs')
         def marked(nodes):
@@ -290,6 +315,7 @@ def connected(runtime, screen):
         owner.step('appliances')
         action('Refresh')
         shared = screen('appliances','Hall','Target 68°F')
+        check_colors('day', keys=('panel', 'field', 'ink', 'quiet', 'rest'))
         if not {'Turn on Study','Turn on Den'} <= {n['content-desc'] for n in shared}:
             raise ValueError('Missing shared light or initial state')
         if any('Private' in str(n) or 'light.private' in str(n) for n in shared):

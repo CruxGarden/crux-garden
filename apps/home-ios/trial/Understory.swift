@@ -1,27 +1,64 @@
 import MetalKit
 import SwiftUI
 
+/// The bundled Qt palette already includes the weather adjustment. Never
+/// blend an extra veil of scene color into a panel or control.
 struct LightingStyle: Decodable {
-  let name, panel, action, field, ink, rest: String
+  struct Swatch: Decodable {
+    let color: Color
+    init(from decoder: Decoder) throws {
+      let input = try decoder.singleValueContainer()
+      let hex = try input.decode(String.self)
+      guard hex.count == 6, let value = UInt32(hex, radix: 16) else {
+        throw DecodingError.dataCorruptedError(in: input, debugDescription: "Expected RRGGBB")
+      }
+      color = Color(.sRGB, red: Double(value >> 16) / 255,
+                    green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+    }
+  }
+  struct Palette: Decodable {
+    let panel, action, field, ink, quiet, rest, active, activeInk, hover, pressed: Swatch
+  }
+  private struct Weather: Decodable {
+    let rain, storm, snow: Palette
+  }
+  let name: String
   let light: [Float]
+  private var colors: Palette
+  private let weather: Weather
+  private enum CodingKeys: CodingKey { case name, light, weather }
+
+  init(from decoder: Decoder) throws {
+    let data = try decoder.container(keyedBy: CodingKeys.self)
+    name = try data.decode(String.self, forKey: .name)
+    light = try data.decode([Float].self, forKey: .light)
+    colors = try Palette(from: decoder)
+    weather = try data.decode(Weather.self, forKey: .weather)
+  }
+
+  static let keys = ["dawn", "day", "twilight", "night", "midnight"]
   static let all: [String: LightingStyle] = {
     guard let url = Bundle.main.url(forResource: "lighting", withExtension: "json"),
       let source = try? Data(contentsOf: url),
-      let styles = try? JSONDecoder().decode([String: LightingStyle].self, from: source)
-    else { return [:] }
-    return styles.filter { $0.value.light.count == 6 }
+      let styles = try? JSONDecoder().decode([String: LightingStyle].self, from: source),
+      keys.allSatisfy({ styles[$0]?.light.count == 6 })
+    else { preconditionFailure("The app requires a complete lighting.json") }
+    return styles
   }()
-  static let night =
-    all["night"]
-    ?? LightingStyle(
-      name: "Night", panel: "183430", action: "406456", field: "081e1e", ink: "edf9f4",
-      rest: "2a463f", light: [0, 0, 0.08, 0.28, 0.22, 0])
-  func color(_ key: KeyPath<LightingStyle, String>) -> Color {
-    let value = Int(self[keyPath: key], radix: 16) ?? 0
-    return Color(
-      red: Double(value >> 16) / 255, green: Double((value >> 8) & 255) / 255,
-      blue: Double(value & 255) / 255)
+  static let night = all["night"]!
+
+  static func resolve(_ key: String, _ weather: GardenWeather) -> LightingStyle {
+    var style = all[key] ?? night
+    switch weather {
+    case .clear: break
+    case .rain: style.colors = style.weather.rain
+    case .storm: style.colors = style.weather.storm
+    case .snow: style.colors = style.weather.snow
+    }
+    return style
   }
+
+  func color(_ key: KeyPath<Palette, Swatch>) -> Color { colors[keyPath: key].color }
 }
 
 /// One background renderer for all the paired views. SwiftUI owns the controls.

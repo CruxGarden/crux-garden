@@ -2,8 +2,8 @@ import { useWeather } from './Weather';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
-import { Plasma, type Light } from './Plasma';
-import { useEffect, useState } from 'react';
+import { Plasma, surfaceStyle, lightingAt } from './Plasma';
+import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
 import { Atlas, Destination, FolderTrail } from './Atlas';
@@ -75,19 +75,11 @@ const message = (e: unknown) =>
   e instanceof Error && !(e instanceof TypeError)
     ? e.message
     : 'Can’t reach Home. Check that the desktop app is running.';
-function period(mode: Lighting): Light {
+function localHour() {
   const time = new Date();
-  const hour = skyHour(mode, time.getHours() + time.getMinutes() / 60);
-  return hour < 4
-    ? 'midnight'
-    : hour < 7
-      ? 'dawn'
-      : hour < 18
-        ? 'day'
-        : hour < 21
-          ? 'twilight'
-          : 'night';
+  return time.getHours() + time.getMinutes() / 60 + time.getSeconds() / 3600;
 }
+
 function App() {
   const [over, drag] = useState(false);
   const [dropStatus, noteDrop] = useState('');
@@ -115,11 +107,18 @@ function App() {
   const [saving, save] = useState(false);
 
   const { weather, picker } = useWeather();
-  const [light, tick] = useState(() => period(mode));
+  const [hour, tick] = useState(localHour);
+  const light = useMemo(() => lightingAt(skyHour(mode, hour)), [mode, hour]);
   useEffect(() => {
-    tick(period(mode));
-    const timer = setInterval(() => tick(period(mode)), 60000);
-    return () => clearInterval(timer);
+    if (mode !== 'Local time') return;
+    const refresh = () => tick(localHour());
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [mode]);
   useEffect(() => {
     if (editing) {
@@ -268,8 +267,9 @@ function App() {
   }
   return (
     <main
-      data-light={light}
+      data-light={light.nearest}
       data-weather={weather}
+      style={surfaceStyle(light, weather)}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -313,7 +313,7 @@ function App() {
         }
       }}
     >
-      <Plasma light={light} weather={weather} />
+      <Plasma light={light.scene} weather={weather} />
       {over && (
         <div className="drop-hint">
           {folder?.canCreate && !editing && !atlas && !uploading
