@@ -137,7 +137,12 @@ class ProfileTests(unittest.TestCase):
 
     def test_console_programs_and_helpers_are_present_and_private_to_the_image(self):
         owner = os.getuid()
-        app = self.root / 'libexec/crux-home'
+        usr = self.root / 'usr'
+        shortcut = self.root / 'etc/profile.d/crux-tv.sh'
+        shortcut.parent.mkdir(parents=True)
+        shortcut.write_bytes((HERE / 'tv-setup.sh').read_bytes())
+        shortcut.chmod(0o644)
+        app = usr / 'libexec/crux-home'
         app.mkdir(parents=True)
         for name in ('session', 'gyro'):
             path = app / name
@@ -147,32 +152,35 @@ class ProfileTests(unittest.TestCase):
             path = app / name
             path.write_bytes((HERE / name).read_bytes())
             path.chmod(0o644)
-        tools = self.root / 'bin'
+        tools = usr / 'bin'
         tools.mkdir()
+        approval = tools / 'crux-approve-client'
+        approval.write_bytes((HERE / 'approve-client').read_bytes())
+        approval.chmod(0o755)
         for name in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
             path = tools / name
             path.write_text('fixture')
             path.chmod(0o755)
-        probe.check_console(self.root, owner)
+        probe.check_console(usr, owner)
         with self.assertRaises(ValueError):
-            probe.check_console(self.root, owner + 1)
-        for target, mode in ((tools / 'cage', 0o644), (app / 'session', 0o644),
+            probe.check_console(usr, owner + 1)
+        for target, mode in ((approval, 0o775), (approval, 0o644), (shortcut, 0o666), (tools / 'cage', 0o644), (app / 'session', 0o644),
                              (app / 'bluetooth.py', 0o664), (app / 'wifi.py', 0o664), (app / 'usb.py', 0o666)):
             old = target.stat().st_mode
             target.chmod(mode)
             with self.assertRaises(ValueError):
-                probe.check_console(self.root, owner)
+                probe.check_console(usr, owner)
             target.chmod(old)
         wifi = app / 'wifi.py'
         wifi.write_text('def broken(')
         with self.assertRaises(SyntaxError):
-            probe.check_console(self.root, owner)
+            probe.check_console(usr, owner)
         wifi.unlink()
         with self.assertRaises(FileNotFoundError):
-            probe.check_console(self.root, owner)
+            probe.check_console(usr, owner)
         wifi.symlink_to(app / 'usb.py')
         with self.assertRaises(ValueError):
-            probe.check_console(self.root, owner)
+            probe.check_console(usr, owner)
 
     def test_launcher_needs_private_authentication_and_exact_options(self):
         usage = ('--model FILE --host HOST --alias NAME --api-key-file FILE --no-webui --no-slots '

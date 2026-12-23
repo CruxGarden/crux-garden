@@ -29,33 +29,45 @@ import Foundation
     precondition(entries[march.selected] == [start, end - 1])
     precondition(entries[date(3, 11)] == [end])
     let observed = [9, 10, 11].map { entries[date(3, $0)]?.count ?? 0 }
-    precondition(march.scheduleDate(defaultTime: date(1, 10, 17), now: date(1, 10, 16)) == date(3, 10, 17))
+    precondition(march.scheduleDate(now: date(1, 10, 16)) == date(3, 10, 17))
+    func allowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {
+      let at = scheduleTimestamp(date, seed: original, calendar: calendar)
+      return scheduleTimeAllowed(at, original: original, fromMonth: fromMonth, now: now)
+    }
     // On the 23-hour day a new item at 23:55 must not jump to tomorrow.
     let late = date(3, 11).addingTimeInterval(-300)
-    let last = march.scheduleDate(defaultTime: late.addingTimeInterval(3600), now: late)
+    let last = march.scheduleDate(now: late)
     precondition(last == date(3, 11).addingTimeInterval(-60))
-    precondition(scheduleTimeAllowed(last, original: nil, fromMonth: true, now: late))
-    precondition(!scheduleTimeAllowed(last, original: nil, fromMonth: true, now: last))
-    precondition(!scheduleTimeAllowed(last.addingTimeInterval(30), original: nil, fromMonth: true,
-                                      now: last.addingTimeInterval(1)))
-    precondition(!scheduleTimeAllowed(march.selected, original: nil, fromMonth: true, now: late))
-    precondition(scheduleTimeAllowed(march.selected, original: nil, fromMonth: false, now: late))
-    precondition(scheduleTimeAllowed(march.selected, original: start + 17_000, fromMonth: true, now: late))
-    precondition(!scheduleTimeAllowed(march.selected, original: start + 60_000, fromMonth: false, now: late))
-    // 01:30 after the fall-back must keep the second instant.
+    precondition(allowed(last, original: nil, fromMonth: true, now: late))
+    precondition(!allowed(last, original: nil, fromMonth: true, now: last))
+    precondition(!allowed(last.addingTimeInterval(30), original: nil, fromMonth: true,
+                          now: last.addingTimeInterval(1)))
+    precondition(!allowed(march.selected, original: nil, fromMonth: true, now: late))
+    precondition(allowed(march.selected, original: nil, fromMonth: false, now: late))
+    precondition(allowed(march.selected, original: start + 17_000, fromMonth: true, now: late))
+    precondition(!allowed(march.selected, original: start + 60_000, fromMonth: false, now: late))
+    // AC-calendar-12. Round-trip the same picker minute after each suggestion.
     let folded = ISO8601DateFormatter().date(from: "2024-11-03T09:30:00Z")!
-    precondition(grid(11, 3).scheduleDate(defaultTime: folded, now: folded.addingTimeInterval(-3600)) == folded)
-    let snoozed = Int64(folded.timeIntervalSince1970 * 1000) + 17_123
     let repeated = folded.addingTimeInterval(-3600)
-    precondition(scheduleTimestamp(repeated, original: snoozed, calendar: calendar) == snoozed)
-    precondition(scheduleTimeAllowed(repeated, original: snoozed, fromMonth: true,
-                                     now: folded.addingTimeInterval(60), calendar: calendar))
-    precondition(scheduleTimestamp(folded.addingTimeInterval(3600), original: snoozed,
+    let suggestions = ["2024-11-03T07:30:27Z", "2024-11-03T08:30:27Z"].map { stamp in
+      let now = ISO8601DateFormatter().date(from: stamp)!
+      let seed = grid(11, 3).scheduleDate(now: now)
+      precondition(calendar.component(.hour, from: seed) == 1 && calendar.component(.minute, from: seed) == 30)
+      let at = scheduleTimestamp(repeated, seed: Int64(seed.timeIntervalSince1970 * 1000), calendar: calendar)
+      precondition(scheduleTimeAllowed(at, original: nil, fromMonth: true, now: now))
+      precondition(!scheduleTimeAllowed(at, original: nil, fromMonth: true, now: seed))
+      return at
+    }
+    precondition(suggestions == [repeated, folded].map { Int64($0.timeIntervalSince1970 * 1000) })
+    let snoozed = Int64(folded.timeIntervalSince1970 * 1000) + 17_123
+    precondition(scheduleTimestamp(repeated, seed: snoozed, calendar: calendar) == snoozed)
+    precondition(allowed(repeated, original: snoozed, fromMonth: true, now: folded.addingTimeInterval(60)))
+    precondition(scheduleTimestamp(folded.addingTimeInterval(3600), seed: snoozed,
                                    calendar: calendar) == snoozed - 17_123 + 3_600_000)
     // For a suggested time in a spring gap, preserve its minutes as in Qt.
     let yesterday = ISO8601DateFormatter().date(from: "2024-03-09T10:30:00Z")!
     let corrected = ISO8601DateFormatter().date(from: "2024-03-10T10:30:00Z")!
-    precondition(march.scheduleDate(defaultTime: yesterday, now: yesterday.addingTimeInterval(-3600)) == corrected)
+    precondition(march.scheduleDate(now: yesterday.addingTimeInterval(-3600)) == corrected)
     calendar.timeZone = TimeZone(identifier: "America/Asuncion")!
     let october = AgendaMonth(selected: date(10, 2, year: 2023), calendar: calendar)!
     precondition(october.dates[1] == october.selected)

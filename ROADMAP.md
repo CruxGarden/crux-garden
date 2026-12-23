@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · Owner setup and Calendar.** The [TV setup shortcut](docs/adr/0112-tv-clients.md#single-installation-approval) opens the fixed owner menu on the second console and replaces that login shell. A keyboard is still required. [Windows reminders](docs/adr/0104-home-installation.md#windows-calendar-tray-on-quit) now check again after a slow alert and sooner after sleep. [Month](tools/parity/README.md) offers the same one-hour lead on both phones and preserves the second instance of a repeated minute. Verify the real TV login and logout, Windows resume and paired phone pickers before declaring parity.
+
 **December 23 · [Home backup and restore](#home-backup-and-restore).** Personal desktop and hosted API branches now include encrypted backups, subscription usage and optional Gyro chat. No production rollout. Saved [Daniel’s campaign direction](#a-new-kind-of-computer-for-the-home) for review.
 
 **December 23 · What still stands between the trial and MVP.** The [Home service](docs/adr/0106-home-pairing.md#personal-phones) owns the data. The local browser and paired phone trials reach it in different ways. The local browser runs on the Home machine. Phones pair on a private network with separate grants for Files, Calendar and Smart Home. Remote access is deferred. Passing a selected [Parity check](tools/parity/README.md#check-smart-home-and-calendar) does not establish full parity.

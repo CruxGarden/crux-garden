@@ -36,7 +36,9 @@ struct AgendaMonth {
     calendar.startOfDay(for: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
   }
 
-  func scheduleDate(defaultTime: Date, now: Date) -> Date {
+  func scheduleDate(now: Date) -> Date {
+    // One elapsed hour from the current minute, even if the clocks change.
+    let defaultTime = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970 / 60) * 60 + 3600)
     // Keep the exact instant across a repeated hour. If the usual lead time
     // crosses midnight, offer the last minute of Today on the selected date.
     if calendar.isDate(defaultTime, inSameDayAs: selected) { return defaultTime }
@@ -54,22 +56,20 @@ struct AgendaMonth {
 }
 
 // The picker shows only local minutes. Reselecting 01:30 during the
-// repeated hour must not move an existing delivery to the other 01:30.
-func scheduleTimestamp(_ date: Date, original: Int64?, calendar: Calendar = .current) -> Int64 {
-  if let original {
-    let previous = Date(timeIntervalSince1970: Double(original) / 1000)
+// repeated hour must not move a snooze or suggestion to the other 01:30.
+func scheduleTimestamp(_ date: Date, seed: Int64?, calendar: Calendar = .current) -> Int64 {
+  if let seed {
+    let previous = Date(timeIntervalSince1970: Double(seed) / 1000)
     let shown: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute]
     if calendar.dateComponents(shown, from: previous) == calendar.dateComponents(shown, from: date) {
-      return original
+      return seed
     }
   }
   return Int64(date.timeIntervalSince1970 / 60) * 60_000
 }
 
 // Unchanged edits and ordinary Agenda adds may keep a time in the past.
-func scheduleTimeAllowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date,
-                         calendar: Calendar = .current) -> Bool {
+func scheduleTimeAllowed(_ at: Int64, original: Int64?, fromMonth: Bool, now: Date) -> Bool {
   if original == nil && !fromMonth { return true }
-  let at = scheduleTimestamp(date, original: original, calendar: calendar)
   return at == original || Double(at) > now.timeIntervalSince1970 * 1000
 }

@@ -27,11 +27,11 @@ fun main() {
     check(entries[march.selected] == listOf(start, end - 1))
     check(entries[march.selected.plusDays(1)] == listOf(end))
     val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone).toInstant().toEpochMilli()
-    check(march.scheduleDate(defaultTime, defaultTime - 600_000) ==
+    check(march.scheduleDate(defaultTime - 3_600_000) ==
         march.selected.atTime(17, 0).atZone(zone).toInstant().toEpochMilli())
     // On the 23-hour day a new item at 23:55 must not jump to tomorrow.
     val late = end - 5 * 60_000
-    val last = march.scheduleDate(late + 600_000, late)
+    val last = march.scheduleDate(late)
     check(last == end - 60_000)
     check(scheduleTimeAllowed(last, null, true, late))
     check(!scheduleTimeAllowed(last, null, true, last))
@@ -40,11 +40,21 @@ fun main() {
     check(scheduleTimeAllowed(start, null, false, late))
     check(scheduleTimeAllowed(start, start + 17_000, true, late))
     check(!scheduleTimeAllowed(start, start + 60_000, false, late))
-    // 01:30 after the fall-back must keep the second instant.
+    // AC-calendar-12. Today offers 01:30 twice. The picker displays only
+    // local minutes, but the saved instants must be an hour apart.
     val folded = Instant.parse("2024-11-03T09:30:00Z").toEpochMilli()
-    check(grid(11, 3).scheduleDate(folded, folded - 600_000) == folded)
-    val snoozed = folded + 17_123
     val repeated = LocalDate.of(2024, 11, 3).atTime(1, 30)
+    val suggestions = listOf("2024-11-03T07:30:27Z", "2024-11-03T08:30:27Z").map {
+        val now = Instant.parse(it).toEpochMilli()
+        val seed = grid(11, 3).scheduleDate(now)
+        check(Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime() == repeated)
+        val at = checkNotNull(scheduleInstant(repeated, seed, zone))
+        check(scheduleTimeAllowed(at, null, true, now))
+        check(!scheduleTimeAllowed(at, null, true, at))
+        at
+    }
+    check(suggestions == listOf(folded - 3_600_000, folded))
+    val snoozed = folded + 17_123
     check(scheduleInstant(repeated, snoozed, zone) == snoozed)
     check(scheduleInstant(repeated, start, zone) == folded - 3_600_000)
     check(scheduleInstant(repeated.plusHours(1), snoozed, zone) == folded + 3_600_000)
@@ -54,7 +64,7 @@ fun main() {
     check(scheduleInstant(gap, yesterday, zone) == null)
     val corrected = Instant.parse("2024-03-10T10:30:00Z").toEpochMilli()
     check(scheduleInstant(gap.plusHours(1), yesterday, zone) == corrected)
-    check(march.scheduleDate(yesterday, yesterday - 600_000) == corrected)
+    check(march.scheduleDate(yesterday - 3_600_000) == corrected)
 
     val now = 1_800_000_000_000L
     fun delay(vararg offsets: Long) = calendarReadDelay(now, offsets.map { now + it })

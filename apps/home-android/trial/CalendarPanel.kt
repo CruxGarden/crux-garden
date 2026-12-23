@@ -701,8 +701,8 @@ internal class CalendarPanel(
         val zone = ZoneId.systemDefault()
         val seed = originalAt ?: run {
             val now = System.currentTimeMillis()
-            val proposed = (now / 60_000 + 10) * 60_000
-            if (fromMonth) AgendaMonth(selectedDay, zone).scheduleDate(proposed, now) else proposed
+            if (fromMonth) AgendaMonth(selectedDay, zone).scheduleDate(now)
+            else (now / 60_000 + 10) * 60_000
         }
         var local = Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime()
         fun date() = local.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))

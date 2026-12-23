@@ -67,14 +67,26 @@ private struct ScheduleDraft {
   private let creationId = "\(Int64(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: .min ... .max))"
   var title = ""
   var kind = "reminder"
-  var date = Date().addingTimeInterval(3600)
+  var date: Date
+  private let seed: Int64?
   var frequency = "none"
   var condition = "always"
   var missed = "latest"
 
-  init(_ original: HomeAgenda.Item? = nil) {
+  init(_ original: HomeAgenda.Item? = nil, month: AgendaMonth? = nil) {
     self.original = original
-    guard let original else { return }
+    guard let original else {
+      if let month {
+        let suggestion = month.scheduleDate(now: Date())
+        date = suggestion
+        seed = Int64(suggestion.timeIntervalSince1970 * 1000)
+      } else {
+        date = Date().addingTimeInterval(3600)
+        seed = nil
+      }
+      return
+    }
+    seed = original.at
     title = original.title
     kind = original.kind
     date = Date(timeIntervalSince1970: Double(original.at) / 1000)
@@ -85,11 +97,10 @@ private struct ScheduleDraft {
 
   var trimmed: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
   var valid: Bool { !trimmed.isEmpty && title.utf16.count <= 160 }
-  var packet: [String: Any] {
+  func packet(at: Int64) -> [String: Any] {
     var fields: [String: Any] = [
       "title": trimmed, "repeat": frequency, "condition": condition, "missed": missed,
     ]
-    let at = scheduleTimestamp(date, original: original?.at)
     if let original {
       fields["op"] = "edit"
       fields["id"] = original.id
@@ -105,6 +116,8 @@ private struct ScheduleDraft {
     }
     return fields
   }
+
+  var delivery: Int64 { scheduleTimestamp(date, seed: seed) }
 }
 
 // Only the paired Home owns schedules. A nil response indicates that this
@@ -258,10 +271,8 @@ struct PairedCalendar: View {
   }
 
   private func begin(_ item: HomeAgenda.Item? = nil) {
-    draft = ScheduleDraft(item)
-    if timelineView == .month, item == nil, let month = AgendaMonth(selected: selectedDay) {
-      draft.date = month.scheduleDate(defaultTime: draft.date, now: Date())
-    }
+    let month = timelineView == .month && item == nil ? AgendaMonth(selected: selectedDay) : nil
+    draft = ScheduleDraft(item, month: month)
     screen = .schedule
     if timelineView == .activity { timelineView = .agenda }
     notice = ""
@@ -391,12 +402,13 @@ struct PairedCalendar: View {
     if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
     Button(draft.original == nil ? "Save schedule" : "Save changes") {
       guard draft.valid && !stale else { return }
-      guard scheduleTimeAllowed(draft.date, original: draft.original?.at,
+      let at = draft.delivery
+      guard scheduleTimeAllowed(at, original: draft.original?.at,
                                 fromMonth: timelineView == .month, now: Date()) else {
         notice = "Choose a future time."
         return
       }
-      send(draft.packet)
+      send(draft.packet(at: at))
     }.buttonStyle(PlasmaButton(style: style)).disabled(!draft.valid || stale)
   }
 

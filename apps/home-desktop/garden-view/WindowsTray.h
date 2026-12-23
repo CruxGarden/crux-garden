@@ -28,6 +28,21 @@ struct Queue {
         times.erase(times.begin(),first);
         return fresh;
     }
+
+    // Consume before notifying, even if the shell suppresses the alert.
+    // A slow shell call can span another deadline. Use the wall clock
+    // after it returns to compute the next message-loop wait in ms.
+    template<class Clock,class Notify>
+    unsigned dispatch(Clock now,Notify notify) {
+        if (take(now())) notify(sound);
+        const auto target=next();
+        if (!target) return 0;
+        const Second delay=target-now();
+        if (delay<=0) return 0;
+        // MsgWaitForMultipleObjectsEx excludes sleep on Windows 8+.
+        // Keep the fallback recheck inside the 15-second freshness window.
+        return delay>5 ? 5000 : unsigned(delay*1000);
+    }
 };
 
 #ifdef _WIN32

@@ -378,7 +378,9 @@ Item {
             focused("companionSetup")
             keyClick(Qt.Key_Select)
             focused("companionCheckApproval")
-            compare(control("companionSetupCommand").text,"sudo crux-approve-client")
+            compare(control("companionSetupCommand").text,"tvsetup")
+            verify(control("companionSetupIntro").text.includes("Ctrl+Alt+F2"))
+            verify(control("companionSetupFinish").text.includes("sudo crux-approve-client"))
             const number={heroic:1,steam:2,retroarch:3,jellyfin:4}[data.id]
             verify(control("companionSetupChoice").text.startsWith("Choose "+number+" for "+panel.labels[data.id]))
             for (const name of ["companionSetupCommand","companionSetupChoice","companionCheckApproval"]) fullyVisible(name)

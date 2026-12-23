@@ -28,6 +28,10 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 23 · Owner shortcut.** The [VT2 login shortcut](../../os/poc/tv-setup.sh) offers `tvsetup` to an interactive Bash administrator on the second console. Login never reads an extra answer or opens an offer. Typing the command replaces that login shell with a fresh sudo check for the fixed, argument-free menu. The owner still chooses the app on the trusted console and reviews the complete transaction. When the helper ends, the replaced login shell cannot leave an administrator prompt behind. Keep the full command available on other shells and older systems. Verify logout on the real TV. A keyboard is still required.
+
+The [isolated terminal checks](../../os/poc/test_tv_setup.py) substitute a private terminal, synthetic groups and a fake executable. They check no automatic approval, no shortcut on unrelated logins, argument and redirection refusal, and no shell resumption. Both image builds check for a root-owned, non-setuid helper and protected profile script. Do not give the shared TV account or a paired phone sudo rights.
+
 **December 23 · After installation.** On short TV screens where Open would hide essential text, the [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) provides D-pad stops for first-launch and return instructions. OK over those stops is inert. Left exits directly. The [Qt tests](../../apps/home-desktop/tests/tst_heroic.qml) cover all four clients. The trusted console still owns consent. The shared controller alone cannot establish who is holding it.
 
 **December 23 · Short screens.** The [confirmation action](../../apps/home-desktop/garden-view/CompanionPanel.qml) wraps the full client name and repeats the remaining approval time when focusing Install would scroll the countdown offscreen. The [controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover resizing, expiry and withdrawal. Losing approval returns focus to Check again. The next press cannot start an installation.

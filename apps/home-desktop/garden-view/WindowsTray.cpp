@@ -122,20 +122,17 @@ void run() {
     const auto stop=session.handle();
     ULONGLONG finishing=0;
     while (IsWindow(window) && session.active()) {
-        const auto stamp=now();
-        if (pending.take(stamp) && session.active()) {
+        const auto nextWait=pending.dispatch(now,[&](bool sound) {
+            if (!session.active()) return;
             icon.uFlags=NIF_INFO | NIF_REALTIME;
-            icon.dwInfoFlags=NIIF_INFO | NIIF_RESPECT_QUIET_TIME | (pending.sound ? 0 : NIIF_NOSOUND);
+            icon.dwInfoFlags=NIIF_INFO | NIIF_RESPECT_QUIET_TIME | (sound ? 0 : NIIF_NOSOUND);
             lstrcpynW(icon.szInfoTitle,L"Crux Garden",64);
             lstrcpynW(icon.szInfo,L"A timer or reminder is due.",256);
-            // Consume before requesting delivery. Never retry even if suppressed.
             if (Shell_NotifyIconW(NIM_MODIFY,&icon)) finishing=GetTickCount64()+12000;
-        }
+        });
         const auto ticks=GetTickCount64();
         if (!pending.next() && finishing<=ticks) break;
-        const Second delay=pending.next()-stamp;
-        const DWORD wait=pending.next() ? (delay>30 ? 30000 : DWORD(delay*1000))
-                                        : DWORD(finishing-ticks);
+        const DWORD wait=pending.next() ? nextWait : DWORD(finishing-ticks);
         const auto result=MsgWaitForMultipleObjectsEx(1,&stop,wait,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         if (result==WAIT_OBJECT_0 || result==WAIT_FAILED) break;
         MSG message{};

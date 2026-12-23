@@ -23,7 +23,9 @@ internal class AgendaMonth(
     val weeks = (offset + first.lengthOfMonth() + 6) / 7
     fun move(months: Long): LocalDate = first.plusMonths(months)
     fun day(milliseconds: Long): LocalDate = Instant.ofEpochMilli(milliseconds).atZone(zone).toLocalDate()
-    fun scheduleDate(defaultTime: Long, now: Long): Long {
+    fun scheduleDate(now: Long): Long {
+        // Month suggests one elapsed hour, even if the clocks change.
+        val defaultTime = (now / 60_000 + 60) * 60_000
         // Preserve the exact instant across a repeated hour. If the usual
         // lead time crosses midnight, use the last minute of Today.
         if (day(defaultTime) == selected) return defaultTime

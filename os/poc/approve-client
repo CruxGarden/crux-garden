@@ -139,7 +139,7 @@ def offer(key, recheck, lifetime):
             print('Leave this command running. Press Ctrl+Alt+F1 to return to Home.')
             print('Choose Check approval or Check again, then Install and confirm.')
             print('Ctrl+C cancels only before TV confirmation.')
-            print('Afterwards, press Ctrl+Alt+F2 and sign out.', flush=True)
+            print('Afterwards, check Ctrl+Alt+F2. Sign out if a shell remains.', flush=True)
             peer = serve(listener, tv.pw_uid, key, recheck)
             if peer is not None:
                 return lifetime.enter_context(peer)

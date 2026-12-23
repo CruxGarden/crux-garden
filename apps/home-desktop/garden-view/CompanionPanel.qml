@@ -571,7 +571,7 @@ C.Popup {
                 }
                 GuideStep {
                     id:setupIntro; objectName:"companionSetupIntro"
-                    text:"With a keyboard, press Ctrl+Alt+F2, sign in as the administrator and run"
+                    text:"Press Ctrl+Alt+F2 on a keyboard. Sign in as administrator. At the prompt, type"
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:command
                 }
@@ -581,7 +581,7 @@ C.Popup {
                     GuideStep {
                         id:command; objectName:"companionSetupCommand"
                         x:12; y:12; width:parent.width-24
-                        text:panel.showingSetup && panel.canSetup ? "sudo crux-approve-client" : ""
+                        text:panel.showingSetup && panel.canSetup ? "tvsetup" : ""
                         KeyNavigation.up:setupIntro
                         KeyNavigation.down:setupChoice
                     }
@@ -592,7 +592,7 @@ C.Popup {
                     KeyNavigation.down:setupFinish.separate ? setupFinish : setupCheck
                     text:panel.showingSetup && panel.canSetup ?
                         "Choose "+panel.setupNumbers[panel.client]+" for "+panel.labels[panel.client]+
-                        ". Review Flathub and the app permissions. Leave the command running. After approval, press Ctrl+Alt+F1 and confirm here within three minutes." : ""
+                        ". Review the source and permissions. After approval, press Ctrl+Alt+F1 and confirm here within three minutes." : ""
                 }
                 GuideStep {
                     id:setupFinish; objectName:"companionSetupFinish"
@@ -602,7 +602,7 @@ C.Popup {
                     KeyNavigation.down:setupCheck
                     text:(panel.setupMissed ? "No approval yet. " : "")+
                          (panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "Choose Check approval to check again. ")+
-                         "After installation or cancellation, sign out on Ctrl+Alt+F2."
+                         "If tvsetup is unavailable, run sudo crux-approve-client and sign out on Ctrl+Alt+F2 when finished."
                 }
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"

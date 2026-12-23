@@ -501,6 +501,8 @@ top layer alongside the Files panel.
 
 AC-household-controls-5 checks Smart Home setup under every light and weather combination. The desktop and TV fixtures move focus between the address, token and action. A field using the brighter focus fill must use the corresponding dark text for both input and placeholder. The browser keeps its editing outline and tests the focused button with Tab. The trial never submits credentials.
 
+The phone Calendar logic checks use two fixed instants on November 3, 2024 in Los Angeles. At 07:30 and 08:30 UTC, Month suggests the next elapsed hour. Both suggestions display 01:30 and must save an hour apart. The tests exercise [Swift](../../apps/home-ios/tests/AgendaMonthCheck.swift) and [Kotlin](../../apps/home-android/tests/AgendaMonthCheck.kt) date logic. The desktop and browser exercise the full save through AC-calendar-12. Keep the mobile UI case open until paired trials can verify the picker and outbound request across both instants.
+
 The shorter Calendar-only phone checks sample the panel, text and selected tab on each phone in clear Daylight. Restrict the sample to the Calendar heading and its controls so a match in the underlying Library cannot hide a regression. The desktop and browser Month tests exercise an owner-confirmed snooze across dates. The browser check sets its own clock twenty minutes behind Home and verifies the ten-minute delay and keyboard focus on the saved date.
 
 The [lighting checks](../../parity/features/lighting.json) compare eight points
