@@ -55,6 +55,16 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     private val dialogs = WeakHashMap<AlertDialog, Unit>()
     private var menu = WeakReference<Choices>(null)
 
+    // Atlas keeps the pearl visible inside a focus outline. A local-time
+    // change can arrive while the same node still has keyboard focus.
+    private class AtlasRing : GradientDrawable()
+    fun atlasRing(view: View): GradientDrawable = AtlasRing().apply {
+        val density = view.resources.displayMetrics.density
+        cornerRadius = 20 * density
+        setColor(Color.TRANSPARENT)
+        setStroke((2 * density).roundToInt(), active)
+    }
+
     // Update the mounted controls without rebuilding forms, dismissing reviews or moving focus.
     fun replace(previous: LightingStyle, view: View) {
         replaceView(previous, view)
@@ -63,6 +73,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     }
 
     private fun replaceView(previous: LightingStyle, view: View) {
+        if (view.foreground is AtlasRing) view.foreground = atlasRing(view)
         (view.background as? GradientDrawable)?.let { fill ->
             val colors = fill.color
             when {

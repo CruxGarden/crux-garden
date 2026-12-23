@@ -753,7 +753,8 @@ C.Popup {
                                 visible:row.modelData.revision!==undefined && !row.modelData.timerSeconds
                                 enabled:!panel.busy
                                 onClicked:panel.startSchedule(row.modelData) }
-                            Action { text:row.modelData.kind==="task"?"Complete":"Dismiss"; visible:row.modelData.due || row.modelData.kind==="task"
+                            Action { objectName:"finish_"+row.modelData.id; text:row.modelData.kind==="task"?"Complete":"Dismiss"
+                                visible:row.modelData.due || row.modelData.kind==="task"
                                 onClicked:panel.handle(row.modelData,row.modelData.kind==="task"?"complete":"dismiss") }
                             Action { objectName:"snooze_"+row.modelData.id; text:"Snooze 10 min"; visible:!!row.modelData.due; onClicked:panel.handle(row.modelData,"snooze") }
                             Action { text:row.modelData.repeat==="none"?"Cancel":"Cancel series"; onClicked:panel.handle(row.modelData,"cancel") }

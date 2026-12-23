@@ -29,6 +29,28 @@ public enum GardenLighting: String, CaseIterable {
     }
 }
 
+struct GardenPalette: Decodable {
+    struct Swatch: Decodable {
+        let rgb: UInt32
+        init(from decoder: Decoder) throws {
+            let input = try decoder.singleValueContainer()
+            let hex = try input.decode(String.self)
+            guard hex.count == 6, let value = UInt32(hex, radix: 16) else {
+                throw DecodingError.dataCorruptedError(in: input, debugDescription: "Expected RRGGBB")
+            }
+            rgb = value
+        }
+    }
+    let panel, action, field, ink, quiet, rest, active, activeInk, hover, pressed: Swatch
+
+    static func buttonDetail(enabled: Bool, focused: Bool) -> KeyPath<GardenPalette, Swatch> {
+        enabled && focused ? \.activeInk : \.quiet
+    }
+
+    // Atlas captions sit outside the pearl's keyboard focus fill.
+    static let atlasCaption = (ink: \GardenPalette.ink, fill: \GardenPalette.field)
+}
+
 struct SolarStop: Decodable {
     let hour: Double
     let key: String

@@ -24,7 +24,6 @@
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
-#include <QDateTime>
 #endif
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
@@ -342,18 +341,15 @@ public:
     }
 #ifdef HOME_QUIT_ALERTS
     QuitAlerts quitAlerts;
-    bool canNotifyAfterExit=false, quitSound=false;
+    std::optional<QuitAlerts::Shutdown> quitHandoff;
 #endif
     ~FileSession() {
         flushPlayback(true);
         child.disconnect(this);
 #ifdef HOME_QUIT_ALERTS
-        const bool exportAlerts=canNotifyAfterExit && quitAlerts.state()=="enabled" &&
+        const bool exportAlerts=quitHandoff && quitAlerts.state()=="enabled" &&
             !expectedProfile.isEmpty() && child.state()==QProcess::Running;
-        // Capture the exact start of shutdown before draining the owner.
-        // Only the OS handoff rounds deadlines to whole UTC seconds.
-        const auto requestedAt=exportAlerts ? QDateTime::currentMSecsSinceEpoch() : 0;
-        if (exportAlerts) child.write(quitAlertRequest(requestedAt));
+        if (exportAlerts) child.write(quitHandoff->request());
 #endif
         child.closeWriteChannel();
         if (child.state()!=QProcess::NotRunning && !child.waitForFinished(4000)) {
@@ -363,7 +359,7 @@ public:
 #ifdef HOME_QUIT_ALERTS
         if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
             if (const auto plan=readQuitPlan(child.readAllStandardOutput()))
-                quitAlerts.schedule(*plan,quitSound,requestedAt/1000);
+                quitAlerts.schedule(*plan,quitHandoff->sound,quitHandoff->requestedAtMs/1000);
         }
 #endif
     }

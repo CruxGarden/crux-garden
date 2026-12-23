@@ -43,6 +43,18 @@ test('the Qt weather task carries its own strict test command', () => {
   assert.ok(task.writeOnly.includes('tools/parity/probes/home.h'));
 });
 
+test('Calendar on Home requires the same four owner journeys on desktop and web', () => {
+  const { rows } = run(0, 'plan', '--feature', 'calendar-owner', '--level', 'ui');
+  for (const target of ['desktop', 'web']) {
+    const required = rows.filter(row => row.target === target && row.required);
+    assert.deepEqual(required.map(row => row.test).sort(),
+      ['calendar-edit', 'retry-save', 'schedule', 'timer-sound']);
+    assert.ok(required.every(row => row.status === 'required'));
+  }
+  const [qt] = run(0, 'dispatch', '--feature', 'calendar-owner', '--role', 'qt');
+  assert.ok(qt.writeOnly.includes('tools/parity/probes/owner/'));
+});
+
 test('personal Files assigns shared outcomes with separate client and test paths', () => {
   const jobs = run(0, 'dispatch', '--feature', 'personal-files');
   const owners = {

@@ -208,9 +208,7 @@ class GardenTrial : Activity() {
         setOnClickListener { run() }
         if (!graphNode) style.control(this, segmented = segmented)
         else setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) Plasma.fill(Color.TRANSPARENT, dp(20).toFloat()).apply {
-                setStroke(dp(2), style.active)
-            } else null
+            view.foreground = if (focused) style.atlasRing(view) else null
         }
     }
 

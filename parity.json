@@ -10,6 +10,7 @@
         "experiments/plasma-daylight/",
         "tools/parity/probes/home.h",
         "tools/parity/probes/household.cjs",
+        "tools/parity/probes/owner/",
         "tools/parity/household_qt.py",
         "tools/parity/probes/garden.h",
         "tools/home-runtime/home.test.cjs"
@@ -257,6 +258,20 @@
       "target": "android->desktop",
       "environment": "Kotlin Android emulator with a disposable Home owner and local test appliances",
       "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar-owner",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Quick Test on macOS with a temporary Home profile and native FileSession",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
+      "feature": "calendar-owner",
+      "level": "ui",
+      "target": "web",
+      "environment": "Chromium with the bundled Home owner in an isolated directory",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
     },
     {
       "feature": "household",

@@ -209,6 +209,17 @@ private struct Saved: Decodable {
   let history: History?
 }
 
+private extension EnvironmentValues {
+  @Entry var plasmaButtonDetail: Color = .primary
+}
+
+struct PlasmaButtonDetail: View {
+  @Environment(\.plasmaButtonDetail) private var color
+  let text: String
+
+  var body: some View { Text(text).font(.footnote).foregroundStyle(color) }
+}
+
 struct PlasmaButton: ButtonStyle {
   let style: LightingStyle
   var compact = false
@@ -240,6 +251,8 @@ struct PlasmaButton: ButtonStyle {
         .padding(.horizontal, options.compact ? 0 : 16)
         .frame(minWidth: 44, minHeight: 44)
         .foregroundStyle(options.style.color(!enabled ? \.quiet : focused ? \.activeInk : \.ink))
+        .environment(\.plasmaButtonDetail, options.style.color(
+          GardenPalette.buttonDetail(enabled: enabled, focused: focused)))
         .background(background, in: Capsule())
         .contentShape(Capsule())
         .onHover { hovered = $0 }
@@ -686,7 +699,7 @@ struct LinkedHome: View {
               Pearl(item: child.pearl, diameter: 18)
               VStack(alignment: .leading, spacing: 3) {
                 Text(child.title)
-                if !path.isEmpty { Text(path).font(.footnote).foregroundStyle(quiet) }
+                if !path.isEmpty { PlasmaButtonDetail(text: path) }
               }
               Spacer()
               Image(systemName: "chevron.right")

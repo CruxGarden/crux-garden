@@ -47,6 +47,17 @@ public:
             retry.start(100*retries);
         }
     }
+    struct Shutdown {
+        qint64 requestedAtMs;
+        bool sound;
+        QByteArray request() const { return quitAlertRequest(requestedAtMs); }
+    };
+    // Qt stops serving the Calendar clock at aboutToQuit. Other components
+    // can take time to stop before FileSession drains the private pipe.
+    std::optional<Shutdown> beginShutdown(bool linked,bool sound) const {
+        if (!linked || !ownerReady || status!="enabled") return std::nullopt;
+        return Shutdown{QDateTime::currentMSecsSinceEpoch(),sound};
+    }
     void schedule(const QJsonArray &seconds,bool sound,qint64 requested=0) {
         if (status!="enabled" || seconds.size()>32) return;
         const auto now=QDateTime::currentSecsSinceEpoch();

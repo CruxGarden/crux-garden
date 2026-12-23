@@ -638,8 +638,8 @@ int main(int argc, char **argv) {
 #ifdef HOME_QUIT_ALERTS
     if (personal && !checkingNavigation && !args.contains("--silent")) {
         QObject::connect(&app,&QCoreApplication::aboutToQuit,window,[window,&session] {
-            session.canNotifyAfterExit=window->property("linked").toBool();
-            session.quitSound=!window->property("muted").toBool();
+            session.quitHandoff=session.quitAlerts.beginShutdown(
+                window->property("linked").toBool(),!window->property("muted").toBool());
         });
     }
 #endif

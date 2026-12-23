@@ -287,8 +287,7 @@ private struct Explorer: View {
                             Pearl(item: item, diameter: 19)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.title).font(.body.weight(.medium))
-                                Text(sample.details[item.id]?.type ?? "Garden")
-                                    .font(.footnote).foregroundStyle(quiet)
+                                PlasmaButtonDetail(text: sample.details[item.id]?.type ?? "Garden")
                             }
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote)
@@ -531,6 +530,9 @@ struct PearlGraph: View {
                   Text(node.title).lineLimit(1).truncationMode(.middle).font(
                     .footnote.weight(.medium)
                   )
+                  .foregroundStyle(style.color(GardenPalette.atlasCaption.ink))
+                  .padding(.horizontal, 4)
+                  .background(style.color(GardenPalette.atlasCaption.fill), in: RoundedRectangle(cornerRadius: 8))
                   .multilineTextAlignment(.center).frame(width: size.width * 0.33)
                   .fixedSize(horizontal: false, vertical: true)
                   .offset(y: 39)

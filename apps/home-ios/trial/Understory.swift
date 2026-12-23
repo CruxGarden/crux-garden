@@ -4,20 +4,7 @@ import SwiftUI
 /// The bundled Qt palette already includes the weather adjustment. Never
 /// blend an extra veil of scene color into a panel or control.
 struct LightingStyle: Decodable {
-  struct Swatch: Decodable {
-    let rgb: UInt32
-    init(from decoder: Decoder) throws {
-      let input = try decoder.singleValueContainer()
-      let hex = try input.decode(String.self)
-      guard hex.count == 6, let value = UInt32(hex, radix: 16) else {
-        throw DecodingError.dataCorruptedError(in: input, debugDescription: "Expected RRGGBB")
-      }
-      rgb = value
-    }
-  }
-  struct Palette: Decodable {
-    let panel, action, field, ink, quiet, rest, active, activeInk, hover, pressed: Swatch
-  }
+  typealias Palette = GardenPalette
   private struct Weather: Decodable {
     let rain, storm, snow: Palette
   }
@@ -84,7 +71,7 @@ struct LightingStyle: Decodable {
     return style
   }
 
-  func color(_ key: KeyPath<Palette, Swatch>) -> Color {
+  func color(_ key: KeyPath<Palette, Palette.Swatch>) -> Color {
     let start = colors[keyPath: key].rgb
     let value = transition.map { $0.0.rgb(start, $0.1[keyPath: key].rgb) } ?? start
     return Color(.sRGB, red: Double(value >> 16) / 255,

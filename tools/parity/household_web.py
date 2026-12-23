@@ -17,7 +17,8 @@ def observe(work, feature):
         "personal-files": "^Files (preview|history)",
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
-        "household": "^Calendar|^Appliance access",
+        "calendar-owner": "^Calendar and Smart Home|^Calendar timer sound",
+        "household": "^Calendar permission|^Appliance access|^Calendar sound follows",
         "household-controls": "^Gyro speech|^Calendar and Smart Home|^Home uses Qt surfaces",
         "weather": "^Weather follows",
     }[feature]

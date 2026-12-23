@@ -89,6 +89,7 @@ Item {
             if (runningClient) status="running"
             else if (installingClient===id) status="installing"
             else if (unseenFailure===id) { unseenFailure=""; status="installFailed" }
+            else if (offer.missing) status="missing"
             else if (held!==id) status="ready"
             else status=installingClient ? "missing" : offer.pending ? "checking" : "approved"
         }
@@ -282,6 +283,56 @@ Item {
             compare(session.installs,0)
             compare(session.launches,0)
         }
+        function test_tvEarlyApprovalCheck_data() {
+            return [{tag:"no listener",area:"music",id:"jellyfin"},
+                    {tag:"late miss",area:"games",id:"steam",late:true},
+                    {tag:"at owner console",area:"films",id:"jellyfin",late:true,away:true},
+                    {tag:"moved to Back",area:"films",id:"jellyfin",late:true,back:true}]
+        }
+        function test_tvEarlyApprovalCheck(data) {
+            const session=root.appHandoff
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            session.status="missing"
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            tryCompare(session,"setupProbes",1,500)
+            session.held=data.id
+            session.offer={valid:true,missing:!data.late,pending:data.late}
+            keyClick(Qt.Key_Select)
+            if (data.late) {
+                compare(session.status,"checking")
+                if (data.back) keyClick(Qt.Key_Up)
+                if (data.away) root.active=false
+                session.status="missing"
+            }
+            wait(0)
+            compare(session.setupProbes,1)
+            if (data.back) {
+                focused("companionBack")
+                verify(!panel.showingSetup && !session.waiting)
+            } else {
+                if (data.away) {
+                    verify(!session.waiting && !panel.waitingForApproval)
+                    root.active=true
+                }
+                verify(panel.showingSetup && panel.waitingForApproval)
+                focused("companionCheckApproval")
+                if (!data.away) verify(control("companionSetupFinish").text.includes("No approval yet"))
+                if (data.late && !data.away) {
+                    root.active=false
+                    root.active=true
+                }
+                tryCompare(session,"setupProbes",2,data.late ? 500 : 4000)
+                session.offer={valid:true}
+                session.replyToSetup()
+                focused("companionOpen")
+                verify(panel.approved && !panel.reviewingInstall)
+            }
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
         function test_tvManualCheckAfterLimit() {
             const session=root.appHandoff
             tv("films")
@@ -303,6 +354,12 @@ Item {
             wait(50)
             compare(session.setupProbes,2)
             verify(!session.waiting && !panel.approved)
+            session.offer.missing=true
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            compare(panel.setupChecks,panel.setupCheckLimit)
+            verify(!session.waiting && !panel.approved)
+            session.offer.missing=false
             keyClick(Qt.Key_Select)
             focused("companionOpen")
             verify(panel.approved && !panel.reviewingInstall)

@@ -61,6 +61,7 @@ C.Popup {
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
     property bool checkingSetup:false
+    property bool setupMissed:false
     // A catalog refresh can hide a client or put a different app in its row.
     property string setupClient:""
     onChoicesChanged:if (opened && setupClient && choices[current]!==setupClient) close()
@@ -76,9 +77,13 @@ C.Popup {
     property int setupChecks:0
     readonly property int setupCheckLimit:60
     readonly property bool waitingForApproval:showingSetup && canSetup && opened && host.active && setupCheck.activeFocus
-    onWaitingForApprovalChanged:if (!waitingForApproval) appHandoff?.checkSetupOffer(false)
+    onWaitingForApprovalChanged:if (!waitingForApproval) {
+        setupMissed=false
+        appHandoff?.checkSetupOffer(false)
+    }
     Timer {
-        interval:3000; repeat:true; triggeredOnStart:true
+        // A manual check just returned. Wait one interval before probing again.
+        interval:3000; repeat:true; triggeredOnStart:!panel.setupMissed
         running:panel.waitingForApproval && panel.setupChecks<panel.setupCheckLimit
         onTriggered:{
             if (!running) return
@@ -185,6 +190,16 @@ C.Popup {
         reviewingInstall=false
         focusTV()
     }
+    function restoreSetupAfterMiss() {
+        if (!checkingSetup || status!=="missing" || appHandoff.installingClient || !opened ||
+            setupClient!==client || !view.focus) return false
+        checkingSetup=false
+        // Returning from the owner console still needs an immediate check.
+        setupMissed=host.active
+        showingSetup=true
+        focusTV()
+        return true
+    }
     function focusTV() {
         if (!television || !opened || !host.active) return
         if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
@@ -263,6 +278,7 @@ C.Popup {
     onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
     onCanResumeChanged:if (running) followTVState(canResume)
     onStatusChanged:if (television && opened) {
+        if (restoreSetupAfterMiss()) return
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
         const foundDeployment=(showingSetup || checkingSetup) && setupClient===client && status==="ready"
         if (status!=="checking") checkingSetup=false
@@ -580,7 +596,8 @@ C.Popup {
                     quiet:true
                     KeyNavigation.up:setupChoice
                     KeyNavigation.down:setupCheck
-                    text:(panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "Choose Check approval to check again. ")+
+                    text:(panel.setupMissed ? "No approval yet. " : "")+
+                         (panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "Choose Check approval to check again. ")+
                          "After installation or cancellation, sign out on Ctrl+Alt+F2."
                 }
                 Choice {
@@ -593,6 +610,8 @@ C.Popup {
                         view.forceActiveFocus(Qt.TabFocusReason)
                         panel.checkingSetup=true
                         appHandoff.select(panel.role,panel.client)
+                        // No listener can return missing without changing status.
+                        if (panel.restoreSetupAfterMiss()) return
                         panel.checkingSetup=panel.status==="checking"
                         if (panel.status!=="checking") panel.focusAfterCheck(view)
                     }
@@ -789,6 +808,7 @@ C.Popup {
                                 if (panel.pendingRow>=0) { panel.choose(panel.pendingRow); return }
                                 if (!panel.canSetup) return
                                 panel.setupChecks=0
+                                panel.setupMissed=false
                                 panel.setupClient=panel.client
                                 panel.showingSetup=true
                                 // Start at the first instruction when the whole

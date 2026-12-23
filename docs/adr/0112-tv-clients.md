@@ -34,6 +34,8 @@ For three minutes any process under the shared TV user can accept this exact off
 
 When [the guide](../../apps/home-desktop/garden-view/CompanionPanel.qml) is taller than the TV viewport, open on the first instruction. Up and Down move between paragraphs and scroll a long paragraph with a line of overlap. OK on text takes no action. Returning from the console focuses Check approval. Confirmation opens on Cancel and the viewer can move up to read the app name and scope. Recheck the focused item after wrapping and resizing. The [small screen tests](../../apps/home-desktop/tests/tst_heroic.qml) exercise Jellyfin and Steam in Daylight.
 
+A manual **Check approval** before the owner is ready keeps the viewer in the guide. Continue checking within the original limit. If the viewer has moved to Back, a late reply leaves focus there. On return from the owner console, check immediately. Finding an approval still requires review and an explicit Install action.
+
 During the opening check, Cancel keeps focus and the second button reads **Checking approval…**. Install requires a matching reply for that review followed by a fresh selection. Pressing or holding Down while waiting cannot select Install later. Back or loss of focus clears that confirmation. Periodic checks alone cannot enable it.
 
 After review opens, the TV rechecks the original approval immediately, on return to Home and every three seconds while active. The client checks the original nonce and deadline. Losing the listener, a failed check or a replacement offer closes confirmation. A new approval requires a separate review. The owner helper makes the final decision if withdrawal coincides with Install.
