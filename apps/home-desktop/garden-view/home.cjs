@@ -107,12 +107,12 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
   };
 }
 
-async function browserCommand(owner, input, tag, shelf, ticket) {
+async function browserCommand(owner, input, tag, shelf, ticket, device) {
   if (!input && tag === '"' + owner.currentRevision() + '"') return [304];
   const windowed = !!shelf;
   async function write(msg) {
     const reply = ticket
-      ? await owner.browserWrite(msg, ticket, input.op)
+      ? await owner.browserWrite(msg, ticket, input.op, device)
       : await owner.request(msg);
     if (!reply || reply.progress) return [409];
     if (reply.error) return [422];
@@ -768,6 +768,12 @@ async function startHome(
           return send(400);
         }
       }
+      const ticket =
+        input &&
+        path === '/api/shelf' &&
+        (!phone || (phone.manage && phone.filesDevice))
+          ? req.headers['x-home-history']
+          : undefined;
       if (
         phone &&
         input &&
@@ -775,14 +781,13 @@ async function startHome(
           !(
             ['create', 'edit', 'syncTags'].includes(input.op) ||
             (phone.manage &&
-              ['rename', 'move', 'trash', 'restore'].includes(input.op))
+              ['rename', 'move', 'trash', 'restore'].includes(input.op)) ||
+            (ticket && ['undo', 'redo'].includes(input.op))
           ))
       )
         return send(403);
       if (input && queue && input.op !== 'edit') return send(409);
-      const [status, data] = await (
-        input && input.op !== 'edit' ? run : betweenItems
-      )(async () => {
+      const apply = async () => {
         if (phone && !phone.allowed()) return [403];
         const result = await browserCommand(
           owner,
@@ -791,14 +796,20 @@ async function startHome(
           path === '/api/shelf'
             ? { id, start, query, project: params.get('view') === 'files' }
             : undefined,
-          !phone && input && path === '/api/shelf'
-            ? req.headers['x-home-history']
-            : undefined,
+          ticket,
+          phone?.filesDevice,
         );
         // Even a rejected owner mutation advances its revision.
         if (input && [200, 422].includes(result[0])) changed();
         return result;
-      });
+      };
+      // Acquire the grant queue only once the file owner is ready. Revoking
+      // while a write waits denies it, and a committed change is never
+      // partially applied. The response still checks access before sending.
+      const submit = input && input.op !== 'edit' ? run : betweenItems;
+      const [status, data] = await submit(
+        phone && input ? () => grants.run(apply) : apply,
+      );
       send(status, JSON.stringify(data), 'application/json');
     } catch {
       send(500);

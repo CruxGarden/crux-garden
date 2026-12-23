@@ -64,6 +64,10 @@ jobs:
           "$RUNNER_TEMP/ios-review"
           kotlinc apps/home-android/trial/ReviewUpload.kt apps/home-android/tests/ReviewUploadCheck.kt -include-runtime -d "$RUNNER_TEMP/android-review.jar"
           java -jar "$RUNNER_TEMP/android-review.jar"
+      - name: Check Android Files history without a device
+        run: |
+          kotlinc apps/home-android/trial/FileHistory.kt apps/home-android/tests/FileHistoryCheck.kt -include-runtime -d "$RUNNER_TEMP/android-history.jar"
+          java -jar "$RUNNER_TEMP/android-history.jar"
       - name: Prepare the packaged browser client test
         run: |
           npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links

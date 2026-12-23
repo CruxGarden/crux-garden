@@ -20,8 +20,9 @@ PACKAGE = 'garden.crux.navigationtrial'
 LIGHTING_ONLY = os.environ.get('GARDEN_LIGHTING_TRIAL') == '1'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
+REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
-FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY and not REVIEW_ONLY and not LIGHTING_ONLY
+FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any((CALENDAR_ONLY, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -160,7 +161,7 @@ def connected(runtime, screen):
     from paired import paired_owner
     palettes = json.loads((ROOT / 'apps/home-scene/lighting.json').read_text())
 
-    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
+    def frame_pixels(bounds):
         # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
         # Verify large flat regions and solid glyph cores, not antialiased edges.
         raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
@@ -173,12 +174,23 @@ def connected(runtime, screen):
             # inside the actual menu row or editor, not the rest of Files.
             left, top, right, bottom = map(int, re.findall(r'\d+', bounds))
             pixels = b''.join(pixels[4*(y*width+left):4*(y*width+right)] for y in range(top, bottom))
+        return pixels
+
+    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
         palette = palettes[light]
         if weather != 'Clear':
             palette = palette['weather'][weather.lower()]
-        for key in keys:
-            if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80:
-                raise ValueError(f'Missing {light} {weather} {key} pixels')
+        # The accessibility tree can update before the compositor finishes
+        # fading the old surface. Require every token in one settled frame.
+        deadline = time.monotonic() + 4
+        while True:
+            pixels = frame_pixels(bounds)
+            missing = [key for key in keys if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80]
+            if not missing:
+                return
+            if time.monotonic() >= deadline:
+                raise ValueError(f'Missing {light} {weather} {missing} pixels')
+            time.sleep(.35)
 
     def action(label):
         time.sleep(.5)
@@ -308,12 +320,64 @@ def connected(runtime, screen):
         wait_for_text('Dewdrop')
         return initial, after
 
+    def replay_note():
+        action('Dewdrop')
+        branch = screen('history-branch','Dewdrop','Edit note')
+        if any(n['content-desc']=='Forward' for n in branch):
+            raise ValueError('New branch kept obsolete Forward history')
+        action('Edit note')
+        call('shell','input','keyevent','MOVE_END')
+        call('shell','input','text','fog')
+        call('shell','input','keyevent','HOME')
+        time.sleep(1)
+        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
+        screen('resume-draft','fogSilver','SAVE')
+        action('Save')
+        screen('conflict','fogSilver','Files changed. Copy your draft and refresh before trying again.')
+        action('Cancel')
+        action('Home options')
+        action('Refresh')
+        screen('current','Dewdrop','Golden')
+        action('Edit note')
+        call('shell','input','keyevent','MOVE_END')
+        call('shell','input','text','forest')
+        action('Save')
+        time.sleep(1)
+        screen('edit','Dewdrop','forestGolden')
+        action('Home options')
+        action('Undo note edit')
+        undone = wait_for_text('Golden')
+        undo_ok = any(n['text'] == 'Dewdrop' for n in undone) and not any(n['text'] == 'forestGolden' for n in undone)
+        action('Home options')
+        action('Redo note edit')
+        redone = wait_for_text('forestGolden')
+        redo_ok = any(n['text'] == 'Dewdrop' for n in redone) and not any(n['text'] == 'Golden' for n in redone)
+        action('Home options')
+        wait_for_text('Undo note edit')
+        call('shell','am','force-stop',PACKAGE)
+        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
+        time.sleep(2)
+        action('Dewdrop')
+        screen('persist','Dewdrop','forestGolden')
+        action('Home options')
+        restarted = wait_for_text('Trash')
+        reset = not any(n['text'].startswith(('Undo ', 'Redo ')) for n in restarted)
+        call('shell', 'input', 'keyevent', 'BACK')
+        print('FILE_REPLAY_UI ' + json.dumps([undo_ok, redo_ok, reset]))
+        if not (undo_ok and redo_ok and reset):
+            raise ValueError('Unexpected managed Files replay or session state')
+        print('Android relaunch passed')
+
     with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
-                      lighting_only=LIGHTING_ONLY) as owner:
+                      lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if REPLAY_ONLY:
+            replay_note()
+            owner.step('replay-check')
+            return
         if LIGHTING_ONLY:
             # Only this freshly booted AVD changes zones. Shift the virtual
             # local hour from early night to the flat part of Daylight.
@@ -674,35 +738,7 @@ def connected(runtime, screen):
         root = screen('library-return','Library','Dewdrop')
         if not any(n['content-desc']=='Forward' for n in root):
             raise ValueError('No Forward history after Back')
-        action('Dewdrop')
-        branch = screen('history-branch','Dewdrop','Edit note')
-        if any(n['content-desc']=='Forward' for n in branch):
-            raise ValueError('New branch kept obsolete Forward history')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','fog')
-        call('shell','input','keyevent','HOME')
-        time.sleep(1)
-        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
-        screen('resume-draft','fogSilver','SAVE')
-        action('Save')
-        screen('conflict','fogSilver','Files changed. Copy your draft and refresh before trying again.')
-        action('Cancel')
-        action('Home options')
-        action('Refresh')
-        screen('current','Dewdrop','Golden')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','forest')
-        action('Save')
-        time.sleep(1)
-        screen('edit','Dewdrop','forestGolden')
-        call('shell','am','force-stop',PACKAGE)
-        call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
-        time.sleep(2)
-        action('Dewdrop')
-        screen('persist','Dewdrop','forestGolden')
-        print('Android relaunch passed')
+        replay_note()
         action('Graph')
         screen('graph','Dewdrop','Meta')
         action('Meta')

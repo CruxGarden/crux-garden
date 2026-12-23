@@ -1199,7 +1199,8 @@ async function openFiles(
       }
       return canOrganize();
     }
-    // Only the last local writing tab can replay its own uninterrupted run.
+    // Only the last writing tab or paired organizer can replay its own
+    // uninterrupted run. A ticket alone cannot cross a pairing boundary.
     // Key by the actual bounded stack entries. Never copy note bodies or
     // expose an inverse command (or another client's stack) to the browser.
     let browserHistory;
@@ -3376,9 +3377,10 @@ async function openFiles(
           return { text: detail.text, truncated: !!detail.truncated };
         return {};
       },
-      async browserWrite(msg, ticket, action) {
+      async browserWrite(msg, ticket, action, device) {
         const entries =
           browserHistory?.ticket === ticket &&
+          browserHistory?.device === device &&
           browserHistory?.revision === revision
             ? browserHistory.entries
             : new WeakMap();
@@ -3396,7 +3398,7 @@ async function openFiles(
         if (result.error || result.progress) return result;
         const entry = to.at(-1);
         if (entry?.length && entry !== previous) entries.set(entry, label);
-        browserHistory = { ticket: randomUUID(), revision, entries };
+        browserHistory = { ticket: randomUUID(), device, revision, entries };
         return {
           ...result,
           history: {

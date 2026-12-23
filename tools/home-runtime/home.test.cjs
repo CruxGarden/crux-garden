@@ -2540,7 +2540,7 @@ async function phoneSession(
     edit: true,
   });
   const [, host, port, pin, code] = invite.code.split(':');
-  function call(path, token, data) {
+  function call(path, token, data, ticket) {
     return new Promise((resolve, reject) => {
       const r = https.request(
         {
@@ -2551,6 +2551,7 @@ async function phoneSession(
           rejectUnauthorized: false,
           agent: false,
           headers: {
+            ...(ticket ? { 'X-Home-History': ticket } : {}),
             Authorization: 'Bearer ' + token,
             'Content-Type': 'application/json',
           },
@@ -6301,4 +6302,108 @@ test('Browser history can only reverse unbroken edits in the same local tab', as
     409,
   );
   assert.equal((await get()).items.find((i) => i.id === id).text, 'Native');
+});
+
+test('Files history is scoped to one active organizer, never to another phone or a browser', async (t) => {
+  const session = await phoneSession(t, { manage: true });
+  const { devices, call, host, code } = session;
+  const { token } = await call('/api/pair', code, {});
+  const joinPhone = async (name, manage) => {
+    const invite = await devices({
+      op: 'invite',
+      host,
+      name,
+      manage,
+      edit: true,
+    });
+    return (await call('/api/pair', invite.code.split(':').pop(), {})).token;
+  };
+  const other = await joinPhone('Other', true),
+    editor = await joinPhone('Editor', false);
+  const shelf = '/api/shelf';
+  const first = await call(shelf, token);
+  const create = {
+    op: 'create',
+    id: first.items[0].id,
+    garden: false,
+    title: 'Leaf',
+    text: 'Green',
+    revision: first.revision,
+  };
+  const saved = await call(shelf, token, create, 'start');
+  assert.equal(saved.status, 200);
+  assert.equal(saved.history.undo, 'create');
+  const { ticket } = saved.history;
+  const undo = { op: 'undo', revision: saved.revision };
+  assert.equal((await call(shelf, token)).history, undefined);
+  assert.equal((await call(shelf, editor, undo, ticket)).status, 403);
+  assert.equal((await call(shelf, other, undo, ticket)).status, 409);
+  assert.equal((await call(shelf, token, undo)).status, 403);
+  assert.equal(
+    (await call(shelf, token, { ...undo, id: saved.focus }, ticket)).status,
+    400,
+  );
+  const { origin, hash } = new URL(session.home.url);
+  const local = async (body, key) =>
+    fetch(origin + shelf, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + hash.slice(1),
+        'Content-Type': 'application/json',
+        'X-Home-History': key,
+      },
+      body: JSON.stringify(body),
+    });
+  assert.equal((await local(undo, ticket)).status, 409);
+  const removed = await call(shelf, token, undo, ticket);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.history.redo, 'create');
+  assert.ok(!removed.items.some((row) => row.id === saved.focus));
+  const redo = { op: 'redo', revision: removed.revision };
+  assert.equal((await call(shelf, token, redo, ticket)).status, 409);
+  const restored = await call(shelf, token, redo, removed.history.ticket);
+  assert.equal(restored.focus, saved.focus);
+  assert.equal(
+    restored.items.find((row) => row.id === saved.focus).text,
+    'Green',
+  );
+  const { id } = (await devices()).devices.find((d) => d.name === 'Phone');
+  await devices({ op: 'revoke', id });
+  const again = await joinPhone('Phone', true);
+  const latest = { ...undo, revision: restored.revision };
+  assert.equal(
+    (await call(shelf, token, latest, restored.history.ticket)).status,
+    403,
+  );
+  assert.equal(
+    (await call(shelf, again, latest, restored.history.ticket)).status,
+    409,
+  );
+  const edited = await call(
+    shelf,
+    editor,
+    { op: 'edit', id: saved.focus, text: 'Rain', revision: latest.revision },
+    'start',
+  );
+  assert.equal(edited.status, 200);
+  assert.equal(edited.history, undefined);
+  const web = await (
+    await local(
+      { ...create, title: 'Local', revision: edited.revision },
+      'start',
+    )
+  ).json();
+  assert.equal(
+    (
+      await call(
+        shelf,
+        again,
+        { ...undo, revision: web.revision },
+        web.history.ticket,
+      )
+    ).status,
+    409,
+  );
+  assert.equal((await call('/api/agenda', again, { op: 'list' })).status, 403);
+  assert.equal((await call('/api/lights', again, { op: 'list' })).status, 403);
 });

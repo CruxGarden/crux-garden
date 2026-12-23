@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Optional game and media clients on TV
 
+Install one client at a time. If another installation is in progress in this Home session, use **View installation** in Games or follow the message to the other shelf. You can still open installed apps. When the installation finishes or fails, **Owner setup** returns for the next app.
+
 The [image recipe](Containerfile.deps) includes Flatpak and checks the host tools and user services. It adds no Flatpak remotes, games, storefronts or media clients. The owner chooses trusted system installations and reviews their permissions from VT2. Use `flatpak list --system --app` to check them. An installation private to the owner's account is invisible to Home. Check client availability for the CPU separately, especially on ARM.
 
 [The session](session) keeps Home running as the unprivileged TV account. [Cage](https://github.com/cage-kiosk/cage/blob/v0.3.1/cage.1.scd) displays one app at a time. Wayland clients use its native display and X11 clients use its on-demand Xwayland display. Fedora’s Cage builds for [x86_64](https://kojipkgs.fedoraproject.org/packages/cage/0.3.1/1.fc44/data/logs/x86_64/build.log) and [aarch64](https://kojipkgs.fedoraproject.org/packages/cage/0.3.1/1.fc44/data/logs/aarch64/build.log) enable Xwayland. The launcher passes display settings to the TV user’s D-Bus and systemd services, selects the [GTK portal](https://flatpak.github.io/xdg-desktop-portal/docs/portals.conf.html) for Crux Garden and requests PipeWire, PulseAudio compatibility and WirePlumber. Failures leave Home usable. Keep clients separate from the owner console and retain the private TV profile.

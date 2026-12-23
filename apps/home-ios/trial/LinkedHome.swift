@@ -55,7 +55,9 @@ private struct Link: Codable {
     values[kSecValueData as String] = try JSONEncoder().encode(self)
     guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw LinkError.storage }
   }
-  func call<T: Decodable>(_ path: String, body: [String: Any]? = nil) async throws -> T {
+  func call<T: Decodable>(
+    _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil
+  ) async throws -> T {
     guard let url = URL(string: address + path) else { throw LinkError.code }
     var request = URLRequest(url: url, timeoutInterval: 18)
     request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -63,6 +65,9 @@ private struct Link: Codable {
       request.httpMethod = "POST"
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      if path == "/api/shelf", edit, manage == true {
+        request.setValue(historyTicket ?? "start", forHTTPHeaderField: "X-Home-History")
+      }
     }
     let session = URLSession(
       configuration: .ephemeral, delegate: HomeTrust(pin), delegateQueue: nil)
@@ -180,8 +185,28 @@ private struct Bin: Decodable {
   let revision: String
 }
 private struct Saved: Decodable {
+  struct History: Decodable {
+    let ticket: String
+    let undo, redo: String?
+
+    func label(redo forward: Bool) -> String? {
+      let name: String
+      switch forward ? redo : undo {
+      case "create": name = "creation"
+      case "edit": name = "note edit"
+      case "rename": name = "rename"
+      case "syncTags": name = "tag change"
+      case "move": name = "move"
+      case "trash": name = "move to Trash"
+      case "restore": name = "restore"
+      default: return nil
+      }
+      return (forward ? "Redo " : "Undo ") + name
+    }
+  }
   let revision: String
   let focus: String?
+  let history: History?
 }
 
 struct PlasmaButton: ButtonStyle {
@@ -323,6 +348,12 @@ struct LinkedHome: View {
   @State private var confirming = false
   @State private var lastFile = ""
   @State private var history = HomeHistory()
+  // Independent of Back and Forward. Never persist a save ticket with the pairing.
+  @State private var lastSave: Saved?
+  private func fileHistory(at revision: String) -> Saved.History? {
+    guard link?.edit == true, link?.manage == true, lastSave?.revision == revision else { return nil }
+    return lastSave?.history
+  }
   private var location: HomeVisit? {
     guard let data else { return nil }
     return HomeVisit(
@@ -347,6 +378,7 @@ struct LinkedHome: View {
       do {
         try await task()
       } catch {
+        lastSave = nil
         if link != nil && (error is URLError || error as? LinkError == .access) {
           let rejected = error as? LinkError == .access
           if rejected {
@@ -382,6 +414,7 @@ struct LinkedHome: View {
     let endpoint = view == 0 || !filter.isEmpty ? "/api/shelf?view=files" : "/api/atlas?compact=1"
     let path = endpoint + "&id=" + id + "&start=" + String(start) + "&query=" + q
     let next: Shelf = try await home.call(path)
+    if next.revision != lastSave?.revision { lastSave = nil }
     interruption = nil
     retryVisit = nil
     data = next
@@ -415,7 +448,40 @@ struct LinkedHome: View {
   }
   private func trash(_ start: Int = 0) {
     guard let link else { return }
-    perform { bin = try await link.call("/api/trash?start=" + String(start)) }
+    perform {
+      let page: Bin = try await link.call("/api/trash?start=" + String(start))
+      if page.revision != lastSave?.revision { lastSave = nil }
+      bin = page
+    }
+  }
+  private func replay(redo: Bool, revision: String) {
+    guard let link, !busy, browsing, mode == 0, !searching, query.isEmpty,
+      let data, data.revision == revision, let changes = fileHistory(at: revision),
+      changes.label(redo: redo) != nil
+    else { return }
+    perform {
+      let body = ["op": redo ? "redo" : "undo", "revision": revision]
+      let saved: Saved
+      do {
+        saved = try await link.call("/api/shelf", body: body, historyTicket: changes.ticket)
+      } catch LinkError.conflict, LinkError.rejected {
+        // Recheck the current selection without ever resending the change.
+        lastSave = nil
+        try await read(link, data.focus)
+        notice = "Couldn’t confirm that change. Check Files before continuing."
+        return
+      }
+      lastSave = saved
+      try await read(link, saved.focus ?? "")
+    }
+  }
+  @ViewBuilder private func replayButtons(_ changes: Saved.History, _ revision: String) -> some View {
+    if let label = changes.label(redo: false) {
+      Button(label, systemImage: "arrow.uturn.backward") { replay(redo: false, revision: revision) }
+    }
+    if let label = changes.label(redo: true) {
+      Button(label, systemImage: "arrow.uturn.forward") { replay(redo: true, revision: revision) }
+    }
   }
   private func change(_ action: String, _ id: String, _ parent: String?, _ revision: String) {
     guard let link else { return }
@@ -426,7 +492,9 @@ struct LinkedHome: View {
     ]
     perform {
       let previous = location
-      let saved: Saved = try await link.call("/api/shelf", body: body)
+      let saved: Saved = try await link.call(
+        "/api/shelf", body: body, historyTicket: fileHistory(at: revision)?.ticket)
+      lastSave = saved
       op = ""
       title = ""
       draft = ""
@@ -722,6 +790,12 @@ struct LinkedHome: View {
             .accessibilityAddTraits(mode == view ? .isSelected : [])
         }
       }.padding(4).background(well, in: Capsule()).foregroundStyle(style.color(\.ink))
+      if mode == 0, !searching, query.isEmpty, let changes = fileHistory(at: data.revision) {
+        ViewThatFits(in: .horizontal) {
+          HStack { replayButtons(changes, data.revision) }
+          VStack(alignment: .leading) { replayButtons(changes, data.revision) }
+        }
+      }
       if mode == 1 {
         let parent = data.detail == nil ? nil : data.items.first { $0.id == item.parent }
         let visible = Array(data.results.dropFirst(graphStart).prefix(6))
@@ -761,6 +835,7 @@ struct LinkedHome: View {
     }
   }
   private func forget() {
+    lastSave = nil
     guard Link.remove() else {
       notice = "Couldn’t remove this pairing. Unlock the phone and try again."
       return
@@ -953,7 +1028,10 @@ struct LinkedHome: View {
           }
         }
       }
-      .onChange(of: link?.token) { household = nil }
+      .onChange(of: link?.token) {
+        household = nil
+        lastSave = nil
+      }
       .onAppear { if link != nil && data == nil && interruption == nil { browse("") } }
   }
 }

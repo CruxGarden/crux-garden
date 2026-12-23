@@ -15,6 +15,7 @@ Item {
     property var devices:null
     property bool holdChime:false
     property string chimeRequest:""
+    property bool holdList:false
     property bool holdPoll:false
     property bool refusePoll:false
     property int polls:0
@@ -25,6 +26,7 @@ Item {
     property color quietInk:finishColors.nightAccent
     property var changes:[]
     property var schedules:[]
+    property var activity:[]
     property string editError:""
     signal calendarChanged()
     signal householdReply(string serial,var result)
@@ -41,6 +43,7 @@ Item {
             Qt.callLater(()=>householdReply(serial,devices))
             return true
         }
+        if (data.op==="list" && holdList) return true
         if (data.op==="tick") {
             ++polls
             if (refusePoll) return false
@@ -54,7 +57,7 @@ Item {
             connected:true,applied:1,failedIds:[],lights:[{id:"light.a",name:"Lamp",state:"off"}],
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
-        }:["edit","add"].includes(data.op) && editError ? {error:editError}:{items:schedules,due,history:[]}))
+        }:["edit","add"].includes(data.op) && editError ? {error:editError}:{items:schedules,due,history:activity}))
         return true
     }
     Household { id:panel; host:root; session:root; allowTimerSounds:!root.muted && !root.silent }
@@ -71,9 +74,9 @@ Item {
         function ready(){ tryCompare(panel,"opened",true); tryCompare(panel,"busy",false) }
         function cleanup(){
             panel.close();tryCompare(panel,"visible",false)
-            root.changes=[];root.schedules=[];root.editError="";root.television=false
+            root.changes=[];root.schedules=[];root.activity=[];root.editError="";root.television=false
             panel.updateTimers([],Date.now())
-            root.visible=true;root.linked=true;root.holdPoll=false;root.refusePoll=false;root.polls=0
+            root.visible=true;root.linked=true;root.holdList=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
             root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
             root.muted=false;root.silent=false;bell.clear()
         }
@@ -146,6 +149,40 @@ Item {
             const counts=[9,10,11].map(day=>control("calendarDay_"+day).count)
             compare(counts,[1,2,1])
             console.log("HOUSEHOLD_UI "+JSON.stringify({"local-days":counts,"day-hours":(end-start)/3600000}))
+        }
+        function test_activityToMonth() {
+            const stamp=(d)=>new Date(2032,2,d,21).getTime()
+            const past=(id,state)=>({id,state,kind:"event",at:stamp(6),occurrence:stamp(5),title:"Weekend walk"})
+            root.activity=[past("walk","skipped"),past("retired","skipped"),past("done","completed")]
+            const event=(id,title,d)=>({id,title,kind:"event",occurrence:stamp(d),at:stamp(d+1),
+                due:false,revision:1,repeat:"weekly",condition:"always",missed:"skip"})
+            root.schedules=[event("walk","Forest walk",12),event("other","Weekend walk",8)]
+            root.television=true
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("activity")
+            ready()
+            const rows=control("agendaRows")
+            tryCompare(rows,"count",3)
+            const filter=control("skippedFilter")
+            verify(filter && filter.visible)
+            filter.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            tryCompare(rows,"count",2)
+            const skipped=rows.count
+            let links=0
+            for (let i=0;i<rows.count;i++) if (rows.itemAt(i).nextEvent) ++links
+            keyClick(Qt.Key_Down)
+            tryCompare(control("viewNext_walk"),"activeFocus",true)
+            keyClick(Qt.Key_Return)
+            ready()
+            tryCompare(rows,"count",1)
+            compare(rows.itemAt(0).modelData.title,"Forest walk")
+            tryCompare(control("calendarDay_13"),"activeFocus",true)
+            compare(root.changes,[])
+            const result=[skipped,links,rows.count]
+            compare(result,[2,1,1])
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"skipped-month":result}))
         }
         function test_month() {
             const at=(m,d,h)=>new Date(2032,m,d,h,0).getTime()
@@ -307,6 +344,50 @@ Item {
             }
             compare(root.polls,2)
             compare(bell.count,0)
+        }
+        function test_minimizeDuringCalendarRead() {
+            const at=Date.now()-7000
+            const due=timer("change-focus",at,true)
+            root.holdList=true
+            root.holdPoll=true
+            panel.updateTimers([timer(due.id,at,false)],at-1000)
+            panel.present("calendar")
+            tryCompare(panel,"opened",true)
+            const old=panel.request
+            verify(old!=="")
+            root.visible=false
+            panel.lastPollAt=Date.now()-100
+            panel.calendarPulse()
+            compare(panel.request,old)
+            panel.lastPollAt=at
+            panel.calendarPulse()
+            compare(root.polls,1)
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==old)
+            root.householdReply(old,{items:[],history:[],due:[]})
+            compare(panel.armedTimers[due.id],at)
+            root.householdReply(retry,{timers:[due],count:1})
+            compare(bell.count,1)
+            root.householdReply(old,{items:[due],history:[],due:[due]})
+            compare(bell.count,1)
+            compare(root.changes,[])
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"minimize-read":[root.polls,bell.count,root.changes.length]}))
+        }
+        function test_minimizeKeepsPendingWrite() {
+            const at=Date.now()-7000
+            panel.present("calendar")
+            ready()
+            panel.updateTimers([timer("other",at,false)],at-1000)
+            panel.send({op:"dismiss",id:"ack",occurrence:at})
+            const pending=panel.request
+            verify(pending!=="")
+            root.visible=false
+            panel.lastPollAt=at
+            panel.calendarPulse()
+            compare(panel.request,pending)
+            compare(root.changes.length,1)
+            compare(root.polls,0)
+            ready()
         }
         function test_backgroundLostDeadlineReply() {
             const at=Date.now()-11000

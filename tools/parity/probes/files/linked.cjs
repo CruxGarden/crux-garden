@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  const replayOnly = process.argv[4] === '--replay-only';
   const lightingOnly = process.argv[4] === '--lighting-only';
   const calendarOnly = process.argv[4] === '--calendar-only';
   const reviewOnly = process.argv[4] === '--review-only';
@@ -123,7 +124,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !lightingOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !lightingOnly && !replayOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -167,6 +168,14 @@ async function main() {
       });
     }
     finished.subscribe(afterRead);
+    // Count only outcomes on the phone transport. Never inspect request
+    // headers, pairing secrets or draft bodies.
+    const shelfPosts = [];
+    function afterPost({request, response}) {
+      if (request.method === 'POST' && request.socket.encrypted && request.url === '/api/shelf')
+        shelfPosts.push(response.statusCode);
+    }
+    if (replayOnly) finished.subscribe(afterPost);
     // The UI runner can advance only this one script, on a disposable
     // loopback owner. The phone app never receives the control credential.
     const key = randomBytes(32).toString('hex');
@@ -402,6 +411,16 @@ async function main() {
     ];
     const calendarAdds = [];
     if (lightingOnly) steps.splice(1);
+    if (replayOnly) {
+      steps.splice(1, steps.length - 1, ['replay-check', async () => {
+        finished.unsubscribe(afterPost);
+        assert.ok(concurrentEdit && !(await concurrentEdit).error);
+        const saved = (await api('shelf')).items.find(item => item.id === note.focus);
+        const sameNote = saved?.title === 'Dewdrop' && saved?.parent === id &&
+          ['forestGolden', 'ForestGolden'].includes(saved.text);
+        console.log('FILE_REPLAY_OWNER ' + JSON.stringify([shelfPosts, sameNote]));
+      }]);
+    }
     if (calendarOnly) {
       // The short UI trial uses UTC only on the disposable phone and in
       // this fixture. Keep the full paired task and its history unmodified.
@@ -653,7 +672,7 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
-        if (lightingOnly) return;
+        if (lightingOnly || replayOnly) return;
         if (calendarOnly) {
           assert.ok(!devices[0].calendar);
           const { items } = await api('agenda', { op: 'list' });

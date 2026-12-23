@@ -191,6 +191,30 @@ function Countdown({ at }: { at: number }) {
     </span>
   );
 }
+function SkippedDate({
+  event,
+  next,
+  jump,
+}: {
+  event: Entry;
+  next?: Entry;
+  jump: (at: number) => void;
+}) {
+  return (
+    <>
+      <p>Scheduled for {new Date(event.occurrence).toLocaleString()}</p>
+      {next && next.occurrence > event.occurrence && (
+        <>
+          <p>
+            Next · {next.title} · {new Date(next.at).toLocaleString()}
+          </p>
+          <button onClick={() => jump(next.at)}>View in Month</button>
+        </>
+      )}
+    </>
+  );
+}
+
 type Area = 'agenda' | 'lights';
 
 export function Household({ token }: { token: string }) {
@@ -199,10 +223,14 @@ export function Household({ token }: { token: string }) {
   const [area, show] = useState<Area>('agenda');
   const [agenda, setAgenda] = useState<Agenda>();
   const [editing, edit] = useState<Entry>();
-  const [view, setView] = useState<'agenda' | 'month' | 'history'>('agenda');
+  const [view, setView] = useState<'agenda' | 'month' | 'history' | 'skipped'>(
+    'agenda',
+  );
+  const focusMonth = useRef(false);
   const [day, setDay] = useState(() => new Date());
   const whenInput = useRef<HTMLInputElement>(null);
-  const history = view === 'history';
+  const skippedOnly = view === 'skipped';
+  const history = view === 'history' || skippedOnly;
   const month = view === 'month';
   const [lights, setLights] = useState<Lights>();
   const [ids, select] = useState<string[]>([]);
@@ -213,7 +241,9 @@ export function Household({ token }: { token: string }) {
   const soundAvailable =
     typeof AudioContext !== 'undefined' && !!navigator.locks;
   const [count, badge] = useState(0);
-  const pendingRequest = useRef<Area | null>(null);
+  // Deadline reads may supersede a stalled Calendar list. Never supersede
+  // a save or replay it when the page loses focus.
+  const pendingRequest = useRef<Area | 'agenda-list' | null>(null);
   const serial = useRef({ agenda: 0, lights: 0 });
   const refreshAfterSave = useRef(false);
   async function run(
@@ -226,7 +256,8 @@ export function Household({ token }: { token: string }) {
       return;
     const stamp = ++serial.current[target];
     if (!quiet) {
-      pendingRequest.current = target;
+      pendingRequest.current =
+        target === 'agenda' && data.op === 'list' ? 'agenda-list' : target;
       wait(true);
       report('');
       notify(undefined);
@@ -275,7 +306,7 @@ export function Household({ token }: { token: string }) {
       }
       return true;
     } catch {
-      if (!quiet)
+      if (!quiet && stamp === serial.current[target])
         report(
           'Reconnect to Home and check the latest state before trying again.',
         );
@@ -326,6 +357,7 @@ export function Household({ token }: { token: string }) {
   function open(target: Area) {
     setVisible(true);
     show(target);
+    focusMonth.current = false;
     setView('agenda');
     setDay(new Date());
     if (!panel.current?.open) panel.current?.showModal();
@@ -340,8 +372,14 @@ export function Household({ token }: { token: string }) {
       ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
     });
   }
+  const skipped = history
+    ? agenda?.history.filter((event) => event.state === 'skipped')
+    : undefined;
+  const upcoming = new Map(agenda?.items.map((item) => [item.id, item]));
   const rows = history
-    ? agenda?.history
+    ? skippedOnly
+      ? skipped
+      : agenda?.history
     : month
       ? agenda?.items.filter((item) => sameDay(new Date(item.at), day))
       : agenda?.items;
@@ -414,7 +452,13 @@ export function Household({ token }: { token: string }) {
                   >
                     Agenda
                   </button>
-                  <button aria-pressed={month} onClick={() => setView('month')}>
+                  <button
+                    aria-pressed={month}
+                    onClick={() => {
+                      focusMonth.current = false;
+                      setView('month');
+                    }}
+                  >
                     Month
                   </button>
                   <button
@@ -451,8 +495,26 @@ export function Household({ token }: { token: string }) {
                   the background.
                 </p>
               )}
+              {history && !editing && (skippedOnly || !!skipped?.length) && (
+                <div>
+                  <button
+                    onClick={() => setView(skippedOnly ? 'history' : 'skipped')}
+                  >
+                    {skippedOnly
+                      ? 'Show all activity'
+                      : 'Show skipped (' + skipped?.length + ')'}
+                  </button>
+                  {skippedOnly && (
+                    <p>
+                      Home skipped these occurrences because they were more than
+                      a minute late. Only recent activity is kept.
+                    </p>
+                  )}
+                </div>
+              )}
               {month && !editing && (
                 <CalendarMonth
+                  focusOnOpen={focusMonth.current}
                   date={day}
                   select={selectDay}
                   items={agenda?.items ?? []}
@@ -625,7 +687,9 @@ export function Household({ token }: { token: string }) {
               {!editing && rows?.length === 0 && (
                 <p>
                   {history
-                    ? 'No activity yet.'
+                    ? skippedOnly
+                      ? 'No recent skipped items.'
+                      : 'No activity yet.'
                     : month
                       ? 'No items on this day.'
                       : 'No upcoming items.'}
@@ -646,6 +710,17 @@ export function Household({ token }: { token: string }) {
                             ? 'Once'
                             : item.repeat}
                     </p>
+                    {history && item.state === 'skipped' && (
+                      <SkippedDate
+                        event={item}
+                        next={upcoming.get(item.id)}
+                        jump={(at) => {
+                          focusMonth.current = true;
+                          setDay(new Date(at));
+                          setView('month');
+                        }}
+                      />
+                    )}
                     {!history && (
                       <div className="actions">
                         {!item.timerSeconds && (

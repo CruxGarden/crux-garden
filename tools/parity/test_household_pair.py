@@ -28,6 +28,7 @@ class HouseholdPairTests(unittest.TestCase):
         self.assertEqual(criteria['AC-calendar-4']['expected'], [3, 2, False])
         self.assertEqual(criteria['AC-calendar-5']['expected'], [True, True, True])
         self.assertEqual(criteria['AC-calendar-6']['expected'], [2, 1, 1])
+        self.assertEqual(criteria['AC-calendar-6']['expected'], criteria['AC-calendar-7']['expected'])
 
     @patch('household_pair.run')
     def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
@@ -92,6 +93,7 @@ class HouseholdPairTests(unittest.TestCase):
         manifest = json.loads((root / 'parity.json').read_text())
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
+            ('personal-files', {'paired-history'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
@@ -123,6 +125,25 @@ class HouseholdPairTests(unittest.TestCase):
                        'REVIEW_UI [0,0,0,0,1]\n'+owner, 'REVIEW_UI [0,0,true]\n'+owner]:
             with self.assertRaises(ValueError):
                 review_result(record)
+
+    @patch('household_pair.run')
+    def test_files_requires_fresh_user_interface_observations(self, run):
+        full = 'FILE_REPLAY_OWNER [[409,200,200,200],true]\n'
+        replay = 'FILE_REPLAY_UI [true,false,true]'
+        for target in ('ios->desktop', 'android->desktop'):
+            run.side_effect = ['', '', full + replay]
+            self.assertEqual(observe(Path('/fresh'), target, files=True),
+                             {'paired-history': [True, False, True, [409, 200, 200, 200], True]})
+            self.assertEqual(run.call_args.kwargs['GARDEN_FILES_REPLAY_ONLY'], '1')
+        for bad in ('', full + full, 'FILE_REPLAY_OWNER [[],1]\n', 'FILE_REPLAY_OWNER [[true],true]\n'):
+            run.side_effect = ['', '', bad + replay]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'ios->desktop', files=True)
+        for bad in ('', replay + '\n' + replay, 'FILE_REPLAY_UI [1,true,true]',
+                    'FILE_REPLAY_UI [true,false]', 'FILE_REPLAY_UI {}'):
+            run.side_effect = ['', '', full + bad]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'android->desktop', files=True)
 
     @patch('household_pair.run')
     def test_only_new_owner_observations_reach_parity(self, run):

@@ -12,13 +12,15 @@ export function CalendarMonth({
   date,
   select,
   items,
+  focusOnOpen = false,
 }: {
   date: Date;
+  focusOnOpen?: boolean;
   select: (date: Date) => void;
   items: { at: number }[];
 }) {
   const current = useRef<HTMLButtonElement>(null);
-  const focusDay = useRef(false);
+  const focusDay = useRef(focusOnOpen);
   useLayoutEffect(() => {
     if (!focusDay.current) return;
     focusDay.current = false;

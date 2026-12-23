@@ -845,6 +845,109 @@ Item {
             verify(control("companion_retroarch").activeFocus)
             compare(session.launches,0)
         }
+        function test_tvPendingLauncher_data() {
+            return [
+                {tag:"Heroic",pending:"heroic",other:"steam",success:true},
+                {tag:"Steam",pending:"steam",other:"retroarch",success:false},
+                {tag:"RetroArch",pending:"retroarch",other:"heroic",success:true}
+            ]
+        }
+        function test_tvPendingLauncher(data) {
+            const session=root.appHandoff
+            session.installingClient=data.pending
+            session.held=data.other
+            tv()
+            panel.choose(panel.choices.indexOf(data.other))
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            compare(control("companionSetup").text,"View "+data.tag+" installation")
+            compare(control("companionSetupCommand").text,"")
+            keyClick(Qt.Key_Select)
+            compare(panel.client,data.pending)
+            focused("companion_"+data.pending)
+            verify(panel.installing && !panel.showingSetup)
+            compare(session.setupProbes,0)
+            session.finishInstall(data.success)
+            focused("companionOpen")
+            compare(control("companionOpen").text,data.success ? "Open "+data.tag : "Check again")
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvPendingFinishesWhileFocused() {
+            const session=root.appHandoff
+            session.installingClient="steam"
+            session.held="heroic"
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            session.finishInstall(true)
+            focused("companionSetup")
+            compare(control("companionSetup").text,"Owner setup")
+            compare(session.setupProbes,0)
+            verify(!panel.approved && !panel.showingSetup)
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvPendingRemovedClient() {
+            const session=root.appHandoff
+            session.installingClient="retroarch"
+            session.held="heroic"
+            const original=root.gardenNavPartners
+            try {
+                root.gardenNavPartners={games:["gog","heroic"]}
+                tv()
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Right)
+                focused("companionOpen")
+                verify(!control("companionSetup").visible)
+                verify(panel.helper.includes("Another app") && !panel.helper.includes("RetroArch"))
+                session.finishInstall(false)
+                verify(control("companionSetup").visible)
+                compare(session.client,"heroic")
+                compare(session.installs,0)
+                compare(session.launches,0)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+            } finally {
+                root.gardenNavPartners=original
+            }
+        }
+        function test_tvPendingOtherShelf_data() {
+            return [
+                {tag:"Games",area:"games",pending:"jellyfin",other:"heroic",shelf:"Films"},
+                {tag:"Films",area:"films",pending:"steam",other:"jellyfin",shelf:"Games"},
+                {tag:"Music",area:"music",pending:"retroarch",other:"jellyfin",shelf:"Games"}
+            ]
+        }
+        function test_tvPendingOtherShelf(data) {
+            const session=root.appHandoff
+            session.installingClient=data.pending
+            session.held=data.other
+            tv(data.area)
+            if (panel.games) { panel.choose(2); keyClick(Qt.Key_Right) }
+            focused("companionOpen")
+            verify(!control("companionSetup").visible)
+            verify(panel.helper.includes(panel.labels[data.pending]) && panel.helper.includes(data.shelf))
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            verify(!panel.showingSetup && !panel.reviewingInstall)
+            session.finishInstall(false)
+            focused("companionOpen")
+            compare(control("companionSetup").text,"Owner setup")
+            verify(control("companionSetup").visible)
+            compare(session.setupProbes,0)
+            keyClick(Qt.Key_Select)
+            verify(panel.approved && !panel.reviewingInstall)
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
         function test_tvInstallOneAtATime() {
             const session=root.appHandoff
             session.installingClient="heroic"

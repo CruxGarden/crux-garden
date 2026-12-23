@@ -55,9 +55,13 @@ C.Popup {
     property bool showingSetup:false
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
-    readonly property bool canSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
+    readonly property bool needsSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
+    // The owner console holds a single installation lock, even across shelves.
+    readonly property string otherInstall:needsSetup && appHandoff.installingClient!==client ? appHandoff.installingClient : ""
+    readonly property bool canSetup:needsSetup && !otherInstall
+    readonly property int pendingRow:games && otherInstall ? choices.indexOf(otherInstall) : -1
     property int setupChecks:0
     readonly property int setupCheckLimit:60
     readonly property bool waitingForApproval:showingSetup && canSetup && opened && host.active && setupCheck.activeFocus
@@ -99,6 +103,14 @@ C.Popup {
         if (status==="starting") return "Preparing to open "+labels[client]+". Press Back to cancel."
         if (status==="checking") return "Checking this computer…"
         if (approved) return approvalTime+" Choose Install to review this download."
+        if (otherInstall) {
+            const partners=host.gardenNavPartners
+            const shelf=partners.games?.includes(otherInstall) ? "Games" :
+                partners.films?.includes(otherInstall) ? "Films" : partners.music?.includes(otherInstall) ? "Music" : ""
+            const name=shelf ? labels[otherInstall] : "Another app"
+            const progress=shelf && pendingRow<0 ? " Check progress in "+shelf+"." : ""
+            return name+" is installing."+progress+" Owner setup for "+labels[client]+" will appear when it finishes."
+        }
         if (expired) return "Owner approval expired. Ask the owner to approve "+labels[client]+" again, then choose Check again."
         if (approvalLost) return "Home couldn’t verify the owner’s approval for "+labels[client]+". Check again or ask the owner to review setup."
         if (installing) return games ?
@@ -588,12 +600,15 @@ C.Popup {
                         }
                         Choice {
                             id:setupButton; objectName:"companionSetup"
-                            visible:panel.canSetup
-                            width:parent.width; centered:true; text:"Owner setup"
+                            visible:panel.canSetup || panel.pendingRow>=0
+                            width:parent.width; centered:true
+                            text:panel.pendingRow>=0 ? "View "+panel.labels[panel.otherInstall]+" installation" : "Owner setup"
                             KeyNavigation.up:action
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             onClicked:{
-                                if (!panel.canSetup || !panel.host.active || !panel.opened) return
+                                if (!panel.host.active || !panel.opened) return
+                                if (panel.pendingRow>=0) { panel.choose(panel.pendingRow); return }
+                                if (!panel.canSetup) return
                                 panel.setupChecks=0
                                 panel.showingSetup=true
                                 view.contentY=0

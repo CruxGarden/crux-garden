@@ -79,7 +79,7 @@ Use **Apps → Calendar → New** or **Calendar → New reminder, task or event*
 
 - Choose **Month** and select a day to see its scheduled items. **Today** returns to the current date. Dates reflect the device’s local time, including snoozes. Only the next occurrence of each repeat appears. On TV, use the arrows to move by day or week. **New** starts with the selected date.
 - To change an active reminder, task or event, choose **Edit**. You can rename it, change its next time, repeat schedule, day condition or missed occurrence setting. If another client has already changed it, refresh and review the new version.
-- On a paired phone, open **Activity** on iOS or **History** on Android. Choose **Show skipped** to see recent missed dates that Home skipped. When the same schedule has a later occurrence, **View in Month** opens its current date. This leaves the schedule unchanged.
+- Open **Activity** on desktop, TV, the local browser or iOS. On Android open **History**. Choose **Show skipped** to see recent missed dates that Home skipped. When the same schedule has a later occurrence, **View in Month** opens its current date. This leaves the schedule unchanged.
 - **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
 - Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
 - If a save loses its reply, refresh Calendar before entering another item. Home recognizes a retry of the same draft while it still has the item or its activity record. Starting a new draft deliberately creates another item, even with the same title and time.
@@ -180,6 +180,12 @@ The rest of the Home tour still uses examples. The personal profile lives in the
 In Files, choose **Undo** or **Redo** next to the action name. You can reverse creating an item, editing a note, renaming, tagging, moving, sending to Trash and restoring. Use ⌘Z on Mac or Ctrl+Z on Windows and Linux. Hold Shift with the same shortcut for Redo. In a text field these shortcuts edit the text.
 
 You can step back through up to 50 consecutive changes from this tab. Reloading or a change in another tab, on a phone or in the desktop app ends that sequence. If a connection drops, check Files before repeating the action. You can still open **Trash** to recover an item after reloading.
+
+## Undo changes on a paired phone
+
+When you [pair a phone](#pair-a-personal-phone), allow edits and **Allow rename, move, Trash and restore**. In Files, save an edit to a note. Choose **Undo note edit** in the Files controls on iOS or in **⋯ → Home options** on Android. Choose **Redo note edit** to put it back.
+
+You can step through consecutive changes from this phone. Closing the app, losing the connection or making a change on another device can end the sequence. Check the saved item before repeating a change if the connection drops. Removing phone access ends its ability to undo changes.
 
 ## Pair a personal phone
 

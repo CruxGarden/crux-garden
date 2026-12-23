@@ -24,6 +24,8 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+The desktop and web Calendar checks follow skipped dates into Month by schedule identity after a rename. For calendar-alerts, hide Home with a stalled Calendar list and an armed reminder. Expect one deadline check, one simulated chime and zero schedule writes. The late list must leave the due count intact. This covers a running app or an opted-in browser tab. Test closed-app delivery separately.
+
 Install the Home runtime dependencies and Chromium first. The web check prepares a fresh source kit and runs the bundled client on loopback. It uses a synthetic phone, simulated speech and test appliances. It needs no accounts or real microphone.
 
 ```sh
@@ -303,7 +305,14 @@ and find the same item once by a case-insensitive tag query. The shared
 checks cover these five outcomes. They leave gesture design and rendering
 to each client.
 
-The two web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and paired replay attempts.
+The two web UI checks also exercise original previews and local Undo and Redo. AC-personal-files-7 verifies the note text in both directions, its identity after undoing creation and the disappearance of replay controls after a desktop change. The [owner checks](../home-runtime/home.test.cjs) reject stale, cross-tab and cross-device replay attempts.
+
+For AC-personal-files-8, run the commands below separately on a prepared simulator or emulator host. Each test uses a disposable Home and a fresh pairing. A conflicting draft must survive. Save the edit, undo it, redo it and restart the phone app. The phone checks the controls and visible text. The owner independently checks the four responses (409, 200, 200, 200), stable note identity, location and final text. No ticket or note contents belong in the report.
+
+```sh
+npm run --silent parity -- check --feature personal-files --level pair --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature personal-files --level pair --target 'android->desktop' --strict
+```
 
 **Atlas Meta** shows dates in local time, a media type when known and a
 folder trail of up to three levels. The [browser check](../../tools/home-runtime/browser.test.cjs)

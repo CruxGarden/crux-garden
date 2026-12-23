@@ -13,6 +13,26 @@ C.Popup {
     property bool calendar: true
     property bool history: false
     property bool month: false
+    property bool skippedOnly: false
+    onHistoryChanged: skippedOnly=false
+    readonly property var skipped: history ? (agenda.history || []).filter(event=>event.state==="skipped") : []
+    readonly property var nextById: {
+        const upcoming={}
+        if (skipped.length && linked) for (const item of agenda.items || []) upcoming[item.id]=item
+        return upcoming
+    }
+    function openOccurrence(stamp) {
+        showCalendar("month")
+        selectDate(new Date(stamp))
+        Qt.callLater(()=>{
+            if (!panel.opened || !panel.month || panel.adding) return
+            const cell=cells.itemAt(panel.offset+panel.selectedDate.getDate()-1)
+            if (cell) {
+                cell.forceActiveFocus(Qt.TabFocusReason)
+                panel.reveal(cell)
+            }
+        })
+    }
     property date selectedDate: new Date()
     readonly property int year: selectedDate.getFullYear()
     readonly property int monthIndex: selectedDate.getMonth()
@@ -156,7 +176,17 @@ C.Popup {
         const now=Date.now()
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
-        if (age>=0 && age<15000) {
+        if (calendar && busy) {
+            // A foreground list can still be in flight when a game takes
+            // focus. Its 22s UI timeout exceeds the 15s alert window. Retire
+            // only a read, never the user's save, dismissal or cancellation.
+            if (action!=="list" || !nextDeadline || now<nextDeadline ||
+                now-nextDeadline>15000 || age<5000 || retriedDeadline) return
+            retriedDeadline=true
+            deadline.stop()
+            calendarDirty=false
+            request=""
+        } else if (age>=0 && age<15000) {
             if (!nextDeadline || now<nextDeadline) return
             if (pollId) {
                 // A lost tick would otherwise consume the whole chime window.
@@ -208,6 +238,7 @@ C.Popup {
         // change or refresh, including a failed or interrupted operation.
         if (value.op!=="status") lightReview=null
         if (calendar) pollId=""
+        if (calendar && value.op==="list") lastPollAt=Date.now()
         notice=""; action=value.op
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
@@ -293,7 +324,7 @@ C.Popup {
         // A slow device request must not consume a reminder’s chime window.
         if (!linked || !session || (calendar && busy)) return
         lastPollAt=Date.now()
-        if (visible && calendar && !adding && !history && host.visible && host.active!==false) {
+        if (visible && calendar && !adding && host.visible && host.active!==false) {
             send({op:"list"})
             return
         }
@@ -452,7 +483,7 @@ C.Popup {
                     Action { text:"Agenda"; objectName:"agendaView"; checked:!panel.history&&!panel.month&&!panel.adding; onClicked:panel.showCalendar("agenda") }
                     Action { text:"Month"; objectName:"monthView"; checked:panel.month&&!panel.adding; onClicked:panel.showCalendar("month") }
                     Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
-                    Action { text:"Activity"; checked:panel.history; onClicked:panel.showCalendar("activity") }
+                    Action { text:"Activity"; objectName:"activityView"; checked:panel.history; onClicked:panel.showCalendar("activity") }
                 }
                 Column {
                     property var alerts:typeof homeQuitAlerts!=="undefined" ? homeQuitAlerts : null
@@ -584,18 +615,47 @@ C.Popup {
                         onClicked:panel.saveSchedule()
                     }
                 }
-                Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?"No activity yet.":panel.month?"Nothing scheduled for this day.":"No upcoming items." }
+                Action {
+                    objectName:"skippedFilter"
+                    visible:panel.calendar && panel.history && (panel.skippedOnly || panel.skipped.length>0)
+                    text:panel.skippedOnly ? "Show all activity" : "Show skipped ("+panel.skipped.length+")"
+                    onClicked:panel.skippedOnly=!panel.skippedOnly
+                }
+                Hint {
+                    width:parent.width; visible:panel.calendar && panel.history && panel.skippedOnly
+                    text:"Home skipped these occurrences because they were more than a minute late. Only recent activity is kept."
+                }
+                Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?(panel.skippedOnly?"No recent skipped items.":"No activity yet."):panel.month?"Nothing scheduled for this day.":"No upcoming items." }
                 Repeater {
                     id:items
                     objectName:"agendaRows"
-                    model:!panel.calendar || panel.adding ? [] : (panel.history?panel.agenda.history:panel.month?panel.byDay[panel.selectedDate.getDate()]:panel.agenda.items)||[]
+                    model:!panel.calendar || panel.adding ? [] : (panel.history?(panel.skippedOnly?panel.skipped:panel.agenda.history):panel.month?panel.byDay[panel.selectedDate.getDate()]:panel.agenda.items)||[]
                     delegate: Column {
                         id:row
                         required property var modelData
                         width:body.width; spacing:5*panel.u
+                        readonly property var nextEvent: {
+                            if (!panel.history || modelData.state!=="skipped") return null
+                            const next=panel.nextById[modelData.id]
+                            return next && next.occurrence>modelData.occurrence ? next : null
+                        }
                         Copy { width:parent.width; text:row.modelData.title }
                         Hint { width:parent.width; text:row.modelData.timerSeconds ? panel.countdown(row.modelData.at) : row.modelData.kind+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP")+" · "+
                             (panel.history?row.modelData.state:row.modelData.due?"Due":row.modelData.repeat==="none"?"Once":row.modelData.repeat) }
+                        Hint {
+                            width:parent.width; visible:panel.history && row.modelData.state==="skipped"
+                            text:visible ? "Scheduled for "+Qt.formatDateTime(new Date(row.modelData.occurrence),"ddd d MMM yyyy, h:mm AP") : ""
+                        }
+                        Hint {
+                            width:parent.width; visible:!!row.nextEvent
+                            text:row.nextEvent ? "Next · "+row.nextEvent.title+" · "+Qt.formatDateTime(new Date(row.nextEvent.at),"ddd d MMM yyyy, h:mm AP") : ""
+                        }
+                        Action {
+                            objectName:"viewNext_"+row.modelData.id
+                            text:"View in Month"; visible:!!row.nextEvent
+                            Accessible.name:text+" "+(row.nextEvent?.title || "")
+                            onClicked:if (row.nextEvent) panel.openOccurrence(row.nextEvent.at)
+                        }
                         Strip {
                             width:parent.width; visible:!panel.history
                             Action { text:"Edit"; objectName:"editSchedule_"+row.modelData.id

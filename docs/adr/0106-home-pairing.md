@@ -6,7 +6,13 @@
 
 **December 23.** The local Files tab can reverse its own uninterrupted sequence of saves. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) retains up to 50 undo entries across clients. An opaque, rotating ticket marks the tab holding the latest save. A private weak map ties action names to the exact inverse entries issued to that tab. Reversal requires the current revision, matching ticket, and a matching top entry. An unrelated change ends the sequence. A new save clears Redo. Text fields keep their native shortcuts.
 
-The [loopback endpoint](../../apps/home-desktop/garden-view/home.cjs) accepts just the direction and revision in a replay request. It never accepts a command list, file path or destination for replay. The tab keeps its ticket only in memory and sends it in a request header. Reads cannot recover it. Paired clients cannot obtain or use it. A lost response causes the tab to refresh and discard its ticket. It never replays the request automatically.
+The [loopback endpoint](../../apps/home-desktop/garden-view/home.cjs) accepts just the direction and revision in a replay request. It never accepts a command list, file path or destination for replay. The tab keeps its ticket only in memory and sends it in a request header. Reads cannot recover it. A paired client cannot obtain or use a browser ticket. A lost response causes the tab to refresh and discard its ticket. It never replays the request automatically.
+
+## Undo on paired phones
+
+**December 23.** A phone with both edit and organize access can opt into its own run of reversible Files changes. The [pairing service](../../apps/home-desktop/garden-view/devices.cjs) supplies the authenticated device ID. Home binds each rotating ticket to that ID, the revision and the exact inverse entries. A device cannot supply another ID in a request. Neither a new pairing nor a local browser can continue that sequence. An edit-only phone receives no ticket.
+
+The Files queue waits for the owner first, then serializes the grant check and change with revocation. Home checks access again before responding. Keep tickets in memory, discard them on disconnect or loss of access, and inspect the latest snapshot on a conflict. Never retry a lost write automatically. This permission adds no Calendar, appliance or original-file access.
 
 ## Original previews in the local browser
 

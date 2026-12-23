@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
 review_only = os.environ.get("GARDEN_REVIEW_TRIAL") == "1"
+replay_only = os.environ.get("GARDEN_FILES_REPLAY_ONLY") == "1"
 
 
 @contextmanager
@@ -31,12 +32,16 @@ def project(runtime):
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
-        with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only) as owner:
+        with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only,
+                          replay_only=replay_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
                 test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
                 .replace("FIXTURE_CALENDAR", str(int(calendar_only)))
+                .replace("FIXTURE_REPLAY", str(int(replay_only)))
                 .replace("FIXTURE_REVIEW", str(int(review_only))))
             yield ios / "trial/GardenTrial.xcodeproj"
+            if replay_only:
+                owner.step("replay-check")
 
 
 
@@ -83,12 +88,14 @@ def main():
     screens = output / "screens"
     pending = {"home", "films", "film", "preview", "returned", "map", "meta", "score", "waves", "restored", "trashed", "recovered", "tagged"}
     if runtime:
-        pending = {"library", "persist", "tags", "dawn", "offline", "revoked",
+        pending = {"library", "persist", "tags", "dawn", "offline", "revoked", "file-replay",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
                    "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
-    if runtime and calendar_only:
+    if runtime and replay_only:
+        pending = {"file-replay"}
+    elif runtime and calendar_only:
         pending = {"calendar-ui", "calendar-skipped"}
     elif runtime and review_only:
         pending = {"review-access"}
@@ -99,6 +106,11 @@ def main():
                 source = screens / attachment["exportedFileName"]
                 if name == "review-access":
                     print("REVIEW_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "file-replay":
+                    replay = json.loads(source.read_text())
+                    if not isinstance(replay, list) or len(replay) != 3 or not all(type(v) is bool for v in replay):
+                        raise RuntimeError("Invalid Files replay observation")
+                    print("FILE_REPLAY_UI " + json.dumps(replay, separators=(",", ":")))
                 elif name == "calendar-ui":
                     print("CALENDAR_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "calendar-skipped":
@@ -110,7 +122,7 @@ def main():
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
-    if runtime and not calendar_only and not review_only:
+    if runtime and not calendar_only and not review_only and not replay_only:
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)

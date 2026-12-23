@@ -26,6 +26,7 @@ class AppHandoff final : public QObject {
     Q_PROPERTY(bool directRetro READ directRetro CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(int approvalSeconds READ approvalSeconds NOTIFY changed)
+    Q_PROPERTY(QString installingClient READ installingClient NOTIFY changed)
     Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
     Q_PROPERTY(bool guideAvailable READ guideAvailable NOTIFY changed)
     Q_PROPERTY(QString runningClient READ runningClient NOTIFY changed)
@@ -249,6 +250,13 @@ public:
 #endif
         return 0;
     }
+    QString installingClient() const {
+#ifdef HOME_DEVICE
+        return pendingInstall;
+#else
+        return {};
+#endif
+    }
     bool canResume() const {
 #ifdef HOME_DEVICE
         return !launched.isEmpty() && focus.canResume();
@@ -387,6 +395,8 @@ public:
             const bool installed=reply=="INSTALLED\n" && TvClients::available(key);
             if (client!=key || state!="installing" || !tvChoice()) {
                 if (!installed) unseenFailures.insert(key);
+                // Unlock setup on another panel without changing its selection.
+                emit changed();
                 return;
             }
             if (!installed) return update("installFailed");

@@ -200,6 +200,8 @@ async function devices(
         handle(req, res, {
           edit: device.edit,
           manage: device.edit && device.manage === true,
+          // Server-issued pairing identity, never supplied by the client.
+          filesDevice: device.id,
           allowed,
           appliances: appliances?.lookup(device.id),
           // Replacing the grant invalidates in-flight Calendar requests even

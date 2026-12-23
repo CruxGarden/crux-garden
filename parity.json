@@ -77,6 +77,20 @@
   ],
   "runners": [
     {
+      "feature": "personal-files",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a temporary Home Files organizer",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "personal-files",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a temporary Home Files organizer",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
       "feature": "lighting",
       "level": "pair",
       "target": "android->desktop",

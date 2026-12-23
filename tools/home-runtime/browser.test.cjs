@@ -1612,7 +1612,7 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   await click('Discard changes');
   await click('Activity');
   await dialog.getByText(/snoozed/).waitFor();
-  await dialog.getByText(/skipped/).waitFor();
+  await dialog.getByText(/· skipped$/).waitFor();
   t.diagnostic(
     'HOUSEHOLD_UI ' +
       JSON.stringify({
@@ -2765,4 +2765,155 @@ test('Files history reverses saved changes, preserves typing undo and stops at a
   assert.deepEqual(replay, ['undo', 'redo', 'undo', 'redo']);
   assert.deepEqual(errors, []);
   t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-history': result }));
+});
+
+test('Month view opens the next date from skipped activity without changing the agenda', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-skipped-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'Pacific/Honolulu',
+    reducedMotion: 'reduce',
+    viewport: { width: 375, height: 735 },
+  });
+  page.setDefaultTimeout(5500);
+  let serial = 0;
+  const agenda = async (value) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: 'household-' + ++serial,
+        op: 'household',
+        area: 'agenda',
+        value,
+      })
+    ).result;
+  const late = Date.now() - 3600000;
+  await agenda({
+    op: 'add',
+    kind: 'reminder',
+    title: 'Return maps',
+    at: late,
+    missed: 'skip',
+  });
+  const {
+    items: [walk],
+  } = await agenda({
+    op: 'add',
+    kind: 'event',
+    title: 'Weekend walk',
+    at: late,
+    repeat: 'weekly',
+    missed: 'skip',
+  });
+  await agenda({
+    op: 'edit',
+    id: walk.id,
+    occurrence: walk.occurrence,
+    revision: walk.revision,
+    title: 'Forest walk',
+  });
+  const before = await agenda({
+    op: 'add',
+    kind: 'event',
+    title: 'Weekend walk',
+    at: Date.now() + 2 * 86400000,
+  });
+  await page.goto(home.url);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Calendar').click();
+  await button('Activity').click();
+  await button('Show skipped (2)').click();
+  const dialog = page.getByRole('dialog'),
+    rows = dialog.locator('section');
+  const skipped = await rows.count();
+  const links = await button('View in Month').count();
+  await button('View in Month').press('Enter');
+  await dialog.getByText('Forest walk', { exact: true }).waitFor();
+  const selected = await rows.count();
+  assert.deepEqual(await rows.locator('strong').allTextContents(), [
+    'Forest walk',
+  ]);
+  assert.equal(
+    await dialog
+      .locator('.calendar-month button[aria-pressed="true"]:focus')
+      .count(),
+    1,
+  );
+  assert.deepEqual(await agenda({ op: 'list' }), before);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({ 'skipped-month': [skipped, links, selected] }),
+  );
+  assert.deepEqual([skipped, links, selected], [2, 1, 1]);
+});
+
+test('Calendar sound survives hiding a stalled foreground Calendar read', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  const at = Date.now() + 5000;
+  await home.navigate({
+    v: 1,
+    op: 'household',
+    id: 'household-789',
+    area: 'agenda',
+    value: {
+      op: 'add',
+      kind: 'reminder',
+      title: 'Wake test',
+      at,
+      creationId: '1709000000000-7',
+    },
+  });
+  await first.getByText('Wake test', { exact: true }).waitFor();
+  const back = first.getByRole('button', { name: 'Back', exact: true });
+  await back.click();
+  const gate = Promise.withResolvers();
+  let held = false,
+    reads = 0,
+    writes = 0;
+  await first.route('**/api/agenda', async (route) => {
+    const { op } = route.request().postDataJSON();
+    if (op === 'list' && !held) {
+      held = true;
+      const response = await route.fetch();
+      await gate.promise;
+      return route.fulfill({ response }).catch(() => {});
+    }
+    if (op === 'tick' && Date.now() >= at) ++reads;
+    if (!['list', 'tick', 'chime'].includes(op)) ++writes;
+    return route.continue();
+  });
+  try {
+    const opening = first.waitForRequest(
+      (r) => r.url().endsWith('/api/agenda') && r.postDataJSON().op === 'list',
+    );
+    await first.getByRole('button', { name: /^Calendar/ }).click();
+    await opening;
+    await first.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        value: true,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await first.waitForFunction(() => window.chimes === 1, null, {
+      timeout: 8500,
+    });
+  } finally {
+    gate.resolve();
+  }
+  await back.click();
+  const due = first.getByRole('button', { name: /Calendar.*1 due/ });
+  await due.waitFor();
+  await first.waitForFunction(
+    () => !document.querySelector('button.devices').disabled,
+  );
+  assert.equal(await due.count(), 1);
+  const result = [reads, await first.evaluate(() => window.chimes), writes];
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'minimize-read': result }));
+  assert.deepEqual(result, [1, 1, 0]);
 });

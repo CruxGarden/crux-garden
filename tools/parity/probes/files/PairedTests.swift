@@ -41,6 +41,65 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    func checkFileReplay() throws {
+      try tap("Dewdrop")
+      XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
+      XCTAssertFalse(app.buttons["linkedForward"].exists)
+      try tap("Edit note")
+      let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
+      XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      edit.tap()
+      edit.typeText("Fog")
+      XCUIDevice.shared.press(.home)
+      app.activate()
+      XCTAssertEqual(edit.value as? String, "FogSilver")
+      try tap("Save")
+      let warning = app.staticTexts.matching(
+        NSPredicate(format: "label BEGINSWITH %@", "Files changed.")).firstMatch
+      XCTAssertTrue(warning.waitForExistence(timeout: 10))
+      XCTAssertEqual(edit.value as? String, "FogSilver")
+      try tap("Cancel")
+      try tap("Home options")
+      try tap("Refresh")
+      XCTAssertTrue(app.staticTexts["Golden"].waitForExistence(timeout: 10))
+      try tap("Edit note")
+      XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      edit.tap()
+      edit.typeText("Forest")
+      try tap("Save")
+      XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+      let undoEdit = app.buttons["Undo note edit"]
+      let redoEdit = app.buttons["Redo note edit"]
+      XCTAssertTrue(undoEdit.waitForExistence(timeout: 8))
+      XCTAssertFalse(redoEdit.exists)
+      try tap("Edit note")
+      XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      XCTAssertFalse(undoEdit.exists)
+      XCTAssertEqual(edit.value as? String, "ForestGolden")
+      try tap("Cancel")
+      try tap("Undo note edit")
+      let undone = app.staticTexts["Golden"].waitForExistence(timeout: 18)
+        && redoEdit.waitForExistence(timeout: 8) && !undoEdit.exists
+      XCTAssertTrue(undone)
+      try tap("Redo note edit")
+      let redone = app.staticTexts["ForestGolden"].waitForExistence(timeout: 18)
+        && undoEdit.waitForExistence(timeout: 8) && !redoEdit.exists
+      XCTAssertTrue(redone)
+      app.terminate()
+      app.launch()
+      try tap("Dewdrop")
+      XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+      let reset = !undoEdit.exists && !redoEdit.exists
+      XCTAssertTrue(reset)
+      let replay = XCTAttachment(string: "[\(undone),\(redone),\(reset)]")
+      replay.name = "file-replay"
+      replay.lifetime = .keepAlways
+      add(replay)
+    }
+    if "FIXTURE_REPLAY" == "1" {
+      try checkFileReplay()
+      return
+    }
     if calendarOnly {
       _ = try await step("calendar-view")
       try tap("Calendar")
@@ -563,36 +622,7 @@ final class NavigationTests: XCTestCase {
     try tap("linkedBack")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["linkedForward"].exists)
-    try tap("Dewdrop")
-    XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["linkedForward"].exists)
-    try tap("Edit note")
-    let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
-    XCTAssertTrue(edit.waitForExistence(timeout: 5))
-    edit.tap()
-    edit.typeText("Fog")
-    XCUIDevice.shared.press(.home)
-    app.activate()
-    XCTAssertEqual(edit.value as? String, "FogSilver")
-    try tap("Save")
-    let warning = app.staticTexts.matching(
-      NSPredicate(format: "label BEGINSWITH %@", "Files changed.")).firstMatch
-    XCTAssertTrue(warning.waitForExistence(timeout: 10))
-    XCTAssertEqual(edit.value as? String, "FogSilver")
-    try tap("Cancel")
-    try tap("Home options")
-    try tap("Refresh")
-    XCTAssertTrue(app.staticTexts["Golden"].waitForExistence(timeout: 10))
-    try tap("Edit note")
-    XCTAssertTrue(edit.waitForExistence(timeout: 5))
-    edit.tap()
-    edit.typeText("Forest")
-    try tap("Save")
-    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
-    app.terminate()
-    app.launch()
-    try tap("Dewdrop")
-    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+    try checkFileReplay()
     let image = XCTAttachment(screenshot: app.screenshot())
     image.name = "persist"
     image.lifetime = .keepAlways
@@ -618,12 +648,14 @@ final class NavigationTests: XCTestCase {
     try tap("Trash")
     try tap("Restore")
     XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 18))
+    XCTAssertTrue(app.buttons["Undo restore"].exists)
     try tap("Tags")
     let tags = app.descendants(matching: .any)["liveDraft"].firstMatch
     XCTAssertTrue(tags.waitForExistence(timeout: 5))
     tags.tap()
     tags.typeText("Dawn")
     try tap("Save")
+    XCTAssertTrue(app.buttons["Undo tag change"].waitForExistence(timeout: 10))
     try tap("#dawn")
     try tap("Graph")
     XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 7))
@@ -688,12 +720,16 @@ final class NavigationTests: XCTestCase {
     try tap("linkedForward")
     XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["Browse Library in Atlas"].exists)
+    try tap("Open in Files")
+    XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Undo tag change"].exists)
     try tap("Home options")
     try tap("Forget on this phone")
     try await pair("second")
     XCTAssertFalse(app.buttons["linkedForward"].exists)
     try tap("Dewdrop")
     try tap("Edit note")
+    let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
     XCTAssertTrue(edit.waitForExistence(timeout: 5))
     edit.tap()
     edit.typeText("Mist")

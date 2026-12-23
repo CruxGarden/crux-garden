@@ -3,6 +3,14 @@
   "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
   "criteria": [
     {
+      "id": "AC-calendar-alerts-4",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "minimize-read",
+      "expect": "Minimize Home while a foreground list is stalled. Check the deadline once in the background, ignore the late list, chime once and send no schedule changes.",
+      "expected": [1, 1, 0]
+    },
+    {
       "id": "AC-calendar-alerts-3",
       "level": "ui",
       "require": ["desktop", "web"],

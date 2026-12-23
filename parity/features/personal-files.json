@@ -3,6 +3,14 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-8",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "paired-history",
+      "expect": "On a paired phone with permission to organize Files, undo and redo a saved note edit. Relaunch and verify the note persists and the replay controls are gone. Home rejects the stale draft, accepts three writes and retains the same note.",
+      "expected": [true, true, true, [409, 200, 200, 200], true]
+    },
+    {
       "id": "AC-personal-files-6",
       "level": "ui",
       "require": ["web"],

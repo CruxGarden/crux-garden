@@ -57,8 +57,28 @@ class HomeLink(private val address:String, private val pin:String, private val t
         }
     }
     class Failure(val status:Int):Exception()
+    internal val history = FileHistory(edit && manage)
+
+    internal fun saveFiles(input: JSONObject): JSONObject {
+        check(input.getString("op") !in listOf("undo", "redo"))
+        return writeFiles(input, history.begin(input.getString("revision")))
+    }
+
+    internal fun replayFiles(direction: FileHistory.Direction, reviewed: FileHistory.Offer): JSONObject {
+        val body = JSONObject().put("op", direction.op).put("revision", reviewed.revision)
+        return writeFiles(body, history.begin(reviewed.revision, direction, reviewed))
+    }
+
+    private fun writeFiles(body: JSONObject, header: String?): JSONObject {
+        val saved = call("/api/shelf", body, null, header)
+        val receipt = saved.remove("history") as? JSONObject
+        if (receipt != null) history.received(saved.opt("revision"), receipt::opt)
+        return saved
+    }
+
     fun call(path:String,body:JSONObject?=null):JSONObject = call(path,body,null)
-    internal fun call(path:String,body:JSONObject?,review:ReviewUpload?):JSONObject{
+    internal fun call(path:String,body:JSONObject?,review:ReviewUpload?):JSONObject = call(path,body,review,null)
+    private fun call(path:String,body:JSONObject?,review:ReviewUpload?,historyHeader:String?):JSONObject{
         val trust=object:X509TrustManager{
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
@@ -82,9 +102,13 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 conn.requestMethod="POST"
                 conn.doOutput=true
                 conn.setRequestProperty("Content-Type","application/json")
+                if (historyHeader != null) {
+                    check(path == "/api/shelf" && edit && manage)
+                    conn.setRequestProperty("X-Home-History", historyHeader)
+                }
                 val bytes=body.toString().toByteArray()
-                // Stream household changes once. A buffered POST can be retried after a lost response.
-                if(path=="/api/lights" || path=="/api/agenda")conn.setFixedLengthStreamingMode(bytes.size)
+                // A buffered POST can be retried after a lost response.
+                if(path=="/api/lights" || path=="/api/agenda" || path=="/api/shelf")conn.setFixedLengthStreamingMode(bytes.size)
                 if (review == null) conn.outputStream.use{it.write(bytes)}
                 else review.send(bytes) { conn.outputStream }
             }

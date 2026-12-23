@@ -135,6 +135,7 @@ class GardenTrial : Activity() {
     private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
         val owner = link ?: return
         if(pending || !exploring || household != null) return
+        homeOptions = null
         hero = false
         scene?.layoutScene(false,stage.paddingTop)
         stage.removeAllViews()
@@ -400,10 +401,13 @@ class GardenTrial : Activity() {
     private var liveId=""
     private var at=0
     private var pending=false
+    private var homeOptions: View? = null
     private enum class Interruption { OFFLINE, REVOKED }
     private var interruption:Interruption?=null
 
     private fun forget() {
+        homeOptions = null
+        link?.history?.clear()
         HomeLink.forget(this)
         visits.clear();group=0;liveId="";liveMode="Files";at=0
         link=null;snapshot=null;connected=false;lastFile="";filter=""
@@ -415,26 +419,30 @@ class GardenTrial : Activity() {
     private fun exchange(warning:TextView?=null,task:()->Unit) {
         if(pending)return
         pending=true
+        homeOptions?.isEnabled = false
         Thread {
             val result=runCatching(task)
             runOnUiThread {
                 pending=false
                 if(isDestroyed || isFinishing)return@runOnUiThread
+                homeOptions?.isEnabled = true
                 val error=result.exceptionOrNull()
                 if(error!=null){
+                    link?.history?.clear()
                     val status=(error as? HomeLink.Failure)?.status
-                    val interrupted=link!=null && (status==403 || error is java.io.IOException)
+                    val revoked=status==401 || status==403
+                    val interrupted=link!=null && (revoked || error is java.io.IOException)
                     val message=when(status){
-                        403->"Access expired or revoked. Pair again from Home."
+                        401,403->"Access expired or revoked. Pair again from Home."
                         409->"Files changed. Copy your draft and refresh before trying again."
                         422->"Check your changes and try again."
                         else->"Couldn’t reach Home. Check the code, Wi-Fi and desktop app."
                     }
                     if(interrupted){
                         // Keep only enough state to retry the last read. Never replay a write.
-                        interruption=if(status==403)Interruption.REVOKED else Interruption.OFFLINE
+                        interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
                         snapshot=null;bin=null;directory=null
-                        if(status==403){
+                        if(revoked){
                             visits.clear();group=0;liveId="";liveMode="Files";at=0;lastFile="";filter=""
                         }
                     }
@@ -477,6 +485,7 @@ class GardenTrial : Activity() {
             data=link!!.call(url)
         }
         data.getJSONArray("items")
+        link!!.history.current(data.opt("revision"))
         liveId=data.getString("focus")
         if(mode=="Files")lastFile=liveId
         at=data.optJSONObject("shelf")?.optInt("start")?:0
@@ -500,7 +509,34 @@ class GardenTrial : Activity() {
         if(next.getString("revision")!=snapshot!!.getString("revision"))throw HomeLink.Failure(409)
         directory=next.getJSONObject("directory")
     }
-    private fun trash(start:Int=0)=exchange { bin=link!!.call("/api/trash?start="+start) }
+    private fun trash(start:Int=0)=exchange {
+        val next = link!!.call("/api/trash?start="+start)
+        link!!.history.current(next.opt("revision"))
+        bin = next
+    }
+    private fun replay(direction: FileHistory.Direction, reviewed: FileHistory.Offer) {
+        val owner = link ?: return
+        if (pending || !exploring || household != null || liveMode != "Files" ||
+            owner.history.current(snapshot?.opt("revision")) !== reviewed) return
+        exchange {
+            val saved = try {
+                owner.replayFiles(direction, reviewed)
+            } catch (failure: HomeLink.Failure) {
+                if (failure.status != 409 && failure.status != 422) throw failure
+                // Another client may have saved since the menu opened. Read once, never replay.
+                readLive(liveId, at, filter, liveMode, restoreGroup = group)
+                runOnUiThread {
+                    if (!isDestroyed) Toast.makeText(this, "Files changed. Review the latest version.", Toast.LENGTH_LONG).show()
+                }
+                return@exchange
+            }
+            liveId = saved.getString("focus")
+            filter = ""
+            at = 0
+            snapshot = null
+            readLive(liveId)
+        }
+    }
     private fun change(op:String,id:String,parent:String?,revision:String,title:String="",text:String="",
                        dialog:android.app.AlertDialog?=null,warning:TextView?=null){
         val input=JSONObject().put("op",if(op=="folder")"create" else op).put("id",id)
@@ -508,7 +544,7 @@ class GardenTrial : Activity() {
             .put("garden",op=="folder").put("title",title).put("to",directory?.optString("id")?:"")
         exchange(warning) {
             val previous=location()
-            val saved=link!!.call("/api/shelf",input)
+            val saved=link!!.saveFiles(input)
             val created=op=="create" || op=="folder"
             runOnUiThread { if(!isDestroyed)dialog?.dismiss() }
             snapshot=null;bin=null;directory=null
@@ -537,6 +573,7 @@ class GardenTrial : Activity() {
             }.showStyled(style)
     }
     private fun editLive(item:GardenItem,op:String) {
+        if (pending) return
         val revision=snapshot!!.getString("revision")
         val title=EditText(this).apply {hint="Name"}
         val text=EditText(this).apply {
@@ -563,6 +600,7 @@ class GardenTrial : Activity() {
     }
     private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive(retheme: Boolean = false) {
+        homeOptions = null
         pairedStyle = resolve(lighting, weather)
         val map = exploring && liveMode=="Graph"
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
@@ -596,8 +634,18 @@ class GardenTrial : Activity() {
                 addView(Space(context),LinearLayout.LayoutParams(0,1,1f))
                 if(liveMode=="Files")addView(pill("Search"){search()},wrap,dp(48))
                 val options=pill("⋯"){}
+                homeOptions = options
                 options.action("Home options"){
+                    if (pending) return@action
                     style.choices(options){
+                        if (liveMode == "Files") {
+                            link?.history?.current(snapshot?.opt("revision"))?.let { offer ->
+                                for (direction in FileHistory.Direction.entries) {
+                                    val label = offer.label(direction) ?: continue
+                                    item(label) { replay(direction, offer) }
+                                }
+                            }
+                        }
                         item("Calendar") { openPanel(::CalendarPanel) }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
