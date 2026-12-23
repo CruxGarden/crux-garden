@@ -150,6 +150,97 @@ Item {
             compare(counts,[1,2,1])
             console.log("HOUSEHOLD_UI "+JSON.stringify({"local-days":counts,"day-hours":(end-start)/3600000}))
         }
+        function test_agendaPalette_data() {
+            return [{tag:"desktop",tv:false},{tag:"TV",tv:true}]
+        }
+        function test_agendaPalette(data) {
+            root.television=data.tv
+            root.schedules=[timer("tea",Date.now()-5000,true)]
+            panel.present("calendar")
+            ready()
+            const tab=control("agendaView")
+            const filter=control("dueFilter")
+            filter.forceActiveFocus(Qt.TabFocusReason)
+            verify(filter.visible && filter.visualFocus && tab.checked)
+            const original=root.finishColors
+            let checked=0
+            // Compare the same eight-bit sRGB channels exported to the clients.
+            const checkColor=(actual,expected)=>compare(String(actual),String(expected))
+            try {
+                for (const hour of Palette.lightHours.slice(1)) {
+                    for (const sky of [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]) {
+                        const colors=Palette.surfaces(Palette.solar(hour),...sky)
+                        root.finishColors=colors
+                        checkColor(panel.background.color,colors.panel)
+                        checkColor(tab.background.color,colors.nightSelection)
+                        checkColor(tab.contentItem.color,colors.nightSelectedInk)
+                        checkColor(filter.background.color,colors.controlActive)
+                        checkColor(filter.contentItem.color,colors.controlActiveInk)
+                        ++checked
+                    }
+                }
+            } finally { root.finishColors=original }
+            compare(checked,20)
+            if (!data.tv) console.log("HOUSEHOLD_UI "+JSON.stringify({"agenda-colors":checked}))
+        }
+        function test_dueFilter() {
+            const now=Date.now()
+            function entry(title,kind,minutes,due) {
+                const at=now+minutes*60000
+                return {title,id:title,kind,at,occurrence:at,revision:1,due,repeat:"none"}
+            }
+            const later=entry("Later seed","event",90,false)
+            root.schedules=[entry("Due fern","reminder",-30,true),entry("Due moss","task",-10,true),later]
+            root.television=true
+            panel.present("calendar")
+            ready()
+            const rows=control("agendaRows")
+            const filter=control("dueFilter")
+            compare(filter.text,"Show due (2)")
+            filter.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Select)
+            tryCompare(rows,"count",2)
+            compare(filter.text,"Show all")
+            const titles=()=>Array.from({length:rows.count},(_,i)=>rows.itemAt(i).modelData.title)
+            const filtered=titles()
+            keyClick(Qt.Key_Return)
+            tryCompare(rows,"count",3)
+            const result=[filtered.filter(t=>["Due fern","Due moss"].includes(t)).length,
+                filtered.filter(t=>t===later.title).length,titles().filter(t=>t===later.title).length]
+            compare(result,[2,0,1])
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"due-filter":result}))
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            tryCompare(control("editSchedule_Due fern"),"activeFocus",true)
+            root.schedules=[later]
+            root.calendarChanged()
+            tryCompare(rows,"count",0)
+            tryCompare(filter,"activeFocus",true)
+            compare(control("agendaEmpty").text,"Nothing due right now.")
+            keyClick(Qt.Key_Return)
+            tryCompare(rows,"count",1)
+            verify(!filter.visible)
+            tryCompare(control("agendaView"),"activeFocus",true)
+            compare(root.changes,[])
+            compare(bell.count,0)
+        }
+        function test_silentDateRefresh() {
+            const event={title:"Walk",id:"walk",kind:"event",at:Date.now()-500,due:false,repeat:"none"}
+            root.schedules=[event]
+            panel.present("calendar")
+            ready()
+            panel.lastPollAt=event.at-1000
+            compare(panel.nextDeadline,0)
+            compare(panel.nextSilentAt,event.at)
+            compare(control("dueFilter").visible,false)
+            root.schedules=[Object.assign({},event,{due:true})]
+            panel.calendarPulse()
+            tryCompare(control("dueFilter"),"visible",true)
+            compare(panel.nextSilentAt,0)
+            compare(panel.nextDeadline,0)
+            compare(root.changes,[])
+            compare(bell.count,0)
+        }
         function test_activityToMonth() {
             const stamp=(d)=>new Date(2032,2,d,21).getTime()
             const past=(id,state)=>({id,state,kind:"event",at:stamp(6),occurrence:stamp(5),title:"Weekend walk"})

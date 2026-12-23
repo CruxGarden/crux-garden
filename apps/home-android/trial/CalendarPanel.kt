@@ -37,10 +37,12 @@ internal class CalendarPanel(
     private val history = control("History") { show(Timeline.HISTORY) }
     private val tabs = listOf(upcoming, month, history)
     private var timeline = Timeline.UPCOMING
-    private var skippedOnly = false
-    private val skippedFilter = control("") {
-        if (active && !writing && inHistory && agenda != null) {
-            skippedOnly = !skippedOnly
+    private var filtered = false
+    private val dueOnly get() = filtered && timeline == Timeline.UPCOMING
+    private val skippedOnly get() = filtered && timeline == Timeline.HISTORY
+    private val timelineFilter = control("") {
+        if (active && !writing && timeline != Timeline.MONTH && agenda != null) {
+            filtered = !filtered
             render()
             list.setSelection(0)
         }
@@ -92,7 +94,7 @@ internal class CalendarPanel(
         }, full, wrap)
         panel.addView(notice, full, wrap)
         panel.addView(recovery, full, wrap)
-        panel.addView(skippedFilter, full, wrap)
+        panel.addView(timelineFilter, full, wrap)
         panel.addView(skippedHint, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
         show(Timeline.UPCOMING)
@@ -135,8 +137,9 @@ internal class CalendarPanel(
         agenda = null
         unconfirmed = null
         showRecovery()
-        skippedFilter.text = ""
-        skippedFilter.visibility = GONE
+        timelineFilter.text = ""
+        timelineFilter.stateDescription = null
+        timelineFilter.visibility = GONE
         skippedHint.visibility = GONE
         selectedDay = LocalDate.now()
         monthHeader.removeAllViews()
@@ -158,7 +161,7 @@ internal class CalendarPanel(
 
     private fun controls() {
         refresh.isEnabled = active && !writing
-        skippedFilter.isEnabled = active && !writing && agenda != null
+        timelineFilter.isEnabled = active && !writing && agenda != null
         for (button in tabs + listOf(newItem, newTimer, ask)) {
             button.visibility = if (agenda == null) GONE else VISIBLE
             button.isEnabled = agenda != null && !writing
@@ -167,8 +170,13 @@ internal class CalendarPanel(
     }
 
     private fun schedulePoll() {
-        val delay = (agenda?.let(::nextTimer) ?: 0L) - System.currentTimeMillis()
-        postDelayed(poll, if (delay in 1..14999) delay + 100 else 15000)
+        if (!active) return
+        val items = agenda?.getJSONArray("items") ?: return
+        val pending = (0 until items.length()).mapNotNull { i ->
+            val item = items.getJSONObject(i)
+            if (item.optBoolean("due")) null else item.getLong("at")
+        }
+        postDelayed(poll, calendarReadDelay(System.currentTimeMillis(), pending))
     }
 
     private fun request(input: JSONObject = JSONObject().put("op", "list"), background: Boolean = false) {
@@ -222,10 +230,14 @@ internal class CalendarPanel(
                     }
                     controls()
                     if (!background) showRecovery()
-                    if (mutation && (timeline != Timeline.MONTH || op == "timer")) {
+                    // Keep a due-only list focused through acknowledgement or snooze,
+                    // even after the last item clears. New entries open in the full list.
+                    val keepDue = dueOnly && op != "add" && op != "timer"
+                    if (mutation && !keepDue && (timeline != Timeline.MONTH || op == "timer")) {
                         show(Timeline.UPCOMING)
                     } else {
-                        if (mutation && input.has("at")) selectedDay = AgendaMonth(selectedDay).day(input.getLong("at"))
+                        if (mutation && timeline == Timeline.MONTH && input.has("at"))
+                            selectedDay = AgendaMonth(selectedDay).day(input.getLong("at"))
                         render()
                     }
                     schedulePoll()
@@ -252,7 +264,7 @@ internal class CalendarPanel(
 
     private fun show(value: Timeline) {
         timeline = value
-        skippedOnly = false
+        filtered = false
         for ((index, button) in tabs.withIndex()) {
             button.isSelected = index == value.ordinal
         }
@@ -325,15 +337,6 @@ internal class CalendarPanel(
         if (selectedDay !in counts) monthHeader.addView(label("No items on this day in the current agenda."))
     }
 
-    private fun nextTimer(data: JSONObject): Long {
-        val items = data.getJSONArray("items")
-        for (i in 0 until items.length()) {
-            val item = items.getJSONObject(i)
-            if (item.has("timerSeconds") && !item.optBoolean("due")) return item.getLong("at")
-        }
-        return 0
-    }
-
     private fun remaining(at: Long): String {
         val seconds = (at - System.currentTimeMillis() + 999) / 1000
         if (seconds <= 0) return "Checking with Home…"
@@ -343,20 +346,27 @@ internal class CalendarPanel(
     private fun render() {
         val data = agenda ?: return
         removeCallbacks(countdown)
-        if (!inHistory && nextTimer(data) > 0) postDelayed(countdown, 1000)
-        val source = data.getJSONArray(if (inHistory) "history" else "items")
-        val items = List(source.length()) { source.getJSONObject(it) }
+        val schedules = data.getJSONArray("items")
+        val current = List(schedules.length()) { schedules.getJSONObject(it) }
+        val due = current.filter { it.optBoolean("due") }
+        val items = if (inHistory) {
+            val history = data.getJSONArray("history")
+            List(history.length()) { history.getJSONObject(it) }
+        } else current
         val skipped = if (inHistory) items.filter { it.getString("state") == "skipped" } else emptyList()
-        skippedFilter.visibility = if (skippedOnly || skipped.isNotEmpty()) VISIBLE else GONE
-        skippedFilter.text = if (skippedOnly) "Show all activity" else "Show skipped (${skipped.size})"
+        timelineFilter.text = when {
+            dueOnly -> "Show all"
+            skippedOnly -> "Show all activity"
+            timeline == Timeline.UPCOMING && due.isNotEmpty() -> "Show due (${due.size})"
+            skipped.isNotEmpty() -> "Show skipped (${skipped.size})"
+            else -> ""
+        }
+        timelineFilter.visibility = if (timelineFilter.text.isEmpty()) GONE else VISIBLE
+        timelineFilter.stateDescription = if (dueOnly) "Showing due items" else null
         skippedHint.visibility = if (skippedOnly) VISIBLE else GONE
         // A recurring schedule can be renamed or snoozed. Only offer a later
         // occurrence from this snapshot, never a title match or a guessed date.
-        val schedules = data.getJSONArray("items")
-        val byId = if (skipped.isEmpty()) emptyMap() else (0 until schedules.length()).associate {
-            val item = schedules.getJSONObject(it)
-            item.getString("id") to item
-        }
+        val byId = if (skipped.isEmpty()) emptyMap() else current.associateBy { it.getString("id") }
         fun nextDelivery(row: JSONObject): JSONObject? {
             if (row.optString("state") != "skipped") return null
             return byId[row.getString("id")]?.takeIf { it.getLong("occurrence") > row.getLong("occurrence") }
@@ -368,14 +378,16 @@ internal class CalendarPanel(
             val groups = items.groupBy { grid.day(it.getLong("at")) }
             drawMonth(grid, groups.mapValues { it.value.size })
             groups[selectedDay].orEmpty()
-        } else if (skippedOnly) skipped else items
-        val due = data.getJSONArray("due").length()
+        } else if (skippedOnly) skipped else if (dueOnly) due else items
+        if (!inHistory && rows.any { it.has("timerSeconds") && !it.optBoolean("due") })
+            postDelayed(countdown, 1000)
         notice.text = when {
-            timeline == Timeline.MONTH && due > 0 -> "$due due now in Upcoming"
+            timeline == Timeline.MONTH && due.isNotEmpty() -> "${due.size} due now in Upcoming"
             timeline == Timeline.MONTH -> ""
+            rows.isEmpty() && dueOnly -> "Nothing due right now."
             rows.isEmpty() && skippedOnly -> "No skipped items in recent activity."
             rows.isEmpty() -> if (inHistory) "No activity yet." else "No upcoming items."
-            due > 0 -> "$due due now"
+            due.isNotEmpty() -> "${due.size} due now"
             else -> ""
         }
         val first = list.firstVisiblePosition

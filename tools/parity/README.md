@@ -54,11 +54,13 @@ npm run --silent parity -- check --feature calendar --level pair --target 'ios->
 npm run --silent parity -- check --feature calendar --level pair --target 'android->desktop' --strict
 ```
 
+AC-calendar-8 on paired phones and AC-calendar-9 on desktop and web check the same three counts. Show due keeps both due titles, hides the future event and Show all restores the event once. The owner verifies the schedule and activity are unchanged. A separate snooze or external update empties the filtered list and leaves a way back. Only timers and reminders can request a chime. A phone deadline prompts a read while Calendar is open.
+
 AC-calendar-6 filters two skipped occurrences on each phone. Only one still has a later occurrence on Home. The trial opens its new date after a rename, verifies one item there and checks that the owner's agenda is unchanged.
 
 AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-5 snoozes a daily task and renames it. The owner checks the exact snooze time, the original occurrence in completion history and the next local day. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
 
-The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Ten UI checks cover save retries, schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer and reminder sound. The audio test inspects the samples without playing them. CI also runs [Swift cancellation](../../apps/home-ios/tests/GyroReviewCheck.swift) and [Android delayed upload](../../apps/home-android/tests/ReviewUploadCheck.kt) checks without live services. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
+The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). The UI checks cover save retries, due and skipped items, schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer and reminder sound. The audio test inspects the samples without playing them. CI also runs [Swift cancellation](../../apps/home-ios/tests/GyroReviewCheck.swift) and [Android delayed upload](../../apps/home-android/tests/ReviewUploadCheck.kt) checks without live services. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
 
 ## Open the dashboard
 
@@ -446,16 +448,27 @@ stays fixed. Local time follows the phone clock while active and refreshes on
 return. Android also updates open Home dialogs and menus. System date and time
 pickers keep their platform styling.
 
-On a prepared Android host, run the following check with the emulator port free.
+Run each phone trial on a prepared Mac. Leave the emulator port free.
 
 ```sh
+npm run --silent parity -- check --feature lighting --level pair --target 'ios->desktop' --strict
 npm run --silent parity -- check --feature lighting --level pair --target 'android->desktop' --strict
 ```
 
-The disposable API 35 emulator samples actual pixels in five presets. In Local
-time it changes the emulator time zone while a search draft and then the Home
-menu are open. It checks the editor and menu row separately from the page
-behind them. The host clock and personal devices stay untouched.
+AC-lighting-7 checks the paired Library on a disposable iPhone simulator and
+Android emulator against all 20 Qt combinations. It samples the panel, field,
+resting control, selected control and text in each screenshot. The iPhone
+check honors the embedded color profile before comparing sRGB channels.
+On Android the trial also changes the emulator time zone in Local time while
+a search draft and then the Home menu are open. Both controls must update
+without losing the draft, focus or menu choices. The host clock and personal
+devices stay untouched.
+
+AC-calendar-10 uses the [Calendar UI command](#check-smart-home-and-calendar)
+to check the open Calendar panel and selected Agenda tab under those same
+20 conditions. The Qt fixture also checks the focused control at TV scale.
+The browser trial opens the dialog in Chromium to check the colors in its
+top layer alongside the Files panel.
 
 The [lighting checks](../../parity/features/lighting.json) compare eight points
 on the curve, including the slow start of dawn and the approach to midnight.

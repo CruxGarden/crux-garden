@@ -29,5 +29,20 @@ fun main() {
     val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone)
     check(march.scheduleDate(defaultTime.toInstant().toEpochMilli()) ==
         march.selected.atTime(17, 0).atZone(zone).toInstant().toEpochMilli())
+
+    val now = 1_800_000_000_000L
+    fun delay(vararg offsets: Long) = calendarReadDelay(now, offsets.map { now + it })
+
+    check(delay() == 15_000L)
+    check(delay(20_000, 14_999) == 15_000L)
+    check(delay(9_000, 3_000, 8_000) == 3_100L)
+    check(delay(1) == 101L)
+    // A read can land just after a deadline. Retry soon without spinning
+    // on old times when the phone clock is ahead of Home's.
+    check(delay(0) == 1_000L)
+    check(delay(-500) == 1_000L)
+    check(delay(-2_000, 2_000) == 2_100L)
+    check(delay(-2_000) == 15_000L)
+
     println((9..11).map { entries[LocalDate.of(2024, 3, it)].orEmpty().size })
 }

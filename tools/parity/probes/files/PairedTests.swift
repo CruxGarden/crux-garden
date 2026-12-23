@@ -235,13 +235,42 @@ final class NavigationTests: XCTestCase {
       reviewed.name = "calendar-skipped"
       reviewed.lifetime = .keepAlways
       add(reviewed)
-      if !app.buttons["Agenda"].isHittable { app.swipeDown() }
-      try tap("Agenda")
+      try tap("Done")
+
+      _ = try await step("due-start")
+      try tap("Calendar")
+      try tap("Show due (2)")
+      XCTAssertTrue(app.buttons["Show all"].waitForExistence(timeout: 8))
+      let dueTitles = ["Due fern", "Due moss"]
+      for title in dueTitles { XCTAssertTrue(app.staticTexts[title].exists) }
+      let visibleDue = app.staticTexts.matching(NSPredicate(format: "label IN %@", dueTitles)).count
+      let seed = app.staticTexts.matching(NSPredicate(format: "label == %@", "Later seed"))
+      let pendingInFilter = seed.count
+      XCTAssertFalse(app.buttons["Edit Later seed"].exists)
+      try tap("Show all")
+      XCTAssertTrue(app.buttons["Show due (2)"].waitForExistence(timeout: 8))
+      if !seed.firstMatch.isHittable { app.swipeUp() }
+      XCTAssertTrue(seed.firstMatch.waitForExistence(timeout: 8))
+      let restoredCount = seed.count
+      XCTAssertEqual([visibleDue, pendingInFilter, restoredCount], [2, 0, 1])
+      let due = XCTAttachment(string: "[\(visibleDue),\(pendingInFilter),\(restoredCount)]")
+      due.name = "calendar-due"
+      due.lifetime = .keepAlways
+      add(due)
+      try tap("Done")
+      _ = try await step("due-end")
+
       _ = try await step("series-start")
-      try tap("Refresh Calendar")
+      try tap("Calendar")
+      try tap("Show due (1)")
       XCTAssertTrue(app.staticTexts["Water seedlings"].waitForExistence(timeout: 8))
       XCTAssertTrue(app.staticTexts["Daily"].exists)
       try tap("Snooze 10 min")
+      XCTAssertTrue(app.staticTexts["Nothing is due right now."].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Snooze 10 min"].exists)
+      XCTAssertFalse(app.buttons["Complete"].exists)
+      try tap("Show all")
+      XCTAssertFalse(app.buttons["Show due (0)"].exists)
       let original = app.staticTexts.matching(
         NSPredicate(format: "label BEGINSWITH %@", "Originally scheduled for ")).firstMatch
       XCTAssertTrue(original.waitForExistence(timeout: 8))
@@ -296,6 +325,8 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(warning.label.contains("allow Calendar"))
       XCTAssertFalse(app.buttons["Retry save"].exists)
       XCTAssertFalse(app.staticTexts["Pear tree"].exists)
+      XCTAssertFalse(app.buttons["Show all"].exists)
+      XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show due (")).firstMatch.exists)
       return
     }
     func revokedReview(timer: Bool) async throws -> [Int] {
@@ -350,39 +381,51 @@ final class NavigationTests: XCTestCase {
       add(access)
       return
     }
-    let library = XCTAttachment(screenshot: app.screenshot())
-    library.name = "library"
-    library.lifetime = .keepAlways
-    add(library)
-    // Capture the same owner-backed panel in each lighting preset.
-    // Restore Night before the independent weather and household checks.
-    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Local time", "Night"] {
+    func captureLibrary(_ name: String) {
+      XCTAssertTrue(app.buttons["Dewdrop"].isHittable)
+      let panel = XCTAttachment(screenshot: app.screenshot())
+      panel.name = name
+      panel.lifetime = .keepAlways
+      add(panel)
+    }
+    func chooseLighting(_ choice: String) async throws {
       try tap("Home options")
       try tap("Lighting")
       try tap(choice)
       try await Task.sleep(for: .milliseconds(850))
-      XCTAssertTrue(app.buttons["Dewdrop"].isHittable)
-      let panel = XCTAttachment(screenshot: app.screenshot())
-      panel.name = "lighting-" + choice
-      panel.lifetime = .keepAlways
-      add(panel)
     }
     var priorWeather = "Clear"
-    for choice in ["Rain", "Storm", "Snow", "Clear"] {
+    func chooseWeather(_ choice: String) async throws {
       try tap("Home options")
       try tap("Weather · " + priorWeather)
       try tap(choice)
       try await Task.sleep(for: .milliseconds(1400))
-      let sky = XCTAttachment(screenshot: app.screenshot())
-      sky.name = "weather-" + choice
-      sky.lifetime = .keepAlways
-      add(sky)
+      priorWeather = choice
+    }
+    if "FIXTURE_LIGHTING" == "1" {
+      for weather in ["Clear", "Rain", "Storm", "Snow"] {
+        if weather != priorWeather { try await chooseWeather(weather) }
+        for light in ["Dawn", "Daylight", "Twilight", "Night", "Midnight"] {
+          try await chooseLighting(light)
+          captureLibrary("lighting-" + light + "-" + weather)
+        }
+      }
+      return
+    }
+    captureLibrary("library")
+    // Restore Night before the independent weather and household checks.
+    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Local time", "Night"] {
+      try await chooseLighting(choice)
+      captureLibrary("lighting-" + choice)
+    }
+    for choice in ["Rain", "Storm", "Snow", "Clear"] {
+      try await chooseWeather(choice)
+      captureLibrary("weather-" + choice)
       if choice == "Snow" {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 30))
       }
-      priorWeather = choice
     }
     // Files access alone never authorizes Calendar. Exercise revocation
     // while Activity is open, then continue with the original Files grant.

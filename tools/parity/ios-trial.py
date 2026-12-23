@@ -11,6 +11,7 @@ from contextlib import contextmanager
 
 
 calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
+lighting_only = os.environ.get("GARDEN_LIGHTING_TRIAL") == "1"
 review_only = os.environ.get("GARDEN_REVIEW_TRIAL") == "1"
 access_only = os.environ.get("GARDEN_FILES_ACCESS_ONLY") == "1"
 replay_only = os.environ.get("GARDEN_FILES_REPLAY_ONLY") == "1"
@@ -33,11 +34,12 @@ def project(runtime):
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
-        with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only,
+        with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only, lighting_only=lighting_only,
                           replay_only=replay_only, access_only=access_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
                 test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
                 .replace("FIXTURE_CALENDAR", str(int(calendar_only)))
+                .replace("FIXTURE_LIGHTING", str(int(lighting_only)))
                 .replace("FIXTURE_ACCESS", str(int(access_only)))
                 .replace("FIXTURE_REPLAY", str(int(replay_only)))
                 .replace("FIXTURE_REVIEW", str(int(review_only))))
@@ -99,8 +101,12 @@ def main():
         pending = {"file-access"}
     elif runtime and replay_only:
         pending = {"file-replay"}
+    elif runtime and lighting_only:
+        presets = json.loads(Path("apps/home-scene/lighting.json").read_text())
+        pending = {f"lighting-{preset['name']}-{weather}" for preset in presets.values()
+                   for weather in ("Clear", "Rain", "Storm", "Snow")}
     elif runtime and calendar_only:
-        pending = {"calendar-ui", "calendar-skipped"}
+        pending = {"calendar-ui", "calendar-skipped", "calendar-due"}
     elif runtime and review_only:
         pending = {"review-access"}
     for test in json.loads((screens / "manifest.json").read_text()):
@@ -121,6 +127,11 @@ def main():
                     print("CALENDAR_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "calendar-skipped":
                     print("CALENDAR_SKIPPED " + json.dumps(json.loads(source.read_text())))
+                elif name == "calendar-due":
+                    counts = json.loads(source.read_text())
+                    if not isinstance(counts, list) or len(counts) != 3 or not all(type(v) is int and v >= 0 for v in counts):
+                        raise RuntimeError("Invalid Calendar Due observation")
+                    print("CALENDAR_DUE " + json.dumps(counts, separators=(",", ":")))
                 elif name == "calendar-counts":
                     print("HOUSEHOLD_MONTH " + json.dumps(json.loads(source.read_text())))
                 else:
@@ -132,7 +143,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)
-            run(check, "apps/home-scene/lighting.json", output)
+            options = ["--all-weather"] if lighting_only else []
+            run(check, "apps/home-scene/lighting.json", output, *options)
     print(f"Garden navigation trial passed. See {output}")
 
 

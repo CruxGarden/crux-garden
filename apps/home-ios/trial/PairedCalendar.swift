@@ -5,7 +5,7 @@ struct CalendarIssue: Error, Decodable {
 }
 
 struct HomeAgenda: Decodable {
-  struct Item: Decodable, Identifiable {
+  struct Item: Decodable, Identifiable, Equatable {
     let id, title, kind, condition, missed: String
     let at, occurrence: Int64
     let revision: Int64?
@@ -23,6 +23,10 @@ struct HomeAgenda: Decodable {
 
   let items: [Item]
   let history: [Record]
+
+  // The phone's clock can prompt a read. Only Home decides what is due.
+  var dueItems: [Item] { items.filter(\.due) }
+  var nextDeadline: Int64? { items.lazy.filter { !$0.due }.map(\.at).min() }
 
   // Home may have renamed, snoozed or cancelled the series since it skipped.
   // Only link to a later occurrence that is actually in this snapshot.
@@ -123,6 +127,7 @@ struct PairedCalendar: View {
   @State private var timer = TimerDraft()
   private enum Timeline { case agenda, month, activity }
   @State private var timelineView = Timeline.agenda
+  @State private var dueOnly = false
   @State private var skippedOnly = false
   @State private var selectedDay = Date()
   @State private var cancellation: HomeAgenda.Item?
@@ -140,6 +145,7 @@ struct PairedCalendar: View {
     cancellation = nil
     notice = ""
     timelineView = .agenda
+    dueOnly = false
     skippedOnly = false
     selectedDay = Date()
     closeEditor()
@@ -177,7 +183,9 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
+        if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {
+          if let op = packet["op"] as? String, op == "add" || op == "timer" { dueOnly = false }
           if screen == .schedule && timelineView == .month { selectedDay = draft.date }
           closeEditor()
         }
@@ -199,6 +207,7 @@ struct PairedCalendar: View {
   }
 
   private func act(_ op: String, on item: HomeAgenda.Item) {
+    guard agenda?.items.contains(item) == true else { return }
     var packet: [String: Any] = ["op": op, "id": item.id, "occurrence": item.occurrence]
     if let revision = item.revision { packet["revision"] = revision }
     if op == "snooze" { packet["at"] = Int64(Date().timeIntervalSince1970 * 1000) + 600_000 }
@@ -473,8 +482,10 @@ struct PairedCalendar: View {
     Text("Dots mark items in this phone’s time zone. Repeating schedules show only the next occurrence from Home.")
       .font(.footnote).foregroundStyle(style.color(\.quiet))
     if snapshot.items.contains(where: { $0.due && month.day($0.at) != month.selected }) {
-      Button("View all due items in Agenda") { timelineView = .agenda }
-        .buttonStyle(PlasmaButton(style: style))
+      Button("View all due items in Agenda") {
+        dueOnly = true
+        timelineView = .agenda
+      }.buttonStyle(PlasmaButton(style: style))
     }
     Text(month.selected, format: .dateTime.weekday(.wide).month(.wide).day())
       .font(.headline).accessibilityAddTraits(.isHeader)
@@ -523,13 +534,16 @@ struct PairedCalendar: View {
     } else if timelineView == .activity {
       activity(snapshot)
     } else {
-      if snapshot.items.isEmpty { Text("No upcoming schedules.") }
-      ForEach(snapshot.items) { item in row(item) }
+      let due = snapshot.dueItems
+      let visible = dueOnly ? due : snapshot.items
+      if dueOnly || !due.isEmpty {
+        Button(dueOnly ? "Show all" : "Show due (\(due.count))") {
+          dueOnly.toggle()
+        }.buttonStyle(PlasmaButton(style: style))
+      }
+      if visible.isEmpty { Text(dueOnly ? "Nothing is due right now." : "No upcoming schedules.") }
+      ForEach(visible) { item in row(item) }
     }
-  }
-
-  private var nextTimer: Int64? {
-    agenda?.items.first(where: { $0.timerSeconds != nil && !$0.due })?.at
   }
 
   var body: some View {
@@ -578,7 +592,10 @@ struct PairedCalendar: View {
           }
         }.disabled(pending != nil && !polling)
       }.id(screen).id(timelineView).scrollDismissesKeyboard(.interactively)
-        .onChange(of: timelineView) { skippedOnly = false }
+        .onChange(of: timelineView) {
+          skippedOnly = false
+          if timelineView != .agenda { dueOnly = false }
+        }
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(.dark)
@@ -596,12 +613,15 @@ struct PairedCalendar: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
-    // The on-screen countdown is local. Only Home can confirm delivery.
-    .task(id: nextTimer) {
-      guard let nextTimer else { return }
-      let remaining = Date(timeIntervalSince1970: Double(nextTimer) / 1000).timeIntervalSinceNow
+    .task(id: agenda?.nextDeadline) {
+      guard let next = agenda?.nextDeadline else { return }
+      let remaining = Date(timeIntervalSince1970: Double(next) / 1000).timeIntervalSinceNow
       do { try await Task.sleep(for: .seconds(max(0, remaining) + 0.2)) } catch { return }
-      if !Task.isCancelled { send(quiet: true) }
+      // A read started just before the deadline can still report it pending.
+      // Wait for that request, then recheck only if the same deadline remains.
+      await pending?.value
+      guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == next else { return }
+      send(quiet: true)
     }
     .task {
       while !Task.isCancelled {

@@ -1,7 +1,10 @@
 {
-  "title": "Browse the calendar by month",
+  "title": "Browse the Calendar and find due items",
   "goal": "Choose real local dates and see scheduled items without inventing future occurrences.",
   "criteria": [
+    {"id":"AC-calendar-10","level":"ui","require":["desktop","web"],"test":"agenda-colors","expect":"Check the open Calendar panel, selected Agenda tab and text against Qt in each lighting and weather combination. Repeat with TV sizing and remote focus on Qt.","expected":20},
+    {"id":"AC-calendar-9","level":"ui","require":["desktop","web"],"test":"due-filter","expect":"Show only the two items Home reports due, hide the later event, then restore it with Show all. Filtering leaves schedules untouched.","expected":[2,0,1]},
+    {"id":"AC-calendar-8","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-due","expect":"On a paired phone show both due items, hide the later event, then restore it with Show all. Verify schedules and activity are unchanged on Home.","expected":[2,0,1]},
     {"id":"AC-calendar-7","level":"ui","require":["desktop","web"],"test":"skipped-month","expect":"Filter recent activity to two skipped dates. Open the one with a later occurrence, even after a rename. Focus its delivery date and verify the schedule has not changed.","expected":[2,1,1]},
     {"id":"AC-calendar-6","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-skipped","expect":"Filter recent activity to two skipped occurrences. Only the weekly event links to Month. Find the renamed event alone on its next date, despite another event reusing its old title. Leave the Home schedule and history unchanged.","expected":[2,1,1]},
     {"id":"AC-calendar-5","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-snooze","expect":"Snooze a due daily task on the phone. Show its original time and warn before rescheduling. Rename it and complete it. Home retains the exact snooze on rename, records completion against the original occurrence and advances to the next local day at the original time.","expected":[true,true,true]},

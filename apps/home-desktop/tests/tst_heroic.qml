@@ -47,18 +47,26 @@ Item {
         property bool waiting:false
         property int heldProbes:0
         property bool checkingHeld:false
+        property bool deferReview:false
+        property bool reviewReady:false
+        property bool checkingReview:false
         property bool ownerAvailable:true
-        function checkHeldOffer(active) {
+        function checkHeldOffer(active,opening=false) {
             checkingHeld=active
+            checkingReview=active && opening
+            if (!active || opening) reviewReady=false
             if (active) {
                 heldProbes++
                 if (!ownerAvailable) replyToHeld(false)
+                else if (opening && !deferReview) replyToHeld(true)
             }
         }
         function replyToHeld(same) {
             if (!checkingHeld) return
             checkingHeld=false
             if (!same) status="approvalLost"
+            else if (checkingReview) reviewReady=true
+            checkingReview=false
         }
         function checkSetupOffer(active) {
             waiting=active
@@ -162,6 +170,9 @@ Item {
             root.appHandoff.waiting=false
             root.appHandoff.heldProbes=0
             root.appHandoff.checkingHeld=false
+            root.appHandoff.deferReview=false
+            root.appHandoff.reviewReady=false
+            root.appHandoff.checkingReview=false
             root.appHandoff.ownerAvailable=true
         }
         function cleanup() {
@@ -396,6 +407,42 @@ Item {
             compare(session.installs,0)
             compare(session.launches,0)
         }
+        function test_tvDelayedApproval_data() { return test_tvInstall_data() }
+        function test_tvDelayedApproval(data) {
+            const session=root.appHandoff
+            session.deferReview=true
+            session.held=data.id
+            tv(data.area)
+            if (data.moves) { panel.choose(data.moves); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            verify(session.checkingHeld)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(session.installs,0)
+            focused("companionOpen")
+            verify(!session.checkingHeld)
+            session.replyToHeld(true)
+            verify(!session.reviewReady && !panel.reviewingInstall)
+
+            // A new visit still needs its own reply and fresh button presses.
+            keyClick(Qt.Key_Select)
+            verify(!control("companionInstallConfirm").enabled)
+            panel.confirmInstall()
+            compare(session.installs,0)
+            keyClick(Qt.Key_Down)
+            session.replyToHeld(true)
+            focused("companionInstallCancel")
+            verify(control("companionInstallConfirm").enabled)
+            compare(session.installs,0)
+            keyClick(Qt.Key_Down)
+            focused("companionInstallConfirm")
+            keyClick(Qt.Key_Select)
+            compare(session.installs,1)
+            session.finishInstall(true)
+            focused("companionOpen")
+            compare(session.launches,0)
+        }
         function test_tvChangedDuringReview() {
             const session=root.appHandoff
             session.held="steam"
@@ -407,7 +454,7 @@ Item {
             keyClick(Qt.Key_Down)
             focused("companionInstallConfirm")
             compare(session.heldProbes,1)
-            session.replyToHeld(true)
+            verify(session.reviewReady)
             verify(control("companionInstallConfirm").activeFocus)
             verify(panel.approvalTime.includes("0:42"))
             tryCompare(session,"heldProbes",2,4000)
@@ -429,6 +476,7 @@ Item {
         }
         function test_tvHeldCheckInterrupted() {
             const session=root.appHandoff
+            session.deferReview=true
             session.held="jellyfin"
             tv("music")
             keyClick(Qt.Key_Select)
@@ -1273,6 +1321,7 @@ Item {
         }
         function test_tvBackDuringWithdrawal() {
             const session=root.appHandoff
+            session.deferReview=true
             session.held="jellyfin"
             tv("films")
             keyClick(Qt.Key_Select)

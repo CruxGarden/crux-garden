@@ -13,6 +13,19 @@ C.Popup {
     property bool calendar: true
     property bool history: false
     property bool month: false
+    property bool dueOnly: false
+    readonly property var dueItems: (agenda.items || []).filter(item=>item.due)
+    // While reading Calendar, refresh tasks and events at their delivery time
+    // too. Only Home decides what is due. These reads never arm a new sound.
+    readonly property double nextSilentAt: {
+        if (!visible || !calendar || adding || !host.visible || host.active===false) return 0
+        let next=0
+        for (const item of agenda.items || []) {
+            if (item.due || item.timerSeconds || item.kind==="reminder" || item.at<=lastPollAt) continue
+            if (!next || item.at<next) next=item.at
+        }
+        return next
+    }
     property bool skippedOnly: false
     onHistoryChanged: skippedOnly=false
     readonly property var skipped: history ? (agenda.history || []).filter(event=>event.state==="skipped") : []
@@ -60,6 +73,7 @@ C.Popup {
         selectDate(new Date(year,monthIndex+step,Math.min(last,selectedDate.getDate()),12))
     }
     function showCalendar(view) {
+        dueOnly=false
         month=view==="month"
         history=view==="activity"
         adding=false
@@ -187,7 +201,7 @@ C.Popup {
             calendarDirty=false
             request=""
         } else if (age>=0 && age<15000) {
-            if (!nextDeadline || now<nextDeadline) return
+            if ((!nextDeadline || now<nextDeadline) && (!nextSilentAt || now<nextSilentAt)) return
             if (pollId) {
                 // A lost tick would otherwise consume the whole chime window.
                 // Retry once, giving the replacement read its own reply ID.
@@ -256,7 +270,7 @@ C.Popup {
     }
     function startSchedule(item) {
         if (busy) return
-        notice=""; needsRefresh=false; history=false
+        notice=""; needsRefresh=false; history=false; dueOnly=false
         // Retain the reviewed version even if a poll or another client
         // changes the schedule before the owner presses Save.
         editing=item ? Object.assign({},item,{displayTime:localTime(item.at)}) : null
@@ -380,7 +394,15 @@ C.Popup {
                 if (op==="timer") panel.notice=afterQuit.alerts?.state==="enabled"
                     ? "Timer started. Notifications are on for this quit."
                     : "Timer started. Keep Home open for the alert."
-                if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
+                if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) {
+                    // Replacing the rows destroys their focus item. Keep the TV
+                    // remote on a safe control after completing the last task.
+                    if (panel.dueOnly && panel.dueItems.length && !result.due.length) {
+                        dueFilter.forceActiveFocus(Qt.TabFocusReason)
+                        panel.reveal(dueFilter)
+                    }
+                    panel.agenda=result
+                }
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
                 panel.devices=result
@@ -405,7 +427,7 @@ C.Popup {
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
     onAboutToHide:lightReview=null
-    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; title.clear(); editing=null; needsRefresh=false; adding=false }
+    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
     background: Rectangle { radius:panel.host.sky.sheetRadius*panel.u; color:panel.host.finishColors.panel }
@@ -480,7 +502,7 @@ C.Popup {
                 id:body; width:scroll.width-8*panel.u; spacing:10*panel.u
                 Strip {
                     width:parent.width; visible:panel.calendar && !panel.editing
-                    Action { text:"Agenda"; objectName:"agendaView"; checked:!panel.history&&!panel.month&&!panel.adding; onClicked:panel.showCalendar("agenda") }
+                    Action { id:agendaTab; text:"Agenda"; objectName:"agendaView"; checked:!panel.history&&!panel.month&&!panel.adding; onClicked:panel.showCalendar("agenda") }
                     Action { text:"Month"; objectName:"monthView"; checked:panel.month&&!panel.adding; onClicked:panel.showCalendar("month") }
                     Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
                     Action { text:"Activity"; objectName:"activityView"; checked:panel.history; onClicked:panel.showCalendar("activity") }
@@ -619,6 +641,20 @@ C.Popup {
                     }
                 }
                 Action {
+                    id:dueFilter
+                    objectName:"dueFilter"
+                    visible:panel.calendar && !panel.history && !panel.month && !panel.adding &&
+                        (panel.dueOnly || panel.dueItems.length>0)
+                    text:panel.dueOnly ? "Show all" : "Show due ("+panel.dueItems.length+")"
+                    onClicked:{
+                        panel.dueOnly=!panel.dueOnly
+                        if (!visible) {
+                            agendaTab.forceActiveFocus(Qt.TabFocusReason)
+                            panel.reveal(agendaTab)
+                        }
+                    }
+                }
+                Action {
                     objectName:"skippedFilter"
                     visible:panel.calendar && panel.history && (panel.skippedOnly || panel.skipped.length>0)
                     text:panel.skippedOnly ? "Show all activity" : "Show skipped ("+panel.skipped.length+")"
@@ -628,11 +664,17 @@ C.Popup {
                     width:parent.width; visible:panel.calendar && panel.history && panel.skippedOnly
                     text:"Home skipped these occurrences because they were more than a minute late. Only recent activity is kept."
                 }
-                Hint { visible:panel.calendar && !panel.adding && !items.count; text:panel.history?(panel.skippedOnly?"No recent skipped items.":"No activity yet."):panel.month?"Nothing scheduled for this day.":"No upcoming items." }
+                Hint {
+                    objectName:"agendaEmpty"
+                    visible:panel.calendar && !panel.adding && !items.count
+                    text:panel.history ? (panel.skippedOnly?"No recent skipped items.":"No activity yet.") :
+                        panel.month ? "Nothing scheduled for this day." :
+                        panel.dueOnly ? "Nothing due right now." : "No upcoming items."
+                }
                 Repeater {
                     id:items
                     objectName:"agendaRows"
-                    model:!panel.calendar || panel.adding ? [] : (panel.history?(panel.skippedOnly?panel.skipped:panel.agenda.history):panel.month?panel.byDay[panel.selectedDate.getDate()]:panel.agenda.items)||[]
+                    model:!panel.calendar || panel.adding ? [] : (panel.history?(panel.skippedOnly?panel.skipped:panel.agenda.history):panel.month?panel.byDay[panel.selectedDate.getDate()]:panel.dueOnly?panel.dueItems:panel.agenda.items)||[]
                     delegate: Column {
                         id:row
                         required property var modelData

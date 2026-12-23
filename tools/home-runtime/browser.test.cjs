@@ -462,6 +462,7 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
       .backgroundColor === 'rgb(73, 76, 70)',
   );
   assert.deepEqual(await page.evaluate(() => window.skyChanges), ['night']);
+  const checkedSurfaces = new Set();
   for (const [period, mood] of Object.entries(palettes)) {
     await light.selectOption(mood.name);
     await page.locator('main[data-light="' + period + '"]').waitFor();
@@ -498,8 +499,31 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
         ].map(rgb),
         mood.name + ' ' + condition,
       );
+      // A modal is drawn in the browser's top layer. Check its actual
+      // panel and selected tab for every combination, including Daylight.
+      await button('Calendar').click();
+      const sheet = page.getByRole('dialog', { name: 'Calendar' });
+      await sheet.waitFor();
+      await page.mouse.move(1, 1);
+      assert.deepEqual(await colors(sheet), [
+        rgb(expected.panel),
+        rgb(expected.ink),
+      ]);
+      assert.deepEqual(await colors(button('Agenda')), [
+        rgb(expected.action),
+        rgb(expected.ink),
+      ]);
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({ state: 'hidden' });
+      // Escape restores keyboard focus to Calendar. Leave it at rest
+      // before sampling the header in the next weather condition.
+      await weather.focus();
+      checkedSurfaces.add(period + '-' + condition);
     }
   }
+  t.diagnostic(
+    'HOUSEHOLD_UI ' + JSON.stringify({ 'agenda-colors': checkedSurfaces.size }),
+  );
   const snow = palettes.midnight.weather.snow;
   const calendar = button('Calendar');
   await calendar.hover();
@@ -2916,4 +2940,76 @@ test('Calendar sound survives hiding a stalled foreground Calendar read', async 
   const result = [reads, await first.evaluate(() => window.chimes), writes];
   t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'minimize-read': result }));
   assert.deepEqual(result, [1, 1, 0]);
+});
+
+test('Month view and Agenda filter by Home’s due state without changing deliveries', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-due-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'Pacific/Honolulu',
+    reducedMotion: 'reduce',
+    viewport: { width: 375, height: 735 },
+  });
+  page.setDefaultTimeout(5500);
+  let serial = 0;
+  const agenda = async (value) =>
+    (
+      await home.navigate({
+        v: 1,
+        id: 'household-' + ++serial,
+        op: 'household',
+        area: 'agenda',
+        value,
+      })
+    ).result;
+  const base = Date.now();
+  for (const [kind, title, minutes] of [
+    ['reminder', 'Due fern', -30],
+    ['task', 'Due moss', -10],
+    ['event', 'Later seed', 90],
+  ])
+    await agenda({ op: 'add', kind, title, at: base + minutes * 60000 });
+  const before = await agenda({ op: 'list' });
+  await page.goto(home.url);
+  await page.getByRole('button', { name: /^Calendar/ }).click();
+  const dialog = page.getByRole('dialog');
+  const button = (name) => dialog.getByRole('button', { name, exact: true });
+  const titles = dialog.locator('section strong');
+  await button('Show due (2)').press('Enter');
+  await button('Show all').waitFor();
+  const filtered = await titles.allTextContents();
+  await button('Show all').press('Enter');
+  await button('Show due (2)').waitFor();
+  const restored = await titles.allTextContents();
+  const result = [
+    filtered.filter((t) => ['Due fern', 'Due moss'].includes(t)).length,
+    filtered.filter((t) => t === 'Later seed').length,
+    restored.filter((t) => t === 'Later seed').length,
+  ];
+  assert.deepEqual(result, [2, 0, 1]);
+  assert.deepEqual(await agenda({ op: 'list' }), before);
+  await button('Show due (2)').click();
+  await button('Dismiss').click();
+  await button('Dismiss').waitFor({ state: 'hidden' });
+  await button('Snooze 10 min').press('Enter');
+  await dialog.getByText('Nothing due right now.').waitFor();
+  assert.equal(
+    await button('Show all').evaluate((el) => el === document.activeElement),
+    true,
+  );
+  await page.keyboard.press('Enter');
+  await dialog.getByText('Later seed').waitFor();
+  assert.equal(await titles.count(), 2);
+  assert.equal(await button('Show all').count(), 0);
+  assert.equal(
+    await button('Agenda').evaluate((el) => el === document.activeElement),
+    true,
+  );
+  assert.equal((await agenda({ op: 'list' })).due.length, 0);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'due-filter': result }));
 });

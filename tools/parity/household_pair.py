@@ -82,10 +82,12 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
         return {'paired-history': replay + owner}
     if lighting_only:
         result = single(output, 'LIGHTING_UI ')
-        if (len(result) != 3 or type(result[0]) is not int or
-                any(type(x) is not bool for x in result[1:])):
-            raise ValueError('Invalid Android lighting observation')
-        return {'open-surfaces': result}
+        size = 3 if client == 'android' else 1
+        if len(result) != size or type(result[0]) is not int or result[0] < 0:
+            raise ValueError('Invalid paired lighting observation')
+        if client == 'android' and not all(value is True for value in result[1:]):
+            raise ValueError('Android search or menu did not follow the new light')
+        return {'paired-surfaces': result[:1]}
     if calendar_only:
         values = single(output, 'CALENDAR_UI ')
         if (len(values) != 4 or type(values[3]) is not bool or
@@ -101,8 +103,11 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
         skipped = single(output, 'CALENDAR_SKIPPED ')
         if len(skipped) != 3 or any(type(n) is not int or n < 0 for n in skipped):
             raise ValueError('Invalid Calendar skipped observation')
+        due = single(output, 'CALENDAR_DUE ')
+        if len(due) != 3 or any(type(n) is not int or n < 0 for n in due):
+            raise ValueError('Invalid Calendar due observation')
         return {'calendar-month': values, 'paired-retry': retry, 'paired-snooze': snooze,
-                'paired-skipped': skipped}
+                'paired-skipped': skipped, 'paired-due': due}
     if review_only:
         return {'review-revocation': review_result(output)}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()

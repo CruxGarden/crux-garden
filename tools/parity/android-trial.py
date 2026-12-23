@@ -186,7 +186,7 @@ def connected(runtime, screen):
         # fading the old surface. Require every token in one settled frame.
         deadline = time.monotonic() + 4
         while True:
-            pixels = frame_pixels(bounds)
+            pixels = frame_pixels(bounds() if callable(bounds) else bounds)
             missing = [key for key in keys if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80]
             if not missing:
                 return
@@ -464,24 +464,28 @@ def connected(runtime, screen):
 
             zone(1)
             check_colors('night')
-            checked = ['night']
-            for key in ('dawn', 'twilight', 'midnight', 'day', 'local'):
-                action('Home options')
-                action('Lighting')
-                action('Local time' if key == 'local' else palettes[key]['name'])
-                screen('lighting-' + key, 'Library', 'Dewdrop')
-                if key != 'local':
-                    check_colors(key)
-                    checked.append(key)
+            action('Home options')
+            action('Lighting')
+            action('Local time')
+            screen('lighting-local', 'Library', 'Dewdrop')
             action('Search')
             action('Name, note or #tag')
             call('shell', 'input', 'text', 'Dew')
             wait_for_text('Dew')
             zone(10)
             dialog = screen('dialog-day', 'Search files', 'Dew')
-            editor = next(n for n in dialog if n['text'] == 'Dew')
             check_colors('day', keys=('panel', 'ink', 'rest'))
-            check_colors('day', keys=('field',), bounds=editor['bounds'])
+            # The keyboard can resize the dialog after the first hierarchy dump.
+            # Re-read the actual editor for each frame, keeping its exact bounds.
+            def editor_bounds():
+                editor, = (n for n in wait_for_text('Dew') if n['class'] == 'android.widget.EditText'
+                           and n['text'] == 'Dew')
+                if editor['focused'] != 'true':
+                    raise ValueError('Search lost focus while changing light')
+                return editor['bounds']
+
+            check_colors('day', keys=('field',), bounds=editor_bounds)
+            editor, = (n for n in dialog if n['class'] == 'android.widget.EditText' and n['text'] == 'Dew')
             action('Cancel')
             screen('files-day', 'Library', 'Dewdrop')
             check_colors('day')
@@ -492,6 +496,28 @@ def connected(runtime, screen):
             menu = screen('menu-day', 'Lighting', 'Calendar')
             lighting = next(n for n in menu if n['text'] == 'Lighting')
             check_colors('day', keys=('rest', 'ink'), bounds=lighting['bounds'])
+            call('shell', 'input', 'keyevent', 'BACK')
+            wait_for_text('Library')
+            checked = set()
+            conditions = ('Clear', 'Rain', 'Storm', 'Snow')
+            weather = 'Clear'
+            for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
+                action('Home options')
+                action('Lighting')
+                action(palettes[key]['name'])
+                for choice in conditions:
+                    if weather != choice:
+                        action('Home options')
+                        action('Weather · ' + weather)
+                        action(choice)
+                        weather = choice
+                    suffix = '' if choice == 'Clear' else '-' + choice.lower()
+                    screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
+                    check_colors(key, choice)
+                    checked.add((key, choice))
+                # Keep the current weather while changing presets, exercising
+                # both pickers independently without resetting after every row.
+                conditions = conditions[::-1]
             print('LIGHTING_UI ' + json.dumps([len(checked), editor['focused'] == 'true',
                                              lighting['enabled'] == 'true']))
             return
@@ -519,12 +545,38 @@ def connected(runtime, screen):
             if 'Forest walk' not in titles or 'Event · Weekly' not in titles or 'Weekend walk' in titles:
                 raise ValueError('History opened the wrong event in Month')
             print('CALENDAR_SKIPPED ' + json.dumps([skipped, links, count]))
-            action('Upcoming')
+            action('Close')
+            wait_for_text('Library')
+            owner.step('due-start')
+            action('Home options')
+            action('Calendar')
+            initial = wait_for_text('Show due (2)')
+            if not {'Due fern', 'Due moss', 'Later seed'} <= {n['text'] for n in initial}:
+                raise ValueError('Upcoming did not show both due and pending items')
+            action('Show due (2)')
+            titles = [n['text'] for n in wait_for_text('Show all')]
+            if not {'Task · Due', 'Reminder · Due'} <= set(titles):
+                raise ValueError('Due did not show the task and reminder')
+            action('Show all')
+            restored = [n['text'] for n in wait_for_text('Later seed')]
+            if 'Show due (2)' not in restored:
+                raise ValueError('Upcoming lost the due count')
+            print('CALENDAR_DUE ' + json.dumps([sum(t in titles for t in ('Due fern', 'Due moss')),
+                                               titles.count('Later seed'), restored.count('Later seed')]))
+            action('Close')
+            wait_for_text('Library')
+            owner.step('due-end')
             owner.step('series-start')
-            action('Refresh')
+            action('Home options')
+            action('Calendar')
             wait_for_text('Task · Due')
+            action('Show due (1)')
             action('Water seedlings')
             action('Snooze 10 min')
+            empty = [n['text'] for n in wait_for_text('Nothing due right now.')]
+            if 'Show all' not in empty or 'Water seedlings' in empty or any(t.startswith('Show due (') for t in empty):
+                raise ValueError('Snooze left a stale due item or no way back')
+            action('Show all')
             snoozed = wait_for_text('Task · Snoozed')
             prefix = 'Originally scheduled for '
             scheduled, = [n['text'].removeprefix(prefix) for n in snoozed if n['text'].startswith(prefix)]
@@ -576,7 +628,7 @@ def connected(runtime, screen):
             owner.step('retry-revoke')
             action('Refresh')
             denied = wait_for_text('Allow Calendar for this phone in Devices on Home.')
-            if any(n['text'] in ('Retry save', 'Pear') for n in denied):
+            if any(n['text'] in ('Retry save', 'Pear', 'Show all') or n['text'].startswith('Show due (') for n in denied):
                 raise ValueError('Phone retained Calendar after denial')
             return
         if REVIEW_ONLY:

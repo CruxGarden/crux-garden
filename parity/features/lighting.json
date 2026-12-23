@@ -5,10 +5,10 @@
     {
       "id": "AC-lighting-7",
       "level": "pair",
-      "require": ["android->desktop"],
-      "test": "open-surfaces",
-      "expect": "Compare five paired phone presets to the Qt palette. Change local time while typing and while a menu is open. Both surfaces follow Daylight without losing text, focus or menu choices.",
-      "expected": [5, true, true]
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "paired-surfaces",
+      "expect": "Sample each paired phone’s Library across five presets and four weather conditions. Check rendered colors against Qt. Android must also update an open search and menu without losing text, focus or menu choices.",
+      "expected": [20]
     },
     {
       "id": "AC-lighting-1",

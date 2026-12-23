@@ -79,6 +79,7 @@ On paired phones, a snoozed item shows both its next alert and the original sche
 
 Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
 
+- In **Agenda** (**Upcoming** on Android), choose **Show due** to see just the reminders, timers, tasks and events due now. Home supplies the count. A snoozed item returns when its new time arrives. **Show all** restores the full list, even after you clear the last due item.
 - Choose **Month** and select a day to see its scheduled items. **Today** returns to the current date. Dates reflect the device’s local time, including snoozes. Only the next occurrence of each repeat appears. On TV, use the arrows to move by day or week. **New** starts with the selected date.
 - To change an active reminder, task or event, choose **Edit**. You can rename it, change its next time, repeat schedule, day condition or missed occurrence setting. If another client has already changed it, refresh and review the new version.
 - Open **Activity** on desktop, TV, the local browser or iOS. On Android open **History**. Choose **Show skipped** to see recent missed dates that Home skipped. When the same schedule has a later occurrence, **View in Month** opens its current date. This leaves the schedule unchanged.

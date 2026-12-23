@@ -223,12 +223,15 @@ export function Household({ token }: { token: string }) {
   const [area, show] = useState<Area>('agenda');
   const [agenda, setAgenda] = useState<Agenda>();
   const [editing, edit] = useState<Entry>();
-  const [view, setView] = useState<'agenda' | 'month' | 'history' | 'skipped'>(
-    'agenda',
-  );
+  const [view, setView] = useState<
+    'agenda' | 'due' | 'month' | 'history' | 'skipped'
+  >('agenda');
   const focusMonth = useRef(false);
   const [day, setDay] = useState(() => new Date());
   const whenInput = useRef<HTMLInputElement>(null);
+  const dueOnly = view === 'due';
+  const dueFilter = useRef<HTMLButtonElement>(null);
+  const agendaTab = useRef<HTMLButtonElement>(null);
   const skippedOnly = view === 'skipped';
   const history = view === 'history' || skippedOnly;
   const month = view === 'month';
@@ -354,6 +357,25 @@ export function Household({ token }: { token: string }) {
       });
     void poll();
   }, [token, bell.enabled]);
+  // Tasks and events have no bell. Refresh the foreground list when one
+  // comes due before the next regular poll, without changing any alert state.
+  useEffect(() => {
+    if (!visible || area !== 'agenda' || !agenda) return;
+    const now = Date.now();
+    let next = now + 15000;
+    for (const item of agenda.items) {
+      if (!item.due && item.kind !== 'reminder' && item.at > now)
+        next = Math.min(next, item.at);
+    }
+    if (next === now + 15000) return;
+    const timeout = window.setTimeout(
+      () => {
+        if (!document.hidden && !pendingRequest.current) void poll();
+      },
+      next - now + 30,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [token, visible, area, agenda]);
   function open(target: Area) {
     setVisible(true);
     show(target);
@@ -372,6 +394,13 @@ export function Household({ token }: { token: string }) {
       ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
     });
   }
+  const dueItems = agenda?.items.filter((item) => item.due);
+  // A save temporarily disables the fieldset, so wait for the enabled
+  // render before returning keyboard focus from the disappearing last row.
+  useEffect(() => {
+    if (visible && !pending && dueOnly && dueItems?.length === 0)
+      dueFilter.current?.focus();
+  }, [visible, pending, dueOnly, dueItems?.length]);
   const skipped = history
     ? agenda?.history.filter((event) => event.state === 'skipped')
     : undefined;
@@ -382,7 +411,9 @@ export function Household({ token }: { token: string }) {
       : agenda?.history
     : month
       ? agenda?.items.filter((item) => sameDay(new Date(item.at), day))
-      : agenda?.items;
+      : dueOnly
+        ? dueItems
+        : agenda?.items;
   function selectDay(date: Date) {
     setDay(date);
     // Keep a draft's clock time when picking another date.
@@ -447,7 +478,8 @@ export function Household({ token }: { token: string }) {
               {!editing && (
                 <div className="actions calendar-tabs">
                   <button
-                    aria-pressed={view === 'agenda'}
+                    ref={agendaTab}
+                    aria-pressed={view === 'agenda' || dueOnly}
                     onClick={() => setView('agenda')}
                   >
                     Agenda
@@ -495,6 +527,20 @@ export function Household({ token }: { token: string }) {
                   the background.
                 </p>
               )}
+              {!editing &&
+                (dueOnly || (view === 'agenda' && !!dueItems?.length)) && (
+                  <button
+                    ref={dueFilter}
+                    onClick={() => {
+                      if (!dueItems?.length) agendaTab.current?.focus();
+                      setView(dueOnly ? 'agenda' : 'due');
+                    }}
+                  >
+                    {dueOnly
+                      ? 'Show all'
+                      : 'Show due (' + dueItems?.length + ')'}
+                  </button>
+                )}
               {history && !editing && (skippedOnly || !!skipped?.length) && (
                 <div>
                   <button
@@ -593,6 +639,7 @@ export function Household({ token }: { token: string }) {
                         })
                       ) {
                         if (month) setDay(new Date(at));
+                        if (dueOnly) setView('agenda');
                         edit(undefined);
                         delete form.dataset.creationId;
                         form.reset();
@@ -692,7 +739,9 @@ export function Household({ token }: { token: string }) {
                       : 'No activity yet.'
                     : month
                       ? 'No items on this day.'
-                      : 'No upcoming items.'}
+                      : dueOnly
+                        ? 'Nothing due right now.'
+                        : 'No upcoming items.'}
                 </p>
               )}
               {!editing &&
@@ -728,6 +777,7 @@ export function Household({ token }: { token: string }) {
                             aria-label={'Edit ' + item.title}
                             onClick={() => {
                               report('');
+                              if (dueOnly) setView('agenda');
                               edit(item);
                             }}
                           >

@@ -26,6 +26,7 @@ class AppHandoff final : public QObject {
     Q_PROPERTY(bool directRetro READ directRetro CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(int approvalSeconds READ approvalSeconds NOTIFY changed)
+    Q_PROPERTY(bool reviewReady READ reviewReady NOTIFY changed)
     Q_PROPERTY(QString installingClient READ installingClient NOTIFY changed)
     Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
     Q_PROPERTY(bool guideAvailable READ guideAvailable NOTIFY changed)
@@ -55,6 +56,7 @@ class AppHandoff final : public QObject {
     TvFocus focus{[this] { emit changed(); }};
     TvApproval::Exchange probe;
     TvApproval::Offer approval;
+    bool reviewVerified=false;
     QTimer reviewDeadline;
     // Back retires the selection and any unconfirmed offer. A confirmed
     // installation belongs to its launcher until the owner finishes.
@@ -79,6 +81,7 @@ class AppHandoff final : public QObject {
     void cancelReview() {
         probe.cancel();
         approval={};
+        reviewVerified=false;
         reviewDeadline.stop();
     }
     void tickApproval() {
@@ -244,6 +247,13 @@ public:
 #endif
     }
     QString status() const { return state; }
+    bool reviewReady() const {
+#ifdef HOME_DEVICE
+        return state=="approved" && reviewVerified;
+#else
+        return false;
+#endif
+    }
     int approvalSeconds() const {
 #ifdef HOME_DEVICE
         if (state=="approved") return (approval.remainingMs()+999)/1000;
@@ -350,15 +360,24 @@ public:
         Q_UNUSED(active)
 #endif
     }
-    Q_INVOKABLE void checkHeldOffer(bool active) {
+    Q_INVOKABLE void checkHeldOffer(bool active,bool opening=false) {
 #ifdef HOME_DEVICE
         if (state!="approved") return;
         probe.cancel();
+        if ((!active || opening) && std::exchange(reviewVerified,false)) emit changed();
         if (!active || !canInstall()) return;
         // The owner can withdraw the offer or start another review while
         // this panel is open. Require a fresh selection for any replacement.
-        const auto checked=[this,request=generation](const QByteArray &reply) {
-            if (request!=generation || state!="approved" || approval.confirms(role,client,request,reply)) return;
+        const auto checked=[this,request=generation,opening](const QByteArray &reply) {
+            if (request!=generation || state!="approved") return;
+            if (approval.confirms(role,client,request,reply)) {
+                // A periodic status reply alone cannot enable confirmation.
+                if (opening) {
+                    reviewVerified=true;
+                    emit changed();
+                }
+                return;
+            }
             const bool expired=!approval.remainingMs();
             cancelReview();
             update(expired ? "approvalExpired" : "approvalLost");
@@ -366,6 +385,7 @@ public:
         if (!probe.request("STATUS\n",checked)) checked({});
 #else
         Q_UNUSED(active)
+        Q_UNUSED(opening)
 #endif
     }
     Q_INVOKABLE bool approvedFor(const QString &app,const QString &id) const {
@@ -380,7 +400,8 @@ public:
     }
     Q_INVOKABLE void installApproved() {
 #ifdef HOME_DEVICE
-        if (state!="approved") return;
+        if (!reviewReady()) return;
+        reviewVerified=false;
         probe.cancel();
         reviewDeadline.stop();
         if (!approvedFor(role,client)) { approval={}; return update("installFailed"); }

@@ -107,6 +107,13 @@
     {
       "feature": "lighting",
       "level": "pair",
+      "target": "ios->desktop",
+      "environment": "Paired iPhone simulator with sampled sRGB screenshots",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "lighting",
+      "level": "pair",
       "target": "android->desktop",
       "environment": "Paired Android API 35 emulator with simulated time zone changes",
       "command": ["python3", "-B", "tools/parity/household_pair.py"]

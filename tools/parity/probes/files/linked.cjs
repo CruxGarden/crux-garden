@@ -481,12 +481,28 @@ async function main() {
         });
         assert.equal(missed.history.filter((event) => event.state === 'skipped').length, 2);
       }]);
-      let series, delivery;
-      steps.push(['series-start', async () => {
+      let dueAgenda;
+      steps.push(['due-start', async () => {
         // Reviewing the next occurrence must leave schedules and history untouched.
         assert.deepEqual(await api('agenda', { op: 'list' }), missed);
         for (const { id, occurrence, revision } of missed.items)
           await api('agenda', { op: 'cancel', id, occurrence, revision });
+        const base = Date.now();
+        for (const [kind, title, minutes] of [
+          ['reminder', 'Due fern', -30], ['task', 'Due moss', -10], ['event', 'Later seed', 90],
+        ]) {
+          dueAgenda = await api('agenda', { op: 'add', kind, title, at: base + minutes * 60_000 });
+        }
+        assert.deepEqual(dueAgenda.items.map(item => item.title), ['Due fern', 'Due moss', 'Later seed']);
+        assert.deepEqual(dueAgenda.items.filter(item => item.due).map(item => item.title), ['Due fern', 'Due moss']);
+      }]);
+      steps.push(['due-end', async () => {
+        assert.deepEqual(await api('agenda', { op: 'list' }), dueAgenda);
+        for (const { id, occurrence, revision } of dueAgenda.items)
+          await api('agenda', { op: 'cancel', id, occurrence, revision });
+      }]);
+      let series, delivery;
+      steps.push(['series-start', async () => {
         const added = await api('agenda', {
           op: 'add', kind: 'task', title: 'Water seedlings',
           repeat: 'daily', at: Date.now() - 3_600_000,

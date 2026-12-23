@@ -11,10 +11,22 @@ class HouseholdPairTests(unittest.TestCase):
     def test_lighting_uses_the_disposable_android_observation(self, run):
         def check():
             return observe(Path('/fresh'), 'android->desktop', lighting_only=True)
-        run.side_effect = ['', '', 'LIGHTING_UI [4,false,true]']
-        self.assertEqual(check(), {'open-surfaces': [4, False, True]})
+        run.side_effect = ['', '', 'LIGHTING_UI [4,true,true]']
+        self.assertEqual(check(), {'paired-surfaces': [4]})
         self.assertEqual(run.call_args.kwargs['GARDEN_LIGHTING_TRIAL'], '1')
-        for bad in ('[]', '[true,true,true]', '[5,0,1]'):
+        for bad in ('[]', '[true,true,true]', '[5,0,1]', '[20,false,true]', '[20,true,false]', '[20]'):
+            run.side_effect = ['', '', 'LIGHTING_UI ' + bad]
+            with self.assertRaises(ValueError):
+                check()
+
+    @patch('household_pair.run')
+    def test_lighting_requires_one_observed_ios_count(self, run):
+        def check():
+            return observe(Path('/fresh'), 'ios->desktop', lighting_only=True)
+        run.side_effect = ['', '', 'LIGHTING_UI [19]']
+        self.assertEqual(check(), {'paired-surfaces': [19]})
+        self.assertEqual(run.call_args.kwargs['GARDEN_LIGHTING_TRIAL'], '1')
+        for bad in ('[]', '[true]', '[-1]', '[20,true,true]', '[20]\nLIGHTING_UI [20]'):
             run.side_effect = ['', '', 'LIGHTING_UI ' + bad]
             with self.assertRaises(ValueError):
                 check()
@@ -29,10 +41,12 @@ class HouseholdPairTests(unittest.TestCase):
         self.assertEqual(criteria['AC-calendar-5']['expected'], [True, True, True])
         self.assertEqual(criteria['AC-calendar-6']['expected'], [2, 1, 1])
         self.assertEqual(criteria['AC-calendar-6']['expected'], criteria['AC-calendar-7']['expected'])
+        self.assertEqual(criteria['AC-calendar-8']['expected'], [2, 0, 1])
+        self.assertEqual(criteria['AC-calendar-8']['expected'], criteria['AC-calendar-9']['expected'])
 
     @patch('household_pair.run')
     def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
-        receipts = '\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]\nCALENDAR_SKIPPED [2,1,1]'
+        receipts = '\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]\nCALENDAR_SKIPPED [2,1,1]\nCALENDAR_DUE [2,0,1]'
         run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,true]' + receipts]
         self.assertEqual(check_calendar(Path('/fresh'), 'ios'), {'calendar-month': [2, 1, 0, True]})
         run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,false]' + receipts]
@@ -43,12 +57,13 @@ class HouseholdPairTests(unittest.TestCase):
     def test_calendar_ui_requires_selected_counts_and_today_from_the_fresh_trial(self, run):
         # Keep actual counts even when wrong. Only the criterion decides a match.
         marker = ('CALENDAR_UI [2,3,0,false]\nCALENDAR_RETRY [3,4,true]\n'
-                  'CALENDAR_SNOOZE [false,true,false]\nCALENDAR_SKIPPED [3,0,2]')
+                  'CALENDAR_SNOOZE [false,true,false]\nCALENDAR_SKIPPED [3,0,2]\nCALENDAR_DUE [1,2,3]')
         for client in ('ios', 'android'):
             run.side_effect = ['', '', marker]
             self.assertEqual(observe(Path('/fresh'), client),
                              {'calendar-month': [2, 3, 0, False], 'paired-retry': [3, 4, True],
-                              'paired-snooze': [False, True, False], 'paired-skipped': [3, 0, 2]})
+                              'paired-snooze': [False, True, False], 'paired-skipped': [3, 0, 2],
+                              'paired-due': [1, 2, 3]})
             self.assertEqual(run.call_args.kwargs['GARDEN_CALENDAR_TRIAL'], '1')
             self.assertEqual(run.call_args.args[-1], f'tools/parity/{client}-trial.py')
         for result in ['HOUSEHOLD_MONTH [1,0,1]', marker + '\n' + marker,
@@ -88,6 +103,17 @@ class HouseholdPairTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 observe(Path('/fresh'), 'ios')
 
+    @patch('household_pair.run')
+    def test_due_needs_three_fresh_nonnegative_ui_counts(self, run):
+        prior = ('CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]\n'
+                 'CALENDAR_SNOOZE [true,true,true]\nCALENDAR_SKIPPED [2,1,1]\n')
+        valid = 'CALENDAR_DUE [2,0,1]'
+        for result in ['', valid + '\n' + valid, 'CALENDAR_DUE [2,false,1]',
+                       'CALENDAR_DUE [2,0]', 'CALENDAR_DUE [-1,0,1]']:
+            run.side_effect = ['', '', prior + result]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'android')
+
     def test_mobile_pair_checks_use_live_runners(self):
         root = Path(__file__).resolve().parents[2]
         manifest = json.loads((root / 'parity.json').read_text())
@@ -95,7 +121,8 @@ class HouseholdPairTests(unittest.TestCase):
         for name, tests in [
             ('personal-files', {'paired-history'}),
             ('files-access', {'withdrawal'}),
-            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped'}),
+            ('lighting', {'paired-surfaces'}),
+            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
         ]:

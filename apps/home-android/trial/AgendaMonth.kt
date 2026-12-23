@@ -26,3 +26,15 @@ internal class AgendaMonth(
         return selected.atTime(time).atZone(zone).toInstant().toEpochMilli()
     }
 }
+
+// Deadlines only advance a foreground read. If a response crossed a deadline,
+// check once more soon. A phone clock ahead of Home must not cause a tight loop.
+internal fun calendarReadDelay(now: Long, pending: Iterable<Long>): Long {
+    var wait = 15_000L
+    for (at in pending) {
+        val remaining = at - now
+        if (remaining in 1 until wait) wait = minOf(wait, remaining + 100)
+        else if (remaining in -999L..0L) wait = minOf(wait, 1_000L)
+    }
+    return wait
+}

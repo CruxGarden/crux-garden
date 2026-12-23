@@ -52,6 +52,8 @@ C.Popup {
     readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
+    readonly property bool canConfirm:reviewingInstall && approved && appHandoff.reviewReady
+    onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
@@ -79,7 +81,8 @@ C.Popup {
         // The original three-minute deadline bounds these read-only checks.
         interval:3000; repeat:true
         running:panel.approved && panel.opened && panel.host.active
-        onTriggered:if (running) appHandoff.checkHeldOffer(true)
+        // Don't replace the opening check with a periodic probe.
+        onTriggered:if (running && (!panel.reviewingInstall || panel.canConfirm)) appHandoff.checkHeldOffer(true)
         onRunningChanged:if (!running) appHandoff?.checkHeldOffer(false)
     }
     readonly property bool running:television && status==="running"
@@ -152,17 +155,17 @@ C.Popup {
     function reviewInstall() {
         if (!opened || !host.active || !approved) return
         if (!appHandoff.approvedFor(role,client)) { appHandoff.select(role,client); return }
-        appHandoff.checkHeldOffer(true)
+        appHandoff.checkHeldOffer(true,true)
         if (!approved) return
         reviewingInstall=true
         view.contentY=0
         installCancel.forceActiveFocus(Qt.TabFocusReason)
     }
     function confirmInstall() {
-        if (!reviewingInstall || !opened || !host.active || !approved) return
-        reviewingInstall=false
+        if (!canConfirm || !opened || !host.active) return
         if (appHandoff.approvedFor(role,client)) appHandoff.installApproved()
         else appHandoff.select(role,client)
+        reviewingInstall=false
         focusTV()
     }
     function back() {
@@ -493,13 +496,15 @@ C.Popup {
                     text:"Cancel"
                     onClicked:panel.back()
                     KeyNavigation.up:closeButton
-                    KeyNavigation.down:installConfirm
+                    Keys.onDownPressed:e=>{
+                        if (!e.isAutoRepeat && installConfirm.enabled) installConfirm.forceActiveFocus(Qt.TabFocusReason)
+                    }
                 }
                 Choice {
                     id:installConfirm; objectName:"companionInstallConfirm"
                     visible:panel.reviewingInstall; width:parent.width; centered:true
-                    enabled:visible && panel.approved
-                    text:"Install "+panel.labels[panel.client]
+                    enabled:visible && panel.canConfirm
+                    text:panel.canConfirm ? "Install "+panel.labels[panel.client] : "Checking approval…"
                     onClicked:panel.confirmInstall()
                     KeyNavigation.up:installCancel
                 }

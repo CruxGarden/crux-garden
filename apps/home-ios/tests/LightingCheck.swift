@@ -68,8 +68,22 @@ func check(_ name: String, _ colors: Surfaces) {
     require("ink", colors.ink, 0.00005)
 }
 
-for preset in presets.values { check("lighting-" + preset.name, preset.clear) }
-let night = presets["night"]!
-for (condition, palette) in night.weather { check("weather-" + condition.capitalized, palette) }
-check("weather-Clear", night.clear)
-print("Verified iOS Library colors across \(presets.count) lighting presets and Night weather choices.")
+if CommandLine.arguments.contains("--all-weather") {
+    var verified = Set<String>()
+    for preset in presets.values {
+        var conditions = preset.weather
+        conditions["clear"] = preset.clear
+        for (condition, palette) in conditions {
+            let name = "lighting-" + preset.name + "-" + condition.capitalized
+            check(name, palette)
+            verified.insert(name)
+        }
+    }
+    print("LIGHTING_UI [\(verified.count)]")
+} else {
+    for preset in presets.values { check("lighting-" + preset.name, preset.clear) }
+    let night = presets["night"]!
+    for (condition, palette) in night.weather { check("weather-" + condition.capitalized, palette) }
+    check("weather-Clear", night.clear)
+    print("Verified iOS Library colors across \(presets.count) lighting presets and Night weather choices.")
+}
