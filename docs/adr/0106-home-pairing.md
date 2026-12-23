@@ -26,6 +26,16 @@ A [timer](../../apps/home-desktop/README.md#gyro-timers-and-voice) is a one-time
 
 Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw all permissions.
 
+### Calendar alerts in the local browser
+
+[Alert sound](../../apps/home-web/src/TimerBell.ts) requires a user gesture, an audio context and an exclusive Web Lock scoped to the browser origin. It lasts for one tab visit. A different browser profile or Qt can still chime independently. Reload or page exit releases the lock. No notification permission, device token or household content is saved.
+
+While enabled the tab listens for anonymous signals over authenticated loopback `GET /api/agenda/changes`. A single byte on connection and after each committed Calendar change prompts a new read. Phone credentials cannot open this stream. A hidden tab requests deadlines and due flags using `tick` with `alerts: true`. It receives no title or history. The ordinary tick still omits reminder deadlines. Only a previously observed pending item freshly confirmed due within 15 seconds can ring. A missed deadline read gets one retry. The running browser can suspend timers and audio, so this does not replace the device's alert path.
+
+### Cancelling a phone review
+
+A cancelled Gyro review cannot authorize a later action. [Android](../../apps/home-android/trial/ReviewUpload.kt) checks consent and appliance expiry again when the connection yields its output stream. [iOS](../../apps/home-ios/trial/GyroReview.swift) ties the displayed action to a single live review, even when two requests are identical. These guard pending work. They cannot retract bytes already sent or cancel an action already accepted by Home.
+
 ## Selected appliances on a personal phone
 
 **December 22 · Manual controls.** Only the local browser owner can [share appliances](../../apps/home-desktop/README.md#pair-a-personal-phone) after pairing. Each [grant](../../apps/home-desktop/garden-view/appliance-grants.cjs) names one paired device and up to 16 controllable Home Assistant entity IDs. A phone can request a filtered snapshot, refresh, set a selected light or thermostat, or run Evening on selected lamps and retry its own failures. A later switch cancels an earlier pending retry for that lamp. Home keeps the server address, token, connection management and other devices private. The independent Qt session cannot be delegated.

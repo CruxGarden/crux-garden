@@ -581,6 +581,87 @@ Item {
             keyClick(Qt.Key_Select)
             compare(root.launched,"steam")
         }
+        function test_tvInstallDetour_data() {
+            return [
+                {tag:"pending",result:"installing"},
+                {tag:"deployed",result:"ready"},
+                {tag:"failed",result:"installFailed"}
+            ]
+        }
+        function test_tvInstallDetour(data) {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            tv()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            verify(panel.installing)
+            keyClick(Qt.Key_Down)
+            focused("companion_steam")
+            if (data.result!=="installing") session.finishInstall(data.result==="ready")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            compare(panel.client,"heroic")
+            focused("companion_heroic")
+            compare(session.status,data.result)
+            if (panel.installing) {
+                verify(!control("companionOpen").visible)
+                session.finishInstall(true)
+            } else keyClick(Qt.Key_Right)
+            focused("companionOpen")
+            compare(control("companionOpen").text,data.result==="installFailed" ? "Check again" : "Open Heroic")
+            compare(session.installs,0)
+            compare(session.launches,0)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            focused("companion_gog")
+        }
+        function test_tvInstallDetourRevisited() {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Down)
+            session.finishInstall(true)
+            keyClick(Qt.Key_Up)
+            focused("companion_heroic")
+            compare(control("companionOpen").text,"Open Heroic")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            focused("companion_gog")
+        }
+        function test_tvInstallDetourRunning() {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Select)
+            compare(session.runningClient,"steam")
+            session.canResume=true
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            focused("companionResume")
+            session.finishInstall(true)
+            wait(0)
+            verify(control("companionResume").activeFocus)
+            compare(session.resumptions,0)
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,1)
+            compare(session.runningClient,"steam")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            session.exitClient()
+            tv()
+            compare(panel.client,"heroic")
+            focused("companion_heroic")
+            compare(control("companionOpen").text,"Open Heroic")
+            compare(session.launches,1)
+        }
         function test_tvInstallLateFocus() {
             const session=root.appHandoff
             session.installingClient="steam"

@@ -19,11 +19,14 @@ NSString *slotName(int index) {
 }
 }
 
-void QuitAlerts::reclaim() {
+QuitAlerts::~QuitAlerts() = default;
+
+bool QuitAlerts::reclaim() {
     // Only after taking the installation lock. Leave unrelated alerts alone.
     auto names = [NSMutableArray<NSString *> array];
     for (int i=0; i<limit; ++i) [names addObject:slotName(i)];
     [alertCenter() removePendingNotificationRequestsWithIdentifiers:names];
+    return true;
 }
 
 void QuitAlerts::toggle() {

@@ -68,6 +68,7 @@ private struct Link: Codable {
       configuration: .ephemeral, delegate: HomeTrust(pin), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     for _ in 0..<1800 {
+      try Task.checkCancellation()
       let (bytes, response) = try await session.data(for: request)
       if body == nil, let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
         object["progress"] != nil

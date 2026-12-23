@@ -26,58 +26,116 @@ function ring(audio: AudioContext) {
   source.start();
 }
 
+// A signal is never permission to ring. It just asks for a fresh read.
+// Keep ordinary polling as a fallback if the browser suspends the stream.
+export function watchCalendar(token: string, refresh: () => void) {
+  const connection = new AbortController();
+  const { signal } = connection;
+  let retry: number | undefined;
+  async function listen() {
+    try {
+      const response = await fetch('/api/agenda/changes', {
+        headers: { Authorization: 'Bearer ' + token },
+        signal,
+      });
+      if (response.status === 401 || response.status === 403) return;
+      if (response.ok && response.body) {
+        const reader = response.body.getReader();
+        while (!(await reader.read()).done) {
+          if (signal.aborted) return;
+          refresh();
+        }
+      }
+    } catch {
+      // A lost connection and an intentional mute both interrupt the read.
+    }
+    if (!signal.aborted) retry = window.setTimeout(listen, 15000);
+  }
+  void listen();
+  return () => {
+    window.clearTimeout(retry);
+    connection.abort();
+  };
+}
+
 export function useTimerBell(token: string) {
   const audio = useRef<AudioContext | null>(null);
   const armed = useRef(new Map<string, number>());
   const deadline = useRef<number | undefined>(undefined);
   const [enabled, setEnabled] = useState(false);
 
-  useEffect(() => {
+  const release = useRef<(() => void) | null>(null);
+
+  function active() {
+    return release.current !== null;
+  }
+
+  function stop() {
+    release.current?.();
+    release.current = null;
+    void audio.current?.close();
+    audio.current = null;
     setEnabled(false);
+  }
+
+  useEffect(() => {
     function visibility() {
-      if (document.hidden) {
-        armed.current.clear();
+      if (document.hidden && !active()) {
+        armed.current = new Map();
         window.clearTimeout(deadline.current);
       }
     }
+    function retire() {
+      stop();
+      armed.current = new Map();
+      window.clearTimeout(deadline.current);
+    }
     document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', retire);
     return () => {
       document.removeEventListener('visibilitychange', visibility);
-      window.clearTimeout(deadline.current);
-      armed.current.clear();
-      void audio.current?.close();
-      audio.current = null;
+      window.removeEventListener('pagehide', retire);
+      retire();
     };
   }, [token]);
 
   async function toggle() {
-    if (audio.current) {
-      void audio.current.close();
-      audio.current = null;
-      setEnabled(false);
-      return;
-    }
+    if (audio.current) return stop();
+    // Start during the user gesture, but never play without owning the
+    // per-origin sound lock. No Calendar data goes to another tab.
     const context = new AudioContext();
     audio.current = context;
     try {
       await context.resume();
       if (audio.current !== context) return;
-      // Do not play a delayed response for a timer that finished while muted.
-      const now = Date.now();
-      for (const [id, at] of armed.current)
-        if (at <= now) armed.current.delete(id);
-      setEnabled(true);
+      await navigator.locks.request(
+        'home-calendar-sound',
+        { ifAvailable: true },
+        async (lock) => {
+          if (audio.current !== context) return;
+          if (!lock) throw new Error('busy');
+          const now = Date.now();
+          for (const [id, at] of armed.current)
+            if (at <= now) armed.current.delete(id);
+          await new Promise<void>((resolve) => {
+            release.current = resolve;
+            setEnabled(true);
+          });
+        },
+      );
     } catch (error) {
       if (audio.current !== context) return;
-      audio.current = null;
-      void context.close();
+      stop();
       throw error;
     }
   }
 
-  function observe(timers: Timer[], refresh: () => void) {
+  function observe(
+    timers: Timer[],
+    refresh: () => Promise<boolean | undefined>,
+  ) {
     window.clearTimeout(deadline.current);
-    if (document.hidden) return;
+    if (document.hidden && !active()) return;
     const now = Date.now();
     const next = new Map<string, number>();
     let notify = false;
@@ -94,19 +152,27 @@ export function useTimerBell(token: string) {
     // cannot fire simply because its former deadline passed.
     if (next.size) {
       const delay = Math.min(...next.values()) - now;
-      deadline.current = window.setTimeout(refresh, Math.max(250, delay));
+      // Retry a lost read once, never a command. A newer observation or a
+      // retired tab invalidates the retry. Long reminders use the regular poll.
+      if (delay < 2_147_483_647) {
+        deadline.current = window.setTimeout(
+          async () => {
+            if (!(await refresh()) && armed.current === next)
+              deadline.current = window.setTimeout(refresh, 1000);
+          },
+          Math.max(250, delay),
+        );
+      }
     }
-    if (notify && audio.current) {
+    if (notify && active() && audio.current) {
       try {
         ring(audio.current);
       } catch {
         // A missing output device must not make a saved timer look like a failed request.
-        void audio.current.close();
-        audio.current = null;
-        setEnabled(false);
+        stop();
       }
     }
   }
 
-  return { enabled, toggle, observe };
+  return { enabled, active, toggle, observe };
 }

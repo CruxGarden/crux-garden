@@ -94,9 +94,10 @@ internal class SmartHomePanel(
                 else -> "Checking devices…"
             }
         }
+        val upload = if (proposal != null) gyro.beginReview(until) else null
         Thread {
             val result = runCatching {
-                owner.call("/api/lights", input).also {
+                owner.call("/api/lights", input, upload).also {
                     check(it.get("revision") is String && it.getString("revision").isNotEmpty())
                     if (proposal == null) {
                         check(it.opt("connected") == true)
@@ -112,6 +113,10 @@ internal class SmartHomePanel(
                 busy = false
                 refresh.isEnabled = true
                 result.onFailure {
+                    if (proposal != null && until <= System.currentTimeMillis()) {
+                        expired.run()
+                        return@runOnUiThread
+                    }
                     if (proposal != null && (it as? HomeLink.Failure)?.status == 400) {
                         notice.text = "Name one shared device, or use its controls below."
                         post(poll)

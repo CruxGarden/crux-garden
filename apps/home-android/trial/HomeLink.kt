@@ -57,7 +57,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
         }
     }
     class Failure(val status:Int):Exception()
-    fun call(path:String,body:JSONObject?=null):JSONObject{
+    fun call(path:String,body:JSONObject?=null):JSONObject = call(path,body,null)
+    internal fun call(path:String,body:JSONObject?,review:ReviewUpload?):JSONObject{
         val trust=object:X509TrustManager{
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
@@ -84,7 +85,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 val bytes=body.toString().toByteArray()
                 // Stream household changes once. A buffered POST can be retried after a lost response.
                 if(path=="/api/lights" || path=="/api/agenda")conn.setFixedLengthStreamingMode(bytes.size)
-                conn.outputStream.use{it.write(bytes)}
+                if (review == null) conn.outputStream.use{it.write(bytes)}
+                else review.send(bytes) { conn.outputStream }
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)
             return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})

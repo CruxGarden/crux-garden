@@ -1,15 +1,37 @@
 #include "../garden-view/LinuxCalendar.h"
+#include "../garden-view/QuitAlerts.h"
 #include <QCoreApplication>
+#include <QEventLoop>
+#include <QLockFile>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QFileInfo>
 
 using namespace LinuxCalendar;
+
+class TestOwner : public QObject {
+    Q_OBJECT
+public:
+    bool ready=false;
+    bool browserAvailable() const { return ready; }
+    void setReady(bool value) { ready=value; emit browserChanged(); }
+signals:
+    void browserChanged();
+};
+
+static void settle() {
+    QEventLoop loop;
+    QTimer::singleShot(300,&loop,&QEventLoop::quit);
+    loop.exec();
+}
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     QTemporaryDir dir;
     if (!dir.isValid()) return 1;
     qputenv("XDG_RUNTIME_DIR",QFile::encodeName(dir.path()));
+    // Isolate StopUnit from the desktop. Never submit a timer or send a notification.
+    qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path="+QFile::encodeName(dir.filePath("absent-bus")));
     const auto path=marker();
     if (path.isEmpty() || !path.startsWith(dir.path()+"/")) return 2;
     Plan plan{QUuid::createUuid().toString(QUuid::Id128),true,{100,200,201,300}};
@@ -28,8 +50,51 @@ int main(int argc,char **argv) {
     plan.times={};
     for (int i=0;i<33;i++) plan.times.append(100+i);
     if (!plan.save(path) || !Plan::read(path).token.isEmpty()) return 11;
+    plan.times={100,200};
+    QLockFile helper(path+".lock");
+    for (bool silent:{true,false}) {
+        TestOwner owner;
+        QuitAlerts reopened;
+        reopened.connectOwner(owner,silent);
+        if (!plan.save(path) || !helper.tryLock()) return 13;
+        owner.setReady(true);
+        if (!silent) reopened.calendarReady();
+        if (!QFile::exists(path)) return 14;
+        // A previous helper was holding the lock during the first verified read.
+        // Silent launches have no QML object to call calendarReady again.
+        helper.unlock();
+        settle();
+        if (QFile::exists(path)) return 15;
+    }
+    // A queued retry must not retire slots after the owner fails. A fresh
+    // handshake alone is insufficient until Calendar has read its deadlines.
+    TestOwner owner;
+    QuitAlerts reopened;
+    reopened.connectOwner(owner);
+    if (!plan.save(path) || !helper.tryLock()) return 16;
+    owner.setReady(true);
+    reopened.calendarReady();
+    owner.setReady(false);
+    helper.unlock();
+    owner.setReady(true);
+    settle();
+    if (!QFile::exists(path)) return 17;
+    reopened.calendarReady();
+    if (QFile::exists(path)) return 18;
+    // Closing again before the retry timer fires must not leave the prior
+    // quit's alerts active when the user has not opted in this time.
+    {
+        QuitAlerts brief;
+        brief.connectOwner(owner,true);
+        if (!plan.save(path) || !helper.tryLock()) return 19;
+        owner.setReady(true);
+        helper.unlock();
+    }
+    if (QFile::exists(path)) return 20;
     qputenv("XDG_RUNTIME_DIR","relative");
     if (!marker().isEmpty()) return 12;
     qInfo("Fedora Calendar deadline claims passed");
     return 0;
 }
+
+#include "LinuxAlertsCheck.moc"

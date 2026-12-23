@@ -171,7 +171,7 @@ struct PairedSmartHome: View {
   let review: (String, String) async throws -> ApplianceReview?
   @StateObject private var speech = GyroSpeech()
   @State private var asking = false
-  @State private var proposal: ApplianceReview?
+  @State private var gyroReview = GyroReview<ApplianceReview>()
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var devices: SharedDevices?
@@ -186,8 +186,12 @@ struct PairedSmartHome: View {
   private let denied = "In Home, open Devices and allow Smart Home for this phone."
 
   private func closeRequest() {
+    if gyroReview.pending != nil {
+      pending?.cancel()
+      pending = nil
+    }
+    gyroReview.cancel()
     asking = false
-    proposal = nil
     speech.reset()
   }
 
@@ -262,22 +266,29 @@ struct PairedSmartHome: View {
   // must pass through the separate confirmation button below.
   private func requestReview(_ snapshot: SharedDevices) {
     let words = speech.text
-    guard phase == .active, !busy, asking, !speech.active, words.utf16.count <= 240,
+    guard phase == .active, !busy, asking, !speech.active, gyroReview.offer == nil, words.utf16.count <= 240,
       !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       snapshot.expiry > Date(), devices?.revision == snapshot.revision
     else { return }
     notice = ""
     pending?.cancel()
     polling = false
+    let ticket = gyroReview.begin()
     pending = Task { @MainActor in
-      defer { if !Task.isCancelled { pending = nil } }
+      var accepted: ApplianceReview?
+      defer {
+        gyroReview.finish(ticket, with: accepted)
+        if !Task.isCancelled { pending = nil }
+      }
+      guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active, asking,
+        snapshot.expiry > Date(), devices?.revision == snapshot.revision else { return }
       do {
         let result = try await review(words, snapshot.revision)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, gyroReview.pending == ticket, asking else { return }
         guard let result else { clear(denied); return }
         guard let devices, result.revision == snapshot.revision, result.match(devices) != nil
         else { clear("Refresh Smart Home to review the latest settings."); return }
-        proposal = result
+        accepted = result
       } catch {
         guard !Task.isCancelled else { return }
         if error is SmartHomeIssue {
@@ -289,11 +300,15 @@ struct PairedSmartHome: View {
 
   private func gyro(_ snapshot: SharedDevices) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let proposal, let confirmation = proposal.match(snapshot) {
+      if gyroReview.pending != nil {
+        Text("Reviewing with Home…")
+        Button("Cancel") { closeRequest() }
+      } else if let offer = gyroReview.offer, let confirmation = offer.value.match(snapshot) {
         Text(confirmation.question).font(.headline)
         Text(confirmation.current)
         HStack {
           Button("Confirm") {
+            guard phase == .active, asking, !busy, let proposal = gyroReview.confirm(offer) else { return }
             guard let current = devices, let checked = proposal.match(current),
               checked.label == confirmation.label else {
               clear("Refresh Smart Home to review the latest settings.")
@@ -308,7 +323,7 @@ struct PairedSmartHome: View {
           style: style, speech: speech, prompt: "Smart Home request",
           example: snapshot.example,
           speak: {
-            guard phase == .active, snapshot.expiry > Date(),
+            guard phase == .active, asking, !busy, gyroReview.offer == nil, snapshot.expiry > Date(),
               devices?.revision == snapshot.revision else { return }
             speech.start()
           },
@@ -418,9 +433,9 @@ struct PairedSmartHome: View {
           if !notice.isEmpty { Text(notice).accessibilityIdentifier("applianceNotice") }
           if let devices {
             if asking { gyro(devices) }
-            controls(devices)
+            controls(devices).disabled(busy)
           }
-        }.disabled(busy)
+        }
       }.id(asking).scrollDismissesKeyboard(.interactively)
     }
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)

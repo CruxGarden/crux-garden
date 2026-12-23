@@ -6,7 +6,8 @@
       "id": "AC-calendar-alerts-1",
       "level": "ui",
       "require": [
-        "desktop"
+        "desktop",
+        "web"
       ],
       "test": "external-save",
       "expect": "A remote timer save prompts a fresh read before the next scheduled poll. Ignore the stale reply and disarm a cancelled timer without chiming.",
@@ -21,7 +22,8 @@
       "id": "AC-calendar-alerts-2",
       "level": "ui",
       "require": [
-        "desktop"
+        "desktop",
+        "web"
       ],
       "test": "deadline-retry",
       "expect": "A hidden Calendar retries a lost deadline read once. A stale response cannot remove or repeat the confirmed chime.",

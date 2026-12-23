@@ -131,6 +131,11 @@ private final class SpeechInput: @unchecked Sendable {
         let failed = error != nil
         Task { @MainActor in
           guard let self, self.session == id else { return }
+          guard SFSpeechRecognizer.authorizationStatus() == .authorized,
+            AVAudioApplication.shared.recordPermission == .granted else {
+            self.cancel("Speech or microphone access ended. Type your request instead.")
+            return
+          }
           if failed { self.cancel(self.unavailable) }
           else if let final, !final.isEmpty {
             self.cancel("Check the words before sending them to Home.")

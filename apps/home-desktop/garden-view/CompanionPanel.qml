@@ -39,8 +39,8 @@ C.Popup {
     readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
     property string progressClient:""
-    // Back during an install remembers one Games row, never an offer or a
-    // result. Resolve its ID against the current catalog before selecting.
+    // Leaving an installing Games row remembers only its ID. Resolve it
+    // against the current catalog and recheck the status on the next visit.
     property string returnInstallClient:""
     readonly property bool expired:television && status==="approvalExpired"
     readonly property string approvalTime:{
@@ -91,8 +91,9 @@ C.Popup {
         if (status==="checking") return "Checking this computer…"
         if (approved) return approvalTime+" Choose Install to review this download."
         if (expired) return "Owner approval expired. Ask the owner to approve "+labels[client]+" again, then choose Check again."
-        if (installing) return "Press Back to leave. Installation will continue. " +
-            (games ? "Reopen this panel to return to "+labels[client]+"." : "Return here to check progress.")
+        if (installing) return games ?
+            "Installation will continue if you browse other launchers or press Back. Reopen this panel to return to "+labels[client]+"." :
+            "Press Back to leave. Installation will continue. Return here to check progress."
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -232,8 +233,10 @@ C.Popup {
         if (visible || !host.gardenNavPartners[area]?.length) return
         returnTo=source
         role=area
-        current=television && games && returnInstallClient ? Math.max(0,choices.indexOf(returnInstallClient)) : 0
-        if (games) returnInstallClient=""
+        // A visit to Resume doesn't show the launcher list or use up the return.
+        const restore=television && games && !appHandoff.runningClient
+        current=restore && returnInstallClient ? Math.max(0,choices.indexOf(returnInstallClient)) : 0
+        if (restore) returnInstallClient=""
         appHandoff.select(role,client)
         open()
     }
@@ -241,8 +244,10 @@ C.Popup {
         if (running || i<0 || i>=choices.length) return
         reviewingInstall=false
         if (current!==i) {
+            if (games && installing) returnInstallClient=client
             forgetGames()
             current=i
+            if (returnInstallClient===client) returnInstallClient=""
             appHandoff.select(role,client)
             swap.replay()
         }

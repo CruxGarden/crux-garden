@@ -85,8 +85,42 @@ async function fixture(t, calendarChanged) {
     home = undefined;
     return active.close(enabled);
   }
-  return { native, request, web, restart, key, dir, quit };
+  return { native, request, web, restart, key, dir, quit, origin: new URL(home.url).origin };
 }
+
+test('only the authenticated local browser can watch anonymous Calendar changes', { timeout: 12000 }, async (t) => {
+  const { native, request, web, origin, key } = await fixture(t);
+  const changes = 'agenda/changes';
+  const unauthenticated = await request(changes, null, { method: 'GET', token: '' });
+  assert.equal(unauthenticated.status, 401);
+  assert.equal((await request(changes, {})).status, 405);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  await web('devices', { op: 'calendar', id: phone.id, enabled: true });
+  assert.equal((await call('/api/' + changes, token)).status, 403);
+  const listen = async () => {
+    const response = await fetch(origin + '/api/' + changes, {
+      headers: { Authorization: 'Bearer ' + key() },
+      signal: AbortSignal.timeout(8000),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const reader = response.body.getReader();
+    t.after(() => reader.cancel().catch(() => {}));
+    const read = async () => assert.deepEqual([...(await reader.read()).value], [10]);
+    await read();
+    return read;
+  };
+  const one = await listen();
+  const two = await listen();
+  assert.equal((await request(changes, null, { method: 'GET' })).status, 429);
+  await native('agenda', { op: 'add', title: 'Private', kind: 'task', at: Date.now() + 30000 });
+  await Promise.all([one(), two()]);
+  await web('agenda', { op: 'tick', alerts: true });
+  const saved = await call('/api/agenda', token, { op: 'timer', seconds: 90, nonce: '200-3' });
+  assert.equal(saved.status, 200);
+  await Promise.all([one(), two()]);
+});
 
 test('native and browser use the same persisted owner agenda across restarts', async (t) => {
   const { native, web, request, key, restart } = await fixture(t);
@@ -107,6 +141,10 @@ test('native and browser use the same persisted owner agenda across restarts', a
     reminders: [{ id, at: start.at, due: true }],
   });
   assert.deepEqual(await web('agenda', { op: 'tick' }), { count: 1 });
+  assert.deepEqual(await web('agenda', { op: 'tick', alerts: true }), {
+    count: 1,
+    reminders: [{ id, at: start.at, due: true }],
+  });
   assert.equal(initial.history.length, 1);
   const future = Date.now() + 3600000;
   const snoozed = await web('agenda', {
@@ -953,6 +991,7 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   assert.deepEqual(await post(hour), denied);
   assert.deepEqual(await post(review), denied);
   await share(true);
+  assert.equal((await post({ op: 'tick', occurrence: 1, alerts: true })).status, 400);
   for (const text of [
     null,
     'Set a timer for ten',

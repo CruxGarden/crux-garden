@@ -438,7 +438,14 @@ async function startHome(
   // private, and neither Calendar nor Files grants any physical controls.
   const lights = !demo && owner.profile && require('./smart-lights.cjs').createLights();
   const browserLights = lights && require('./smart-lights.cjs').createLights({ requireReview: true });
-  async function household(area, value, transport = lights, calendarAllowed, scope) {
+  // One signal per committed change, with no schedule data. Only a local
+  // authenticated browser can subscribe. Readers always recheck the owner.
+  const calendarListeners = new Set();
+  function wakeCalendar() {
+    for (const listener of calendarListeners)
+      if (!listener.destroyed && !listener.writableNeedDrain) listener.write('\n');
+  }
+  async function household(area, value, transport = lights, calendarAllowed, scope, includeReminders = false) {
     if (!lights || !value || typeof value.op !== 'string')
       return { error: 'Open your Home profile first.' };
     try {
@@ -446,14 +453,17 @@ async function startHome(
         // Qt already receives its own snapshot. Web and paired writes
         // prompt a fresh read over the private process pipe, without titles.
         const result = await betweenItems(() => owner.agenda.run(
-          value, calendarAllowed, transport === browserLights ? calendarChanged : undefined,
+          value, calendarAllowed, () => {
+            wakeCalendar();
+            if (transport === browserLights) calendarChanged?.();
+          },
         ));
         if (value.op === 'tick') {
           const deadline = ({ id, at, due }) => ({ id, at, due });
           const timers = result.items.filter(item => item.timerSeconds).map(deadline);
-          // Only native Home arms reminder chimes. No title, history or
-          // additional schedule data goes to the web or pairing transports.
-          const reminders = transport === lights ? result.items
+          // Only Qt and the opted-in local tab need reminder deadlines.
+          // Background reads never include titles or history.
+          const reminders = transport === lights || includeReminders ? result.items
             .filter(item => item.kind === 'reminder' && !item.timerSeconds).map(deadline) : [];
           return { count: result.due.length,
             ...(timers.length ? { timerAt: timers[0].at, timers } : {}),
@@ -516,6 +526,7 @@ async function startHome(
     if (
       ![
         '/api/agenda',
+        '/api/agenda/changes',
         '/api/lights',
         '/api/devices',
         '/api/drop',
@@ -529,6 +540,22 @@ async function startHome(
       return send(404);
     if (!phone && req.headers.authorization !== 'Bearer ' + key)
       return send(401);
+    if (path === '/api/agenda/changes') {
+      if (phone || !lights) return send(403);
+      if (req.method !== 'GET') return send(405);
+      if (calendarListeners.size >= 2) return send(429);
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'no-store',
+        'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      calendarListeners.add(res);
+      res.once('close', () => calendarListeners.delete(res));
+      // First read after subscribing also covers changes during reconnect.
+      res.write('\n');
+      return;
+    }
     if (path === '/api/drop') {
       if (
         req.method !== 'POST' ||
@@ -683,8 +710,10 @@ async function startHome(
         if (req.method !== 'POST') return send(405);
         if (calendar && !['list', 'add', 'timer', 'reviewTimer'].includes(input.op) &&
             !Number.isSafeInteger(input.occurrence)) return send(400);
+        const alerts = !phone && path === '/api/agenda' && input.op === 'tick' && input.alerts === true;
+        if (alerts) delete input.alerts;
         const result = await household(path.slice(5), input, browserLights, allowed,
-          controls ? phone.appliances : undefined);
+          controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
       }
       if (path === '/api/devices') {

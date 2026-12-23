@@ -15,6 +15,7 @@ def observe(work, feature):
     run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
         "calendar": "^Month view",
+        "calendar-alerts": "^Calendar sound",
         "household": "^Gyro speech|^Calendar|^Appliance access",
         "weather": "^Weather follows",
     }[feature]

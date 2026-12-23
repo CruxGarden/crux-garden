@@ -2376,15 +2376,15 @@ test('Calendar timer sound is opt-in, fires once outside Calendar and stays quie
   };
   await page.goto(home.url);
   await open();
-  const sound = page.getByRole('button', { name: 'Timer sound' });
+  const sound = page.getByRole('button', { name: 'Alert sound' });
   assert.equal(await sound.getAttribute('aria-pressed'), 'false');
-  await click('Timer sound');
+  await click('Alert sound');
   await start();
   await open();
   await page.getByText('Time’s up').waitFor();
   await click('Dismiss');
   await page.getByText('No upcoming items.').waitFor();
-  await click('Timer sound');
+  await click('Alert sound');
   await start();
   await open();
   await page.getByText('Time’s up').waitFor();
@@ -2395,3 +2395,212 @@ test('Calendar timer sound is opt-in, fires once outside Calendar and stays quie
     'HOUSEHOLD_UI ' + JSON.stringify({ 'timer-sound': observed[0] }),
   );
 });
+
+async function audibleCalendar(t) {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-background-bell-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  await context.addInitScript(() => {
+    window.chimes = 0;
+    window.AudioContext = class {
+      sampleRate = 48000;
+      state = 'running';
+      async resume() {}
+      async close() {
+        this.state = 'closed';
+      }
+      createBuffer(numberOfChannels, length, sampleRate) {
+        return new AudioBuffer({ numberOfChannels, length, sampleRate });
+      }
+      createBufferSource() {
+        return {
+          connect() {},
+          start() {
+            window.chimes++;
+          },
+        };
+      }
+    };
+  });
+  async function calendar() {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.goto(home.url);
+    await page.getByRole('button', { name: /^Calendar/ }).click();
+    await page.getByText('No upcoming items.').waitFor();
+    return page;
+  }
+  const sound = (page) => page.getByRole('button', { name: 'Alert sound' });
+  const first = await calendar();
+  const subscribed = first.waitForResponse(
+    (r) => r.url().endsWith('/api/agenda/changes') && r.ok(),
+  );
+  await sound(first).click();
+  await subscribed;
+  await first
+    .locator('button[aria-pressed="true"]')
+    .filter({ hasText: 'Alert sound' })
+    .waitFor();
+  return { first, home, calendar, sound };
+}
+
+test('Calendar sound follows an opted-in tab through a lost reminder read without replay', async (t) => {
+  const { first, home, calendar, sound } = await audibleCalendar(t);
+  const second = await calendar();
+  await sound(second).click();
+  await second.getByText('Alert sound is already on in another tab.').waitFor();
+  assert.equal(await sound(second).getAttribute('aria-pressed'), 'false');
+
+  const at = Date.now() + 3500;
+  const reply = await home.navigate({
+    v: 1,
+    op: 'household',
+    id: 'household-501',
+    area: 'agenda',
+    value: {
+      op: 'add',
+      kind: 'reminder',
+      title: 'Private reminder',
+      at,
+      creationId: '1709000000000-5',
+    },
+  });
+  assert.equal(reply.result.items[0].at, at);
+  let lost = 0;
+  let reads = 0;
+  const quiet = [];
+  await first.route('**/api/agenda', async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.op !== 'tick') return route.continue();
+    if (Date.now() >= at && ++reads === 1) {
+      lost++;
+      return route.abort();
+    }
+    const response = await route.fetch();
+    quiet.push(await response.json());
+    return route.fulfill({ response });
+  });
+  // Headless Chromium keeps both pages visible. Drive just the Page Visibility
+  // signal, keeping the real server clock and Calendar deadlines.
+  const hide = async (hidden) =>
+    first.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  await first.waitForFunction(() => window.chimes === 1, null, {
+    timeout: 8500,
+  });
+  assert.equal(lost, 1);
+  assert.ok(quiet.length >= 2);
+  for (const snapshot of quiet) {
+    assert.deepEqual(Object.keys(snapshot).sort(), ['count', 'reminders']);
+    assert.deepEqual(Object.keys(snapshot.reminders[0]).sort(), [
+      'at',
+      'due',
+      'id',
+    ]);
+  }
+  await hide(false);
+  await first.getByText('Private reminder', { exact: true }).waitFor();
+  await sound(first).click();
+  await sound(second).click();
+  await second
+    .locator('button[aria-pressed="true"]')
+    .filter({ hasText: 'Alert sound' })
+    .waitFor();
+  await second.getByText('Private reminder', { exact: true }).waitFor();
+  const observations = [
+    lost,
+    await first.evaluate(() => window.chimes),
+    await second.evaluate(() => window.chimes),
+  ];
+  assert.deepEqual(observations, [1, 1, 0]);
+  t.diagnostic(
+    'HOUSEHOLD_UI ' +
+      JSON.stringify({
+        'background-reminder': observations,
+        'deadline-retry': [reads, observations[1]],
+      }),
+  );
+});
+
+test(
+  'Calendar sound disarms a cancelled remote timer during a stale background poll',
+  { timeout: 25000 },
+  async (t) => {
+    const { home, first } = await audibleCalendar(t);
+    const hiddenPoll = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const replies = [];
+    await first.route('**/api/agenda', async (route) => {
+      if (route.request().postDataJSON().op !== 'tick') return route.continue();
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      replies.push(snapshot);
+      if (replies.length === 1) {
+        hiddenPoll.resolve();
+        await release.promise;
+      }
+      return route.fulfill({ response });
+    });
+    const nextRead = () =>
+      first.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/agenda') &&
+          response.request().postDataJSON().op === 'tick',
+        { timeout: 3500 },
+      );
+    await first.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await hiddenPoll.promise;
+    let id = 0;
+    const change = async (value) =>
+      (
+        await home.navigate({
+          v: 1,
+          op: 'household',
+          id: 'household-' + ++id,
+          area: 'agenda',
+          value,
+        })
+      ).result;
+    const armed = nextRead();
+    const {
+      items: [timer],
+    } = await change({ op: 'timer', seconds: 3, nonce: '102-7' });
+    let observed;
+    try {
+      observed = (await (await armed).json()).timers?.[0]?.at === timer.at;
+    } finally {
+      release.resolve();
+    }
+    const cancelled = nextRead();
+    await change({
+      op: 'cancel',
+      id: timer.id,
+      occurrence: timer.occurrence,
+      revision: timer.revision,
+    });
+    const cleared = await (await cancelled).json();
+    // No deadline fetch or chime may follow once the timer has been removed.
+    await first.waitForTimeout(Math.max(0, timer.at + 500 - Date.now()));
+    const result = [
+      observed,
+      replies.length,
+      cleared.timerAt ?? 0,
+      await first.evaluate(() => window.chimes),
+    ];
+    assert.deepEqual(result, [true, 3, 0, 0]);
+    t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'external-save': result }));
+  },
+);

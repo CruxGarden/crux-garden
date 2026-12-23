@@ -1,4 +1,4 @@
-import { useTimerBell } from './TimerBell';
+import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
 import { useEffect, useRef, useState } from 'react';
@@ -210,18 +210,23 @@ export function Household({ token }: { token: string }) {
   const [pending, wait] = useState(false);
   const [error, report] = useState('');
   const bell = useTimerBell(token);
+  const soundAvailable =
+    typeof AudioContext !== 'undefined' && !!navigator.locks;
   const [count, badge] = useState(0);
-  const pendingRequest = useRef(false);
-  const serial = useRef(0);
+  const pendingRequest = useRef<Area | null>(null);
+  const serial = useRef({ agenda: 0, lights: 0 });
+  const refreshAfterSave = useRef(false);
   async function run(
     target: Area,
     data: Record<string, unknown>,
     quiet = false,
   ) {
-    if (pendingRequest.current) return;
-    const stamp = ++serial.current;
+    // A slow appliance request must not block or invalidate a Calendar alert.
+    if (pendingRequest.current && (!quiet || pendingRequest.current === target))
+      return;
+    const stamp = ++serial.current[target];
     if (!quiet) {
-      pendingRequest.current = true;
+      pendingRequest.current = target;
       wait(true);
       report('');
       notify(undefined);
@@ -236,19 +241,20 @@ export function Household({ token }: { token: string }) {
         body: JSON.stringify(
           target === 'lights' ? { ...data, revision: lights?.revision } : data,
         ),
-        signal: AbortSignal.timeout(20000),
+        // Leave room for one retry within the 15-second chime window.
+        signal: AbortSignal.timeout(quiet ? 5000 : 20000),
       });
       const result = await res.json();
-      if (stamp !== serial.current) return;
+      if (stamp !== serial.current[target]) return;
       if (!res.ok) {
         if (!quiet) report(result.error || 'Check your entry and try again.');
         return;
       }
       if (target === 'agenda') {
         bell.observe(
-          result.timers ??
-            result.items?.filter((item: Entry) => item.timerSeconds) ??
-            [],
+          data.op === 'tick'
+            ? [...(result.timers ?? []), ...(result.reminders ?? [])]
+            : result.items.filter((item: Entry) => item.kind === 'reminder'),
           poll,
         );
         if (data.op === 'tick') badge(result.count);
@@ -275,25 +281,48 @@ export function Household({ token }: { token: string }) {
         );
     } finally {
       if (!quiet) {
-        pendingRequest.current = false;
+        pendingRequest.current = null;
         wait(false);
+        if (refreshAfterSave.current && stamp === serial.current[target]) {
+          refreshAfterSave.current = false;
+          void poll();
+        }
       }
     }
   }
-  function poll() {
-    if (!document.hidden)
-      void run('agenda', { op: panel.current?.open ? 'list' : 'tick' }, true);
+  async function poll() {
+    if (document.hidden && !bell.active()) return;
+    const list =
+      !document.hidden &&
+      panel.current?.open &&
+      panel.current.dataset.area === 'agenda';
+    return run(
+      'agenda',
+      list
+        ? { op: 'list' }
+        : { op: 'tick', ...(bell.active() ? { alerts: true } : {}) },
+      true,
+    );
   }
   useEffect(() => {
-    poll();
     const timer = setInterval(poll, 15000);
     document.addEventListener('visibilitychange', poll);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
-      serial.current++;
+      serial.current.agenda++;
+      serial.current.lights++;
     };
   }, [token]);
+  useEffect(() => {
+    if (bell.enabled)
+      return watchCalendar(token, () => {
+        if (pendingRequest.current === 'agenda')
+          refreshAfterSave.current = true;
+        else void poll();
+      });
+    void poll();
+  }, [token, bell.enabled]);
   function open(target: Area) {
     setVisible(true);
     show(target);
@@ -352,17 +381,16 @@ export function Household({ token }: { token: string }) {
       </button>
       <dialog
         className="connections household"
+        data-area={area}
         ref={panel}
         aria-labelledby="household-title"
         onClose={() => {
           setVisible(false);
           edit(undefined);
-          panel.current
-            ?.querySelectorAll('form')
-            .forEach((form) => {
-              delete form.dataset.creationId;
-              form.reset();
-            });
+          panel.current?.querySelectorAll('form').forEach((form) => {
+            delete form.dataset.creationId;
+            form.reset();
+          });
           report('');
           notify(undefined);
         }}
@@ -395,23 +423,33 @@ export function Household({ token }: { token: string }) {
                   >
                     Activity
                   </button>
-                  {typeof AudioContext !== 'undefined' && (
+                  {soundAvailable && (
                     <button
                       aria-pressed={bell.enabled}
-                      onClick={() =>
+                      aria-describedby="alert-help"
+                      onClick={() => {
+                        report('');
                         void bell
                           .toggle()
-                          .catch(() =>
+                          .catch((error) =>
                             report(
-                              'Sound unavailable. Timer alerts will stay visual.',
+                              error?.message === 'busy'
+                                ? 'Alert sound is already on in another tab.'
+                                : 'Sound unavailable. Alerts will stay visual.',
                             ),
-                          )
-                      }
+                          );
+                      }}
                     >
-                      Timer sound
+                      Alert sound
                     </button>
                   )}
                 </div>
+              )}
+              {!editing && soundAvailable && (
+                <p id="alert-help">
+                  Timers and reminders can chime while this tab is open, even in
+                  the background.
+                </p>
               )}
               {month && !editing && (
                 <CalendarMonth
@@ -469,7 +507,9 @@ export function Household({ token }: { token: string }) {
                       // the first request but its response never arrived.
                       if (!editing) {
                         form.dataset.creationId ??=
-                          Date.now() + '-' + crypto.getRandomValues(new Uint32Array(1))[0];
+                          Date.now() +
+                          '-' +
+                          crypto.getRandomValues(new Uint32Array(1))[0];
                       }
                       const change = editing
                         ? {
@@ -479,7 +519,11 @@ export function Household({ token }: { token: string }) {
                             revision: editing.revision,
                             ...(localValue(editing.at) === when ? {} : { at }),
                           }
-                        : { op: 'add', at, creationId: form.dataset.creationId };
+                        : {
+                            op: 'add',
+                            at,
+                            creationId: form.dataset.creationId,
+                          };
                       if (
                         await run('agenda', {
                           ...Object.fromEntries(data),

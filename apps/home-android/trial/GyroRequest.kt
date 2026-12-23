@@ -12,8 +12,16 @@ import kotlin.math.roundToInt
 internal class GyroRequest(private val host: Activity, private val style: LightingStyle) {
     private val speech = PhoneSpeech(host)
     private var review: AlertDialog? = null
+    private var upload: ReviewUpload? = null
+
+    fun beginReview(until: Long = Long.MAX_VALUE): ReviewUpload {
+        upload?.cancel()
+        return ReviewUpload(until).also { upload = it }
+    }
 
     fun cancel() {
+        upload?.cancel()
+        upload = null
         speech.cancel()
         review?.dismiss()
         review = null
@@ -64,7 +72,7 @@ internal class GyroRequest(private val host: Activity, private val style: Lighti
                 submit.isEnabled = !listening
             }
             mic.setOnClickListener {
-                if (review !== dialog || !canProceed()) return@setOnClickListener
+                if (review !== dialog || !dialog.isShowing || !canProceed()) return@setOnClickListener
                 if (speech.listening) {
                     speech.cancel()
                     capture(false, "Stopped. Type your request or tap Speak.")
@@ -84,7 +92,7 @@ internal class GyroRequest(private val host: Activity, private val style: Lighti
             }
         }
         submit.setOnClickListener {
-            if (review !== dialog || speech.listening || !canProceed()) return@setOnClickListener
+            if (review !== dialog || !dialog.isShowing || speech.listening || !canProceed()) return@setOnClickListener
             val text = request.text.toString()
             if (text.length > 240) {
                 request.error = "Use 240 characters or fewer."

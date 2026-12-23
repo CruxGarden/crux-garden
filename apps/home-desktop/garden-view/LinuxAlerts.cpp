@@ -23,23 +23,37 @@ void QuitAlerts::toggle() {
     emit changed();
 }
 
-void QuitAlerts::reclaim() {
+static bool cancelPending(int waitMs) {
     const auto path=marker();
-    if (path.isEmpty() || !QFile::exists(path)) return;
+    if (path.isEmpty() || !QFile::exists(path)) return true;
     QLockFile lock(path+".lock");
-    if (!lock.tryLock(300)) return;
+    if (!lock.tryLock(waitMs)) return false;
     const auto old=Plan::read(path);
-    if (!QFile::remove(path) || old.token.isEmpty()) return;
+    if (!QFile::remove(path)) return !QFile::exists(path);
+    if (old.token.isEmpty()) return true;
     auto stop=QDBusMessage::createMethodCall(manager,"/org/freedesktop/systemd1",
         "org.freedesktop.systemd1.Manager","StopUnit");
     stop.setAutoStartService(false);
     stop << unit(old.token)+".timer" << QString("replace");
     QDBusConnection::sessionBus().send(stop);
+    // The helper rejects the generation even if the manager cannot stop it.
+    return true;
+}
+
+bool QuitAlerts::reclaim() { return cancelPending(0); }
+
+QuitAlerts::~QuitAlerts() {
+    // A brief verified session may quit without opting into a new plan
+    // before the event loop has had time to retry the old cancellation.
+    if (retry.isActive()) cancelPending(300);
 }
 
 void QuitAlerts::schedule(const QJsonArray &seconds,bool sound) {
     if (!ownerReady || status!="enabled" || seconds.size()>32) return;
-    calendarReady();
+    // The event loop has stopped. Finish any outstanding cancellation now,
+    // including an explicit replacement with an empty plan.
+    retry.stop();
+    if (!reclaimed) reclaimed=cancelPending(300);
     const auto path=marker();
     if (path.isEmpty() || seconds.isEmpty()) return;
     Plan plan{QUuid::createUuid().toString(QUuid::Id128),sound,{}};

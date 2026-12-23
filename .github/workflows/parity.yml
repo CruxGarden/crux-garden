@@ -58,6 +58,12 @@ jobs:
           "$RUNNER_TEMP/ios-receipts"
           kotlinc apps/home-android/trial/{Appliance,Thermostat}Review.kt apps/home-android/tests/ApplianceCheck.kt -include-runtime -d "$RUNNER_TEMP/android-receipts.jar"
           java -jar "$RUNNER_TEMP/android-receipts.jar"
+      - name: Reject cancelled Gyro reviews without using a microphone or network
+        run: |
+          swiftc apps/home-ios/trial/GyroReview.swift apps/home-ios/tests/GyroReviewCheck.swift -o "$RUNNER_TEMP/ios-review"
+          "$RUNNER_TEMP/ios-review"
+          kotlinc apps/home-android/trial/ReviewUpload.kt apps/home-android/tests/ReviewUploadCheck.kt -include-runtime -d "$RUNNER_TEMP/android-review.jar"
+          java -jar "$RUNNER_TEMP/android-review.jar"
       - name: Prepare the packaged browser client test
         run: |
           npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links

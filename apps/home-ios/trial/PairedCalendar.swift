@@ -101,7 +101,7 @@ struct PairedCalendar: View {
   let request: ([String: Any]) async throws -> HomeAgenda?
   let review: (String) async throws -> TimerReview?
   @StateObject private var speech = GyroSpeech()
-  @State private var proposal: TimerReview?
+  @State private var gyroReview = GyroReview<TimerReview>()
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
@@ -135,8 +135,12 @@ struct PairedCalendar: View {
   }
 
   private func closeEditor() {
+    if gyroReview.pending != nil {
+      pending?.cancel()
+      pending = nil
+    }
+    gyroReview.cancel()
     speech.reset()
-    proposal = nil
     screen = .agenda
     timer = TimerDraft()
     draft = ScheduleDraft()
@@ -229,24 +233,31 @@ struct PairedCalendar: View {
 
   private func requestReview() {
     let words = speech.text
-    guard phase == .active, screen == .gyro, agenda != nil, !speech.active,
+    guard phase == .active, screen == .gyro, agenda != nil, !speech.active, gyroReview.offer == nil,
       words.utf16.count <= 240, !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       pending == nil || polling else { return }
     pending?.cancel()
     polling = false
     notice = ""
+    let ticket = gyroReview.begin()
     pending = Task { @MainActor in
-      defer { if !Task.isCancelled { pending = nil } }
+      var accepted: TimerReview?
+      defer {
+        gyroReview.finish(ticket, with: accepted)
+        if !Task.isCancelled { pending = nil }
+      }
+      guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active,
+        screen == .gyro, agenda != nil else { return }
       do {
         let result = try await review(words)
-        guard !Task.isCancelled, screen == .gyro else { return }
+        guard !Task.isCancelled, gyroReview.pending == ticket, screen == .gyro else { return }
         guard let result else {
           clear()
           notice = "In Home, open Devices and allow Calendar for this phone."
           return
         }
         guard result.valid else { notice = "Choose a timer from 1 second to 24 hours."; return }
-        proposal = result
+        accepted = result
       } catch {
         guard !Task.isCancelled else { return }
         if error is CalendarIssue {
@@ -261,19 +272,21 @@ struct PairedCalendar: View {
 
   private var gyro: some View {
     VStack(alignment: .leading, spacing: 12) {
-      if let proposal {
-        Text("Start a timer for " + proposal.duration + "?").font(.headline)
+      if let offer = gyroReview.offer {
+        Text("Start a timer for " + offer.value.duration + "?").font(.headline)
         Text("Home keeps the timer running. Check Calendar in the app when it’s due.")
           .font(.footnote).foregroundStyle(style.color(\.quiet))
         Button("Confirm timer") {
-          guard screen == .gyro, agenda != nil, proposal.valid else { return }
+          guard phase == .active, screen == .gyro, agenda != nil, pending == nil || polling,
+            let proposal = gyroReview.confirm(offer), proposal.valid else { return }
           send(TimerDraft.packet(seconds: proposal.seconds))
         }
       } else {
         GyroRequestEditor(
           style: style, speech: speech, prompt: "Timer request", example: "Set a one-hour timer.",
           speak: {
-            guard phase == .active, screen == .gyro, agenda != nil else { return }
+            guard phase == .active, screen == .gyro, agenda != nil, pending == nil || polling,
+              gyroReview.offer == nil else { return }
             speech.start()
           },
           review: requestReview, cancel: nil)
@@ -474,7 +487,7 @@ struct PairedCalendar: View {
           else { clear(); dismiss() }
         } label: {
           Text(screen == .agenda ? "Done" : "Cancel").padding(.horizontal, 8)
-        }.disabled(pending != nil && !polling)
+        }.disabled(pending != nil && !polling && gyroReview.pending == nil)
         Spacer()
         if pending != nil && !polling { ProgressView() }
         if screen == .agenda {

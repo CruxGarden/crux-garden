@@ -168,9 +168,10 @@ internal class CalendarPanel(
         if (preview) notice.text = "Reviewing with Home…"
         else if (writing) notice.text = "Saving…"
         else if (agenda == null) notice.text = "Checking Calendar…"
+        val upload = if (preview) gyro.beginReview() else null
         Thread {
             val result = runCatching {
-                owner.call("/api/agenda", input).also {
+                owner.call("/api/agenda", input, upload).also {
                     if (!preview) {
                         it.getJSONArray("items")
                         it.getJSONArray("history")
