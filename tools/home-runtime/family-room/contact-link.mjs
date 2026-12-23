@@ -8,7 +8,13 @@ import {
   X509Certificate,
 } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { connect, createServer } from 'node:tls';
 import forge from 'node-forge';
@@ -55,11 +61,20 @@ function profile(id, directory) {
   if (data.id !== id) throw Error('Unexpected test Home');
   function save(known) {
     if (path) {
-      writeFileSync(path + '.new', JSON.stringify({ ...data, known }), {
-        mode: 0o600,
-        flag: 'wx',
-      });
-      renameSync(path + '.new', path);
+      // An interrupted write must never block a new visit or a local
+      // Forget. Only trial.json is authoritative after a restart.
+      const pending = path + '.' + randomBytes(16).toString('hex') + '.new';
+      try {
+        writeFileSync(pending, JSON.stringify({ ...data, known }), {
+          mode: 0o600,
+          flag: 'wx',
+          flush: true,
+        });
+        renameSync(pending, path);
+      } catch (error) {
+        if (error.code !== 'EEXIST') rmSync(pending, { force: true });
+        throw error;
+      }
     }
     data.known = known;
   }

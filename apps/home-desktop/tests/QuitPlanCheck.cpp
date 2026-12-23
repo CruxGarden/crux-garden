@@ -21,6 +21,12 @@ static int checkFrames() {
     const auto scheduled=prepareQuitSchedule(*crossing,requestedAt/1000,1798012348);
     if (scheduled.deadlines!=*crossing || scheduled.wakeups!=QList<qint64>{1798012350,1798012355})
         return 14;
+    // The wall clock moved back during shutdown. The owner exports
+    // pending deadlines against the corrected clock, even before the
+    // original cutoff. Never recover a past wake from that invalid cutoff.
+    const auto rollback=prepareQuitSchedule({99,100,101,103,104},103,100);
+    if (rollback.deadlines!=QJsonArray{101,103,104} ||
+        rollback.wakeups!=QList<qint64>{102,103,104}) return 15;
     const auto empty=readQuitPlan("{\"navigation\":{}}\r\n{\"quitAlerts\":[]}\r\n");
     if (!empty || !empty->isEmpty()) return 1;
     for (const auto bad:{

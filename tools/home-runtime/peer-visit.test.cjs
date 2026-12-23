@@ -306,10 +306,12 @@ test(
       await button(b, 'Dismiss').click();
       let camerasBeforeConsent = 0;
       const afterSwitch = [];
-      for (const [invitation, answer, kind] of [
+      const afterCameraLoss = [];
+      for (const [invitation, answer, kind, disconnect] of [
         ['Audio', 'Accept', 'Audio'],
         ['Video', 'Audio only', 'Audio'],
         ['Video', 'Answer with video', 'Video'],
+        ['Video', 'Answer with video', 'Video', true],
       ]) {
         await button(a, invitation + ' call').click();
         const accept = button(b, answer);
@@ -354,10 +356,24 @@ test(
           await button(b, 'Pause video').click();
           await button(b, 'Resume video').click();
           await button(b, 'Mute').click();
-          await button(a, 'Switch to audio').click();
+          if (disconnect) {
+            // stop() alone does not fire the browser's hardware removal event.
+            await b.evaluate(() => {
+              const camera = window.probe.tracks.find(
+                (t) => t.kind === 'video' && t.readyState === 'live',
+              );
+              camera.stop();
+              camera.dispatchEvent(new Event('ended'));
+            });
+          } else {
+            await button(a, 'Switch to audio').click();
+          }
+          const outcome = disconnect ? afterCameraLoss : afterSwitch;
           for (const page of [a, b]) {
-            await page.getByText('Audio call connected').waitFor();
-            afterSwitch.push(await page.evaluate(() =>
+            await page.getByText(disconnect && page === b
+              ? 'Camera disconnected. Audio call continues.'
+              : 'Audio call connected').waitFor();
+            outcome.push(await page.evaluate(() =>
               window.probe.tracks
                 .filter((t) => t.readyState === 'live')
                 .map((t) => [t.kind, t.enabled]),
@@ -374,6 +390,7 @@ test(
       }
       assert.equal(camerasBeforeConsent, 0);
       assert.deepEqual(afterSwitch, [[['audio', true]], [['audio', false]]]);
+      assert.deepEqual(afterCameraLoss, afterSwitch);
       const tracks = (await captures(a)) + (await captures(b));
       await a.getByText('Save conversation', { exact: true }).click();
       await a.getByLabel('Conversation name').fill('Family weekend');
@@ -392,10 +409,29 @@ test(
       await b.getByLabel('Visit message', { exact: true }).fill('See you soon');
       await button(b, 'Send').click();
       await a.getByRole('log').getByText('See you soon').waitFor();
+      const draft = 'Private draft\nfor this visit only';
+      await b.getByLabel('Visit message', { exact: true }).fill(draft);
       await button(a, 'Leave visit').click();
       await button(b, 'Start over').waitFor();
       await b.getByText(/didn’t confirm every message/).waitFor();
+      const log = b.getByRole('log', { name: 'Visit messages' });
+      assert.equal(await log.getByText('See you soon').count(), 1);
+      assert.equal(await log.getByText(/Delivery unknown/).count(), 1);
+      assert.equal(await log.getByText(/Sending/).count(), 0);
+      const unsent = b.getByLabel('Unsent draft', { exact: true });
+      assert.equal(await unsent.inputValue(), draft);
+      assert.equal(await unsent.isEditable(), false);
+      assert.equal(await button(b, 'Send').count(), 0);
+      // Save on the sender's own Home after the interruption. Neither the
+      // draft nor the private title may cross into the other Home's history.
+      await b.getByText('Save conversation', { exact: true }).click();
+      await b.getByLabel('Conversation name').fill('Local notes');
+      await button(b, 'Save on this Home').click();
+      await b.getByText('Conversation saved.').waitFor();
       await button(b, 'Start over').click();
+      assert.equal(await log.count(), 0);
+      assert.equal(await unsent.count(), 0);
+      assert.equal(await b.getByPlaceholder('Paste invitation').inputValue(), '');
       await b.getByPlaceholder('Paste invitation').fill('invalid');
       await button(b, 'Join visit').click();
       await button(b, 'Start over').waitFor();
@@ -407,6 +443,14 @@ test(
         await button(page, 'Saved conversations').click();
         await button(page, 'Show saved conversations').click();
       }
+      await button(b, 'Local notes').click();
+      const saved = b.getByRole('log', { name: 'Saved messages' });
+      await saved.getByText('See you soon').waitFor();
+      assert.deepEqual(await saved.locator('[dir=auto]').allTextContents(), [
+        hello, 'Hi!', 'See you soon',
+      ]);
+      b.once('dialog', (d) => d.accept());
+      await button(b, 'Delete conversation').click();
       await b.getByText('No saved conversations.').waitFor();
       await button(a, 'Family weekend').click();
       await a.getByRole('log').getByText(hello).waitFor();
@@ -423,6 +467,7 @@ test(
             receipts,
             camerasBeforeConsent,
             afterSwitch,
+            afterCameraLoss,
             tracks,
           }),
       );

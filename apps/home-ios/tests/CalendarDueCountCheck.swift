@@ -115,6 +115,45 @@ struct CalendarDueCountCheck {
       badge.enabled = false
     }
 
+    // A list cancelled before submission must never leave the phone.
+    badge.enabled = true
+    let aborted = Task { @MainActor in
+      let _: String? = try? await badge.observingList {
+        preconditionFailure("Cancelled list was sent")
+      }
+    }
+    aborted.cancel()
+    await aborted.value
+
+    // A real list transport checks cancellation as it waits for Home.
+    // Only a refusal can affect the original choice after panel dismissal.
+    for (replace, denied) in [(false, true), (true, true), (false, false)] {
+      badge.enabled = true
+      var finishList: CheckedContinuation<Void, Never>?
+      let panel = Task { @MainActor in
+        do {
+          _ = try await badge.observingList { () async throws -> String? in
+            await withCheckedContinuation { finishList = $0 }
+            try Task.checkCancellation()
+            return denied ? nil : "agenda"
+          }
+          preconditionFailure("A dismissed Calendar received a snapshot")
+        } catch is CancellationError {} catch { preconditionFailure("Unexpected error") }
+      }
+      while finishList == nil { await Task.yield() }
+      panel.cancel()
+      if replace {
+        badge.enabled = false
+        badge.enabled = true
+      }
+      await receive(2)
+      finishList!.resume()
+      await panel.value
+      let keep = replace || !denied
+      precondition(badge.enabled == keep && badge.count == (keep ? 2 : nil))
+      badge.enabled = false
+    }
+
     let expiring = CalendarDueCount(lifetime: .milliseconds(20))
     expiring.enabled = true
     expiring.refresh { Reply(count: 2) }

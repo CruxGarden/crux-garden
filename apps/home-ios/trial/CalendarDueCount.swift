@@ -46,6 +46,21 @@ import Foundation
     return reply
   }
 
+  // Dismissing Calendar cancels the panel task. When the badge is on,
+  // let a submitted list finish independently so a late refusal still
+  // ends that choice. Writes, reviews and retry delays stay cancellable.
+  func observingList<Value: Sendable>(
+    _ read: @escaping @MainActor () async throws -> Value?
+  ) async throws -> Value? {
+    try Task.checkCancellation()
+    guard enabled else { return try await read() }
+    let reply = try await observingGrant {
+      try await Task { @MainActor in try await read() }.value
+    }
+    try Task.checkCancellation()
+    return reply
+  }
+
   func refresh(_ request: @escaping () async throws -> Reply?) {
     guard enabled, visibleRead == nil else { return }
     let read = UUID()

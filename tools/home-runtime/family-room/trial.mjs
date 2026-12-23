@@ -6,7 +6,7 @@ import { startTrial, names } from './server.mjs';
 
 export async function openTrial(
   headless = true,
-  { standby = false, pair } = {},
+  { standby = false, pair, profiles } = {},
 ) {
   if (
     pair &&
@@ -31,7 +31,7 @@ export async function openTrial(
   const primary = server.origin.replace('http:', 'ws:') + '/room';
   let browser, introduction;
   try {
-    if (pair) introduction = await introduce(pair, server);
+    if (pair) introduction = await introduce(pair, server, { profiles });
     browser = await chromium.launch({
       headless,
       args: [
@@ -87,7 +87,14 @@ export async function openTrial(
     await introduction?.close();
     await server.close();
   }
-  return { ...server, participant, errors, close, browser };
+  return {
+    ...server,
+    participant,
+    errors,
+    close,
+    browser,
+    crashOrganizer: introduction?.crashOrganizer,
+  };
 }
 
 if (

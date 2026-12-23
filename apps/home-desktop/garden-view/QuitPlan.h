@@ -47,7 +47,9 @@ struct QuitSchedule {
 inline QuitSchedule prepareQuitSchedule(const QJsonArray &seconds,qint64 requested,qint64 now) {
     QuitSchedule plan;
     const auto earliest=now+2;
-    qint64 last=requested;
+    // A clock rollback can put the shutdown cutoff in the future.
+    // Match the owner's fallback and keep deadlines after the new time.
+    qint64 last=qMin(requested,now);
     for (const auto value:seconds) {
         const auto at=value.toInteger();
         if (at<=last || at<earliest-15 || at>253402300799LL) continue;

@@ -78,7 +78,7 @@ class OfferTests(unittest.TestCase):
         with patch.object(approval.socket, 'SO_PEERCRED', 17, create=True), \
                 patch.object(approval.secrets, 'token_hex', return_value=TOKEN.decode()):
             deadline = approval.boottime() + approval.LIFETIME
-            return approval.serve(listener, UID, 'jellyfin', recheck, deadline)
+            return approval.serve(listener, UID, 'jellyfin', recheck, deadline, os.terminal_size((1, 1)))
 
     def test_confirm_once_and_hold_only_the_accepted_stream(self):
         status, first, replay = Peer(b'STATUS\n'), Peer(INSTALL), Peer(INSTALL)
@@ -147,7 +147,7 @@ class OfferTests(unittest.TestCase):
         listener = Mock()
         with patch.object(approval, 'boottime', side_effect=[10, 191]):
             listener.accept.side_effect = TimeoutError()
-            self.assertFalse(approval.serve(listener, UID, 'heroic', Mock(), 190))
+            self.assertFalse(approval.serve(listener, UID, 'heroic', Mock(), 190, os.terminal_size((1, 1))))
         listener.settimeout.assert_called_once_with(2)
 
     @contextmanager
@@ -225,6 +225,49 @@ class OfferTests(unittest.TestCase):
                 owner.listener.accept.assert_not_called()
                 owner.path.unlink.assert_called_once_with()
                 owner.close.assert_called_once_with(42)
+
+    def test_hidden_handoff_withdraws_a_live_offer_even_during_confirmation(self):
+        for stage in ('idle', 'status', 'install', 'recheck'):
+            with self.subTest(stage=stage), self.owner_listener() as owner, \
+                    patch.object(approval.shutil, 'get_terminal_size',
+                                 return_value=os.terminal_size((40, 10))) as size:
+                status = Peer(b'STATUS\n')
+                next_peer = Peer(b'STATUS\n' if stage == 'status' else INSTALL)
+                pending = iter([status, next_peer, Peer(INSTALL)])
+
+                def accept():
+                    peer = next(pending)
+                    if peer is next_peer and stage != 'recheck':
+                        size.return_value = os.terminal_size((40, 5))
+                        if stage == 'idle':
+                            raise TimeoutError()
+                    return peer, None
+
+                def recheck():
+                    if stage == 'recheck':
+                        size.return_value = os.terminal_size((24, 10))
+
+                owner.listener.accept.side_effect = accept
+                with self.assertRaisesRegex(approval.Refused, 'console'), ExitStack() as lifetime:
+                    approval.offer('jellyfin', recheck, lifetime)
+                self.assertTrue(status.reply.startswith(b'OFFER jellyfin '))
+                self.assertEqual(owner.listener.accept.call_count, 2)
+                if stage != 'idle':
+                    self.assertEqual(next_peer.reply, b'DENIED\n')
+                    self.assertTrue(next_peer.closed)
+                owner.path.unlink.assert_called_once_with()
+                owner.close.assert_called_once_with(42)
+
+    def test_visible_handoff_keeps_the_same_offer_after_resize(self):
+        status, resized, install = Peer(b'STATUS\n'), Peer(b'STATUS\n'), Peer(INSTALL)
+        with self.owner_listener() as owner, patch.object(approval.shutil, 'get_terminal_size',
+                side_effect=lambda: os.terminal_size((70, 10) if status.closed else (80, 24))), \
+                patch.object(approval, 'boottime', side_effect=lambda: 90 if status.closed else 10):
+            owner.listener.accept.side_effect = [(status, None), (resized, None), (install, None)]
+            with ExitStack() as lifetime:
+                self.assertIs(approval.offer('jellyfin', Mock(), lifetime), install)
+                self.assertEqual(status.reply, b'OFFER jellyfin ' + TOKEN + b' 190000\n')
+                self.assertEqual(resized.reply, status.reply)
 
     def test_listener_removed_while_stream_and_lock_stay_until_result(self):
         peer = Peer(INSTALL)

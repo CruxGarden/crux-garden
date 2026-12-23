@@ -27,6 +27,8 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+Run `node --test restart.test.mjs` here with the dependencies above to test a lost organizer. Three disposable Homes use a hosted call with a standby. The organizer process exits with an unfinished profile write. Check that its media stops, both guests stay on Birch and neither inherits organizer controls. The next trial reuses the profiles, requires a fresh invitation and comparison, and starts with no media or standby selected. It then connects over direct audio. This tests a new session after closing the old one. Rejoining the running call after a Home process restart remains separate work.
+
 ### Who can use the invitation
 
 The harness provisions a different temporary [contact key](contacts.mjs) for each simulated Home. Each browser can request a proof from its own fixture for a known gateway. The gateway must verify both the one-use invitation and a fresh signature from the intended contact before showing the join controls. Reconnecting and transferring to Willow each require a new proof. The [contact checks](contact.test.mjs) try a forwarded invitation, another key under the same name, an old challenge and a proof intended for a different gateway.

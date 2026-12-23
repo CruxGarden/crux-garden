@@ -15,6 +15,7 @@ type Call = {
   local?: MediaStream;
   localReady?: boolean;
   remoteReady?: boolean;
+  cameraLost?: boolean;
 };
 
 function stop(stream?: MediaStream) {
@@ -169,6 +170,7 @@ export function PeerCall({
       micButton.current?.focus();
     active.kind = 'audio';
     for (const track of active.local.getVideoTracks()) {
+      track.onended = null;
       track.stop();
       active.local.removeTrack(track);
     }
@@ -212,7 +214,18 @@ export function PeerCall({
       for (const track of local.getTracks()) {
         track.enabled = false;
         track.onended = () => {
-          if (current.current === active) finish('A device disconnected.');
+          if (current.current !== active) return;
+          // Only an established call can keep its existing microphone.
+          // A failure during setup still needs a fresh answer.
+          if (
+            track.kind === 'video' &&
+            supportsVoiceOnly &&
+            active.phase === 'connected' &&
+            local.getAudioTracks()[0]?.readyState === 'live'
+          ) {
+            active.cameraLost = true;
+            switchToAudio(true);
+          } else finish('A device disconnected.');
         };
       }
       await Promise.all(
@@ -296,6 +309,7 @@ export function PeerCall({
       case 'connecting':
         return 'Connecting…';
       case 'connected':
+        if (call.cameraLost) return 'Camera disconnected. Audio call continues.';
         return name + ' connected';
     }
   }

@@ -38,6 +38,10 @@ In the personal desktop preview choose **Apps → Visit family**. This opens the
 
 When both Homes support it, choose **Audio only** on an incoming video call to talk without opening either camera. On TV the remote starts on **Decline**. Press Up once for **Audio only**, twice for **Answer with video**. During video, **Pause video** temporarily hides your picture. **Switch to audio** releases both cameras and keeps each microphone as it was. To use video again, end the call and start a new one.
 
+If a camera disconnects during video and both Homes support switching to audio, the call continues with both cameras off. Muted microphones stay muted. Losing a microphone ends the call.
+
+Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
+
 For separate networks you can enable **Family relay** before creating or joining. Supply your own TURN server address, user and password. The browser will contact it when enabled and show **Direct** or **Via relay** once a path is known. If the Homes cannot connect within 30 seconds after you submit the reply, choose **Start over** and exchange fresh codes. Home will only contact a relay you enable. A saved contact list and automatic invitations between homes are still in development. The shared TV session does not open the private owner browser.
 
 ## Smart Home

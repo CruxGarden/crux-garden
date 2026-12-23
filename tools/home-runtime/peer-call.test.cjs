@@ -151,20 +151,34 @@ test('peer calls require consent and release late, failed and active captures', 
   await status('Check your microphone and camera access.');
   await released();
 
-  await page.evaluate(() => invite('video'));
-  await click('Answer with video');
-  await page.evaluate(() => {
-    window.failVideo = false;
-    requests[3].allow();
-  });
-  await page.waitForFunction(() => sent.at(-1) === 'ready ' + id);
+  const startVideo = async () => {
+    await page.evaluate(() => invite('video'));
+    await click('Answer with video');
+    await page.evaluate(() => {
+      window.failVideo = false;
+      requests.at(-1).allow();
+    });
+    await page.waitForFunction(() => sent.at(-1) === 'ready ' + id);
+  };
+  const finishSetup = async () => {
+    await page.evaluate(() => receive('ready ' + id));
+    await status('Video call connected');
+  };
+  const loseDevice = (kind) =>
+    page.evaluate((kind) => {
+      const track = link[kind].sender.track;
+      // A real device loss fires ended. A scripted stop alone does not.
+      track.stop();
+      track.dispatchEvent(new Event('ended'));
+    }, kind);
+
+  await startVideo();
   assert(
     await page.evaluate(() =>
       captures.every((track) => track.readyState === 'ended' || !track.enabled),
     ),
   );
-  await page.evaluate(() => receive('ready ' + id));
-  await status('Video call connected');
+  await finishSetup();
   assert(
     await page.evaluate(() =>
       [link.audio, link.video].every(
@@ -173,6 +187,52 @@ test('peer calls require consent and release late, failed and active captures', 
       ),
     ),
   );
+  // A peer without audio-only support still needs a fresh call.
+  await loseDevice('video');
+  await status('A device disconnected.');
+  await released();
+
+  await page.evaluate(() => {
+    unmount();
+    window.unmount = mount({ ...link, supportsVoiceOnly: true });
+  });
+  await status('Video call');
+  // Never start sending audio if the camera vanished during setup.
+  await startVideo();
+  await loseDevice('video');
+  await status('A device disconnected.');
+  await released();
+
+  await startVideo();
+  await finishSetup();
+  await click('Mute');
+  const prompts = await page.evaluate(() => requests.length);
+  await page.getByRole('button', { name: 'Pause video' }).focus();
+  await loseDevice('video');
+  assert(await page.evaluate(() => sent.at(-1) === 'downgrade ' + id));
+  await status('Camera disconnected. Audio call continues.');
+  await status('Unmute');
+  assert.equal(
+    await page.evaluate(() => document.activeElement.textContent),
+    'Unmute',
+  );
+  await page.waitForFunction(
+    () =>
+      !link.video.sender.track &&
+      !link.video.receiver.track.enabled &&
+      !document.querySelector('video') &&
+      link.audio.receiver.track.enabled &&
+      !link.audio.sender.track.enabled &&
+      link.audio.sender.track.readyState === 'live',
+  );
+  assert.equal(await page.evaluate(() => requests.length), prompts);
+  await loseDevice('audio');
+  await status('A device disconnected.');
+  await released();
+  assert(await page.evaluate(() => sent.at(-1) === 'end ' + id));
+
+  await startVideo();
+  await finishSetup();
   await page.evaluate(() => unmount());
   await released();
   assert(await page.evaluate(() => sent.at(-1) === 'end ' + id));

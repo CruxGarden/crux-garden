@@ -64,12 +64,24 @@ def request(peer, deadline):
     return b''
 
 
-def serve(listener, uid, key, recheck, deadline):
+def serve(listener, uid, key, recheck, deadline, handoff):
+    def check_console(peer=None):
+        # The owner must still be able to read the original printed lines
+        # and the instructions for withdrawing approval.
+        current = shutil.get_terminal_size()
+        if current.columns >= handoff.columns and current.lines >= handoff.lines:
+            return
+        if peer is not None:
+            with suppress(OSError):
+                peer.sendall(b'DENIED\n')
+        raise Refused('The console shrank. Approval withdrawn. Enlarge it and run setup again.')
+
     token = f'{key} {secrets.token_hex(16)}'.encode('ascii')
     # Both ends use this machine's suspend-aware clock. Reopening the
     # panel must not give a late viewer a new three-minute countdown.
     offer = b'OFFER ' + token + f' {int(deadline * 1000)}\n'.encode('ascii')
     while (remaining := deadline - boottime()) > 0:
+        check_console()
         # Socket timeouts can pause during suspend. Release the lock
         # promptly on wake even if nobody has returned to Home yet.
         listener.settimeout(min(remaining, 2))
@@ -84,6 +96,7 @@ def serve(listener, uid, key, recheck, deadline):
                 _, sender, _ = struct.unpack('3i', peer.getsockopt(
                     socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
                 line = request(peer, deadline) if sender == uid else b''
+                check_console(peer)
                 if line == b'STATUS\n' and boottime() < deadline:
                     peer.sendall(offer)
                     continue
@@ -96,8 +109,11 @@ def serve(listener, uid, key, recheck, deadline):
             # the result. No more commands can start another transaction.
             try:
                 recheck()
-                require(boottime() < deadline)
             except Exception:
+                peer.sendall(b'DENIED\n')
+                return None
+            check_console(peer)
+            if boottime() >= deadline:
                 peer.sendall(b'DENIED\n')
                 return None
             accepted = True
@@ -125,8 +141,7 @@ def show_handoff(key):
     lines = [line for step in steps for line in textwrap.wrap(step, width)]
     require(len(lines) < height, message)
     print(*lines, sep='\n', flush=True)
-    current = shutil.get_terminal_size()
-    require(current.columns > max(map(len, lines)) and current.lines > len(lines), message)
+    return os.terminal_size((max(map(len, lines)) + 1, len(lines) + 1))
 
 
 def offer(key, recheck, lifetime):
@@ -163,8 +178,8 @@ def offer(key, recheck, lifetime):
             listener.listen(4)
             if boottime() >= deadline:
                 return None
-            show_handoff(key)
-            peer = serve(listener, tv.pw_uid, key, recheck, deadline)
+            handoff = show_handoff(key)
+            peer = serve(listener, tv.pw_uid, key, recheck, deadline, handoff)
             if peer is not None:
                 return lifetime.enter_context(peer)
         finally:

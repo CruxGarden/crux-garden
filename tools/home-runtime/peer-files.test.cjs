@@ -125,6 +125,48 @@ test('file offers require consent, bounded names and sizes, and complete bytes',
   );
 });
 
+for (const action of ['Space', 'mouse']) {
+  test(`a replacement file cannot inherit a held ${action} press`, async (t) => {
+    const page = await client(t);
+    const first = {
+      type: 'offer',
+      id: 'ab'.repeat(18),
+      name: 'First.txt',
+      size: 3,
+    };
+    // The recipient must still choose again if the sender reuses an ID.
+    const replacement = {
+      ...first,
+      id: action === 'Space' ? 'cd'.repeat(18) : first.id,
+      name: 'Other.txt',
+    };
+    const accept = page.getByRole('button', { name: 'Accept file' });
+    await page.evaluate((offer) => channel.receive(offer), first);
+    if (action === 'Space') {
+      await accept.focus();
+      await page.keyboard.down('Space');
+    } else {
+      await accept.hover();
+      await page.mouse.down();
+    }
+    await page.evaluate(
+      ({ first, replacement }) => {
+        channel.receive({ type: 'cancel', id: first.id });
+        channel.receive(replacement);
+      },
+      { first, replacement },
+    );
+    await page.getByText(/Other.txt/).waitFor();
+    if (action === 'Space') await page.keyboard.up('Space');
+    else await page.mouse.up();
+    assert.deepEqual(await page.evaluate(() => channel.packets), []);
+    await accept.click();
+    assert.deepEqual(await page.evaluate(() => channel.packets), [
+      { type: 'accept', id: replacement.id },
+    ]);
+  });
+}
+
 test('file sends wait for acceptance, pause for backpressure and stop on cancellation', async (t) => {
   const page = await client(t);
   const file = {

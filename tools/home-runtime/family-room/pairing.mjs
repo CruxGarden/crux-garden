@@ -252,6 +252,10 @@ export async function introduce(
   }
   return {
     attach,
+    // Test harness only. No browser binding can stop a Home process.
+    crashOrganizer() {
+      return homes.get(ids[0]).close();
+    },
     prove(id, url, nonce, request) {
       if (phase !== 'ready' || retired.has(id)) return null;
       return homes.get(id).ask('prove', { url, nonce, request });

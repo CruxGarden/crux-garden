@@ -36,6 +36,7 @@ type Outgoing = {
 };
 type Row = {
   text: string;
+  offerKey?: number;
   cancel?: () => void;
   accept?: () => void;
   confirming?: boolean;
@@ -53,6 +54,7 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
   useLayoutEffect(() => {
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
+    let offerNumber = 0;
     let sendTimer: number, receiveTimer: number;
     channel.binaryType = 'arraybuffer';
     channel.bufferedAmountLowThreshold = highWater / 2;
@@ -216,7 +218,10 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
         }
         const offer: Incoming = { id, name, size, offset: 0 };
         incoming = offer;
+        // Replace both buttons even if a cancellation and a new offer render
+        // together. A held press belongs only to the offer the person saw.
         showIn({
+          offerKey: ++offerNumber,
           text: name + ' · ' + size.toLocaleString() + ' bytes',
           accept: () => {
             if (incoming !== offer || offer.chunks || offer.url) return;
@@ -324,7 +329,7 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
         </div>
       )}
       {received && (
-        <div>
+        <div key={received.offerKey}>
           <span role="status">{received.text}</span>
           {received.accept && (
             <button type="button" onClick={received.accept}>

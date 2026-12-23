@@ -186,7 +186,10 @@ struct PairedCalendar: View {
   }
 
   private func calendarRequest(_ packet: [String: Any]) async throws -> HomeAgenda? {
-    try await filesDue.observingGrant { try await request(packet) }
+    if packet["op"] as? String == "list" {
+      return try await filesDue.observingList { try await request(packet) }
+    }
+    return try await filesDue.observingGrant { try await request(packet) }
   }
 
   // A lost deadline read would clear the open Calendar and stop polling.

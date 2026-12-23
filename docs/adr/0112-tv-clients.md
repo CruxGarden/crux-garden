@@ -42,6 +42,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 23 · Owner instructions must stay visible.** The [approval helper](../../os/poc/approve-client) withdraws the offer if the owner console shrinks below the space required for the printed steps. Check while waiting, on requests and after the final installation check. Resizing never extends the deadline. Enlarge the console and start a fresh review.
+
 **December 23 · Retry after a lost reply.** The [owner helper](../../os/poc/approve-client) checks the system installation entry before offering source setup and checks installed application references before starting a transaction. Keep the later approval checks. If Home missed the result, send the owner back to **Check again**. Never interpret a local record alone as proof that the app is safe to launch.
 
 **December 23 · Source consent on a short console.** The [owner helper](../../os/poc/approve-client) wraps the warning and source URL and reserves room for the answer. Reject the change if the screen cannot show the complete prompt before typing or can no longer fit it afterward. The [terminal tests](../../os/poc/test_approve_client.py) cover a narrow console and a resize. Keep the later app review separate.

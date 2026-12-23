@@ -36,6 +36,8 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
     state: 'choose',
   });
   const [input, change] = useState('');
+  // Invitation codes must never appear as a message or a recovered draft.
+  const [draft, setDraft] = useState('');
   const [copied, copy] = useState('');
   const [lines, log] = useState<(Line & { sequence?: number })[]>([]);
   const [delivered, acknowledge] = useState(0);
@@ -121,6 +123,10 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
     }
   }
   const active = peer.current;
+  const endedOnOwner =
+    event.state === 'error' &&
+    (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+    !!token;
   const first = event.state === 'choose';
   const ready = event.state === 'connected' && active;
   useEffect(() => {
@@ -338,6 +344,7 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
             onClick={() => {
               peer.current = null;
               change('');
+              setDraft('');
               log([]);
               acknowledge(0);
               set({ state: 'choose' });
@@ -348,42 +355,64 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
         </>
       )}
       {ready && (
-        <>
-          <PeerCall
-            tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
-            supportsVoiceOnly={active.supportsVoiceOnly}
-            channel={active.calls}
-            audio={active.audio}
-            video={active.video}
+        <PeerCall
+          tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
+          supportsVoiceOnly={active.supportsVoiceOnly}
+          channel={active.calls}
+          audio={active.audio}
+          video={active.video}
+        />
+      )}
+      {(ready || (endedOnOwner && lines.length > 0)) && (
+        <div role="log" aria-label="Visit messages" ref={bottom}>
+          {!lines.length && (
+            <p>
+              Only the last 200 messages appear here. The other person can keep
+              a copy. Home does not record calls.
+            </p>
+          )}
+          {lines.map(({ mine, body, sequence }, i) => (
+            <div key={i} className={mine ? 'mine' : 'theirs'}>
+              <small>
+                {mine ? 'You' : 'Visitor'}
+                {sequence !== undefined &&
+                  (sequence <= delivered
+                    ? ' · Delivered'
+                    : endedOnOwner
+                      ? ' · Delivery unknown'
+                      : ' · Sending…')}
+              </small>
+              <div dir="auto">{body}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {endedOnOwner && draft.trim() && (
+        <label>
+          Unsent draft
+          <textarea
+            aria-label="Unsent draft"
+            readOnly
+            rows={2}
+            value={draft}
+            onFocus={(e) => e.currentTarget.select()}
           />
-          <div role="log" aria-label="Visit messages" ref={bottom}>
-            {!lines.length && (
-              <p>
-                Only the last 200 messages appear here. The other person can
-                keep a copy. Home does not record calls.
-              </p>
-            )}
-            {lines.map(({ mine, body, sequence }, i) => (
-              <div key={i} className={mine ? 'mine' : 'theirs'}>
-                <small>
-                  {mine ? 'You' : 'Visitor'}
-                  {sequence !== undefined &&
-                    (sequence <= delivered ? ' · Delivered' : ' · Sending…')}
-                </small>
-                <div dir="auto">{body}</div>
-              </div>
-            ))}
-          </div>
+          Copy this before closing or starting over. It stays out of saved
+          conversations.
+        </label>
+      )}
+      {ready && (
+        <>
           <form
             className="visit-compose"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!active.send(input)) {
+              if (!active.send(draft)) {
                 fail(true);
                 return;
               }
-              append(true, input, active.lastSent);
-              change('');
+              append(true, draft, active.lastSent);
+              setDraft('');
               fail(false);
             }}
           >
@@ -392,8 +421,8 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
               rows={2}
               maxLength={messageLimit}
               placeholder="Message"
-              value={input}
-              onChange={(e) => change(e.target.value)}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (
                   e.key === 'Enter' &&
@@ -401,13 +430,13 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
                   !e.nativeEvent.isComposing
                 ) {
                   e.preventDefault();
-                  if (input.trim()) e.currentTarget.form?.requestSubmit();
+                  if (draft.trim()) e.currentTarget.form?.requestSubmit();
                 }
               }}
             />
             <button
               className="primary"
-              disabled={!input.trim() || !!interruption}
+              disabled={!draft.trim() || !!interruption}
             >
               Send
             </button>
