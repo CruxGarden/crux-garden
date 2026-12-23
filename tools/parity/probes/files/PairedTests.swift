@@ -96,6 +96,69 @@ final class NavigationTests: XCTestCase {
       replay.lifetime = .keepAlways
       add(replay)
     }
+    func checkFileAccess() async throws {
+      try tap("Home options")
+      try tap("Forget on this phone")
+      try await pair("second")
+      XCTAssertFalse(app.buttons["linkedForward"].exists)
+      try tap("Dewdrop")
+      try tap("Edit note")
+      let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
+      XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      edit.tap()
+      edit.typeText("Mist")
+      let localDraft = try XCTUnwrap(edit.value as? String)
+      XCTAssertTrue(localDraft.contains("Mist"))
+      _ = try await step("revoke")
+      try tap("Save")
+      XCTAssertTrue(app.staticTexts["Access revoked"].waitForExistence(timeout: 12))
+      let retained = app.staticTexts[localDraft].exists && !app.buttons["Save"].exists
+      XCTAssertTrue(retained)
+      try tap("Discard draft")
+      XCTAssertFalse(app.buttons["Dewdrop"].exists)
+      let revoked = XCTAttachment(screenshot: app.screenshot())
+      revoked.name = "revoked"
+      revoked.lifetime = .keepAlways
+      add(revoked)
+      try tap("Pair again")
+      try await pair("reader")
+      XCTAssertFalse(app.buttons["linkedBack"].exists)
+      try tap("Dewdrop")
+      XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
+      let readOnly = ["Edit note", "File options", "Tags", "Undo note edit", "Redo note edit"]
+        .allSatisfy { !app.buttons[$0].exists }
+      XCTAssertTrue(readOnly)
+
+      func checkRevoked() -> Bool {
+        let hidden = app.staticTexts["Access revoked"].waitForExistence(timeout: 12)
+          && !app.staticTexts["ForestGolden"].exists && !app.staticTexts["Dewdrop"].exists
+          && ["Dewdrop", "linkedBack", "linkedForward", "Open in Files", "Retry connection"]
+            .allSatisfy { !app.buttons[$0].exists }
+        XCTAssertTrue(hidden)
+        return hidden
+      }
+      _ = try await step("inspect")
+      try tap("Meta")
+      let inspection = checkRevoked()
+      try tap("Pair again")
+      try await pair("history")
+      XCTAssertFalse(app.buttons["linkedBack"].exists)
+      try tap("Dewdrop")
+      try tap("Meta")
+      XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
+      _ = try await step("revoke-history")
+      try tap("linkedBack")
+      let history = checkRevoked()
+      let access = XCTAttachment(string: "[\(retained),\(readOnly),\(inspection),\(history)]")
+      access.name = "file-access"
+      access.lifetime = .keepAlways
+      add(access)
+    }
+    if "FIXTURE_ACCESS" == "1" {
+      try checkFileReplay()
+      try await checkFileAccess()
+      return
+    }
     if "FIXTURE_REPLAY" == "1" {
       try checkFileReplay()
       return
@@ -723,58 +786,6 @@ final class NavigationTests: XCTestCase {
     try tap("Open in Files")
     XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["Undo tag change"].exists)
-    try tap("Home options")
-    try tap("Forget on this phone")
-    try await pair("second")
-    XCTAssertFalse(app.buttons["linkedForward"].exists)
-    try tap("Dewdrop")
-    try tap("Edit note")
-    let edit = app.descendants(matching: .any)["liveDraft"].firstMatch
-    XCTAssertTrue(edit.waitForExistence(timeout: 5))
-    edit.tap()
-    edit.typeText("Mist")
-    let localDraft = try XCTUnwrap(edit.value as? String)
-    XCTAssertTrue(localDraft.contains("Mist"))
-    _ = try await step("revoke")
-    try tap("Save")
-    XCTAssertTrue(app.staticTexts["Access revoked"].waitForExistence(timeout: 12))
-    XCTAssertTrue(app.staticTexts[localDraft].exists)
-    XCTAssertFalse(app.buttons["Save"].exists)
-    try tap("Discard draft")
-    XCTAssertFalse(app.buttons["Dewdrop"].exists)
-    let revoked = XCTAttachment(screenshot: app.screenshot())
-    revoked.name = "revoked"
-    revoked.lifetime = .keepAlways
-    add(revoked)
-    try tap("Pair again")
-    try await pair("reader")
-    XCTAssertFalse(app.buttons["linkedBack"].exists)
-    try tap("Dewdrop")
-    XCTAssertTrue(app.staticTexts["ForestGolden"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["Edit note"].exists)
-    XCTAssertFalse(app.buttons["File options"].exists)
-
-    func checkRevoked() {
-      XCTAssertTrue(app.staticTexts["Access revoked"].waitForExistence(timeout: 12))
-      XCTAssertFalse(app.staticTexts["ForestGolden"].exists)
-      XCTAssertFalse(app.staticTexts["Dewdrop"].exists)
-      XCTAssertFalse(app.buttons["Dewdrop"].exists)
-      XCTAssertFalse(app.buttons["linkedBack"].exists)
-      XCTAssertFalse(app.buttons["linkedForward"].exists)
-      XCTAssertFalse(app.buttons["Open in Files"].exists)
-      XCTAssertFalse(app.buttons["Retry connection"].exists)
-    }
-    _ = try await step("inspect")
-    try tap("Meta")
-    checkRevoked()
-    try tap("Pair again")
-    try await pair("history")
-    XCTAssertFalse(app.buttons["linkedBack"].exists)
-    try tap("Dewdrop")
-    try tap("Meta")
-    XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
-    _ = try await step("revoke-history")
-    try tap("linkedBack")
-    checkRevoked()
+    try await checkFileAccess()
   }
 }

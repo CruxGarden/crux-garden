@@ -1,0 +1,14 @@
+{
+  "title": "Withdraw a paired phone’s Files access",
+  "goal": "Keep a local unsaved draft recoverable and clear private content and navigation when Home withdraws access.",
+  "criteria": [
+    {
+      "id": "AC-files-access-1",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "withdrawal",
+      "expect": "Deny a save while keeping the local draft, hide edit controls for a reader, clear the screen on withdrawal during inspection and again on Back. Home independently confirms the three denials and unchanged note.",
+      "expected": [true, true, true, true, true, true, true, true]
+    }
+  ]
+}

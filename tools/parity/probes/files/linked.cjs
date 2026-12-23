@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  const accessOnly = process.argv[4] === '--access-only';
   const replayOnly = process.argv[4] === '--replay-only';
   const lightingOnly = process.argv[4] === '--lighting-only';
   const calendarOnly = process.argv[4] === '--calendar-only';
@@ -124,7 +125,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !lightingOnly && !replayOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -176,6 +177,17 @@ async function main() {
         shelfPosts.push(response.statusCode);
     }
     if (replayOnly) finished.subscribe(afterPost);
+    // Count refused encrypted requests by operation without reading tokens,
+    // drafts or item IDs. Each withdrawal is a separate pairing.
+    const refusals = new Set();
+    function observeRefusal({ request, response }) {
+      if (!request.socket.encrypted || response.statusCode !== 403) return;
+      const path = new URL(request.url, home.url).pathname;
+      if (request.method === 'POST' && path === '/api/shelf') refusals.add('save');
+      if (request.method === 'GET' && path === '/api/atlas') refusals.add('inspection');
+      if (request.method === 'GET' && path === '/api/shelf' && inspected) refusals.add('history');
+    }
+    if (accessOnly) finished.subscribe(observeRefusal);
     // The UI runner can advance only this one script, on a disposable
     // loopback owner. The phone app never receives the control credential.
     const key = randomBytes(32).toString('hex');
@@ -410,6 +422,7 @@ async function main() {
       ['revoke-history', () => revoke('Reader')],
     ];
     const calendarAdds = [];
+    if (accessOnly) steps.splice(1, steps.findIndex(([name]) => name === 'second') - 1);
     if (lightingOnly) steps.splice(1);
     if (replayOnly) {
       steps.splice(1, steps.length - 1, ['replay-check', async () => {
@@ -672,6 +685,17 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (accessOnly) {
+          finished.unsubscribe(observeRefusal);
+          assert.ok(concurrentEdit && !(await concurrentEdit).error && inspected);
+          const saved = (await api('shelf')).items.find(item => item.id === note.focus);
+          const unchanged = saved?.title === 'Dewdrop' && saved?.parent === id &&
+            ['forestGolden', 'ForestGolden'].includes(saved.text);
+          console.log('FILE_ACCESS_OWNER ' + JSON.stringify([
+            refusals.has('save'), refusals.has('inspection'), refusals.has('history'), unchanged,
+          ]));
+          return;
+        }
         if (lightingOnly || replayOnly) return;
         if (calendarOnly) {
           assert.ok(!devices[0].calendar);

@@ -18,6 +18,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 **December 23 · Cancel before launch.** The [TV handoff](../../apps/home-desktop/garden-view/AppHandoff.h) distinguishes checking a deployment from preparing a launch. Keep Back available throughout the title lookup and Guide setup. Closing the panel cancels a pending launch. Check authorization and deployment again before starting the client. Offer owner setup for an absent app only while the route remains authorized. Closing the panel after launch must leave the running client alone. The [panel tests](../../apps/home-desktop/tests/tst_heroic.qml) delay both preparation and installation independently.
 
+**December 23 · Back across a late reply.** Keep an explicit selection of Back when the launcher changes state, a client exits, an approval ends or a scan completes. Before this fix, pressing OK could reopen a client or launch the same title. The [isolated checks](../../apps/home-desktop/tests/tst_heroic.qml) also cover Up during a scan and normal return to the selected game.
+
 ## Single installation approval
 
 **December 23.** While Home tracks a pending installation, [the TV panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) offers a shortcut to that installation within Games and identifies the relevant shelf from other areas. It omits hidden client names. Keep installed apps usable. Show owner setup again after completion or failure without moving focus. This is a convenience for the current Home session. The system helper remains responsible for enforcing the single transaction.

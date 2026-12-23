@@ -314,6 +314,13 @@ npm run --silent parity -- check --feature personal-files --level pair --target 
 npm run --silent parity -- check --feature personal-files --level pair --target 'android->desktop' --strict
 ```
 
+The [Files access trial](../../parity/features/files-access.json) checks the final permission changes independently of the long household tour. The phone keeps a denied local draft, hides editing for a reader and clears content and navigation on withdrawal during Meta and Back. The owner separately checks the three denials and unchanged note. Run each command on its own simulator or emulator host.
+
+```sh
+npm run --silent parity -- check --feature files-access --level pair --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature files-access --level pair --target 'android->desktop' --strict
+```
+
 **Atlas Meta** shows dates in local time, a media type when known and a
 folder trail of up to three levels. The [browser check](../../tools/home-runtime/browser.test.cjs)
 contrasts a WAV and a note named like one, checks a five-title preview and

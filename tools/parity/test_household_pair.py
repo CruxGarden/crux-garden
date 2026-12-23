@@ -94,6 +94,7 @@ class HouseholdPairTests(unittest.TestCase):
         directions = {'ios->desktop', 'android->desktop'}
         for name, tests in [
             ('personal-files', {'paired-history'}),
+            ('files-access', {'withdrawal'}),
             ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
@@ -125,6 +126,24 @@ class HouseholdPairTests(unittest.TestCase):
                        'REVIEW_UI [0,0,0,0,1]\n'+owner, 'REVIEW_UI [0,0,true]\n'+owner]:
             with self.assertRaises(ValueError):
                 review_result(record)
+
+    @patch('household_pair.run')
+    def test_files_withdrawal_needs_independent_owner_and_ui_observations(self, run):
+        ui = 'FILE_ACCESS_UI [true,true,false,true]'
+        owner = 'FILE_ACCESS_OWNER [true,false,true,true]'
+        for target in ('ios->desktop', 'android->desktop'):
+            run.side_effect = ['', '', owner + '\n' + ui]
+            self.assertEqual(observe(Path('/fresh'), target, access=True),
+                             {'withdrawal': [True, True, False, True, True, False, True, True]})
+            self.assertEqual(run.call_args.kwargs['GARDEN_FILES_ACCESS_ONLY'], '1')
+            self.assertEqual(run.call_args.kwargs['GARDEN_FILES_REPLAY_ONLY'], '0')
+        for bad in (ui, owner, ui+'\n'+ui+'\n'+owner, owner+'\n'+ui+'\n'+owner,
+                    ui+'\nFILE_ACCESS_OWNER [true,true,true,1]',
+                    ui+'\nFILE_ACCESS_OWNER [true,true,true]',
+                    owner+'\nFILE_ACCESS_UI [false,true,true,"true"]'):
+            run.side_effect = ['', '', bad]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'android->desktop', access=True)
 
     @patch('household_pair.run')
     def test_files_requires_fresh_user_interface_observations(self, run):

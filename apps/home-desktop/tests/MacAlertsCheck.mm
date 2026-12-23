@@ -93,6 +93,11 @@ int main(int argc,char **argv) {
                 for (int i=0;i<2;++i) {
                     auto request=fixture.requests[i];
                     auto trigger=(UNCalendarNotificationTrigger *)request.trigger;
+                    // Check the calendar even on test hosts where a missing
+                    // identifier would default to Gregorian and mask the bug.
+                    auto parts=trigger.dateComponents;
+                    if (![parts.calendar.calendarIdentifier isEqual:NSCalendarIdentifierGregorian] ||
+                        !parts.timeZone || parts.timeZone.secondsFromGMT!=0) return app.exit(21);
                     if (![request.identifier isEqual:fixture.cancelled[i]] ||
                         trigger.repeats || trigger.nextTriggerDate.timeIntervalSince1970!=stamp+i ||
                         ![request.content.body isEqual:@"A timer or reminder is due."] ||

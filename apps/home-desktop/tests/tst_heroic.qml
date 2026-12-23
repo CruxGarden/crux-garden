@@ -35,6 +35,7 @@ Item {
         property int resumptions:0
         property int launches:0
         property bool deferLaunch:false
+        property bool deferLibrary:false
         property string held:""
         property string area:""
         property int installs:0
@@ -105,12 +106,17 @@ Item {
         }
         function clear() { client=""; status="" }
         function resume() { resumptions++; canResume=false }
-        function exitClient() {
+        function exitClient(success=true) {
             const same=client===runningClient
             canResume=false
             runningClient=""
             resumeProblem=""
-            status=same ? "returned" : "ready"
+            status=same ? (success ? "returned" : "failed") : "ready"
+        }
+        function finishLibrary() {
+            if (status!=="checking") return
+            status="ready"
+            libraryReady(root.installed)
         }
         function loadGames(selected,core) {
             if (selected) {
@@ -122,7 +128,7 @@ Item {
             root.requests++
             if (root.television) {
                 status="checking"
-                Qt.callLater(()=>{status="ready";libraryReady(root.installed)})
+                if (!deferLibrary) Qt.callLater(finishLibrary)
                 return
             }
             if (panel.retro) {
@@ -145,6 +151,7 @@ Item {
             root.appHandoff.resumptions=0
             root.appHandoff.launches=0
             root.appHandoff.deferLaunch=false
+            root.appHandoff.deferLibrary=false
             root.appHandoff.installs=0
             root.appHandoff.approvalSeconds=180
             root.appHandoff.installingClient=""
@@ -1184,7 +1191,10 @@ Item {
             compare(session.launches,0)
             compare(session.installs,0)
         }
-        function test_tvBackAfterLaunch() {
+        function test_tvBackAfterLaunch_data() {
+            return [{tag:"Back key",key:Qt.Key_Back},{tag:"Back with OK",key:Qt.Key_Select}]
+        }
+        function test_tvBackAfterLaunch(data) {
             const session=root.appHandoff
             session.deferLaunch=true
             tv()
@@ -1198,15 +1208,83 @@ Item {
             focused("companionBack")
             session.finishLaunch()
             compare(session.launches,1)
-            keyClick(Qt.Key_Back)
+            session.canResume=true
+            keyClick(data.key)
+            compare(session.resumptions,0)
             tryCompare(panel,"visible",false)
             compare(session.runningClient,"steam")
-            session.canResume=true
             tv()
             focused("companionResume")
             keyClick(Qt.Key_Select)
             compare(session.resumptions,1)
             compare(session.launches,1)
+        }
+        function test_tvBackDuringExit_data() {
+            return test_tvInstall_data().concat([
+                {tag:"Steam title",area:"games",moves:3,title:true},
+                {tag:"Heroic title after focus loss",area:"games",moves:2,title:true,inactive:true},
+                {tag:"Jellyfin crash",area:"music",moves:0,crash:true}
+            ])
+        }
+        function test_tvBackDuringExit(data) {
+            const session=root.appHandoff
+            tv(data.area)
+            if (data.moves) { panel.choose(data.moves); keyClick(Qt.Key_Right) }
+            if (data.title) {
+                root.installed=[{id:"1",title:"Oak",installed:true}]
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+            }
+            keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+            session.canResume=true
+            focused("companionResume")
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            // The client finishes between moving to Back and pressing OK.
+            if (data.inactive) root.active=false
+            session.exitClient(!data.crash)
+            root.active=true
+            wait(0)
+            keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+            compare(session.resumptions,0)
+            tryCompare(panel,"visible",false,500)
+            tryCompare(sourceTile,"activeFocus",true)
+        }
+        function test_tvBackDuringLibraryCheck() {
+            const session=root.appHandoff
+            session.deferLibrary=true
+            root.installed=[{id:"1",title:"Oak",installed:true}]
+            tv()
+            panel.choose(3)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            keyClick(Qt.Key_Up)
+            verify(control("companionBack").activeFocus)
+            session.finishLibrary()
+            wait(0)
+            keyClick(Qt.Key_Select)
+            compare(session.launches,0)
+            tryCompare(panel,"visible",false,500)
+        }
+        function test_tvBackDuringWithdrawal() {
+            const session=root.appHandoff
+            session.held="jellyfin"
+            tv("films")
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            session.replyToHeld(false)
+            compare(session.status,"approvalLost")
+            verify(!panel.reviewingInstall)
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"visible",false,500)
+            compare(session.installs,0)
         }
         function test_tvGuideFromGame() {
             const session=root.appHandoff

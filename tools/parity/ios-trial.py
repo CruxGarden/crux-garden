@@ -12,6 +12,7 @@ from contextlib import contextmanager
 
 calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
 review_only = os.environ.get("GARDEN_REVIEW_TRIAL") == "1"
+access_only = os.environ.get("GARDEN_FILES_ACCESS_ONLY") == "1"
 replay_only = os.environ.get("GARDEN_FILES_REPLAY_ONLY") == "1"
 
 
@@ -33,10 +34,11 @@ def project(runtime):
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
         with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only,
-                          replay_only=replay_only) as owner:
+                          replay_only=replay_only, access_only=access_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
                 test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
                 .replace("FIXTURE_CALENDAR", str(int(calendar_only)))
+                .replace("FIXTURE_ACCESS", str(int(access_only)))
                 .replace("FIXTURE_REPLAY", str(int(replay_only)))
                 .replace("FIXTURE_REVIEW", str(int(review_only))))
             yield ios / "trial/GardenTrial.xcodeproj"
@@ -93,7 +95,9 @@ def main():
                    "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
                    "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
-    if runtime and replay_only:
+    if runtime and access_only:
+        pending = {"file-access"}
+    elif runtime and replay_only:
         pending = {"file-replay"}
     elif runtime and calendar_only:
         pending = {"calendar-ui", "calendar-skipped"}
@@ -106,6 +110,8 @@ def main():
                 source = screens / attachment["exportedFileName"]
                 if name == "review-access":
                     print("REVIEW_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "file-access":
+                    print("FILE_ACCESS_UI " + json.dumps(json.loads(source.read_text())))
                 elif name == "file-replay":
                     replay = json.loads(source.read_text())
                     if not isinstance(replay, list) or len(replay) != 3 or not all(type(v) is bool for v in replay):
@@ -122,7 +128,7 @@ def main():
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
-    if runtime and not calendar_only and not review_only and not replay_only:
+    if runtime and not calendar_only and not review_only and not replay_only and not access_only:
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)

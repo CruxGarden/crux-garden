@@ -21,8 +21,10 @@ LIGHTING_ONLY = os.environ.get('GARDEN_LIGHTING_TRIAL') == '1'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
+ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
-FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any((CALENDAR_ONLY, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY))
+FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
+    (CALENDAR_ONLY, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -368,15 +370,86 @@ def connected(runtime, screen):
             raise ValueError('Unexpected managed Files replay or session state')
         print('Android relaunch passed')
 
+    def file_access(owner):
+        def labels(nodes):
+            return {n[key] for n in nodes for key in ('text', 'content-desc')}
+
+        def fresh_pair(step, name):
+            pair(owner.step(step))
+            nodes = screen(name, 'Library', 'Dewdrop')
+            if labels(nodes) & {'Back', 'Forward'}:
+                raise ValueError('Navigation history survived pairing')
+            return nodes
+
+        def revoked(name):
+            nodes = screen(name, 'Access revoked', 'Pair again')
+            forbidden = {'Dewdrop', 'forestGolden', 'mistforestGolden', '#dawn', 'Library',
+                         'Back', 'Forward', 'Open in Files', 'Retry connection', 'Home options'}
+            return not (labels(nodes) & forbidden) and not any(
+                n['class'] == 'android.widget.EditText' for n in nodes)
+
+        action('Home options')
+        action('Forget on this phone')
+        action('File actions')
+        action('Connect to Home')
+        fresh_pair('second', 'second')
+        action('Dewdrop')
+        action('Edit note')
+        call('shell', 'input', 'keyevent', 'MOVE_END')
+        call('shell', 'input', 'text', 'mist')
+        owner.step('revoke')
+        action('Save')
+        warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
+        local = screen('unsent', 'mistforestGolden', warning)
+        draft_kept = (any(n['class'] == 'android.widget.EditText' and n['text'] == 'mistforestGolden'
+                          for n in local) and
+                      [n['enabled'] for n in local if n['text'] == 'SAVE'] == ['false'])
+        action('Cancel')
+        if not revoked('revoked'):
+            raise ValueError('Revoked content remained after closing the draft')
+        action('Pair again')
+        library = fresh_pair('reader', 'reader')
+        action('Dewdrop')
+        note = screen('readonly', 'Dewdrop', 'forestGolden')
+        action('Home options')
+        menu = wait_for_text('Forget on this phone')
+        visible = labels(library + note + menu)
+        changes = {'Edit note', 'File options', 'New note', 'New folder', 'Tags', 'Trash',
+                   'Rename', 'Move', 'Move to Trash', 'Restore'}
+        read_only = not (visible & changes) and not any(
+            label.startswith(('Undo ', 'Redo ')) for label in visible)
+        call('shell', 'input', 'keyevent', 'BACK')
+        wait_for_text('forestGolden')
+
+        # The owner revokes this reader while the Atlas detail query is in flight.
+        owner.step('inspect')
+        action('Meta')
+        inspection_hidden = revoked('inspection-denied')
+        action('Pair again')
+        fresh_pair('history', 'new-reader')
+        action('Dewdrop')
+        action('Meta')
+        screen('before-history', 'Dewdrop', 'Open in Files')
+        owner.step('revoke-history')
+        action('Back')
+        history_hidden = revoked('history-denied')
+        result = [draft_kept, read_only, inspection_hidden, history_hidden]
+        print('FILE_ACCESS_UI ' + json.dumps(result))
+        if not all(result):
+            raise ValueError('Unexpected Files access after re-pairing or revocation')
+
     with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
-                      lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY) as owner:
+                      lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
-        if REPLAY_ONLY:
+        if REPLAY_ONLY or ACCESS_ONLY:
             replay_note()
-            owner.step('replay-check')
+            if ACCESS_ONLY:
+                file_access(owner)
+            else:
+                owner.step('replay-check')
             return
         if LIGHTING_ONLY:
             # Only this freshly booted AVD changes zones. Shift the virtual
@@ -806,58 +879,7 @@ def connected(runtime, screen):
         screen('retry','#dawn','Dewdrop')
         action('Forward')
         screen('forward-retry','Library','Open in Files')
-        action('Home options')
-        action('Forget on this phone')
-        action('File actions')
-        action('Connect to Home')
-        pair(owner.step('second'))
-        fresh = screen('second','Library','Dewdrop')
-        if any(n['content-desc']=='Forward' for n in fresh):
-            raise ValueError('Previous Forward history survived pairing')
-        action('Dewdrop')
-        action('Edit note')
-        call('shell','input','keyevent','MOVE_END')
-        call('shell','input','text','mist')
-        owner.step('revoke')
-        action('Save')
-        warning = 'Save unconfirmed. Copy your draft and check Home before trying again.'
-        local = screen('unsent','mistforestGolden',warning)
-        if not any(n['text']=='SAVE' and n['enabled']=='false' for n in local):
-            raise ValueError('A rejected draft still allows saving')
-        action('Cancel')
-        lost = screen('revoked','Access revoked','Pair again')
-        if any(n['text']=='Dewdrop' for n in lost):
-            raise ValueError('Revoked content still visible')
-        action('Pair again')
-        pair(owner.step('reader'))
-        fresh = screen('reader','Library','Dewdrop')
-        if any('Back' in (n['text'],n['content-desc']) for n in fresh):
-            raise ValueError('Previous device history survived pairing')
-        action('Dewdrop')
-        note = screen('readonly','Dewdrop','forestGolden')
-        if any(n['text']=='Edit note' or n['content-desc']=='File options' for n in note):
-            raise ValueError('Read-only pairing exposed write actions')
-
-        def check_revoked(name):
-            lost = screen(name,'Access revoked','Pair again')
-            forbidden = {'Dewdrop','forestGolden','Back','Forward','Open in Files','Retry connection'}
-            if any(n[k] in forbidden for n in lost for k in ('text','content-desc')):
-                raise ValueError('Revocation left private content or history visible')
-
-        owner.step('inspect')
-        action('Meta')
-        check_revoked('inspection-denied')
-        action('Pair again')
-        pair(owner.step('history'))
-        fresh = screen('new-reader','Library','Dewdrop')
-        if any('Back' in (n['text'],n['content-desc']) for n in fresh):
-            raise ValueError('Inspection history survived pairing')
-        action('Dewdrop')
-        action('Meta')
-        screen('before-history','Dewdrop','Open in Files')
-        owner.step('revoke-history')
-        action('Back')
-        check_revoked('history-denied')
+        file_access(owner)
 
 
 def trial(work, out):

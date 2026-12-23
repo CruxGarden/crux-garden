@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QLockFile>
+#include <QProcess>
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QFileInfo>
@@ -34,6 +35,20 @@ int main(int argc,char **argv) {
     qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path="+QFile::encodeName(dir.filePath("absent-bus")));
     const auto path=marker();
     if (path.isEmpty() || !path.startsWith(dir.path()+"/")) return 2;
+    // Run the FIFO probe in its own temporary directory with a hard
+    // deadline, so a blocking open cannot stall the rest of the check.
+    if (app.arguments().contains("--fifo")) {
+        if (::mkfifo(QFile::encodeName(path).constData(),0600)!=0) return 26;
+        return Plan::read(path).token.isEmpty() ? 0 : 27;
+    }
+    QProcess probe;
+    probe.start(app.applicationFilePath(),{"--fifo"});
+    if (!probe.waitForFinished(3000)) {
+        probe.kill();
+        probe.waitForFinished(1000);
+        return 28;
+    }
+    if (probe.exitStatus()!=QProcess::NormalExit || probe.exitCode()!=0) return 29;
     Plan plan{QUuid::createUuid().toString(QUuid::Id128),true,{100,200,201,300}};
     if (!validToken(plan.token) || validToken("other.timer") || !plan.save(path)) return 3;
     const auto perms=QFileInfo(path).permissions();
@@ -43,6 +58,17 @@ int main(int argc,char **argv) {
     if (next.claim(path,99) || next.claim(path,116) || next.times.size()!=3) return 6;
     if (!next.claim(path,202) || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    // A dangling link must never redirect a save. A link to a valid
+    // schedule or a publicly readable copy must never authorize delivery.
+    const auto target=dir.filePath("other");
+    if (!QFile::link(target,path) || !plan.save(path) || QFile::exists(target) ||
+        QFileInfo(path).isSymLink() || Plan::read(path).token!=plan.token) return 30;
+    if (!QFile::rename(path,target) || !QFile::link(target,path) ||
+        !Plan::read(path).token.isEmpty() || !QFile::remove(path)) return 31;
+    if (::link(QFile::encodeName(target).constData(),QFile::encodeName(path).constData())!=0 ||
+        !Plan::read(path).token.isEmpty() || !QFile::remove(path)) return 33;
+    if (!QFile::rename(target,path) || !QFile::setPermissions(path,QFile::ReadOwner|QFile::ReadOther) ||
+        !Plan::read(path).token.isEmpty() || !QFile::remove(path)) return 32;
     // The owner closes across second 101. The next two deadlines would
     // collide with its deferred wake. Keep one trigger and one later wake.
     const auto close=prepareQuitSchedule({100,101,102,103,200},100,101);

@@ -28,7 +28,7 @@ def review_result(output):
     return ui + owner
 
 
-def observe(work, target, *, review_only=False, lighting_only=False, files=False):
+def observe(work, target, *, review_only=False, lighting_only=False, files=False, access=False):
     calendar_only = target in ('ios', 'android')
     client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     kit = work / 'kit'
@@ -42,6 +42,7 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
         budget = 900 if calendar_only else (1200 if client == 'ios' else 1620)
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
+                     GARDEN_FILES_ACCESS_ONLY='1' if access else '0',
                      GARDEN_FILES_REPLAY_ONLY='1' if files else '0',
                      GARDEN_CALENDAR_TRIAL='1' if calendar_only else '0',
                      GARDEN_LIGHTING_TRIAL='1' if lighting_only else '0',
@@ -59,12 +60,18 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
                 where = f' at PairedTests.swift line {match[1]}'
         if client == 'android':
             source = r'android-trial[.]py", line ([0-9]{1,5}), in '
-            match = re.search(source + r'(?:submit|calendar_view|replay_note|revoked_review)\b', str(error))
+            match = re.search(source + r'(?:submit|calendar_view|replay_note|file_access|revoked_review)\b', str(error))
             if not match:
                 match = re.search(source + r'connected\b', str(error))
             if match:
                 where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
+    if access:
+        ui = single(output, 'FILE_ACCESS_UI ')
+        owner = single(output, 'FILE_ACCESS_OWNER ')
+        if len(ui) != 4 or len(owner) != 4 or any(type(v) is not bool for v in ui + owner):
+            raise ValueError('Invalid paired Files access observation')
+        return {'withdrawal': ui + owner}
     if files:
         replay = single(output, 'FILE_REPLAY_UI ')
         owner = single(output, 'FILE_REPLAY_OWNER ')
@@ -139,6 +146,7 @@ if __name__ == '__main__':
                 data['paired-month'] = data.pop('calendar-month')
             else:
                 data = observe(Path(scratch), request['target'],
+                               access=request['feature'] == 'files-access',
                                files=request['feature'] == 'personal-files',
                                review_only=request['feature'] == 'household-controls',
                                lighting_only=request['feature'] == 'lighting')

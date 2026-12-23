@@ -69,6 +69,9 @@ void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
         auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
         auto parts=[calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay|
             NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:date];
+        // Otherwise the trigger interprets this Gregorian year in the
+        // user's preferred calendar and may never find a matching date.
+        parts.calendar=calendar;
         parts.timeZone=calendar.timeZone;
         auto trigger=[UNCalendarNotificationTrigger triggerWithDateMatchingComponents:parts repeats:NO];
         auto request=[UNNotificationRequest requestWithIdentifier:slotName(index++) content:content trigger:trigger];

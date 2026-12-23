@@ -175,7 +175,7 @@ C.Popup {
         if (!television || !opened || !host.active) return
         if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
         if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
-        else if (status==="starting" || (!games && (installing || status==="checking"))) {
+        else if (status==="starting" || status==="checking" || (!games && installing)) {
             view.contentY=0
             view.forceActiveFocus(Qt.TabFocusReason)
         } else if (reviewingInstall) installCancel.forceActiveFocus(Qt.TabFocusReason)
@@ -192,6 +192,11 @@ C.Popup {
             reveal(tvGames)
         } else action.forceActiveFocus(Qt.TabFocusReason)
     }
+    // A client can exit between Up to Back and OK. Never turn that OK
+    // into Open or Play. Local focus survives a temporary window switch.
+    function followTVState() {
+        if (opened && !closeButton.focus) focusTV()
+    }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
     function focusAfterCheck(source) {
@@ -202,19 +207,22 @@ C.Popup {
                 action.forceActiveFocus(Qt.TabFocusReason)
         })
     }
-    onRunningChanged:focusTV()
-    onApprovedChanged:if (!approved && reviewingInstall) back()
+    onRunningChanged:followTVState()
+    onApprovedChanged:if (!approved && reviewingInstall) {
+        reviewingInstall=false
+        followTVState()
+    }
     onInstallingChanged:{
         const sameClient=progressClient===client
         progressClient=installing ? client : ""
         if (!opened || !television || !host.active) return
-        if (installing) focusTV()
+        if (installing) followTVState()
         else if (games && sameClient && (status==="ready" || status==="installFailed"))
             focusAfterCheck(options.itemAt(current))
     }
     onClientChanged:{ reviewingInstall=false; showingSetup=false }
     onRoleChanged:{ reviewingInstall=false; showingSetup=false }
-    onCanResumeChanged:if (running && !closeButton.activeFocus) focusTV()
+    onCanResumeChanged:if (running) followTVState()
     onStatusChanged:if (television && opened) {
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
         showingSetup=false
@@ -222,7 +230,7 @@ C.Popup {
         if (retry || status==="changed" || approved || installing) forgetGames()
         // Open and Play are disabled while preparing. Keep Back reachable
         // so leaving cancels the pending launch before the client starts.
-        if (interrupted || status==="starting" || status==="failed" || status==="changed") focusTV()
+        if (interrupted || status==="starting" || status==="failed" || status==="changed") followTVState()
         else if (view.activeFocus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
@@ -240,8 +248,13 @@ C.Popup {
             else Qt.callLater(()=>panel.reveal(empty))
         }
     }
+    function refreshGames() {
+        appHandoff.loadGames()
+        // The scan button becomes disabled until the library reply.
+        if (television && status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
+    }
     function focusGames() {
-        if (!opened || !listing || !tvReady) return
+        if (!opened || !host.active || closeButton.focus || !listing || !tvReady) return
         const target=tvGames.visible ? tvGames : scan
         target.forceActiveFocus(Qt.TabFocusReason)
         reveal(target)
@@ -309,7 +322,7 @@ C.Popup {
             if (television) {
                 if (!panel.host.active) panel.reviewingInstall=false
                 else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
-                panel.focusTV()
+                panel.followTVState()
                 return
             }
             // After an external handoff the same panel and route are still here.
@@ -585,7 +598,7 @@ C.Popup {
                                 panel.status==="changed" : panel.status!=="checking")
                             onClicked:{
                                 if (panel.approved) panel.reviewInstall()
-                                else if (panel.status==="changed") appHandoff.loadGames()
+                                else if (panel.status==="changed") panel.refreshGames()
                                 else if (panel.retry) {
                                     panel.forgetGames()
                                     appHandoff.select(panel.role,panel.client)
@@ -630,7 +643,7 @@ C.Popup {
                             enabled:panel.opened && panel.status!=="checking" && !panel.running
                             width:parent.width; centered:true
                             text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam || television ? "Show installed games" : "Show my GOG games"
-                            onClicked:appHandoff.loadGames()
+                            onClicked:panel.refreshGames()
                             KeyNavigation.left:options.itemAt(panel.current)
                             KeyNavigation.up:action
                             KeyNavigation.down:tvGames.visible ? tvGames : search.visible ? search : null

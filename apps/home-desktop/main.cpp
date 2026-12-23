@@ -81,7 +81,20 @@ static void setHomeName(QCoreApplication &app) {
 #endif
 }
 
+#if defined(Q_OS_WIN) && defined(HOME_QUIT_ALERTS)
+#include "garden-view/WindowsTray.h"
+static int runHome(int argc,char **argv);
+int main(int argc,char **argv) {
+    const int result=runHome(argc,argv);
+    // Qt, the API and all profile objects must close before the tray waits.
+    if (!result) WindowsTray::run();
+    return result;
+}
+
+static int runHome(int argc,char **argv) {
+#else
 int main(int argc, char **argv) {
+#endif
 #if defined(Q_OS_WIN) && !defined(HOME_GARDEN_TRIAL)
     // Match the per-user Start menu shortcut before Qt creates any windows.
     const HRESULT identity=SetCurrentProcessExplicitAppUserModelID(L"garden.crux.Home");

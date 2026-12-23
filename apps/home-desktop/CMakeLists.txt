@@ -297,6 +297,10 @@ elseif(WIN32)
   configure_file(version.rc.in version.rc @ONLY)
   target_sources(crux-home PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
   target_link_libraries(crux-home PRIVATE shell32 ole32)
+  if(HOME_SERVICE AND NOT HOME_GARDEN_TRIAL)
+    target_compile_definitions(crux-home PRIVATE HOME_QUIT_ALERTS)
+    target_sources(crux-home PRIVATE garden-view/QuitAlerts.h garden-view/WindowsAlerts.cpp garden-view/WindowsTray.cpp)
+  endif()
   set(data ".")
 else()
   set(data "lib/crux-home")
@@ -373,7 +377,18 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-alerts-check PRIVATE Qt6::Quick Qt6::Multimedia)
   add_executable(home-quit-plan-check EXCLUDE_FROM_ALL tests/QuitPlanCheck.cpp)
   target_link_libraries(home-quit-plan-check PRIVATE Qt6::Core)
+  add_executable(home-tray-check EXCLUDE_FROM_ALL tests/WindowsTrayCheck.cpp)
+  set_target_properties(home-tray-check PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+  if(WIN32)
+    target_sources(home-tray-check PRIVATE garden-view/WindowsTray.cpp)
+    target_link_libraries(home-tray-check PRIVATE shell32 user32)
+  endif()
+  add_executable(home-tray-policy-check EXCLUDE_FROM_ALL
+    tests/TrayPolicyCheck.cpp garden-view/QuitAlerts.h garden-view/WindowsAlerts.cpp)
+  target_link_libraries(home-tray-policy-check PRIVATE Qt6::Core)
   add_custom_target(check-companions
+    COMMAND home-tray-check
+    COMMAND home-tray-policy-check
     COMMAND home-quit-plan-check
     COMMAND home-speech-check
     COMMAND home-retro-check
@@ -384,5 +399,5 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()
