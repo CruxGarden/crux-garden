@@ -5,6 +5,11 @@
 #include <QList>
 #include <optional>
 
+inline QByteArray quitAlertRequest(qint64 requestedAtMs) {
+    const QJsonObject request{{"op","quitAlerts"},{"requestedAt",requestedAtMs}};
+    return QJsonDocument(request).toJson(QJsonDocument::Compact)+'\n';
+}
+
 // Only the final complete record of a clean, opted-in owner shutdown can
 // replace pending alerts. An explicit [] clears them. Never salvage a subset
 // from a malformed plan or pass anything but anonymous UTC seconds onward.

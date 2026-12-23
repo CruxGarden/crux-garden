@@ -51,6 +51,8 @@ In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start t
 
 Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
 
+If you enable **Notify after quit**, Home includes timers and reminders that come due while it closes. You may hear one alert a few seconds later for several nearby deadlines. Earlier missed items stay in Calendar.
+
 **On a Mac** open **Calendar → Agenda → Notify after quit** and allow macOS notifications. This applies to your next normal quit only. Select the control again to turn it off. Home sends macOS the next 32 distinct timer and reminder times, rounded up to the next second. Alerts hide names and stay silent when Home is muted. On reopening, Home waits until Calendar reads your schedule before cancelling pending macOS alerts. If startup fails, the alerts remain scheduled through Retry. A silent launch cancels them once your profile opens. Each repeating reminder contributes only its next occurrence. Power loss, a crash, very short countdowns, sleep, Focus and system notification settings can prevent or delay delivery. Test with an unimportant reminder first.
 
 **On Fedora 44** the installed Home RPM offers the same **Notify after quit** choice. Stay signed in and keep the computer awake. Home schedules up to 32 generic alerts in your desktop session. It needs the user timer service and desktop notifications. The next successful Calendar read cancels the pending alerts. Missed alerts stay in Calendar. Keep Home open on the TV.

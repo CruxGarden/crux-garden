@@ -32,11 +32,12 @@ function fixture() {
       rows.set(key, value);
     },
   };
-  const open = (profile = 'home') =>
-    createAgenda({ db, profile, now: () => stamp }).run;
+  const owner = (profile = 'home') =>
+    createAgenda({ db, profile, now: () => stamp });
+  const open = (profile) => owner(profile).run;
   return {
     open,
-    run: open(),
+    ...owner(),
     rows,
     writes: () => writes,
     at: (time) => (stamp = time),
@@ -304,4 +305,52 @@ test('creation receipts are private, bounded, and checked only with Calendar acc
     await assert.rejects(run({ ...draft, at: friday + minute }), /already saved/);
   }
   assert.equal(writes(), 3);
+});
+
+test('quit deadlines respect final cancellations, time bounds and the 32 slot limit', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  const second = friday / 1000;
+  const {
+    items: [cancelled],
+  } = await run(reminder);
+  await run({ ...reminder, at: friday + 10 });
+  await run({ ...reminder, at: friday + 400 });
+  for (let i = 35; i >= 1; i--) {
+    await run({ ...reminder, at: friday + i * 1000 + 400 });
+  }
+  at(friday + 950);
+  const cancel = run({ op: 'cancel', id: cancelled.id });
+  const times = await quitDeadlines(friday - 500);
+  await cancel;
+  assert.deepEqual(
+    times,
+    Array.from({ length: 32 }, (_, i) => second + i + 1),
+  );
+  // A bad, stale or future shutdown bound may not recover old alerts.
+  for (const bound of [
+    undefined,
+    null,
+    false,
+    'yesterday',
+    friday - 15000,
+    friday + 1000,
+  ]) {
+    const future = await quitDeadlines(bound);
+    assert.deepEqual(
+      future,
+      Array.from({ length: 32 }, (_, i) => second + i + 2),
+    );
+  }
+  await assert.rejects(run({ op: 'quitDeadlines' }), /Invalid schedule/);
+});
+
+test('quit does not replay a delivery at the cutoff or after a clock reversal', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  await run(reminder);
+  await run({ ...reminder, at: friday + 30000 });
+  const pending = [friday / 1000 + 30];
+  at(friday + 1);
+  assert.deepEqual(await quitDeadlines(friday), pending);
+  at(friday - 1000);
+  assert.deepEqual(await quitDeadlines(friday - 1500), pending);
 });

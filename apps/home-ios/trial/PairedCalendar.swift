@@ -134,12 +134,17 @@ struct PairedCalendar: View {
   @State private var notice = ""
   @State private var polling = false
   @State private var pending: Task<Void, Never>?
+  @State private var writing = false
+  @State private var accessCheck = PendingAccessCheck()
   private var ink: Color { style.color(\.ink) }
+  private let denied = "In Home, open Devices and allow Calendar for this phone."
 
   private func clear() {
+    accessCheck.cancel()
     pending?.cancel()
     pending = nil
     polling = false
+    writing = false
     agenda = nil
     unconfirmed = nil
     cancellation = nil
@@ -169,17 +174,17 @@ struct PairedCalendar: View {
     else if pending != nil { return }
     polling = quiet
     let write = packet["op"] as? String != "list"
+    writing = write
     if write { unconfirmed = nil }
     if !quiet { notice = "" }
     pending = Task { @MainActor in
-      defer { if !Task.isCancelled { pending = nil; polling = false } }
+      defer { if !Task.isCancelled { pending = nil; polling = false; writing = false } }
       do {
         let response = try await request(packet)
         guard !Task.isCancelled else { return }
         guard let response else {
           clear()
-          notice = (write ? "Change unconfirmed. " : "")
-            + "In Home, open Devices and allow Calendar for this phone."
+          notice = (write ? "Change unconfirmed. " : "") + denied
           return
         }
         agenda = response
@@ -273,7 +278,7 @@ struct PairedCalendar: View {
         guard !Task.isCancelled, gyroReview.pending == ticket, screen == .gyro else { return }
         guard let result else {
           clear()
-          notice = "In Home, open Devices and allow Calendar for this phone."
+          notice = denied
           return
         }
         guard result.valid else { notice = "Choose a timer from 1 second to 24 hours."; return }
@@ -613,6 +618,7 @@ struct PairedCalendar: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
+    .onChange(of: pending) { accessCheck.cancel() }
     .task(id: agenda?.nextDeadline) {
       guard let next = agenda?.nextDeadline else { return }
       let remaining = Date(timeIntervalSince1970: Double(next) / 1000).timeIntervalSinceNow
@@ -623,10 +629,22 @@ struct PairedCalendar: View {
       guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == next else { return }
       send(quiet: true)
     }
-    .task {
+    // A task installed while the scene is inactive would keep that phase
+    // across activation. Start each poll loop with a live Calendar visit.
+    .task(id: phase == .active && agenda != nil) {
+      guard phase == .active, agenda != nil else { return }
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
-        if agenda != nil { send(quiet: true) }
+        guard !Task.isCancelled, agenda != nil else { return }
+        if let pending, writing || gyroReview.pending != nil {
+          accessCheck.check(during: pending, current: { self.pending }, allowed: {
+            try await request(["op": "list"]) != nil
+          }) {
+            let wasWriting = writing
+            clear()
+            notice = (wasWriting ? "Change unconfirmed. " : "") + denied
+          }
+        } else { send(quiet: true) }
       }
     }
   }

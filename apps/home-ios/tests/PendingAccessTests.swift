@@ -1,0 +1,42 @@
+import XCTest
+
+final class NavigationTests: XCTestCase {
+  @MainActor func testHome() throws {
+    continueAfterFailure = false
+    for smart in [false, true] {
+      for write in [false, true] {
+        let app = XCUIApplication()
+        if smart { app.launchArguments = ["--smart"] }
+        app.launch()
+        let ask = app.buttons["Ask Gyro"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        if smart {
+          XCUIDevice.shared.press(.home)
+          app.activate()
+          XCTAssertTrue(ask.waitForExistence(timeout: 8))
+        }
+        if write {
+          app.buttons[smart ? "Turn on Study" : "Complete"].tap()
+        } else {
+          ask.tap()
+          let field = app.textFields.firstMatch
+          field.tap()
+          field.typeText(smart ? "Turn on the Study light\n" : "Set a one hour timer\n")
+          app.buttons["Review"].tap()
+        }
+        let denied = app.staticTexts[smart ? "applianceNotice" : "calendarNotice"]
+        XCTAssertTrue(
+          denied.waitForExistence(timeout: 21), "Expected denial for smart=\(smart) write=\(write)")
+        XCTAssertTrue(denied.label.contains("allow "))
+        XCTAssertFalse(app.staticTexts[smart ? "Study" : "Calendar secret"].exists)
+        XCTAssertEqual(app.textFields.count, 0)
+        XCTAssertFalse(app.buttons["Review"].exists)
+        XCTAssertFalse(app.buttons["Confirm Study On"].exists)
+        XCTAssertFalse(app.buttons["Confirm timer"].exists)
+        XCTAssertFalse(ask.exists)
+        if denied.exists && write { XCTAssertTrue(denied.label.contains("unconfirmed")) }
+        app.terminate()
+      }
+    }
+  }
+}

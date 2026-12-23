@@ -9,6 +9,18 @@
 #include <cstdio>
 
 static int checkFrames() {
+    const qint64 requestedAt=1798012345678LL;
+    const auto request=quitAlertRequest(requestedAt);
+    const auto message=QJsonDocument::fromJson(request).object();
+    if (!request.endsWith('\n') || request.count('\n')!=1 || message.size()!=2 ||
+        message["op"]!="quitAlerts" || message["requestedAt"].toInteger()!=requestedAt) return 12;
+    // During the last write two deadlines elapsed. Group their deferred
+    // wakeups but keep the original seconds for the platform freshness check.
+    const auto crossing=readQuitPlan("{\"quitAlerts\":[1798012346,1798012347,1798012355]}\n");
+    if (!crossing) return 13;
+    const auto scheduled=prepareQuitSchedule(*crossing,requestedAt/1000,1798012348);
+    if (scheduled.deadlines!=*crossing || scheduled.wakeups!=QList<qint64>{1798012350,1798012355})
+        return 14;
     const auto empty=readQuitPlan("{\"navigation\":{}}\r\n{\"quitAlerts\":[]}\r\n");
     if (!empty || !empty->isEmpty()) return 1;
     for (const auto bad:{
@@ -65,7 +77,7 @@ static int checkOwner(const QString &node,const QString &host) {
                                {"op","household"},{"area","agenda"},{"value",command}};
             child.write(QJsonDocument(QJsonObject{{"navigation",packet}}).toJson(QJsonDocument::Compact)+'\n');
         }
-        if (optIn) child.write(R"({"op":"quitAlerts"})" "\n");
+        if (optIn) child.write(quitAlertRequest(QDateTime::currentMSecsSinceEpoch()));
         child.closeWriteChannel();
         if (!child.waitForFinished(30000)) {
             std::fprintf(stderr,"Calendar owner did not finish %s (%d)\n",phase,int(child.error()));

@@ -3470,6 +3470,7 @@ async function serve(owner) {
     importing = false;
   let response = Promise.resolve();
   let quitAlerts = false;
+  let requestedAt;
   const replyToNavigation = async (packet, task) => {
     const navigation = await task.catch(() => ({
       v: 1,
@@ -3485,6 +3486,7 @@ async function serve(owner) {
       // Do not act until EOF, after all in-flight work finishes.
       if (msg.op === 'quitAlerts') {
         quitAlerts = true;
+        requestedAt = msg.requestedAt;
         continue;
       }
       // Chat has its own numbered replies. Do not hold the navigation or
@@ -3577,7 +3579,7 @@ async function serve(owner) {
     }
   } finally {
     await response;
-    const times = await owner.close(quitAlerts && !failure);
+    const times = await owner.close(quitAlerts && !failure, requestedAt);
     if (quitAlerts && Array.isArray(times))
       process.stdout.write(JSON.stringify({ quitAlerts: times }) + '\n');
   }

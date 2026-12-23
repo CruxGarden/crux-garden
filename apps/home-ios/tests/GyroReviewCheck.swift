@@ -1,7 +1,9 @@
 // Compile with trial/GyroReview.swift. No microphone, calendar or device required.
+import Foundation
+
 @main
 struct GyroReviewCheck {
-  static func main() {
+  @MainActor static func main() async {
     var timer = GyroReview<Int>()
     let cancelled = timer.begin()
     timer.cancel()
@@ -36,5 +38,29 @@ struct GyroReviewCheck {
     let denied = controls.begin()
     controls.finish(denied, with: nil)
     precondition(controls.pending == nil && controls.offer == nil)
+
+    // Permission reads may complete after their review or write has been
+    // cancelled, replaced or interrupted. Only a current denial can clear it.
+    let probe = PendingAccessCheck()
+    let original = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+    let replacement = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
+    defer { original.cancel(); replacement.cancel() }
+    var pending = original
+    var denials = 0
+    func run(_ read: @escaping () async throws -> Bool) async {
+      probe.check(during: original, current: { pending }, allowed: read) { denials += 1 }
+      await probe.task?.value
+      precondition(probe.task == nil)
+    }
+    await run { true }
+    await run { throw URLError(.timedOut) }
+    await run { probe.cancel(); return false }
+    await run { pending = replacement; return false }
+    precondition(denials == 0 && !original.isCancelled && !replacement.isCancelled)
+    pending = original
+    await run { false }
+    precondition(denials == 1)
+    await run { original.cancel(); return false }
+    precondition(denials == 1)
   }
 }

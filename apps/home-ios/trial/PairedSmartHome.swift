@@ -181,6 +181,7 @@ struct PairedSmartHome: View {
   @State private var pending: Task<Void, Never>?
   @State private var polling = false
   @State private var writing = false
+  @State private var accessCheck = PendingAccessCheck()
   private var busy: Bool { pending != nil && !polling }
   private var ink: Color { style.color(\.ink) }
   private let denied = "In Home, open Devices and allow Smart Home for this phone."
@@ -196,6 +197,7 @@ struct PairedSmartHome: View {
   }
 
   private func clear(_ message: String = "") {
+    accessCheck.cancel()
     closeRequest()
     pending?.cancel()
     pending = nil
@@ -445,8 +447,9 @@ struct PairedSmartHome: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
-    .task(id: devices?.until) {
-      guard let expiry = devices?.expiry else { return }
+    .onChange(of: pending) { accessCheck.cancel() }
+    .task(id: phase == .active ? devices?.until : nil) {
+      guard phase == .active, let expiry = devices?.expiry else { return }
       while !Task.isCancelled {
         let remaining = expiry.timeIntervalSinceNow
         if remaining <= 0 {
@@ -454,7 +457,17 @@ struct PairedSmartHome: View {
           return
         }
         do { try await Task.sleep(for: .seconds(min(15, remaining))) } catch { return }
-        if expiry > Date() { send(poll: true) }
+        guard !Task.isCancelled, devices?.expiry == expiry else { return }
+        guard expiry > Date() else { continue }
+        if let pending, writing || gyroReview.pending != nil {
+          accessCheck.check(during: pending, current: { self.pending }, allowed: {
+            guard let status = try await request(["op": "status"]) else { return false }
+            return status.connected && status.expiry == expiry &&
+              (writing || status.revision == devices?.revision)
+          }) {
+            clear(writing ? "Change unconfirmed. " + denied : denied)
+          }
+        } else { send(poll: true) }
       }
     }
   }

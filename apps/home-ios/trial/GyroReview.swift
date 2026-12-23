@@ -1,5 +1,33 @@
 import Foundation
 
+// A stalled review or write must not suppress the panel's normal access
+// check. A successful read is never a replacement snapshot or permission to
+// retry a change. A transient read error leaves the original request alone.
+@MainActor final class PendingAccessCheck {
+  private(set) var task: Task<Void, Never>?
+
+  func cancel() {
+    task?.cancel()
+    task = nil
+  }
+
+  func check(
+    during operation: Task<Void, Never>,
+    current: @escaping () -> Task<Void, Never>?,
+    allowed: @escaping () async throws -> Bool,
+    denied: @escaping () -> Void
+  ) {
+    guard task == nil else { return }
+    task = Task { @MainActor in
+      defer { if !Task.isCancelled { task = nil } }
+      guard !Task.isCancelled, !operation.isCancelled, current() == operation else { return }
+      guard let granted = try? await allowed(), !granted,
+        !Task.isCancelled, !operation.isCancelled, current() == operation else { return }
+      denied()
+    }
+  }
+}
+
 /// Keep each approval tied to the review the person is still looking at.
 /// Reopening an identical request must not make a cancelled button valid again.
 struct GyroReview<Value> {

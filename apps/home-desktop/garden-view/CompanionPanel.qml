@@ -42,6 +42,8 @@ C.Popup {
     // Leaving an installing Games row remembers only its ID. Resolve it
     // against the current catalog and recheck the status on the next visit.
     property string returnInstallClient:""
+    // A visit that opened on Resume still needs a fresh launcher selection.
+    property bool resumeVisit:false
     readonly property bool expired:television && status==="approvalExpired"
     readonly property bool approvalLost:television && status==="approvalLost"
     readonly property string approvalTime:{
@@ -198,7 +200,19 @@ C.Popup {
     // A client can exit between Up to Back and OK. Never turn that OK
     // into Open or Play. Local focus survives a temporary window switch.
     function followTVState() {
-        if (opened && !closeButton.focus) focusTV()
+        if (!opened || !host.active) return
+        // A reopened panel showed Resume instead of a launcher or shelf.
+        // OK intended for Resume must never open the app behind it.
+        if (resumeVisit && !running) {
+            // Keep the row through a late deployment or focus change until
+            // the viewer navigates again. Media has only Back and the action.
+            if (games) returnInstallClient=""
+            else resumeVisit=false
+            if (!closeButton.focus) {
+                const target=games ? options.itemAt(current) : closeButton
+                target?.forceActiveFocus(Qt.TabFocusReason)
+            }
+        } else if (!closeButton.focus) focusTV()
     }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
@@ -219,7 +233,7 @@ C.Popup {
         const sameClient=progressClient===client
         progressClient=installing ? client : ""
         if (!opened || !television || !host.active) return
-        if (installing) followTVState()
+        if (installing || resumeVisit) followTVState()
         else if (games && sameClient && (status==="ready" || status==="installFailed"))
             focusAfterCheck(options.itemAt(current))
     }
@@ -275,15 +289,19 @@ C.Popup {
         if (visible || !host.gardenNavPartners[area]?.length) return
         returnTo=source
         role=area
-        // A visit to Resume doesn't show the launcher list or use up the return.
-        const restore=television && games && !appHandoff.runningClient
-        current=restore && returnInstallClient ? Math.max(0,choices.indexOf(returnInstallClient)) : 0
-        if (restore) returnInstallClient=""
+        // Select the row the native exit watcher should recheck. A visit
+        // that ends while Resume is still showing keeps the return for later.
+        const playing=television ? appHandoff.runningClient : ""
+        const target=choices.includes(returnInstallClient) ? returnInstallClient : playing
+        current=television && games ? Math.max(0,choices.indexOf(target)) : 0
+        if (games && !playing) returnInstallClient=""
         appHandoff.select(role,client)
+        resumeVisit=running
         open()
     }
     function choose(i) {
         if (running || i<0 || i>=choices.length) return
+        resumeVisit=false
         reviewingInstall=false
         if (current!==i) {
             if (games && installing) returnInstallClient=client
@@ -314,7 +332,9 @@ C.Popup {
     modal:true; focus:true; clip:true
     onOpened:{
         view.contentY=0
-        if (running || installing) focusTV()
+        if (running) focusTV()
+        else if (resumeVisit) followTVState()
+        else if (installing) focusTV()
         else if (games) choose(current)
         else if (television) focusTV()
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
@@ -592,6 +612,7 @@ C.Popup {
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
+                            onActiveFocusChanged:if (activeFocus) panel.resumeVisit=false
                             visible:!television || (!panel.store && !panel.installing)
                             width:parent.width; centered:true; chosen:true
                             text:panel.approved ? "Install "+panel.labels[panel.client] :

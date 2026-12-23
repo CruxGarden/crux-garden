@@ -11,6 +11,7 @@ from contextlib import contextmanager
 
 
 calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
+pending_access = os.environ.get("GARDEN_PENDING_ACCESS_TRIAL") == "1"
 lighting_only = os.environ.get("GARDEN_LIGHTING_TRIAL") == "1"
 review_only = os.environ.get("GARDEN_REVIEW_TRIAL") == "1"
 access_only = os.environ.get("GARDEN_FILES_ACCESS_ONLY") == "1"
@@ -19,7 +20,7 @@ replay_only = os.environ.get("GARDEN_FILES_REPLAY_ONLY") == "1"
 
 @contextmanager
 def project(runtime):
-    if not runtime:
+    if not runtime and not pending_access:
         yield Path("apps/home-ios/trial/GardenTrial.xcodeproj")
         return
     from paired import paired_owner
@@ -33,6 +34,15 @@ def project(runtime):
             shutil.copy(Path("apps/home-scene") / name, ios.parent / "home-scene")
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
+        if pending_access:
+            # Keep the real views. Replace only the copied app's entry point
+            # so the foreground checks never need pairing or permissions.
+            app = ios / "trial/GardenTrial.swift"
+            source = app.read_text().replace("@main\nstruct GardenTrial:", "struct GardenTrial:")
+            app.write_text(source + "\n" + (ios / "tests/PendingAccessTrial.swift").read_text())
+            shutil.copy(ios / "tests/PendingAccessTests.swift", ios / "trial/NavigationTests.swift")
+            yield ios / "trial/GardenTrial.xcodeproj"
+            return
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
         with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only, lighting_only=lighting_only,
                           replay_only=replay_only, access_only=access_only) as owner:
@@ -87,6 +97,9 @@ def main():
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
         run("xcrun", "simctl", "delete", device)
 
+    if pending_access:
+        print("Held Calendar and Smart Home review and write checks passed.")
+        return
     run("xcrun", "xcresulttool", "export", "attachments",
         "--path", output / "trial.xcresult", "--output-path", output / "screens")
     screens = output / "screens"

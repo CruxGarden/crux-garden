@@ -80,10 +80,10 @@ async function fixture(t, calendarChanged) {
     assert.equal(result.status, 200);
     return result.body;
   }
-  async function quit(enabled) {
+  async function quit(enabled, requestedAt) {
     const active = home;
     home = undefined;
-    return active.close(enabled);
+    return active.close(enabled, requestedAt);
   }
   return { native, request, web, restart, key, dir, quit, origin: new URL(home.url).origin };
 }
@@ -1281,18 +1281,76 @@ test('only opted-in shutdown exports coalesced upcoming deadlines after final ed
   assert.equal((await web('agenda',list)).due.length,0);
 });
 
+test('opted-in shutdown keeps deadlines crossed during the final drain exactly once', async (t) => {
+  const start = Math.floor(Date.now() / 1000) * 1000;
+  let clock = start - 60000;
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => clock }),
+  );
+  const { web, native, quit, restart, request } = await fixture(t);
+  const add = (offset, kind = 'reminder') =>
+    native('agenda', { op: 'add', title: 'Private', kind, at: start + offset });
+  // A past reminder in the same UTC second as quit must stay in history.
+  await add(100);
+  await add(200);
+  await add(450);
+  await add(600);
+  await add(1100);
+  await add(1800, 'task');
+  await add(2300, 'event');
+  await add(9000);
+  clock = start + 500;
+  await native('agenda', {
+    op: 'timer',
+    seconds: 3,
+    nonce: '1234567890123-81',
+  });
+  const requestedAt = start + 550;
+  clock = start + 1500;
+  const { due } = await web('agenda', list);
+  const { id, at } = due.find((row) => row.at === start + 1100);
+  assert.deepEqual(
+    await web('agenda', { op: 'chime', deadlines: [{ id, at }] }),
+    { play: true },
+  );
+  assert.equal(
+    (await request('agenda', { op: 'quitAlerts', requestedAt })).status,
+    400,
+  );
+  clock = start + 3700;
+  const instants = await quit(true, requestedAt);
+  assert.deepEqual(
+    instants,
+    [1, 4, 9].map((seconds) => start / 1000 + seconds),
+  );
+  await restart();
+  const restored = await web('agenda', list);
+  assert.equal(restored.due.length, 8);
+  assert.equal(
+    restored.history.filter((item) => item.state === 'due').length,
+    8,
+  );
+  assert.deepEqual(await quit(true, clock), [start / 1000 + 9]);
+});
+
 test('private pipe returns only the requested alarm instants at EOF', async t => {
   const {native,quit,dir}=await fixture(t);
   const at=Date.now()+3600000;
   await native('agenda',{op:'add',kind:'reminder',title:'Private',at});
   await quit(false);
   const {spawnSync}=require('node:child_process');
-  for (const input of ['', '{"op":"quitAlerts"}\n']) {
+  // The final child starts with its clock just past the pending deadline.
+  // Its private quit request predates that instant by just one millisecond.
+  const crossing = JSON.stringify({op:'quitAlerts', requestedAt:at-1})+'\n';
+  for (const input of ['', '{"op":"quitAlerts"}\n', crossing]) {
     const run=spawnSync(process.execPath,['-e',`
       console.log=console.info=console.debug=console.error;
+      if (process.argv[3]) Date.now = () => Number(process.argv[3]);
       const {startHome,serve}=require('./home.cjs');
       startHome(process.argv[1],process.argv[2]).then(serve);
-    `,runtime,dir],{cwd:__dirname,input,encoding:'utf8',timeout:20000});
+    `,runtime,dir,input===crossing ? String(at+1000) : ''],{cwd:__dirname,input,encoding:'utf8',timeout:20000});
     assert.equal(run.status,0,run.stderr);
     assert.equal(run.stdout,input ? JSON.stringify({quitAlerts:[Math.ceil(at/1000)]})+'\n':'');
   }

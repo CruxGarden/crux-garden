@@ -7,6 +7,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const maxItems = 256;
 const maxHistory = 200;
 const graceMs = 60_000;
+const alertWindowMs = 15_000;
 const kinds = ['task', 'event', 'reminder'];
 const repeats = ['none', 'daily', 'weekly'];
 const conditions = ['always', 'weekdays', 'weekends'];
@@ -384,7 +385,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         if (
           due.get(id) === at &&
           current >= at &&
-          current - at <= 15000 &&
+          current - at <= alertWindowMs &&
           played.get(id) !== at
         ) {
           played.set(id, at);
@@ -451,12 +452,37 @@ function createAgenda({ db, profile, now = Date.now }) {
   }
   // Concurrent timer and button calls on the same owner must not race.
   let tail = Promise.resolve();
-  return {
-    run(input, allowed = () => true, onCommit) {
-      const result = tail.then(() => execute(input, allowed, onCommit));
-      tail = result.catch(() => {});
-      return result;
-    },
-  };
+  function run(input, allowed = () => true, onCommit) {
+    const result = tail.then(() => execute(input, allowed, onCommit));
+    tail = result.catch(() => {});
+    return result;
+  }
+  // Private owner shutdown only. The last read can mark a reminder due
+  // while listeners close or writes drain. Preserve that delivery unless
+  // an active client already claimed it. Never replay an earlier reminder.
+  async function quitDeadlines(requestedAt) {
+    const { items } = await run({ op: 'tick' });
+    const current = now();
+    const since =
+      time(requestedAt) &&
+      requestedAt <= current &&
+      current - requestedAt <= alertWindowMs
+        ? requestedAt
+        : current;
+    const seconds = new Set();
+    for (const item of items) {
+      if (
+        item.kind !== 'reminder' ||
+        item.at <= since ||
+        (item.due && item.at > current) ||
+        played.get(item.id) === item.at
+      )
+        continue;
+      seconds.add(Math.ceil(item.at / 1000));
+      if (seconds.size === 32) break;
+    }
+    return [...seconds];
+  }
+  return { run, quitDeadlines };
 }
 module.exports = { createAgenda };

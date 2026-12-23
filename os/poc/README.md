@@ -45,6 +45,8 @@ The [image recipe](Containerfile.deps) includes Flatpak and checks the host tool
 
 Try **Open** and then press **Back** during **Preparing to open**. Stay in Home and check that no player or game appears later. Repeat after selecting a title in Steam or Heroic. Once the client has started, use the Guide shortcut to return to Home and **Resume** to switch back. Back in Home leaves the client running.
 
+Check the return path with a disposable game session. After Guide, close the panel and reopen Games while Steam is running. If Steam exits while **Resume** has focus, OK should leave you on its row or the installation you were tracking. Repeat with Films or Music open. Focus should return to Back. OK must never open Jellyfin or start installation without a fresh selection.
+
 The helper only handles fresh stable installs from the signed system Flathub source. If the client requires other changes, review them separately on the owner console. An unavailable CPU build still requires a compatible client.
 
 **Manual installation on the owner console**

@@ -27,7 +27,6 @@ internal class CalendarPanel(
     style: LightingStyle,
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
-    private val gyro = GyroRequest(host) { this.style }
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
     private val newTimer = control("Timer") { chooseTimer() }
@@ -61,7 +60,6 @@ internal class CalendarPanel(
     private var unconfirmed: JSONObject? = null
     private val recovery = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
     private val inHistory get() = timeline == Timeline.HISTORY
-    private var active = false
     private var writing = false
     private var serial = 0
     private var drawnDay: LocalDate? = null
@@ -102,10 +100,7 @@ internal class CalendarPanel(
 
     override fun refreshData() = request()
 
-    override fun resume() {
-        active = true
-        request()
-    }
+    override val hasDialog get() = dialogs.any { it.isShowing }
 
     private fun showRecovery() {
         recovery.removeAllViews()
@@ -151,8 +146,7 @@ internal class CalendarPanel(
         controls()
     }
 
-    override fun clear() {
-        active = false
+    override fun clearData() {
         serial++
         removeCallbacks(poll)
         writing = false
@@ -590,12 +584,13 @@ internal class CalendarPanel(
 
     private fun confirmTimer(seconds: Int) {
         notice.text = ""
-        present(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
+        val confirmation = present(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
             .setMessage("Visual alert while Calendar is open. No sound or background alarm.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Start timer") { dialog, _ ->
                 if (dialog in dialogs) startTimer(seconds)
             }.create())
+        watchReview(confirmation)
     }
 
     private fun startTimer(seconds: Int) {

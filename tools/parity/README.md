@@ -378,6 +378,15 @@ npm run --silent parity -- check --feature household-controls --level pair --tar
 npm run --silent parity -- check --feature household-controls --level pair --target 'android->desktop' --strict
 ```
 
+The Android withdrawal trial also opens the notification shade over a typed Gyro draft in each panel. It checks that Android keeps the activity resumed while focus moves to the shade. Closing the shade must leave the draft dismissed. Use a fresh request for the withdrawal check.
+
+On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. This test needs no pairing code or speech permission.
+
+```sh
+work=$(mktemp -d)
+GARDEN_PENDING_ACCESS_TRIAL=1 GARDEN_IOS_OUTPUT="$work/held" python3 -B tools/parity/ios-trial.py
+```
+
 Run the longer household tours separately.
 
 ```sh

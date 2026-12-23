@@ -96,7 +96,7 @@ Item {
             held=""
         }
         function finishInstall(success) {
-            const watching=client===installingClient
+            const watching=client===installingClient && status==="installing"
             if (!watching && !success) unseenFailure=installingClient
             installingClient=""
             if (watching) status=success ? "ready" : "installFailed"
@@ -119,7 +119,11 @@ Item {
             canResume=false
             runningClient=""
             resumeProblem=""
-            status=same ? (success ? "returned" : "failed") : "ready"
+            // Match the native exit watcher when the panel was reopened on
+            // a different destination while the original client was running.
+            if (!client) status=""
+            else if (same) status=success ? "returned" : "failed"
+            else select(area,client)
         }
         function finishLibrary() {
             if (status!=="checking") return
@@ -887,6 +891,93 @@ Item {
             focused("companion_heroic")
             compare(control("companionOpen").text,"Open Heroic")
             compare(session.launches,1)
+        }
+        function reopenWithSteamRunning(area,pending) {
+            const session=root.appHandoff
+            if (pending) session.installingClient="heroic"
+            tv()
+            if (pending) panel.choose(2)
+            panel.choose(3)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Select)
+            compare(session.runningClient,"steam")
+            session.canResume=true
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv(area)
+            focused("companionResume")
+            compare(control("companionResume").text,"Resume Steam")
+        }
+        function test_tvExitInReopenedGames_data() {
+            return [
+                {tag:"launcher",status:"returned"},
+                {tag:"late activation",status:"returned",reactivate:true},
+                {tag:"launcher crash",status:"failed"},
+                {tag:"still installing",pending:true,status:"installing"},
+                {tag:"finished",pending:true,status:"ready",inactive:true},
+                {tag:"finished after exit",pending:true,status:"ready",late:true},
+                {tag:"interrupted",pending:true,status:"installFailed"}
+            ]
+        }
+        function test_tvExitInReopenedGames(data) {
+            const session=root.appHandoff
+            reopenWithSteamRunning("games",data.pending)
+            if (data.pending && !data.late && data.status!=="installing") session.finishInstall(data.status==="ready")
+            focused("companionResume")
+            if (data.inactive) root.active=false
+            session.exitClient(data.status!=="failed")
+            if (data.late) { session.finishInstall(true); wait(0) }
+            if (data.reactivate) root.active=false
+            root.active=true
+            const expected=data.pending ? "heroic" : "steam"
+            compare(panel.client,expected)
+            compare(session.client,expected)
+            compare(session.status,data.status)
+            focused("companion_"+expected)
+            // OK was intended for Resume. It must not open the launcher.
+            keyClick(Qt.Key_Select)
+            if (panel.installing) session.finishInstall(true)
+            focused("companionOpen")
+            const label=data.status==="installFailed" ? "Check again" :
+                data.status==="failed" ? "Try again" : "Open "+panel.labels[expected]
+            compare(control("companionOpen").text,label)
+            compare(session.launches,1)
+            compare(session.resumptions,0)
+            compare(session.installs,0)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            focused("companion_gog")
+        }
+        function test_tvExitInReopenedMedia_data() {
+            return [{tag:"Films",area:"films"},{tag:"Music",area:"music"},
+                    {tag:"Late Jellyfin approval",area:"films",approval:true}]
+        }
+        function test_tvExitInReopenedMedia(data) {
+            const session=root.appHandoff
+            reopenWithSteamRunning(data.area,false)
+            if (data.approval) { session.held="jellyfin"; session.offer.pending=true }
+            session.exitClient()
+            if (data.approval) {
+                compare(session.status,"checking")
+                session.status="approved"
+                compare(control("companionOpen").text,"Install Jellyfin")
+            }
+            wait(0)
+            if (data.area==="music") {
+                focused("companionBack")
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                compare(control("companionOpen").text,"Open Jellyfin")
+                keyClick(Qt.Key_Up)
+            }
+            keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+            compare(root.launched,"steam")
+            compare(session.resumptions,0)
+            compare(session.installs,0)
+            compare(session.heldProbes,0)
+            tryCompare(panel,"visible",false,500)
         }
         function test_tvInstallLateFocus() {
             const session=root.appHandoff

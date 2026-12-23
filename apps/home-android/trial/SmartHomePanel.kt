@@ -21,9 +21,8 @@ internal class SmartHomePanel(
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Smart Home", close) {
     private val rows = LinearLayout(host).apply { orientation = VERTICAL }
-    private val gyro = GyroRequest(host) { this.style }
     private var review: AlertDialog? = null
-    private var active = false
+    override val hasDialog get() = review?.isShowing == true
     private var busy = false
     private var writing = false
     private var serial = 0
@@ -39,15 +38,7 @@ internal class SmartHomePanel(
         panel.addView(ScrollView(host).apply { addView(rows, full, wrap) }, LayoutParams(full, 0, 1f))
     }
 
-    override fun resume() {
-        active = true
-        refreshData()
-    }
-
-    override fun clear() {
-        active = false
-        erase("")
-    }
+    override fun clearData() = erase("")
 
     override fun refreshData() = send(JSONObject().put("op", "refresh"))
 
@@ -213,6 +204,7 @@ internal class SmartHomePanel(
                     if (review === dialog) send(command, unit = (change as? ApplianceChange.Temperature)?.device?.unit)
                 }.showStyled(style)
                 review = confirmation
+                watchReview(confirmation)
                 confirmation.setOnDismissListener { if (review === confirmation) review = null }
             }
         }
@@ -301,6 +293,7 @@ internal class SmartHomePanel(
                     .setMessage("Current target ${reading(target)} · $mode\nChoose ${reading(min)} to ${reading(max)} in ${reading(step)} steps.")
                     .setView(field).setNegativeButton("Cancel", null).setPositiveButton("Set", null).showStyled(style)
                 review = dialog
+                watchReview(dialog)
                 dialog.setOnDismissListener { if (review === dialog) review = null }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                     val value = field.text.toString().replace(',', '.').toDoubleOrNull()

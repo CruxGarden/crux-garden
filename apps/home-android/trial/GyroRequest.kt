@@ -3,15 +3,21 @@ package garden.crux.home
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.text.InputType
 import android.view.View
 import android.widget.*
 import kotlin.math.roundToInt
 
 /** Dictation only populates an editable local draft. Review is the first network action. */
-internal class GyroRequest(private val host: Activity, private val style: () -> LightingStyle) {
+internal class GyroRequest(
+    private val host: Activity,
+    private val watchReview: (Dialog) -> Unit,
+    private val style: () -> LightingStyle
+) {
     private val speech = PhoneSpeech(host)
     private var review: AlertDialog? = null
+    val showing get() = review?.isShowing == true
     private var upload: ReviewUpload? = null
 
     fun beginReview(until: Long = Long.MAX_VALUE): ReviewUpload {
@@ -56,6 +62,7 @@ internal class GyroRequest(private val host: Activity, private val style: () -> 
         if (supported) builder.setNeutralButton(if (speech.permitted) "Speak" else "Allow mic", null)
         val dialog = builder.showStyled(style())
         review = dialog
+        watchReview(dialog)
         dialog.setOnDismissListener {
             if (review === dialog) {
                 speech.cancel()

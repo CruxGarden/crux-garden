@@ -307,6 +307,34 @@ def connected(runtime, screen):
         if not timer and (not any(n['content-desc'] == 'Turn on Study' for n in shared)
                           or any(n['text'] == 'Hall' for n in shared)):
             raise ValueError('Expected the Study light alone')
+        # Opening the shade takes window focus without pausing this activity.
+        # Exercise a typed draft only, without asking for audio permission.
+        action('Ask Gyro')
+        action('Timer request' if timer else 'Light request')
+        call('shell', 'input', 'text', 'Fern')
+        draft = wait_for_text('Fern')
+        if not any(n['class'] == 'android.widget.EditText' and n['text'] == 'Fern' for n in draft):
+            raise ValueError('Review field did not retain the draft')
+        call('shell', 'cmd', 'statusbar', 'expand-notifications')
+        try:
+            deadline = time.monotonic() + 8
+            while True:
+                windows = call('shell', 'dumpsys', 'window', 'displays')
+                if any('mCurrentFocus' in line and 'NotificationShade' in line for line in windows.splitlines()):
+                    break
+                if time.monotonic() >= deadline:
+                    raise ValueError('Shade did not take window focus')
+                time.sleep(.25)
+            activities = call('shell', 'dumpsys', 'activity', 'activities')
+            if not any('ResumedActivity' in line and PACKAGE in line for line in activities.splitlines()):
+                raise ValueError('Expected Home to stay resumed behind the shade')
+        finally:
+            call('shell', 'cmd', 'statusbar', 'collapse')
+        time.sleep(2)
+        returned = wait_for_text('Ask Gyro')
+        if any(n['class'] == 'android.widget.EditText' or n['text'].lower() in ('fern', 'review') for n in returned):
+            raise ValueError('Gyro retained the draft after losing window focus')
+
         action('Ask Gyro')
         action('Timer request' if timer else 'Light request')
         call('shell', 'input', 'text', 'Set%sa%sone-hour%stimer' if timer else 'Turn%son%sthe%sStudy%slight')

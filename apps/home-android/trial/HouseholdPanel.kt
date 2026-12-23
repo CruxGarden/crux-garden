@@ -1,6 +1,7 @@
 package garden.crux.home
 
 import android.app.Activity
+import android.app.Dialog
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -62,7 +63,49 @@ internal abstract class HouseholdPanel(
         panel.addView(Space(host), full, dp(12))
     }
 
+    protected val gyro = GyroRequest(host, ::watchReview) { this.style }
+    protected var active = false
+        private set
+    private var resumed = false
+    protected abstract val hasDialog: Boolean
     protected abstract fun refreshData()
-    abstract fun resume()
-    abstract fun clear()
+    protected abstract fun clearData()
+
+    fun resume() {
+        resumed = true
+        if (hasWindowFocus()) activate()
+    }
+
+    fun clear() {
+        resumed = false
+        interrupt()
+    }
+
+    private fun activate() {
+        if (!resumed || active) return
+        active = true
+        refreshData()
+    }
+
+    private fun interrupt() {
+        if (!active) return
+        active = false
+        clearData()
+    }
+
+    // The notification shade can take focus without pausing the activity.
+    // Opening our own picker or dialog also moves focus away from this window.
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) activate()
+        else if (!gyro.showing && !hasDialog) interrupt()
+    }
+
+    // A speech draft or confirmation has its own window. Losing that window
+    // to another app cancels the review, including any active dictation.
+    protected fun watchReview(dialog: Dialog) {
+        dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { focused ->
+            if (!focused && dialog.isShowing) interrupt()
+        }
+    }
 }
