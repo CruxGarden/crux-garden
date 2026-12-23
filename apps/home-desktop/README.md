@@ -77,7 +77,7 @@ On Mac and Fedora, a reminder due just as you quit may arrive a couple of second
 
 ## Calendar
 
-On paired phones, a snoozed item shows both its next alert and the original scheduled time. Renaming keeps the snooze. Changing the time replaces it. Check the series warning before editing future occurrences or cancelling a repeat. History shows when you acted and which occurrence it affected.
+Choose **Snooze 10 min** on a due item. Home counts from the moment it processes your request, even if your phone’s clock is off. Calendar shows the new time and the original scheduled time. In **Month**, the selection follows the new date if it changes. Renaming keeps the snooze. Changing the time replaces it. Check the series warning before editing future occurrences or cancelling a repeat. History shows when you acted and which occurrence it affected.
 
 Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
 

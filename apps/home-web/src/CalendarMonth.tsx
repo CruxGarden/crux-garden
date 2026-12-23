@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 
 export function sameDay(a: Date, b: Date) {
   return (
@@ -12,20 +17,19 @@ export function CalendarMonth({
   date,
   select,
   items,
-  focusOnOpen = false,
+  focusDay,
 }: {
   date: Date;
-  focusOnOpen?: boolean;
+  focusDay: RefObject<boolean>;
   select: (date: Date) => void;
   items: { at: number }[];
 }) {
   const current = useRef<HTMLButtonElement>(null);
-  const focusDay = useRef(focusOnOpen);
   useLayoutEffect(() => {
     if (!focusDay.current) return;
     focusDay.current = false;
     current.current?.focus();
-  }, [date]);
+  }, [date, focusDay]);
 
   const year = date.getFullYear();
   const month = date.getMonth();

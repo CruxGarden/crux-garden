@@ -58,7 +58,7 @@ AC-calendar-8 on paired phones and AC-calendar-9 on desktop and web check the sa
 
 AC-calendar-6 filters two skipped occurrences on each phone. Only one still has a later occurrence on Home. The trial opens its new date after a rename, verifies one item there and checks that the owner's agenda is unchanged.
 
-AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-5 snoozes a daily task and renames it. The owner checks the exact snooze time, the original occurrence in completion history and the next local day. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
+AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-5 snoozes a daily task and renames it. The owner checks exactly 600,000 milliseconds from receipt to the snoozed time, the original occurrence in completion history and the next local day. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
 
 The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). The UI checks cover save retries, due and skipped items, schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer and reminder sound. The audio test inspects the samples without playing them. CI also runs [Swift cancellation](../../apps/home-ios/tests/GyroReviewCheck.swift) and [Android delayed upload](../../apps/home-android/tests/ReviewUploadCheck.kt) checks without live services. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
 
@@ -380,7 +380,7 @@ npm run --silent parity -- check --feature household-controls --level pair --tar
 
 The Android withdrawal trial also opens the notification shade over a typed Gyro draft in each panel. It checks that Android keeps the activity resumed while focus moves to the shade. Closing the shade must leave the draft dismissed. Use a fresh request for the withdrawal check.
 
-On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. This test needs no pairing code or speech permission.
+On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. A separate case follows a snoozed timer across the end of the month. This test needs no pairing code or speech permission.
 
 ```sh
 work=$(mktemp -d)
@@ -478,6 +478,8 @@ to check the open Calendar panel and selected Agenda tab under those same
 20 conditions. The Qt fixture also checks the focused control at TV scale.
 The browser trial opens the dialog in Chromium to check the colors in its
 top layer alongside the Files panel.
+
+The paired Calendar checks sample the panel, text and selected tab on each phone in clear Daylight. Restrict the sample to the Calendar heading and its controls so a match in the underlying Library cannot hide a regression. The desktop and browser Month tests exercise an owner-confirmed snooze across dates. The browser check sets its own clock twenty minutes behind Home and verifies the ten-minute delay and keyboard focus on the saved date.
 
 The [lighting checks](../../parity/features/lighting.json) compare eight points
 on the curve, including the slow start of dawn and the approach to midnight.

@@ -337,6 +337,7 @@ internal class SmartHomePanel(
                 style.control(this)
                 choices.add(this)
                 setOnCheckedChangeListener { _, checked ->
+                    isActivated = checked
                     if (checked) selected.add(lightId) else selected.remove(lightId)
                     choices.forEach { it.isEnabled = it.isChecked || selected.size < 16 }
                     evening.visibility = if (selected.isEmpty()) GONE else VISIBLE

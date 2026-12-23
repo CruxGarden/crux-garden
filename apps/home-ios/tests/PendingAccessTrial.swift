@@ -5,6 +5,27 @@ import SwiftUI
 // insufficient if a late result can repopulate the panel.
 private actor FakeOwner {
   let until = Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000
+  // The owner is just before midnight at month end. The phone may have
+  // a different clock, so advancing a Date() on the phone cannot pass.
+  let boundary = Int64(Calendar.current.dateInterval(of: .month, for: Date())!.end.timeIntervalSince1970 * 1000)
+  var snoozed = false
+  func timer(_ packet: [String: Any]) -> HomeAgenda {
+    let occurrence = boundary - 1_500_000
+    if packet["op"] as? String != "list" {
+      precondition(!snoozed && packet["op"] as? String == "snooze")
+      precondition(packet["seconds"] as? Int == 600 && packet["at"] == nil)
+      precondition(packet["id"] as? String == "timer" && packet["revision"] as? Int64 == 2)
+      precondition(packet["occurrence"] as? Int64 == occurrence)
+      snoozed = true
+    }
+    let item = HomeAgenda.Item(
+      id: "timer", title: "Garden timer", kind: "reminder", condition: "always",
+      missed: "latest", at: snoozed ? boundary + 300_000 : occurrence + 600_000,
+      occurrence: occurrence, revision: snoozed ? 3 : 2, timerSeconds: 60,
+      due: !snoozed, repeat: "none")
+    return HomeAgenda(items: [item], history: [])
+  }
+
   var revoked = false
   var attempts = 0
   func delayed() async {
@@ -14,6 +35,7 @@ private actor FakeOwner {
     try? await Task.sleep(for: .seconds(35))
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
+    if CommandLine.arguments.contains("--month-end") { return timer(packet) }
     if revoked {
       precondition(packet["op"] as? String == "list")
       return nil

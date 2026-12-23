@@ -1,6 +1,33 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+  @MainActor func testSnoozeAcrossMonth() throws {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--month-end"]
+    app.launch()
+    defer { app.terminate() }
+    let delivery = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Timer · ")).firstMatch
+    XCTAssertTrue(delivery.waitForExistence(timeout: 8))
+    let first = delivery.label
+    XCTAssertFalse(app.staticTexts["timerCountdown"].exists)
+    app.buttons["Month"].tap()
+    let day = app.buttons.matching(NSPredicate(format: "value == %@", "1 item")).element
+    XCTAssertTrue(day.waitForExistence(timeout: 8))
+    let priorDate = day.label
+    day.tap()
+    let snooze = app.buttons["Snooze 10 min"]
+    if !snooze.isHittable { app.swipeUp() }
+    snooze.tap()
+    XCTAssertTrue(app.staticTexts["Snoozed"].waitForExistence(timeout: 8))
+    XCTAssertFalse(snooze.exists)
+    XCTAssertTrue(app.staticTexts["timerCountdown"].exists)
+    XCTAssertNotEqual(delivery.label, first)
+    app.swipeDown()
+    XCTAssertTrue(day.isSelected)
+    XCTAssertNotEqual(day.label, priorDate)
+  }
+
   @MainActor func testHome() throws {
     continueAfterFailure = false
     for smart in [false, true] {

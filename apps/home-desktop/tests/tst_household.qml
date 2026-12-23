@@ -275,6 +275,34 @@ Item {
             compare(result,[2,1,1])
             console.log("HOUSEHOLD_UI "+JSON.stringify({"skipped-month":result}))
         }
+        function test_snoozeFollowsHomeDate() {
+            const occurrence=new Date(2032,1,29,23,56).getTime()
+            const at=occurrence+600000
+            const item={id:"tea",title:"Tea",kind:"reminder",occurrence,revision:2,
+                        at:occurrence,due:true,repeat:"none",timerSeconds:60}
+            root.schedules=[item]
+            root.television=true
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("month")
+            ready()
+            panel.selectDate(new Date(occurrence))
+            const rows=control("agendaRows")
+            tryCompare(rows,"count",1)
+            const snooze=control("snooze_tea")
+            snooze.forceActiveFocus(Qt.TabFocusReason)
+            // The owner returns its delivery time, including a month rollover.
+            root.schedules=[Object.assign({},item,{at,revision:3,due:false})]
+            keyClick(Qt.Key_Select)
+            ready()
+            compare(root.changes,[{op:"snooze",id:"tea",occurrence,revision:2,seconds:600}])
+            compare(panel.monthIndex,2)
+            tryCompare(control("calendarDay_1"),"activeFocus",true)
+            tryCompare(rows,"count",1)
+            compare(rows.itemAt(0).modelData.at,at)
+            verify(control("original_tea").visible)
+            compare(bell.count,0)
+        }
         function test_month() {
             const at=(m,d,h)=>new Date(2032,m,d,h,0).getTime()
             const item=(id,stamp)=>({id,title:id,kind:"task",at:stamp,occurrence:stamp,due:false,

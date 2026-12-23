@@ -59,8 +59,8 @@ async function schedule() {
   });
   const run = open();
   const { due } = await run({ op: 'tick' });
-  const { id, occurrence } = due[0];
-  const later = await run({ op: 'snooze', id, occurrence, at: time + 600000 });
+  const { id, occurrence, revision } = due[0];
+  const later = await run({ op: 'snooze', id, occurrence, revision, seconds: 600 });
   time += 600000;
   const again = await run({ op: 'tick' });
   const end = await run({ op: 'dismiss', id, occurrence });
@@ -68,6 +68,7 @@ async function schedule() {
     first.due.length,
     due.length,
     later.due.length,
+    later.items[0].at - later.history[0].at,
     again.due.length,
     end.due.length,
     end.history[0].state,

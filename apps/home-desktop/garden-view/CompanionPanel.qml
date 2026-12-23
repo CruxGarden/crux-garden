@@ -160,6 +160,8 @@ C.Popup {
         appHandoff.checkHeldOffer(true,true)
         if (!approved) return
         reviewingInstall=true
+        reviewGuide.forceLayout()
+        body.forceLayout()
         view.contentY=0
         installCancel.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -316,6 +318,12 @@ C.Popup {
     function reveal(item) {
         if (!item || !item.activeFocus || !visible) return
         const pos=item.mapToItem(body,0,0).y
+        if (item.height>view.height && item instanceof GuideStep) {
+            // Enter a long step at its nearer edge. Keep the reader's place
+            // if a later layout finds the viewport already inside that step.
+            view.contentY=Math.max(pos,Math.min(view.contentY,pos+item.height-view.height))
+            return
+        }
         if (pos<view.contentY) view.contentY=pos
         if (pos+item.height>view.contentY+view.height) view.contentY=pos+item.height-view.height
     }
@@ -384,6 +392,32 @@ C.Popup {
         textFormat:Text.PlainText; wrapMode:Text.WordWrap
         color:panel.host.ink
     }
+    // On a short display, jumping from Back to the action can skip whole
+    // lines. Give the D-pad a reading stop for each block. OK stays inert.
+    component GuideStep: Ink {
+        id:step
+        property bool quiet:false
+        width:parent.width
+        padding:4
+        color:activeFocus ? panel.host.finishColors.controlActiveInk : quiet ? panel.host.quietInk : panel.host.ink
+        Accessible.role:Accessible.StaticText
+        onActiveFocusChanged:if (activeFocus) panel.reveal(step)
+        // Keep a line of context when even this paragraph needs scrolling.
+        function page(direction) {
+            const top=step.mapToItem(view,0,0).y
+            const remaining=direction<0 ? -top : top+height-view.height
+            if (remaining<1) return false
+            view.contentY+=direction*Math.min(remaining,Math.max(1,view.height-2*font.pixelSize))
+            return true
+        }
+        Keys.onUpPressed:e=>e.accepted=page(-1)
+        Keys.onDownPressed:e=>e.accepted=page(1)
+        Rectangle {
+            z:-1; anchors.fill:parent; visible:step.activeFocus
+            color:panel.host.finishColors.controlActive
+            radius:Math.min(step.padding,panel.host.sky.tileRadius)
+        }
+    }
     component Choice: C.Button {
         id: button
         property string mark: ""
@@ -412,6 +446,15 @@ C.Popup {
         enabled:!television || (panel.opened && panel.host.active)
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
+        // A newly focused control can move again as its text wraps.
+        function revealFocus() {
+            if (!television || !panel.activeFocus || !panel.host.active) return
+            const target=view.Window.window?.activeFocusItem
+            for (let item=target; item; item=item.parent)
+                if (item===body) { panel.reveal(target); return }
+        }
+        onContentHeightChanged:Qt.callLater(revealFocus)
+        onHeightChanged:Qt.callLater(revealFocus)
         C.ScrollBar.vertical:C.ScrollBar {}
         // Leave OK inert while waiting. A D-pad can still reach Back.
         KeyNavigation.up:television && view.activeFocus ? closeButton : null
@@ -443,11 +486,14 @@ C.Popup {
                     anchors.right:parent.right
                     text:"Back"; centered:true
                     onClicked:panel.back()
-                    KeyNavigation.down:panel.showingSetup ? setupCheck : panel.reviewingInstall ? installCancel : panel.running ? resumeButton :
+                    KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
+                        panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) : panel.running ? resumeButton :
                         panel.games ? options.itemAt(panel.current) : panel.installing ? null : action
                 }
             }
             Column {
+                id:setupGuide
+                readonly property bool stepped:implicitHeight>view.height
                 visible:panel.showingSetup
                 enabled:visible
                 width:body.width; spacing:12
@@ -455,35 +501,44 @@ C.Popup {
                     width:parent.width; font.pixelSize:panel.host.sky.topicTitle
                     text:"Set up "+panel.labels[panel.client]
                 }
-                Ink {
-                    width:parent.width
+                GuideStep {
+                    id:setupIntro; objectName:"companionSetupIntro"
                     text:"With a keyboard, press Ctrl+Alt+F2, sign in as the administrator and run"
+                    KeyNavigation.up:closeButton
+                    KeyNavigation.down:command
                 }
                 Rectangle {
                     width:parent.width; height:command.height+24
                     color:panel.host.finishColors.inset; radius:panel.host.sky.tileRadius
-                    Ink {
+                    GuideStep {
                         id:command; objectName:"companionSetupCommand"
                         x:12; y:12; width:parent.width-24
                         text:panel.showingSetup && panel.canSetup ? "sudo crux-approve-client" : ""
+                        KeyNavigation.up:setupIntro
+                        KeyNavigation.down:setupChoice
                     }
                 }
-                Ink {
-                    objectName:"companionSetupChoice"
-                    width:parent.width
+                GuideStep {
+                    id:setupChoice; objectName:"companionSetupChoice"
+                    KeyNavigation.up:command
+                    KeyNavigation.down:setupFinish.separate ? setupFinish : setupCheck
                     text:panel.showingSetup && panel.canSetup ?
                         "Choose "+panel.setupNumbers[panel.client]+" for "+panel.labels[panel.client]+
                         ". Review Flathub and the app permissions. Leave the command running. After approval, press Ctrl+Alt+F1 and confirm here within three minutes." : ""
                 }
-                Ink {
-                    width:parent.width; color:panel.host.quietInk
-                    text:(panel.setupChecks<panel.setupCheckLimit ? "Home checks automatically. " : "Choose Check approval to check again. ")+
-                         "After installation, return to Ctrl+Alt+F2 and sign out."
+                GuideStep {
+                    id:setupFinish; objectName:"companionSetupFinish"
+                    readonly property bool separate:height+setupGuide.spacing+setupCheck.height>view.height
+                    quiet:true
+                    KeyNavigation.up:setupChoice
+                    KeyNavigation.down:setupCheck
+                    text:(panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "Choose Check approval to check again. ")+
+                         "After installation or cancellation, sign out on Ctrl+Alt+F2."
                 }
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"
                     width:parent.width; centered:true; chosen:true; text:"Check approval"
-                    KeyNavigation.up:closeButton
+                    KeyNavigation.up:!setupGuide.stepped ? closeButton : setupFinish.separate ? setupFinish : setupChoice
                     onClicked:{
                         if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
                         panel.showingSetup=false
@@ -494,6 +549,8 @@ C.Popup {
                 }
             }
             Column {
+                id:reviewGuide
+                readonly property bool stepped:implicitHeight>view.height
                 visible:panel.reviewingInstall
                 enabled:visible
                 width:body.width; spacing:14
@@ -501,13 +558,19 @@ C.Popup {
                     width:parent.width; font.pixelSize:panel.host.sky.topicTitle
                     text:"Install "+panel.labels[panel.client]+"?"
                 }
-                Ink {
-                    width:parent.width
-                    text:"The owner approved this third-party app. Home will download the app and its required files. Everyone using this TV can open it."
+                GuideStep {
+                    id:installDetails; objectName:"companionInstallDetails"
+                    KeyNavigation.up:closeButton
+                    KeyNavigation.down:approvalTimeLabel.separate ? approvalTimeLabel : installCancel
+                    text:"The owner approved "+panel.labels[panel.client]+
+                         ". Home will download this third-party app and its required files. Everyone using this TV can open it."
                 }
-                Ink {
-                    objectName:"companionApprovalTime"
-                    width:parent.width
+                GuideStep {
+                    id:approvalTimeLabel; objectName:"companionApprovalTime"
+                    readonly property bool separate:height+reviewGuide.spacing+installCancel.height>view.height
+                    padding:0
+                    KeyNavigation.up:installDetails
+                    KeyNavigation.down:installCancel
                     text:panel.approvalTime
                 }
                 Choice {
@@ -515,7 +578,7 @@ C.Popup {
                     visible:panel.reviewingInstall; width:parent.width; centered:true
                     text:"Cancel"
                     onClicked:panel.back()
-                    KeyNavigation.up:closeButton
+                    KeyNavigation.up:!reviewGuide.stepped ? closeButton : approvalTimeLabel.separate ? approvalTimeLabel : installDetails
                     Keys.onDownPressed:e=>{
                         if (!e.isAutoRepeat && installConfirm.enabled) installConfirm.forceActiveFocus(Qt.TabFocusReason)
                     }
@@ -650,8 +713,14 @@ C.Popup {
                                 if (!panel.canSetup) return
                                 panel.setupChecks=0
                                 panel.showingSetup=true
+                                // Start at the first instruction when the whole
+                                // guide won't fit. Returning from the console
+                                // still focuses Check approval immediately.
+                                setupGuide.forceLayout()
+                                body.forceLayout()
                                 view.contentY=0
-                                panel.focusTV()
+                                if (setupGuide.stepped) setupIntro.forceActiveFocus(Qt.TabFocusReason)
+                                else panel.focusTV()
                             }
                         }
                         Choice {

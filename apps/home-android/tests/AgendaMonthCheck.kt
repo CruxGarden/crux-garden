@@ -44,5 +44,12 @@ fun main() {
     check(delay(-2_000, 2_000) == 2_100L)
     check(delay(-2_000) == 15_000L)
 
+    val reference = mapOf("id" to "fern", "occurrence" to start, "revision" to 7L)
+    check(occurrenceAction("snooze", "fern", start, 7L) ==
+        reference + mapOf("op" to "snooze", "seconds" to 600))
+    check(occurrenceAction("dismiss", "fern", start, 7L) == reference + ("op" to "dismiss"))
+    check(occurrenceAction("complete", "fern", start, null) ==
+        reference - "revision" + ("op" to "complete"))
+
     println((9..11).map { entries[LocalDate.of(2024, 3, it)].orEmpty().size })
 }

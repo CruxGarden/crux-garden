@@ -1107,11 +1107,18 @@ test('one local chime across desktop and browser, never claimed by a paired phon
   assert.deepEqual(await native('agenda', packet([reminders[1]])), quiet);
   assert.deepEqual((await web('agenda', list)).due, due);
   const { id, occurrence } = reminders[0];
-  await native('agenda', { op: 'snooze', id, occurrence, at: now + 60000 });
-  now += 60000;
+  const { revision } = due.find((item) => item.id === id);
+  const snooze = { op: 'snooze', id, occurrence, revision, seconds: 600 };
+  assert.equal((await call('/api/agenda', token, snooze)).status, 200);
+  const delayed = (await native('agenda', list)).items.find((item) => item.id === id);
+  assert.equal(delayed.at, now + 600000);
+  assert.deepEqual(await native('agenda', packet([delayed])), quiet);
+  now = delayed.at;
   const later = (await web('agenda', list)).due.find(item => item.id === id);
   assert.deepEqual(await web('agenda', command), quiet);
   assert.deepEqual(await web('agenda', packet([later])), { play: true });
+  assert.deepEqual(await native('agenda', packet([later])), quiet);
+  assert.equal((await call('/api/agenda', token, snooze)).status, 400);
   const create = async () => {
     const { items } = await native('agenda', { op:'add', kind:'reminder', title:'Another', at: ++now });
     return items.find(item => item.at === now);

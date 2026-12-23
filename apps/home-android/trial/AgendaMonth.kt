@@ -27,6 +27,16 @@ internal class AgendaMonth(
     }
 }
 
+// Home owns the clock and computes the new delivery time. The occurrence
+// and revision still identify the exact schedule the person reviewed.
+internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision: Long?) = buildMap<String, Any> {
+    put("op", op)
+    put("id", id)
+    put("occurrence", occurrence)
+    if (revision != null) put("revision", revision)
+    if (op == "snooze") put("seconds", 600)
+}
+
 // Deadlines only advance a foreground read. If a response crossed a deadline,
 // check once more soon. A phone clock ahead of Home must not cause a tight loop.
 internal fun calendarReadDelay(now: Long, pending: Iterable<Long>): Long {

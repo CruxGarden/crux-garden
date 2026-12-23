@@ -191,7 +191,14 @@ struct PairedCalendar: View {
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {
           if let op = packet["op"] as? String, op == "add" || op == "timer" { dueOnly = false }
-          if screen == .schedule && timelineView == .month { selectedDay = draft.date }
+          if timelineView == .month {
+            if screen == .schedule { selectedDay = draft.date }
+            if packet["op"] as? String == "snooze",
+              let id = packet["id"] as? String, let occurrence = packet["occurrence"] as? Int64,
+              let updated = response.items.first(where: { $0.id == id && $0.occurrence == occurrence }) {
+              selectedDay = Date(timeIntervalSince1970: Double(updated.at) / 1000)
+            }
+          }
           closeEditor()
         }
       } catch {
@@ -215,7 +222,8 @@ struct PairedCalendar: View {
     guard agenda?.items.contains(item) == true else { return }
     var packet: [String: Any] = ["op": op, "id": item.id, "occurrence": item.occurrence]
     if let revision = item.revision { packet["revision"] = revision }
-    if op == "snooze" { packet["at"] = Int64(Date().timeIntervalSince1970 * 1000) + 600_000 }
+    // Home measures the delay even if this phone’s clock is ahead or behind.
+    if op == "snooze" { packet["seconds"] = 600 }
     send(packet)
   }
 
@@ -392,15 +400,15 @@ struct PairedCalendar: View {
         if item.due { Label("Due", systemImage: "bell.fill").font(.subheadline) }
         else if item.snoozed { Label("Snoozed", systemImage: "moon.zzz").font(.subheadline) }
       }
-      if item.timerSeconds != nil {
-        if !item.due {
-          let end = Date(timeIntervalSince1970: Double(item.at) / 1000)
-          Text(timerInterval: Date.distantPast...end, countsDown: true)
-            .font(.title.monospacedDigit()).accessibilityIdentifier("timerCountdown")
-        }
-      } else {
-        Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
+      if item.timerSeconds != nil && !item.due {
+        let end = Date(timeIntervalSince1970: Double(item.at) / 1000)
+        Text(timerInterval: Date.distantPast...end, countsDown: true)
+          .font(.title.monospacedDigit()).accessibilityIdentifier("timerCountdown")
       }
+      // A snoozed timer keeps its original occurrence. Show the actual
+      // delivery time as well, even after the countdown has disappeared.
+      Text((item.timerSeconds == nil ? item.kind.capitalized : "Timer") + " · " + timestamp(item.at))
+        .font(.subheadline).foregroundStyle(style.color(\.quiet))
       if item.at != item.occurrence {
         Text("Originally scheduled for " + timestamp(item.occurrence))
           .font(.footnote).foregroundStyle(style.color(\.quiet))

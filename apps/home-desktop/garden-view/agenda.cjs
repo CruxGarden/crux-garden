@@ -24,7 +24,7 @@ const actions = {
   edit: [...reference, ...editable],
   complete: reference,
   dismiss: reference,
-  snooze: [...reference, 'at'],
+  snooze: [...reference, 'at', 'seconds'],
   cancel: reference,
 };
 
@@ -271,8 +271,9 @@ function change(state, input, now) {
   const s = state.items.find((row) => row.id === input.id);
   // Old clients may acknowledge unedited schedules. After an edit the
   // timestamp alone can no longer identify which title they reviewed.
+  const relative = input.op === 'snooze' && Object.hasOwn(input, 'seconds');
   const strict =
-    input.op === 'edit' || s?.edited || input.revision !== undefined;
+    relative || input.op === 'edit' || s?.edited || input.revision !== undefined;
   check(
     s &&
       (strict
@@ -284,11 +285,15 @@ function change(state, input, now) {
   if (input.op === 'edit') return edit(state, s, input, now);
   bump(s);
   if (input.op === 'snooze') {
+    // A ten-minute snooze lasts ten minutes on Home, even if the phone
+    // requesting it is ahead or behind. Do not mix durations and dates.
+    if (relative) check(!Object.hasOwn(input, 'at') && duration(input.seconds));
+    const next = relative ? now + input.seconds * 1000 : input.at;
     check(
-      s.due && time(input.at) && input.at > now,
+      s.due && time(next) && next > now,
       'Choose a future time for a due item.',
     );
-    s.at = input.at;
+    s.at = next;
     s.due = false;
     record(state, s, 'snoozed', now);
     return true;

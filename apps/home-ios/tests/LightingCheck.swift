@@ -57,7 +57,17 @@ func check(_ name: String, _ colors: Surfaces) {
             }
         }
         precondition(Double(count) >= minimum * Double(area),
-                     "\(name) missing \(role) #\(hex) in the paired Library")
+                     "\(name) missing \(role) #\(hex)")
+    }
+    if name == "calendar-title" || name == "calendar-agenda" {
+        // Each crop must contain its own fill and visible text.
+        if name == "calendar-title" {
+            require("panel", colors.panel, 0.35)
+        } else {
+            require("action", colors.action, 0.35)
+        }
+        require("ink", colors.ink, 0.003)
+        return
     }
     // Scale with the capture. Require broad flat fills, not isolated dots
     // of a similar color in the scene. Text has much smaller solid cores.
@@ -68,7 +78,12 @@ func check(_ name: String, _ colors: Surfaces) {
     require("ink", colors.ink, 0.00005)
 }
 
-if CommandLine.arguments.contains("--all-weather") {
+if CommandLine.arguments.contains("--calendar") {
+    let day = presets["day"]!.clear
+    check("calendar-title", day)
+    check("calendar-agenda", day)
+    print("Verified iOS Calendar Daylight panel, heading and selected Agenda tab.")
+} else if CommandLine.arguments.contains("--all-weather") {
     var verified = Set<String>()
     for preset in presets.values {
         var conditions = preset.weather

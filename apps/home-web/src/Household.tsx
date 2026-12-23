@@ -295,6 +295,16 @@ export function Household({ token }: { token: string }) {
         else {
           setAgenda(result);
           badge(result.due.length);
+          if (month && data.op === 'snooze') {
+            const saved = result.items.find(
+              (item: Entry) =>
+                item.id === data.id && item.occurrence === data.occurrence,
+            );
+            if (saved) {
+              focusMonth.current = true;
+              setDay(new Date(saved.at));
+            }
+          }
         }
       } else {
         setLights(result);
@@ -391,7 +401,7 @@ export function Household({ token }: { token: string }) {
       id: item.id,
       occurrence: item.occurrence,
       revision: item.revision,
-      ...(op === 'snooze' ? { at: Date.now() + 600000 } : {}),
+      ...(op === 'snooze' ? { seconds: 600 } : {}),
     });
   }
   const dueItems = agenda?.items.filter((item) => item.due);
@@ -560,7 +570,7 @@ export function Household({ token }: { token: string }) {
               )}
               {month && !editing && (
                 <CalendarMonth
-                  focusOnOpen={focusMonth.current}
+                  focusDay={focusMonth}
                   date={day}
                   select={selectDay}
                   items={agenda?.items ?? []}
@@ -759,6 +769,12 @@ export function Household({ token }: { token: string }) {
                             ? 'Once'
                             : item.repeat}
                     </p>
+                    {!history && item.at !== item.occurrence && (
+                      <p>
+                        Originally scheduled for{' '}
+                        {new Date(item.occurrence).toLocaleString()}
+                      </p>
+                    )}
                     {history && item.state === 'skipped' && (
                       <SkippedDate
                         event={item}

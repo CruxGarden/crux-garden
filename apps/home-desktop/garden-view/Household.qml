@@ -36,6 +36,9 @@ C.Popup {
     }
     function openOccurrence(stamp) {
         showCalendar("month")
+        focusDate(stamp)
+    }
+    function focusDate(stamp) {
         selectDate(new Date(stamp))
         Qt.callLater(()=>{
             if (!panel.opened || !panel.month || panel.adding) return
@@ -117,6 +120,7 @@ C.Popup {
     property string notice: ""
     property string request: ""
     property string action: ""
+    property var snoozing: null
     property int serial: 0
     property int dueCount: 0
     property string pollId: ""
@@ -254,6 +258,7 @@ C.Popup {
         if (calendar) pollId=""
         if (calendar && value.op==="list") lastPollAt=Date.now()
         notice=""; action=value.op
+        snoozing=month && action==="snooze" ? value : null
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
             request=""; lightReview=null; notice="Reconnect to Home and try again."
@@ -262,7 +267,7 @@ C.Popup {
     function handle(item,op) {
         const command={op,id:item.id,occurrence:item.occurrence}
         if (item.revision!==undefined) command.revision=item.revision
-        if (op==="snooze") command.at=Date.now()+600000
+        if (op==="snooze") command.seconds=600
         send(command)
     }
     function localTime(stamp) {
@@ -380,6 +385,8 @@ C.Popup {
             if (!id || id!==panel.request) return
             deadline.stop()
             const op=panel.action
+            const snoozed=panel.snoozing
+            panel.snoozing=null
             panel.request=""
             if (result.error || result.status==="error") {
                 panel.lightReview=null
@@ -402,6 +409,12 @@ C.Popup {
                         panel.reveal(dueFilter)
                     }
                     panel.agenda=result
+                }
+                // A late snooze can land in a different day or month. Follow
+                // only this occurrence in the saved Home reply.
+                if (snoozed && panel.month) {
+                    const saved=result.items.find(i=>i.id===snoozed.id && i.occurrence===snoozed.occurrence)
+                    if (saved) panel.focusDate(saved.at)
                 }
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
@@ -427,7 +440,7 @@ C.Popup {
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
     onAboutToHide:lightReview=null
-    onClosed:{ secret.clear(); panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
+    onClosed:{ secret.clear(); panel.snoozing=null; panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
     background: Rectangle { radius:panel.host.sky.sheetRadius*panel.u; color:panel.host.finishColors.panel }
@@ -685,8 +698,16 @@ C.Popup {
                             return next && next.occurrence>modelData.occurrence ? next : null
                         }
                         Copy { width:parent.width; text:row.modelData.title }
-                        Hint { width:parent.width; text:row.modelData.timerSeconds ? panel.countdown(row.modelData.at) : row.modelData.kind+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP")+" · "+
+                        Hint { width:parent.width; text:row.modelData.timerSeconds ?
+                            panel.countdown(row.modelData.at)+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP") :
+                            row.modelData.kind+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP")+" · "+
                             (panel.history?row.modelData.state:row.modelData.due?"Due":row.modelData.repeat==="none"?"Once":row.modelData.repeat) }
+                        Hint {
+                            objectName:"original_"+row.modelData.id
+                            width:parent.width
+                            visible:!panel.history && Number.isFinite(row.modelData.occurrence) && row.modelData.at!==row.modelData.occurrence
+                            text:visible ? "Originally scheduled for "+Qt.formatDateTime(new Date(row.modelData.occurrence),"ddd d MMM yyyy, h:mm AP") : ""
+                        }
                         Hint {
                             width:parent.width; visible:panel.history && row.modelData.state==="skipped"
                             text:visible ? "Scheduled for "+Qt.formatDateTime(new Date(row.modelData.occurrence),"ddd d MMM yyyy, h:mm AP") : ""
@@ -709,7 +730,7 @@ C.Popup {
                                 onClicked:panel.startSchedule(row.modelData) }
                             Action { text:row.modelData.kind==="task"?"Complete":"Dismiss"; visible:row.modelData.due || row.modelData.kind==="task"
                                 onClicked:panel.handle(row.modelData,row.modelData.kind==="task"?"complete":"dismiss") }
-                            Action { text:"Snooze 10 min"; visible:!!row.modelData.due; onClicked:panel.handle(row.modelData,"snooze") }
+                            Action { objectName:"snooze_"+row.modelData.id; text:"Snooze 10 min"; visible:!!row.modelData.due; onClicked:panel.handle(row.modelData,"snooze") }
                             Action { text:row.modelData.repeat==="none"?"Cancel":"Cancel series"; onClicked:panel.handle(row.modelData,"cancel") }
                         }
                     }

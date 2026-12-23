@@ -230,8 +230,14 @@ internal class CalendarPanel(
                     if (mutation && !keepDue && (timeline != Timeline.MONTH || op == "timer")) {
                         show(Timeline.UPCOMING)
                     } else {
-                        if (mutation && timeline == Timeline.MONTH && input.has("at"))
-                            selectedDay = AgendaMonth(selectedDay).day(input.getLong("at"))
+                        if (mutation && timeline == Timeline.MONTH) {
+                            val delivery = when {
+                                op == "snooze" -> snoozedDelivery(input, it)
+                                input.has("at") -> input.getLong("at")
+                                else -> null
+                            }
+                            if (delivery != null) selectedDay = AgendaMonth(selectedDay).day(delivery)
+                        }
                         render()
                     }
                     schedulePoll()
@@ -254,6 +260,18 @@ internal class CalendarPanel(
                 }
             }
         }.start()
+    }
+
+    // A relative snooze may cross midnight. Follow only the delivery Home
+    // returned for this occurrence, even if another entry has the same title.
+    private fun snoozedDelivery(input: JSONObject, response: JSONObject): Long? {
+        val items = response.getJSONArray("items")
+        for (i in 0 until items.length()) {
+            val item = items.getJSONObject(i)
+            if (item.getString("id") == input.getString("id") &&
+                item.getLong("occurrence") == input.getLong("occurrence")) return item.getLong("at")
+        }
+        return null
     }
 
     private fun show(value: Timeline) {
@@ -399,6 +417,7 @@ internal class CalendarPanel(
                 val at = row.getLong("at")
                 val occurrence = row.getLong("occurrence")
                 val shifted = !inHistory && at != occurrence
+                val ticking = timer && !inHistory && !row.optBoolean("due")
                 val state = when {
                     inHistory -> row.getString("state")
                     row.optBoolean("due") -> "Due"
@@ -423,7 +442,6 @@ internal class CalendarPanel(
                 val kind = if (timer) "Timer" else row.getString("kind").replaceFirstChar { it.uppercase() }
                 (line.getChildAt(1) as TextView).text = kind + " · " + state.replaceFirstChar { it.uppercase() }
                 (line.getChildAt(2) as TextView).apply {
-                    val ticking = timer && !inHistory && !row.optBoolean("due")
                     tag = if (ticking) at else null
                     // The row wraps its content at the user's font scale. Reset all
                     // timer styling when ListView reuses it for a normal date.
@@ -442,6 +460,7 @@ internal class CalendarPanel(
                     val frequency = row.optString("repeat")
                     val days = row.optString("condition")
                     text = when {
+                        ticking -> (if (shifted) "Snoozed until " else "Ends ") + format.format(Date(at))
                         inHistory || frequency == "none" -> ""
                         shifted || row.optBoolean("due") -> frequency.replaceFirstChar { it.uppercase() } +
                             (if (days == "always") "" else " · $days")
@@ -491,11 +510,8 @@ internal class CalendarPanel(
     private fun actions(item: JSONObject) {
         val title = item.getString("title")
         fun change(op: String) {
-            val input = JSONObject().put("op", op).put("id", item.getString("id"))
-                .put("occurrence", item.getLong("occurrence"))
-            if (item.has("revision")) input.put("revision", item.getLong("revision"))
-            if (op == "snooze") input.put("at", System.currentTimeMillis() + 600000)
-            request(input)
+            val revision = if (item.has("revision")) item.getLong("revision") else null
+            request(JSONObject(occurrenceAction(op, item.getString("id"), item.getLong("occurrence"), revision)))
         }
         val options = linkedMapOf<String, String>()
         val timer = item.has("timerSeconds")

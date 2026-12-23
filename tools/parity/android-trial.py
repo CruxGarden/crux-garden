@@ -225,8 +225,18 @@ def connected(runtime, screen):
 
     def calendar_view():
         action('Home options')
+        action('Lighting')
+        action(palettes['day']['name'])
+        action('Home options')
         action('Calendar')
-        wait_for_text('Month')
+        agenda = wait_for_text('Month')
+        # Sample the actual header and tabs. The underlying Library uses
+        # the same palette, so matching colors elsewhere is insufficient.
+        for text, fill in [('Calendar', 'panel'), ('Upcoming', 'action'), ('Month', 'rest')]:
+            node, = [n for n in agenda if n['text'] == text]
+            if text == 'Upcoming' and node['selected'] != 'true':
+                raise ValueError('Expected Upcoming to be selected')
+            check_colors('day', keys=(fill, 'ink'), bounds=node['bounds'])
         action('Month')
 
         def days():

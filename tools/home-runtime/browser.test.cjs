@@ -1546,7 +1546,16 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   const receipt = [retriedSave.items.length, retriedSave.due.length, retriedSave.history.length];
   assert.deepEqual(receipt, [1, 1, 1]);
   console.log('HOUSEHOLD_UI ' + JSON.stringify({ 'retry-save': receipt }));
+  const snoozed = page.waitForResponse(
+    (r) => r.url().endsWith('/api/agenda') && r.request().postDataJSON().op === 'snooze',
+  );
   await click('Snooze 10 min');
+  const reply = await snoozed;
+  const packet = reply.request().postDataJSON();
+  assert.equal(packet.seconds, 600);
+  assert.equal(Object.hasOwn(packet, 'at'), false);
+  const updated = await reply.json();
+  assert.equal(updated.items[0].at - updated.history[0].at, 600_000);
   await dialog.getByText('Snooze 10 min').waitFor({ state: 'hidden' });
   async function addSchedule(kind, title, when, repeat, days, missed) {
     await dialog.getByText('New reminder, task or event').click();
@@ -3011,5 +3020,30 @@ test('Month view and Agenda filter by Home’s due state without changing delive
     true,
   );
   assert.equal((await agenda({ op: 'list' })).due.length, 0);
+  // Revisit yesterday's due task. Home sets the delivery and the selected
+  // date follows it, even if the browser's clock is twenty minutes slow.
+  await button('Back').click();
+  await agenda({ op: 'add', title: 'Move me', kind: 'task', at: Date.now() - 86400000 });
+  await page.getByRole('button', { name: /^Calendar/ }).click();
+  await button('Month').click();
+  await dialog.locator('button[aria-current="date"]').press('ArrowLeft');
+  await dialog.getByText('Move me', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    const localClock = Date.now;
+    Date.now = () => localClock() - 20 * 60000;
+  });
+  await button('Snooze 10 min').press('Enter');
+  const saved = dialog.locator('section').filter({ hasText: 'Move me' });
+  await saved.getByText(/Originally scheduled for/).waitFor();
+  const after = await agenda({ op: 'list' });
+  const moved = after.items.find((item) => item.title === 'Move me');
+  assert.equal(moved.at - after.history.find((h) => h.id === moved.id).at, 600_000);
+  const date = new Date(moved.at).toLocaleDateString('en-US', {
+    dateStyle: 'full',
+    timeZone: 'Pacific/Honolulu',
+  });
+  const selected = dialog.locator('.calendar-month button[aria-pressed=true]');
+  assert.ok((await selected.getAttribute('aria-label')).startsWith(date + ','));
+  assert.equal(await selected.evaluate((el) => el === document.activeElement), true);
   t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'due-filter': result }));
 });

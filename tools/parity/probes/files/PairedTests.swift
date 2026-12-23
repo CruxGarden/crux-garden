@@ -163,9 +163,28 @@ final class NavigationTests: XCTestCase {
       try checkFileReplay()
       return
     }
+    func chooseLighting(_ choice: String) async throws {
+      try tap("Home options")
+      try tap("Lighting")
+      try tap(choice)
+      try await Task.sleep(for: .milliseconds(850))
+    }
     if calendarOnly {
+      try await chooseLighting("Daylight")
       _ = try await step("calendar-view")
       try tap("Calendar")
+      let agenda = app.buttons["Agenda"]
+      XCTAssertTrue(agenda.waitForExistence(timeout: 8))
+      XCTAssertTrue(agenda.isSelected)
+      // Scope color checks to the heading on its own panel and the selected
+      // control. The underlying Library uses the same colors.
+      for (name, element) in [("calendar-title", app.staticTexts["Calendar"]), ("calendar-agenda", agenda)] {
+        XCTAssertTrue(element.isHittable)
+        let capture = XCTAttachment(screenshot: element.screenshot())
+        capture.name = name
+        capture.lifetime = .keepAlways
+        add(capture)
+      }
       try tap("Month")
       func days(_ value: String) -> XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "value == %@", value))
@@ -388,12 +407,6 @@ final class NavigationTests: XCTestCase {
       panel.lifetime = .keepAlways
       add(panel)
     }
-    func chooseLighting(_ choice: String) async throws {
-      try tap("Home options")
-      try tap("Lighting")
-      try tap(choice)
-      try await Task.sleep(for: .milliseconds(850))
-    }
     var priorWeather = "Clear"
     func chooseWeather(_ choice: String) async throws {
       try tap("Home options")
@@ -510,6 +523,7 @@ final class NavigationTests: XCTestCase {
     try tap("Confirm timer")
     XCTAssertTrue(app.staticTexts["1-hour timer"].waitForExistence(timeout: 10))
     XCTAssertTrue(countdown.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Timer · ")).firstMatch.exists)
     XCTAssertFalse(app.buttons["Edit 1-hour timer"].exists)
     let timer = XCTAttachment(screenshot: app.screenshot())
     timer.name = "timer"

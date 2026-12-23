@@ -119,7 +119,7 @@ def main():
         pending = {f"lighting-{preset['name']}-{weather}" for preset in presets.values()
                    for weather in ("Clear", "Rain", "Storm", "Snow")}
     elif runtime and calendar_only:
-        pending = {"calendar-ui", "calendar-skipped", "calendar-due"}
+        pending = {"calendar-ui", "calendar-skipped", "calendar-due", "calendar-title", "calendar-agenda"}
     elif runtime and review_only:
         pending = {"review-access"}
     for test in json.loads((screens / "manifest.json").read_text()):
@@ -152,11 +152,11 @@ def main():
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
-    if runtime and not calendar_only and not review_only and not replay_only and not access_only:
+    if runtime and not review_only and not replay_only and not access_only:
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)
-            options = ["--all-weather"] if lighting_only else []
+            options = ["--all-weather"] if lighting_only else ["--calendar"] if calendar_only else []
             run(check, "apps/home-scene/lighting.json", output, *options)
     print(f"Garden navigation trial passed. See {output}")
 

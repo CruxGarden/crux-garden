@@ -354,3 +354,50 @@ test('quit does not replay a delivery at the cutoff or after a clock reversal', 
   at(friday - 1000);
   assert.deepEqual(await quitDeadlines(friday - 1500), pending);
 });
+
+test('relative snooze starts on Home and only the reviewed delivery can move', async () => {
+  const { run, at, open, writes } = fixture();
+  await run({ ...reminder, repeat: 'daily' });
+  const homeTime = friday + 11 * minute + 735;
+  at(homeTime);
+  const {
+    due: [due],
+  } = await run(list);
+  const { id, occurrence, revision } = due;
+  const packet = { op: 'snooze', id, occurrence, revision, seconds: 600 };
+  const previous = writes();
+  const {
+    items: [waiting],
+    history,
+  } = await run(packet);
+  assert.equal(waiting.at, homeTime + 10 * minute);
+  assert.equal(waiting.occurrence, friday);
+  assert.equal(waiting.due, false);
+  assert.equal(history.length, 1);
+  assert.equal(history[0].at, homeTime);
+  assert.equal(history[0].state, 'snoozed');
+  assert.deepEqual((await open()(list)).items, [waiting]);
+  await assert.rejects(run(packet), /schedule changed/);
+  assert.equal(writes(), previous + 1);
+  at(waiting.at);
+  const {
+    due: [resumed],
+  } = await run(tick);
+  const valid = { ...packet, revision: resumed.revision };
+  const before = writes();
+  for (const wrong of [
+    { seconds: 0 },
+    { seconds: -10 },
+    { seconds: '600' },
+    { seconds: 1.5 },
+    { seconds: 86401 },
+    { seconds: null },
+    { at: waiting.at + minute },
+    { revision: undefined },
+    { occurrence: undefined },
+  ])
+    await assert.rejects(run({ ...valid, ...wrong }));
+  await assert.rejects(run(packet), /schedule changed/);
+  assert.equal(writes(), before);
+  assert.equal((await run(valid)).items[0].at, waiting.at + 10 * minute);
+});

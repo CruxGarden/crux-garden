@@ -515,7 +515,9 @@ async function main() {
         assert.equal(item.id, series.id);
         assert.equal(item.occurrence, series.occurrence);
         assert.ok(!item.due && item.at > Date.now());
-        assert.equal(history.find((h) => h.id === series.id).state, 'snoozed');
+        const receipt = history.find((h) => h.id === series.id);
+        assert.equal(receipt.state, 'snoozed');
+        assert.equal(item.at - receipt.at, 600_000);
         delivery = item.at;
       }]);
       steps.push(['series-edited', async () => {

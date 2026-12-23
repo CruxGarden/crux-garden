@@ -195,6 +195,13 @@ Item {
         }
         function control(name) { return findChild(panel.contentItem,name) }
         function focused(name) { tryCompare(control(name),"activeFocus",true) }
+        function fullyVisible(name) {
+            const item=control(name)
+            tryVerify(()=>{
+                const top=item.mapToItem(panel.contentItem,0,0).y
+                return item.visible && item.height>0 && top>=-1 && top+item.height<=panel.contentItem.height+1
+            },1000,name)
+        }
         function test_tvInstall_data() {
             return [
                 {tag:"Heroic",id:"heroic",area:"games",moves:2},
@@ -310,13 +317,7 @@ Item {
             compare(control("companionSetupCommand").text,"sudo crux-approve-client")
             const number={heroic:1,steam:2,retroarch:3,jellyfin:4}[data.id]
             verify(control("companionSetupChoice").text.startsWith("Choose "+number+" for "+panel.labels[data.id]))
-            for (const name of ["companionSetupCommand","companionSetupChoice","companionCheckApproval"]) {
-                const item=control(name)
-                tryVerify(()=>{
-                    const top=item.mapToItem(panel.contentItem,0,0).y
-                    return item.visible && item.height>0 && top>=-1 && top+item.height<=panel.contentItem.height+1
-                })
-            }
+            for (const name of ["companionSetupCommand","companionSetupChoice","companionCheckApproval"]) fullyVisible(name)
             compare(session.installs,0)
             compare(session.launches,0)
             verify(!control("companionOpen").enabled)
@@ -343,6 +344,100 @@ Item {
             focused("companionInstallCancel")
             keyClick(Qt.Key_Back)
             compare(session.installs,0)
+        }
+        function test_tvCompactApproval_data() {
+            return [{tag:"Jellyfin",id:"jellyfin",area:"music",w:320,h:240},
+                    {tag:"Steam",id:"steam",area:"games",w:384,h:216}]
+        }
+        function test_tvCompactApproval(data) {
+            const session=root.appHandoff
+            const window=root.Window.window
+            const w=window.width,h=window.height,colors=root.finishColors
+            function visit(name) {
+                focused(name)
+                fullyVisible(name)
+            }
+            try {
+                window.width=data.w
+                window.height=data.h
+                root.finishColors=Palette.surfaces(Palette.solar(12.5),0,0,0)
+                tv(data.area)
+                if (data.area==="games") {
+                    for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Right)
+                }
+                session.status="missing"
+                keyClick(Qt.Key_Down)
+                visit("companionSetup")
+                keyClick(Qt.Key_Select)
+                visit("companionSetupIntro")
+                keyClick(Qt.Key_Up)
+                visit("companionBack")
+                for (const name of ["companionSetupIntro","companionSetupCommand","companionSetupChoice"]) {
+                    keyClick(Qt.Key_Down)
+                    visit(name)
+                    compare(control(name).color,root.finishColors.controlActiveInk)
+                    keyClick(Qt.Key_Select)
+                    focused(name)
+                    compare(session.setupProbes,0)
+                }
+                // A reflow can make one paragraph taller than the viewport.
+                // Read it in both directions before leaving the step.
+                const step=control("companionSetupChoice"),view=panel.contentItem
+                const top=()=>step.mapToItem(view,0,0).y
+                window.height=Math.round(data.h-view.height+step.height*0.7)
+                tryVerify(()=>view.height<step.height && Math.abs(top())<1)
+                for (let i=0;i<5 && top()+step.height>view.height+1;i++) {
+                    const previous=top()
+                    keyClick(Qt.Key_Down)
+                    focused("companionSetupChoice")
+                    verify(top()<previous && top()+view.height>previous)
+                }
+                verify(top()+step.height<=view.height+1)
+                keyClick(Qt.Key_Up)
+                focused("companionSetupChoice")
+                window.height=data.h
+                fullyVisible("companionSetupChoice")
+                keyClick(Qt.Key_Down)
+                visit("companionCheckApproval")
+                fullyVisible("companionSetupFinish")
+                tryCompare(session,"waiting",true,500)
+                keyClick(Qt.Key_Up)
+                visit("companionSetupChoice")
+                verify(!session.waiting)
+                keyClick(Qt.Key_Back)
+                visit("companionSetup")
+                keyClick(Qt.Key_Select)
+                visit("companionSetupIntro")
+                root.active=false
+                session.held=data.id
+                root.active=true
+                visit("companionCheckApproval")
+                tryCompare(session,"waiting",true,500)
+                session.replyToSetup()
+                visit("companionOpen")
+                keyClick(Qt.Key_Select)
+                visit("companionInstallCancel")
+                fullyVisible("companionApprovalTime")
+                keyClick(Qt.Key_Up)
+                visit("companionInstallDetails")
+                verify(control("companionInstallDetails").text.includes(panel.labels[data.id]))
+                keyClick(Qt.Key_Select)
+                focused("companionInstallDetails")
+                keyClick(Qt.Key_Down)
+                visit("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                visit("companionInstallConfirm")
+                fullyVisible("companionApprovalTime")
+                keyClick(Qt.Key_Back)
+                visit("companionOpen")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally {
+                window.width=w
+                window.height=h
+                root.finishColors=colors
+            }
         }
         function test_tvInstall(data) {
             const session=root.appHandoff
