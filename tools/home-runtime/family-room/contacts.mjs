@@ -6,9 +6,13 @@ import { generateKeyPairSync, sign, verify } from 'node:crypto';
 function message(url, nonce, id, request) {
   if (typeof nonce !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(nonce))
     return null;
-  const keys = ['invitation', 'resume', 'ticket', 'dismiss'].filter((key) =>
-    Object.hasOwn(request, key),
-  );
+  const keys = [
+    'invitation',
+    'resume',
+    'ticket',
+    'dismiss',
+    'returning',
+  ].filter((key) => Object.hasOwn(request, key));
   if (keys.length !== 1) return null;
   const mode = keys[0];
   const token = request[mode];

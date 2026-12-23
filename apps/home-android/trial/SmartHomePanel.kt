@@ -86,11 +86,18 @@ internal class SmartHomePanel(
                 else -> "Checking devices…"
             }
         }
-        val upload = if (proposal != null) gyro.beginReview(until) else null
+        // The connection can still be opening when permission ends. Keep
+        // the unsent command tied to this visit and its original expiry.
+        val upload = when {
+            proposal != null -> gyro.beginReview(until)
+            write -> ReviewUpload(until)
+            else -> null
+        }
         val denied = (if (write) "Change unconfirmed. " else "") +
             "Share devices with this phone in Devices on Home."
-        if (write || proposal != null) {
-            watchAccess(PendingGrant.Devices(until, if (write) null else revision)) { erase(denied) }
+        if (upload != null) {
+            val grant = PendingGrant.Devices(until, if (write) null else revision)
+            watchAccess(grant, upload = upload) { erase(denied) }
         }
         Thread {
             val result = runCatching {

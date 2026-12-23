@@ -695,6 +695,47 @@ Item {
             focused("companionOpen")
             compare(session.launches,0)
         }
+        function test_tvDirectApprovalCatalog_data() {
+            return [{tag:"replaced before review",before:true},
+                    {tag:"removed while checking",pending:true},
+                    {tag:"replaced on Install",confirm:true},
+                    {tag:"unrelated change",same:true}]
+        }
+        function test_tvDirectApprovalCatalog(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                session.held="steam"
+                session.deferReview=!!data.pending
+                tv()
+                panel.choose(3)
+                keyClick(Qt.Key_Right)
+                focused("companionOpen")
+                if (!data.before) {
+                    keyClick(Qt.Key_Select)
+                    focused("companionInstallCancel")
+                }
+                if (data.confirm) {
+                    keyClick(Qt.Key_Down)
+                    focused("companionInstallConfirm")
+                }
+                const games=["gog","gogLibrary","heroic"]
+                if (!data.pending) games.push(data.same ? "steam" : "retroarch")
+                root.gardenNavPartners={games:games}
+                wait(0)
+                if (data.same) {
+                    verify(panel.opened && panel.reviewingInstall)
+                    focused("companionInstallCancel")
+                } else {
+                    tryCompare(panel,"visible",false,500)
+                    verify(!panel.reviewingInstall && !session.checkingHeld)
+                    session.replyToHeld(true)
+                    tryCompare(sourceTile,"activeFocus",true)
+                    compare(session.client,"")
+                }
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { root.gardenNavPartners=original }
+        }
         function test_tvChangedDuringReview() {
             const session=root.appHandoff
             session.held="steam"

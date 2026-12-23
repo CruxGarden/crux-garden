@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 23 · Relaunch after a clock change.** The [owner](../../apps/home-desktop/garden-view/agenda.cjs) remembers which reminders were due on the first read. Crossing an old deadline again while quitting must not create another system wakeup. Committing a snooze or reschedule with a new pending occurrence clears that exclusion. See the [persisted schedule check](../../apps/home-desktop/garden-view/household.test.cjs).
+
 **December 23 · Late timer replies.** A short remote timer can expire before the first pending response arrives. If Home was already listening at the deadline, [Qt](../../apps/home-desktop/garden-view/Household.qml) and the [browser](../../apps/home-web/src/TimerBell.ts) ask Home again within the existing 15-second window. Only a confirmed due time and a successful playback claim allow a chime. The [Parity case](../../parity/features/calendar-alerts.json) counts early claims, total claims and chimes.
 
 **December 23 · While Home is running.** [Calendar](../../apps/home-desktop/garden-view/Household.qml) checks the most recent eligible deadline after a pause. An expired earlier timer or a lost retry cannot use up the next reminder’s sound window. The [Qt cases](../../apps/home-desktop/tests/tst_household.qml) keep a pending save intact, retire stale reads and check for one claim. These checks simulate elapsed time and do not establish delivery by the OS during sleep.

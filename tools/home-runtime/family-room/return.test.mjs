@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openTrial } from './trial.mjs';
+
+const button = (p, name) => p.getByRole('button', { name, exact: true });
+const pair = ['Rowan', 'Fern', 'Ash'];
+const together = (page, count) =>
+  page.waitForFunction(
+    (n) =>
+      document.querySelectorAll('video').length === n &&
+      document
+        .querySelector('[role=status]')
+        .textContent.startsWith('Connected'),
+    count,
+  );
+
+async function group(t, standby) {
+  const trial = await openTrial(true, { pair, standby });
+  t.after(async () => {
+    await trial.close();
+    assert.deepEqual(trial.errors, []);
+  });
+  const pages = await Promise.all(pair.map((id) => trial.participant(id)));
+  for (const p of pages) await button(p, 'Codes match').click();
+  for (const p of pages) {
+    if (standby) await button(p, 'Allow Willow to take over').click();
+    await button(p, standby ? 'Hosted' : 'Direct').click();
+    if (p === pages[0]) {
+      await button(p, 'Test mic off').click();
+      await button(p, 'Join with video').click();
+    } else await button(p, 'Audio only').click();
+  }
+  for (const p of pages) await together(p, 3);
+  return pages;
+}
+
+test(
+  'a paired organizer can ask to return while two guests continue on Birch',
+  { timeout: 45000 },
+  async (t) => {
+    const [a, b, c] = await group(t, true);
+    await a.getByText(/Willow ready/).waitFor();
+    const stream = await a
+      .locator('video')
+      .first()
+      .evaluateHandle((v) => v.srcObject);
+    await button(a, 'Leave').click();
+
+    assert.ok(
+      await stream.evaluate((s) =>
+        s.getTracks().every((track) => track.readyState === 'ended'),
+      ),
+    );
+    assert.equal(await button(a, 'Ask to return').count(), 1);
+    await a.keyboard.press('ArrowDown');
+    assert.equal(await a.locator(':focus').innerText(), 'Ask to return');
+    await a.keyboard.press('Enter');
+    for (const p of [b, c]) {
+      await button(p, 'Allow Rowan').waitFor();
+      assert.equal(await button(p, 'Manage people').count(), 0);
+      assert.equal(await p.locator('video').count(), 2);
+    }
+    await button(b, 'Allow Rowan').click();
+    assert.equal(await button(a, 'Audio only').count(), 0);
+    assert.equal(await a.locator('video').count(), 0);
+    await button(c, 'Allow Rowan').click();
+    await button(a, 'Audio only').waitFor();
+    assert.equal(await a.locator(':focus').innerText(), 'Decline');
+    for (const name of ['Test mic off', 'Allow Willow to take over'])
+      assert.equal(await button(a, name).getAttribute('aria-pressed'), 'false');
+    assert.equal(await a.locator('video').count(), 0);
+    assert.equal(await button(a, 'Audio only').isDisabled(), true);
+    await button(a, 'Hosted').click();
+    await button(a, 'Audio only').click();
+    for (const p of [a, b, c]) {
+      await together(p, 3);
+      assert.equal(await p.locator('main').getAttribute('data-host'), 'Birch');
+      assert.equal(await p.getByText(/Willow ready/).count(), 0);
+      assert.equal(await button(p, 'Unmute').count(), 1);
+    }
+    assert.equal(await button(a, 'Manage people').count(), 1);
+    assert.equal(
+      await a
+        .locator('video')
+        .first()
+        .evaluate((v) => v.srcObject.getVideoTracks().length),
+      0,
+    );
+  },
+);
+
+test(
+  'a refusal keeps the direct call private and a removal has no return option',
+  { timeout: 40000 },
+  async (t) => {
+    const [a, b, c] = await group(t, false);
+    await button(c, 'Leave').click();
+    await together(a, 2);
+    await together(b, 2);
+    await button(c, 'Ask to return').click();
+    await button(a, 'Allow Ash').click();
+    await button(b, 'Decline Ash').click();
+    await c.getByText('Invitation closed').waitFor();
+    assert.equal(await c.locator('video,button').count(), 0);
+    for (const p of [a, b]) {
+      await together(p, 2);
+      assert.equal(await p.locator('main').getAttribute('data-host'), 'Direct');
+      assert.equal(await button(p, 'Allow Ash').count(), 0);
+    }
+    await button(a, 'Manage people').click();
+    await button(a, 'Remove Fern').click();
+    await b.getByText('Invitation closed').waitFor();
+    assert.equal(await b.locator('video,button').count(), 0);
+  },
+);
+
+test(
+  'leaving during a return review dismisses the join controls before capture',
+  { timeout: 30000 },
+  async (t) => {
+    const [a, b, c] = await group(t, false);
+    await button(c, 'Leave').click();
+    await together(a, 2);
+    await button(c, 'Ask to return').click();
+    await button(a, 'Allow Ash').click();
+    await button(b, 'Allow Ash').click();
+    await button(c, 'Direct').click();
+    assert.ok(await button(c, 'Join with video').isEnabled());
+    await button(b, 'Leave').click();
+    await c.getByText('Invitation closed').waitFor({ timeout: 4000 });
+    assert.equal(await c.locator('video,button').count(), 0);
+  },
+);

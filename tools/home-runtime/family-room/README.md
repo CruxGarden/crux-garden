@@ -27,6 +27,12 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Come back to a group call
+
+Run `npm start -- 3 --pair --standby` from this directory. Compare the codes on all three screens and join via **Hosted**. In Rowan, choose **Leave**. The others stay in the call. Within a minute, use an arrow and Select on **Ask to return**. Both remaining callers must choose **Allow Rowan** within 30 seconds. Rowan then has 30 seconds to choose a connection and join. The test microphone and standby both start off. No camera starts without a new choice.
+
+Repeat with one person declining. The request ends while the remaining call continues. Removing a guest or forgetting the group prevents return. A brief control interruption still follows the existing reconnect policy. This [exercise](return.test.mjs) requires the original page, Home process and primary gateway. It does not cover restarting a lost Home into a live room.
+
 Run `node --test restart.test.mjs` here with the dependencies above to test a lost organizer. Three disposable Homes use a hosted call with a standby. The organizer process exits with an unfinished profile write. Check that its media stops, both guests stay on Birch and neither inherits organizer controls. The next trial reuses the profiles, requires a fresh invitation and comparison, and starts with no media or standby selected. It then connects over direct audio. This tests a new session after closing the old one. Rejoining the running call after a Home process restart remains separate work.
 
 ### Who can use the invitation

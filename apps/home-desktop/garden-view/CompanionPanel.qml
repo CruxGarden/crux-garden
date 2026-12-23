@@ -269,9 +269,14 @@ C.Popup {
         })
     }
     onRunningChanged:followTVState()
-    onApprovedChanged:if (!approved && reviewingInstall) {
-        reviewingInstall=false
-        followTVState()
+    onApprovedChanged:{
+        // An existing offer can go straight to Install without visiting
+        // Owner setup. Protect that selection across catalog refreshes too.
+        if (approved) setupClient=client
+        else if (reviewingInstall) {
+            reviewingInstall=false
+            followTVState()
+        }
     }
     onInstallingChanged:{
         const sameClient=progressClient===client

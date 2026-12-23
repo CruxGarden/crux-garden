@@ -4,7 +4,7 @@ import java.io.OutputStream
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Only for the text sent by Review. A new panel visit never revives an old upload. */
+/** A one-shot review or confirmed device change. A new visit never revives an old upload. */
 internal class ReviewUpload(
     private val until: Long = Long.MAX_VALUE,
     private val now: () -> Long = System::currentTimeMillis
@@ -45,14 +45,22 @@ internal class PendingAccessCheck(
     private val remove: (Runnable) -> Unit
 ) {
     private var tick: Runnable? = null
+    private var upload: ReviewUpload? = null
 
     fun cancel() {
+        upload?.cancel()
+        upload = null
         tick?.let(remove)
         tick = null
     }
 
-    fun watch(read: (complete: (Boolean?) -> Unit) -> Unit, denied: () -> Unit) {
+    fun watch(
+        read: (complete: (Boolean?) -> Unit) -> Unit,
+        upload: ReviewUpload? = null,
+        denied: () -> Unit
+    ) {
         cancel()
+        this.upload = upload
         val timer = object : Runnable {
             private var reading = false
             override fun run() {

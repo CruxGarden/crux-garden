@@ -77,8 +77,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
     }
 
     fun call(path:String,body:JSONObject?=null):JSONObject = call(path,body,null)
-    internal fun call(path:String,body:JSONObject?,review:ReviewUpload?):JSONObject = call(path,body,review,null)
-    private fun call(path:String,body:JSONObject?,review:ReviewUpload?,historyHeader:String?):JSONObject{
+    internal fun call(path:String,body:JSONObject?,upload:ReviewUpload?):JSONObject = call(path,body,upload,null)
+    private fun call(path:String,body:JSONObject?,upload:ReviewUpload?,historyHeader:String?):JSONObject{
         val trust=object:X509TrustManager{
             override fun getAcceptedIssuers()=emptyArray<X509Certificate>()
             override fun checkClientTrusted(chain:Array<X509Certificate>,authType:String){throw CertificateException()}
@@ -109,8 +109,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 val bytes=body.toString().toByteArray()
                 // A buffered POST can be retried after a lost response.
                 if(path=="/api/lights" || path=="/api/agenda" || path=="/api/shelf")conn.setFixedLengthStreamingMode(bytes.size)
-                if (review == null) conn.outputStream.use{it.write(bytes)}
-                else review.send(bytes) { conn.outputStream }
+                if (upload == null) conn.outputStream.use{it.write(bytes)}
+                else upload.send(bytes) { conn.outputStream }
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)
             return JSONObject(conn.inputStream.bufferedReader().use{it.readText()})

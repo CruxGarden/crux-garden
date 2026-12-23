@@ -69,7 +69,12 @@ internal abstract class HouseholdPanel(
         { timer, delay -> postDelayed(timer, delay) }, { removeCallbacks(it) }
     )
 
-    protected fun watchAccess(grant: PendingGrant, onRefusal: (Int?) -> Unit = {}, denied: () -> Unit) {
+    protected fun watchAccess(
+        grant: PendingGrant,
+        onRefusal: (Int?) -> Unit = {},
+        upload: ReviewUpload? = null,
+        denied: () -> Unit
+    ) {
         accessCheck.watch({ complete ->
             Thread {
                 val result = runCatching {
@@ -86,7 +91,7 @@ internal abstract class HouseholdPanel(
                     complete(if (refused) false else result.getOrNull())
                 }
             }.start()
-        }, denied)
+        }, upload, denied)
     }
 
     protected var active = false

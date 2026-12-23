@@ -12,7 +12,7 @@ function moveFocus(key) {
   const buttons = [...document.querySelectorAll('.room button:enabled')];
   const active = document.activeElement;
   if (!buttons.includes(active)) {
-    document.querySelector('#decline, #mute')?.focus();
+    document.querySelector('#decline, #mute, #return')?.focus();
     return;
   }
   const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -164,7 +164,8 @@ function Visit() {
     const active = document.activeElement;
     if (active.matches('.room button:enabled')) {
       active.scrollIntoView({ block: 'nearest' });
-    } else if (review) document.querySelector('#decline')?.focus();
+    } else if (review || view.returning)
+      document.querySelector('#decline')?.focus();
     else if (view.ended) {
       document.querySelector('[role="status"]').focus();
     } else if (view.id) {
@@ -175,6 +176,14 @@ function Visit() {
   useLayoutEffect(() => {
     if (forget) document.querySelector('#keep')?.focus();
   }, [forget]);
+  useEffect(() => {
+    if (!view.canAsk) return;
+    const timer = setTimeout(
+      () => set((v) => ({ ...v, canAsk: false })),
+      60000,
+    );
+    return () => clearTimeout(timer);
+  }, [view.canAsk]);
   const call = conn.current;
   const sky = lightingAt(new Date().getHours());
   return (
@@ -200,6 +209,36 @@ function Visit() {
             (view.host === 'Direct' ? 'Direct' : 'Hosted by ' + view.host)}
         {view.host && view.backup && ' · Backup ' + view.backup}
       </div>
+      {view.canAsk && (
+        <div className="buttons">
+          <button
+            id="return"
+            onClick={() => {
+              const next = call.ask();
+              if (!next) return;
+              conn.current = next;
+              setManage(false);
+              setMicrophone(false);
+              setAllowBackup(false);
+              select(null);
+              set({
+                status: 'Waiting for everyone',
+                peers: [],
+                returning: true,
+              });
+            }}
+          >
+            Ask to return
+          </button>
+        </div>
+      )}
+      {view.returning && (
+        <div className="buttons">
+          <button id="decline" onClick={() => call.leave()}>
+            Cancel
+          </button>
+        </div>
+      )}
       {review && (
         <div className="invite">
           <h2>
@@ -263,6 +302,7 @@ function Visit() {
           <p>
             {
               {
+                null: 'Choose how to connect again.',
                 Auto: 'Direct or through Birch or Willow',
                 Direct: 'Only between participants',
                 Hosted: 'Only through Birch or Willow',
@@ -290,6 +330,7 @@ function Visit() {
               Decline
             </button>
             <button
+              disabled={!policy}
               onClick={() =>
                 call.join(
                   (id) => synthetic(id, false),
@@ -303,6 +344,7 @@ function Visit() {
             </button>
             <button
               className="primary"
+              disabled={!policy}
               onClick={() =>
                 call.join(
                   (id) => synthetic(id, true),
@@ -319,6 +361,17 @@ function Visit() {
       )}
       {view.stream && !forget && (
         <>
+          {view.question && (
+            <div key={view.question.key} className="buttons">
+              <span>{view.question.id} wants to return</span>
+              <button onClick={() => call.vote(view.question.key, false)}>
+                Decline {view.question.id}
+              </button>
+              <button onClick={() => call.vote(view.question.key, true)}>
+                Allow {view.question.id}
+              </button>
+            </div>
+          )}
           <div className="tiles">
             <Tile id="You" stream={view.stream} />
             {view.peers.map(([id, stream]) => (

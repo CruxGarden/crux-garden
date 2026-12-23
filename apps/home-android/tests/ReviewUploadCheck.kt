@@ -104,4 +104,40 @@ private fun pendingAccess() {
     access.cancel()
     replies.removeAt(0)(false)
     check(denials == 1 && timers.isEmpty() && replies.isEmpty())
+
+    // The UI has confirmed a change, but obtaining the connection's output
+    // stream is still pending. A fresh grant cannot revive an old command.
+    val sink = ByteArrayOutputStream()
+    val command = "temperature".toByteArray()
+    fun changing() = ReviewUpload(until) { until - 1 }.also { upload ->
+        access.watch({ replies.add(it) }, upload) { denials++ }
+    }
+    val blocked = changing()
+    val refused = runCatching {
+        blocked.send(command) {
+            tick()
+            replies.removeAt(0)(false)
+            watch()
+            sink
+        }
+    }
+    check(refused.exceptionOrNull() is CancellationException && sink.size() == 0 && denials == 2)
+
+    val interrupted = changing()
+    val closed = runCatching {
+        interrupted.send(command) {
+            access.cancel()
+            sink
+        }
+    }
+    check(closed.exceptionOrNull() is CancellationException && sink.size() == 0 && timers.isEmpty())
+
+    val approved = changing()
+    approved.send(command) {
+        tick()
+        replies.removeAt(0)(true)
+        sink
+    }
+    access.cancel()
+    check(sink.toByteArray().contentEquals(command) && timers.isEmpty() && denials == 2)
 }

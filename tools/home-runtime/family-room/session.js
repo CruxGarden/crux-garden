@@ -3,7 +3,8 @@ import { connectDirect } from './mesh.js';
 
 // One participant, one capture lifetime, at most one audible route.
 // Candidate routes are verified offscreen, then swapped as a unit.
-export function session(invitation, update, control) {
+export function session(invitation, update, control, requestReturn) {
+  let returnPass;
   let socket, resume, retry, deadline, silence;
   let controlUrl = control?.urls[0] ?? 'ws://' + location.host + '/room';
   let backupUrl,
@@ -93,9 +94,22 @@ export function session(invitation, update, control) {
     clearTimeout(deadline);
     resume = standbyTicket = null;
     socket.close(1000);
+    const canAsk =
+      reason === 'Visit ended' &&
+      returnPass &&
+      !state.suspended &&
+      !state.changing &&
+      state.peers.length >= 2;
     reset();
     source?.stop();
-    patch({ ended: true, standbyReady: false, stream: null, status: reason });
+    patch({
+      ended: true,
+      standbyReady: false,
+      stream: null,
+      status: reason,
+      question: null,
+      canAsk: !!canAsk,
+    });
   }
   async function prepare(msg) {
     if (removing && msg.members.some((member) => member.id === removing))
@@ -168,7 +182,7 @@ export function session(invitation, update, control) {
         ? { id: state.id, ticket: standbyTicket }
         : resume
           ? { id: state.id, resume, epoch: current?.epoch }
-          : { invitation };
+          : (requestReturn ?? { invitation });
       const proof = await window.proveVisit(channel.url, nonce, request);
       if (ended || channel !== socket || channel.readyState !== WebSocket.OPEN)
         return;
@@ -196,6 +210,7 @@ export function session(invitation, update, control) {
           status: 'Reconnecting · Media paused',
           changing: true,
           suspended: true,
+          question: null,
         });
       }
       // Give the original gateway the first chance to resume this seat.
@@ -232,6 +247,7 @@ export function session(invitation, update, control) {
       if (msg.type === 'granted') {
         watchControl();
         resume = msg.resume;
+        returnPass = msg.returnPass;
         if (takeOver) {
           controlUrl = backupUrl;
           approvedBackup = false;
@@ -252,7 +268,12 @@ export function session(invitation, update, control) {
         }
         return;
       }
+      if (msg.type === 'returnRequest' && !removing)
+        patch({ question: { id: msg.id, key: msg.key } });
+      if (msg.type === 'returnClosed' && state.question?.key === msg.key)
+        patch({ question: null });
       if (msg.type === 'invited') {
+        if (requestReturn) clearTimeout(silence);
         if (control) {
           if (msg.backup !== control.backup) return leave('Gateway changed');
           backupUrl = control.urls[1];
@@ -301,6 +322,8 @@ export function session(invitation, update, control) {
       }
     };
   }
+  if (requestReturn)
+    silence = setTimeout(() => leave('Request expired'), 35000);
   connect();
   return {
     join(capture, policy, allowBackup = false, microphone = false) {
@@ -328,6 +351,17 @@ export function session(invitation, update, control) {
       patch({ muted });
     },
     leave,
+    ask() {
+      if (!ended || !state.canAsk || !returnPass) return;
+      const request = { id: state.id, returning: returnPass };
+      returnPass = null;
+      return session(null, update, control, request);
+    },
+    vote(key, allow) {
+      if (ended || deadline || state.question?.key !== key) return;
+      send({ type: 'returnVote', key, allow });
+      patch({ question: null });
+    },
     move: (host) => send({ type: 'move', host }),
     remove(id) {
       // Even if the primary dies before acknowledging the removal, never

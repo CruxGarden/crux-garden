@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SupervisedRoom } from './supervisor.mjs';
+import { returnControl } from './return-control.mjs';
 import { verified } from './contacts.mjs';
 import { startHost } from './host.mjs';
 
@@ -106,33 +107,43 @@ export async function startTrial({
   const room = new SupervisedRoom(hosts, () => {
     for (const seat of sessions.values()) end(seat, 1011);
   });
+  const returns = returnControl(room, sessions);
+  // Someone may already have permission and still be choosing media.
+  // Close that prompt as soon as the people who agreed are no longer here.
+  function dropReviews() {
+    for (const seat of sessions.values()) if (seat.reviewed) end(seat, 4003);
+  }
   // Only a fully committed roster with unanimous permission gets a standby.
   function withdraw() {
+    returns.changed();
+    dropReviews();
     if (!backup) return;
     backup.checkpoint(null);
     room.broadcast({ type: 'standby' });
   }
-  if (backup)
-    room.onCommit = (epoch) => {
-      if (
-        room.members.size < 2 ||
-        ![...room.members.values()].every((m) => m.approvedBackup)
-      )
-        return;
-      const roster = [...room.members.values()].map(
-        ({ id, video, allowDirect, allowed }) => ({
-          id,
-          video,
-          allowDirect,
-          allowed,
-          pin: sessions.get(id).pin,
-          ticket: randomBytes(32).toString('base64url'),
-        }),
-      );
-      backup.checkpoint({ epoch, roster });
-      for (const { id, ticket } of roster)
-        sessions.get(id).send({ type: 'standby', ticket });
-    };
+  room.onCommit = (epoch) => {
+    dropReviews();
+    returns.settled();
+    if (!backup) return;
+    if (
+      room.members.size < 2 ||
+      ![...room.members.values()].every((m) => m.approvedBackup)
+    )
+      return;
+    const roster = [...room.members.values()].map(
+      ({ id, video, allowDirect, allowed }) => ({
+        id,
+        video,
+        allowDirect,
+        allowed,
+        pin: sessions.get(id).pin,
+        ticket: randomBytes(32).toString('base64url'),
+      }),
+    );
+    backup.checkpoint({ epoch, roster });
+    for (const { id, ticket } of roster)
+      sessions.get(id).send({ type: 'standby', ticket });
+  };
   function end(seat, code) {
     if (!seat || sessions.get(seat.id) !== seat) return;
     sessions.delete(seat.id);
@@ -140,8 +151,11 @@ export async function startTrial({
     seat.resume = null;
     for (const [token, prior] of tickets)
       if (prior.id === seat.id) tickets.delete(token);
-    if (room.members.has(seat.id)) withdraw();
-    room.leave(seat.id);
+    if (room.members.has(seat.id)) {
+      room.leave(seat.id);
+      withdraw();
+      if (code === 1000) returns.departed(seat);
+    }
     seat.ws?.close(code);
   }
   let address;
@@ -149,6 +163,7 @@ export async function startTrial({
   async function close() {
     if (closed) return;
     closed = true;
+    returns.changed();
     const stopping = room.close();
     for (const seat of sessions.values()) end(seat, 1001);
     for (const sock of sockets.clients) sock.terminate();
@@ -243,18 +258,38 @@ export async function startTrial({
           seat.send({ type: 'ping', check: outstanding });
         }, 2000);
         seat.resume = randomBytes(32).toString('base64url');
-        seat.send({ type: 'granted', resume: seat.resume, keptEpoch });
+        if (secure && !standby)
+          seat.returnPass = randomBytes(32).toString('base64url');
+        seat.send({
+          type: 'granted',
+          resume: seat.resume,
+          keptEpoch,
+          returnPass: seat.returnPass,
+        });
       }
+      function invited(id, pin) {
+        bind(id, pin);
+        seat.send({
+          type: 'invited',
+          id,
+          owner: id === names[0],
+          backup: backup?.url,
+        });
+      }
+      let finishReturn;
       const timeout = setTimeout(() => ws.terminate(), 5000);
       ws.on('close', (code) => {
         clearTimeout(timeout);
         clearInterval(pulse);
+        if (finishReturn) returns.cancel(finishReturn);
         if (seat?.ws !== ws) return;
         if (code !== 1006 || !seat.resume || !room.members.has(seat.id))
-          return end(seat, 1000);
+          return end(seat, code === 1000 ? 1000 : 4003);
         // Only a broken transport gets a grace period. A departure or
         // removal revokes the seat immediately, including during the gap.
         seat.ws = null;
+        returns.changed();
+        dropReviews();
         seat.expires = performance.now() + 5000;
         seat.timer = setTimeout(() => end(seat, 4003), 5000);
       });
@@ -342,6 +377,26 @@ export async function startTrial({
                 reject();
               return;
             }
+            if (msg.returning !== undefined) {
+              if (!secure || !Object.hasOwn(contacts, msg.id)) return reject();
+              waiting = true;
+              finishReturn = (snapshot) => {
+                if (ws.readyState !== ws.OPEN) return;
+                if (
+                  !snapshot ||
+                  sessions.has(msg.id) ||
+                  !Object.hasOwn(contacts, msg.id)
+                )
+                  return reject();
+                waiting = false;
+                invited(msg.id, contacts[msg.id]);
+                seat.reviewed = snapshot;
+                finishReturn = null;
+                seat.timer = setTimeout(reject, 30000);
+              };
+              if (!returns.ask(url, nonce, msg, finishReturn)) return reject();
+              return;
+            }
             const invite = tickets.get(msg.invitation);
             if (
               !invite ||
@@ -351,19 +406,14 @@ export async function startTrial({
             )
               return reject();
             tickets.delete(msg.invitation);
-            const id = invite.id;
-            bind(id, invite.pin);
-            seat.send({
-              type: 'invited',
-              id,
-              owner: id === names[0],
-              backup: backup?.url,
-            });
+            invited(invite.id, invite.pin);
             return;
           }
           const { id } = seat;
           if (seat.ws !== ws || sessions.get(id) !== seat) return reject();
-          if (msg.type === 'pong') {
+          if (msg.type === 'returnVote') {
+            returns.vote(seat, msg);
+          } else if (msg.type === 'pong') {
             if (!outstanding || msg.check !== outstanding) return;
             lastReply = performance.now();
             seat.send({ type: 'received', check: outstanding });
@@ -374,6 +424,9 @@ export async function startTrial({
               !['Auto', 'Direct', 'Hosted'].includes(msg.policy)
             )
               return reject();
+            if (seat.reviewed && !returns.valid(seat.reviewed)) return reject();
+            clearTimeout(seat.timer);
+            seat.reviewed = null;
             const joined = room.join({
               id,
               video: msg.video,
@@ -427,6 +480,7 @@ export async function startTrial({
   }
   // Revoke both unused invitations and any active or disconnected seat.
   function revoke(id) {
+    returns.revoke(id);
     withdrawn.add(id);
     delete contacts[id];
     for (const [key, invitation] of tickets)

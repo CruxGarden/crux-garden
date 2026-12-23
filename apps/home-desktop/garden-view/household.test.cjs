@@ -1412,6 +1412,30 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
     10,
   );
   assert.deepEqual(await quit(true, clock), [start / 1000 + 9]);
+
+  // The old deadlines pass again during shutdown after a clock
+  // correction. Even the browser's earlier chime is still marked due.
+  clock = start - 1000;
+  await restart();
+  assert.equal((await web('agenda', list)).due.length, 10);
+  clock = start + 5500;
+  assert.deepEqual(await quit(true, start + 550), [start / 1000 + 9]);
+
+  // A snooze of a restored reminder can still cross the next shutdown.
+  await restart();
+  const previous = await web('agenda', list);
+  const snoozed = previous.due.find((item) => item.at === start + 600);
+  await native('agenda', {
+    op: 'snooze',
+    id: snoozed.id,
+    occurrence: snoozed.occurrence,
+    at: start + 7000,
+  });
+  clock = start + 7500;
+  assert.deepEqual(await quit(true, start + 6500), [
+    start / 1000 + 7,
+    start / 1000 + 9,
+  ]);
 });
 
 test('private pipe returns only the requested alarm instants at EOF', async t => {

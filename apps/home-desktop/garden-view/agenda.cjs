@@ -325,6 +325,7 @@ function createAgenda({ db, profile, now = Date.now }) {
   // A save for the same instant can commit after a successful claim.
   // Remember the instant independently of item IDs and dismissal.
   const played = new Set();
+  let dueOnOpen;
   async function execute(input, allowed, onCommit) {
     check(allowed(), 'Calendar access ended.');
     check(
@@ -366,6 +367,9 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
+    // Read before the first tick advances anything. After a clock rollback
+    // a delivery from the last session can cross its deadline again on quit.
+    dueOnOpen ??= new Set(state.items.filter((s) => s.due).map((s) => s.id));
     if (input.op === 'chime') {
       const { deadlines } = input;
       check(
@@ -444,6 +448,8 @@ function createAgenda({ db, profile, now = Date.now }) {
     } else if (!poll) changed = change(state, input, stamp) || changed;
     if (changed) {
       await db.putSetting(key, JSON.stringify(state));
+      // A snooze or reschedule keeps the ID but starts a new delivery.
+      for (const item of state.items) if (!item.due) dueOnOpen.delete(item.id);
       // Wake the local console after storage commits. Polls can advance
       // occurrences too, but must never set off a chain of refreshes.
       if (!poll) onCommit?.();
@@ -488,7 +494,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       if (
         item.kind !== 'reminder' ||
         item.at <= since ||
-        (item.due && item.at > current) ||
+        (item.due && (item.at > current || dueOnOpen.has(item.id))) ||
         // After a clock rollback, a later save for an already played
         // instant may still be pending. Deduplicate before rounding to UTC seconds.
         played.has(item.at)

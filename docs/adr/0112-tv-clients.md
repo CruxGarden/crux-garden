@@ -4,7 +4,7 @@
 
 ## Decision
 
-**December 23 · Staying on the right app.** The [owner console](../../os/poc/approve-client) must keep the app name, return keys and cancellation instructions visible together while waiting for the TV. Reserve the cursor row, check again after printing and withdraw the offer if the console shrinks too far during printing. The [size tests](../../os/poc/test_approve_client.py) cover each client and a resize before confirmation. A later resize during the wait is still untested.
+**December 23 · Staying on the right app.** The [owner console](../../os/poc/approve-client) must keep the app name, return keys and cancellation instructions visible together while waiting for the TV. Reserve the cursor row, check again after printing and withdraw the offer if the console shrinks too far during printing. The [size tests](../../os/poc/test_approve_client.py) cover each client and a resize before confirmation. The helper also rechecks during the wait and before completing approval.
 
 **December 23 · Returning to setup.** If the viewer changes windows while focused on Owner setup or View installation, keep OK on that action while it remains visible. The [remote checks](../../apps/home-desktop/tests/tst_heroic.qml) cover expired approvals and a pending installation on another shelf. Returning must neither launch a game nor run an installer.
 
@@ -41,6 +41,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 **December 23 · Resume in the original panel.** A viewer can also return with Guide and leave the original panel open. Keep track of the focused Resume action through a temporary loss of the client window. If the client exits before the viewer activates Resume, put focus on the read-only result. Down then selects the previous game or the appropriate launcher action. Respect an explicit move to Back. An accepted Resume ends that protection so ordinary exits can still return directly to the prior selection. The [controller fixture](../../apps/home-desktop/tests/tst_heroic.qml) covers all four clients and a 260 × 182 viewport.
 
 ## Single installation approval
+
+**December 23 · Catalog changes during review.** Remember the selected client even when an offer opens directly at Install. If that client changes or disappears, close the stale review and return focus to its original tile. Keep the review open for unrelated catalog changes. Covered by the [Qt checks](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 23 · Owner instructions must stay visible.** The [approval helper](../../os/poc/approve-client) withdraws the offer if the owner console shrinks below the space required for the printed steps. Check while waiting, on requests and after the final installation check. Resizing never extends the deadline. Enlarge the console and start a fresh review.
 
