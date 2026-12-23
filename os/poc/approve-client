@@ -31,13 +31,18 @@ def require(condition, message='The system source or installation failed the saf
         raise Refused(message)
 
 
+def boottime():
+    # The three-minute owner consent window includes time asleep.
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 def request(peer, deadline):
     # The client must half-close. A prefix followed by another line, a partial
     # frame, or a peer trickling bytes until expiry never starts an install.
     data = b''
-    until = min(deadline, time.monotonic() + 2)
+    until = min(deadline, boottime() + 2)
     while len(data) <= 64:
-        remaining = until - time.monotonic()
+        remaining = until - boottime()
         if remaining <= 0:
             break
         peer.settimeout(remaining)
@@ -50,19 +55,21 @@ def request(peer, deadline):
 
 def serve(listener, uid, key, recheck):
     token = f'{key} {secrets.token_hex(16)}\n'.encode('ascii')
-    deadline = time.monotonic() + LIFETIME
-    while (remaining := deadline - time.monotonic()) > 0:
-        listener.settimeout(remaining)
+    deadline = boottime() + LIFETIME
+    while (remaining := deadline - boottime()) > 0:
+        # Socket timeouts can pause during suspend. Release the lock
+        # promptly on wake even if nobody has returned to Home yet.
+        listener.settimeout(min(remaining, 2))
         try:
             peer, _ = listener.accept()
         except TimeoutError:
-            break
+            continue
         with peer:
             try:
                 _, sender, _ = struct.unpack('3i', peer.getsockopt(
                     socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
                 line = request(peer, deadline) if sender == uid else b''
-                if line == b'STATUS\n' and time.monotonic() < deadline:
+                if line == b'STATUS\n' and boottime() < deadline:
                     peer.sendall(b'OFFER ' + token)
                     continue
                 if not secrets.compare_digest(line, b'INSTALL ' + token):
@@ -74,7 +81,7 @@ def serve(listener, uid, key, recheck):
             # fails. Never retry an ambiguous install or release a second one.
             try:
                 recheck()
-                require(time.monotonic() < deadline)
+                require(boottime() < deadline)
             except Exception:
                 peer.sendall(b'DENIED\n')
                 return False

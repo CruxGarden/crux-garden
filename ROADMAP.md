@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Slow Home recovery](os/poc/README.md#check-update-recovery).** Startup and offline playback checks now allow a delayed local API reply within their original deadline. Both passed with an 11-second delay. The TV app installer also counts time asleep against the owner's three-minute approval. Check the new ARM and x86 runs before qualifying a build for hardware.
+
 **December 22 · [Install a TV client](os/poc/README.md#optional-game-and-media-clients-on-tv).** The owner can review one install of Heroic, Steam, RetroArch or Jellyfin Desktop from the administrator console. The viewer has three minutes to confirm in Home and opens the app separately. A signed offline test package installed on Fedora 44. Test real packages and controller navigation on a booted TV next. Owner setup and approval still need a keyboard.
 
 **December 22 · [TV controller check](os/poc/README.md#pair-a-controller).** Test USB or Bluetooth buttons in Settings before playing. The check distinguishes the stick, D-pad, Start and Guide. Validate real controller models separately. For owner-approved installation, evaluate a single-use approval of one resolved Flatpak transaction with administrator review outside the shared TV session. Recheck installed state before offering a separate launch action. Controller-only owner authentication remains an open design question.

@@ -54,6 +54,13 @@ class Peer:
 
 
 class OfferTests(unittest.TestCase):
+    def setUp(self):
+        # The host test runner may be macOS. Only Fedora runs the helper.
+        if not hasattr(approval.time, 'CLOCK_BOOTTIME'):
+            clock = patch.object(approval.time, 'CLOCK_BOOTTIME', approval.time.CLOCK_MONOTONIC, create=True)
+            clock.start()
+            self.addCleanup(clock.stop)
+
     def send(self, *peers, recheck=lambda: None):
         listener = Mock()
         listener.accept.side_effect = [(p, None) for p in peers] + [TimeoutError()]
@@ -77,7 +84,9 @@ class OfferTests(unittest.TestCase):
                  Peer(INSTALL.replace(TOKEN, b'b' * 32)), Peer(INSTALL + b'\x00'),
                  Peer(INSTALL + INSTALL), Peer(b'x' * 1024)]
         verify = Mock()
-        self.assertFalse(self.send(*peers, recheck=verify))
+        # End the offer after the final rejection.
+        with patch.object(approval, 'boottime', side_effect=lambda: 191 if peers[-1].closed else 10):
+            self.assertFalse(self.send(*peers, recheck=verify))
         self.assertTrue(all(p.reply == b'DENIED\n' and p.closed for p in peers))
         verify.assert_not_called()
 
@@ -86,10 +95,27 @@ class OfferTests(unittest.TestCase):
             peer = Peer(INSTALL)
             self.assertFalse(self.send(peer, recheck=Mock(side_effect=error)))
             self.assertEqual(peer.reply, b'DENIED\n')
-        with patch.object(approval.time, 'monotonic', return_value=10) as clock:
+        with patch.object(approval, 'boottime', return_value=10) as clock:
             peer = Peer(INSTALL)
             self.assertFalse(self.send(peer, recheck=lambda: setattr(clock, 'return_value', 190)))
             self.assertEqual(peer.reply, b'DENIED\n')
+
+    def test_suspend_expires_the_review_even_if_monotonic_time_stops(self):
+        # The TV sleeps after selection but before the source recheck ends.
+        clock = Mock(return_value=10)
+        with patch.object(approval, 'time', SimpleNamespace(
+                CLOCK_BOOTTIME=7, clock_gettime=clock, monotonic=lambda: 10)):
+            peer = Peer(INSTALL)
+            self.assertFalse(self.send(peer, recheck=lambda: setattr(clock, 'return_value', 191)))
+            self.assertEqual(peer.reply, b'DENIED\n')
+            clock.assert_called_with(7)
+
+    def test_idle_offer_releases_lock_promptly_after_waking(self):
+        listener = Mock()
+        with patch.object(approval, 'boottime', side_effect=[10, 10, 191]):
+            listener.accept.side_effect = TimeoutError()
+            self.assertFalse(approval.serve(listener, UID, 'heroic', Mock()))
+        listener.settimeout.assert_called_once_with(2)
 
     def test_another_owner_cannot_replace_live_offer(self):
         with patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID, pw_gid=UID)), \

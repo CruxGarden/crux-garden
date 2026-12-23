@@ -18,7 +18,7 @@ check_home() {
   # ARM builders emulate the entire Qt and Node journey.
   if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then deadline=480; fi
   timeout "$deadline" podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
-    -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software \
+    -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software -e QT_FORCE_STDERR_LOGGING=1 \
     -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
     ${video:+-i} --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
       status=$?

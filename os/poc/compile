@@ -13,7 +13,7 @@ cmake --install out --prefix "$PWD/payload/usr"
 gyro="$PWD/payload/usr/libexec/crux-home/gyro"
 "$gyro" --check-home-service
 (
-  export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+  export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1
   "$gyro" --check-home-navigation --check-transfer-resume --check-document-reader --ai-off --silent
   "$gyro" --check-home-navigation --check-companions --ai-off --silent --reduce-motion
   "$gyro" --check-home-navigation --check-startup --ai-off --silent

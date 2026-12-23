@@ -361,6 +361,12 @@ public:
         return true;
     }
 #ifdef HOME_SERVICE
+    // The opening notice leaves a single unnumbered reply outstanding.
+    // Disconnects and ordinary route errors must still end a probe.
+    bool openingDelayed() const {
+        return awaitingHello && !connected && current.route.isEmpty() &&
+               message == QStringLiteral("Home is still opening");
+    }
     void requestTimedOut() {
         if (awaitingHello) return fail("Home is still opening");
         fail();

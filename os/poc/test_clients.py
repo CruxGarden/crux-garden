@@ -325,6 +325,8 @@ fi
                 self.assertIn(f'--arch {arch} --network=none --user greetd ', check)
                 self.assertIn('QT_QPA_PLATFORM=offscreen', check)
             self.assertIn(f'--arch {arch} --network=none --user greetd ', media)
+            for recovery in (media, startup):
+                self.assertIn(' -e QT_FORCE_STDERR_LOGGING=1 ', recovery)
             self.assertIn(' -i ', media)
             self.assertEqual((self.kit / 'frames').read_bytes(), b'silent-frames')
             self.assertTrue(media.endswith('/gyro fixture --check-home-navigation --check-transfer-resume '

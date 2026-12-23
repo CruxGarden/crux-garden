@@ -48,15 +48,12 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         deadline.start();
         while (deadline.elapsed() < 30000) {
             QCoreApplication::processEvents();
-#if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
-            // Cold Rosetta launches from the mounted image can outlast the
-            // opening notice. Keep waiting for the same hello within this
-            // check's original deadline. Never replay a navigation or edit.
-            if (nav.route().isEmpty() && nav.error()==QStringLiteral("Home is still opening")) {
-                qInfo() << "Waiting for the first Home reply" << deadline.elapsed() << "ms";
-                nav.retry();
+            // Cold starts under emulation can outlast the opening notice.
+            // Only the original hello may finish within this wait's deadline.
+            if (nav.openingDelayed()) {
+                QThread::msleep(5);
+                continue;
             }
-#endif
             if (!nav.error().isEmpty() || !call("tick", {1.0/30})) break;
             if (!nav.busy() && ready()) return true;
             QThread::msleep(5);
@@ -2386,23 +2383,32 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         // pane models before looking up the imported originals by name.
         if (QCoreApplication::arguments().contains("--check-transfer-resume")) {
             QPointer<QObject> oldMap(atlas), oldPane(pane);
-            if (exports.size()!=7) {
-                qWarning()<<"Reader restart expected seven sample originals, got"<<exports.size();
+            QElapsedTimer restart;
+            restart.start();
+            const auto restartFailed=[&](const char *stage) {
+                qWarning()<<"Reader restart failed at"<<stage<<restart.elapsed()<<"ms"
+                          <<"originals"<<exports.size()<<"old map"<<bool(oldMap)<<"old pane"<<bool(oldPane)
+                          <<"error"<<nav.error()<<"busy"<<nav.busy()<<"status"<<nav.page().value("status")
+                          <<"shown"<<window->property("shownTab")<<"visibility"<<window->property("tabVisibility");
                 return 244;
-            }
-            if (!files.interruptTestService(profile)) {
-                qWarning()<<"Could not interrupt the disposable Home service after playback";
-                return 244;
-            }
+            };
+            if (exports.size()!=7) return restartFailed("sample inventory");
+            if (!files.interruptTestService(profile)) return restartFailed("interrupt");
+            // waitForFinished delivers the disconnect synchronously. Retry
+            // must start a new owner, never refresh the previous route.
+            if (nav.error().isEmpty() || nav.busy()) return restartFailed("disconnect");
             nav.retry();
+            // The ordinary wait calls its predicate only once navigation
+            // is idle. Drain the retired loaders before pumping the new
+            // owner's replies, even when its first hello takes a while.
+            QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
             if (!wait([&]{
                 QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
                 return !oldMap && !oldPane && nav.page().value("status")=="ready";
-            }) || !settled(0)) {
-                qWarning()<<"Reader restart did not restore Home"<<"old map"<<bool(oldMap)
-                          <<"old pane"<<bool(oldPane)<<"status"<<nav.page().value("status");
-                return 244;
-            }
+            })) return restartFailed(nav.route().isEmpty() ? "owner handshake" :
+                                     oldMap || oldPane ? "pane teardown" : "Home page");
+            if (!settled(0)) return restartFailed("Home transition");
+            qInfo()<<"Reader restart restored Home after"<<restart.elapsed()<<"ms";
             // Only the split export has a capture date in 2001. Find that
             // original without carrying the query into ordinary navigation.
             {

@@ -133,6 +133,8 @@ static int checkHomeStartup(const QTemporaryDir &profile, HomeStartup &startup, 
         }
     };
     const auto recover = [&](int key, int id, bool lateDirectory=false) {
+        QElapsedTimer elapsed;
+        elapsed.start();
         int resets=0, repliesReceived=0;
         QObject attempts;
         QObject::connect(&nav,&GardenNavigation::resettingSession,&attempts,[&]{ ++resets; });
@@ -155,9 +157,17 @@ static int checkHomeStartup(const QTemporaryDir &profile, HomeStartup &startup, 
                 nav.page().value("status")!="ready" || !nav.error().isEmpty() ||
                 !QDir(profile.path()).mkdir("run")) return false;
         }
-        if (!nav.error().isEmpty() || !wait([&]{return QFile::exists(marker) || !nav.error().isEmpty();}) ||
+        // On the final restart leave the opening notice up, even on fast
+        // builders. The original reply must recover without another Retry.
+        if (!lateDirectory) {
+            nav.requestTimedOut();
+            if (!nav.openingDelayed() || !retry->isVisible() || QFile::exists(marker)) return false;
+        }
+        const auto terminalError = [&] { return !nav.error().isEmpty() && !nav.openingDelayed(); };
+        if (terminalError() || !wait([&]{return QFile::exists(marker) || terminalError();}) ||
             !nav.error().isEmpty() || nav.page().value("status")!="ready") {
-            qWarning() << "Retry did not reopen Home" << key;
+            qWarning() << "Retry did not reopen Home" << key << elapsed.elapsed() << "ms"
+                       << "error" << nav.error() << "resets" << resets << "replies" << repliesReceived;
             return false;
         }
         bool saved=false, disabled=false;
@@ -198,7 +208,14 @@ static int checkHomeStartup(const QTemporaryDir &profile, HomeStartup &startup, 
     QElapsedTimer grace;
     grace.start();
     if (!wait([&]{return QFile::exists(marker) || grace.elapsed()>=2500;}) ||
-        QFile::exists(marker) || !recover(Qt::Key_Return,9102)) return 52;
+        QFile::exists(marker)) {
+        qWarning() << "Stopped service published readiness during the grace period";
+        return 52;
+    }
+    if (!recover(Qt::Key_Return,9102)) {
+        qWarning() << "Final startup recovery failed" << nav.error() << "busy" << nav.busy();
+        return 52;
+    }
     qInfo() << "Home recovered a saved note with AI off before and after first display";
     std::puts("home-startup-recovery-v3");
     return 0;
