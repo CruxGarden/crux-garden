@@ -1,0 +1,71 @@
+import { chromium } from 'playwright';
+import { pathToFileURL } from 'node:url';
+import { startTrial, names } from './server.mjs';
+
+export async function openTrial(headless = true) {
+  const server = await startTrial();
+  let browser;
+  try {
+    browser = await chromium.launch({
+      headless,
+      args: [
+        '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding',
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+      ],
+    });
+  } catch (e) {
+    await server.close();
+    throw e;
+  }
+  const errors = [];
+  async function participant(id, invitation = server.invite(id)) {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 680 },
+      reducedMotion: 'reduce',
+    });
+    page.setDefaultTimeout(18000);
+    page.on('pageerror', (e) => errors.push(e.name));
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname === '127.0.0.1') return route.continue();
+      errors.push('unexpected network request');
+      return route.abort();
+    });
+    await page.goto(server.origin + '/#' + invitation);
+    return page;
+  }
+  async function close() {
+    await browser.close();
+    await server.close();
+  }
+  return { ...server, participant, errors, close, browser };
+}
+
+if (
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url
+) {
+  const trial = await openTrial(false);
+  try {
+    const size = Number(process.argv[2] || 4);
+    if (!Number.isInteger(size) || size < 2 || size > 8)
+      throw Error('Choose 2 through 8 homes.');
+    for (const id of names.slice(0, size)) await trial.participant(id);
+    console.log(
+      'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',
+    );
+    await new Promise((resolve) => {
+      const pages = trial.browser.contexts().flatMap((c) => c.pages());
+      let open = pages.length;
+      for (const p of pages)
+        p.once('close', () => {
+          if (!--open) resolve();
+        });
+      process.once('SIGINT', resolve);
+      trial.browser.once('disconnected', resolve);
+    });
+  } finally {
+    await trial.close();
+  }
+}

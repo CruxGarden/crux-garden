@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · [Group routing trial](../../tools/home-runtime/family-room/README.md).** Use one logical membership across direct WebRTC and self-hosted LiveKit. Each household restricts eligible paths before joining. The organizer may request a change within those choices. Keep the current path during an elective move until all members confirm the replacement. Never share chat or files implicitly with a new member. A separate controller and two forwarding processes let us test loss of a media server. This does not cover loss of the controller or an entire household network. Compare [self-hosted routing](https://docs.livekit.io/transport/self-hosting/distributed/) and [media encryption](https://docs.livekit.io/transport/encryption/) before any use with personal media. The trial is isolated from both the installed app and the following two-party path.
+
 A family should be able to choose someone on the TV, hear their voice, see them if both choose video, and keep a conversation on their own Home. Each Home makes its own decisions. Visiting another household never grants Files, Calendar, lights, Gyro or owner access. Pairing a personal phone with your own Home is a separate relationship under [ADR 0106](0106-home-pairing.md).
 
 Use a [WebRTC peer connection](https://webrtc.org/getting-started/peer-connections) for the first visit. Audio, video and ordered data channels share one connection. Keep call consent, file acceptance and text separate. The two clients negotiate capability before either captures media. A call needs a fresh answer. Both sides must be ready before either sends microphone or camera content. Leaving releases both devices. No call recording.

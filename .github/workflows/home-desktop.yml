@@ -32,6 +32,28 @@ env:
   HOME_CHANNEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'CruxGarden/crux-garden' && vars.HOME_RELEASE_ENABLED == 'true' && 'preview' || 'internal' }}
   HOME_VERSION: 0.1.${{ github.run_number }}
 jobs:
+  family-room:
+    # Separate from the shipping Home source kit. No camera, mic or account.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.23.4'
+      - name: Check direct and forwarded calls with synthetic media
+        run: |
+          npm ci
+          npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+          cd tools/home-runtime/family-room
+          npm ci --ignore-scripts
+          curl -fsSL --retry 2 --max-time 90 https://github.com/livekit/livekit/releases/download/v1.14.1/livekit_1.14.1_linux_amd64.tar.gz -o "$RUNNER_TEMP/server.tgz"
+          echo "29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54  $RUNNER_TEMP/server.tgz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" livekit-server
+          LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" npm test
   source:
     runs-on: ubuntu-24.04
     outputs:

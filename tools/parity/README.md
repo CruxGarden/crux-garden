@@ -646,6 +646,8 @@ AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on b
 
 ## Check Garden visits
 
+The [family room trial](../home-runtime/family-room/README.md) exercises group routing in separate Chromium contexts. Keep its results separate from installed Home Parity. Run the existing two-Home flow below too.
+
 Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a working local network interface. The relay fixture requires Go 1.21 or later. In `tools/home-runtime/visit-relay`, run `go list -mod=readonly -deps .` and `go mod verify` to check dependencies before the browser trial. From the repo root run the following with `HOME_RUNTIME` set to an absolute kit runtime directory.
 
 ```sh

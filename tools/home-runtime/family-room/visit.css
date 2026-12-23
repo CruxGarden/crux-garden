@@ -1,0 +1,79 @@
+@font-face {
+  font-family: Trial;
+  src: url('../../../packages/garden-ui/fonts/Outfit-Regular.woff2');
+}
+main.room {
+  --font: Trial, system-ui;
+  --title: var(--font);
+  padding: clamp(1rem, 4vw, 4rem);
+  display: grid;
+  align-content: center;
+  gap: 1rem;
+}
+.visitTop,
+.buttons,
+.tile > div {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.room h1,
+.room h2 {
+  font: 500 1.6em var(--font);
+  margin: 0;
+}
+.buttons {
+  justify-content: center;
+}
+.room [role='status'],
+.room p,
+.visitTop span {
+  color: var(--quiet);
+}
+.invite {
+  padding: clamp(1rem, 4vw, 2rem);
+  width: min(100%, 38rem);
+  justify-self: center;
+  background: var(--panel);
+  border-radius: var(--corner);
+  text-align: center;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.tile {
+  position: relative;
+  background: var(--field);
+  border-radius: var(--corner);
+  overflow: hidden;
+}
+.tile video {
+  display: block;
+  width: 100%;
+  height: clamp(11rem, 32vh, 23rem);
+  object-fit: cover;
+}
+.tile > div {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  right: 1rem;
+  background: var(--panel);
+  padding: 0.45em 0.85em;
+  border-radius: var(--pill);
+}
+.tile button {
+  padding: 0.28em 0.8em;
+  font-size: 0.85em;
+}
+.tile span {
+  position: absolute;
+  top: 25%;
+  width: 100%;
+  text-align: center;
+  color: var(--quiet);
+}

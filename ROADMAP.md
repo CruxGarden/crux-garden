@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** The isolated WebRTC and LiveKit trial now runs with two through eight synthetic participants. Prove control recovery and private identity before enabling real people. The [USB walkthrough](docs/projects/os/first-install.md) covers a new PC from first download to a second boot from disk.
+
 **December 23 · [Call routing](#peer-to-peer-garden-connections) is under discussion.** Compare voluntary host selection, a planned move and abrupt loss within one room. No group backend is selected. [TV setup](docs/adr/0112-tv-clients.md#single-installation-approval) now requires fresh input at the final review. On Fedora, [Calendar](docs/adr/0104-home-installation.md#fedora-calendar-handoff-on-quit) retries retiring an old schedule on exit. [Daily backups](docs/adr/0113-home-backups.md) stay stopped if a scheduled transfer just started. Physical checks remain.
 
 **December 23 · [Family calls](#peer-to-peer-garden-connections) and [offline Wikipedia](apps/home-desktop/README.md#offline-wikipedia).** A single call architecture must handle a growing group. Framework choice is open. Kiwix now keeps the selected archive when an old lookup completes and retries a silent local startup within the existing limit.
@@ -1654,6 +1656,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Working local trial](tools/home-runtime/family-room/README.md).** Group work resumed at Daniel’s request. Implemented one membership, WebRTC direct media, two self-hosted LiveKit servers, Auto and allowed manual switches. Tested independent microphone and camera choices with synthetic sources, arrival, voluntary departure, removal, timeout, stale replies and forwarding server loss. The fixture uses test measurements and local process events. A backup controller, real network selection, device integration and end-to-end privacy remain open. No external route enabled.
 
 **December 23 · Adaptive routes under discussion.** Keep one room and one set of participants from two people onward. Daniel is open to changing the media path behind that room. Compare using a forwarding Garden throughout with also supporting direct media for smaller calls or voice. Treat a relay for reaching an endpoint separately from a server that distributes streams. First test host changes within one method. Leave framework selection and implementation open.
 

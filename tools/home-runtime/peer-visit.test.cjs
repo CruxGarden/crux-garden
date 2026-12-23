@@ -130,15 +130,45 @@ test(
         .getByPlaceholder('Paste reply')
         .fill(await b.getByLabel('Your reply').inputValue());
       await button(a, 'Connect').click();
-      // ICE negotiation can outlast the usual locator budget. Keep the
-      // real browser handshake and report only state names on a failure.
-      const digits = await a
-        .locator('.visit-number')
-        .innerText({ timeout: 25000 })
-        .catch(async (error) => {
-          const state = await Promise.all(
-            [a, b].map((page) =>
-              page.evaluate(() => {
+      // Respect the full connection window on both sides. Capture only
+      // state names and a bounded category before close erases the cause.
+      async function comparison(page) {
+        return page
+          .locator('dialog.visit .visit-number, dialog.visit [role="alert"]')
+          .evaluate(
+            (el) => {
+              if (el.matches('.visit-number')) return { digits: el.innerText };
+              const text = el.textContent;
+              const category = text.includes('No working route')
+                ? 'route'
+                : text.includes('invalid or expired')
+                  ? 'invalid'
+                  : text.includes('cannot negotiate')
+                    ? 'media'
+                    : text.includes('reconnect')
+                      ? 'interrupted'
+                      : 'closed';
+              return { category };
+            },
+            undefined,
+            { timeout: 32000 },
+          )
+          .then((result) => {
+            if (!result.digits) throw Error('Visit failed: ' + result.category);
+            return result.digits;
+          });
+      }
+      try {
+        const [one, two] = await Promise.all([comparison(a), comparison(b)]);
+        assert.ok(
+          /^\d{4} \d{4}$/.test(one) && one === two,
+          'Comparison mismatch',
+        );
+      } catch (error) {
+        const state = await Promise.all(
+          [a, b].map((page) =>
+            page
+              .evaluate(() => {
                 const pc = window.probe.peers.at(-1);
                 return [
                   pc.signalingState,
@@ -146,14 +176,15 @@ test(
                   pc.connectionState,
                   pc.sctp?.state || 'none',
                 ].join('/');
-              }),
-            ),
-          );
-          t.diagnostic('VISIT_STATE ' + state.join(' '));
-          throw error;
-        });
-      assert.match(digits, /^\d{4} \d{4}$/);
-      assert.equal(await b.locator('.visit-number').innerText(), digits);
+              })
+              .catch(() => 'unavailable'),
+          ),
+        );
+        const category =
+          error.message.match(/^Visit failed: ([a-z]+)$/)?.[1] || 'comparison';
+        t.diagnostic('VISIT_STATE ' + state.join(' ') + ' ' + category);
+        throw Error('Could not compare visits');
+      }
       await button(a, 'Numbers match').click();
       await a.getByText('Waiting for the other person…').waitFor();
       assert.equal(

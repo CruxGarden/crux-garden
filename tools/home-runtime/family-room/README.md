@@ -1,0 +1,32 @@
+# Family room trial
+
+One call can start with two people, grow to eight test participants and move between a direct WebRTC mesh and two independent [LiveKit](https://github.com/livekit/livekit/releases/tag/v1.14.1) servers. Each participant runs in an isolated Chromium context. Playwright launches the browsers and sends single-use invitations. The controller and both servers run on one computer. No real household, Home account, microphone, camera, file transfer, recording or external relay is involved.
+
+## Run on a development machine
+
+Use Node 22.23.4 for this trial. A transitive client dependency requires 22.22 or newer. Put the LiveKit 1.14.1 server executable for your platform on your PATH. Leave it stopped. From the repository root run
+
+```sh
+npm ci
+npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+node tools/home-runtime/node_modules/playwright/cli.js install chromium
+cd tools/home-runtime/family-room
+npm ci --ignore-scripts
+export LIVEKIT_SERVER="$(command -v livekit-server)"
+npm test
+npm start -- 4
+```
+
+The full Chromium download is for the visible trial. CI needs only the headless shell. Use an absolute path for LIVEKIT_SERVER. Run the demo on a Mac or Linux desktop with a display.
+
+1. Open the Rowan and Birch windows and choose **Join with video** in each. Each starts on **Decline**. Arrows change focus. Enter selects. Back or Escape leaves.
+2. Choose **Audio only** in Willow. Join Fern with video. In Auto the two-person direct path gives way to an eligible forwarding Garden. Colored lights are synthetic live video. Test audio goes through the actual media stack with local speaker output muted.
+3. In Rowan, mute and choose the other Garden under **Move call**. Everyone must receive all expected streams before switching. Check the same tile order, microphone choice and audio-only participant. Try **Manage people** to remove a guest.
+4. Repeat with someone choosing **Direct** before joining. A request to forward through a server must fail. **Hosted** restricts that participant to the two designated servers. Incompatible choices prevent admission.
+5. Close the windows or press Ctrl+C in the terminal. The [automated trial](visit.test.mjs) also kills the selected forwarding process and checks delivery to the survivors. Elapsed times include test and rendering work. They do not measure gaps in audible speech.
+
+## Scope
+
+[Policy](policy.mjs) ranks consenting reachable servers using fixture upload, load, delay and loss. Its initial thresholds need field measurements. [Room control](coordinator.mjs) holds one membership and issues room-scoped media grants for each route attempt. Only the invited organizer can request a move or removal. A failed elective move preserves a working connection. A forced departure clears the old route before survivors get fresh grants. The old room cannot grant entry to the replacement. [Browser sessions](session.js) keep one source per participant and stage incoming tracks separately. [Direct](mesh.js) and [forwarded](media.js) routes check incoming RTP before reporting ready.
+
+The [server](server.mjs) and [launchers](host.mjs) are local test infrastructure. They must never be exposed to the internet. The test uses a trusted controller with process-exit detection. Stopping the controller ends the call. Real deployments need authenticated household contacts, independent recovery of membership and control, encrypted signaling, end-to-end media encryption with membership changes, network failure detection, NAT traversal and bandwidth tests. State is in memory. No credentials or SDKs ship in Home from this directory. The existing [two-Home visit](../../../docs/adr/0114-garden-visits.md) remains separate. Do not claim TV, real speech, mobile or internet support on these results.
