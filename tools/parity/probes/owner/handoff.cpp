@@ -35,7 +35,11 @@ int main(int argc,char **argv) {
         expected.setFragment("devices:"+expected.fragment());
         if (devices!=expected || !owner.openBrowser() || capture.url!=owner.localUrl())
             return app.exit(5);
-        reply({{"url",capture.url.toString()},{"devicesUrl",devices.toString()}});
+        const auto url = owner.localUrl();
+        expected.setFragment("visit:"+url.fragment());
+        if (!owner.personalBrowserAvailable() || !owner.openVisit() || capture.url!=expected)
+            return app.exit(6);
+        reply({{"url",url.toString()},{"devicesUrl",devices.toString()}});
     });
     // Add the reminder through the same desktop command as Calendar. The
     // browser must learn about the change from the shared owner.

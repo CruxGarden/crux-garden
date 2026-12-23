@@ -1,0 +1,410 @@
+import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
+import { useEffect, useRef, useState } from 'react';
+import {
+  GardenPeer,
+  codeLimit,
+  messageLimit,
+  type VisitEvent,
+} from './gardenPeer';
+import { PeerFiles } from './PeerFiles';
+import { PeerCall } from './PeerCall';
+
+// The isolated TV probe has no owner session or filesystem actions.
+declare const __TV_PROBE__: boolean;
+
+export function GardenVisit({
+  token,
+  initial,
+}: {
+  token: string;
+  initial: boolean;
+}) {
+  const [open, show] = useState(initial);
+  return (
+    <>
+      <button className="devices" onClick={() => show(true)}>
+        Visit
+      </button>
+      {open && <Visit token={token} leave={() => show(false)} />}
+    </>
+  );
+}
+export function Visit({ leave, token }: { leave: () => void; token?: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const peer = useRef<GardenPeer | null>(null);
+  const [event, set] = useState<VisitEvent | { state: 'choose' | 'history' }>({
+    state: 'choose',
+  });
+  const [input, change] = useState('');
+  const [copied, copy] = useState('');
+  const [lines, log] = useState<Line[]>([]);
+  const [useRelay, enableRelay] = useState(false);
+  const [interruption, announce] = useState('');
+  const [route, showRoute] = useState('');
+  const url = useRef<HTMLInputElement>(null);
+  const user = useRef<HTMLInputElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const [failed, fail] = useState(false);
+  const bottom = useRef<HTMLDivElement>(null);
+  function append(mine: boolean, body: string) {
+    const at = Date.now();
+    log((previous) => [...previous.slice(-199), { mine, body, at }]);
+  }
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    function exit() {
+      peer.current?.close();
+      leave();
+    }
+    window.addEventListener('pagehide', exit);
+    return () => {
+      window.removeEventListener('pagehide', exit);
+      peer.current?.close();
+      el.close();
+    };
+  }, []);
+  useEffect(() => {
+    const el = bottom.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lines]);
+  function start(code?: string) {
+    let relay: RTCIceServer | undefined;
+    if (useRelay) {
+      const urls = url.current?.value.trim() || '';
+      const username = user.current?.value.trim();
+      const credential = password.current?.value;
+      if (
+        !/^turns?:(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i.test(
+          urls,
+        ) ||
+        !username ||
+        !credential
+      ) {
+        set({
+          state: 'error',
+          value: 'Enter a TURN address, user and password from your own relay.',
+        });
+        enableRelay(false);
+        return;
+      }
+      relay = { urls, username, credential };
+    }
+    enableRelay(false);
+    announce('');
+    showRoute('');
+    change('');
+    copy('');
+    log([]);
+    fail(false);
+    set({ state: 'preparing' });
+    try {
+      const active = new GardenPeer(
+        (next) => {
+          if (peer.current !== active) return;
+          if (next.state === 'message') append(false, next.value);
+          else set(next);
+        },
+        relay,
+        announce,
+      );
+      peer.current = active;
+      void active.start(code);
+    } catch {
+      set({
+        state: 'error',
+        value: 'Use a browser with WebRTC to visit another Garden.',
+      });
+    }
+  }
+  const active = peer.current;
+  const first = event.state === 'choose';
+  const ready = event.state === 'connected' && active;
+  useEffect(() => {
+    if (!ready || !active) return;
+    let current = true;
+    const report = () =>
+      void active.route().then(
+        (name) => {
+          if (current) showRoute(name);
+        },
+        () => {},
+      );
+    report();
+    const timer = setInterval(report, 8000);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [ready, active]);
+  const outgoing =
+    (event.state === 'invite' || event.state === 'reply') && event.value;
+  return (
+    <dialog
+      className="connections visit"
+      aria-label="Visit another Garden"
+      ref={dialog}
+      onCancel={leave}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      <div className="visit-heading">
+        <h2>
+          {interruption ||
+            (ready
+              ? route
+                ? 'Connected · ' + route
+                : 'Connected'
+              : 'Visit another Garden')}
+        </h2>
+        <button onClick={leave}>{ready ? 'Leave visit' : 'Close'}</button>
+      </div>
+      {first && (
+        <>
+          <p>
+            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
+              ? 'Talk, call or send a file between two Homes. Either person can save text on their own Home.'
+              : 'TV test · Camera and microphone are simulated. Use test messages only.'}
+          </p>
+          <p>
+            Exchange codes privately with someone you trust. They can include
+            network addresses. No access to your Garden is granted.
+          </p>
+          <details>
+            <summary>Family relay</summary>
+            <p>
+              For separate households, Home can try a relay you run or trust.
+              Enabling it contacts that server even if a direct route wins. The
+              server can see network addresses.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={useRelay}
+                onChange={(e) => enableRelay(e.target.checked)}
+              />
+              Allow a relay for this visit
+            </label>
+            {useRelay && (
+              <>
+                <label>
+                  Relay address
+                  <input
+                    ref={url}
+                    spellCheck={false}
+                    autoComplete="off"
+                    placeholder="turns:relay.example.org:443"
+                    maxLength={300}
+                  />
+                </label>
+                <label>
+                  Relay user
+                  <input ref={user} autoComplete="off" maxLength={256} />
+                </label>
+                <label>
+                  Relay password
+                  <input
+                    ref={password}
+                    type="password"
+                    autoComplete="off"
+                    maxLength={512}
+                  />
+                </label>
+              </>
+            )}
+          </details>
+          <button className="primary" onClick={() => start()}>
+            Create invitation
+          </button>
+        </>
+      )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        event.state === 'history' && (
+          <VisitHistory token={token} back={() => set({ state: 'choose' })} />
+        )}
+      {outgoing && (
+        <>
+          <p>
+            {event.state === 'invite'
+              ? 'Send this invitation privately. Ask the other person to join and send you their reply.'
+              : 'Send this reply back privately. Keep this window open.'}{' '}
+            Finish connecting within five minutes.
+          </p>
+          <label>
+            {event.state === 'invite' ? 'Your invitation' : 'Your reply'}
+            <textarea
+              readOnly
+              rows={2}
+              spellCheck={false}
+              value={outgoing}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </label>
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token && (
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(outgoing);
+                  copy('Copied');
+                } catch {
+                  copy('Select the code and copy it manually.');
+                }
+              }}
+            >
+              Copy code
+            </button>
+          )}
+          <span role="status">{copied}</span>
+        </>
+      )}
+      {(first || event.state === 'invite') && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (first) start(input.trim());
+            else {
+              void active?.finish(input.trim());
+              change('');
+            }
+          }}
+        >
+          <label>
+            {first ? 'Received an invitation?' : 'Reply from the other Garden'}
+            <textarea
+              rows={2}
+              spellCheck={false}
+              autoComplete="off"
+              maxLength={codeLimit}
+              placeholder={first ? 'Paste invitation' : 'Paste reply'}
+              value={input}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+          <button disabled={!input.trim()}>
+            {first ? 'Join visit' : 'Connect'}
+          </button>
+        </form>
+      )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        first && (
+          <button onClick={() => set({ state: 'history' })}>
+            Saved conversations
+          </button>
+        )}
+      {(event.state === 'preparing' || event.state === 'connecting') && (
+        <p role="status">
+          {event.state === 'preparing'
+            ? 'Preparing a direct connection…'
+            : 'Connecting to the other Garden…'}
+        </p>
+      )}
+      {(event.state === 'compare' || event.state === 'waiting') && (
+        <>
+          <p>
+            Compare these digits with the other person by phone or in person. If
+            they differ, close this window.
+          </p>
+          <strong className="visit-number">{event.value}</strong>
+          {event.state === 'compare' ? (
+            <button className="primary" onClick={() => active?.confirm()}>
+              Numbers match
+            </button>
+          ) : (
+            <p role="status">Waiting for the other person…</p>
+          )}
+        </>
+      )}
+      {event.state === 'error' && (
+        <>
+          <p role="alert">{event.value}</p>
+          <button
+            onClick={() => {
+              change('');
+              set({ state: 'choose' });
+            }}
+          >
+            Start over
+          </button>
+        </>
+      )}
+      {ready && (
+        <>
+          <PeerCall
+            channel={active.calls}
+            audio={active.audio}
+            video={active.video}
+          />
+          <div role="log" aria-label="Visit messages" ref={bottom}>
+            {!lines.length && (
+              <p>
+                Only the last 200 messages appear here. The other person can
+                keep a copy. Home does not record calls.
+              </p>
+            )}
+            {lines.map(({ mine, body }, i) => (
+              <div key={i} className={mine ? 'mine' : 'theirs'}>
+                <small>{mine ? 'You' : 'Visitor'}</small>
+                <div dir="auto">{body}</div>
+              </div>
+            ))}
+          </div>
+          <form
+            className="visit-compose"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!active.send(input)) {
+                fail(true);
+                return;
+              }
+              append(true, input);
+              change('');
+              fail(false);
+            }}
+          >
+            <textarea
+              aria-label="Visit message"
+              rows={2}
+              maxLength={messageLimit}
+              placeholder="Message"
+              value={input}
+              onChange={(e) => change(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === 'Enter' &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  if (input.trim()) e.currentTarget.form?.requestSubmit();
+                }
+              }}
+            />
+            <button
+              className="primary"
+              disabled={!input.trim() || !!interruption}
+            >
+              Send
+            </button>
+          </form>
+          {failed && <p role="alert">Message not sent. Try again.</p>}
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token && (
+            <PeerFiles channel={active.files} />
+          )}
+        </>
+      )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        (event.state === 'connected' || event.state === 'error') && (
+          <SaveVisit token={token} lines={lines} />
+        )}
+    </dialog>
+  );
+}

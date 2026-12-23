@@ -26,6 +26,18 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
+## Visit family
+
+In the personal desktop preview choose **Apps → Visit family**. This opens the local browser. In an already open Home browser choose **Visit**. Start with two Homes on the same network.
+
+1. Choose **Create invitation**. Share only that code privately with the other person. Never send the address from the browser bar. Codes can include network addresses.
+2. The other person pastes the invitation and chooses **Join visit**. They send back **Your reply**. Paste it and choose **Connect** within five minutes.
+3. Compare the eight digits in person or through a trusted channel. If both displays agree, each person selects **Numbers match**. Otherwise close the visit.
+4. Send text, choose **Audio call** or **Video call**, or offer a file up to 16 MiB. The other person chooses whether to accept. A received file still needs **Download file**.
+5. **Save conversation** keeps a named copy of up to 200 recent text messages. Find it later under **Visit → Saved conversations**. Anyone using the unlocked owner session can read it. These plaintext copies stay outside Home backups. Neither calls nor attachments are saved in the transcript. **Leave visit** clears the live session.
+
+For separate networks you can enable **Family relay** before creating or joining. Supply your own TURN server address, user and password. The browser will contact it when enabled and show **Direct** or **Via relay** once a path is known. If no path works, start over. A saved contact list and automatic invitations between homes are still in development. The shared TV session does not open the private owner browser.
+
 ## Smart Home
 
 Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local browser. Use a Home Assistant server you trust.

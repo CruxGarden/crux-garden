@@ -555,3 +555,103 @@ test('incoming owner lock and a changed destination fail closed', async (t) => {
   await assert.rejects(backup(job), /incomplete/);
   assert.equal(store.snapshots.length, 1);
 });
+
+test('recovery pins the selected parent before fetching the snapshot', async (t) => {
+  const { directory, root, mkdir, raw } = fixture(t);
+  const store = remote();
+  const { id } = await backup({ store, directory, passphrase });
+  const selected = mkdir('selected');
+  const offline = join(root, 'disconnected');
+  const destination = join(selected, 'Home-v1');
+  const job = { store, id, directory: destination, passphrase };
+  const get = store.get;
+  store.get = async (key) => {
+    const bytes = await get(key);
+    if (key === id) {
+      // The owner chose a drive that went away during the remote read.
+      // Another folder now occupies the same path on the same filesystem.
+      fs.renameSync(selected, offline);
+      fs.mkdirSync(selected);
+      fs.writeFileSync(join(selected, 'keep'), 'unrelated');
+    }
+    return bytes;
+  };
+  await assert.rejects(restore(job), /original restore folder/);
+  assert.deepEqual(fs.readdirSync(selected), ['keep']);
+  assert.deepEqual(fs.readdirSync(offline), []);
+
+  // Reconnect the original folder and retry without changing the snapshot.
+  store.get = get;
+  fs.renameSync(selected, join(root, 'replacement'));
+  fs.renameSync(offline, selected);
+  await restore(job);
+  assert.deepEqual(
+    fs.readFileSync(join(destination, 'objects', digest(raw))),
+    raw,
+  );
+});
+
+test('recovery stops if an intact partial Home moves to a replacement parent', async (t) => {
+  const { directory, root, mkdir } = fixture(t);
+  const store = remote();
+  const { id } = await backup({ store, directory, passphrase });
+  const selected = mkdir('selected');
+  const destination = join(selected, 'Home-v1');
+  const detached = join(root, 'disconnected');
+  await assert.rejects(
+    restore({
+      store,
+      id,
+      directory: destination,
+      passphrase,
+      progress: () => {
+        if (fs.existsSync(detached)) return;
+        // Keep the same Home-v1 and objects inodes but swap their parent.
+        fs.renameSync(selected, detached);
+        fs.mkdirSync(selected);
+        fs.renameSync(join(detached, 'Home-v1'), destination);
+      },
+    }),
+    /original restore folder/,
+  );
+  // Do not continue or clean up through the changed parent.
+  assert.deepEqual(fs.readdirSync(destination).sort(), ['files.db', 'objects']);
+  assert.deepEqual(fs.readdirSync(join(destination, 'objects')), []);
+});
+
+test('worker cleanup removes only its own empty recovery folder', async (t) => {
+  const { Worker } = require('node:worker_threads');
+  const { once } = require('node:events');
+  const { directory, drive, root } = scratch(t);
+  const { dev, ino } = fs.lstatSync(drive, { bigint: true });
+  for (const replace of [false, true]) {
+    const worker = new Worker(join(__dirname, 'home-vault-worker.cjs'), {
+      workerData: {
+        op: 'restore',
+        directory,
+        output: drive,
+        outputIdentity: { target: drive, dev, ino },
+        passphrase,
+        id: '1'.repeat(64),
+      },
+    });
+    try {
+      const [request] = await once(worker, 'message');
+      assert.equal(request.method, 'get');
+      const [name] = fs.readdirSync(drive);
+      assert.match(name, /^Recovered-/);
+      const wrapper = join(drive, name);
+      if (replace) {
+        fs.renameSync(wrapper, join(root, 'original'));
+        fs.mkdirSync(wrapper);
+      }
+      // Fail the first simulated cloud read while the folder is empty.
+      worker.postMessage({ seq: request.seq, failed: true });
+      const [result] = await once(worker, 'message');
+      assert.ok(result.done && result.failed);
+      assert.deepEqual(fs.readdirSync(drive), replace ? [name] : []);
+    } finally {
+      await worker.terminate();
+    }
+  }
+});

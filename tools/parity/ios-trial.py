@@ -10,6 +10,7 @@ import tempfile
 from contextlib import contextmanager
 
 
+repeated_hour = os.environ.get("GARDEN_REPEATED_HOUR_TRIAL") == "1"
 calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
 pending_access = os.environ.get("GARDEN_PENDING_ACCESS_TRIAL") == "1"
 lighting_only = os.environ.get("GARDEN_LIGHTING_TRIAL") == "1"
@@ -44,10 +45,26 @@ def project(runtime):
             yield ios / "trial/GardenTrial.xcodeproj"
             return
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
-        with paired_owner(runtime, calendar_only=calendar_only, review_only=review_only, lighting_only=lighting_only,
+        if repeated_hour:
+            # Only the copied app's Calendar sees this clock. The owner, device,
+            # TLS, creation receipts and other journeys all keep real time.
+            calendar = ios / "trial/PairedCalendar.swift"
+            source = calendar.read_text()
+            for pattern in ("selectedDay = Date()", "now: Date()"):
+                if pattern not in source:
+                    raise RuntimeError("Missing Calendar clock input")
+                source = source.replace(pattern, pattern.replace("Date()", "fixtureNow"))
+            calendar.write_text(source + """
+private var fixtureNow: Date {
+  let seconds = ProcessInfo.processInfo.environment["TRIAL_NOW"]!
+  return Date(timeIntervalSince1970: Double(seconds)!)
+}
+""")
+        with paired_owner(runtime, repeated_hour=repeated_hour, calendar_only=calendar_only, review_only=review_only, lighting_only=lighting_only,
                           replay_only=replay_only, access_only=access_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
                 test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
+                .replace("FIXTURE_HOUR", str(int(repeated_hour)))
                 .replace("FIXTURE_CALENDAR", str(int(calendar_only)))
                 .replace("FIXTURE_LIGHTING", str(int(lighting_only)))
                 .replace("FIXTURE_ACCESS", str(int(access_only)))
@@ -97,6 +114,8 @@ def main():
         subprocess.run(["xcrun", "simctl", "shutdown", device], check=False)
         run("xcrun", "simctl", "delete", device)
 
+    if repeated_hour and runtime:
+        return
     if pending_access:
         print("Held Calendar and Smart Home review and write checks passed.")
         return

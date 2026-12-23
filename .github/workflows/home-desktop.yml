@@ -19,6 +19,7 @@ on:
       - '!experiments/plasma-garden/README.md'
       - '.github/workflows/home-desktop.yml'
       - 'os/poc/prepare'
+      - 'os/poc/visit/**'
       - 'os/poc/*.patch'
       - 'os/poc/*.qml'
       - 'experiments/home-studies/**'
@@ -63,12 +64,46 @@ jobs:
       - name: Check the bundled web client against Home
         run: |
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
-          HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime" node --test tools/home-runtime/browser.test.cjs
+          export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
+          node --test tools/home-runtime/browser.test.cjs
+          node --test tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
+          npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
+          export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
+          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
+          node --test tools/home-runtime/peer-tv.test.cjs
+          tools/home-runtime/check-visit-relay
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: source-kit
           path: ${{ runner.temp }}/kit/Home-sources.tar.gz
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulated-visit
+          path: ${{ runner.temp }}/visit-tv
+          retention-days: 1
+  visit-tv:
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: simulated-visit
+          path: ${{ runner.temp }}/visit-tv
+      - name: Check TV permissions on Fedora with synthetic devices
+        run: |
+          git archive HEAD os/poc/visit apps/home-desktop/navigation/LinuxGamepad.h |
+            docker build -f os/poc/visit/Containerfile.test -t visit-fixture -
+          docker run --rm --network none --cap-drop ALL --shm-size=256m \
+            -v "$RUNNER_TEMP/visit-tv:/assets:ro" visit-fixture
   package:
     needs: source
     outputs:

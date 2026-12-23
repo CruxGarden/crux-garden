@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 23 · Owner setup and Calendar.** The [TV setup shortcut](docs/adr/0112-tv-clients.md#single-installation-approval) opens the fixed owner menu on the second console and replaces that login shell. A keyboard is still required. [Windows reminders](docs/adr/0104-home-installation.md#windows-calendar-tray-on-quit) now check again after a slow alert and sooner after sleep. [Month](tools/parity/README.md) offers the same one-hour lead on both phones and preserves the second instance of a repeated minute. Verify the real TV login and logout, Windows resume and paired phone pickers before declaring parity.
+**December 23 · [Family visits are part of MVP](#peer-to-peer-garden-connections).** The [desktop trial](apps/home-desktop/README.md#visit-family) lets two Homes exchange messages, call, share a file and retain selected chats locally. The TV path is a separate test. Real household reachability, saved contacts and a complete couch experience are open. Drive recovery now stops if the destination folder is replaced during the transfer.
+
+**December 23 · Owner setup and Calendar.** The [TV setup shortcut](docs/adr/0112-tv-clients.md#single-installation-approval) opens the fixed owner menu on the second console and replaces that login shell. A keyboard is still required. [Windows reminders](docs/adr/0104-home-installation.md#windows-calendar-tray-on-quit) now check again after a slow alert and sooner after sleep. [Month](tools/parity/README.md) offers the same one-hour lead on both phones and preserves the second instance of a repeated minute. The paired phone pickers now pass the isolated repeated-hour trial on iOS and Android. Verify the real TV login and logout, Windows resume and calendar delivery on physical phones.
 
 **December 23 · [Home backup and restore](#home-backup-and-restore).** Personal desktop and hosted API branches now include encrypted backups, subscription usage and optional Gyro chat. No production rollout. Saved [Daniel’s campaign direction](#a-new-kind-of-computer-for-the-home) for review.
 
@@ -10,6 +12,7 @@
 
 | Area | Next acceptance check |
 | --- | --- |
+| Family visits | Call a saved relative across two networks using a TV remote. Verify local history, file consent, camera release and family relay recovery. |
 | TV | The owner still needs a keyboard. Preserve explicit consent while designing a trusted controller-only flow. On hardware, pair a controller, install a client, launch a game, use Guide and resume the same game. Test media playback and Back with the TV remote. |
 | Cross-platform | Compare the same Garden through Atlas, Files, Gyro and media on desktop, the local browser and both paired phones. Register missing journeys before claiming coverage. Keep system installation and owner credentials on Home. |
 | Reminders | Verify opt-in delivery during sleep, quit and restart, including one alert per deadline. Phones currently require an open app. Validate the Windows tray, Mac notification and Fedora user timer with actual consent. |
@@ -65,7 +68,7 @@
 
 **MVP assessment.** The desktop and OS are in integration testing. TV installation still requires an authenticated console and keyboard. Verify real hardware, storefront handoff, controllers, voice, appliances, provider sign-in, OS recovery and packaged notifications before a public release. Full client parity is a separate implementation milestone. Paired phones have household controls, Calendar, Atlas and file operations. The local browser previews selected text and small images and supports same-tab Undo and Redo. Phones with organize permission can reverse their own recent changes. General Gyro conversations, full media and document readers, bulk file actions and mobile alerts remain on the client roadmap. Keep desktop Migrate separate. Parity counts evidence per platform and test level, so they cannot establish a product completion percentage.
 
-**Next planning discussion.** After the current MVP work, review [peer-to-peer Garden connections](#peer-to-peer-garden-connections) with Daniel.
+**MVP direction.** [Family visits](#peer-to-peer-garden-connections) proceed in parallel with the other Home work.
 
 **December 22 · [Owner setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar alerts](apps/home-desktop/README.md#gyro-timers-and-voice) and [navigation](tools/parity/README.md).** The TV owner can select a numbered app at the console. Mac users can opt in to private alerts for their next normal quit. Search paths in paired Files and the web app let you open a parent and return to your place. Web Atlas can jump between groups.
 
@@ -837,6 +840,8 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 **Before release.** Review the backup format, space estimates, retention and safe pruning. Test power loss, a full physical drive and a new machine. Add guided activation with rollback, durable owner-approved scheduling, a trusted TV flow and on-device recovery. Review third-party tools before committing to the format. Apply the hosted migration and validate a private production canary only after approval. Keep [manual recovery](docs/projects/os/preview.md#protect-the-library) available.
 
 ## A new kind of computer for the home
+
+**Family campaign idea.** “Different homes. One living room.” Open on a child showing a grandparent a drawing over the TV. They send the picture, both say goodnight, and the grandparent finds it beside the conversation the next day. Show this only when the full TV journey works.
 
 **December 23 · Campaign direction, pending review.** Daniel's line is “A new kind of computer for the home. Crux Garden.”
 
@@ -1632,11 +1637,12 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
-**Queued for discussion with Daniel after the current Home MVP pass.** Start from the [three-Garden evaluation](https://github.com/CruxGarden/crux-garden/blob/77c017ed60a7b3789cafcb9926de7d546a21a832/docs/projects/home/garden-network.md#three-garden-trial) on the separate evaluation branch. Compare it with [personal device pairing](docs/adr/0106-home-pairing.md), [remote access to your own Home](#remote-access-to-home) and the [isolated Iroh experiment](experiments/remote-task/README.md). The experiment used simulated permissions. It did not establish household-to-household sharing.
+**December 23 · Required for MVP.** Daniel wants families living far apart to text, call with audio or video and share files from the living-room TV. Keep conversations on their Homes. Use the internet with as little dependence on outside services as possible. See [ADR 0114](docs/adr/0114-garden-visits.md).
 
-Begin with one family inviting another to view an album. Walk through what the visitor sees in Atlas, which items they can stream or keep, and what happens when the host stops sharing during playback. Separate the visitor’s rights from personal device grants. Keep unrelated files, Gyro, Calendar and appliance controls private.
-
-Decide together what belongs in the first trial. Include first contact and reconnection without a Crux account or hosted service, an optional managed route through crux.garden and a consenting third Garden that forwards traffic without gaining album access. Revisit Iroh, libp2p and Causeway against those requirements before choosing a transport. No implementation or change to the current release scope is implied.
+- The first [Visit family](apps/home-desktop/README.md#visit-family) trial connects two personal Home web clients. Test direct routing and an optional independently run relay. Each side confirms the session. Start calls and accept file offers separately. Keep named local text snapshots by choice.
+- Make the TV journey work with a remote. Pair once, ring a saved person, answer, mute or end, then return Home. Use a paired phone for private input. Verify one-time invitations, blocking, revocation, reconnect, delivery history and private per-person storage. Keep contact permissions separate from [personal devices](docs/adr/0106-home-pairing.md) and [remote access to your own Home](#remote-access-to-home).
+- Preserve the [three-Garden trial](https://github.com/CruxGarden/crux-garden/blob/77c017ed60a7b3789cafcb9926de7d546a21a832/docs/projects/home/garden-network.md#three-garden-trial). A consenting relative’s reachable Garden can help two others find a path. Forwarding must not grant access to calls, albums or files. Compare the [Iroh experiment](experiments/remote-task/README.md), libp2p and other alternatives before committing to long-term contact routing. Verify an album grant can end during playback. Treat a downloaded copy as already delivered.
+- [Parity](tools/parity/README.md#check-garden-visits) separates the browser trial from actual TV and cross-platform results. The original messaging criteria still require durable identities, ordered history and rejection tests.
 
 ## Remote access to Home
 

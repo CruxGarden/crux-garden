@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.21)
+project(crux_visit LANGUAGES CXX)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Quick WebEngineQuick Network)
+qt_standard_project_setup()
+qt_add_executable(crux-visit main.cpp)
+target_link_libraries(crux-visit PRIVATE Qt6::Quick Qt6::WebEngineQuick Qt6::Network)
+qt_add_resources(crux-visit ui PREFIX "/" FILES Visit.qml)
+
+# The automated key presses are confined to a separate test executable.
+option(VISIT_CHECK "Build the synthetic capture test" OFF)
+if(VISIT_CHECK)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    qt_add_executable(check-visit main.cpp keys.cpp)
+    target_link_libraries(check-visit PRIVATE Qt6::Quick Qt6::WebEngineQuick Qt6::Network Qt6::Test)
+    qt_add_resources(check-visit test_ui PREFIX "/" FILES Visit.qml)
+endif()

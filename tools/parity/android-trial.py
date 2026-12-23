@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -18,13 +19,14 @@ SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
 LIGHTING_ONLY = os.environ.get('GARDEN_LIGHTING_TRIAL') == '1'
+REPEATED_HOUR = os.environ.get('GARDEN_REPEATED_HOUR_TRIAL') == '1'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
 FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
-    (CALENDAR_ONLY, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY))
+    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -557,12 +559,37 @@ def connected(runtime, screen):
         if not all(result):
             raise ValueError('Unexpected Files access after re-pairing or revocation')
 
-    with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
+    with paired_owner(runtime, repeated_hour=REPEATED_HOUR, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
                       lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if REPEATED_HOUR:
+            call('shell', 'settings', 'put', 'global', 'auto_time_zone', '0')
+            call('shell', 'cmd', 'alarm', 'set-timezone', 'America/Los_Angeles')
+            owner.step('hour-start')
+            for title in ('Early fern', 'Late fern'):
+                if title == 'Late fern':
+                    call('shell', 'am', 'force-stop', PACKAGE)
+                    call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial',
+                         '--el', 'trialNow', '1730622600000')
+                    wait_for_text('Dewdrop')
+                action('Home options')
+                action('Calendar')
+                action('Month', wait_for_text('Month'))
+                action('Today', wait_for_text('Today'))
+                action('New')
+                nodes = wait_for_text('New schedule')
+                clock, = [n for n in nodes if re.fullmatch(r'0?1:30(?:\s*AM)?', n['text'], re.I)]
+                # Accept the displayed wall time through the real system picker.
+                action(clock['text'], nodes)
+                action('OK')
+                action('Title')
+                call('shell', 'input', 'text', title.replace(' ', '%s'))
+                action('Save', wait_for_text(title))
+                wait_for_text('Today')
+            return
         if REPLAY_ONLY or ACCESS_ONLY:
             replay_note()
             if ACCESS_ONLY:
@@ -1154,10 +1181,36 @@ tag.ids=google_apis_playstore
                     emulator.wait()
 
 
+def clock_fixture(work):
+    # Only the disposable copy reads the trial clock. Keep the AVD, TLS,
+    # creation receipts, poll timers and owner on their real clocks.
+    apps = work / 'apps'
+    shutil.copytree(ROOT / 'apps/home-android', apps / 'home-android')
+    for name in ('home-desktop/garden-view/sample.json', 'home-scene/plasma.frag',
+                 'home-scene/lighting.json', 'home-scene/solar.json'):
+        (apps / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / 'apps' / name, apps / name)
+    panel = apps / 'home-android/trial/CalendarPanel.kt'
+    source = panel.read_text()
+    for original, updated in [
+        ('private var selectedDay =', '''private val trialNow = host.intent.getLongExtra("trialNow", 1730619000000L)
+    private var selectedDay ='''),
+        ('LocalDate.now()', 'Instant.ofEpochMilli(trialNow).atZone(ZoneId.systemDefault()).toLocalDate()'),
+        ('val now = System.currentTimeMillis()', 'val now = trialNow'),
+        ('fromMonth, System.currentTimeMillis()', 'fromMonth, trialNow'),
+    ]:
+        if original not in source:
+            raise RuntimeError('Missing Calendar clock input')
+        source = source.replace(original, updated)
+    panel.write_text(source)
+    return work
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='garden-trial-') as scratch:
         work = Path(scratch)
         output = Path(os.environ.get('GARDEN_ANDROID_OUTPUT', work / 'output')).resolve()
         output.mkdir()
-        subprocess.run([ROOT / 'apps/home-android/trial/build', output / 'build'], cwd=ROOT, check=True)
+        project = clock_fixture(work) if REPEATED_HOUR else ROOT
+        subprocess.run([project / 'apps/home-android/trial/build', output / 'build'], cwd=project, check=True)
         trial(work, output)

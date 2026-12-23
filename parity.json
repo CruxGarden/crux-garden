@@ -27,7 +27,12 @@
         "tools/parity/household_web.py",
         "tools/parity/test_household_web.py",
         "tools/parity/probes/files/browser.cjs",
-        "tools/home-runtime/browser.test.cjs"
+        "tools/home-runtime/browser.test.cjs",
+        "tools/home-runtime/peer-visit.test.cjs",
+        "tools/home-runtime/peer-files.test.cjs",
+        "tools/home-runtime/peer-call.test.cjs",
+        "tools/home-runtime/peer-recovery.test.cjs",
+        "tools/home-runtime/peer-tv.test.cjs"
       ]
     },
     "ios": {
@@ -59,6 +64,7 @@
   "contract": [
     "apps/home-scene/",
     "tools/parity/probes.py",
+    "tools/parity/garden-visits.cjs",
     "tools/parity/palette.py",
     "tools/parity/probes/PanelColors.qml",
     "tools/parity/calendar.py",
@@ -78,6 +84,13 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "garden-visits",
+      "level": "ui",
+      "target": "web",
+      "environment": "Two separate Home services and Chromium contexts using synthetic cameras and microphones",
+      "command": ["node", "tools/parity/garden-visits.cjs"]
+    },
     {
       "feature": "files-access",
       "level": "pair",

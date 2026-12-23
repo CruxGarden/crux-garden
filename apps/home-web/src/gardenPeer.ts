@@ -1,0 +1,313 @@
+// This is a single visit. Neither a Home credential nor a personal device
+// grant belongs in an invitation. Exchange descriptions outside Home.
+const prefix = 'crux-visit-1.';
+const lifetime = 5 * 60_000;
+export const codeLimit = 64 * 1024;
+export const messageLimit = 2000;
+const confirmation = 'confirm';
+const candidate = /^a=candidate:/m;
+const validText = (text: unknown): text is string =>
+  typeof text === 'string' && text.length <= messageLimit && !!text.trim();
+
+function description(
+  code: string,
+  type: RTCSdpType,
+): RTCSessionDescriptionInit {
+  if (!code.startsWith(prefix) || code.length > codeLimit) throw Error();
+  const data = JSON.parse(atob(code.slice(prefix.length)));
+  if (
+    data.type !== type ||
+    typeof data.sdp !== 'string' ||
+    !Number.isSafeInteger(data.until) ||
+    data.until <= Date.now() ||
+    data.until > Date.now() + lifetime + 60_000 ||
+    !data.sdp.startsWith('v=0\r\n') ||
+    data.sdp
+      .match(/^m=.*/gm)
+      ?.map((v: string) => v.split(' ')[0])
+      .join() !== 'm=audio,m=video,m=application' ||
+    !candidate.test(data.sdp)
+  )
+    throw Error();
+  return { type, sdp: data.sdp };
+}
+
+function gather(pc: RTCPeerConnection) {
+  return new Promise<void>((resolve) => {
+    // The code carries a snapshot. Give TURN time to respond, then use the
+    // candidates already available even if a relay keeps ICE gathering.
+    const timer = window.setTimeout(finish, 6000);
+    function finish() {
+      window.clearTimeout(timer);
+      pc.removeEventListener('icegatheringstatechange', check);
+      resolve();
+    }
+    function check() {
+      if (pc.iceGatheringState === 'complete') finish();
+    }
+    pc.addEventListener('icegatheringstatechange', check);
+    check();
+  });
+}
+
+// Compare the fingerprints of these two sessions out of band before exposing
+// any messaging, media or file controls. This does not create a saved contact.
+async function comparison(pc: RTCPeerConnection) {
+  const ids = [pc.localDescription, pc.remoteDescription].map((desc) => {
+    const fingerprints = new Set(
+      Array.from(
+        desc!.sdp.matchAll(/^a=fingerprint:sha-256 ([A-Fa-f0-9:]+)\r?$/gm),
+        (m) => m[1],
+      ),
+    );
+    if (fingerprints.size !== 1) throw Error();
+    return [...fingerprints][0];
+  });
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(ids.sort().join(' ')),
+  );
+  const number = String(new DataView(hash).getUint32(0) % 100000000).padStart(
+    8,
+    '0',
+  );
+  return number.slice(0, 4) + ' ' + number.slice(4);
+}
+
+export type VisitState =
+  | 'preparing'
+  | 'invite'
+  | 'reply'
+  | 'connecting'
+  | 'compare'
+  | 'waiting'
+  | 'connected';
+export type VisitEvent =
+  | { state: VisitState; value?: string }
+  | { state: 'error' | 'message'; value: string };
+
+export class GardenPeer {
+  private pc: RTCPeerConnection;
+  private text: RTCDataChannel;
+  readonly calls: RTCDataChannel;
+  readonly files: RTCDataChannel;
+  private local = false;
+  private remote = false;
+  private closed = false;
+  private comparing = false;
+  private digits?: string;
+  private expires = Date.now() + lifetime;
+  private deadline: number;
+  private disconnectTimer?: number;
+  private emit: (event: VisitEvent) => void;
+
+  constructor(
+    emit: (event: VisitEvent) => void,
+    relay?: RTCIceServer,
+    private status?: (notice: string) => void,
+  ) {
+    this.emit = emit;
+    // ICE checks direct paths and, only when opted in locally, a family relay.
+    // Never import relay addresses or credentials from someone else's code.
+    this.pc = new RTCPeerConnection({
+      iceServers: relay ? [relay] : [],
+      bundlePolicy: 'max-bundle',
+    });
+    this.text = this.pc.createDataChannel('messages', {
+      negotiated: true,
+      id: 0,
+    });
+    this.calls = this.pc.createDataChannel('calls', {
+      negotiated: true,
+      id: 1,
+    });
+    this.files = this.pc.createDataChannel('files', {
+      negotiated: true,
+      id: 2,
+    });
+    this.deadline = window.setTimeout(
+      () => this.fail('The invitation expired. Start a new visit.'),
+      lifetime,
+    );
+    for (const c of [this.text, this.calls, this.files]) {
+      c.onopen = () => void this.opened();
+      c.onclose = c.onerror = () => this.fail();
+    }
+    this.text.onmessage = ({ data }) => {
+      if (data === confirmation && !this.remote) {
+        this.remote = true;
+        if (this.local) this.connected();
+      } else if (
+        this.local &&
+        this.remote &&
+        typeof data === 'string' &&
+        data.startsWith('t:') &&
+        validText(data.slice(2))
+      ) {
+        this.emit({ state: 'message', value: data.slice(2) });
+      } else this.fail();
+    };
+    this.pc.onconnectionstatechange = () => {
+      const state = this.pc.connectionState;
+      if (state === 'failed' || state === 'closed') {
+        if (this.local && this.remote) this.fail();
+        else
+          this.fail(
+            'No working route. Check both Homes are online, then try a new visit on a shared network or with a family relay.',
+          );
+      } else if (state === 'connected') {
+        this.clearInterruption();
+      } else if (
+        state === 'disconnected' &&
+        this.disconnectTimer === undefined
+      ) {
+        // ICE can switch candidate pairs without another code exchange.
+        // A transition through 'connecting' must not extend this deadline.
+        this.disconnectTimer = window.setTimeout(
+          () =>
+            this.fail(
+              'Could not reconnect. Start a new visit when both Homes are online.',
+            ),
+          30000,
+        );
+        this.status?.('Connection interrupted. Trying to reconnect…');
+      }
+    };
+  }
+  private clearInterruption() {
+    if (this.disconnectTimer === undefined) return;
+    window.clearTimeout(this.disconnectTimer);
+    this.disconnectTimer = undefined;
+    this.status?.('');
+  }
+  async route() {
+    const stats = await this.pc.getStats();
+    for (const row of stats.values()) {
+      if (row.type !== 'transport' || !row.selectedCandidatePairId) continue;
+      const pair = stats.get(row.selectedCandidatePairId);
+      const local = stats.get(pair?.localCandidateId)?.candidateType;
+      const remote = stats.get(pair?.remoteCandidateId)?.candidateType;
+      if (local && remote)
+        return local === 'relay' || remote === 'relay' ? 'Via relay' : 'Direct';
+    }
+    return '';
+  }
+  get audio() {
+    return this.pc.getTransceivers()[0]!;
+  }
+  get video() {
+    return this.pc.getTransceivers()[1]!;
+  }
+  private async opened() {
+    if (
+      this.closed ||
+      this.comparing ||
+      [this.text, this.calls, this.files].some((c) => c.readyState !== 'open')
+    )
+      return;
+    const media = this.pc.getTransceivers();
+    if (
+      media.length !== 2 ||
+      this.audio.receiver.track.kind !== 'audio' ||
+      this.video.receiver.track.kind !== 'video' ||
+      media.some((t) => t.currentDirection !== 'sendrecv')
+    )
+      return this.fail('This browser cannot negotiate both audio and video.');
+    this.comparing = true;
+    try {
+      this.digits = await comparison(this.pc);
+      if (!this.closed) this.emit({ state: 'compare', value: this.digits });
+    } catch {
+      this.fail();
+    }
+  }
+  async start(invitation?: string) {
+    try {
+      if (invitation === undefined) {
+        for (const kind of ['audio', 'video'])
+          this.pc.addTransceiver(kind, { direction: 'sendrecv' });
+      } else {
+        await this.pc.setRemoteDescription(description(invitation, 'offer'));
+        for (const t of this.pc.getTransceivers()) t.direction = 'sendrecv';
+      }
+      await this.pc.setLocalDescription();
+      await gather(this.pc);
+      if (this.closed || this.comparing) return;
+      const { type, sdp } = this.pc.localDescription!;
+      if (!candidate.test(sdp))
+        return this.fail(
+          'No direct route available. Try another network or browser.',
+        );
+      const value =
+        prefix + btoa(JSON.stringify({ type, sdp, until: this.expires }));
+      if (value.length > codeLimit) throw Error();
+      this.emit({
+        state: invitation === undefined ? 'invite' : 'reply',
+        value,
+      });
+    } catch {
+      this.fail(
+        invitation === undefined
+          ? 'Could not create an invitation.'
+          : 'This invitation is invalid or expired. Ask for a new one.',
+      );
+    }
+  }
+  async finish(reply: string) {
+    this.emit({ state: 'connecting' });
+    try {
+      await this.pc.setRemoteDescription(description(reply, 'answer'));
+    } catch {
+      this.fail('This reply is invalid or expired. Start a new visit.');
+    }
+  }
+  confirm() {
+    if (this.closed || this.local || !this.digits) return;
+    try {
+      this.text.send(confirmation);
+      this.local = true;
+      if (this.remote) this.connected();
+      else this.emit({ state: 'waiting', value: this.digits });
+    } catch {
+      this.fail();
+    }
+  }
+  private connected() {
+    clearTimeout(this.deadline);
+    this.emit({ state: 'connected' });
+  }
+  send(text: string) {
+    if (
+      this.closed ||
+      this.disconnectTimer !== undefined ||
+      !this.local ||
+      !this.remote ||
+      !validText(text) ||
+      this.text.bufferedAmount > 65536
+    )
+      return false;
+    try {
+      this.text.send('t:' + text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  private fail(value = 'The other Garden left or the connection was lost.') {
+    if (this.closed) return;
+    this.close();
+    this.emit({ state: 'error', value });
+  }
+  close() {
+    this.closed = true;
+    clearTimeout(this.deadline);
+    this.clearInterruption();
+    for (const c of [this.text, this.files, this.calls]) {
+      c.onopen = c.onmessage = c.onclose = c.onerror = null;
+      c.close();
+    }
+    this.pc.onconnectionstatechange = null;
+    for (const t of this.pc.getTransceivers()) t.sender.track?.stop();
+    this.pc.close();
+  }
+}

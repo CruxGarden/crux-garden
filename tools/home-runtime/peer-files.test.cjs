@@ -1,0 +1,171 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { resolve } = require('node:path');
+const { buildSync } = require('esbuild');
+const { chromium } = require('playwright');
+
+// Drive the actual React component with a controllable ordered channel.
+// No Home profile, signaling, remote requests or real files.
+const script = buildSync({
+  stdin: {
+    loader: 'jsx',
+    resolveDir: resolve(__dirname, '../../apps/home-web/src'),
+    contents: `
+      import { createRoot } from 'react-dom/client';
+      import { PeerFiles } from './PeerFiles';
+      const root = createRoot(document.body);
+      window.channel = Object.assign(new EventTarget(), {
+        readyState: 'open', bufferedAmount: 0, packets: [], bytes: 0,
+        send(value) {
+          if (typeof value === 'string') this.packets.push(JSON.parse(value));
+          else {
+            this.bytes += value.byteLength;
+            this.bufferedAmount += value.byteLength;
+          }
+        },
+        receive(value) {
+          const data = value instanceof ArrayBuffer ? value : JSON.stringify(value);
+          this.dispatchEvent(new MessageEvent('message', { data }));
+        },
+        detach() { root.unmount(); },
+      });
+      root.render(<PeerFiles channel={window.channel} />);
+    `,
+  },
+  bundle: true,
+  jsx: 'automatic',
+  write: false,
+}).outputFiles[0].text;
+
+async function client(t) {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  t.after(() => assert.deepEqual(errors, []));
+  await page.route('**/*', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<body></body>' }),
+  );
+  await page.goto('http://localhost/');
+  await page.addScriptTag({ content: script });
+  await page.getByLabel('Send file').waitFor();
+  return page;
+}
+
+test('file offers require consent, bounded names and sizes, and complete bytes', async (t) => {
+  const page = await client(t);
+  const offer = {
+    type: 'offer',
+    id: 'ab'.repeat(18),
+    name: 'Garden.txt',
+    size: 3,
+  };
+  const declines = await page.evaluate((offer) => {
+    for (const values of [
+      { name: '../../bad' },
+      { name: 'CON.txt' },
+      { name: 'bad\u202etxt' },
+      { size: '3' },
+      { size: -1 },
+      { size: 16777217 },
+      { size: 0.25 },
+    ])
+      channel.receive({ ...offer, ...values });
+    channel.receive(offer);
+    channel.receive(new ArrayBuffer(3));
+    channel.receive({ ...offer, type: 'finish' });
+    return channel.packets.map((p) => p.type);
+  }, offer);
+  assert.deepEqual(declines, Array(7).fill('decline'));
+  await page.getByText('Accept file').click();
+  const finish = { ...offer, type: 'finish' };
+  await page.evaluate((finish) => channel.receive(finish), finish);
+  await page.getByText('Incomplete file.').waitFor();
+  await page.evaluate((offer) => channel.receive(offer), offer);
+  await page.getByText('Accept file').click();
+  await page.evaluate(() => channel.receive(new ArrayBuffer(4)));
+  await page.getByText('File size mismatch.').waitFor();
+
+  await page.evaluate((offer) => channel.receive(offer), offer);
+  await page.getByText('Accept file').click();
+  await page.evaluate((finish) => {
+    channel.receive(new Uint8Array([1, 2, 3]).buffer);
+    channel.receive(finish);
+  }, finish);
+  const link = page.getByRole('link', { name: 'Download file' });
+  const url = await link.getAttribute('href');
+  assert.equal(await link.getAttribute('download'), offer.name);
+  assert.deepEqual(
+    await page.evaluate(
+      async (url) => [
+        ...new Uint8Array(await (await fetch(url)).arrayBuffer()),
+      ],
+      url,
+    ),
+    [1, 2, 3],
+  );
+  await page.evaluate((offer) => channel.receive(offer), offer);
+  assert.equal(
+    await page.evaluate(() => channel.packets.at(-1).type),
+    'decline',
+  );
+  await page.evaluate(() => channel.detach());
+  assert.equal(
+    await page.evaluate(
+      (url) =>
+        fetch(url).then(
+          () => true,
+          () => false,
+        ),
+      url,
+    ),
+    false,
+  );
+});
+
+test('file sends wait for acceptance, pause for backpressure and stop on cancellation', async (t) => {
+  const page = await client(t);
+  const file = {
+    name: 'Garden.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.alloc(300000),
+  };
+  const picker = page.getByLabel('Send file');
+  const accept = () =>
+    page.evaluate(() => {
+      const { id } = channel.packets.at(-1);
+      channel.receive({ type: 'accept', id });
+      channel.receive({ type: 'accept', id });
+    });
+  const drain = () =>
+    page.evaluate(() => {
+      channel.bufferedAmount = 0;
+      channel.dispatchEvent(new Event('bufferedamountlow'));
+    });
+  await picker.setInputFiles(file);
+  assert.equal(await page.evaluate(() => channel.bytes), 0);
+  await accept();
+  await page.waitForFunction(() => channel.bytes === 256 * 1024);
+  await page.getByText('Cancel send').click();
+  await drain();
+  assert.equal(
+    await page.evaluate(() => channel.packets.at(-1).type),
+    'cancel',
+  );
+  assert.equal(await page.evaluate(() => channel.bytes), 256 * 1024);
+
+  await picker.setInputFiles(file);
+  await accept();
+  await page.waitForFunction(() => channel.bufferedAmount === 256 * 1024);
+  await drain();
+  await page.waitForFunction(() => channel.packets.at(-1).type === 'finish');
+  assert.equal(
+    await page.evaluate(() => channel.bytes),
+    256 * 1024 + file.buffer.length,
+  );
+  await page.evaluate(() => channel.dispatchEvent(new Event('close')));
+  await page.getByText('File transfer interrupted.').waitFor();
+  assert(await picker.isDisabled());
+});

@@ -11,6 +11,7 @@ async function main() {
   const accessOnly = process.argv[4] === '--access-only';
   const replayOnly = process.argv[4] === '--replay-only';
   const lightingOnly = process.argv[4] === '--lighting-only';
+  const repeatedHour = process.argv[4] === '--repeated-hour';
   const calendarOnly = process.argv[4] === '--calendar-only';
   const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
@@ -125,7 +126,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -432,6 +433,13 @@ async function main() {
       await api('devices', { op: 'appliances', id: device.id, ids: ['light.study'], revision });
     }
     const calendarAdds = [];
+    if (repeatedHour) {
+      steps.splice(1, steps.length - 1, ['hour-start', async () => {
+        const { devices: [phone] } = await api('devices');
+        assert.ok(!phone.calendar);
+        await api('devices', { op: 'calendar', id: phone.id, enabled: true });
+      }]);
+    }
     if (accessOnly) steps.splice(1, steps.findIndex(([name]) => name === 'second') - 1);
     if (lightingOnly) {
       steps.splice(1, steps.length - 1, ['lighting-calendar', async () => {
@@ -739,6 +747,12 @@ async function main() {
           assert.equal(writes.length, 0);
           const { items, history } = await api('agenda', { op: 'list' });
           assert.deepEqual([items, history], [[], []]);
+          return;
+        }
+        if (repeatedHour) {
+          const { items } = await api('agenda', { op: 'list' });
+          assert.deepEqual(items.map(item => item.title), ['Early fern', 'Late fern']);
+          console.log('CALENDAR_HOUR ' + JSON.stringify(items.map(item => new Date(item.at).toISOString())));
           return;
         }
         if (replayOnly) return;

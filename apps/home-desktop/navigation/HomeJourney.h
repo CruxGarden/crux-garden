@@ -21,6 +21,7 @@
 #include <QWheelEvent>
 #include <QVector4D>
 #include "GardenNavigation.h"
+#include "../tests/BrowserCapture.h"
 #include "MediaCheck.h"
 #include "DocumentCheck.h"
 #ifdef HOME_DEVICE
@@ -1818,7 +1819,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
     filesView.property("dismissed").callWithInstance(filesView);
     const auto migration=ids["migrate"].toString();
     if(migration.isEmpty() || !call("showSection",{2}) || !settled(2)) return 160;
-    const int last=view.property("apps").property("length").toInt()-1;
+    const int last=view.property("shelfCatalog").property("length").toInt()-1;
     if(view.property("apps").property(last).property("id").toString()!=migration) return 161;
     view.setProperty("appIndex",0);
     if(!call("vertical",{1})) return 162;

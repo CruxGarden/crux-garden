@@ -820,3 +820,132 @@ button:focus-visible::before {
 .account input {
   min-width: 0;
 }
+
+dialog.visit {
+  width: min(35rem, 92vw);
+  max-width: 92vw;
+  overflow-wrap: anywhere;
+}
+.visit-heading,
+.peer-files > div,
+.peer-call {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.visit-heading {
+  justify-content: space-between;
+}
+.visit h2 {
+  margin: 0;
+  font: 1.4rem var(--font);
+}
+.visit p,
+.visit small,
+.visit label {
+  color: var(--quiet);
+}
+.visit form,
+.visit label,
+.visit .peer-files > div {
+  margin-top: 1rem;
+}
+.visit textarea {height: auto;}
+.visit textarea,
+.visit input {
+  width: 100%;
+  min-width: 0;
+  border-radius: calc(var(--corner) * 0.6);
+  resize: vertical;
+}
+.visit textarea[readonly] {
+  font: 0.9rem monospace;
+  margin-bottom: 0.6rem;
+}
+.visit-number {
+  display: block;
+  text-align: center;
+  letter-spacing: 0.12em;
+  font-size: 2rem;
+  margin: 1rem;
+}
+.visit .peer-call {
+  padding: 0.6rem 0;
+  position: relative;
+}
+.visit .peer-call p {
+  margin: 0;
+  flex: 1 1 100%;
+}
+.visit .peer-call p:empty {
+  display: none;
+}
+.peer-call video {
+  width: 100%;
+  max-height: 36dvh;
+  border-radius: var(--corner);
+  background: var(--deep);
+}
+.peer-call video + video {
+  position: absolute;
+  right: 0.7rem;
+  top: 3.2rem;
+  width: 24%;
+  border-radius: calc(var(--corner) / 2);
+}
+.visit [role='log'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 6rem;
+  max-height: 28dvh;
+  overflow: auto;
+  padding: 0.7rem;
+  border-radius: var(--corner);
+  background: var(--field);
+}
+.visit [role='log'] p {
+  padding: 0.5rem;
+  margin: 0;
+}
+.visit [role='log'] > div {
+  white-space: pre-wrap;
+  border-radius: calc(var(--corner) * 0.7);
+  padding: 0.5rem 1rem;
+  max-width: 86%;
+  align-self: flex-start;
+  background: var(--panel);
+}
+.visit [role='log'] .mine {
+  align-self: flex-end;
+  background: var(--rest);
+}
+.visit .visit-compose {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.peer-files a {
+  color: var(--ink);
+  text-underline-offset: 0.22em;
+}
+.peer-files a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.peer-files input::file-selector-button {
+  font: inherit;
+  background: var(--rest);
+  color: var(--ink);
+  border-radius: var(--pill);
+  border: 0;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+}
+.visit details {margin-block:1rem}
+.visit input[type="checkbox"] {width:auto}
+.visit summary {color:var(--ink)}
+.tv-visit .visit {font-size:clamp(1rem, 2.5vh, 2rem);width:min(42em,90vw);max-height:90vh;}
+.tv-visit .visit h2 {font-size:1.35em;}
+.tv-visit .visit :focus-visible {outline:.16em solid var(--ink);outline-offset:.14em;}
+.tv-visit .visit :is(input,textarea,button,summary) {scroll-margin-block:1.5em;}

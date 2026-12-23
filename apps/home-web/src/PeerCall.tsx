@@ -1,0 +1,281 @@
+import { useEffect, useRef, useState } from 'react';
+
+type Link = {
+  channel: RTCDataChannel;
+  audio: RTCRtpTransceiver;
+  video: RTCRtpTransceiver;
+};
+
+type Call = {
+  id: string;
+  kind: 'audio' | 'video';
+  phase: 'incoming' | 'outgoing' | 'connecting' | 'connected';
+  local?: MediaStream;
+  localReady?: boolean;
+  remoteReady?: boolean;
+};
+
+function stop(stream?: MediaStream) {
+  stream?.getTracks().forEach((track) => track.stop());
+}
+
+function Playback({
+  stream,
+  preview = false,
+}: {
+  stream: MediaStream;
+  preview?: boolean;
+}) {
+  const [blocked, setBlocked] = useState(false);
+  const player = useRef<HTMLVideoElement>(null);
+  const Media = stream.getVideoTracks().length ? 'video' : 'audio';
+  function play() {
+    void player.current?.play().then(
+      () => setBlocked(false),
+      () => setBlocked(true),
+    );
+  }
+  useEffect(() => {
+    const element = player.current!;
+    element.srcObject = stream;
+    play();
+    return () => {
+      element.pause();
+      element.srcObject = null;
+    };
+  }, [stream]);
+  return (
+    <>
+      <Media
+        ref={player}
+        aria-label={preview ? 'Your camera' : 'Other Garden'}
+        muted={preview}
+        playsInline
+      />
+      {blocked && (
+        <button type="button" onClick={play}>
+          Play {preview ? 'preview' : 'call'}
+        </button>
+      )}
+    </>
+  );
+}
+
+export function PeerCall({ channel, audio, video }: Link) {
+  const current = useRef<Call | null>(null);
+  const [call, setCall] = useState<Call | null>(null);
+  const [notice, setNotice] = useState('');
+  const [remote, setRemote] = useState<MediaStream>();
+  const timeout = useRef<number | undefined>(undefined);
+
+  // Keep one synchronous identity across channel events, permission prompts and
+  // React renders. A cancelled prompt may resolve during a later call.
+  function show(next: Call | null) {
+    current.current = next;
+    setCall(next);
+  }
+
+  function send(action: string, id: string) {
+    if (channel.readyState !== 'open') return false;
+    try {
+      channel.send(action + ' ' + id);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function finish(message: string, action = 'end') {
+    const active = current.current;
+    if (!active) return;
+    show(null);
+    window.clearTimeout(timeout.current);
+    stop(active.local);
+    for (const { sender, receiver } of [audio, video]) {
+      receiver.track.enabled = false;
+      void sender.replaceTrack(null).catch(() => {});
+    }
+    setRemote(undefined);
+    setNotice(message);
+    if (action) send(action, active.id);
+  }
+
+  function ring(kind: Call['kind'], incomingId?: string) {
+    if (current.current) return;
+    const id = incomingId ?? crypto.randomUUID();
+    if (!incomingId && !send(kind, id)) {
+      setNotice('Couldn’t reach the other Garden.');
+      return;
+    }
+    show({ kind, id, phase: incomingId ? 'incoming' : 'outgoing' });
+    timeout.current = window.setTimeout(() => finish('Call timed out.'), 60000);
+  }
+
+  function connect(active: Call) {
+    if (
+      current.current !== active ||
+      !active.local ||
+      !active.localReady ||
+      !active.remoteReady
+    )
+      return;
+    window.clearTimeout(timeout.current);
+    const tracks = [audio.receiver.track];
+    if (active.kind === 'video') tracks.push(video.receiver.track);
+    for (const track of tracks) track.enabled = true;
+    for (const track of active.local.getTracks()) track.enabled = true;
+    active.phase = 'connected';
+    setRemote(new MediaStream(tracks));
+    setCall({ ...active });
+  }
+
+  async function answer(invitation: Call) {
+    if (current.current !== invitation) return;
+    if (invitation.phase === 'incoming' && !send('accept', invitation.id)) {
+      finish('Couldn’t answer the call.');
+      return;
+    }
+    const active: Call = { ...invitation, phase: 'connecting' };
+    current.current = active;
+    setCall({ ...active });
+    try {
+      const local = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: active.kind === 'video',
+      });
+      if (current.current !== active) return stop(local);
+      // Both sides must finish attaching their tracks before either sends
+      // microphone or camera content. Until then WebRTC emits silence and black.
+      active.local = local;
+      for (const track of local.getTracks()) {
+        track.enabled = false;
+        track.onended = () => {
+          if (current.current === active) finish('A device disconnected.');
+        };
+      }
+      await Promise.all(
+        local
+          .getTracks()
+          .map((track) =>
+            (track.kind === 'video' ? video : audio).sender.replaceTrack(track),
+          ),
+      );
+      if (current.current !== active) return;
+      active.localReady = true;
+      if (!send('ready', active.id)) throw Error();
+      connect(active);
+    } catch {
+      if (current.current === active)
+        finish(
+          active.kind === 'video'
+            ? 'Check your microphone and camera access.'
+            : 'Check your microphone access.',
+        );
+    }
+  }
+
+  useEffect(() => {
+    audio.receiver.track.enabled = video.receiver.track.enabled = false;
+    function receive({ data }: MessageEvent) {
+      if (typeof data !== 'string' || data.length > 48) return;
+      const match =
+        /^(audio|video|accept|decline|ready|end) ([a-f0-9-]{36})$/.exec(data);
+      if (!match) return;
+      const [, action, id] = match;
+      if (!id) return;
+      const active = current.current;
+      if (action === 'audio' || action === 'video') {
+        if (active) send('decline', id);
+        else ring(action, id);
+      } else if (active?.id === id) {
+        if (action === 'accept' && active.phase === 'outgoing')
+          void answer(active);
+        if (action === 'ready' && active.phase === 'connecting') {
+          active.remoteReady = true;
+          connect(active);
+        }
+        if (action === 'end' || action === 'decline')
+          finish(action === 'decline' ? 'Call declined.' : 'Call ended.', '');
+      }
+    }
+    const disconnect = () => finish('Call ended.');
+    channel.addEventListener('message', receive);
+    channel.addEventListener('close', disconnect);
+    channel.addEventListener('error', disconnect);
+    window.addEventListener('pagehide', disconnect);
+    return () => {
+      channel.removeEventListener('message', receive);
+      channel.removeEventListener('close', disconnect);
+      channel.removeEventListener('error', disconnect);
+      window.removeEventListener('pagehide', disconnect);
+      disconnect();
+    };
+  }, [channel, audio, video]);
+
+  function toggle(track: MediaStreamTrack) {
+    track.enabled = !track.enabled;
+    if (call) setCall({ ...call });
+  }
+
+  const name = call?.kind === 'video' ? 'Video call' : 'Audio call';
+  function status() {
+    if (!call) return notice;
+    switch (call.phase) {
+      case 'incoming':
+        return 'Incoming ' + name.toLowerCase();
+      case 'outgoing':
+        return 'Calling…';
+      case 'connecting':
+        return 'Connecting…';
+      case 'connected':
+        return name + ' connected';
+    }
+  }
+  const mic = call?.local?.getAudioTracks()[0];
+  const camera = call?.local?.getVideoTracks()[0];
+  return (
+    <section className="peer-call" aria-label="Garden call">
+      <p role="status">{status()}</p>
+      {!call ? (
+        <>
+          <button type="button" onClick={() => ring('audio')}>
+            Audio call
+          </button>
+          <button type="button" onClick={() => ring('video')}>
+            Video call
+          </button>
+        </>
+      ) : call.phase === 'incoming' ? (
+        <>
+          <button type="button" onClick={() => void answer(call)}>
+            Accept
+          </button>
+          <button
+            type="button"
+            onClick={() => finish('Call declined.', 'decline')}
+          >
+            Decline
+          </button>
+        </>
+      ) : (
+        <>
+          {remote && <Playback stream={remote} />}
+          {camera && call.local && <Playback stream={call.local} preview />}
+          {mic && (
+            <button type="button" onClick={() => toggle(mic)}>
+              {mic.enabled ? 'Mute' : 'Unmute'}
+            </button>
+          )}
+          {camera && (
+            <button type="button" onClick={() => toggle(camera)}>
+              {camera.enabled ? 'Turn camera off' : 'Turn camera on'}
+            </button>
+          )}
+          <button type="button" onClick={() => finish('Call ended.')}>
+            {call.phase === 'outgoing' ? 'Cancel call' : 'End call'}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

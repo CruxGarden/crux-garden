@@ -637,3 +637,22 @@ The retry must never submit the Move form or send another write. Return an
 expired response to the shelf and check that the library disappears.
 OS termination during an edit, physical Wi-Fi loss and device performance
 require separate checks.
+
+## Repeated hour on paired phones
+
+AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on both sides of the fall time change. Home must persist the two distinct instants. Use a disposable phone setup as above and run `python3 -B tools/parity/household_pair.py --calendar-hour ios` or the same command ending in `android`. This is a phone-to-Home test, separate from the standalone desktop and browser AC-calendar-12 test.
+
+## Check Garden visits
+
+Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a working local network interface. The relay fixture also needs Go. From the repo root run the following with `HOME_RUNTIME` set to an absolute kit runtime directory.
+
+```sh
+npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
+node --test tools/home-runtime/peer-{call,files,recovery}.test.cjs
+tools/home-runtime/check-visit-relay
+export CG_TV_VISIT="$(mktemp -d)"
+node tools/home-runtime/build-visit.mjs "$(dirname "$HOME_RUNTIME")" "$CG_TV_VISIT"
+node --test tools/home-runtime/peer-tv.test.cjs
+```
+
+Two browser profiles connect two independent temporary owners. One starts from the desktop Visit fragment. Compare both numbers, check consent and actual synthetic playback, verify the downloaded bytes and test local history across a restart. The separate Go fixture uses [Pion TURN](https://github.com/pion/turn) on loopback with a temporary password. Withhold direct routes and require a relay result. The TV bundle has no owner API or history. Exercise the directional keys and Back with synthetic media. The [device test](../../parity/features/garden-visits.json) still requires real TVs, separate networks and independent consent. The messaging contract covers durable conversations and remains separate.

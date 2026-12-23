@@ -18,6 +18,11 @@ final class NavigationTests: XCTestCase {
   @MainActor func testHome() async throws {
     let app = XCUIApplication()
     let calendarOnly = "FIXTURE_CALENDAR" == "1"
+    let repeatedHour = "FIXTURE_HOUR" == "1"
+    if repeatedHour {
+      app.launchEnvironment["TZ"] = "America/Los_Angeles"
+      app.launchEnvironment["TRIAL_NOW"] = "1730619000"
+    }
     if calendarOnly { app.launchEnvironment["TZ"] = "UTC" }
     app.launch()
     func tap(_ label: String) throws {
@@ -41,6 +46,32 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    if repeatedHour {
+      _ = try await step("hour-start")
+      for title in ["Early fern", "Late fern"] {
+        if title == "Late fern" {
+          app.terminate()
+          app.launchEnvironment["TRIAL_NOW"] = "1730622600"
+          app.launch()
+          XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 12))
+        }
+        try tap("Calendar")
+        try tap("Month")
+        try tap("Today")
+        try tap("New schedule")
+        let time = app.descendants(matching: .any).matching(
+          NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "1:30", "1:30")).firstMatch
+        XCTAssertTrue(time.waitForExistence(timeout: 6))
+        let titleField = app.textFields["Title"]
+        titleField.tap()
+        titleField.typeText(title + "\n")
+        try tap("Save schedule")
+        XCTAssertTrue(app.buttons["Today"].waitForExistence(timeout: 8))
+        if !app.staticTexts[title].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 8))
+      }
+      return
+    }
     func checkFileReplay() throws {
       try tap("Dewdrop")
       XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))

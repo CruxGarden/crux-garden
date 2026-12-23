@@ -1,3 +1,4 @@
+import { GardenVisit } from './GardenVisit';
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
 import { Account } from './Account';
@@ -60,7 +61,9 @@ type Draft = {
 // normal credential survives a reload. No action or grant is encoded here.
 const accountLink = /^#account:([0-9a-f]{64})$/.exec(location.hash);
 const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
+const visitLink = /^#visit:([0-9a-f]{64})$/.exec(location.hash);
 const key =
+  visitLink?.[1] ||
   accountLink?.[1] ||
   devicesLink?.[1] ||
   location.hash.slice(1) ||
@@ -424,6 +427,7 @@ function App() {
           />
           {picker}
         </div>
+        {garden && <GardenVisit token={key} initial={!!visitLink} />}
         {garden && <Account token={key} visit={!!accountLink} />}
         {garden && <Household token={key} />}
         {garden && (

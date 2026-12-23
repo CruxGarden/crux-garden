@@ -1,0 +1,288 @@
+const { chromium } = require('playwright');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
+
+// Two independent local services, ephemeral profiles, synthetic media. Only
+// the codes displayed by Visit cross from one browser context to the other.
+test(
+  'two Homes visit, chat, share a file and make calls by consent',
+  { timeout: 90000 },
+  async (t) => {
+    const browser = await chromium.launch({
+      args: [
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+      ],
+    });
+    const relay = process.env.CG_TEST_RELAY;
+    if (relay) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    const errors = [];
+    const origins = new Set();
+    const captures = (page) =>
+      page.evaluate(
+        () => window.probe.tracks.filter((x) => x.readyState === 'live').length,
+      );
+    const button = (page, name) =>
+      page.getByRole('dialog').getByRole('button', { name, exact: true });
+    async function open(width) {
+      const dir = fs.mkdtempSync(join(tmpdir(), 'garden-visit-'));
+      const home = await startHome(process.env.HOME_RUNTIME, dir);
+      t.after(async () => {
+        await home.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+      });
+      const url = new URL(home.url);
+      origins.add(url.origin);
+      const page = await browser.newPage({
+        viewport: { width, height: 760 },
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(9000);
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route('**/*', (route) => {
+        const request = new URL(route.request().url());
+        if (request.origin === url.origin || request.protocol === 'blob:')
+          return route.continue();
+        errors.push('unexpected remote request');
+        return route.abort();
+      });
+      await page.addInitScript((relayOnly) => {
+        const probe = (window.probe = { tracks: [], peers: [] });
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config) {
+            super(config);
+            probe.peers.push(this);
+          }
+          // Withhold unreachable direct candidates at the test boundary.
+          // Both browsers still gather and choose paths with production policy.
+          setRemoteDescription(description) {
+            if (!relayOnly) return super.setRemoteDescription(description);
+            const sdp = description.sdp
+              .split('\r\n')
+              .filter(
+                (line) =>
+                  !line.startsWith('a=candidate:') ||
+                  line.includes(' typ relay'),
+              )
+              .join('\r\n');
+            if (!sdp.includes(' typ relay'))
+              throw Error('Missing loopback relay candidate');
+            return super.setRemoteDescription({ ...description, sdp });
+          }
+        };
+        const devices = navigator.mediaDevices;
+        const capture = devices.getUserMedia.bind(devices);
+        devices.getUserMedia = async (request) => {
+          const stream = await capture(request);
+          probe.tracks.push(...stream.getTracks());
+          return stream;
+        };
+      }, !!relay);
+      if(width>800) {
+        await page.goto(url.href.replace('#','#visit:'));
+        await page.getByRole('dialog',{name:'Visit another Garden'}).waitFor();
+        assert(!page.url().includes('#'));
+      } else {
+        await page.goto(url.href);
+        await page.getByRole('button', { name: 'Visit', exact: true }).click();
+      }
+      return page;
+    }
+    try {
+      const a = await open(1180),
+        b = await open(390);
+      assert.equal(origins.size, 2);
+      await b.getByPlaceholder('Paste invitation').fill('bad invite');
+      await button(b, 'Join visit').click();
+      await b.getByText(/invalid or expired/).waitFor();
+      await button(b, 'Start over').click();
+      if (relay)
+        for (const page of [a, b]) {
+          await page.getByText('Family relay', { exact: true }).click();
+          await page.getByLabel('Allow a relay for this visit').check();
+          await page.getByLabel('Relay address').fill('turn:' + relay);
+          await page.getByLabel('Relay user').fill('visit');
+          await page
+            .getByLabel('Relay password')
+            .fill(process.env.CG_VISIT_FIXTURE_PASS);
+        }
+      await button(a, 'Create invitation').click();
+      const code = await a.getByLabel('Your invitation').inputValue();
+      if (relay)
+        assert(
+          !atob(code.split('.')[1]).includes(process.env.CG_VISIT_FIXTURE_PASS),
+        );
+      assert(!/[a-f0-9]{64}/i.test(atob(code.split('.')[1])));
+      await b.getByPlaceholder('Paste invitation').fill(code);
+      await button(b, 'Join visit').click();
+      await a
+        .getByPlaceholder('Paste reply')
+        .fill(await b.getByLabel('Your reply').inputValue());
+      await button(a, 'Connect').click();
+      const digits = await a.locator('.visit-number').innerText();
+      assert.match(digits, /^\d{4} \d{4}$/);
+      assert.equal(await b.locator('.visit-number').innerText(), digits);
+      await button(a, 'Numbers match').click();
+      await a.getByText('Waiting for the other person…').waitFor();
+      assert.equal(
+        await a.getByLabel('Visit message', { exact: true }).count(),
+        0,
+      );
+      await button(b, 'Numbers match').click();
+      for (const page of [a, b]) {
+        await button(page, 'Video call').waitFor();
+        if (!relay)
+          assert.deepEqual(
+            await page.evaluate(
+              () => window.probe.peers.at(-1).getConfiguration().iceServers,
+            ),
+            [],
+          );
+        await page
+          .getByText(relay ? 'Connected · Via relay' : 'Connected · Direct')
+          .waitFor();
+        assert.equal(await captures(page), 0);
+      }
+      const hello = 'Hello 🌿\n<em>From home</em>';
+      for (const [source, target, text] of [
+        [a, b, hello],
+        [b, a, 'Hi!'],
+      ]) {
+        await source.getByLabel('Visit message', { exact: true }).fill(text);
+        await button(source, 'Send').click();
+        await target.getByRole('log').getByText(text).waitFor();
+        assert.equal(await target.getByRole('log').locator('em').count(), 0);
+      }
+      const payload = Buffer.alloc(1024 * 1024 + 7, 123);
+      const file = {
+        name: 'sample.bin',
+        mimeType: 'application/octet-stream',
+        buffer: payload,
+      };
+      await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await button(b, 'Decline file').click();
+      await a.getByText('File declined.').waitFor();
+      await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      await button(b, 'Accept file').click();
+      const download = b.waitForEvent('download');
+      await b.getByRole('link', { name: 'Download file' }).click();
+      assert(fs.readFileSync(await (await download).path()).equals(payload));
+      await button(b, 'Dismiss').click();
+      for (const kind of ['Audio', 'Video']) {
+        await button(a, kind + ' call').click();
+        await button(b, 'Accept').waitFor();
+        for (const page of [a, b]) assert.equal(await captures(page), 0);
+        await button(b, 'Accept').click();
+        for (const page of [a, b]) {
+          await page.getByText(kind + ' call connected').waitFor();
+          assert.equal(await captures(page), kind === 'Video' ? 2 : 1);
+          await page.waitForFunction((video) => {
+            const media = document.querySelector(
+              '.peer-call [aria-label="Other Garden"]',
+            );
+            return (
+              media && media.currentTime > 0 && (!video || media.videoWidth > 0)
+            );
+          }, kind === 'Video');
+        }
+        await button(a, 'Mute').click();
+        await button(a, 'Unmute').click();
+        if (kind === 'Video') {
+          await button(b, 'Turn camera off').click();
+          await button(b, 'Turn camera on').click();
+        }
+        await button(a, 'End call').click();
+        for (const page of [a, b]) {
+          await button(page, 'Audio call').waitFor();
+          assert.equal(await captures(page), 0);
+        }
+      }
+      await a.getByText('Save conversation', { exact: true }).click();
+      await a.getByLabel('Conversation name').fill('Family weekend');
+      const result = a.waitForResponse((r) => r.url().endsWith('/api/visits'));
+      await button(a, 'Save on this Home').click();
+      assert.equal((await result).status(), 200);
+      await a.getByText('Conversation saved.').waitFor();
+      await button(a, 'Leave visit').click();
+      await button(b, 'Start over').waitFor();
+      for (const page of [b, a]) {
+        await page.reload();
+        await page.getByRole('button', { name: 'Visit', exact: true }).click();
+        await button(page, 'Saved conversations').click();
+        await button(page, 'Show saved conversations').click();
+      }
+      await b.getByText('No saved conversations.').waitFor();
+      await button(a, 'Family weekend').click();
+      await a.getByRole('log').getByText(hello).waitFor();
+      assert.equal(await a.getByRole('log').locator('small').count(), 2);
+      a.once('dialog', (d) => d.accept());
+      await button(a, 'Delete conversation').click();
+      await a.getByText('No saved conversations.').waitFor();
+      t.diagnostic(
+        'VISIT_RESULT ' +
+          JSON.stringify({
+            homes: origins.size,
+            bytes: payload.length,
+            route: relay ? 'relay' : 'direct',
+            tracks: await captures(b),
+          }),
+      );
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+test('history stays within its personal Home and survives service restart', async (t) => {
+  const root = fs.mkdtempSync(join(tmpdir(), 'visit-privacy-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  async function local(folder, config, run) {
+    const dir = join(root, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    const home = await startHome(process.env.HOME_RUNTIME, dir, config);
+    const { origin, hash } = new URL(home.url);
+    try {
+      await run((input, access = hash.slice(1)) =>
+        fetch(origin + '/api/visits', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + access,
+          },
+          body: JSON.stringify(input),
+        }),
+      );
+    } finally {
+      await home.close();
+    }
+  }
+  const list = { op: 'list' };
+  let id;
+  await local('personal', {}, async (request) => {
+    assert.equal((await request(list, 'wrong')).status, 401);
+    const result = await request({
+      op: 'save',
+      title: 'Family',
+      lines: [{ at: Date.now(), mine: false, body: 'Hello' }],
+    });
+    assert.equal(result.status, 200);
+    id = (await result.json()).id;
+  });
+  await local('personal', {}, async (request) => {
+    const saved = await (await request({ op: 'open', id })).json();
+    assert.equal(saved.lines[0].body, 'Hello');
+  });
+  await local('another', {}, async (request) => {
+    assert.equal((await request({ op: 'open', id })).status, 404);
+  });
+  for (const mode of ['demo', 'device'])
+    await local(mode, { [mode]: true }, async (request) => {
+      assert.equal((await request(list)).status, 403);
+    });
+});

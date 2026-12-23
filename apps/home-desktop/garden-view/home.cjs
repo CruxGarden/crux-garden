@@ -5,6 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { openFiles, serve } = require('./file-owner.cjs');
+const { visitHistory, maxVisitBytes } = require('./visit-history.cjs');
 
 function snapshot({ rows, revision, focus, shelf }) {
   const items = [];
@@ -562,6 +563,7 @@ async function startHome(
         '/api/lights',
         '/api/devices',
         '/api/account',
+        '/api/visits',
         '/api/drop',
         '/api/files',
         '/api/preview',
@@ -736,6 +738,12 @@ async function startHome(
         return send(500);
       }
     }
+    const visits = path === '/api/visits';
+    if (visits) {
+      if (phone || !personal || tv) return send(403);
+      if (req.method !== 'POST') return send(405);
+      if (req.url !== path) return send(400);
+    }
     let input;
     if (req.method === 'POST') {
       if (req.headers['content-type'] !== 'application/json') return send(415);
@@ -743,7 +751,7 @@ async function startHome(
       let size = 0;
       try {
         for await (const chunk of req) {
-          if ((size += chunk.length) > 81920) return send(413);
+          if ((size += chunk.length) > (visits ? maxVisitBytes : 81920)) return send(413);
           chunks.push(chunk);
         }
         input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -766,6 +774,10 @@ async function startHome(
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visits) {
+        const [status, result] = visitHistory(directory, owner.profile, input);
+        return send(status, JSON.stringify(result), 'application/json');
       }
       if (path === '/api/account') {
         if (phone || !vault) return send(403);

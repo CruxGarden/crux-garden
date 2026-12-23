@@ -1,0 +1,134 @@
+// Explicit personal saves only. Like device grants these live outside the
+// graph, object store, search index and Home backup snapshots.
+'use strict';
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { firstMarker, finishLink } = require('./first-start.cjs');
+const { syncDirectory } = require('./object-store.cjs');
+const {
+  check,
+  folder,
+  hex,
+  readAt,
+  stat,
+  withInput,
+} = require('./home-backup-profile.cjs');
+
+const maxVisitBytes = 3 * 1024 * 1024;
+const validId = (id) => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+const text = (value, max) =>
+  typeof value === 'string' && value.length <= max && !!value.trim();
+const time = (at) =>
+  Number.isSafeInteger(at) && at >= 0 && at <= 8640000000000000;
+const count = (n) => Number.isInteger(n) && n >= 1 && n <= 200;
+function validLines(lines) {
+  return (
+    Array.isArray(lines) &&
+    count(lines.length) &&
+    lines.every(
+      (line) =>
+        line &&
+        Object.keys(line).length === 3 &&
+        typeof line.mine === 'boolean' &&
+        time(line.at) &&
+        text(line.body, 2000),
+    )
+  );
+}
+function valid(input) {
+  const keys = Object.keys(input).length;
+  switch (input.op) {
+    case 'list':
+      return keys === 1;
+    case 'open':
+    case 'delete':
+      return keys === 2 && validId(input.id);
+    case 'save':
+      return keys === 3 && text(input.title, 80) && validLines(input.lines);
+    default:
+      return false;
+  }
+}
+
+// The first JSON line is a bounded summary. Listing needs no transcript
+// parsing and the summary and lines are published in a single file.
+function readVisit(file, id, profile, open) {
+  finishLink(file);
+  return withInput(
+    file,
+    (fd, size) => {
+      const prefix = readAt(fd, Math.min(size, 1024));
+      const end = prefix.indexOf(10);
+      check(end > 0);
+      const meta = JSON.parse(prefix.toString('utf8', 0, end));
+      if (meta.profile !== profile) return;
+      check(
+        meta.id === id &&
+          text(meta.title, 80) &&
+          time(meta.at) &&
+          count(meta.count),
+      );
+      if (!open)
+        return { id, title: meta.title, at: meta.at, count: meta.count };
+      const lines = JSON.parse(
+        readAt(fd, size - end - 1, end + 1).toString('utf8'),
+      );
+      check(validLines(lines) && lines.length === meta.count);
+      return { lines };
+    },
+    maxVisitBytes,
+  );
+}
+
+function visitHistory(directory, profile, input) {
+  if (!valid(input)) return [400];
+  check(hex(profile));
+  const home = folder(directory);
+  const root = join(home, 'visits');
+  if (!stat(root)) {
+    if (input.op !== 'save')
+      return input.op === 'list' ? [200, { items: [] }] : [404];
+    fs.mkdirSync(root, { mode: 0o700 });
+    syncDirectory(home);
+  }
+  folder(root);
+  if (process.platform !== 'win32') {
+    const info = stat(root);
+    check(info.uid === BigInt(process.getuid()) && !(info.mode & 0o077n));
+  }
+  if (input.op === 'save') {
+    const id = randomBytes(16).toString('hex');
+    const summary = {
+      profile,
+      id,
+      title: input.title,
+      at: Date.now(),
+      count: input.lines.length,
+    };
+    firstMarker(
+      join(root, id),
+      JSON.stringify(summary) + '\n' + JSON.stringify(input.lines),
+    );
+    return [200, { id }];
+  }
+  if (input.op === 'list') {
+    const items = [];
+    for (const id of fs.readdirSync(root)) {
+      if (!validId(id)) continue;
+      const item = readVisit(join(root, id), id, profile, false);
+      if (item) items.push(item);
+    }
+    return [200, { items: items.sort((a, b) => b.at - a.at) }];
+  }
+  const file = join(root, input.id);
+  if (!stat(file)) return [404];
+  const visit = readVisit(file, input.id, profile, input.op === 'open');
+  if (!visit) return [404];
+  if (input.op === 'open') return [200, visit];
+  fs.unlinkSync(file);
+  syncDirectory(root);
+  return [200, { ok: true }];
+}
+
+module.exports = { visitHistory, maxVisitBytes };

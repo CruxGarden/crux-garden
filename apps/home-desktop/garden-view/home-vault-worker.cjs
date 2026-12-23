@@ -2,6 +2,7 @@
 // Credentials remain in the owner. The only messages it forwards are encrypted objects.
 const { workerData: job, parentPort } = require('node:worker_threads');
 const fs = require('node:fs/promises');
+const { lstatSync, mkdirSync, rmdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { createRequire } = require('node:module');
 const { backup, restore, driveStore } = require('./home-backup.cjs');
@@ -71,9 +72,9 @@ async function snapshot(directory, dest) {
     join(dest, 'files.version'),
   );
 }
-async function checkFolder(expected) {
+function checkFolder(expected) {
   if (!expected) return;
-  const info = await fs.lstat(expected.target, { bigint: true });
+  const info = lstatSync(expected.target, { bigint: true });
   if (
     !info.isDirectory() ||
     info.dev !== expected.dev ||
@@ -82,8 +83,7 @@ async function checkFolder(expected) {
     throw Error('Folder changed');
 }
 async function run() {
-  await checkFolder(job.sourceIdentity);
-  await checkFolder(job.outputIdentity);
+  checkFolder(job.sourceIdentity);
   const store = job.drive ? await driveStore(job.drive) : cloud;
   let last = 0;
   const progress = ({ files, bytes }) => {
@@ -96,7 +96,12 @@ async function run() {
   if (job.op === 'restore') {
     const name = 'Recovered-' + randomUUID();
     const path = join(job.output || join(job.directory, '..'), name);
-    await fs.mkdir(path, { mode: 0o700 });
+    // Keep the identity checks beside the filesystem operations in this
+    // worker. A failed download may outlast the selected drive connection.
+    checkFolder(job.outputIdentity);
+    mkdirSync(path, { mode: 0o700 });
+    const { dev, ino } = lstatSync(path, { bigint: true });
+    checkFolder(job.outputIdentity);
     try {
       const result = await restore({
         ...options,
@@ -105,7 +110,13 @@ async function run() {
       });
       return { ...result, folder: name };
     } catch (error) {
-      await fs.rmdir(path).catch(() => {});
+      try {
+        checkFolder(job.outputIdentity);
+        checkFolder({ target: path, dev, ino });
+        rmdirSync(path);
+      } catch {
+        // Leave a moved, replaced or nonempty folder alone.
+      }
       throw error;
     }
   }

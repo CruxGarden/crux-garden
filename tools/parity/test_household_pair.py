@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from household_pair import check_calendar, observe, review_result
+from household_pair import calendar_pair, check_calendar, observe, review_result
 
 
 class HouseholdPairTests(unittest.TestCase):
@@ -60,6 +60,7 @@ class HouseholdPairTests(unittest.TestCase):
     def test_calendar_pair_and_desktop_have_the_same_acceptance_value(self):
         feature = Path(__file__).resolve().parents[2] / 'parity/features/calendar.json'
         criteria = {case['id']: case for case in json.loads(feature.read_text())['criteria']}
+        self.assertEqual(criteria['AC-calendar-13']['expected'], criteria['AC-calendar-12']['expected'])
         self.assertEqual(criteria['AC-calendar-3']['expected'], criteria['AC-calendar-1']['expected'])
         self.assertEqual(criteria['AC-calendar-3']['require'], ['ios->desktop', 'android->desktop'])
         self.assertEqual(criteria['AC-calendar-4']['require'], ['ios->desktop', 'android->desktop'])
@@ -70,6 +71,38 @@ class HouseholdPairTests(unittest.TestCase):
         self.assertEqual(criteria['AC-calendar-8']['expected'], [2, 0, 1])
         self.assertEqual(criteria['AC-calendar-11']['expected'], [2, 2, 0, True])
         self.assertEqual(criteria['AC-calendar-8']['expected'], criteria['AC-calendar-9']['expected'])
+
+    @patch('household_pair.run')
+    def test_repeated_hour_requires_two_distinct_owner_observations(self, run):
+        def check():
+            return check_calendar(Path('/fresh'), 'ios', repeated_hour=True)
+        receipts = ['2024-11-03T08:30:00.000Z', '2024-11-03T09:30:00.000Z']
+        marker = 'CALENDAR_HOUR ' + json.dumps(receipts)
+        run.side_effect = ['', '', marker]
+        self.assertEqual(check(), {'repeated-hour': receipts})
+        self.assertEqual(run.call_args.kwargs['GARDEN_REPEATED_HOUR_TRIAL'], '1')
+        self.assertEqual(run.call_args.kwargs['GARDEN_CALENDAR_TRIAL'], '0')
+        for result in ['', marker + '\n' + marker, 'CALENDAR_HOUR [1,2]',
+                       'CALENDAR_HOUR ' + json.dumps([receipts[0]] * 2)]:
+            run.side_effect = ['', '', result]
+            with self.assertRaises(ValueError):
+                check()
+
+    @patch('household_pair.run')
+    def test_calendar_pair_reuses_only_the_build_across_fresh_trials(self, run):
+        month = ('CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]\nCALENDAR_SNOOZE [true,true,true]\n'
+                 'CALENDAR_SKIPPED [2,1,1]\nCALENDAR_DUE [2,0,1]\nCALENDAR_COUNT [2,2,0,true]')
+        receipts = ['2024-11-03T08:30:00.000Z', '2024-11-03T09:30:00.000Z']
+        for client in ('ios', 'android'):
+            run.side_effect = ['', '', month, 'CALENDAR_HOUR ' + json.dumps(receipts)]
+            data = calendar_pair(Path('/fresh'), client, ['paired-month', 'paired-repeated-hour'])
+            self.assertEqual(data['paired-month'], [2, 1, 0, True])
+            self.assertEqual(data['paired-repeated-hour'], receipts)
+            first, second = [call.kwargs for call in run.call_args_list[-2:]]
+            output = 'GARDEN_' + client.upper() + '_OUTPUT'
+            self.assertNotEqual(first[output], second[output])
+            self.assertEqual(first['GARDEN_REPEATED_HOUR_TRIAL'], '0')
+            self.assertEqual(second['GARDEN_REPEATED_HOUR_TRIAL'], '1')
 
     @patch('household_pair.run')
     def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
@@ -161,7 +194,7 @@ class HouseholdPairTests(unittest.TestCase):
             ('personal-files', {'paired-history'}),
             ('files-access', {'withdrawal'}),
             ('lighting', {'paired-surfaces', 'paired-calendar-colors', 'paired-smart-colors'}),
-            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count'}),
+            ('calendar', {'paired-month', 'paired-retry', 'paired-snooze', 'paired-skipped', 'paired-due', 'paired-count', 'paired-repeated-hour'}),
             ('household', {'grant','scene-retry','timer-review','gyro-review','light-review','calendar-month'}),
             ('household-controls', {'review-revocation'}),
         ]:

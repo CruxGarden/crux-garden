@@ -28,12 +28,20 @@ def review_result(output):
     return ui + owner
 
 
-def observe(work, target, *, review_only=False, lighting_only=False, files=False, access=False):
-    calendar_only = target in ('ios', 'android')
-    client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
+def build_kit(work):
     kit = work / 'kit'
     run('apps/home-desktop/source-kit', kit)
     run('node', 'tools/home-runtime/build.mjs', kit / 'src')
+    return kit
+
+
+def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
+            lighting_only=False, files=False, access=False):
+    calendar_only = target in ('ios', 'android')
+    client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
+    if kit is None:
+        kit = build_kit(work)
+    trial = work / ('hour' if repeated_hour else 'trial')
     # The full trip includes private pairing codes. Keep simulator output and
     # temporary screenshots out of the report, including when the trial fails.
     try:
@@ -44,14 +52,15 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
                      timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
                      GARDEN_FILES_ACCESS_ONLY='1' if access else '0',
                      GARDEN_FILES_REPLAY_ONLY='1' if files else '0',
-                     GARDEN_CALENDAR_TRIAL='1' if calendar_only else '0',
+                     GARDEN_CALENDAR_TRIAL='1' if calendar_only and not repeated_hour else '0',
+                     GARDEN_REPEATED_HOUR_TRIAL='1' if repeated_hour else '0',
                      GARDEN_LIGHTING_TRIAL='1' if lighting_only else '0',
                      GARDEN_REVIEW_TRIAL='1' if review_only else '0',
-                     **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
+                     **{f'GARDEN_{client.upper()}_OUTPUT': str(trial)})
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Preserve a source line for a simulator assertion without exposing
         # any log text or invitation in a public Parity report.
-        log = work / 'trial/build.log'
+        log = trial / 'build.log'
         where = ''
         if client == 'ios' and log.is_file():
             build = log.read_text(errors='replace')
@@ -75,6 +84,12 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
             if match:
                 where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
+    if repeated_hour:
+        timestamps = single(output, 'CALENDAR_HOUR ')
+        if (len(timestamps) != 2 or any(not isinstance(v, str) or
+                not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[.]000Z', v) for v in timestamps)):
+            raise ValueError('Invalid repeated-hour observation')
+        return {'repeated-hour': timestamps}
     if access:
         ui = single(output, 'FILE_ACCESS_UI ')
         owner = single(output, 'FILE_ACCESS_OWNER ')
@@ -147,13 +162,28 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
     return data
 
 
-def check_calendar(work, client):
+def calendar_pair(work, client, tests):
+    # Share only this invocation's freshly built binaries. Keep simulated
+    # clocks, owner profiles and grants separate from the ordinary Calendar.
+    kit = build_kit(work)
+    data = {}
+    if set(tests) - {'paired-repeated-hour'}:
+        data = observe(work, client, kit=kit)
+        data['paired-month'] = data.pop('calendar-month')
+    if 'paired-repeated-hour' in tests:
+        hour = observe(work, client, kit=kit, repeated_hour=True)
+        data['paired-repeated-hour'] = hour['repeated-hour']
+    return data
+
+
+def check_calendar(work, client, *, repeated_hour=False):
     # Hosted CI selects all single-client suites without a simulator SDK.
     # Use the same acceptance value on a prepared host, never a cached report.
     feature = Path(__file__).resolve().parents[2] / 'parity/features/calendar.json'
+    case = 'AC-calendar-12' if repeated_hour else 'AC-calendar-1'
     criterion, = [row for row in json.loads(feature.read_text())['criteria']
-                  if row['id'] == 'AC-calendar-1' and row['level'] == 'ui']
-    actual = observe(work, client)[criterion['test']]
+                  if row['id'] == case and row['level'] == 'ui']
+    actual = observe(work, client, repeated_hour=repeated_hour)[criterion['test']]
     if actual != criterion['expected']:
         raise ValueError(f'{client} {criterion["id"]} mismatch: {actual}')
     return {criterion['test']: actual}
@@ -161,14 +191,14 @@ def check_calendar(work, client):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='paired-parity-') as scratch:
-        if len(sys.argv) == 3 and sys.argv[1] == '--calendar-ui' and sys.argv[2] in ('ios', 'android'):
-            print(json.dumps(check_calendar(Path(scratch), sys.argv[2])))
+        if (len(sys.argv) == 3 and sys.argv[1] in ('--calendar-ui', '--calendar-hour')
+                and sys.argv[2] in ('ios', 'android')):
+            print(json.dumps(check_calendar(Path(scratch), sys.argv[2], repeated_hour=sys.argv[1] == '--calendar-hour')))
         elif len(sys.argv) == 1:
             request = json.load(sys.stdin)
             if request['feature'] == 'calendar':
                 client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[request['target']]
-                data = observe(Path(scratch), client)
-                data['paired-month'] = data.pop('calendar-month')
+                data = calendar_pair(Path(scratch), client, request['tests'])
             else:
                 data = observe(Path(scratch), request['target'],
                                access=request['feature'] == 'files-access',
@@ -177,4 +207,4 @@ if __name__ == '__main__':
                                lighting_only=request['feature'] == 'lighting')
             print(json.dumps({name: data[name] for name in request['tests']}))
         else:
-            raise SystemExit('Use --calendar-ui followed by ios or android')
+            raise SystemExit('Use --calendar-ui or --calendar-hour followed by ios or android')

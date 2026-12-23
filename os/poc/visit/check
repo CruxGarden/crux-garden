@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run in a disposable, offline Fedora environment without device passthrough.
+set -euo pipefail
+if (( EUID == 0 || $# != 2 )); then
+  echo 'As an unprivileged user, run check /path/to/check-visit /path/to/tv-web' >&2
+  exit 2
+fi
+client=$(realpath "$1")
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d /tmp/visit.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cp "$2"/{visit.html,visit.css,visit.js,face.ttf} "$work/"
+printf '\n;\n' >> "$work/visit.js"
+cat "$here/probe.js" >> "$work/visit.js"
+env -i HOME="$work" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work" \
+  WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+  QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software QT_WAYLAND_DISABLE_WINDOWDECORATION=1 \
+  QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_RULES='*.info=true' \
+  timeout -k 2 22 cage -m last -- "$client" "$work" 2>&1 | tee "$work/output"
+grep -qx 'Review 4' "$work/output"
+grep -qx 'qml: Visit closed by page' "$work/output"
+echo 'PASS: TV panel, four capture reviews, fake tracks, Opus, VP8, data channel and Close'

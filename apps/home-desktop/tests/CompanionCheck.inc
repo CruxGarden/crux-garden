@@ -108,8 +108,35 @@ auto *panel=window->findChild<QObject *>("companionPanel");
 const auto opened=[&]{return panel && panel->property("opened").toBool();};
 const auto closed=[&]{return !view.property("inCompanions").toBool();};
 if (!panel) {qWarning()<<"Missing companion panel";return 70;}
-if (!call("showSection",{2}) || !settled(2) || !call("visitView",{"games"}) ||
-    !wait(opened) || panel->property("client").toString()!="gog") return 71;
+if (!call("showSection",{2}) || !settled(2)) return 71;
+{
+    BrowserCapture browser;
+    const auto apps=view.property("apps");
+    const int count=apps.property("length").toInt();
+#ifdef HOME_DEVICE
+    for (int i=0;i<count;++i) if (apps.property(i).property("role").toString()=="visit") return 128;
+    if (files.openVisit() || browser.count) return 128;
+#else
+    if (count<2 || apps.property(count-1).property("role").toString()!="visit") return 128;
+    // Down to the second row, then across to the rightmost tile.
+    view.setProperty("appIndex",-1);
+    key(Qt::Key_Down);
+    key(Qt::Key_Down);
+    const int columns=view.property("appColumns").toInt();
+    if (view.property("appIndex").toInt()!=columns) return 129;
+    for (int i=columns;i<count-1;++i) key(Qt::Key_Right);
+    if (view.property("appIndex").toInt()!=count-1 || browser.count) return 129;
+    capture("VisitFamily.png");
+    key(Qt::Key_Return);
+    auto expected=files.localUrl();
+    if (expected.host()!="127.0.0.1" || expected.hasQuery() || expected.fragment().size()!=64) return 130;
+    expected.setFragment("visit:"+expected.fragment());
+    if (browser.count!=1 || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
+        view.property("preview").toInt()!=-1) return 130;
+    qInfo()<<"Visit family keyboard navigation and local browser handoff passed";
+#endif
+}
+if (!call("visitView",{"games"}) || !wait(opened) || panel->property("client").toString()!="gog") return 71;
 const auto games=view.property("appIndex").toInt();
 capture("Games.png");
 if (!wait([&]{return serviceReady("gog");})) return 81;

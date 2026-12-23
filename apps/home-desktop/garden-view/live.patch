@@ -18,8 +18,8 @@
      function horizontal(step) {
          if (preview>=0) {
 +            if(linked) {
-+                const index=(preview-4+step+apps.length)%apps.length
-+                visitView(apps[index].role)
++                const index=(preview-4+step+shelfCatalog.length)%shelfCatalog.length
++                visitView(shelfCatalog[index].role)
 +                return
 +            }
              const start=activeTab===1 ? 0 : 4
@@ -140,12 +140,23 @@
 +    Shortcut { sequence: "C"; autoRepeat: false; enabled: !win.filesOpen && !win.mapOpen && (win.headerEnabled && win.activeTab===0); onActivated: win.choose(0,win.arrangement===0?1:0) }
 +    Shortcut { sequence: "S"; autoRepeat: false; enabled: !win.filesOpen && !win.mapOpen && (win.headerEnabled && win.activeTab===0); onActivated: win.choose(0,win.arrangement===2?1:2) }
 +    Shortcut { sequence: "U"; autoRepeat: false; enabled: !win.filesOpen && !win.mapOpen && (win.preview<0 && !win.menuOpen && !win.engaged && !win.quiet); onActivated: { if(win.customizing) win.customizing=false; else win.visitView("settings") } }
-+    readonly property var apps: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
++    readonly property var shelfCatalog: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
          {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
          {role:"music",title:"Music"}, {role:"films",title:"Films"},
-@@ -286,4 +337,9 @@
+@@ -286,4 +337,20 @@
          {role:"books",title:"Books"}, {role:"smartHome",title:"Smart Home"}
      ]
++    // Visit opens the local browser, so it has no Garden identity or history entry.
++    readonly property bool canVisit: linked && !television && !!fileSession?.visitAvailable
++    readonly property var apps: canVisit ? Array.from(shelfCatalog).concat([{role:"visit",title:"Visit family"}]) : shelfCatalog
++    onAppsChanged: if (appIndex>=apps.length) appIndex=-1
++    Controls.ToolTip {
++        id: visitError
++        x: (win.width-width)/2
++        y: win.height-height-16
++        timeout: 4000
++        text: "Couldn’t open the browser for Visit."
++    }
 +    readonly property int appColumns: Math.max(1,Math.ceil(apps.length/2))
 +    function appColumn(index) {
 +        const inset=index<appColumns ? 0 : (2*appColumns-apps.length)/2
@@ -153,12 +164,19 @@
 +    }
      property int appIndex: appTour ? 1 : -1
      readonly property bool browsing: headerEnabled && activeTab===2
-@@ -305,5 +361,7 @@
+@@ -305,5 +372,14 @@
      ]
      function openExample(index) {
 -        if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
 +        if(!headerEnabled || activeTab===0 || index<0 || index>=(linked ? apps.length+4 : examples.length)) return
-+        if(linked && index>=4) { visitView(apps[index-4].role); return }
++        if(linked && index>=4) {
++            const role=apps[index-4].role
++            if(role==="visit") {
++                appIndex=index-4
++                if(!fileSession.openVisit()) visitError.open()
++            } else visitView(role)
++            return
++        }
 +        if(index===4 && !showingDemo && !capture && !args.includes("--check-demo")) { openFiles(""); return }
          if(activeTab===2) appIndex=index-4
          else libraryIndex=index
@@ -1125,9 +1143,13 @@
          }
 --- a/Palettes.js
 +++ b/Palettes.js
-@@ -116,4 +116,9 @@
+@@ -116,4 +116,13 @@
      let art=""
      switch(id) {
++    case 9:
++        art=face("M9 34 Q9 19 24 19 H76 Q91 19 91 34 V60 Q91 75 76 75 H52 L32 88 V75 H24 Q9 75 9 60 Z")
++           +twin(bead(35,39,8)+face("M21 62 Q21 50 35 50 Q49 50 49 62 Z","light"))
++        break
 +    case 8:
 +        art=face("M26 61 C3 60 3 31 25 29 C31 7 65 6 71 31 C95 29 99 61 75 61 Z")
 +           +face("M44 36 H56 V54 H68 L50 73 L32 54 H44 Z","light")
@@ -1139,6 +1161,6 @@
      apps: {
          files: appMark(0), photos: appMark(1), music: appMark(2), films: appMark(3),
 -        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7),
-+        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7), migrate: appMark(8),
++        calendar: appMark(4), games: appMark(5), books: appMark(6), smartHome: appMark(7), migrate: appMark(8), visit: appMark(9),
          generic: "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(
              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="320" height="320">'+

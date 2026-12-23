@@ -425,9 +425,15 @@ function contents(dir) {
   return [...names];
 }
 
-function restoredFolder(directory) {
-  const dir = cleanPath(directory),
-    parent = folder(path.dirname(dir));
+function restoredFolder(dir, selected) {
+  const parent = folder(path.dirname(dir));
+  function checkParent() {
+    check(
+      same(selected, stat(parent)),
+      'Reconnect the original restore folder.',
+    );
+  }
+  checkParent();
   check(!stat(dir), exists);
   fs.mkdirSync(dir, { mode: 0o700 });
   const root = stat(dir),
@@ -435,6 +441,7 @@ function restoredFolder(directory) {
   const made = new Map();
   let sub;
   function current() {
+    checkParent();
     check(
       same(root, stat(folder(dir))) && (!sub || same(sub, stat(folder(loose)))),
       exists,
@@ -525,7 +532,9 @@ function restoredFolder(directory) {
 async function restore({ directory, store, passphrase, id, progress }) {
   identifier(id);
   const dir = cleanPath(directory);
-  folder(path.dirname(dir));
+  // A slow key or snapshot read can outlast a removable drive connection.
+  // Pin the chosen folder before either await, even on the same device.
+  const selected = stat(folder(path.dirname(dir)));
   check(!stat(dir), exists);
   separateDrive(store, dir);
   const keys = await vault(store, passphrase, false);
@@ -546,7 +555,7 @@ async function restore({ directory, store, passphrase, id, progress }) {
         root.pages.every(hex),
       corrupt,
     );
-    target = restoredFolder(dir);
+    target = restoredFolder(dir, selected);
     const totals = { files: 1, bytes: 1 };
     let last = '',
       offset = 0,
@@ -595,6 +604,7 @@ async function restore({ directory, store, passphrase, id, progress }) {
         }
         check(name === last && size === length, corrupt);
         const bytes = await keys.fetch('chunk', part);
+        target.current();
         check(
           bytes.length === Math.min(chunk, size - offset) &&
             totals.bytes + bytes.length <= root.bytes,

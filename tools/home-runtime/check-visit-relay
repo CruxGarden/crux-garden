@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Temporary relay for the browser pair test. No public listener or account.
+set -euo pipefail
+: "${HOME_RUNTIME:?Point HOME_RUNTIME at a freshly built Home service}"
+cd "$(dirname "$0")"
+work=$(mktemp -d)
+pid=
+cleanup() {
+  if [[ -n "$pid" ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -f "$work/fixture" "$work/address"
+  rmdir "$work"
+}
+trap cleanup EXIT
+export CG_VISIT_FIXTURE_PASS
+CG_VISIT_FIXTURE_PASS=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
+(cd visit-relay && go build -mod=readonly -o "$work/fixture" .)
+"$work/fixture" >"$work/address" &
+pid=$!
+for _ in {1..100}; do
+  if [[ -s "$work/address" ]]; then break; fi
+  sleep .1
+done
+read -r CG_TEST_RELAY <"$work/address"
+export CG_TEST_RELAY
+node --test peer-visit.test.cjs

@@ -31,6 +31,7 @@
 class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
+    Q_PROPERTY(bool visitAvailable READ personalBrowserAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
     Q_PROPERTY(int draftCount READ draftCount NOTIFY draftsChanged)
@@ -132,6 +133,14 @@ class FileSession final : public QObject {
     int chatReadId=0;
     QProcess child;
     QUrl browserUrl;
+    bool openOwnerPage(const QString &page) const {
+        if (!browserAvailable()) return false;
+        // Only fixed native actions choose the page. Keep the owner credential
+        // in the fragment, outside HTTP and QML.
+        auto url=browserUrl;
+        url.setFragment(page+":"+url.fragment());
+        return QDesktopServices::openUrl(url);
+    }
     QString expectedProfile;
     bool requireProfile = false;
     bool launched = false;
@@ -483,9 +492,10 @@ public:
         return exportPicker.checked(key,requested,current,selected);
     }
     Q_SIGNAL void backupFolderReady(bool ok,bool restore);
-    bool backupAvailable() const {
+    bool personalBrowserAvailable() const {
         return browserAvailable() && requireProfile && !expectedProfile.isEmpty();
     }
+    bool backupAvailable() const { return personalBrowserAvailable(); }
     Q_INVOKABLE QVariantList backupVolumes() {
         if (!backupAvailable()) return {};
         return backupPicker.list();
@@ -499,18 +509,14 @@ public:
     Q_INVOKABLE bool chooseRestoreFolder(const QUrl &url) {
         return submitFolder(url,true);
     }
+    Q_INVOKABLE bool openVisit() const {
+        return personalBrowserAvailable() && openOwnerPage("visit");
+    }
     Q_INVOKABLE bool openAccount() const {
-        if (!backupAvailable()) return false;
-        auto url=browserUrl;
-        url.setFragment("account:"+url.fragment());
-        return QDesktopServices::openUrl(url);
+        return backupAvailable() && openOwnerPage("account");
     }
     Q_INVOKABLE bool openDevices() const {
-        if (!browserAvailable()) return false;
-        // Keep the owner credential in the fragment, outside HTTP and QML.
-        auto url=browserUrl;
-        url.setFragment("devices:"+url.fragment());
-        return QDesktopServices::openUrl(url);
+        return openOwnerPage("devices");
     }
     Q_INVOKABLE bool openBrowser() const {
         return browserAvailable() && QDesktopServices::openUrl(browserUrl);
