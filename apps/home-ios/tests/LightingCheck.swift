@@ -23,7 +23,9 @@ let source = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])
 let presets = try JSONDecoder().decode([String: Preset].self, from: source)
 let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
 
-func check(_ name: String, _ colors: Surfaces) {
+enum Sample { case library, calendarTitle, selectedAgenda }
+
+func check(_ name: String, _ colors: Surfaces, _ sample: Sample = .library) {
     let url = folder.appendingPathComponent(name + ".png")
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
@@ -59,42 +61,49 @@ func check(_ name: String, _ colors: Surfaces) {
         precondition(Double(count) >= minimum * Double(area),
                      "\(name) missing \(role) #\(hex)")
     }
-    if name == "calendar-title" || name == "calendar-agenda" {
-        // Each crop must contain its own fill and visible text.
-        if name == "calendar-title" {
-            require("panel", colors.panel, 0.35)
-        } else {
-            require("action", colors.action, 0.35)
-        }
-        require("ink", colors.ink, 0.003)
-        return
-    }
     // Scale with the capture. Require broad flat fills, not isolated dots
-    // of a similar color in the scene. Text has much smaller solid cores.
-    require("panel", colors.panel, 0.05)
-    require("field", colors.field, 0.002)
-    require("rest", colors.rest, 0.002)
-    require("action", colors.action, 0.002)
-    require("ink", colors.ink, 0.00005)
+    // of a similar color in the scene. Each Calendar crop must also contain
+    // its own text in the expected ink.
+    switch sample {
+    case .library:
+        require("panel", colors.panel, 0.05)
+        require("field", colors.field, 0.002)
+        require("rest", colors.rest, 0.002)
+        require("action", colors.action, 0.002)
+        require("ink", colors.ink, 0.00005)
+    case .calendarTitle:
+        require("panel", colors.panel, 0.35)
+        require("ink", colors.ink, 0.003)
+    case .selectedAgenda:
+        require("action", colors.action, 0.35)
+        require("ink", colors.ink, 0.003)
+    }
+}
+
+func checkCalendar(_ colors: Surfaces, suffix: String = "") {
+    check("calendar-title" + suffix, colors, .calendarTitle)
+    check("calendar-agenda" + suffix, colors, .selectedAgenda)
 }
 
 if CommandLine.arguments.contains("--calendar") {
-    let day = presets["day"]!.clear
-    check("calendar-title", day)
-    check("calendar-agenda", day)
+    checkCalendar(presets["day"]!.clear)
     print("Verified iOS Calendar Daylight panel, heading and selected Agenda tab.")
 } else if CommandLine.arguments.contains("--all-weather") {
-    var verified = Set<String>()
+    var verifiedLibrary = Set<String>()
+    var verifiedCalendar = Set<String>()
     for preset in presets.values {
         var conditions = preset.weather
         conditions["clear"] = preset.clear
         for (condition, palette) in conditions {
-            let name = "lighting-" + preset.name + "-" + condition.capitalized
-            check(name, palette)
-            verified.insert(name)
+            let suffix = "-" + preset.name + "-" + condition.capitalized
+            check("lighting" + suffix, palette)
+            verifiedLibrary.insert(suffix)
+            checkCalendar(palette, suffix: suffix)
+            verifiedCalendar.insert(suffix)
         }
     }
-    print("LIGHTING_UI [\(verified.count)]")
+    print("LIGHTING_UI [\(verifiedLibrary.count)]")
+    print("PAIRED_CALENDAR_COLORS [\(verifiedCalendar.count)]")
 } else {
     for preset in presets.values { check("lighting-" + preset.name, preset.clear) }
     let night = presets["night"]!

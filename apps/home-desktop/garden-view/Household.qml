@@ -120,6 +120,7 @@ C.Popup {
     property string notice: ""
     property string request: ""
     property string action: ""
+    property string writeItem: ""
     property var snoozing: null
     property int serial: 0
     property int dueCount: 0
@@ -132,7 +133,8 @@ C.Popup {
     property double timerAt:0
     property double nextDeadline:0
     property bool retriedDeadline:false
-    onNextDeadlineChanged: retriedDeadline=false
+    property double writePollAt:0
+    onNextDeadlineChanged:{ retriedDeadline=false; writePollAt=0 }
     property var armedTimers:({})
     property var chimeRequests:({})
     property bool allowTimerSounds:false
@@ -152,6 +154,8 @@ C.Popup {
         const deadlines=[]
         let next=0
         for (const timer of timers.concat(reminders)) {
+            // Don't chime for the item currently being cancelled or edited.
+            if (busy && calendar && timer.id===writeItem) continue
             const at=timer.at
             if (!timer.due) {
                 if (at>now || armedTimers[timer.id]===at) armed[timer.id]=at
@@ -198,8 +202,19 @@ C.Popup {
             // A foreground list can still be in flight when a game takes
             // focus. Its 22s UI timeout exceeds the 15s alert window. Retire
             // only a read, never the user's save, dismissal or cancellation.
-            if (action!=="list" || !nextDeadline || now<nextDeadline ||
-                now-nextDeadline>15000 || age<5000 || retriedDeadline) return
+            if (!nextDeadline || now<nextDeadline || now-nextDeadline>15000) return
+            if (action!=="list") {
+                // A save can outlive the sound window. Leave it pending and
+                // check unrelated deadlines without requesting any titles.
+                if (!allowTimerSounds || retriedDeadline) return
+                if (writePollAt && now-writePollAt<5000) return
+                if (writePollAt) retriedDeadline=true
+                writePollAt=now
+                calendarDirty=true
+                readDeadlines()
+                return
+            }
+            if (age<5000 || retriedDeadline) return
             retriedDeadline=true
             deadline.stop()
             calendarDirty=false
@@ -255,7 +270,11 @@ C.Popup {
         // A review belongs to one owner inventory. Discard it before a
         // change or refresh, including a failed or interrupted operation.
         if (value.op!=="status") lightReview=null
-        if (calendar) pollId=""
+        if (calendar) {
+            pollId=""
+            writeItem=value.id || ""
+            writePollAt=0
+        }
         if (calendar && value.op==="list") lastPollAt=Date.now()
         notice=""; action=value.op
         snoozing=month && action==="snooze" ? value : null
@@ -342,11 +361,14 @@ C.Popup {
     function refreshDue() {
         // A slow device request must not consume a reminder’s chime window.
         if (!linked || !session || (calendar && busy)) return
-        lastPollAt=Date.now()
         if (visible && calendar && !adding && host.visible && host.active!==false) {
             send({op:"list"})
             return
         }
+        readDeadlines()
+    }
+    function readDeadlines() {
+        lastPollAt=Date.now()
         pollId="household-"+(++serial)
         if (!session.household(pollId,"agenda",{op:"tick"})) {
             pollId=""
@@ -384,6 +406,9 @@ C.Popup {
             }
             if (!id || id!==panel.request) return
             deadline.stop()
+            // The command succeeded or failed. Its follow-up read replaces
+            // any outstanding check made while waiting for this reply.
+            if (panel.calendar) panel.pollId=""
             const op=panel.action
             const snoozed=panel.snoozing
             panel.snoozing=null

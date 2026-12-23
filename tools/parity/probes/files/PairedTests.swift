@@ -169,9 +169,7 @@ final class NavigationTests: XCTestCase {
       try tap(choice)
       try await Task.sleep(for: .milliseconds(850))
     }
-    if calendarOnly {
-      try await chooseLighting("Daylight")
-      _ = try await step("calendar-view")
+    func captureAgenda(_ suffix: String = "") throws {
       try tap("Calendar")
       let agenda = app.buttons["Agenda"]
       XCTAssertTrue(agenda.waitForExistence(timeout: 8))
@@ -181,10 +179,15 @@ final class NavigationTests: XCTestCase {
       for (name, element) in [("calendar-title", app.staticTexts["Calendar"]), ("calendar-agenda", agenda)] {
         XCTAssertTrue(element.isHittable)
         let capture = XCTAttachment(screenshot: element.screenshot())
-        capture.name = name
+        capture.name = name + suffix
         capture.lifetime = .keepAlways
         add(capture)
       }
+    }
+    if calendarOnly {
+      try await chooseLighting("Daylight")
+      _ = try await step("calendar-view")
+      try captureAgenda()
       try tap("Month")
       func days(_ value: String) -> XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "value == %@", value))
@@ -472,11 +475,15 @@ final class NavigationTests: XCTestCase {
       priorWeather = choice
     }
     if "FIXTURE_LIGHTING" == "1" {
+      _ = try await step("lighting-calendar")
       for weather in ["Clear", "Rain", "Storm", "Snow"] {
         if weather != priorWeather { try await chooseWeather(weather) }
         for light in ["Dawn", "Daylight", "Twilight", "Night", "Midnight"] {
           try await chooseLighting(light)
-          captureLibrary("lighting-" + light + "-" + weather)
+          let suffix = "-" + light + "-" + weather
+          captureLibrary("lighting" + suffix)
+          try captureAgenda(suffix)
+          try tap("Done")
         }
       }
       return

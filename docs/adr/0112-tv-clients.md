@@ -38,6 +38,10 @@ After review opens, the TV rechecks the original approval immediately, on return
 
 **December 23 · Reading progress on a short screen.** Keep the installing launcher in view when the panel reopens or regains focus. Right on that row reaches a read-only progress message. A completed installation must never give that message the power to launch an app. The user moves to Open separately. When a retry or Resume explanation and its action cannot fit together, allow the user to read the explanation with Up. The [TV tests](../../apps/home-desktop/tests/tst_heroic.qml) exercise this with simulated clients.
 
+When the owner installs directly, check for the existing system deployment even if no approval listener is running. If the guide discovers it, leave focus on the result or Back. Returning from another window while reading an explanation must never silently turn OK into Open, Retry or Resume. If the app disappears or another app takes its place in the list, close the guide.
+
+On a small owner console, paginate the resolved plan with room for the complete warning and typed approval on the last page. Keep the app name and page number visible throughout. If the screen becomes too small for those pages, stop the review before accepting approval.
+
 ## Controller pairing
 
 Use [BlueZ](https://bluez.github.io/) on the OS and keep discovery, pairing and reconnect controls inside the [TV settings](../../os/poc/README.md#pair-a-controller). The desktop app uses its host’s pairing UI. Device administration is local to the console. A Files or household grant provides no pairing method. The [input reader](../../apps/home-desktop/navigation/LinuxGamepad.h) checks udev joystick metadata as well as the usual links, verifies the live device and never changes input permissions. Check connection, usable controls in Home and in-game support separately. The local button test consumes mapped input only while Home has focus. Its temporary per-connection identifier separates observations from different pads. It makes no claim that a controller corresponds to a particular BlueZ record. No recording, persistent identifier or global input capture.

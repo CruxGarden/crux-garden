@@ -41,6 +41,8 @@ npm run --silent parity -- check --feature household --target web --level ui --s
 
 For the Month check, set `QT_HOST` to the desktop Qt SDK as below. The [Qt adapter](household_qt.py) drives the real panel offscreen. Both Qt and Chromium must report the counts on three selected dates and return to Today. The logic check also needs Swift and Kotlin. It groups the instants on either side of two local midnights around a 23-hour day on all four clients. The paired household trials separately cover finding a task by date, changing months, returning and completing the task.
 
+AC-calendar-alerts-5 holds a cancellation while a different reminder comes due. Qt and Chromium must request delivery of the other reminder once, leave the cancellation pending and refresh after the reply. The delayed item must stay silent. This exercises a running Home with sound enabled.
+
 [Calendar alerts](../../parity/features/calendar-alerts.json) covers an external save and cancellation overlapping a poll and a lost deadline read followed by one chime. A second client that loses the playback claim must stay quiet. The Qt check hides Calendar and also tests a slow appliance request. The Chromium checks simulate the Page Visibility change, drop a real read, hold a stale reply and verify the handoff between two tabs using a simulated audio output. Check actual browser throttling and audio separately. The [packaged pipe test](../home-runtime/home.test.cjs) separately checks that a browser save sends only one anonymous wake. The [hidden-window test](../../apps/home-desktop/tests/CalendarAlertsCheck.cpp) runs the native clock without an exposed window or audio output.
 
 [Household controls](../../parity/features/household-controls.json) groups the three common UI journeys previously covered by AC-household-5, 6 and 17. Qt drives the real panels with scripted replies. Chromium checks the bundled app against a disposable owner. Both cancel a voice request before confirming a fresh one and check the lamp, 70 degree target and Evening controls. The [owner probe](probes/household.cjs) verifies which devices actually receive a retry.
@@ -475,6 +477,8 @@ a search draft and then the Home menu are open. Both controls must update
 without losing the draft, focus or menu choices. The host clock and personal
 devices stay untouched.
 
+AC-lighting-8 opens Calendar on those same two phones for each of the 20 combinations. The disposable Home grants Calendar access separately after pairing. Check the heading and its backdrop within Calendar and sample the selected Agenda tab separately. A match elsewhere in the Library must not count. Require a complete set of samples from this run and an empty schedule and history afterward.
+
 AC-calendar-10 uses the [Calendar UI command](#check-smart-home-and-calendar)
 to check the open Calendar panel and selected Agenda tab under those same
 20 conditions. The Qt fixture also checks the focused control at TV scale.
@@ -483,7 +487,7 @@ top layer alongside the Files panel.
 
 AC-household-controls-5 checks Smart Home setup under every light and weather combination. The desktop and TV fixtures move focus between the address, token and action. A field using the brighter focus fill must use the corresponding dark text for both input and placeholder. The browser keeps its editing outline and tests the focused button with Tab. The trial never submits credentials.
 
-The paired Calendar checks sample the panel, text and selected tab on each phone in clear Daylight. Restrict the sample to the Calendar heading and its controls so a match in the underlying Library cannot hide a regression. The desktop and browser Month tests exercise an owner-confirmed snooze across dates. The browser check sets its own clock twenty minutes behind Home and verifies the ten-minute delay and keyboard focus on the saved date.
+The shorter Calendar-only phone checks sample the panel, text and selected tab on each phone in clear Daylight. Restrict the sample to the Calendar heading and its controls so a match in the underlying Library cannot hide a regression. The desktop and browser Month tests exercise an owner-confirmed snooze across dates. The browser check sets its own clock twenty minutes behind Home and verifies the ten-minute delay and keyboard focus on the saved date.
 
 The [lighting checks](../../parity/features/lighting.json) compare eight points
 on the curve, including the slow start of dawn and the approach to midnight.

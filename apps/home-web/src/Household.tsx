@@ -249,16 +249,28 @@ export function Household({ token }: { token: string }) {
   const pendingRequest = useRef<Area | 'agenda-list' | null>(null);
   const serial = useRef({ agenda: 0, lights: 0 });
   const refreshAfterSave = useRef(false);
+  const writingItem = useRef<unknown>(undefined);
   async function run(
     target: Area,
     data: Record<string, unknown>,
-    quiet = false,
+    quiet: boolean | 'deadline' = false,
   ) {
-    // A slow appliance request must not block or invalidate a Calendar alert.
-    if (pendingRequest.current && (!quiet || pendingRequest.current === target))
+    // Only a deadline may request a title-free tick alongside a save.
+    // Keep the save's reply, controls and error handling independent.
+    const alongsideSave =
+      quiet === 'deadline' && pendingRequest.current === 'agenda';
+    if (
+      pendingRequest.current &&
+      !alongsideSave &&
+      (!quiet || pendingRequest.current === target)
+    )
       return;
-    const stamp = ++serial.current[target];
+    const stamp = alongsideSave
+      ? serial.current[target]
+      : ++serial.current[target];
+    if (alongsideSave) refreshAfterSave.current = true;
     if (!quiet) {
+      writingItem.current = data.id;
       pendingRequest.current =
         target === 'agenda' && data.op === 'list' ? 'agenda-list' : target;
       wait(true);
@@ -279,7 +291,11 @@ export function Household({ token }: { token: string }) {
         signal: AbortSignal.timeout(quiet ? 5000 : 20000),
       });
       const result = await res.json();
-      if (stamp !== serial.current[target]) return;
+      if (
+        stamp !== serial.current[target] ||
+        (alongsideSave && pendingRequest.current !== 'agenda')
+      )
+        return;
       if (!res.ok) {
         if (!quiet) report(result.error || 'Check your entry and try again.');
         return;
@@ -287,9 +303,11 @@ export function Household({ token }: { token: string }) {
       if (target === 'agenda') {
         bell.observe(
           data.op === 'tick'
-            ? [...(result.timers ?? []), ...(result.reminders ?? [])]
+            ? [...(result.timers ?? []), ...(result.reminders ?? [])].filter(
+                (item) => !alongsideSave || item.id !== writingItem.current,
+              )
             : result.items.filter((item: Entry) => item.kind === 'reminder'),
-          poll,
+          checkDeadline,
         );
         if (data.op === 'tick') badge(result.count);
         else {
@@ -326,6 +344,7 @@ export function Household({ token }: { token: string }) {
     } finally {
       if (!quiet) {
         pendingRequest.current = null;
+        writingItem.current = undefined;
         wait(false);
         if (refreshAfterSave.current && stamp === serial.current[target]) {
           refreshAfterSave.current = false;
@@ -333,6 +352,11 @@ export function Household({ token }: { token: string }) {
         }
       }
     }
+  }
+  async function checkDeadline() {
+    if (pendingRequest.current === 'agenda' && bell.active())
+      return run('agenda', { op: 'tick', alerts: true }, 'deadline');
+    return poll();
   }
   async function poll() {
     if (document.hidden && !bell.active()) return;

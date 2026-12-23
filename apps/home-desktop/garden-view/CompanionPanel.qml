@@ -57,6 +57,10 @@ C.Popup {
     readonly property bool canConfirm:reviewingInstall && approved && appHandoff.reviewReady
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
+    property bool checkingSetup:false
+    // A catalog refresh can hide a client or put a different app in its row.
+    property string setupClient:""
+    onChoicesChanged:if (opened && setupClient && choices[current]!==setupClient) close()
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
     readonly property bool needsSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
@@ -173,7 +177,7 @@ C.Popup {
         focusTV()
     }
     function back() {
-        if (showingSetup) { showingSetup=false; setupButton.forceActiveFocus(Qt.TabFocusReason); return }
+        if (showingSetup) { showingSetup=false; setupClient=""; setupButton.forceActiveFocus(Qt.TabFocusReason); return }
         if (!reviewingInstall) { close(); return }
         reviewingInstall=false
         focusTV()
@@ -199,13 +203,12 @@ C.Popup {
             reveal(tvGames)
         } else action.forceActiveFocus(Qt.TabFocusReason)
     }
-    // A client can exit between Up to Back and OK. Never turn that OK
-    // into Open or Play. Local focus survives a temporary window switch.
-    function followTVState() {
+    // Local focus survives a temporary window switch. Keep OK on Back or a
+    // read-only message even if the installation or player finished meanwhile.
+    function followTVState(resumeAvailable=false) {
         if (!opened || !host.active) return
-        // A reopened panel showed Resume instead of a launcher or shelf.
-        // OK intended for Resume must never open the app behind it.
-        if (resumeVisit && !running) {
+        const readingResume=resumeNotice.focus || runningStatus.focus
+        if ((resumeVisit || readingResume) && !running) {
             // Keep the row through a late deployment or focus change until
             // the viewer navigates again. Media has only Back and the action.
             if (games) returnInstallClient=""
@@ -214,7 +217,10 @@ C.Popup {
                 const target=games ? options.itemAt(current) : closeButton
                 target?.forceActiveFocus(Qt.TabFocusReason)
             }
-        } else if (!closeButton.focus) focusTV()
+        } else if (readingResume && !resumeAvailable) {
+            // A late window switch can clear the warning under the cursor.
+            if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
+        } else if (!closeButton.focus && !clientStatus.focus) focusTV()
     }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
@@ -239,14 +245,22 @@ C.Popup {
         else if (games && sameClient && (status==="ready" || status==="installFailed"))
             focusAfterCheck(options.itemAt(current))
     }
-    onClientChanged:{ reviewingInstall=false; showingSetup=false }
-    onRoleChanged:{ reviewingInstall=false; showingSetup=false }
-    onCanResumeChanged:if (running) followTVState()
+    onClientChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
+    onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
+    onCanResumeChanged:if (running) followTVState(canResume)
     onStatusChanged:if (television && opened) {
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
+        const foundDeployment=(showingSetup || checkingSetup) && setupClient===client && status==="ready"
+        if (status!=="checking") checkingSetup=false
         showingSetup=false
         reviewingInstall=false
         if (retry || status==="changed" || approved || installing) forgetGames()
+        // OK meant Check approval, never Open. A deployment discovered by
+        // the owner guide uses the same read-only result as an installation.
+        if (foundDeployment) {
+            if (!closeButton.focus) clientStatus.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
         // Open and Play are disabled while preparing. Keep Back reachable
         // so leaving cancels the pending launch before the client starts.
         if (interrupted || status==="starting" || status==="failed" || status==="changed") followTVState()
@@ -306,6 +320,7 @@ C.Popup {
         resumeVisit=false
         reviewingInstall=false
         if (current!==i) {
+            setupClient=""
             if (games && installing) returnInstallClient=client
             forgetGames()
             current=i
@@ -370,7 +385,9 @@ C.Popup {
     }
     onAboutToHide:{
         if (games && installing) returnInstallClient=client
+        setupClient=""
         showingSetup=false
+        checkingSetup=false
         reviewingInstall=false
         if (television ? ["checking","starting","approved","installing"].includes(status) :
                 status==="checking" && hasLibrary) appHandoff.clear()
@@ -559,7 +576,9 @@ C.Popup {
                         if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
                         panel.showingSetup=false
                         view.forceActiveFocus(Qt.TabFocusReason)
+                        panel.checkingSetup=true
                         appHandoff.select(panel.role,panel.client)
+                        panel.checkingSetup=panel.status==="checking"
                         if (panel.status!=="checking") panel.focusAfterCheck(view)
                     }
                 }
@@ -612,7 +631,8 @@ C.Popup {
                 width:body.width; spacing:14
                 visible:panel.running
                 GuideStep {
-                    id:runningStatus; text:panel.helper; padding:0
+                    id:runningStatus; objectName:"companionRunningStatus"
+                    text:panel.helper; padding:0
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeNotice.visible ? resumeNotice : resumeButton
                 }
@@ -620,6 +640,7 @@ C.Popup {
                     id:resumeNotice; objectName:"resumeProblem"; visible:!!text
                     quiet:true; padding:0
                     text:panel.running ? appHandoff.resumeProblem : ""
+                    onVisibleChanged:if (!visible && focus && panel.running) panel.followTVState()
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeButton
                 }
@@ -743,6 +764,7 @@ C.Popup {
                                 if (panel.pendingRow>=0) { panel.choose(panel.pendingRow); return }
                                 if (!panel.canSetup) return
                                 panel.setupChecks=0
+                                panel.setupClient=panel.client
                                 panel.showingSetup=true
                                 // Start at the first instruction when the whole
                                 // guide won't fit. Returning from the console

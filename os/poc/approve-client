@@ -273,26 +273,39 @@ def review(key, lines, *, numbered=False):
     width = max(1, min(columns - 1, 96))
     body = [text for line in lines for text in textwrap.wrap(ascii(line)[1:-1], max(1, width - 2))]
     warning = [
-        'Anyone using Home can accept this single system install for three minutes.',
-        'No client opens automatically. Accounts and saves can be shared on this TV.',
-        f'Reviewed app {number}  {label} ({CLIENTS[key]})',
+        f'App {number}  {label}', CLIENTS[key],
+        'Anyone on this TV has three minutes to accept this one system install.',
+        'No app opens automatically. Accounts and saves may be shared.',
     ]
     footer = [text for line in warning for text in textwrap.wrap(line, width)]
-    # Use fixed boundaries for this review so going back shows exactly the
-    # same lines. Reserve space for the heading, warnings, controls and input.
-    size = max(1, height - len(footer) - 4)
-    pages = max(1, (len(body) + size - 1) // size)
+    # Most pages only need the title, controls, prompt and an empty line.
+    # Reserving the whole approval footer on every page can leave just one
+    # line per screen on a TV console using a large font.
+    size = height - 4
+    require(size >= len(footer), 'Enlarge the console before reviewing this installation.')
+    pages = [body[i:i + size] for i in range(0, len(body), size)]
+    if not pages or len(pages[-1]) + len(footer) > size:
+        pages.append([])
+    prompt = f'Approve with {confirm}'
+    require(max(len(f'{label}  |  {len(pages)}/{len(pages)}'), len(prompt),
+                len('P goes back. Q cancels.')) <= width,
+            'Widen the console before reviewing this installation.')
     page = 0
     while True:
-        print(f'{label}  |  Page {page + 1} of {pages}')
-        for text in body[page * size:(page + 1) * size]:
+        print(f'{label}  |  {page + 1}/{len(pages)}')
+        for text in pages[page]:
             print('  ' + text)
-        last = page == pages - 1
+        last = page == len(pages) - 1
         if last:
             for text in footer:
                 print(text)
-        print(('P for previous page. ' if page else '') + 'Any other input cancels.')
-        answer = input(f'Type {confirm} to approve > ' if last else 'Enter for next page > ')
+        print(('P goes back. ' if page else '') + 'Q cancels.')
+        answer = input(f'{prompt}\n> ' if last else 'Enter for next page > ')
+        # A mode switch may have hidden part of the owner's review. Do not
+        # carry these page boundaries or consent over to a smaller console.
+        current = shutil.get_terminal_size()
+        require(current.columns > width and current.lines >= height,
+                'The console shrank. Run setup again to review the complete plan.')
         if page and answer in ('p', 'P'):
             page -= 1
         elif not last and answer == '':

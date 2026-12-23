@@ -87,7 +87,10 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
             raise ValueError('Invalid paired lighting observation')
         if client == 'android' and not all(value is True for value in result[1:]):
             raise ValueError('Android search or menu did not follow the new light')
-        return {'paired-surfaces': result[:1]}
+        calendar = single(output, 'PAIRED_CALENDAR_COLORS ')
+        if len(calendar) != 1 or type(calendar[0]) is not int or calendar[0] < 0:
+            raise ValueError('Invalid paired Calendar color observation')
+        return {'paired-surfaces': result[:1], 'paired-calendar-colors': calendar}
     if calendar_only:
         values = single(output, 'CALENDAR_UI ')
         if (len(values) != 4 or type(values[3]) is not bool or

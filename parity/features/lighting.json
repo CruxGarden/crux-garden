@@ -3,6 +3,14 @@
   "goal": "Local time follows the user's clock. Each manual choice holds a specific point in the day.",
   "criteria": [
     {
+      "id": "AC-lighting-8",
+      "level": "pair",
+      "require": ["ios->desktop", "android->desktop"],
+      "test": "paired-calendar-colors",
+      "expect": "Open the paired Calendar in every lighting and weather combination. Compare the panel, text and selected tab within Calendar against Qt, leaving schedules and history empty.",
+      "expected": [20]
+    },
+    {
       "id": "AC-lighting-7",
       "level": "pair",
       "require": ["ios->desktop", "android->desktop"],

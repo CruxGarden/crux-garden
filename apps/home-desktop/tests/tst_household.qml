@@ -15,6 +15,7 @@ Item {
     property var devices:null
     property bool holdChime:false
     property string chimeRequest:""
+    property int claims:0
     property bool holdList:false
     property bool holdPoll:false
     property bool refusePoll:false
@@ -33,6 +34,7 @@ Item {
     function household(serial,area,data) {
         if (area==="lights" && holdLights) return true
         if (data.op==="chime") {
+            ++claims
             chimeRequest=serial
             if (!holdChime) householdReply(serial,{play:true})
             return true
@@ -78,7 +80,7 @@ Item {
             panel.updateTimers([],Date.now())
             root.visible=true;root.linked=true;root.holdList=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
             root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
-            root.muted=false;root.silent=false;bell.clear()
+            root.muted=false;root.silent=false;root.claims=0;bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
         function test_firstCalendarReadAfterRetry() {
@@ -530,16 +532,60 @@ Item {
             const at=Date.now()-7000
             panel.present("calendar")
             ready()
-            panel.updateTimers([timer("other",at,false)],at-1000)
-            panel.send({op:"dismiss",id:"ack",occurrence:at})
+            const pendingTimer=timer("other",at,false)
+            const due=timer("other",at,true)
+            panel.updateTimers([pendingTimer],at-1000)
+            root.holdPoll=true
+            // The save reply was prepared before the other deadline.
+            root.schedules=[pendingTimer]
+            panel.send({op:"cancel",id:"ack",occurrence:at})
             const pending=panel.request
             verify(pending!=="")
             root.visible=false
             panel.lastPollAt=at
             panel.calendarPulse()
+            panel.calendarPulse()
+            compare(root.polls,1)
+            root.householdReply(panel.pollId,{timers:[due],count:1})
             compare(panel.request,pending)
             compare(root.changes.length,1)
-            compare(root.polls,0)
+            compare(bell.count,1)
+            ready()
+            root.holdPoll=false
+            root.schedules=[due]
+            panel.refreshDue()
+            tryCompare(panel,"dueCount",1)
+            compare(root.claims,1)
+            compare(bell.count,1)
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"pending-save":[root.changes.length,root.claims,bell.count]}))
+        }
+        function test_writeDeadlineRetryIsReadOnly() {
+            const at=Date.now()-7000
+            panel.present("calendar")
+            ready()
+            panel.updateTimers([timer("cancelled",at,false)],at-1000)
+            root.holdPoll=true
+            panel.send({op:"cancel",id:"cancelled",occurrence:at})
+            const pending=panel.request
+            root.visible=false
+            panel.calendarPulse()
+            const lost=panel.pollId
+            verify(lost!=="")
+            panel.writePollAt=at
+            panel.calendarPulse()
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==lost)
+            panel.writePollAt=at
+            panel.calendarPulse()
+            compare(root.polls,2)
+            const due={timers:[timer("cancelled",at,true)],count:1}
+            root.householdReply(retry,due)
+            root.householdReply(lost,due)
+            compare(panel.request,pending)
+            compare(root.changes.length,1)
+            compare(root.claims,0)
+            compare(bell.count,0)
+            root.holdPoll=false
             ready()
         }
         function test_backgroundLostDeadlineReply() {

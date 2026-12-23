@@ -423,7 +423,13 @@ async function main() {
     ];
     const calendarAdds = [];
     if (accessOnly) steps.splice(1, steps.findIndex(([name]) => name === 'second') - 1);
-    if (lightingOnly) steps.splice(1);
+    if (lightingOnly) {
+      steps.splice(1, steps.length - 1, ['lighting-calendar', async () => {
+        const { devices: [phone] } = await api('devices');
+        assert.ok(!phone.calendar);
+        await api('devices', { op: 'calendar', id: phone.id, enabled: true });
+      }]);
+    }
     if (replayOnly) {
       steps.splice(1, steps.length - 1, ['replay-check', async () => {
         finished.unsubscribe(afterPost);
@@ -722,7 +728,13 @@ async function main() {
           ]));
           return;
         }
-        if (lightingOnly || replayOnly) return;
+        if (lightingOnly) {
+          assert.equal(devices[0].calendar, true);
+          const { items, history } = await api('agenda', { op: 'list' });
+          assert.deepEqual([items, history], [[], []]);
+          return;
+        }
+        if (replayOnly) return;
         if (calendarOnly) {
           assert.ok(!devices[0].calendar);
           const { items } = await api('agenda', { op: 'list' });

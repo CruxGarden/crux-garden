@@ -44,6 +44,7 @@ Item {
         property string unseenFailure:""
         property var offer:({valid:true})
         property int setupProbes:0
+        property string manualDeployment:""
         property bool waiting:false
         property int heldProbes:0
         property bool checkingHeld:false
@@ -69,6 +70,11 @@ Item {
             checkingReview=false
         }
         function checkSetupOffer(active) {
+            if (active && manualDeployment===client && client && root.gardenNavPartners[area]?.includes(client)) {
+                waiting=false
+                status="ready"
+                return
+            }
             waiting=active
             if (active) setupProbes++
         }
@@ -171,6 +177,7 @@ Item {
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
             root.appHandoff.setupProbes=0
+            root.appHandoff.manualDeployment=""
             root.appHandoff.waiting=false
             root.appHandoff.heldProbes=0
             root.appHandoff.checkingHeld=false
@@ -910,6 +917,147 @@ Item {
                 compare(session.runningClient,"steam")
                 compare(session.resumptions,0)
                 compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
+        function test_tvManualDeployment_data() {
+            return [{tag:"Steam without listener",area:"games",id:"steam"},
+                    {tag:"Jellyfin explicit",area:"films",id:"jellyfin",manual:true},
+                    {tag:"late reply",area:"music",id:"jellyfin",late:true},
+                    {tag:"removed before return",area:"films",id:"jellyfin",removed:true},
+                    {tag:"removed after detection",area:"games",id:"steam",replaced:true}]
+        }
+        function test_tvManualDeployment(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                tv(data.area)
+                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                session.status="missing"
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("companionCheckApproval")
+                tryCompare(session,"waiting",true,500)
+                if (data.manual) keyClick(Qt.Key_Select)
+                else if (data.late) {
+                    session.held=data.id
+                    session.offer.pending=true
+                    keyClick(Qt.Key_Select)
+                    compare(session.status,"checking")
+                    session.status="ready"
+                } else {
+                    root.active=false
+                    session.manualDeployment=data.id
+                    if (data.removed) root.gardenNavPartners={films:[]}
+                    root.active=true
+                }
+                if (!data.removed) {
+                    focused("companionStatus")
+                    verify(!session.waiting && !panel.showingSetup)
+                    verify(control("companionStatus").text.includes(panel.labels[data.id]))
+                    keyClick(Qt.Key_Select)
+                    compare(session.launches,0)
+                    if (data.replaced) root.gardenNavPartners={games:["gog","gogLibrary","heroic","retroarch"]}
+                }
+                compare(session.installs,0)
+                if (data.removed || data.replaced) {
+                    tryCompare(panel,"visible",false)
+                    verify(!control("companionOpen").enabled)
+                    compare(session.launches,0)
+                } else {
+                    keyClick(Qt.Key_Down)
+                    focused("companionOpen")
+                    keyClick(Qt.Key_Select)
+                    compare(root.launched,data.id)
+                }
+            } finally { root.gardenNavPartners=original }
+        }
+        function test_tvReadStatusAway_data() {
+            return [
+                {tag:"Steam installed",area:"games",result:"ready"},
+                {tag:"Steam failed",area:"games",result:"installFailed"},
+                {tag:"Jellyfin installed",area:"films",result:"ready"},
+                {tag:"Jellyfin failed",area:"music",result:"installFailed"},
+                {tag:"offer expired",area:"films",offer:true,result:"approvalExpired"},
+                {tag:"offer remains",area:"music",offer:true,result:"approved"}
+            ]
+        }
+        function test_tvReadStatusAway(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=260
+                window.height=182
+                if (data.offer) session.held="jellyfin"
+                else session.installingClient=data.area==="games" ? "steam" : "jellyfin"
+                tv(data.area)
+                const message=control("companionStatus")
+                if (panel.games) {
+                    for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Right)
+                } else if (data.offer) {
+                    tryCompare(panel.parent,"width",window.width)
+                    const target=Math.round(message.height+32)
+                    window.height+=target-panel.contentItem.height
+                    tryCompare(panel.contentItem,"height",target)
+                    keyClick(Qt.Key_Up)
+                }
+                focused("companionStatus")
+                root.active=false
+                if (!data.offer) session.finishInstall(data.result==="ready")
+                else if (data.result==="approvalExpired") {
+                    session.held=""
+                    session.approvalSeconds=0
+                    session.status=data.result
+                }
+                root.active=true
+                wait(0)
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(session.installs,0)
+                compare(session.status,data.result)
+                verify(!panel.reviewingInstall)
+                focused("companionStatus")
+                // An expiry explanation can take another page.
+                for (let i=0;i<4 && message.activeFocus;i++) keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+            } finally { window.width=w; window.height=h }
+        }
+        function test_tvReadResume_data() {
+            return [
+                {tag:"warning remains",focus:"resumeProblem"},
+                {tag:"warning cleared",clear:true,focus:"companionRunningStatus"},
+                {tag:"warning cleared here",clear:true,here:true,focus:"companionRunningStatus"},
+                {tag:"player exited while away",exit:true,focus:"companionBack"},
+                {tag:"player exited here",exit:true,here:true,focus:"companionBack"}
+            ]
+        }
+        function test_tvReadResume(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                tv("music")
+                keyClick(Qt.Key_Select)
+                session.resumeProblem="Couldn’t switch windows. Try again or quit the app to return."
+                session.canResume=true
+                focused("companionResume")
+                fullyVisible("companionResume")
+                keyClick(Qt.Key_Up)
+                focused("resumeProblem")
+                if (!data.here) root.active=false
+                if (data.exit) session.exitClient()
+                if (data.clear) session.resumeProblem=""
+                root.active=true
+                focused(data.focus)
+                fullyVisible(data.focus)
+                keyClick(Qt.Key_Select)
+                compare(session.launches,1)
+                compare(session.resumptions,0)
+                if (!data.exit) {
+                    keyClick(Qt.Key_Down)
+                    focused("companionResume")
+                }
             } finally { window.width=w; window.height=h }
         }
         function test_tvInstallReturn_data() {

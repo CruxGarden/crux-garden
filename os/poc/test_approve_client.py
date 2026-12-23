@@ -544,6 +544,38 @@ class ApprovalTests(unittest.TestCase):
         body = [line[2:] for page in pages[:-2] for line in page.splitlines() if line.startswith('  ')]
         self.assertEqual(''.join(body), ''.join(lines))
 
+    def test_large_text_console_keeps_review_and_typed_approval_visible(self):
+        lines = [f'Permission {i:02}' for i in range(31)]
+        for numbered in (True, False):
+            pages = []
+            def answer(prompt):
+                page = screen.getvalue()
+                screen.seek(0)
+                screen.truncate()
+                pages.append(page)
+                typed = ('INSTALL 4' if numbered else 'INSTALL jellyfin') if 'INSTALL' in prompt else ''
+                rows = (page + prompt + typed).splitlines()
+                self.assertLessEqual(sum(1 + len(row) // 40 for row in rows), 12)
+                if typed:
+                    self.assertIn(APP, page)
+                    self.assertIn('Jellyfin Desktop', page)
+                    self.assertIn('system install', page)
+                return typed
+
+            with patch.object(approval.shutil, 'get_terminal_size', return_value=os.terminal_size((40, 12))), \
+                    redirect_stdout(io.StringIO()) as screen, patch('builtins.input', side_effect=answer):
+                self.assertTrue(approval.review('jellyfin', lines, numbered=numbered))
+            self.assertLessEqual(len(pages), 5)
+            self.assertEqual([row[2:] for page in pages for row in page.splitlines()
+                              if row.startswith('  ')], lines)
+
+    def test_shrinking_an_owner_review_cannot_confirm_hidden_content(self):
+        sizes = [os.terminal_size((80, 24)), os.terminal_size((40, 12))]
+        with patch.object(approval.shutil, 'get_terminal_size', side_effect=sizes), \
+                redirect_stdout(io.StringIO()), patch('builtins.input', return_value='INSTALL 4'):
+            with self.assertRaisesRegex(approval.Refused, 'console'):
+                approval.review('jellyfin', ['permission'], numbered=True)
+
     def test_early_confirmation_cannot_skip_review_pages(self):
         with patch.object(approval.shutil, 'get_terminal_size', return_value=os.terminal_size((80, 24))), \
                 patch('builtins.input', return_value='INSTALL 4') as ask, redirect_stdout(io.StringIO()):

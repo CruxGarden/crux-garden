@@ -3,6 +3,14 @@
   "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
   "criteria": [
     {
+      "id": "AC-calendar-alerts-5",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "pending-save",
+      "expect": "Hide Home while a cancellation reply is stalled. Check a different reminder at its deadline and hear it once. Accept the original save reply without replaying either the change or the sound.",
+      "expected": [1, 1, 1]
+    },
+    {
       "id": "AC-calendar-alerts-4",
       "level": "ui",
       "require": ["desktop", "web"],

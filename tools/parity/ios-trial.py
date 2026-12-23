@@ -116,8 +116,9 @@ def main():
         pending = {"file-replay"}
     elif runtime and lighting_only:
         presets = json.loads(Path("apps/home-scene/lighting.json").read_text())
-        pending = {f"lighting-{preset['name']}-{weather}" for preset in presets.values()
-                   for weather in ("Clear", "Rain", "Storm", "Snow")}
+        pending = {f"{surface}-{preset['name']}-{weather}" for preset in presets.values()
+                   for weather in ("Clear", "Rain", "Storm", "Snow")
+                   for surface in ("lighting", "calendar-title", "calendar-agenda")}
     elif runtime and calendar_only:
         pending = {"calendar-ui", "calendar-skipped", "calendar-due", "calendar-count", "calendar-title", "calendar-agenda"}
     elif runtime and review_only:

@@ -352,8 +352,15 @@ public:
         if (state!="missing" && state!="installFailed" && state!="approvalExpired" && state!="approvalLost") return;
         if (!active) return probe.cancel();
         if (!canInstall()) return;
+        // The owner may have completed the system installation directly,
+        // without leaving an approval listener. This reads metadata only.
+        if (tvAvailable()) {
+            probe.cancel();
+            return update("ready");
+        }
         probe.request("STATUS\n",[this,request=generation,prior=state](const QByteArray &reply) {
-            if (request!=generation || state!=prior || !canInstall() || tvAvailable()) return;
+            if (request!=generation || state!=prior || !canInstall()) return;
+            if (tvAvailable()) return update("ready");
             if (approval.accept(role,client,generation,reply)) tickApproval();
         });
 #else

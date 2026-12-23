@@ -3061,3 +3061,58 @@ test('Month view and Agenda filter by Home’s due state without changing delive
   assert.equal(await selected.evaluate((el) => el === document.activeElement), true);
   t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'due-filter': result }));
 });
+
+test('Calendar sound checks an unrelated deadline through a stalled Calendar save', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  const at = Date.now() + 5500;
+  for (const [i, title] of ['Keep this reminder', 'Cancel this reminder'].entries()) {
+    await home.navigate({
+      v: 1,
+      op: 'household',
+      id: 'household-' + (760 + i),
+      area: 'agenda',
+      value: { op: 'add', kind: 'reminder', title, at, creationId: '1709000000000-' + (i + 1) },
+    });
+  }
+  const row = first.getByText('Cancel this reminder', { exact: true }).locator('..');
+  await first.getByText('Keep this reminder', { exact: true }).waitFor();
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let writes = 0, claims = 0;
+  await first.route('**/api/agenda', async (route) => {
+    const { op } = route.request().postDataJSON();
+    if (op === 'chime') ++claims;
+    if (op !== 'cancel') return route.continue();
+    ++writes;
+    const response = await route.fetch();
+    held.resolve();
+    await release.promise;
+    return route.fulfill({ response }).catch(() => {});
+  });
+  try {
+    await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await Promise.race([
+      held.promise,
+      new Promise((_, reject) => AbortSignal.timeout(8000).addEventListener(
+        'abort', () => reject(new Error('No Calendar cancellation reply')),
+      )),
+    ]);
+    await first.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await first.waitForFunction(() => window.chimes === 1, null, { timeout: 10500 });
+    assert.equal(await first.getByRole('button', { name: /^Calendar/ }).isDisabled(), true);
+  } finally {
+    release.resolve();
+    await first.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  }
+  await first.getByText('Cancel this reminder', { exact: true }).waitFor({ state: 'hidden' });
+  await first.getByText(/reminder · .* · Due$/).waitFor();
+  const result = [writes, claims, await first.evaluate(() => window.chimes)];
+  assert.deepEqual(result, [1, 1, 1]);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'pending-save': result }));
+});

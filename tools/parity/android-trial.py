@@ -163,22 +163,17 @@ def connected(runtime, screen):
     from paired import paired_owner
     palettes = json.loads((ROOT / 'apps/home-scene/lighting.json').read_text())
 
-    def frame_pixels(bounds):
-        # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
-        # Verify large flat regions and solid glyph cores, not antialiased edges.
-        raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
-        if int.from_bytes(raw[8:12], 'little') != 1:
-            raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+    def frame_pixels(raw, bounds):
+        if bounds is None:
+            return raw[16:]
         width = int.from_bytes(raw[:4], 'little')
-        pixels = raw[16:]
-        if bounds:
-            # The stage behind a popup already has the new colors. Check
-            # inside the actual menu row or editor, not the rest of Files.
-            left, top, right, bottom = map(int, re.findall(r'\d+', bounds))
-            pixels = b''.join(pixels[4*(y*width+left):4*(y*width+right)] for y in range(top, bottom))
-        return pixels
+        height = int.from_bytes(raw[4:8], 'little')
+        left, top, right, bottom = map(int, re.findall(r'-?\d+', bounds))
+        if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+            raise ValueError('Control is outside the captured frame')
+        return b''.join(raw[16+4*(y*width+left):16+4*(y*width+right)] for y in range(top, bottom))
 
-    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
+    def check_regions(light, weather, regions):
         palette = palettes[light]
         if weather != 'Clear':
             palette = palette['weather'][weather.lower()]
@@ -186,18 +181,31 @@ def connected(runtime, screen):
         # fading the old surface. Require every token in one settled frame.
         deadline = time.monotonic() + 4
         while True:
-            pixels = frame_pixels(bounds() if callable(bounds) else bounds)
-            missing = [key for key in keys if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80]
+            areas = [(name, bounds() if callable(bounds) else bounds, keys)
+                     for name, (bounds, keys) in regions.items()]
+            # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
+            raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
+            if int.from_bytes(raw[8:12], 'little') != 1:
+                raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+            missing = []
+            for name, bounds, keys in areas:
+                pixels = frame_pixels(raw, bounds)
+                # Require solid glyph cores and flat fills inside each control.
+                missing.extend((name, key) for key in keys
+                               if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80)
             if not missing:
                 return
             if time.monotonic() >= deadline:
                 raise ValueError(f'Missing {light} {weather} {missing} pixels')
             time.sleep(.35)
 
-    def action(label):
-        time.sleep(.5)
-        root = hierarchy()
-        nodes = [n.attrib for n in root.iter('node') if n.get('package') == PACKAGE]
+    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
+        check_regions(light, weather, {'surface': (bounds, keys)})
+
+    def action(label, nodes=None):
+        if nodes is None:
+            time.sleep(.5)
+            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
         match = next((n for n in nodes if label.lower() in
                       (n['text'].lower(), n['content-desc'].lower())), None)
         if not match:
@@ -223,20 +231,29 @@ def connected(runtime, screen):
         action("Pair device")
         time.sleep(3)
 
+    def calendar_colors(agenda, light, weather, *, empty=False):
+        # Sample the actual header and tabs. The underlying Library uses
+        # the same palette, so matching colors elsewhere is insufficient.
+        controls = {'Calendar': ('panel', 'ink'), 'Upcoming': ('action', 'ink'), 'Month': ('rest', 'ink')}
+        if empty:
+            controls['No upcoming items.'] = ('panel', 'quiet')
+        regions = {}
+        for text, keys in controls.items():
+            node, = [n for n in agenda if n['text'] == text]
+            if text in ('Upcoming', 'Month'):
+                expected = 'true' if text == 'Upcoming' else 'false'
+                if node['enabled'] != 'true' or node['selected'] != expected:
+                    raise ValueError('Expected an open agenda with Upcoming selected')
+            regions[text] = (node['bounds'], keys)
+        check_regions(light, weather, regions)
+
     def calendar_view():
         action('Home options')
         action('Lighting')
         action(palettes['day']['name'])
         action('Home options')
         action('Calendar')
-        agenda = wait_for_text('Month')
-        # Sample the actual header and tabs. The underlying Library uses
-        # the same palette, so matching colors elsewhere is insufficient.
-        for text, fill in [('Calendar', 'panel'), ('Upcoming', 'action'), ('Month', 'rest')]:
-            node, = [n for n in agenda if n['text'] == text]
-            if text == 'Upcoming' and node['selected'] != 'true':
-                raise ValueError('Expected Upcoming to be selected')
-            check_colors('day', keys=(fill, 'ink'), bounds=node['bounds'])
+        calendar_colors(wait_for_text('Month'), 'day', 'Clear')
         action('Month')
 
         def days():
@@ -515,6 +532,7 @@ def connected(runtime, screen):
                 owner.step('replay-check')
             return
         if LIGHTING_ONLY:
+            owner.step('lighting-calendar')
             # Only this freshly booted AVD changes zones. Shift the virtual
             # local hour from early night to the flat part of Daylight.
             def zone(hour):
@@ -562,6 +580,7 @@ def connected(runtime, screen):
             call('shell', 'input', 'keyevent', 'BACK')
             wait_for_text('Library')
             checked = set()
+            calendars = set()
             conditions = ('Clear', 'Rain', 'Storm', 'Snow')
             weather = 'Clear'
             for key in ('night', 'dawn', 'twilight', 'midnight', 'day'):
@@ -575,14 +594,21 @@ def connected(runtime, screen):
                         action(choice)
                         weather = choice
                     suffix = '' if choice == 'Clear' else '-' + choice.lower()
-                    screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
+                    library = screen('lighting-' + key + suffix, 'Library', 'Dewdrop')
                     check_colors(key, choice)
                     checked.add((key, choice))
+                    action('Home options', library)
+                    action('Calendar')
+                    agenda = wait_for_text('No upcoming items.')
+                    calendar_colors(agenda, key, choice, empty=True)
+                    calendars.add((key, choice))
+                    action('Close', agenda)
                 # Keep the current weather while changing presets, exercising
                 # both pickers independently without resetting after every row.
                 conditions = conditions[::-1]
             print('LIGHTING_UI ' + json.dumps([len(checked), editor['focused'] == 'true',
                                              lighting['enabled'] == 'true']))
+            print('PAIRED_CALENDAR_COLORS ' + json.dumps([len(calendars)]))
             return
         if CALENDAR_ONLY:
             owner.step('calendar-view')
