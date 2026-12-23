@@ -3,6 +3,14 @@
   "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
   "criteria": [
     {
+      "id": "AC-calendar-alerts-6",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "remote-timer-during-cancel",
+      "expect": "Hide Home while a cancellation reply is stalled. Start a short timer on another client and confirm the cancellation is still pending when that timer chimes. After the reply, count one cancellation, one claim for the new timer and one chime.",
+      "expected": [true, 1, 1, 1]
+    },
+    {
       "id": "AC-calendar-alerts-5",
       "level": "ui",
       "require": ["desktop", "web"],

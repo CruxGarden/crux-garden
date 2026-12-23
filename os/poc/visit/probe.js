@@ -2,17 +2,25 @@
 (async () => {
   const capture = (video) => navigator.mediaDevices.getUserMedia({ audio: true, video });
   try {
-    await capture(false);
+    const unexpected = await capture(false);
+    unexpected.getTracks().forEach(t => t.stop());
     throw new Error('Cancel granted access');
   } catch (e) {
-    if (!(e instanceof DOMException)) throw e;
+    // A device failure does not prove that Cancel denied permission.
+    if (!(e instanceof DOMException) || e.name !== 'NotAllowedError') throw e;
   }
   for (const video of [false, false, true]) {
     const stream = await capture(video);
     const tracks = stream.getTracks();
-    if (tracks.length !== (video ? 2 : 1) || tracks.some(t => t.readyState !== 'live'))
-      throw new Error('Missing simulated track');
-    tracks.forEach(t => t.stop());
+    try {
+      const kinds = tracks.map(t => t.kind).sort().join(',');
+      if (kinds !== (video ? 'audio,video' : 'audio') || tracks.some(t => t.readyState !== 'live'))
+        throw new Error('Unexpected simulated tracks');
+    } finally {
+      tracks.forEach(t => t.stop());
+    }
+    if (tracks.some(t => t.readyState !== 'ended'))
+      throw new Error('Simulated capture did not end');
   }
   const pc = new RTCPeerConnection({ iceServers: [] });
   pc.addTransceiver('audio');

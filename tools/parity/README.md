@@ -24,6 +24,8 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+AC-calendar-alerts-6 starts a timer on a second client while a cancellation reply is held and Home is hidden. Observe the pending cancellation at chime time, one cancellation request, one matching delivery claim and one chime. A late response must not replay the sound or the request.
+
 AC-calendar-12 checks the two occurrences of 1:30 a.m. on November 3, 2024 in Los Angeles. The desktop and web controls each save the default one-hour suggestion twice with different start times. Check that Home receives distinct timestamps one hour apart. The phone Calendar logic tests separately check the original time of a snoozed item, including seconds, after reselecting the same local minute.
 
 The desktop and web Calendar checks follow skipped dates into Month by schedule identity after a rename. For calendar-alerts, hide Home with a stalled Calendar list and an armed reminder. Expect one deadline check, one simulated chime and zero schedule writes. The late list must leave the due count intact. This covers a running app or an opted-in browser tab. Test closed-app delivery separately.
@@ -644,7 +646,7 @@ AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on b
 
 ## Check Garden visits
 
-Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a working local network interface. The relay fixture also needs Go. From the repo root run the following with `HOME_RUNTIME` set to an absolute kit runtime directory.
+Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a working local network interface. The relay fixture requires Go 1.21 or later. In `tools/home-runtime/visit-relay`, run `go list -mod=readonly -deps .` and `go mod verify` to check dependencies before the browser trial. From the repo root run the following with `HOME_RUNTIME` set to an absolute kit runtime directory.
 
 ```sh
 npm run --silent parity -- check --feature garden-visits --target web --level ui --strict

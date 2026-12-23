@@ -3227,6 +3227,7 @@ for (const pending of ['a stalled list', 'a stalled cancellation', 'a stale canc
     const claims = [];
     let writes = 0;
     let holdRefresh = false;
+    let pendingAtChime;
     let timer;
     await first.route('**/api/agenda', async (route) => {
       const { op, deadlines } = route.request().postDataJSON();
@@ -3271,7 +3272,8 @@ for (const pending of ['a stalled list', 'a stalled cancellation', 'a stale canc
         await first.getByText('Checking…', { exact: true }).waitFor({ state: 'hidden' });
       }
       await first.waitForFunction(() => window.chimes === 1, null, { timeout: 5500 });
-      assert.equal(await first.getByRole('button', { name: /^Calendar/ }).isDisabled(), !earlyReply);
+      pendingAtChime = await first.getByRole('button', { name: /^Calendar/ }).isDisabled();
+      assert.equal(pendingAtChime, !earlyReply);
     } finally {
       release.resolve();
     }
@@ -3279,7 +3281,11 @@ for (const pending of ['a stalled list', 'a stalled cancellation', 'a stale canc
     assert.equal(holdRefresh, false);
     assert.equal(writes, list ? 0 : 1);
     assert.deepEqual(claims, [[{ id: timer.id, at: timer.at }]]);
-    assert.equal(await first.evaluate(() => window.chimes), 1);
+    const chimes = await first.evaluate(() => window.chimes);
+    assert.equal(chimes, 1);
+    if (!list && !earlyReply) t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({
+      'remote-timer-during-cancel': [pendingAtChime, writes, claims.length, chimes],
+    }));
   });
 }
 

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Build checks](.github/workflows/home-desktop.yml).** Both OS architectures and ARM disk installation passed on b7cd328. The next desktop build cleared the browser connection test and stopped on an outdated Go version in the test fixture. Reproduced and corrected locally. Check the replacement builds. [Calendar alerts](parity/features/calendar-alerts.json) now cover a timer started on another device while desktop or web awaits a cancellation reply. Six cases per phone platform remain planned.
+
 **December 23 · Interrupted work.** Restore preserves files it detects another writer changed. The browser now follows a short timer created on another device during an outstanding Calendar cancellation. In the TV administrator menu, arrow keys choose the app to review. Login and typed permission remain separate. A stalled [visit](#peer-to-peer-garden-connections) now offers recovery after 30 seconds. The x86 image check passed on b7cd328. Recheck ARM and desktop packaging, including the browser connection test.
 
 **December 23 · Living-room checks.** [Visits](#peer-to-peer-garden-connections) now protect against accepting video with a misplaced OK. Installation actions fit short TV panels. Desktop Calendar can discover another client’s short timer during a pending read or cancellation. Revoking phone control clears stale appliance decisions only for commands already sent. Local checks passed. Watch GitHub packaging and both installer builds before using this branch for hardware trials.

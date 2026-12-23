@@ -27,7 +27,7 @@ cmake --build /tmp/visit-build
 os/poc/visit/check /tmp/visit-build/check-visit /tmp/tv-web
 ```
 
-The test appends a probe to a temporary copy of the bundle. The check executable uses Qt key events to cancel the first mic request, approve two fresh mic requests and approve a combined mic and camera request. It checks simulated tracks, an Opus/VP8/data channel offer and exit from the panel’s Close button. Qt 6.11 retained a denial within the page until the helper explicitly reset that decision.
+The test appends a probe to a temporary copy of the bundle. The check executable uses Qt key events to cancel the first mic request, approve two fresh mic requests and approve a combined mic and camera request. It requires a permission denial on Cancel, checks that each simulated stream supplies the requested audio or audio and video tracks, and verifies that stopping ends each track. It also checks an Opus/VP8/data channel offer and exit from the panel’s Close button. Qt 6.11 retained a denial within the page until the helper explicitly reset that decision.
 
 For a manual test on an isolated graphical session, use `/tmp/visit-build/crux-visit /tmp/tv-web`. Only the check executable sends keys. Press Right then OK to allow simulated capture once. Cancel starts selected. Back cancels the review. Guide or losing window focus ends the helper. The loopback server serves only the four static files. The browser runs off the record with a temporary home and has no Home access token.
 

@@ -785,8 +785,9 @@ Item {
             root.schedules=[timer("phone",at,true)]
             panel.calendarPulse()
             tryCompare(bell,"count",1)
+            const pendingAtChime=panel.request===original
             if (!row.list) {
-                compare(panel.request,original)
+                verify(pendingAtChime)
                 root.householdReply(original,stale)
             }
             tryCompare(panel,"calendarDirty",false)
@@ -795,6 +796,9 @@ Item {
             compare(root.claims,1)
             compare(root.changes.length,row.list?0:1)
             compare(bell.count,1)
+            if (!row.list) console.log("HOUSEHOLD_UI "+JSON.stringify({
+                "remote-timer-during-cancel":[pendingAtChime,root.changes.length,root.claims,bell.count]
+            }))
         }
         function test_externalSaveWhilePolling() {
             root.visible=false
