@@ -287,6 +287,7 @@ C.Popup {
         if (value.op!=="status") lightReview=null
         if (calendar) {
             pollId=""
+            newerDeadlines=false
             writeItem=value.id || ""
             writePollAt=0
         }
@@ -383,9 +384,16 @@ C.Popup {
     // A remote timer may expire before our next periodic poll. Coalesce
     // writes and preserve foreground requests, including unsaved edits.
     property bool calendarDirty:false
+    property bool newerDeadlines:false
     onBusyChanged: if (!busy && calendarDirty) Qt.callLater(refreshCalendar)
     function refreshCalendar() {
-        if (!calendarDirty || (calendar && busy) || !linked) return
+        if (!calendarDirty || !linked) return
+        if (calendar && busy) {
+            // A remote timer can start and expire before this request
+            // returns. Arm it privately and keep the full refresh queued.
+            if (allowTimerSounds && !pollId) readDeadlines()
+            return
+        }
         calendarDirty=false
         refreshDue()
     }
@@ -430,6 +438,7 @@ C.Popup {
             if (id && id===panel.pollId) {
                 panel.pollId=""
                 if (!result.error && Number.isInteger(result.count) && result.count>=0) {
+                    if (panel.calendar && panel.busy) panel.newerDeadlines=true
                     panel.dueCount=result.count
                     panel.updateTimers(result.timers || [],Date.now(),result.timerAt,result.reminders || [])
                 } else panel.lastPollAt=0
@@ -451,9 +460,13 @@ C.Popup {
                 return
             }
             if (panel.calendar) {
-                panel.dueCount=result.due.length
-                panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
-                    result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
+                // A tick sent after this request may have armed another
+                // device's timer. Keep it through the queued refresh.
+                if (!panel.newerDeadlines) {
+                    panel.dueCount=result.due.length
+                    panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
+                        result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
+                }
                 if (op==="timer") panel.notice=afterQuit.alerts?.state==="enabled"
                     ? "Timer started. Notifications are on for this quit."
                     : "Timer started. Keep Home open for the alert."

@@ -128,6 +128,7 @@ function request(connection, path, body, signal, limit = 256 * 1024) {
       },
     );
     req.on('error', () => reject(new Notice(unreachable, 'UNREACHABLE')));
+    if (payload) connection.sent?.add(body.entity_id);
     req.end(payload);
   });
 }
@@ -658,22 +659,53 @@ function createLights({ requireReview = false } = {}) {
         throw new Notice('Connect to Home Assistant first.', 'DISCONNECTED');
       // An operation may span multiple reads and writes. Work on a snapshot
       // and check the same grant immediately before every service request.
+      const sent = new Set();
       const current = scope
         ? {
             ...session,
             lights: new Map(session.lights),
             thermostats: new Map(session.thermostats),
             failed: new Set(scope.failed),
-            connection: { ...session.connection, allowed: scope.allowed },
+            connection: { ...session.connection, allowed: scope.allowed, sent },
           }
         : session;
+      function checkAccessAfterControl() {
+        job.signal.throwIfAborted();
+        if (!scope || scope.allowed()) return;
+        // Revocation stops observations, but a dispatched write may already
+        // have reached the device. Invalidate old reviews and retry intents
+        // only for attempted changes, never for preflight reads or queued lamps.
+        if (sent.size) {
+          revision++;
+          session.applied = 0;
+          grants.forgetFailures(sent);
+          for (const id of sent) {
+            session.failed.delete(id);
+            const light = session.lights.get(id);
+            if (light) {
+              session.lights.set(id, {
+                id,
+                name: light.name,
+                state: 'unknown',
+                failed: true,
+              });
+            } else {
+              const device = session.thermostats.get(id);
+              session.thermostats.set(id, {
+                ...thermostat(id, device.name),
+                failed: true,
+              });
+            }
+          }
+        }
+        throw new Notice('Access ended.');
+      }
       if (op === 'setLight' || op === 'temperature') {
         if (op === 'setLight')
           await controlLight(current, packet.id, packet.on, signal);
         else
           await controlTemperature(current, packet.id, packet.target, signal);
-        job.signal.throwIfAborted();
-        if (scope) scope.controller.signal.throwIfAborted();
+        checkAccessAfterControl();
         session.lights = current.lights;
         session.thermostats = current.thermostats;
         if (op === 'setLight') {
@@ -727,9 +759,8 @@ function createLights({ requireReview = false } = {}) {
       await Promise.all(
         Array.from({ length: Math.min(queue.length, 4) }, worker),
       );
-      job.signal.throwIfAborted();
+      checkAccessAfterControl();
       revision++;
-      if (scope) scope.controller.signal.throwIfAborted();
       // A later lamp decision supersedes earlier retry intents everywhere.
       grants.forgetFailures(ids);
       for (const id of ids) session.failed.delete(id);

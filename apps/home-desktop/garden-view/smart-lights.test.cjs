@@ -18,7 +18,7 @@ const lamp = (id, state = 'off', attrs = {}) => ({
   attributes: { friendly_name: id, ...attrs },
 });
 
-async function fixture(t, respond) {
+async function fixture(t, respond, options) {
   const requests = [];
   const server = http.createServer(async (req, res) => {
     const data = [];
@@ -45,11 +45,11 @@ async function fixture(t, respond) {
     server.closeAllConnections();
     server.close();
   });
-  const { run } = createLights();
+  const { run, appliances } = createLights(options);
   const endpoint = 'http://127.0.0.1:' + server.address().port;
   const inspect = (extra = {}) =>
     run({ op: 'inspect', endpoint, token, ...extra });
-  return { requests, inspect, run, endpoint };
+  return { requests, inspect, run, endpoint, appliances };
 }
 
 test('inspect is read-only and projects light IDs, safe labels and states only', async (t) => {
@@ -435,6 +435,128 @@ test('individual On and Off are explicit and never replay an older scene choice'
       get,
     ]);
   }
+});
+
+test('a revoked phone switch cannot leave an older Evening retry for the same lamp', async (t) => {
+  const id = 'light.desk';
+  const other = 'light.hall';
+  const rows = [lamp('desk', 'on'), lamp('hall')];
+  const s = await fixture(
+    t,
+    ({ path, method }, res) => {
+      if (path === '/api/states') return rows;
+      if (method === 'GET')
+        return rows.find((row) => path.endsWith(row.entity_id));
+      if (path.endsWith('turn_off')) {
+        rows[0].state = 'off';
+        s.appliances.revoke('phone');
+        return [];
+      }
+      res.writeHead(500);
+      res.end();
+    },
+    { requireReview: true },
+  );
+  const initial = await s.inspect();
+  s.appliances.share({ id: 'phone', ids: [id], revision: initial.revision });
+  const phone = s.appliances.lookup('phone');
+  const scene = await s.run({
+    op: 'evening',
+    ids: [id, other],
+    revision: initial.revision,
+  });
+  assert.deepEqual(scene.failedIds, [id, other]);
+  const { revision } = await s.run({ op: 'status' }, phone);
+  const review = await s.run(
+    { op: 'reviewAppliance', text: 'Turn off the desk light', revision },
+    phone,
+  );
+  await assert.rejects(s.run({ ...review, op: 'setLight' }, phone));
+  assert.equal(rows[0].state, 'off');
+  const owner = await s.run({ op: 'status' });
+  assert.deepEqual(owner.failedIds, [other]);
+  assert.equal(owner.lights[0].state, 'unknown');
+  assert.equal(owner.lights[0].failed, true);
+  await assert.rejects(s.run({ op: 'retry', revision: scene.revision }), {
+    code: 'LIGHTS_SELECTION',
+  });
+  await s.run({ op: 'retry', revision: owner.revision });
+  assert.deepEqual(
+    s.requests
+      .filter((r) => r.method === 'POST')
+      .map((r) => r.payload.entity_id),
+    [id, other, id, other],
+  );
+  assert.equal((await s.run({ op: 'refresh' })).lights[0].state, 'off');
+});
+
+test('revoking Evening leaves queued lamps and their earlier retries alone', async (t) => {
+  const rows = ['a', 'b', 'c', 'd', 'e'].map((name) => lamp(name));
+  const ids = rows.map((row) => row.entity_id);
+  let interrupt = false;
+  const s = await fixture(
+    t,
+    ({ path, method }, res) => {
+      if (path === '/api/states') return rows;
+      if (method === 'GET')
+        return rows.find((row) => path.endsWith(row.entity_id));
+      if (interrupt) {
+        s.appliances.revoke('phone');
+        return [];
+      }
+      res.writeHead(500);
+      res.end();
+    },
+    { requireReview: true },
+  );
+  const initial = await s.inspect();
+  s.appliances.share({ id: 'phone', ids, revision: initial.revision });
+  const phone = s.appliances.lookup('phone');
+  await s.run({ op: 'evening', ids, revision: initial.revision });
+  interrupt = true;
+  s.requests.length = 0;
+  const { revision } = await s.run({ op: 'status' }, phone);
+  await assert.rejects(s.run({ op: 'evening', ids, revision }, phone));
+  // Four workers can dispatch before the first service reply. The fifth
+  // lamp was still queued when access ended.
+  const owner = await s.run({ op: 'status' });
+  assert.deepEqual(owner.failedIds, [ids[4]]);
+  assert.deepEqual(
+    owner.lights.map((row) => row.state),
+    ['unknown', 'unknown', 'unknown', 'unknown', 'off'],
+  );
+  assert.ok(!s.requests.some((r) => r.payload?.entity_id === ids[4]));
+});
+
+test('a revoked thermostat change leaves no confirmed setpoint until refresh', async (t) => {
+  const row = thermostat();
+  const id = row.entity_id;
+  const s = await fixture(
+    t,
+    ({ path, method, payload }) => {
+      if (path === '/api/states') return [row];
+      if (method === 'GET') return row;
+      row.attributes.temperature = payload.temperature;
+      s.appliances.revoke('phone');
+      return [];
+    },
+    { requireReview: true },
+  );
+  const initial = await s.inspect();
+  s.appliances.share({ id: 'phone', ids: [id], revision: initial.revision });
+  const phone = s.appliances.lookup('phone');
+  const { revision } = await s.run({ op: 'status' }, phone);
+  await assert.rejects(
+    s.run({ op: 'temperature', id, target: 22, revision }, phone),
+  );
+  assert.equal(row.attributes.temperature, 22);
+  const owner = await s.run({ op: 'status' });
+  assert.notEqual(owner.revision, initial.revision);
+  assert.equal(owner.thermostats[0].target, null);
+  assert.equal(owner.thermostats[0].adjustable, false);
+  assert.equal(owner.thermostats[0].failed, true);
+  assert.equal((await s.run({ op: 'refresh' })).thermostats[0].target, 22);
+  assert.equal(s.requests.filter((r) => r.method === 'POST').length, 1);
 });
 
 test('single setpoint control reads before and after writing, without mode changes', async (t) => {

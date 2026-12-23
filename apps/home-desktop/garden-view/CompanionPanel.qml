@@ -484,7 +484,11 @@ C.Popup {
         property bool chosen:false
         property bool centered:false
         property bool remoteFocus:television ? activeFocus : visualFocus
-        implicitHeight:44; horizontalPadding:16
+        // A focused installation action must identify the app even when
+        // the D-pad has scrolled the rest of its details offscreen.
+        property bool wrapLabel:false
+        implicitHeight:wrapLabel ? Math.max(44,contentItem.implicitHeight+topPadding+bottomPadding) : 44
+        horizontalPadding:16
         onActiveFocusChanged:if (activeFocus) panel.reveal(button)
         Accessible.name:text
         Keys.onReturnPressed:e=>{if (!e.isAutoRepeat) click()}
@@ -496,6 +500,8 @@ C.Popup {
         }
         contentItem:ServiceLabel {
             text:button.text; service:button.mark
+            wrapMode:button.wrapLabel ? Text.Wrap : Text.NoWrap
+            elide:button.wrapLabel ? Text.ElideNone : Text.ElideRight
             font.family:outfitFamily; font.pixelSize:16
             color:button.background.ink
             horizontalAlignment:button.centered ? Text.AlignHCenter : Text.AlignLeft
@@ -813,6 +819,7 @@ C.Popup {
                             onActiveFocusChanged:if (activeFocus) panel.resumeVisit=false
                             visible:!television || (!panel.store && !panel.installing)
                             width:parent.width; centered:true; chosen:true
+                            wrapLabel:panel.approved
                             text:panel.approved ? "Install "+panel.labels[panel.client] :
                                 panel.status==="starting" ? "Opening…" :
                                 panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
@@ -839,6 +846,7 @@ C.Popup {
                             id:setupButton; objectName:"companionSetup"
                             visible:panel.canSetup || panel.pendingRow>=0
                             width:parent.width; centered:true
+                            wrapLabel:panel.pendingRow>=0
                             text:panel.pendingRow>=0 ? "View "+panel.labels[panel.otherInstall]+" installation" : "Owner setup"
                             KeyNavigation.up:action
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton

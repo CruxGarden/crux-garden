@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 type Link = {
+  tv?: boolean;
   channel: RTCDataChannel;
   audio: RTCRtpTransceiver;
   video: RTCRtpTransceiver;
@@ -61,7 +62,7 @@ function Playback({
   );
 }
 
-export function PeerCall({ channel, audio, video }: Link) {
+export function PeerCall({ channel, audio, video, tv }: Link) {
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
@@ -247,11 +248,14 @@ export function PeerCall({ channel, audio, video }: Link) {
         </>
       ) : call.phase === 'incoming' ? (
         <>
-          <button type="button" onClick={() => void answer(call)}>
+          {/* Never let a focused Audio call button become consent to video. */}
+          <button key="accept" type="button" onClick={() => void answer(call)}>
             Accept
           </button>
           <button
             type="button"
+            key="decline"
+            autoFocus={tv}
             onClick={() => finish('Call declined.', 'decline')}
           >
             Decline

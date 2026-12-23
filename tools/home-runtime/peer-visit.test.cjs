@@ -40,6 +40,9 @@ test(
       origins.add(url.origin);
       const page = await browser.newPage({
         viewport: { width, height: 760 },
+        // Match browser.test.cjs for software Plasma on CI. Keep CSS layout,
+        // media capture, decoding and playback at their original sizes.
+        deviceScaleFactor: 0.35,
         reducedMotion: 'reduce',
       });
       page.setDefaultTimeout(9000);

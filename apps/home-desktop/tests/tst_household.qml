@@ -18,6 +18,7 @@ Item {
     property int claims:0
     property var claimed:[]
     property bool holdList:false
+    property bool holdCancel:false
     property bool holdPoll:false
     property bool refusePoll:false
     property int polls:0
@@ -48,6 +49,7 @@ Item {
             return true
         }
         if (data.op==="list" && holdList) return true
+        if (data.op==="cancel" && holdCancel) return true
         if (data.op==="tick") {
             ++polls
             if (refusePoll) return false
@@ -80,7 +82,7 @@ Item {
             panel.close();tryCompare(panel,"visible",false)
             root.changes=[];root.schedules=[];root.activity=[];root.editError="";root.television=false
             panel.updateTimers([],Date.now())
-            root.visible=true;root.linked=true;root.holdList=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
+            root.visible=true;root.linked=true;root.holdList=false;root.holdCancel=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
             root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
             root.muted=false;root.silent=false;root.claims=0;root.claimed=[];bell.clear()
         }
@@ -748,6 +750,51 @@ Item {
             root.householdReply(lost,due)
             compare(bell.count,1)
             console.log("HOUSEHOLD_UI "+JSON.stringify({"deadline-retry":[root.polls,bell.count]}))
+        }
+        function test_externalTimerDuringForegroundRequest_data() {
+            return [{tag:"list",list:true},{tag:"cancel",list:false}]
+        }
+        function test_externalTimerDuringForegroundRequest(row) {
+            panel.present("calendar")
+            ready()
+            root.holdList=true
+            root.holdCancel=true
+            panel.send(row.list ? {op:"list"} : {op:"cancel",id:"other",occurrence:Date.now()})
+            const original=panel.request
+            verify(original!=="")
+            root.visible=false
+            // Another device starts a short timer while the foreground
+            // request is still pending and Home is behind another app.
+            const at=Date.now()+1000
+            root.schedules=[timer("phone",at)]
+            root.calendarChanged()
+            root.calendarChanged()
+            tryCompare(panel,"nextDeadline",at,750)
+            compare(root.polls,1)
+            compare(panel.request,original)
+            compare(bell.count,0)
+            // The older snapshot cannot disarm the new timer. Exercise
+            // both possible orderings of its reply and the deadline.
+            const stale={items:[],due:[],history:[]}
+            if (row.list) {
+                root.householdReply(original,stale)
+                compare(panel.armedTimers.phone,at)
+                tryCompare(panel,"pollId","")
+            }
+            tryVerify(()=>Date.now()>=at,2000)
+            root.schedules=[timer("phone",at,true)]
+            panel.calendarPulse()
+            tryCompare(bell,"count",1)
+            if (!row.list) {
+                compare(panel.request,original)
+                root.householdReply(original,stale)
+            }
+            tryCompare(panel,"calendarDirty",false)
+            tryCompare(panel,"pollId","")
+            compare(root.claimed,[{id:"phone",at}])
+            compare(root.claims,1)
+            compare(root.changes.length,row.list?0:1)
+            compare(bell.count,1)
         }
         function test_externalSaveWhilePolling() {
             root.visible=false

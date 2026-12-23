@@ -1542,6 +1542,35 @@ Item {
             verify(control("companion_retroarch").activeFocus)
             compare(session.launches,0)
         }
+        function test_tvInstallationLabels_data() {
+            return [{tag:"View pending installation",pending:true},{tag:"Install approved app",pending:false}]
+        }
+        function test_tvInstallationLabels(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                session.held=data.pending ? "heroic" : "retroarch"
+                if (data.pending) session.installingClient="retroarch"
+                tv()
+                panel.choose(panel.choices.indexOf(session.held))
+                keyClick(Qt.Key_Right)
+                if (data.pending) keyClick(Qt.Key_Down)
+                const name=data.pending ? "companionSetup" : "companionOpen"
+                focused(name)
+                fullyVisible(name)
+                const button=control(name)
+                verify(button.text.includes("RetroArch"))
+                verify(!button.contentItem.truncated,button.text)
+                verify(button.contentItem.contentHeight<=button.availableHeight)
+                keyClick(Qt.Key_Select)
+                if (data.pending) focused("companion_retroarch")
+                else focused("companionInstallCancel")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvPendingLauncher_data() {
             return [
                 {tag:"Heroic",pending:"heroic",other:"steam",success:true},

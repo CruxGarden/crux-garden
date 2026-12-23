@@ -338,6 +338,7 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
       {ready && (
         <>
           <PeerCall
+            tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
             channel={active.calls}
             audio={active.audio}
             video={active.video}

@@ -16,6 +16,15 @@ function exit() {
 document.addEventListener('keydown', (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing)
     return;
+  // A held remote OK must not activate the next control after a state change.
+  if (
+    event.key === 'Enter' &&
+    event.repeat &&
+    event.target instanceof HTMLButtonElement
+  ) {
+    event.preventDefault();
+    return;
+  }
   if (!['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key))
     return;
   const active = document.activeElement;

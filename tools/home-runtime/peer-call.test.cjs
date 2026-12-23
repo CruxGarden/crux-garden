@@ -101,12 +101,16 @@ test('peer calls require consent and release late, failed and active captures', 
 
   await click('Video call');
   await click('Cancel call');
+  await page.getByRole('button', { name: 'Audio call' }).focus();
   await page.evaluate(() => {
     receive('accept ' + sent[0].split(' ')[1]);
     invite('video');
     receive('ready ' + id);
     receive('accept ' + id);
   });
+  await status('Incoming video call');
+  await page.keyboard.press('Enter');
+  await status('Incoming video call');
   await click('Decline');
   assert.equal(await page.evaluate(() => requests.length), 0);
   await released();

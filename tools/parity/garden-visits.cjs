@@ -17,10 +17,21 @@ const result = spawnSync(
   ['--test', '--test-reporter=tap', 'tools/home-runtime/peer-visit.test.cjs'],
   { env, encoding: 'utf8' },
 );
-if (result.status !== 0)
+if (result.status !== 0) {
+  // A later passing test can bury the first failure under database logs.
+  // Report the test and call site without dumping credentials or visit codes.
+  const tap = result.stdout || '';
+  const start = tap.search(/^not ok /m);
+  const failed = start < 0 ? '' : tap.slice(start).split('\n  ...\n')[0];
+  const test = failed.split('\n')[0];
+  const site = failed.match(/peer-visit\.test\.cjs:\d+:\d+(?=\))/)?.[0];
+  const reason = failed.match(/^ +(?:name|code): '([A-Za-z0-9_]+)'/m)?.[1];
   throw Error(
-    result.error?.message || result.stderr || result.stdout.slice(-1200),
+    result.error?.message ||
+      [test, reason, site].filter(Boolean).join(' ') ||
+      'Visit runner exited ' + result.status,
   );
+}
 const samples = [...result.stdout.matchAll(/^# VISIT_RESULT (.+)$/gm)];
 if (samples.length !== 1) throw Error('Missing visit result');
 process.stdout.write(JSON.stringify({ direct: JSON.parse(samples[0][1]) }));

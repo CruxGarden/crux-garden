@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const assets = process.env.CG_TV_VISIT;
 
 test(
-  'two isolated TV sessions support D-pad review and release the microphone on Back',
+  'two TV sessions require deliberate call consent and release camera and mic on Back',
   { timeout: 65000 },
   async (t) => {
     const browser = await chromium.launch({
@@ -21,6 +21,9 @@ test(
     async function makeTV(port) {
       const page = await browser.newPage({
         viewport: { width: 1280, height: 720 },
+        // Match browser.test.cjs for software Plasma on CI. Keep CSS layout,
+        // media capture, decoding and playback at their original sizes.
+        deviceScaleFactor: 0.35,
         reducedMotion: 'reduce',
       });
       const origin = 'http://127.0.0.1:' + port;
@@ -85,6 +88,17 @@ test(
     );
     await select(a, 'Numbers match');
     await select(b, 'Numbers match');
+    // A remote user poised to start audio must never confirm a surprise video
+    // request with the very same OK press, even with persistent device grants.
+    await a.getByRole('button', { name: 'Audio call' }).focus();
+    await select(b, 'Video call');
+    await a.getByText('Incoming video call').waitFor();
+    assert.equal(await a.locator(':focus').innerText(), 'Decline');
+    await a.keyboard.press('Enter');
+    for (const page of [a, b]) {
+      await page.getByText('Call declined.').waitFor();
+      assert.equal(await page.evaluate(() => window.tracks.length), 0);
+    }
     await select(b, 'Audio call');
     await a.getByText('Incoming audio call').waitFor();
     assert.equal(await a.evaluate(() => window.tracks.length), 0);
@@ -92,13 +106,50 @@ test(
     for (const page of [a, b])
       await page.getByText('Audio call connected').waitFor();
     await select(a, 'Mute');
+    await select(b, 'End call');
+    await a.getByText('Call ended.').waitFor();
+    await select(a, 'Video call');
+    await b.getByText('Incoming video call').waitFor();
+    await b.keyboard.press('ArrowUp');
+    assert.equal(await b.locator(':focus').innerText(), 'Accept');
+    assert.equal(
+      await b
+        .locator(':focus')
+        .evaluate((el) =>
+          el.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key: 'Enter',
+              repeat: true,
+              cancelable: true,
+              bubbles: true,
+            }),
+          ),
+        ),
+      false,
+    );
+    await select(b, 'Accept');
+    for (const page of [a, b]) {
+      await page.getByText('Video call connected').waitFor();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('video[aria-label="Other Garden"]')
+            ?.videoWidth > 0,
+      );
+    }
+    await select(a, 'Turn camera off');
+    assert.equal(
+      await a.evaluate(
+        () => window.tracks.find((t) => t.kind === 'video').enabled,
+      ),
+      false,
+    );
     await a.keyboard.press('Escape');
     await a.waitForFunction(() => document.title === 'Visit ended');
     await b.getByRole('button', { name: 'Start over' }).waitFor();
     for (const page of [a, b]) {
       assert.deepEqual(
         await page.evaluate(() => window.tracks.map((t) => t.readyState)),
-        ['ended'],
+        ['ended', 'ended', 'ended'],
       );
     }
     assert.deepEqual(errors, []);

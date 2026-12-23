@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · Living-room checks.** [Visits](#peer-to-peer-garden-connections) now protect against accepting video with a misplaced OK. Installation actions fit short TV panels. Desktop Calendar can discover another client’s short timer during a pending read or cancellation. Revoking phone control clears stale appliance decisions only for commands already sent. Local checks passed. Watch GitHub packaging and both installer builds before using this branch for hardware trials.
+
 **December 23 · [Family visits are part of MVP](#peer-to-peer-garden-connections).** The [desktop trial](apps/home-desktop/README.md#visit-family) lets two Homes exchange messages, call, share a file and retain selected chats locally. The TV path is a separate test. Real household reachability, saved contacts and a complete couch experience are open. Drive recovery now stops if the destination folder is replaced during the transfer.
 
 **December 23 · Owner setup and Calendar.** The [TV setup shortcut](docs/adr/0112-tv-clients.md#single-installation-approval) opens the fixed owner menu on the second console and replaces that login shell. A keyboard is still required. [Windows reminders](docs/adr/0104-home-installation.md#windows-calendar-tray-on-quit) now check again after a slow alert and sooner after sleep. [Month](tools/parity/README.md) offers the same one-hour lead on both phones and preserves the second instance of a repeated minute. The paired phone pickers now pass the isolated repeated-hour trial on iOS and Android. Verify the real TV login and logout, Windows resume and calendar delivery on physical phones.
@@ -1636,6 +1638,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · Remote control trial.** A video request interrupts a focused Audio call button without inheriting consent. The [TV test](tools/home-runtime/peer-tv.test.cjs) starts on Decline, checks a held OK, plays synthetic video and verifies both microphones and cameras stop on Back. Still require explicit hardware permission tests and safe return to Home on the installed console.
 
 **December 23 · Required for MVP.** Daniel wants families living far apart to text, call with audio or video and share files from the living-room TV. Keep conversations on their Homes. Use the internet with as little dependence on outside services as possible. See [ADR 0114](docs/adr/0114-garden-visits.md).
 
