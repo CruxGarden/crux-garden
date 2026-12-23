@@ -122,7 +122,7 @@ int main(int argc,char **argv) {
         return true;
     };
     auto event=start;
-    for (int code:{BTN_START,BTN_DPAD_UP,BTN_SOUTH,KEY_A,BTN_MODE}) {
+    for (int code:{BTN_START,BTN_DPAD_UP,BTN_SOUTH,BTN_TL,BTN_TR,KEY_A,BTN_MODE}) {
         event.code=code;
         for (int value:{1,2,0}) {
             event.value=value;
@@ -148,6 +148,7 @@ int main(int argc,char **argv) {
     send(EV_KEY,KEY_A,1);
     send(EV_SYN,SYN_DROPPED,0);
     send(EV_KEY,BTN_START,1);
+    send(EV_KEY,BTN_TL,1);
     send(EV_SYN,SYN_REPORT,0);
     send(EV_KEY,BTN_SOUTH,1);
     send(EV_KEY,BTN_EAST,1);
@@ -165,7 +166,27 @@ int main(int argc,char **argv) {
         sources!=QList<Source>{Source::Start,Source::Guide,Source::Face,Source::Face,
                                 Source::Dpad,Source::Dpad,Source::Stick} ||
         requests!=QList<bool>{false} || !home.events.isEmpty() || !other.events.isEmpty()) return 14;
+    // The upper shoulders page once per press. Neither digital nor
+    // analog triggers count, even while the controller test is visible.
+    const auto shoulders=[&] {
+        for (int button:{BTN_TL,BTN_TR,BTN_TL2,BTN_TR2})
+            for (int value:{1,2,0}) send(EV_KEY,button,value);
+        send(EV_ABS,ABS_Z,255);
+        send(EV_ABS,ABS_RZ,255);
+        send(EV_SYN,SYN_REPORT,0);
+    };
+    devices.clear();
+    keys.clear();
+    sources.clear();
+    shoulders();
+    if (devices!=QList<quint64>{2,2} || keys!=QList<int>{Qt::Key_PageUp,Qt::Key_PageDown} ||
+        sources!=QList<Source>{Source::Shoulder,Source::Shoulder} || !home.events.isEmpty() ||
+        requests!=QList<bool>{false}) return 15;
     testing=false;
+    shoulders();
+    if (home.events!=QList<int>{Qt::Key_PageUp,-Qt::Key_PageUp,Qt::Key_PageDown,-Qt::Key_PageDown} ||
+        !other.events.isEmpty() || requests!=QList<bool>{false}) return 16;
+    home.events.clear();
     event.value=1;
     pad.dispatch(&home,event,guide,test,1);
     if (requests!=QList<bool>{false,true} || !home.events.isEmpty()) return 12;

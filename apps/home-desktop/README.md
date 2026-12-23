@@ -531,7 +531,7 @@ For a cloud-native document, first export a supported file such as PDF or DOCX. 
 
 The [offline reader check](../../os/poc/README.md#check-the-installed-runtime) exercises import, source removal, photo display, audio decoding and Back in an isolated Home. The [muted playback suite](tests/tst_homemedia.qml) also checks seek, pause, resume, error recovery and video on the selected Qt backend. Generated samples passed on macOS arm64 with Qt 6.9.3 and the FFmpeg backend. Fedora and hardware playback still need verification.
 
-In Files, choose **Open** on an imported original. Use **Play**, pause or jump ten seconds either way. Remote **Back** or **Escape** returns to the selected file, even when a photo or video fails to open. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
+In Files, choose **Open** on an imported original. Use **Play**, pause or jump ten seconds with **Left** or **Right**. Use **Page Up** or **Page Down** to jump one minute backward or forward without changing the play state. Remote **Back** or **Escape** returns to the selected file, even when a photo or video fails to open. The local service checks the original and prepares a private temporary copy. Allow free space for that copy. Closing the reader releases it.
 
 | Original | Preview limits |
 | --- | --- |
@@ -570,7 +570,7 @@ Games, accounts and server libraries are separate from the OS. The TV account is
 - **Films and Music.** Open an imported item to play it directly. For a Jellyfin library, press **Up** from the first row, choose **Jellyfin** and connect to your server inside that app. This does not share any Home files.
 - **Books.** Press **Up** from the first row, then choose **Kiwix**. With an [offline Wikipedia server](#offline-wikipedia) already running, press **OK** in the empty field for letters, use the D-pad and OK to type, then **Back** and **OK** to search. Back returns from the article to results, then to Books.
 
-Inside Home, use the D-pad to navigate, OK to select and Back to return. Inside an external app, use that app’s controls.
+Inside Home, use the D-pad to navigate, OK to select and Back to return. In the installed games list, use the left or right shoulder button to move up or down three games at a time. Press **OK** to play the highlighted game. In Home’s audio and video player, the same buttons jump back or forward one minute. [Test the buttons](../../os/poc/README.md#pair-a-controller) in Settings. Inside an external app, use that app’s controls.
 
 **To come back without quitting** on the test OS, press the gamepad’s **Guide** button while playing. Choose **Resume** to switch back, or **Back** to browse Home. On the Home screen, press Guide when the Resume button is visible. You can also reopen Games, Films or Music and choose Resume. Quit the first launcher completely before starting another.
 

@@ -73,7 +73,9 @@ FocusScope {
         if (photo || failed) return
         if (event.key===Qt.Key_Left || event.key===Qt.Key_AudioRewind) seek(-10000)
         else if (event.key===Qt.Key_Right || event.key===Qt.Key_AudioForward) seek(10000)
-        else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
+        else if (event.key===Qt.Key_PageUp || event.key===Qt.Key_PageDown) {
+            if (!event.isAutoRepeat) seek(event.key===Qt.Key_PageUp ? -60000 : 60000)
+        } else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
             if (!event.isAutoRepeat) toggle()
         } else if (event.key===Qt.Key_MediaPlay) {
             if (!event.isAutoRepeat && !playing) player.play()

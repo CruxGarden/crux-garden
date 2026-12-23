@@ -32,6 +32,7 @@ Rectangle {
     readonly property var inputNames: ({
         up: "D-pad Up", down: "D-pad Down", left: "D-pad Left", right: "D-pad Right",
         ok: "OK", back: "Back", start: "Start", guide: "Guide",
+        leftShoulder: "Left shoulder", rightShoulder: "Right shoulder",
         stickUp: "Stick up", stickDown: "Stick down", stickLeft: "Stick left", stickRight: "Stick right"
     })
     readonly property var remaining: essentials.filter(action => !detected.includes(action))
@@ -259,7 +260,7 @@ Rectangle {
             text: bluetooth.testing ? "Done" : "Back"; onClicked: bluetooth.back()
         }
         Flickable {
-            id: scroll
+            id: scroll; objectName: "bluetoothScroll"
             width: parent.width; y: 54; height: parent.height - y
             clip: true; contentHeight: body.implicitHeight
             boundsBehavior: Flickable.StopAtBounds
@@ -290,9 +291,9 @@ Rectangle {
                     }
                     Grid {
                         id: buttons
-                        width: parent.width; columns: width < 396 ? 2 : 4; spacing: 8
+                        width: parent.width; columns: width < 396 ? 2 : width < 500 ? 4 : 5; spacing: 8
                         Repeater {
-                            model: bluetooth.essentials.concat(["start", "guide"])
+                            model: bluetooth.essentials.concat(["start", "guide", "leftShoulder", "rightShoulder"])
                             delegate: ControlFrost {
                                 id: indicator
                                 required property string modelData
@@ -308,14 +309,16 @@ Rectangle {
                                     horizontalAlignment: Text.AlignHCenter
                                     color: indicator.ink
                                     text: (indicator.chosen ? "✓  " : "") +
-                                          bluetooth.inputNames[indicator.modelData].replace("D-pad ", "")
+                                          (indicator.modelData === "leftShoulder" ? "L1 / LB" :
+                                           indicator.modelData === "rightShoulder" ? "R1 / RB" :
+                                           bluetooth.inputNames[indicator.modelData].replace("D-pad ", ""))
                                 }
                             }
                         }
                     }
                     Label {
                         objectName: "bluetoothRemaining"
-                        text: bluetooth.remaining.length ? "Try the D-pad, OK and Back. Start, Guide and the stick are optional." :
+                        text: bluetooth.remaining.length ? "Try the D-pad, OK and Back. Shoulders, Start, Guide and the stick are optional." :
                             "D-pad, OK and Back detected."
                     }
                     Label {

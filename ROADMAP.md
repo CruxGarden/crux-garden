@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Controller paging](apps/home-desktop/README.md#from-the-couch).** TV users can page through installed Heroic and Steam games and seek by a minute in Home. [Both installers passed](https://github.com/CruxGarden/crux-garden/actions/runs/51207629621) at the earlier recovery fix. The expanded MVP still needs background alerts and month navigation, full browser and mobile coverage, easier TV installation without the administrator console and real-world validation. No public release.
+
 **December 22 · [Installing TV apps](docs/adr/0112-tv-clients.md#single-installation-approval).** Home follows one approved install across Back and app changes. It shows a failed attempt as soon as the installer reports it and offers Open only after checking the installed app. A signed offline fixture verified failure and recovery. Each owner review still requires the administrator console. Real storefront and controller checks remain.
 
 **December 22 · [Slow Home recovery](os/poc/README.md#check-update-recovery).** Startup and offline playback checks now allow a delayed local API reply within their original deadline. Both passed with an 11-second delay. The TV app installer also counts time asleep against the owner's three-minute approval. Check the new ARM and x86 runs before qualifying a build for hardware.

@@ -155,6 +155,7 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             !checkInput(Qt::Key_HomePage,"start") || !checkInput(Qt::Key_HomePage,"guide",false,true) ||
             !checkInput(Qt::Key_Up,"up") || !checkInput(Qt::Key_Down,"down") ||
             !checkInput(Qt::Key_Left,"left") || !checkInput(Qt::Key_Right,"right") ||
+            !checkInput(Qt::Key_PageUp,"leftShoulder") || !checkInput(Qt::Key_PageDown,"rightShoulder") ||
             !checkInput(Qt::Key_Return,"ok") || !checkInput(Qt::Key_Escape,"back")) return 234;
         capture("ControllerTest.png",20);
         if (!controls->testPadButton(1,Qt::Key_Escape,false,false) || controls->testingPad() ||

@@ -1,6 +1,7 @@
 // In a private temp directory beside HomeMedia.qml, ControlFrost.qml and
 // the built scene's Palettes.js, generate synthetic originals with
 // ffmpeg -f lavfi -i anullsrc=r=22050:cl=mono:d=16 -f wav original.wav -f adts original.aac -f mp3 original.mp3 -f flac original.flac -f opus original.opus -f ipod original.m4a
+// ffmpeg -f lavfi -i anullsrc=r=8000:cl=mono:d=135 -f wav long.wav
 // ffmpeg -i original.wav -c:a libvorbis original.ogg -c:a libopus -f ogg original.oga
 // ffmpeg -i original.wav -c:a aac -vn -f mp4 sound-only.mp4
 // ffmpeg -f lavfi -i color=s=128x64:rate=10:color=green:d=15 -c:v libx264 -pix_fmt yuv420p -f mp4 original.mp4
@@ -149,6 +150,35 @@ Item {
             verify(seek.activeFocus);
             keyClick(Qt.Key_Up);
             tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true);
+        }
+        function test_shoulderSeek() {
+            root.file = "long.wav";
+            root.kind = "audio";
+            const player = findChild(loader.item, "mediaPlayer");
+            player.audioOutput.muted = true;
+            const seek = findChild(loader.item, "mediaSeek");
+            tryCompare(seek, "enabled", true);
+            keyClick(Qt.Key_PageDown);
+            tryCompare(player, "position", 60000);
+            verify(remoteKey(Qt.Key_PageDown, true));
+            verify(!remoteKey(Qt.Key_PageUp, false, Qt.ControlModifier));
+            compare(player.position, 60000);
+            keyClick(Qt.Key_Down);
+            tryCompare(seek, "activeFocus", true);
+            keyClick(Qt.Key_PageUp);
+            tryCompare(player, "position", 0);
+            keyClick(Qt.Key_PageUp);
+            compare(player.position, 0);
+            keyClick(Qt.Key_PageDown);
+            tryCompare(player, "position", 60000);
+            keyClick(Qt.Key_PageDown);
+            tryCompare(player, "position", 120000);
+            keyClick(Qt.Key_PageDown);
+            tryCompare(player, "position", player.duration);
+            verify(seek.activeFocus);
+            compare(player.playbackState, MediaPlayer.StoppedState);
+            keyClick(Qt.Key_Escape);
+            compare(root.kind, "");
         }
         function test_badMovieThenReopen() {
             root.file = "truncated.mp4";

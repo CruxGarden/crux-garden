@@ -443,6 +443,68 @@ Item {
         function test_tvInstalledGames_data(){
             return [{tag:"Heroic",moves:2,scan:"scanHeroic"},{tag:"Steam",moves:3,scan:"scanSteam"}]
         }
+        function test_tvPaging_data() {
+            return [{tag:"Heroic",index:2,count:9},{tag:"Steam",index:3,count:9},
+                    {tag:"Short",index:2,count:2},{tag:"Single",index:3,count:1}]
+        }
+        function test_tvPaging(data) {
+            const titles=[{id:"1",title:"Not installed",installed:false}]
+            for (let i=0;i<data.count;i++) titles.push({id:String(i+2),title:"Game "+i,installed:true})
+            root.installed=titles
+            tv()
+            panel.choose(data.index)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            const games=control("tvGames")
+            compare(games.count,data.count)
+            const longList=data.count>3
+            function check(key,index) {
+                keyClick(key)
+                compare(games.currentIndex,index)
+                verify(games.activeFocus)
+                tryVerify(()=>games.currentItem && games.currentItem.y>=games.contentY &&
+                    games.currentItem.y+games.currentItem.height<=games.contentY+games.height)
+                compare(panel.helper.includes("shoulder"),longList)
+                if (longList) verify(panel.helper.includes((index+1)+" of "+data.count))
+                compare(root.played,"")
+                compare(root.appHandoff.launches,0)
+            }
+            check(Qt.Key_PageDown,longList ? 3 : data.count-1)
+            const held={key:Qt.Key_PageUp,isAutoRepeat:true,accepted:false}
+            games.page(held)
+            verify(held.accepted)
+            compare(games.currentIndex,longList ? 3 : data.count-1)
+            if (longList) {
+                compare(games.currentItem.y-games.contentY,0)
+                check(Qt.Key_Down,4)
+                check(Qt.Key_PageDown,7)
+                compare(games.currentItem.y-games.contentY,games.currentItem.height)
+                check(Qt.Key_PageDown,8)
+                check(Qt.Key_PageDown,8)
+                check(Qt.Key_PageUp,5)
+                check(Qt.Key_PageUp,2)
+            }
+            check(Qt.Key_PageUp,0)
+            check(Qt.Key_PageUp,0)
+            check(Qt.Key_PageDown,longList ? 3 : data.count-1)
+            const selected=games.currentIndex
+            keyClick(Qt.Key_Select)
+            compare(root.played,String(selected+2))
+            compare(root.appHandoff.launches,1)
+            root.appHandoff.exitClient()
+            focused("tvGames")
+            compare(games.currentIndex,selected)
+            tryVerify(()=>games.currentItem && games.currentItem.y>=games.contentY &&
+                games.currentItem.y+games.currentItem.height<=games.contentY+games.height)
+            keyClick(Qt.Key_Back)
+            focused("companion_"+panel.client)
+            keyClick(Qt.Key_PageUp)
+            compare(games.currentIndex,selected)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+        }
         function test_tvInstalledGames(data) {
             root.installed=[{id:"1",title:"A",installed:true},{id:"2",title:"B",installed:false},
                             {id:"3",title:"C",installed:true},{id:"4",title:"D",installed:true},

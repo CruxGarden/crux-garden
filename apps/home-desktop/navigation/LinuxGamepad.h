@@ -24,7 +24,7 @@
 #include <unistd.h>
 
 namespace HomePad {
-enum class Source { Dpad, Stick, Face, Start, Guide };
+enum class Source { Dpad, Stick, Face, Start, Guide, Shoulder };
 
 // Use the ranges reported by this device, including unsigned HID axes.
 // Wait for a centered stick before accepting a new press. A diagonal issues
@@ -102,6 +102,8 @@ struct Input {
         case BTN_DPAD_RIGHT: return Qt::Key_Right;
         case BTN_SOUTH: return Qt::Key_Return;
         case BTN_EAST: return Qt::Key_Escape;
+        case BTN_TL: return Qt::Key_PageUp;
+        case BTN_TR: return Qt::Key_PageDown;
         case BTN_MODE: case BTN_START: return Qt::Key_HomePage;
         default: return 0;
         }
@@ -115,6 +117,7 @@ struct Input {
             if (event.code==BTN_MODE) return Source::Guide;
             if (event.code==BTN_START) return Source::Start;
             if (event.code==BTN_SOUTH || event.code==BTN_EAST) return Source::Face;
+            if (event.code==BTN_TL || event.code==BTN_TR) return Source::Shoulder;
         }
         return Source::Dpad;
     }

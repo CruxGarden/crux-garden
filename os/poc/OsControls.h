@@ -82,6 +82,8 @@ public:
         case Qt::Key_Down: action=stick ? "stickDown" : "down"; break;
         case Qt::Key_Left: action=stick ? "stickLeft" : "left"; break;
         case Qt::Key_Right: action=stick ? "stickRight" : "right"; break;
+        case Qt::Key_PageUp: action="leftShoulder"; break;
+        case Qt::Key_PageDown: action="rightShoulder"; break;
         case Qt::Key_Return: action="ok"; break;
         case Qt::Key_Escape: action="back"; break;
         case Qt::Key_HomePage: action=guide ? "guide" : "start"; break;

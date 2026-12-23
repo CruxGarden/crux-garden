@@ -185,6 +185,48 @@ Item {
             verify(panel.visible && control("Test").activeFocus)
             compare(osControls.sent, [{action:"list"}])
         }
+        function test_optionalShoulders() {
+            press("Test")
+            const required = ["up", "down", "left", "right", "ok", "back"]
+            for (const side of ["left", "right"]) {
+                const action = side + "Shoulder"
+                const indicator = control("Input_" + action)
+                verify(!indicator.chosen)
+                osControls.padTestInput("1", action)
+                verify(indicator.chosen)
+                verify(control("LastInput").text.includes(side === "left" ? "Left shoulder" : "Right shoulder"))
+                compare(panel.remaining, required)
+            }
+            for (const action of required) osControls.padTestInput("1", action)
+            compare(panel.remaining, [])
+            osControls.padTestInput("1", "leftShoulder")
+            osControls.padTestInput("1", "back")
+            verify(panel.testing && osControls.testingPad)
+            osControls.padTestInput("2", "rightShoulder")
+            compare(panel.detected, ["rightShoulder"])
+            compare(panel.remaining, required)
+            verify(!control("Input_leftShoulder").chosen)
+            compare(osControls.sent, [{action:"list"}])
+        }
+        function test_buttonGridFits() {
+            press("Test")
+            const grid = control("Input_up").parent
+            const scroll = control("Scroll")
+            tryVerify(() => grid.height > 0 && scroll.contentHeight > 0 && scroll.contentHeight <= scroll.height)
+            for (const input of panel.essentials.concat(["start", "guide", "leftShoulder", "rightShoulder"]))
+                osControls.padTestInput("1", input)
+            compare(grid.columns, 5)
+            const right = control("Input_rightShoulder")
+            tryVerify(() => right.y > 0)
+            verify(right.x + right.width <= grid.width + 1)
+            verify(right.y + right.height <= grid.height + 1)
+            for (const input of panel.detected) {
+                const indicator = control("Input_" + input)
+                const label = indicator.children[0]
+                verify(label.paintedWidth <= indicator.width && label.paintedHeight <= indicator.height, input)
+            }
+            tryVerify(() => scroll.contentHeight > 0 && scroll.contentHeight <= scroll.height)
+        }
         function test_switchControllers() {
             press("Test")
             osControls.padTestInput("11", "ok")

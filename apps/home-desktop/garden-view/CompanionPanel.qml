@@ -76,6 +76,8 @@ C.Popup {
         if (status==="opened") return "Switch back to Crux Garden to return here."
         if (store) return (television ? "Scan with your phone" : "Opens in your browser") +
             "  ·  " + (client==="gog" ? "gog.com" : "gog.com/account")
+        if (listing && tvReady && tvGames.count>tvGames.pageSize && tvGames.currentIndex>=0)
+            return (tvGames.currentIndex+1)+" of "+tvGames.count+"  ·  Use shoulder buttons to page"
         if (television) return "To return to Home, press Guide if available or quit "+labels[client]+"."
         return games ? "Opens the app on this computer." : "Opens in your browser."
     }
@@ -491,9 +493,11 @@ C.Popup {
                         }
                         ListView {
                             id:tvGames; objectName:"tvGames"
+                            readonly property int rowHeight:48
+                            readonly property int pageSize:Math.min(count,3)
                             visible:panel.listing && count>0
                             enabled:panel.opened && panel.tvReady
-                            width:parent.width; height:Math.min(count,3)*48
+                            width:parent.width; height:pageSize*rowHeight
                             clip:true; boundsBehavior:Flickable.StopAtBounds
                             model:panel.listing ? panel.titles : []
                             keyNavigationEnabled:false
@@ -504,7 +508,21 @@ C.Popup {
                                 panel.fromTitle=true
                                 appHandoff.loadGames(panel.titles[currentIndex],"")
                             }
+                            function page(event) {
+                                if (event.key!==Qt.Key_PageUp && event.key!==Qt.Key_PageDown) return
+                                event.accepted=true
+                                if (event.isAutoRepeat || currentIndex<0 || !activeFocus || !enabled || !visible) return
+                                const step=event.key===Qt.Key_PageUp ? -pageSize : pageSize
+                                const next=Math.max(0,Math.min(count-1,currentIndex+step))
+                                // Keep the highlighted row in the same slot across full pages.
+                                const first=Math.round((contentY-originY)/rowHeight)
+                                const slot=Math.max(0,Math.min(pageSize-1,currentIndex-first))
+                                currentIndex=next
+                                positionViewAtIndex(Math.max(0,next-slot),ListView.Beginning)
+                                panel.reveal(tvGames)
+                            }
                             onActiveFocusChanged:if (activeFocus) panel.reveal(tvGames)
+                            Keys.onPressed:event=>page(event)
                             Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else scan.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onDownPressed:incrementCurrentIndex()
                             Keys.onLeftPressed:panel.choose(panel.current)
@@ -515,7 +533,7 @@ C.Popup {
                             delegate:Choice {
                                 required property var modelData
                                 required property int index
-                                width:tvGames.width-10; height:48
+                                width:tvGames.width-10; height:tvGames.rowHeight
                                 focusPolicy:Qt.NoFocus
                                 remoteFocus:tvGames.activeFocus && index===tvGames.currentIndex
                                 text:"Play  ·  "+modelData.title
