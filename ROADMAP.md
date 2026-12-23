@@ -2,9 +2,11 @@
 
 ## TL;DR
 
+**December 22 · [Atlas Meta](apps/home-desktop/README.md#meta-in-atlas).** The web app and paired phones show media details and local dates. Phones can now follow a parent from Meta and return to the selected item. Web adds an expandable sample of up to five titles. [TV owner review](os/poc/README.md#optional-game-and-media-clients-on-tv) shows combined download and installed sizes alongside free space. [Mac alerts](apps/home-desktop/README.md#gyro-timers-and-voice) survive a failed launch until Home opens the profile.
+
 **December 22 · [Manual weather](tools/parity/README.md#check-manual-weather) and [browser imports](apps/home-desktop/README.md#drop-files-into-home).** Web and paired phones now offer Clear, Rain, Storm and Snow with the same controls available in desktop Settings. Gyro shares the tint. Browser drops check conflicts before uploading and avoid replaying an uncertain import.
 
-**MVP assessment.** The desktop and OS are in integration testing. TV installation still requires an authenticated console and keyboard. Verify real hardware, storefront handoff, controllers, voice, appliances, provider sign-in, OS recovery and packaged notifications before a public release. Full client parity is a separate implementation milestone. Paired phones have household controls, Calendar, Atlas and file operations. General Gyro conversations, viewing original media and documents, richer Atlas detail and bulk file actions remain. Keep desktop Migrate separate. Parity counts evidence per platform and test level, so they cannot establish a product completion percentage.
+**MVP assessment.** The desktop and OS are in integration testing. TV installation still requires an authenticated console and keyboard. Verify real hardware, storefront handoff, controllers, voice, appliances, provider sign-in, OS recovery and packaged notifications before a public release. Full client parity is a separate implementation milestone. Paired phones have household controls, Calendar, Atlas and file operations. General Gyro conversations, viewing original media and documents, bulk file actions and Undo remain on the client roadmap. Keep desktop Migrate separate. Parity counts evidence per platform and test level, so they cannot establish a product completion percentage.
 
 **Next planning discussion.** After the current MVP work, review [peer-to-peer Garden connections](#peer-to-peer-garden-connections) with Daniel.
 

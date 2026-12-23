@@ -403,6 +403,24 @@ article h1 {
   margin: 0;
   text-align: right;
 }
+.facts summary {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.facts summary:focus-visible {
+  outline: var(--focus);
+  outline-offset: 3px;
+}
+.facts ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.facts li,
+.facts small {
+  color: var(--quiet);
+}
 fieldset {
   border: 0;
   min-width: 0;

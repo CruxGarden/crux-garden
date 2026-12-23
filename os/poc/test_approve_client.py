@@ -248,6 +248,32 @@ class TransactionTests(unittest.TestCase):
         for value in (REF, RUNTIME, 'a' * 64, 'sockets=wayland;'):
             self.assertIn(value, lines)
 
+    def test_owner_sees_combined_estimate_and_low_space_before_consent(self):
+        self.runtime.get_download_size.return_value = 500_000_000
+        self.app.get_download_size.return_value = 250_000_000
+        self.runtime.get_installed_size.return_value = 1_500_000_000
+        self.app.get_installed_size.return_value = 500_000_000
+        self.review.return_value = False
+        with patch('shutil.disk_usage', return_value=SimpleNamespace(free=1_000_000_000)) as usage:
+            with self.assertRaisesRegex(approval.Refused, 'cancelled'):
+                approval.install('jellyfin')
+        usage.assert_called_once_with(self.system)
+        _, lines = self.review.call_args.args
+        self.assertIn('Estimated download 750.0 MB, installed 2.0 GB', lines)
+        self.assertIn('Available space 1.0 GB', lines)
+        self.assertTrue(any('low on space' in line for line in lines))
+        self.assertIn('Download 500000000 bytes, installed 1500000000 bytes', lines)
+        self.offer.assert_not_called()
+
+    def test_missing_estimate_or_free_space_never_implies_it_fits(self):
+        self.runtime.get_download_size.return_value = 0
+        with patch('shutil.disk_usage', side_effect=OSError('private path')):
+            self.assertTrue(approval.install('jellyfin'))
+        _, lines = self.review.call_args.args
+        self.assertIn('Estimated download unknown, installed 80 bytes', lines)
+        self.assertIn('Available space unknown', lines)
+        self.assertNotIn('private path', str(lines))
+
     def test_no_early_reply_and_actual_transaction_failure(self):
         for failure in (False, RuntimeError('private error')):
             self.peer = Peer(INSTALL)

@@ -284,6 +284,16 @@ and find the same item once by a case-insensitive tag query. The shared
 checks cover these five outcomes. They leave gesture design and rendering
 to each client.
 
+**Atlas Meta** shows dates in local time, a media type when known and a
+folder trail of up to three levels. The [browser check](../../tools/home-runtime/browser.test.cjs)
+contrasts a WAV and a note named like one, checks a five-title preview and
+expires the session. The paired [iOS](probes/files/PairedTests.swift) and
+[Android](android-trial.py) trials follow the parent from Meta, check the
+count and return to the original item. Run those separately from the
+model checks. The Files adapters build a fresh owner per client from
+the installed runtime dependencies. The desktop source kit runs the full
+owner suite. Avoid overlapping dependency installs in the same checkout.
+
 1. Commit the contract, probes and allowed paths. Require each intended target.
    Before adding a runner, confirm its strict check reports the missing case.
 2. Run `npm run --silent parity -- dispatch --feature personal-files --json`.

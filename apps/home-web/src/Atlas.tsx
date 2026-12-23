@@ -1,6 +1,6 @@
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { useHomeRead } from './useHomeRead';
 
 type Node = {
@@ -21,15 +21,80 @@ type Branch = {
     title: string;
     location?: string;
     ancestors?: { id: string; title: string }[];
-    size?: number;
-    type?: string;
+    size?: number | null;
+    type?: string | null;
+    mimeType?: string | null;
+    created?: string;
+    updated?: string;
+    modified?: number | null;
     children: number;
+    items?: { title: string }[];
     tags: string[];
-    album?: string;
-    captured?: number;
-    tracks?: number;
+    album?: string | null;
+    captured?: number | null;
+    tracks?: number | null;
   };
 };
+
+function ItemDates({
+  detail,
+  version,
+}: {
+  detail: Branch['detail'];
+  version?: boolean;
+}) {
+  // Home stores its own dates as UTC strings. Media dates are milliseconds.
+  const dates = [
+    ['Captured', detail.captured],
+    ['Modified', detail.modified],
+    [
+      'Updated',
+      !version && detail.updated !== detail.created ? detail.updated : null,
+    ],
+    [version ? 'Saved' : 'Created', detail.created],
+  ] as const;
+  const shown = new Set<string>();
+  return dates.map(([label, value]) => {
+    if (value == null) return null;
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return null;
+    const text = date.toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+    if (shown.has(text)) return null;
+    shown.add(text);
+    return (
+      <Fragment key={label}>
+        <dt>{label}</dt>
+        <dd>
+          <time dateTime={date.toISOString()}>{text}</time>
+        </dd>
+      </Fragment>
+    );
+  });
+}
+
+function FolderContents({ detail }: { detail: Branch['detail'] }) {
+  // The owner supplies a sample of titles without child IDs or file bodies.
+  const items = detail.items?.slice(0, 5);
+  if (!items?.length) return detail.children.toLocaleString();
+  const more = detail.children - items.length;
+  return (
+    <details>
+      <summary>
+        {detail.children.toLocaleString()}{' '}
+        {detail.children === 1 ? 'item' : 'items'}
+      </summary>
+      <ul>
+        {items.map((item, index) => (
+          <li key={index}>{item.title}</li>
+        ))}
+      </ul>
+      {more > 0 && <small>{more.toLocaleString()} more</small>}
+    </details>
+  );
+}
 
 export function FolderTrail({
   folders,
@@ -262,7 +327,15 @@ export function Atlas({
           {item.garden && (
             <>
               <dt>Contents</dt>
-              <dd>{detail.children.toLocaleString()}</dd>
+              <dd>
+                <FolderContents detail={detail} />
+              </dd>
+            </>
+          )}
+          {detail.mimeType && (
+            <>
+              <dt>Media type</dt>
+              <dd>{detail.mimeType}</dd>
             </>
           )}
           {detail.size != null && (
@@ -277,12 +350,7 @@ export function Atlas({
               <dd>{detail.album}</dd>
             </>
           )}
-          {detail.captured != null && (
-            <>
-              <dt>Captured</dt>
-              <dd>{new Date(detail.captured).toLocaleString()}</dd>
-            </>
-          )}
+          {!item.role && <ItemDates detail={detail} version={item.version} />}
           {detail.tracks != null && (
             <>
               <dt>Tracks</dt>

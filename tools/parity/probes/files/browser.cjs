@@ -4,6 +4,8 @@ module.exports = async function browser(url, observe) {
   const client = await chromium.launch({ headless: true });
   try {
     const page = await client.newPage({
+      // Match the bundled browser interaction tests on software WebGL.
+      deviceScaleFactor: 0.35,
       viewport: { width: 390, height: 780 },
     });
     page.setDefaultTimeout(8000);
@@ -23,7 +25,8 @@ module.exports = async function browser(url, observe) {
         page.waitForResponse((r) => r.request().method() === 'POST' && r.ok()),
         click(button),
       ]);
-      await page.locator('form').waitFor({ state: 'hidden' });
+      // Calendar also mounts a form. Wait only for this Files command.
+      await page.getByRole('button', { name: button, exact: true }).waitFor({ state: 'hidden' });
     }
     const report = { find: await find(), placement: [], recovery: [] };
     await results.getByText('First light', { exact: false }).first().click();
@@ -45,13 +48,19 @@ module.exports = async function browser(url, observe) {
       .click();
     await page.getByRole('heading', { name: 'First light' }).waitFor();
     await click('Meta');
-    const meta = await page.getByRole('definition').allTextContents();
+    const facts = page.getByRole('region', { name: 'Atlas' }).locator('.facts');
+    await facts.waitFor();
+    const parent = await facts
+      .getByRole('button', { name: 'Observatory', exact: true })
+      .isVisible();
+    assert.ok(await facts.locator('time[datetime]').count());
+    assert.doesNotMatch(await facts.textContent(), /Morning in the Garden/);
     const selected = await page
       .getByRole('heading', { name: 'First light' })
       .isVisible();
     await click('Graph');
     report.atlas = [
-      selected && meta.includes('Observatory'),
+      selected && parent,
       await page
         .getByRole('button', { name: 'Inspect First light' })
         .isVisible(),

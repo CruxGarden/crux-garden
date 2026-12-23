@@ -8,6 +8,7 @@ from pathlib import Path
 import pwd
 import re
 import secrets
+import shutil
 import socket
 import stat
 import struct
@@ -230,6 +231,33 @@ def choose_client():
     raise Refused('No app selected.')
 
 
+def size_label(value):
+    if value is None:
+        return 'unknown'
+    for scale, unit in ((10**12, 'TB'), (10**9, 'GB'), (10**6, 'MB'), (1000, 'kB')):
+        if value >= scale:
+            return f'{value / scale:.1f} {unit}'
+    return f'{value} bytes'
+
+
+def space_summary(rows):
+    # The transaction includes new runtimes. Shared objects and temporary
+    # space affect actual usage, so this is guidance, never an approval gate.
+    def total(sizes):
+        return sum(sizes) if all(size > 0 for size in sizes) else None
+
+    download = total([row[2] for row in rows])
+    installed = total([row[3] for row in rows])
+    try:
+        available = shutil.disk_usage(SYSTEM).free
+    except OSError:
+        available = None
+    yield f'Estimated download {size_label(download)}, installed {size_label(installed)}'
+    yield f'Available space {size_label(available)}'
+    if available is not None and available <= (installed or 0):
+        yield 'This TV may be low on space. Consider cancelling and freeing space.'
+
+
 def review(key, lines, *, numbered=False):
     # Terminal escapes, bidi controls and embedded newlines from metadata
     # must never be able to redraw or impersonate the administrator prompt.
@@ -305,6 +333,7 @@ def install(key, *, numbered=False):
         try:
             snapshot, rows = check()
             lines = [f'System Flathub source {origin[0]}', f'New application {ref}']
+            lines.extend(space_summary(rows))
             for name, commit, download, installed, paths, metadata in rows:
                 lines.extend([name, commit, f'Download {download} bytes, installed {installed} bytes'])
                 lines.extend('Subpath ' + path for path in paths)

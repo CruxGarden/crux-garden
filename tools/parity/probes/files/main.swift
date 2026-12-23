@@ -17,6 +17,28 @@ if args[1] == "tags" {
     precondition(!local.updateTags("bad tag") && local.current.tags.count==2 && local.matches("#daw").isEmpty)
     print(local.matches("#dawn").map(\.id).joined(separator:"\t"))
 } else if args[1] == "atlas" {
+    func detail(_ fields: [String: Any]) -> AtlasDetail {
+        let base: [String: Any] = ["note": false, "version": false]
+        let data = try! JSONSerialization.data(withJSONObject: base.merging(fields) { _, value in value })
+        return try! JSONDecoder().decode(AtlasDetail.self, from: data)
+    }
+    let old = detail(["location": "Observatory", "children": 0])
+    precondition(old.ancestors == nil && old.location == "Observatory")
+    precondition(old.facts(folder: true).map(\.id) == ["Contents"])
+    let timestamp = "2026-12-23T00:00:00.012Z"
+    let media = detail(["mimeType": "audio/flac", "size": 1, "album": "Cloud", "tracks": 7,
+                        "captured": 0, "modified": 1234567890.75, "created": timestamp, "updated": timestamp])
+    let values = Dictionary(uniqueKeysWithValues: media.facts(folder: false).map { ($0.id, $0.value) })
+    precondition(values["Media type"] == "audio/flac" && values["Size"] == "1 byte")
+    precondition(values["Album"] == "Cloud" && values["Tracks"] == "7")
+    precondition(values["Captured"] == Date(timeIntervalSince1970: 0).formatted(date: .abbreviated, time: .shortened))
+    precondition(values["Modified"] != nil && values["Created"] != nil && values["Updated"] == nil)
+    let touched = detail(["created": timestamp, "updated": "2026-12-23T00:00:02.025Z"])
+    precondition(touched.facts(folder: false).map(\.id) == ["Created"])
+    let collection = detail(["children": 2, "descendants": 5, "created": timestamp, "role": "library"])
+    precondition(collection.facts(folder: true).map(\.value) == ["2", "5"])
+    let saved = detail(["version": true, "created": timestamp, "updated": "2026-12-24T00:00:00Z"])
+    precondition(saved.facts(folder: false).map(\.id) == ["Saved"])
     var local = navigation
     local.select(args[2])
     local.atlasMode = .meta

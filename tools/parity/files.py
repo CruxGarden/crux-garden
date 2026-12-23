@@ -21,7 +21,11 @@ def observe(work, target):
         args = ['java', '-jar', work / 'files.jar']
     elif target != 'web':
         raise ValueError('Unknown Files client')
-    run('apps/home-desktop/source-kit', work / 'kit', '--home-service')
+    # As in the household probes, build the actual owner from the prepared
+    # dependencies. Reinstalling here can remove Playwright from another
+    # running trial. The desktop kit still runs the full owner suite.
+    run('apps/home-desktop/source-kit', work / 'kit')
+    run('node', 'tools/home-runtime/build.mjs', work / 'kit/src')
     output = run('node', 'tools/parity/files.cjs', work / 'kit/src/runtime', work / 'data', target, *args)
     report, = [json.loads(line[6:]) for line in output.splitlines() if line.startswith('FILES ')]
     return report

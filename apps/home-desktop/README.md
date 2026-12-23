@@ -51,7 +51,7 @@ In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start t
 
 Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
 
-**On a Mac** open **Calendar → Agenda → Notify after quit** and allow macOS notifications. This applies to your next normal quit only. Select the control again to turn it off. Home sends macOS the next 32 distinct timer and reminder times, rounded up to the next second. Alerts hide names and stay silent when Home is muted. Reopening Home cancels the pending alerts and returns control to Calendar. Each repeating reminder contributes only its next occurrence. Power loss, a crash, very short countdowns, sleep, Focus and system notification settings can prevent or delay delivery. Test with an unimportant reminder first.
+**On a Mac** open **Calendar → Agenda → Notify after quit** and allow macOS notifications. This applies to your next normal quit only. Select the control again to turn it off. Home sends macOS the next 32 distinct timer and reminder times, rounded up to the next second. Alerts hide names and stay silent when Home is muted. Once Home successfully reopens your profile, Calendar takes over and cancels the pending macOS alerts. If startup fails, the alerts remain scheduled until a successful retry. Each repeating reminder contributes only its next occurrence. Power loss, a crash, very short countdowns, sleep, Focus and system notification settings can prevent or delay delivery. Test with an unimportant reminder first.
 
 - With sound on, desktop and TV can chime for a timer or reminder while Home is minimized or behind a game. You keep focus and no title appears over the game. Tasks and events stay visual. Simultaneous alerts share a chime. Muted or overdue alerts do not replay.
 - Home must see the pending item before it comes due and confirm its delivery within 15 seconds. A schedule created on another device can take up to 15 seconds to appear. For very short timers, use the device running Home.
@@ -97,6 +97,8 @@ This is a read-only view of the same library under the same profile. Anyone look
 ### Meta in Atlas
 
 Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Choose **Graph** to resume the same view, including your **2D** or **3D** choice. Choosing a different Garden with **Browse** changes the branch.
+
+In the browser and on paired phones, **Meta** shows up to three levels of folders. Choose a folder to open its graph. **Back** returns to the previous item. For a file, **Modified** refers to the original file. **Created** and **Updated** describe the item in Home. Dates use your device’s time zone. Expand **Contents** in a browser for up to five titles. These details do not download the original.
 
 To inspect access, select the built-in **Settings** item in Meta and choose **Paired devices**. Each entry shows the name and library permissions granted to a personal device. The list describes access even if the phone is asleep or offline. **Hide devices** closes it. Pair or revoke from **Devices** in the local browser.
 

@@ -4,8 +4,22 @@
 #include <QCoreApplication>
 #include <QTimer>
 
+class TestOwner : public QObject {
+    Q_OBJECT
+public:
+    bool ready=false;
+    bool browserAvailable() const { return ready; }
+    void setReady(bool value) {
+        ready=value;
+        emit browserChanged();
+    }
+signals:
+    void browserChanged();
+};
+
 @interface CalendarCenter : NSObject
 @property BOOL grant;
+@property NSUInteger removals;
 @property (strong) NSMutableArray<UNNotificationRequest *> *requests;
 @property (strong) NSArray<NSString *> *cancelled;
 @end
@@ -20,6 +34,7 @@
     reply(nil);
 }
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString *> *)identifiers {
+    ++self.removals;
     self.cancelled=identifiers;
 }
 @end
@@ -52,8 +67,18 @@ int main(int argc,char **argv) {
                 ++phase;
                 alerts.schedule(times,false);
                 if (fixture.requests.count!=2) return app.exit(3);
-                alerts.reclaim();
-                if (fixture.cancelled.count!=32) return app.exit(4);
+                // A failed start must leave the previous session's slots
+                // pending. Retry can claim them once the profile opens.
+                TestOwner owner;
+                MacAlerts reopened;
+                reopened.connectOwner(owner);
+                owner.setReady(false);
+                if (fixture.removals || reopened.state()!="off") return app.exit(9);
+                owner.setReady(true);
+                if (fixture.removals!=1 || fixture.cancelled.count!=32) return app.exit(4);
+                owner.setReady(false);
+                owner.setReady(true);
+                if (fixture.removals!=1) return app.exit(10);
                 for (int i=0;i<2;++i) {
                     auto request=fixture.requests[i];
                     auto trigger=(UNCalendarNotificationTrigger *)request.trigger;
@@ -73,3 +98,5 @@ int main(int argc,char **argv) {
         return app.exec();
     }
 }
+
+#include "MacAlertsCheck.moc"

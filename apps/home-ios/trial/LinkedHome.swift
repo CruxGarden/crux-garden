@@ -137,11 +137,6 @@ private struct Shelf: Decodable {
     let ids: [String]
     let notice: String?
   }
-  struct Detail: Decodable {
-    let location, type, album, role: String?
-    let size, children, descendants: Int?
-    let note, version: Bool
-  }
   struct Row: Decodable, Identifiable {
     let id, title: String
     let parent, text: String?
@@ -155,7 +150,7 @@ private struct Shelf: Decodable {
   let revision, focus: String
   let items: [Row]
   let shelf: Page?
-  let detail: Detail?
+  let detail: AtlasDetail?
   var current: Row? { items.first { $0.id == focus } ?? items.first }
   var results: [Row] {
     guard let shelf else { return items.filter { $0.parent == current?.id } }
@@ -459,18 +454,41 @@ struct LinkedHome: View {
       Button("Next") { trash(page.shelf.start + page.shelf.limit) }
     }
   }
+  @ViewBuilder private func breadcrumbs(_ ancestors: [AtlasDetail.Ancestor]) -> some View {
+    ForEach(ancestors) { folder in
+      Button {
+        browse(folder.id, 0, "", 1, follow: true)
+      } label: {
+        HStack(spacing: 6) {
+          Text(folder.title).fixedSize(horizontal: false, vertical: true)
+          if folder.id != ancestors.last?.id { Image(systemName: "chevron.forward").font(.caption) }
+        }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+      }.accessibilityLabel("Browse " + folder.title + " in Atlas")
+    }
+  }
+
   @ViewBuilder private func content(_ data: Shelf, _ item: Shelf.Row) -> some View {
     if let meta = data.detail {
-      Text(
-        meta.version ? "Version" : meta.note ? "Note" : item.garden ? "Folder" : meta.type ?? "File"
-      )
-      if let location = meta.location { Text("In " + location) }
-      if let size = meta.size {
-        Text(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file))
+      Text(meta.kind(folder: item.garden)).font(.headline)
+      if let ancestors = meta.ancestors, !ancestors.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+          Text("Location").font(.subheadline)
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { breadcrumbs(ancestors) }
+            VStack(alignment: .leading, spacing: 0) { breadcrumbs(ancestors) }
+          }
+        }
+      } else if let location = meta.location { Text("In " + location) }
+      if item.openable == true {
+        Button("Open in Files") { browse(item.id, follow: true) }.buttonStyle(PlasmaButton(style: style))
       }
-      if let album = meta.album { Text(album) }
-      if item.garden { Text(String(meta.children ?? 0) + " items") }
-      if item.openable == true { Button("Open in Files") { browse(item.id, follow: true) } }
+      VStack(spacing: 12) {
+        ForEach(meta.facts(folder: item.garden)) { fact in
+          LabeledContent(fact.id, value: fact.value).foregroundStyle(ink)
+            .accessibilityElement(children: .combine).accessibilityLabel(fact.id)
+            .accessibilityValue(fact.value).accessibilityIdentifier("atlas-" + fact.id)
+        }
+      }
     }
     ForEach(query.isEmpty ? (item.tags ?? []) : [], id: \.self) { tag in
       Button("#" + tag) { browse(lastFile, 0, "#" + tag, follow: true) }

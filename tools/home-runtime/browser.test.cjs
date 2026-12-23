@@ -452,6 +452,121 @@ test('Home keeps one scene across Atlas, lighting changes and reduced motion', a
   );
 });
 
+test('Atlas Meta shows only owner media types, local dates and a bounded folder preview', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-atlas-meta-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const profile = join(dir, 'owner');
+  fs.mkdirSync(profile);
+  const home = await startHome(process.env.HOME_RUNTIME, profile);
+  t.after(() => home.close());
+  let state = await home.request({ op: 'read' });
+  const send = async (op, id, value) => {
+    state = await home.request({
+      op,
+      id,
+      value,
+      revision: state.revision,
+      windowed: true,
+    });
+    assert.ifError(state.error);
+    return state.focus;
+  };
+  const folder = await send('create', state.rows[0].id, {
+    garden: true,
+    title: 'Soundscapes',
+  });
+  const note = await send('create', folder, {
+    title: 'Review.wav',
+    description: 'Private note body',
+  });
+  for (let i = 1; i <= 5; i++)
+    await send('create', folder, {
+      title: 'Take ' + i,
+      description: 'Private draft ' + i,
+    });
+  const wav = join(dir, 'Breeze.wav');
+  fs.writeFileSync(wav, 'RIFF....WAVE' + ' '.repeat(32));
+  const original = new Date('2022-01-01T06:07:00.000Z');
+  fs.utimesSync(wav, original, original);
+  await send('inspect', folder, {
+    urls: [require('node:url').pathToFileURL(wav).href],
+    folder: false,
+  });
+  await send('migrate', folder);
+  await send('edit', note, 'Second private draft');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+    locale: 'en-US',
+    timezoneId: 'Pacific/Honolulu',
+    viewport: { width: 375, height: 735 },
+  });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  const atlas = page.getByRole('region', { name: 'Atlas' });
+  const files = page.getByRole('region', { name: 'Files' });
+  const facts = atlas.locator('.facts');
+  const row = (name) => files.getByRole('button', { name, exact: true });
+  const inspect = async (button, title) => {
+    const response = page.waitForResponse((r) =>
+      r.url().includes('/api/atlas?'),
+    );
+    await button.click();
+    const { detail } = await (await response).json();
+    assert.equal(detail.title, title);
+    await atlas.getByRole('heading', { name: title, exact: true }).waitFor();
+    await atlas.getByRole('button', { name: 'Meta', exact: true }).click();
+    await facts.waitFor();
+    return detail;
+  };
+  const time = (label) =>
+    facts.locator('dt').filter({ hasText: label }).locator('+ dd time');
+  await row('Soundscapes').click();
+  const parent = await inspect(
+    page.getByRole('button', { name: 'Atlas', exact: true }),
+    'Soundscapes',
+  );
+  assert.equal(await time('Created').getAttribute('datetime'), parent.created);
+  assert.equal(await time('Updated').count(), 0);
+  assert.equal(await facts.getByRole('listitem').count(), 0);
+  await facts.getByText('7 items').click();
+  assert.deepEqual(await facts.getByRole('listitem').allTextContents(), [
+    'Review.wav',
+    'Take 1',
+    'Take 2',
+    'Take 3',
+    'Take 4',
+  ]);
+  assert.equal(await facts.getByText('2 more', { exact: true }).count(), 1);
+  assert.doesNotMatch(await facts.textContent(), /Private|Take 5|Breeze/);
+  const audio = await inspect(row('Breeze.wav'), 'Breeze.wav');
+  await facts.getByText('audio/wav', { exact: true }).waitFor();
+  assert.equal(audio.modified, original.getTime());
+  assert.equal(
+    await time('Modified').getAttribute('datetime'),
+    original.toISOString(),
+  );
+  assert.match(await time('Modified').innerText(), /Dec 31, 2021.*8:07/);
+  assert.equal(await facts.locator('details').count(), 0);
+  const edited = await inspect(row('Review.wav'), 'Review.wav');
+  assert.notEqual(edited.created, edited.updated);
+  assert.equal(await time('Updated').getAttribute('datetime'), edited.updated);
+  assert.doesNotMatch(
+    await facts.textContent(),
+    /audio|Media type|private draft|Invalid Date/i,
+  );
+  assert.ok(await facts.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  // A failed inspection must not leave the previous note's details visible.
+  await page.route('**/api/atlas*', (route) => route.fulfill({ status: 401 }));
+  await row('Breeze.wav').click();
+  await page
+    .getByText('Open this page again from Files in Crux Garden Home.')
+    .waitFor();
+  assert.equal(await page.locator('.facts').count(), 0);
+});
+
 test('Atlas restores filtered groups, current metadata and Files history without exposing searches', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-trail-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -2423,6 +2423,14 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   assert.deepEqual(graph.detail.tags, ['dawn']);
   assert.equal(graph.detail.location, require('node:path').basename(source));
   assert.ok(!JSON.stringify(graph).includes(source));
+  const phone = await request('atlas?compact=1&id=' + id);
+  assert.deepEqual(phone.detail.ancestors, graph.detail.ancestors);
+  assert.equal(phone.detail.ancestors.at(-1).id, parent);
+  for (const field of ['created', 'updated', 'mimeType', 'modified'])
+    assert.equal(phone.detail[field], graph.detail[field], field);
+  assert.ok(Date.parse(phone.detail.created));
+  assert.ok(!JSON.stringify(phone).includes(source));
+  assert.ok(!JSON.stringify(phone).includes('Body '));
   await request('atlas', { op: 'trash', id }, 405);
   await request('shelf', { op: 'migrate', id, revision: saved.revision }, 400);
   const trash = await request('shelf', {
@@ -2661,6 +2669,48 @@ test('a restored phone grant belongs to the issuing Home and owner', async (t) =
   assert.equal(invite.devices.length, 0);
   await first.devices({ op: 'stop' });
   assert.equal(fs.existsSync(file(first)), false);
+});
+
+test('paired Atlas keeps the nearest three authorized folders and no note content', async (t) => {
+  const { devices, call, code, host } = await phoneSession(t);
+  const { token } = await call('/api/pair', code, {});
+  const invitation = await devices({
+    op: 'invite',
+    name: 'Reader',
+    host,
+    edit: false,
+  });
+  const reader = await call('/api/pair', invitation.code.split(':').pop(), {});
+  let page = await call('/api/shelf', token);
+  let id = page.items[0].id;
+  const folders = [];
+  for (const title of ['Hidden by depth', 'Books', 'Field', 'Notes', 'Herons']) {
+    const garden = title !== 'Herons';
+    page = await call('/api/shelf', token, {
+      op: 'create',
+      revision: page.revision,
+      title,
+      id,
+      garden,
+      text: garden ? '' : 'Private body',
+    });
+    assert.equal(page.status, 200);
+    id = page.focus;
+    assert.ok(id);
+    if (garden) folders.push({ id, title });
+  }
+  const read = (key) => call('/api/atlas?compact=1&id=' + key, reader.token);
+  const leaf = await read(id);
+  assert.equal(leaf.status, 200);
+  assert.deepEqual(leaf.detail.ancestors, folders.slice(-3));
+  assert.equal(leaf.detail.note, true);
+  assert.doesNotMatch(JSON.stringify(leaf), /Hidden by depth|Private body/);
+  for (const folder of leaf.detail.ancestors) {
+    const result = await read(folder.id);
+    assert.equal(result.focus, folder.id);
+    assert.equal(result.items[0].title, folder.title);
+    assert.equal(result.detail.children, 1);
+  }
 });
 
 test('revocation takes effect during a paired Atlas inspection', (t) =>

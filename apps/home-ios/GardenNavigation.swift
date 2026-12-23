@@ -1,5 +1,66 @@
 import Foundation
 
+/// Paired Atlas sends a compact, read-only projection. Older owners supply
+/// only the immediate location and a subset of these facts.
+struct AtlasDetail: Decodable {
+    struct Ancestor: Decodable, Identifiable {
+        let id, title: String
+    }
+    let ancestors: [Ancestor]?
+    let location, type, mimeType, album, role, created, updated: String?
+    let size, children, descendants, tracks: Int?
+    let captured: Int64?
+    let modified: Double?
+    let note, version: Bool
+
+    func kind(folder: Bool) -> String {
+        if version { return "Version" }
+        if note { return "Note" }
+        if folder { return role == nil ? "Folder" : "Collection" }
+        return type ?? (role == nil ? "File" : "App")
+    }
+
+    struct Fact: Identifiable {
+        let id, value: String
+        init(_ id: String, _ value: String) { self.id = id; self.value = value }
+    }
+    func facts(folder: Bool) -> [Fact] {
+        var rows: [Fact] = []
+        if folder, let children {
+            rows.append(Fact("Contents", children.formatted()))
+            if let descendants, descendants > children {
+                rows.append(Fact("Including subfolders", descendants.formatted()))
+            }
+        } else if note, let children, children > 0 {
+            rows.append(Fact("Versions", children.formatted()))
+        }
+        if let size, size >= 0 { rows.append(Fact("Size", size.formatted() + (size == 1 ? " byte" : " bytes"))) }
+        if let mimeType, !mimeType.isEmpty { rows.append(Fact("Media type", mimeType)) }
+        if let album, !album.isEmpty { rows.append(Fact("Album", album)) }
+        if let tracks { rows.append(Fact("Tracks", tracks.formatted())) }
+        if role == nil {
+            // An import or tag change can leave distinct instants that
+            // display as the same local minute.
+            var shown = Set<String>()
+            func addDate(_ label: String, _ date: Date) {
+                let text = date.formatted(date: .abbreviated, time: .shortened)
+                if shown.insert(text).inserted { rows.append(Fact(label, text)) }
+            }
+            func addStamp(_ label: String, _ value: String?) {
+                guard let value, let date = try? Date(
+                    value, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: value.contains(".")))
+                else { return }
+                addDate(label, date)
+            }
+            if let captured { addDate("Captured", Date(timeIntervalSince1970: Double(captured) / 1000)) }
+            if let modified { addDate("Modified", Date(timeIntervalSince1970: modified / 1000)) }
+            addStamp(version ? "Saved" : "Created", created)
+            if !version && created != updated { addStamp("Updated", updated) }
+        }
+        return rows
+    }
+}
+
 struct GardenItem: Identifiable {
     let id: String
     let title: String

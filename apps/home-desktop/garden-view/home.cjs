@@ -58,6 +58,11 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
   });
   const {
     location,
+    ancestors,
+    created,
+    updated,
+    mimeType,
+    modified,
     size,
     type,
     children,
@@ -75,6 +80,13 @@ function compactAtlas({ nodes, edges, window, detail, revision }) {
     items,
     detail: {
       location,
+      // Keep the same nearest three folders as desktop without forwarding
+      // the full inspector, notes or any future fields on a folder.
+      ancestors: ancestors.slice(-3).map(({ id, title }) => ({ id, title })),
+      created,
+      updated,
+      mimeType,
+      modified,
       size,
       type,
       children,

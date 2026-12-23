@@ -734,18 +734,37 @@ class GardenTrial : Activity() {
                 }
             }else{
                 detail?.let{meta->
-                    val kind=when {
-                        meta.optBoolean("version")->"Version"
-                        meta.optBoolean("note")->"Note"
-                        item.garden->"Folder · "+meta.optInt("children")+" items"
-                        !meta.isNull("type")->meta.getString("type")
-                        else->"File"
-                    }
-                    page.addView(label(kind,17))
-                    if(!meta.isNull("location"))page.addView(label("In "+meta.getString("location"),17))
-                    if(!meta.isNull("album"))page.addView(label(meta.getString("album"),17))
-                    if(!meta.isNull("size"))page.addView(label(android.text.format.Formatter.formatFileSize(this,meta.getLong("size")),17))
+                    val atlas=AtlasDetail(meta::opt)
+                    page.addView(label(atlas.kind(item.garden),18))
+                    val ancestors=meta.optJSONArray("ancestors")
+                    if(ancestors!=null && ancestors.length()>0) {
+                        gap()
+                        page.addView(label("Location",15))
+                        val trail=row()
+                        for(i in 0 until ancestors.length()){
+                            val ancestor=ancestors.getJSONObject(i)
+                            val name=ancestor.getString("title")
+                            val id=ancestor.getString("id")
+                            if(i>0)trail.addView(label(" › ",17))
+                            val crumb=pill(name) {
+                                exchange{readLive(id,mode="Graph",follow=true)}
+                            }.apply {
+                                contentDescription="Browse $name in Atlas"
+                                setPadding(dp(6),0,dp(6),0)
+                                minimumWidth=dp(48)
+                            }
+                            trail.addView(crumb,wrap,dp(48))
+                        }
+                        page.addView(HorizontalScrollView(this).apply{addView(trail)},full,wrap)
+                    }else if(!meta.isNull("location"))page.addView(label("In "+meta.getString("location"),17))
                     if(openable){gap();control("Open in Files"){exchange{readLive(item.id,follow=true)}}}
+                    for((key,value) in atlas.facts(item.garden)){
+                        gap()
+                        page.addView(row().apply {
+                            addView(label(key,16),LinearLayout.LayoutParams(0,wrap,2f))
+                            addView(label(value,16).apply{gravity=Gravity.END},LinearLayout.LayoutParams(0,wrap,3f))
+                        },full,wrap)
+                    }
                 }
                 if(filter.isEmpty() && item.text!=null)page.addView(label(item.text,19).apply{setTextIsSelectable(true)})
                 gap()

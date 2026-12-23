@@ -428,13 +428,13 @@ int main(int argc, char **argv) {
     context->setContextProperty("fixedClock",false);
     context->setContextProperty("orbitCapture",false);
     context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
-    if (personal && !session.launch()) qWarning() << "Home storage unavailable, check for an existing Home session";
 #ifdef HOME_MAC_ALERTS
-    else if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
-        session.quitAlerts.reclaim();
+    if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
+        session.quitAlerts.connectOwner(session);
         if (!args.contains("--silent")) context->setContextProperty("macQuitAlerts",&session.quitAlerts);
     }
 #endif
+    if (personal && !session.launch()) qWarning() << "Home storage unavailable, check for an existing Home session";
 #else
     if ((!capture && !args.contains("--smoke-test") && !args.contains("--check-demo"))
         || args.contains("--home-files") || args.contains("--home-files-check")

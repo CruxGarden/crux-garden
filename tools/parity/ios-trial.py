@@ -75,7 +75,7 @@ def main():
     if runtime:
         pending = {"library", "persist", "tags", "dawn", "offline", "revoked",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
-                   "weather-Snow", "weather-Clear"}
+                   "weather-Snow", "weather-Clear", "atlas-detail"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]

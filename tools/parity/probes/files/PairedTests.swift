@@ -294,21 +294,44 @@ final class NavigationTests: XCTestCase {
     try tap("Next group")
     try tap("Trail 7")
     try tap("Meta")
-    XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 10))
+    let parent = app.buttons["Browse Observatory in Atlas"]
+    XCTAssertTrue(parent.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Browse Library in Atlas"].exists)
+    XCTAssertTrue(app.descendants(matching: .any)["atlas-Created"].exists)
+    let noteMeta = XCTAttachment(screenshot: app.screenshot())
+    noteMeta.name = "atlas-detail"
+    noteMeta.lifetime = .keepAlways
+    add(noteMeta)
+    parent.tap()
+    XCTAssertTrue(app.buttons["Trail 1"].waitForExistence(timeout: 10))
+    try tap("Meta")
+    let contents = app.descendants(matching: .any)["atlas-Contents"]
+    XCTAssertTrue(contents.waitForExistence(timeout: 10))
+    XCTAssertEqual(contents.value as? String, "98")
+    try tap("linkedBack")
+    XCTAssertTrue(parent.waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Trail 7"].exists)
     try tap("Open in Files")
     try tap("#mist")
     try tap("Graph")
     XCTAssertFalse(app.buttons["Next"].exists)
     try tap("Jump to group")
     try tap("Last group")
-    XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
+    // Each boundary crossing can require an owner read. Don't send the
+    // next gesture to a disabled pager while that read is still pending.
+    func awaitGroup(_ name: String) throws {
+      guard app.buttons[name].waitForExistence(timeout: 30) else {
+        throw NSError(domain: "Atlas group did not contain " + name, code: 1)
+      }
+    }
+    try awaitGroup("Wind 98")
     try tap("Previous group")
-    XCTAssertTrue(app.buttons["Wind 96"].waitForExistence(timeout: 10))
+    try awaitGroup("Wind 96")
     try tap("Next group")
-    XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
+    try awaitGroup("Wind 98")
     try tap("linkedBack")
     try tap("linkedForward")
-    XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
+    try awaitGroup("Wind 98")
     XCTAssertFalse(app.buttons["linkedForward"].exists)
     // Resolve the containing folder from the second owner page. Back
     // returns to those same search hits without losing their graph group.
@@ -380,7 +403,7 @@ final class NavigationTests: XCTestCase {
     try tap("Observatory")
     try tap("Move here")
     try tap("Meta")
-    XCTAssertTrue(app.staticTexts["In Observatory"].waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Browse Observatory in Atlas"].waitForExistence(timeout: 8))
     try tap("Open in Files")
     try tap("File options")
     try tap("Move")
@@ -431,7 +454,7 @@ final class NavigationTests: XCTestCase {
     add(graph)
     match.tap()
     try tap("Meta")
-    XCTAssertTrue(app.staticTexts["In Library"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.buttons["Browse Library in Atlas"].waitForExistence(timeout: 10))
     try tap("Open in Files")
     XCTAssertTrue(app.buttons["Edit note"].waitForExistence(timeout: 10))
     try tap("linkedBack")
@@ -462,7 +485,7 @@ final class NavigationTests: XCTestCase {
     XCTAssertTrue(app.buttons["Dewdrop"].exists)
     try tap("linkedForward")
     XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["In Library"].exists)
+    XCTAssertTrue(app.buttons["Browse Library in Atlas"].exists)
     try tap("Home options")
     try tap("Forget on this phone")
     try await pair("second")

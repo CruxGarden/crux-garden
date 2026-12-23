@@ -1,4 +1,5 @@
 import garden.crux.home.GardenItem
+import garden.crux.home.AtlasDetail
 import garden.crux.home.GardenNavigation
 import garden.crux.home.HomeHistory
 import garden.crux.home.HomeVisit
@@ -18,6 +19,24 @@ fun main(args: Array<String>) {
         check(!nav.updateTags("bad tag") && nav.current.tags.size==2 && nav.matches("#daw").isEmpty())
         println(nav.matches("#dawn").joinToString("\t") { it.id })
     } else if (args[0] == "atlas") {
+        fun detail(vararg fields: Pair<String, Any>) = AtlasDetail(mapOf(*fields)::get)
+        val old = detail("location" to "Observatory", "children" to 0)
+        check(old.facts(true).map { it.first } == listOf("Contents"))
+        val timestamp = "2026-12-23T00:00:00.012Z"
+        val media = detail("mimeType" to "audio/flac", "size" to 1, "album" to "Cloud", "tracks" to 7,
+            "captured" to 0, "modified" to 1234567890.75, "created" to timestamp, "updated" to timestamp)
+        val values = media.facts(false).toMap()
+        check(values["Media type"] == "audio/flac" && values["Size"] == "1 byte")
+        check(values["Album"] == "Cloud" && values["Tracks"] == "7")
+        val dates = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+        check(values["Captured"] == dates.format(java.util.Date(0)))
+        check("Modified" in values && "Created" in values && "Updated" !in values)
+        val touched = detail("created" to timestamp, "updated" to "2026-12-23T00:00:02.025Z")
+        check(touched.facts(false).map { it.first } == listOf("Created"))
+        val collection = detail("children" to 2, "descendants" to 5, "created" to timestamp, "role" to "library")
+        check(collection.facts(true).map { it.second } == listOf("2", "5"))
+        val saved = detail("version" to true, "created" to timestamp, "updated" to "2026-12-24T00:00:00Z")
+        check(saved.facts(false).map { it.first } == listOf("Saved"))
         nav.select(args[1])
         nav.atlasMode = GardenNavigation.AtlasMode.META
         val details = nav.metadata
