@@ -87,6 +87,7 @@ C.Popup {
     property bool adding: false
     property string creationId: ""
     property string lastAdd: ""
+    property double suggestedAt: 0
     onAddingChanged:if (!adding) lastAdd=""
     property var editing: null
     property bool needsRefresh: false
@@ -322,7 +323,10 @@ C.Popup {
                 nextHour.setTime(new Date(year,monthIndex,selectedDate.getDate()+1).getTime()-60000)
             else if (!today) nextHour.setFullYear(year,monthIndex,selectedDate.getDate())
         }
-        when.text=item ? editing.displayTime : localTime(nextHour.getTime())
+        // A repeated wall-clock minute can represent two different instants.
+        // Keep the actual suggestion instead of asking Qt to pick one on save.
+        suggestedAt=Math.floor(nextHour.getTime()/60000)*60000
+        when.text=item ? editing.displayTime : localTime(suggestedAt)
         kind.index=0
         repeat.index=item ? repeats.indexOf(item.repeat) : 0
         days.index=item ? conditions.indexOf(item.condition) : 0
@@ -360,7 +364,8 @@ C.Popup {
         // Never round away seconds, reinterpret a DST fold or re-anchor a
         // snooze when the displayed minute hasn't actually changed.
         if (!editing || when.text!==editing.displayTime) {
-            const stamp=new Date(when.text.replace(" ","T"))
+            const stamp=!editing && localTime(suggestedAt)===when.text
+                ? new Date(suggestedAt) : new Date(when.text.replace(" ","T"))
             if (!Number.isFinite(stamp.getTime()) || localTime(stamp.getTime())!==when.text) {
                 notice="Enter a valid local date and time."; return
             }

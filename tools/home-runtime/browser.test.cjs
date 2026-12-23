@@ -1803,6 +1803,43 @@ async function pairPhone(page) {
   return { phone, token };
 }
 
+test('Month view preserves both occurrences of a repeated hour', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-repeat-month-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: 'America/Los_Angeles',
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  const writes = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/agenda') && request.postDataJSON()?.op === 'add')
+      writes.push(new Date(request.postDataJSON().at).toISOString());
+  });
+  const click = (name) => page.getByRole('button', { name, exact: true }).click();
+  for (const hour of [7, 8]) {
+    // A draft an hour out should reach each of the two local 01:30s.
+    await page.clock.setFixedTime(new Date(Date.UTC(2024, 10, 3, hour, 30, 45)));
+    if (hour === 7) await page.goto(home.url);
+    else await click('Back');
+    await page.getByRole('button', { name: /^Calendar/ }).click();
+    await click('Month');
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('New reminder, task or event').click();
+    assert.equal(await dialog.getByLabel('When').inputValue(), '2024-11-03T01:30');
+    await dialog.getByLabel('Title').fill('Hour ' + hour);
+    await click('Save');
+    await dialog.getByLabel('Title').waitFor({ state: 'hidden' });
+  }
+  assert.deepEqual(writes, ['2024-11-03T08:30:00.000Z', '2024-11-03T09:30:00.000Z']);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'repeated-hour': writes }));
+});
+
 test('Month view keeps a late draft on Today and refuses a past minute', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-late-month-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

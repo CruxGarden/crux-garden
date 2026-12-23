@@ -2,8 +2,10 @@ package garden.crux.home
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 
@@ -29,6 +31,17 @@ internal class AgendaMonth(
         val time = Instant.ofEpochMilli(defaultTime).atZone(zone).toLocalTime()
         return selected.atTime(time).atZone(zone).toInstant().toEpochMilli()
     }
+}
+
+// A date picker and a time picker can together name a minute that never
+// happened. Preserve the seed in a repeated hour, otherwise resolve only
+// after both choices are final. A gap needs a different time from the user.
+internal fun scheduleInstant(local: LocalDateTime, seed: Long, zone: ZoneId): Long? {
+    val minute = local.truncatedTo(ChronoUnit.MINUTES)
+    val initial = Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime()
+    if (minute == initial.truncatedTo(ChronoUnit.MINUTES)) return seed
+    val offset = zone.rules.getValidOffsets(minute).firstOrNull() ?: return null
+    return minute.toInstant(offset).toEpochMilli()
 }
 
 // Unchanged edits keep Home's exact delivery time, including a snooze.

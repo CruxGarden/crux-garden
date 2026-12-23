@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Selected title on a short TV.** Heroic and Steam still page by three games with the shoulder buttons. The [list](../../apps/home-desktop/garden-view/CompanionPanel.qml) now fits a whole number of rows and brings the focused title into view after a resize or game return. The [short-screen test](../../apps/home-desktop/tests/tst_heroic.qml) checks both launchers with two visible rows, then one. Verify on a controller before release.
+
 A TV release needs a usable path from the couch to playback, a game or an article and back to Home. Keep the [Qt shell](0101-home-platform.md) running as Cage’s primary client. Home can play supported originals and display local Wikipedia results itself. Use external clients for game libraries and Jellyfin. QR codes remain optional shopping links.
 
 The [local catalog](../../apps/home-desktop/garden-view/home.cjs) supplies the choices. The [native handoff](../../apps/home-desktop/garden-view/AppHandoff.h) checks the role, catalog, active TV session and system installation. Only a deliberate action in Home launches a client. An import, paired connection or Gyro suggestion never runs a binary. [Client IDs and arguments](../../apps/home-desktop/garden-view/TvClients.h) are fixed. Only installed Steam and GOG titles in the offered list qualify. Re-read the approved cache before starting a title and reject a changed selection. Never run game paths or launch arguments from a manifest.

@@ -12,11 +12,11 @@ import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONObject
 import java.text.DateFormat
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.random.Random
@@ -698,35 +698,31 @@ internal class CalendarPanel(
         }
         val fromMonth = timeline == Timeline.MONTH
         val originalAt = item?.getLong("at")
-        val at = Calendar.getInstance().apply {
-            if (originalAt == null) {
-                val now = timeInMillis
-                val proposed = (now / 60_000 + 10) * 60_000
-                timeInMillis = if (fromMonth) {
-                    AgendaMonth(selectedDay).scheduleDate(proposed, now)
-                } else proposed
-            } else timeInMillis = originalAt
+        val zone = ZoneId.systemDefault()
+        val seed = originalAt ?: run {
+            val now = System.currentTimeMillis()
+            val proposed = (now / 60_000 + 10) * 60_000
+            if (fromMonth) AgendaMonth(selectedDay, zone).scheduleDate(proposed, now) else proposed
         }
-        val originalMinute = at.timeInMillis / 60000
-        fun date() = DateFormat.getDateInstance().format(at.time)
-        fun time() = DateFormat.getTimeInstance(DateFormat.SHORT).format(at.time)
+        var local = Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime()
+        fun date() = local.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        fun time() = local.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
         val day = Button(host).apply {
             text = date()
             setOnClickListener {
                 present(DatePickerDialog(host, { _, y, m, d ->
-                    at.set(y, m, d)
+                    local = LocalDate.of(y, m + 1, d).atTime(local.toLocalTime())
                     text = date()
-                }, at.get(Calendar.YEAR), at.get(Calendar.MONTH), at.get(Calendar.DAY_OF_MONTH)))
+                }, local.year, local.monthValue - 1, local.dayOfMonth))
             }
         }
         val hour = Button(host).apply {
             text = time()
             setOnClickListener {
                 present(TimePickerDialog(host, { _, h, m ->
-                    at.set(Calendar.HOUR_OF_DAY, h)
-                    at.set(Calendar.MINUTE, m)
+                    local = local.withHour(h).withMinute(m)
                     text = time()
-                }, at.get(Calendar.HOUR_OF_DAY), at.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(host)))
+                }, local.hour, local.minute, android.text.format.DateFormat.is24HourFormat(host)))
             }
         }
         fields.addView(LinearLayout(host).apply { addView(day, weight()); addView(hour, weight()) })
@@ -743,7 +739,12 @@ internal class CalendarPanel(
                 title.error = "Enter a title"
                 return@setOnClickListener
             }
-            if (!scheduleTimeAllowed(at.timeInMillis, originalAt, fromMonth, System.currentTimeMillis())) {
+            val at = scheduleInstant(local, seed, zone)
+            if (at == null) {
+                Toast.makeText(host, "Choose a valid local time.", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            if (!scheduleTimeAllowed(at, originalAt, fromMonth, System.currentTimeMillis())) {
                 Toast.makeText(host, "Choose a future time.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
@@ -751,16 +752,13 @@ internal class CalendarPanel(
                 .put("condition", condition()).put("missed", missed())
             if (item == null) {
                 change.put("op", "add").put("creationId", creationId)
-                    .put("kind", checkNotNull(kind)()).put("at", at.timeInMillis)
+                    .put("kind", checkNotNull(kind)()).put("at", at)
             } else {
                 // Keep the reference the user reviewed even if a poll has returned
                 // a newer revision. Home rejects stale writes, never replay them.
                 change.put("op", "edit").put("id", item.getString("id"))
                     .put("occurrence", item.getLong("occurrence")).put("revision", item.getLong("revision"))
-                val minute = at.timeInMillis / 60000
-                // The native controls only display minutes. Preserve exact delivery
-                // times (including a snooze) if the user didn't change the date/time.
-                if (minute != originalMinute) change.put("at", minute * 60000)
+                if (at != originalAt) change.put("at", at)
             }
             dialog.dismiss()
             request(change)

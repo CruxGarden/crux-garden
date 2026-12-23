@@ -363,6 +363,9 @@ C.Popup {
     }
     function reveal(item) {
         if (!item || !item.activeFocus || !visible) return
+        // A game row can gain focus before its ListView finishes scrolling.
+        // The outer viewport only needs to track the list itself.
+        if (tvGames.activeFocus && item===tvGames.currentItem) item=tvGames
         const pos=item.mapToItem(body,0,0).y
         if (item.height>view.height && item instanceof GuideStep) {
             // Enter a long step at its nearer edge. Keep the reader's place
@@ -880,10 +883,13 @@ C.Popup {
                         ListView {
                             id:tvGames; objectName:"tvGames"
                             readonly property int rowHeight:48
+                            // Shoulder buttons always jump three titles. A short
+                            // screen may only have room for one or two full rows.
                             readonly property int pageSize:Math.min(count,3)
+                            readonly property int visibleRows:Math.min(pageSize,Math.max(1,Math.floor(panel.viewportLimit/rowHeight)))
                             visible:panel.listing && count>0
                             enabled:panel.opened && panel.tvReady
-                            width:parent.width; height:pageSize*rowHeight
+                            width:parent.width; height:visibleRows*rowHeight
                             clip:true; boundsBehavior:Flickable.StopAtBounds
                             model:panel.listing ? panel.titles : []
                             keyNavigationEnabled:false
@@ -902,12 +908,18 @@ C.Popup {
                                 const next=Math.max(0,Math.min(count-1,currentIndex+step))
                                 // Keep the highlighted row in the same slot across full pages.
                                 const first=Math.round((contentY-originY)/rowHeight)
-                                const slot=Math.max(0,Math.min(pageSize-1,currentIndex-first))
+                                const slot=Math.max(0,Math.min(visibleRows-1,currentIndex-first))
                                 currentIndex=next
                                 positionViewAtIndex(Math.max(0,next-slot),ListView.Beginning)
                                 panel.reveal(tvGames)
                             }
-                            onActiveFocusChanged:if (activeFocus) panel.reveal(tvGames)
+                            function showSelection() {
+                                if (!activeFocus || !visible || currentIndex<0) return
+                                positionViewAtIndex(currentIndex,ListView.Contain)
+                                panel.reveal(tvGames)
+                            }
+                            onHeightChanged:if (activeFocus) Qt.callLater(showSelection)
+                            onActiveFocusChanged:if (activeFocus) showSelection()
                             Keys.onPressed:event=>page(event)
                             Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else scan.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onDownPressed:incrementCurrentIndex()

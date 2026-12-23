@@ -1785,6 +1785,67 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvShortGameReturn_data() { return test_tvInstalledGames_data() }
+        function test_tvShortGameReturn(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=260
+                window.height=data.moves===2 ? 160 : 182
+                const titles=[]
+                for (let i=0;i<10;i++) titles.push({id:String(i+1),title:"Game "+i,installed:true})
+                root.installed=titles
+                tv()
+                for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+                const games=control("tvGames"),view=panel.contentItem
+                function highlighted(index) {
+                    compare(games.currentIndex,index)
+                    verify(games.activeFocus)
+                    // The list can contain the row while the outer panel clips it.
+                    tryVerify(()=>{
+                        const row=games.currentItem
+                        if (!row || !row.remoteFocus) return false
+                        const top=row.mapToItem(view,0,0).y
+                        return top>=-1 && top+row.height<=view.height+1 &&
+                            row.y>=games.contentY && row.y+row.height<=games.contentY+games.height
+                    },1000,"Selected title must fit in both viewports")
+                }
+                highlighted(0)
+                keyClick(Qt.Key_PageDown)
+                highlighted(3)
+                keyClick(Qt.Key_PageDown)
+                highlighted(6)
+                keyClick(Qt.Key_Down)
+                highlighted(7)
+                window.height=144
+                tryVerify(()=>view.height>=games.rowHeight && view.height<2*games.rowHeight)
+                highlighted(7)
+                keyClick(Qt.Key_Up)
+                highlighted(6)
+                keyClick(Qt.Key_PageUp)
+                highlighted(3)
+                compare(session.launches,0)
+                keyClick(Qt.Key_Select)
+                compare(root.played,"4")
+                root.active=false
+                session.guideAvailable=true
+                session.canResume=true
+                root.active=true
+                focused("companionResume")
+                session.exitClient()
+                focused("companionStatus")
+                keyClick(Qt.Key_Select)
+                keyClick(Qt.Key_Down)
+                focused("tvGames")
+                highlighted(3)
+                compare(session.launches,1)
+                compare(session.resumptions,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvInstalledGames(data) {
             root.installed=[{id:"1",title:"A",installed:true},{id:"2",title:"B",installed:false},
                             {id:"3",title:"C",installed:true},{id:"4",title:"D",installed:true},

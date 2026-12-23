@@ -1,7 +1,7 @@
 import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
   id: string;
@@ -164,15 +164,14 @@ function localValue(at: number) {
     .toISOString()
     .slice(0, 16);
 }
-function draftTime(date: Date, previous = '') {
+function suggestedTime(date: Date) {
   const now = new Date();
-  if (!previous && sameDay(date, now)) {
-    const later = new Date(now.getTime() + 3600000);
-    if (sameDay(date, later)) return localValue(later.getTime());
-    const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
-    return localValue(midnight.getTime() - 60000);
-  }
-  return localValue(date.getTime()).slice(0, 10) + (previous.slice(10) || 'T09:00');
+  if (!sameDay(date, now))
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 9).getTime();
+  const later = Math.floor(now.getTime() / 60000) * 60000 + 3600000;
+  if (sameDay(date, new Date(later))) return later;
+  const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+  return midnight.getTime() - 60000;
 }
 function Countdown({ at }: { at: number }) {
   const [now, update] = useState(() => Date.now());
@@ -241,6 +240,12 @@ export function Household({ token }: { token: string }) {
   const skippedOnly = view === 'skipped';
   const history = view === 'history' || skippedOnly;
   const month = view === 'month';
+  // Keep the actual minute across polls. During a clock change, parsing the
+  // suggested wall time alone can select the earlier of two identical hours.
+  const suggestedAt = useMemo(
+    () => (month && !editing ? suggestedTime(day) : undefined),
+    [month, editing, day],
+  );
   const [lights, setLights] = useState<Lights>();
   const [ids, select] = useState<string[]>([]);
   const [notice, notify] = useState<Receipt>();
@@ -458,7 +463,10 @@ export function Household({ token }: { token: string }) {
     setDay(date);
     // Keep a draft's clock time when picking another date.
     const input = whenInput.current;
-    if (input) input.value = draftTime(date, input.value);
+    if (input)
+      input.value = input.value
+        ? localValue(date.getTime()).slice(0, 10) + input.value.slice(10)
+        : localValue(suggestedTime(date));
   }
   const thermostats = lights?.thermostats ?? [];
   const names = new Map<string, number>();
@@ -646,7 +654,10 @@ export function Household({ token }: { token: string }) {
                       const form = e.currentTarget;
                       const data = new FormData(form);
                       const when = String(data.get('at'));
-                      const at = new Date(when).getTime();
+                      const at =
+                        suggestedAt !== undefined && localValue(suggestedAt) === when
+                          ? suggestedAt
+                          : new Date(when).getTime();
                       if (!Number.isFinite(at) || localValue(at) !== when) {
                         report('Choose a valid local time.');
                         return;
@@ -729,8 +740,8 @@ export function Household({ token }: { token: string }) {
                         defaultValue={
                           editing
                             ? localValue(editing.at)
-                            : month
-                              ? draftTime(day)
+                            : suggestedAt !== undefined
+                              ? localValue(suggestedAt)
                               : ''
                         }
                       />

@@ -45,6 +45,17 @@ import Foundation
     // 01:30 after the fall-back must keep the second instant.
     let folded = ISO8601DateFormatter().date(from: "2024-11-03T09:30:00Z")!
     precondition(grid(11, 3).scheduleDate(defaultTime: folded, now: folded.addingTimeInterval(-3600)) == folded)
+    let snoozed = Int64(folded.timeIntervalSince1970 * 1000) + 17_123
+    let repeated = folded.addingTimeInterval(-3600)
+    precondition(scheduleTimestamp(repeated, original: snoozed, calendar: calendar) == snoozed)
+    precondition(scheduleTimeAllowed(repeated, original: snoozed, fromMonth: true,
+                                     now: folded.addingTimeInterval(60), calendar: calendar))
+    precondition(scheduleTimestamp(folded.addingTimeInterval(3600), original: snoozed,
+                                   calendar: calendar) == snoozed - 17_123 + 3_600_000)
+    // For a suggested time in a spring gap, preserve its minutes as in Qt.
+    let yesterday = ISO8601DateFormatter().date(from: "2024-03-09T10:30:00Z")!
+    let corrected = ISO8601DateFormatter().date(from: "2024-03-10T10:30:00Z")!
+    precondition(march.scheduleDate(defaultTime: yesterday, now: yesterday.addingTimeInterval(-3600)) == corrected)
     calendar.timeZone = TimeZone(identifier: "America/Asuncion")!
     let october = AgendaMonth(selected: date(10, 2, year: 2023), calendar: calendar)!
     precondition(october.dates[1] == october.selected)

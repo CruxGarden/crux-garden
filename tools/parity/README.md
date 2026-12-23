@@ -24,6 +24,8 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+AC-calendar-12 checks the two occurrences of 1:30 a.m. on November 3, 2024 in Los Angeles. The desktop and web controls each save the default one-hour suggestion twice with different start times. Check that Home receives distinct timestamps one hour apart. The phone Calendar logic tests separately check the original time of a snoozed item, including seconds, after reselecting the same local minute.
+
 The desktop and web Calendar checks follow skipped dates into Month by schedule identity after a rename. For calendar-alerts, hide Home with a stalled Calendar list and an armed reminder. Expect one deadline check, one simulated chime and zero schedule writes. The late list must leave the due count intact. This covers a running app or an opted-in browser tab. Test closed-app delivery separately.
 
 Install the Home runtime dependencies and Chromium first. The web check prepares a fresh source kit and runs the bundled client on loopback. It uses a synthetic phone, simulated speech and test appliances. It needs no accounts or real microphone.

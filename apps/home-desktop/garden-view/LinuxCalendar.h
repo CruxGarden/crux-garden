@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QTemporaryFile>
 #include <QUuid>
 #include <cstdio>
@@ -15,6 +16,7 @@
 // Only anonymous deadlines live outside the locked Calendar. The user timer
 // receives a random generation so late wakes cannot consume a replacement.
 namespace LinuxCalendar {
+constexpr int maxSlots=32;
 constexpr auto helper="/usr/lib/crux-home/crux-calendar-alert";
 constexpr auto notifications="org.freedesktop.Notifications";
 constexpr auto manager="org.freedesktop.systemd1";
@@ -57,7 +59,7 @@ struct Plan {
         }
         const auto json=QJsonDocument::fromJson(file.read(2049)).object();
         Plan plan{json["token"].toString(),json["sound"].toBool(),json["times"].toArray()};
-        if (!validToken(plan.token) || plan.times.isEmpty() || plan.times.size()>32) return {};
+        if (!validToken(plan.token) || plan.times.isEmpty() || plan.times.size()>maxSlots) return {};
         qint64 last=0;
         for (auto value:std::as_const(plan.times)) {
             const auto stamp=value.toInteger();
@@ -94,4 +96,21 @@ struct Plan {
         return save(path) && due;
     }
 };
+
+template<class Clock,class Notify>
+void deliverDue(const QString &path,const QString &token,Clock now,Notify notify) {
+    // systemd leaves a running helper alone when the next slot elapses.
+    // Drain only slots crossed during submission. Never wait for a future
+    // slot or retry a consumed one, even if the bus failed to acknowledge it.
+    for (int i=0; i<maxSlots; ++i) {
+        QLockFile lock(path+".lock");
+        if (!lock.tryLock(300)) return;
+        auto plan=Plan::read(path);
+        if (token!=plan.token || !plan.claim(path,now())) return;
+        // Home can reclaim or replace the generation during this call.
+        lock.unlock();
+        notify(plan.sound);
+        if (plan.times.isEmpty() || plan.times.first().toInteger()>now()) return;
+    }
+}
 }

@@ -58,6 +58,44 @@ int main(int argc,char **argv) {
     if (next.claim(path,99) || next.claim(path,116) || next.times.size()!=3) return 6;
     if (!next.claim(path,202) || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    // systemd does not launch another instance while this one is
+    // submitting a notification. Two crossed slots need one follow-up.
+    Plan adjacent{plan.token,false,{100,101,102,300}};
+    if (!adjacent.save(path)) return 34;
+    qint64 now=100;
+    int sent=0;
+    bool audible=false;
+    const auto clock=[&]{ return now; };
+    const auto slowSend=[&](bool sound) {
+        ++sent;
+        audible=audible || sound;
+        now=102;
+    };
+    deliverDue(path,plan.token,clock,slowSend);
+    if (sent!=2 || audible || Plan::read(path).times!=QJsonArray{300}) return 35;
+    deliverDue(path,plan.token,clock,slowSend);
+    if (sent!=2) return 36;
+    // Reopening Home can replace the generation while the bus is busy.
+    // The old helper must leave the new plan and its mute setting alone.
+    Plan replacement{QUuid::createUuid().toString(QUuid::Id128),true,{101,300}};
+    if (!adjacent.save(path)) return 37;
+    now=100;
+    bool replaced=false;
+    deliverDue(path,plan.token,clock,[&](bool sound) {
+        slowSend(sound);
+        QLockFile takeover(path+".lock");
+        replaced=takeover.tryLock() && replacement.save(path);
+    });
+    const auto kept=Plan::read(path);
+    if (!replaced || sent!=3 || audible || kept.token!=replacement.token ||
+        kept.times!=replacement.times || !kept.sound || !QFile::remove(path)) return 38;
+    // A suspend during submission can leave the crossed slots stale.
+    // Consume them silently without disturbing the next future deadline.
+    if (!adjacent.save(path)) return 39;
+    sent=0;
+    now=100;
+    deliverDue(path,plan.token,clock,[&](bool) { ++sent; now=118; });
+    if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 40;
     // A dangling link must never redirect a save. A link to a valid
     // schedule or a publicly readable copy must never authorize delivery.
     const auto target=dir.filePath("other");

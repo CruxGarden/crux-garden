@@ -140,6 +140,29 @@ Item {
                 verify(!button.checked)
             } finally { row.alerts=null }
         }
+        function test_repeatedMonthHour() {
+            // Los Angeles has two 01:30s. Saving the suggested time must
+            // keep each one, regardless of which offset Qt normally picks.
+            if (new Date(Date.UTC(2024,10,3,8,30)).getTimezoneOffset()!==420 ||
+                new Date(Date.UTC(2024,10,3,9,30)).getTimezoneOffset()!==480)
+                skip("Run in America/Los_Angeles to exercise the repeated hour")
+            panel.present("calendar")
+            ready()
+            control("monthView").click()
+            ready()
+            for (const hour of [7,8]) {
+                const start=Date.UTC(2024,10,3,hour,30,45)
+                panel.selectDate(new Date(start))
+                panel.startSchedule(null,start)
+                compare(control("scheduleTime").text,"2024-11-03 01:30")
+                control("scheduleTitle").text="Hour "+hour
+                panel.saveSchedule(start)
+                ready()
+            }
+            const saved=root.changes.map(item=>new Date(item.at).toISOString())
+            compare(saved,["2024-11-03T08:30:00.000Z","2024-11-03T09:30:00.000Z"])
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"repeated-hour":saved}))
+        }
         function test_lateMonthDraft() {
             panel.present("calendar")
             ready()

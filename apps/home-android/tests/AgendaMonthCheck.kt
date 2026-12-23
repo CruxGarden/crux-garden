@@ -43,6 +43,18 @@ fun main() {
     // 01:30 after the fall-back must keep the second instant.
     val folded = Instant.parse("2024-11-03T09:30:00Z").toEpochMilli()
     check(grid(11, 3).scheduleDate(folded, folded - 600_000) == folded)
+    val snoozed = folded + 17_123
+    val repeated = LocalDate.of(2024, 11, 3).atTime(1, 30)
+    check(scheduleInstant(repeated, snoozed, zone) == snoozed)
+    check(scheduleInstant(repeated, start, zone) == folded - 3_600_000)
+    check(scheduleInstant(repeated.plusHours(1), snoozed, zone) == folded + 3_600_000)
+    // Changing just the date must not silently change 02:30 to 03:30.
+    val yesterday = Instant.parse("2024-03-09T10:30:00Z").toEpochMilli()
+    val gap = march.selected.atTime(2, 30)
+    check(scheduleInstant(gap, yesterday, zone) == null)
+    val corrected = Instant.parse("2024-03-10T10:30:00Z").toEpochMilli()
+    check(scheduleInstant(gap.plusHours(1), yesterday, zone) == corrected)
+    check(march.scheduleDate(yesterday, yesterday - 600_000) == corrected)
 
     val now = 1_800_000_000_000L
     fun delay(vararg offsets: Long) = calendarReadDelay(now, offsets.map { now + it })

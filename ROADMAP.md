@@ -2,6 +2,19 @@
 
 ## TL;DR
 
+**December 23 · What still stands between the trial and MVP.** The [Home service](docs/adr/0106-home-pairing.md#personal-phones) owns the data. The local browser and paired phone trials reach it in different ways. The local browser runs on the Home machine. Phones pair on a private network with separate grants for Files, Calendar and Smart Home. Remote access is deferred. Passing a selected [Parity check](tools/parity/README.md#check-smart-home-and-calendar) does not establish full parity.
+
+| Area | Next acceptance check |
+| --- | --- |
+| TV | The owner still needs a keyboard. Preserve explicit consent while designing a trusted controller-only flow. On hardware, pair a controller, install a client, launch a game, use Guide and resume the same game. Test media playback and Back with the TV remote. |
+| Cross-platform | Compare the same Garden through Atlas, Files, Gyro and media on desktop, the local browser and both paired phones. Register missing journeys before claiming coverage. Keep system installation and owner credentials on Home. |
+| Reminders | Verify opt-in delivery during sleep, quit and restart, including one alert per deadline. Phones currently require an open app. Validate the Windows tray, Mac notification and Fedora user timer with actual consent. |
+| Connected services | Test cloud import, interruption and resume with approved accounts. Try a local model on the target box. Use a real microphone for a light and a thermostat review, then withdraw access and verify Files still works. |
+| [Backups](#home-backup-and-restore) | Restore a new Home from an external drive and from an optional subscription backup. Verify originals and history offline. Never reactivate old device access. |
+| Release | Verify installation, updates, recovery and rollback from a single candidate on both architectures. Finish dependency and signing review before public distribution. |
+
+**This pass.** Short TV layouts keep the selected Steam or Heroic game in view. Calendar handles the repeated hour on all four clients. Fedora rechecks for reminders due during notification delivery.
+
 **December 23 · [Household checks](tools/parity/README.md#check-smart-home-and-calendar).** All three desktop browser handoff checks are now required alongside web. They cover independent Calendar and appliance access, withdrawal with continued Files access, and reminder handoff. Late-night Month creation stays on the chosen date across all four clients. Browser reminders recover after a failed read during a slow save. [TV setup](docs/adr/0112-tv-clients.md#single-installation-approval) instructions now scroll by D-pad even on short displays. Owner approval still needs a keyboard. Verify real playback, game return, device permissions and reminder delivery across sleep and restart on hardware.
 
 **December 23 · [Device access](docs/adr/0106-home-pairing.md#reading-grants-in-atlas), [TV setup](docs/adr/0112-tv-clients.md#single-installation-approval) and [reminders](docs/adr/0104-home-installation.md#calendar-handoff-validation).** Personal desktop Files and Atlas now reach the local Devices controls directly. Returning to an old browser tab refreshes permissions. Both phone trials respect a late withdrawal of due counts. Short TV screens keep the app and approval clock visible and Qt handles a later reminder even if an earlier deadline lapsed during a save. The web check and all six paired phone checks passed against Qt for five themes under clear skies, rain, storms and snow. The phone simulators sampled Library, Calendar and Smart Home. Clear Daylight remains #405942. Still open are owner approval from the couch without a keyboard, controller testing on a TV and reliable alerts across real sleep and quit.
@@ -810,6 +823,15 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 **Media ownership · December 12, 2026.** [MVP proposal](#media-ownership) — Aim for one verified way to buy and keep a local copy in each supported media category. Use existing sellers. Where no suitable source exists, keep local import available and defer purchasing.
 
 **Plasma and Gyro · December 12, 2026** — Plasma is the default Mood. [Offering one customizable Mood at launch](#plasma-mood) is the current proposal. Keep movies and animated previews local. The [Gyro mark](docs/projects/gyro/README.md#plasma-and-the-crux-garden-mark) is a candidate to succeed the circled plus. [Logo studies](apps/gyro/native/README.md#crux-garden-logo) · [Native handoff](docs/handoffs/gyro-poc.md).
+
+## Home backup and restore
+
+**December 23 · Proposed MVP addition.** An import, a local edit history and an OS rollback all leave a household exposed to the loss of its disk. Only the [manual closed-profile copy](docs/projects/os/preview.md#protect-the-library) and [isolated recovery test](tools/home-runtime/home.test.cjs) exist for Home today. The test removes the original profile and import source, reopens a named Gyro conversation and compares both packed and streamed originals. No guided backup or cloud restore ships with this branch.
+
+1. **Free external drive first.** In Settings let the owner choose a destination, see required space, run a backup now or schedule it, and see the last verified copy. If the drive is absent, wait and resume when the same drive returns. Never initialize or erase a disk. Retain the previous verified copy through unplug, full disk and interrupted update.
+2. **One Home snapshot.** The local service coordinates the [graph, packed objects and large originals](docs/adr/0105-home-storage.md), retained versions, conversations, Calendar and settings. Establish consistency before transfer. Start with a stopped writer. Never copy an active SQLite file independently. Use a versioned inventory and verify completeness before claiming success. Compare established backup engines for incremental, resumable transfers, encryption and recovery on a replacement machine.
+3. **Optional crux.garden subscription.** Investigate reusing account, billing and storage entitlement checks. The separate hosted API's existing Garden ZIP upload is limited to 500 MiB per file. A media library needs resumable chunks and incremental storage. Design client-side encryption with owner-held recovery material, quota handling, retention and a way to export before service ends. Keep publication separate. No cloud upload without explicit opt-in. Pricing and compatibility remain unverified.
+4. **Restore before release.** Recover into a new location with the original machine unavailable. Verify file bytes, versions, tags, schedules and conversations. Leave the existing Garden intact on failure. Require fresh authorization for paired devices, appliances, providers and active automations. Never restore an old [pairing identity](docs/adr/0106-home-pairing.md#personal-phones) or replay overdue actions blindly. Exercise disconnects, corrupt or missing chunks, wrong recovery material and an older client. Both destinations must pass a real recovery rehearsal before they are advertised.
 
 ## Large personal imports
 

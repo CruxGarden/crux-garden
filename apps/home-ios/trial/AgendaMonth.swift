@@ -44,17 +44,32 @@ struct AgendaMonth {
       let day = calendar.dateInterval(of: .day, for: selected) {
       return day.end.addingTimeInterval(-60)
     }
-    let time = calendar.dateComponents([.hour, .minute], from: defaultTime)
-    return calendar.date(
-      bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0, of: selected) ?? selected
+    // Setting an hour directly snaps a skipped 02:30 to 03:00. Resolve the
+    // suggested date and time together to advance by the gap instead.
+    var proposed = calendar.dateComponents([.era, .year, .month, .day], from: selected)
+    proposed.hour = calendar.component(.hour, from: defaultTime)
+    proposed.minute = calendar.component(.minute, from: defaultTime)
+    return calendar.date(from: proposed) ?? selected
   }
 }
 
-// Compare the minute the picker will send. Unchanged edits leave Home's
-// exact timestamp alone, even for a due item. Agenda allows backdated adds.
-func scheduleTimeAllowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {
-  let minute = Int64(date.timeIntervalSince1970 / 60)
-  if let original, minute == original / 60_000 { return true }
+// The picker shows only local minutes. Reselecting 01:30 during the
+// repeated hour must not move an existing delivery to the other 01:30.
+func scheduleTimestamp(_ date: Date, original: Int64?, calendar: Calendar = .current) -> Int64 {
+  if let original {
+    let previous = Date(timeIntervalSince1970: Double(original) / 1000)
+    let shown: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute]
+    if calendar.dateComponents(shown, from: previous) == calendar.dateComponents(shown, from: date) {
+      return original
+    }
+  }
+  return Int64(date.timeIntervalSince1970 / 60) * 60_000
+}
+
+// Unchanged edits and ordinary Agenda adds may keep a time in the past.
+func scheduleTimeAllowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date,
+                         calendar: Calendar = .current) -> Bool {
   if original == nil && !fromMonth { return true }
-  return Double(minute * 60) > now.timeIntervalSince1970
+  let at = scheduleTimestamp(date, original: original, calendar: calendar)
+  return at == original || Double(at) > now.timeIntervalSince1970 * 1000
 }

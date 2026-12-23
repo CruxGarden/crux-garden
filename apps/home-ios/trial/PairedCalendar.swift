@@ -89,19 +89,19 @@ private struct ScheduleDraft {
     var fields: [String: Any] = [
       "title": trimmed, "repeat": frequency, "condition": condition, "missed": missed,
     ]
-    let minute = Int64(date.timeIntervalSince1970 / 60)
+    let at = scheduleTimestamp(date, original: original?.at)
     if let original {
       fields["op"] = "edit"
       fields["id"] = original.id
       fields["occurrence"] = original.occurrence
       fields["revision"] = original.revision
       // A rename must not round a snooze or reset the series anchor.
-      if minute != original.at / 60_000 { fields["at"] = minute * 60_000 }
+      if at != original.at { fields["at"] = at }
     } else {
       fields["op"] = "add"
       fields["creationId"] = creationId
       fields["kind"] = kind
-      fields["at"] = minute * 60_000
+      fields["at"] = at
     }
     return fields
   }

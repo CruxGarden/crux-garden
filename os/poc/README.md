@@ -45,6 +45,8 @@ The [image recipe](Containerfile.deps) includes Flatpak and checks the host tool
    If the owner stops the helper or replaces the approval, confirmation closes on the next check. Choose **Check again** or **Owner setup** and review the new offer. Returning to Home also triggers a check.
 6. After completion or cancellation, press Ctrl+Alt+F2 and sign out of the administrator account. Press Ctrl+Alt+F1 to return to Home. Choose **Open** separately. If installation failed, recheck before requesting fresh approval.
 
+In Heroic or Steam with several installed games, page down twice with the right shoulder button. The whole selected title should stay visible even on a short display. Return with Guide, check Resume and exit the game normally. Check that the previous title stays visible when focus returns to the list.
+
 On a short screen, press Up from **Open** to read the return shortcut and first-launch instructions. Use Up and Down to scroll these steps. OK on the instructions will not open the app. Press Left to return to the launcher list or Back.
 
 Try **Open** and then press **Back** during **Preparing to open**. Stay in Home and check that no player or game appears later. Repeat after selecting a title in Steam or Heroic. Once the client has started, use the Guide shortcut to return to Home and **Resume** to switch back. Back in Home leaves the client running.
