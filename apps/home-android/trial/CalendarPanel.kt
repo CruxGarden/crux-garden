@@ -91,7 +91,7 @@ internal class CalendarPanel(
     private var serial = 0
     private var drawnDay: LocalDate? = null
     private var drawnZone: ZoneId? = null
-    private val poll = Runnable { request(background = true) }
+    private var poll: Runnable? = null
     // Only advance visible labels locally. The owner decides when a timer is due.
     private val countdown = object : Runnable {
         override fun run() {
@@ -175,7 +175,7 @@ internal class CalendarPanel(
 
     override fun clearData() {
         serial++
-        removeCallbacks(poll)
+        cancelPoll()
         writing = false
         erase()
     }
@@ -199,6 +199,11 @@ internal class CalendarPanel(
         list.isEnabled = !writing
     }
 
+    private fun cancelPoll() {
+        poll?.let { removeCallbacks(it) }
+        poll = null
+    }
+
     private fun schedulePoll() {
         if (!active) return
         val items = agenda?.getJSONArray("items") ?: return
@@ -206,13 +211,19 @@ internal class CalendarPanel(
             val item = items.getJSONObject(i)
             if (item.optBoolean("due")) null else item.getLong("at")
         }
-        postDelayed(poll, calendarReadDelay(System.currentTimeMillis(), pending))
+        val next = calendarPoll(System.currentTimeMillis(), pending)
+        poll = Runnable { request(background = true, scheduled = next) }.also { postDelayed(it, next.delay) }
     }
 
-    private fun request(input: JSONObject = JSONObject().put("op", "list"), background: Boolean = false) {
+    private fun request(
+        input: JSONObject = JSONObject().put("op", "list"),
+        background: Boolean = false,
+        scheduled: CalendarPoll? = null
+    ) {
         if (!active || writing) return
-        removeCallbacks(poll)
+        cancelPoll()
         val ticket = ++serial
+        fun current() = active && serial == ticket && !host.isFinishing && !host.isDestroyed
         val op = input.getString("op")
         val preview = op == "reviewTimer"
         val mutation = !preview && op != "list"
@@ -237,7 +248,7 @@ internal class CalendarPanel(
                 }
             }
             host.runOnUiThread {
-                if (!active || serial != ticket || host.isFinishing || host.isDestroyed) return@runOnUiThread
+                if (!current()) return@runOnUiThread
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
@@ -277,23 +288,36 @@ internal class CalendarPanel(
                         render()
                     }
                     schedulePoll()
-                }.onFailure {
-                    val status = (it as? HomeLink.Failure)?.status
-                    if (status == 401 || status == 403) filesDue.forget()
-                    val retry = when {
-                        status != null && status in 400..499 -> null
-                        op == "add" && input.has("creationId") -> input
-                        else -> unconfirmed
+                }.onFailure { error ->
+                    fun failed() {
+                        val status = (error as? HomeLink.Failure)?.status
+                        if (status == 401 || status == 403) filesDue.forget()
+                        val retry = when {
+                            status != null && status in 400..499 -> null
+                            op == "add" && input.has("creationId") -> input
+                            else -> unconfirmed
+                        }
+                        erase()
+                        unconfirmed = retry
+                        notice.text = when (status) {
+                            403 -> (if (mutation) "Change unconfirmed. " else "") +
+                                "Allow Calendar for this phone in Devices on Home."
+                            400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."
+                            else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
+                                    else "Home unavailable. Check your connection and refresh Calendar."
+                        }
                     }
-                    erase()
-                    unconfirmed = retry
-                    notice.text = when (status) {
-                        403 -> (if (mutation) "Change unconfirmed. " else "") +
-                            "Allow Calendar for this phone in Devices on Home."
-                        400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."
-                        else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
-                                else "Home unavailable. Check your connection and refresh Calendar."
-                    }
+                    if (scheduled != null && scheduled.mayRetry(op, error, System.currentTimeMillis())) {
+                        // A new request or focus loss cancels this ticket. The
+                        // retry sends a fresh list with no second retry budget.
+                        poll = Runnable {
+                            if (!current()) return@Runnable
+                            poll = null
+                            if (scheduled.mayRetry(op, error, System.currentTimeMillis()))
+                                request(background = true)
+                            else failed()
+                        }.also { postDelayed(it, 1000) }
+                    } else failed()
                 }
             }
         }.start()

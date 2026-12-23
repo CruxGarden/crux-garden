@@ -395,7 +395,7 @@ npm run --silent parity -- check --feature household-controls --level pair --tar
 
 The Android withdrawal trial also opens the notification shade over a typed Gyro draft in each panel. It checks that Android keeps the activity resumed while focus moves to the shade. Closing the shade must leave the draft dismissed. Use a fresh request for the withdrawal check.
 
-On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. A separate case follows a snoozed timer across the end of the month. This test needs no pairing code or speech permission.
+On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. A separate case follows a snoozed timer across the end of the month. The [deadline cases](../../apps/home-ios/tests/PendingAccessTests.swift) drop the first read and check the next answer for due, removed, denied or unavailable. On Android the [Calendar checks](../../apps/home-android/tests/AgendaMonthCheck.kt) also exercise the deadline window and error classes. The running phone may retry one lost deadline read and cannot claim a chime. These checks do not cover alerts after closing Calendar. This test needs no pairing code or speech permission.
 
 ```sh
 work=$(mktemp -d)

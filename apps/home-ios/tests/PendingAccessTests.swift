@@ -1,6 +1,33 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+  @MainActor func testCalendarDeadlineRecovery() {
+    continueAfterFailure = false
+    for outcome in ["--due", "--removed", "--denied", "--twice"] {
+      let app = XCUIApplication()
+      app.launchArguments = ["--deadline", outcome]
+      app.launch()
+      defer { app.terminate() }
+      let countdown = app.staticTexts["timerCountdown"]
+      XCTAssertTrue(countdown.waitForExistence(timeout: 5))
+      if outcome == "--due" {
+        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 7))
+        XCTAssertTrue(app.staticTexts["Garden timer"].exists)
+      } else {
+        if outcome == "--removed" {
+          XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 7))
+        } else {
+          let notice = app.staticTexts["calendarNotice"]
+          XCTAssertTrue(notice.waitForExistence(timeout: 7))
+          XCTAssertTrue(notice.label.contains(outcome == "--denied" ? "allow Calendar" : "unavailable"))
+        }
+        XCTAssertFalse(app.staticTexts["Garden timer"].exists)
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+      }
+      XCTAssertFalse(countdown.exists)
+    }
+  }
+
   @MainActor func testSnoozeAcrossMonth() throws {
     continueAfterFailure = false
     let app = XCUIApplication()

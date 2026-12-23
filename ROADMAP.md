@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Mobile Calendar](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone).** A transient deadline read failure can now recover on both phones while Calendar is open. Tests cover a due item, remote cancellation, denial and a second lost read. Keep chime ownership at Home. Phone background alerts still need a separate design for revocation.
+
 **December 23 · [TV consent](os/poc/visit/README.md).** The Fedora trial now checks the native Cancel and Allow once decisions in order alongside camera and microphone results. Two simulated TVs can take the full connection window to compare numbers. Both architecture checks need another run before a physical TV trial.
 
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The browser and TV trial can answer video calls with audio alone or switch to audio during a call. Two simulated Homes passed direct and family relay tests. Saved contacts, independent networks, physical TVs and mobile visits are still open.

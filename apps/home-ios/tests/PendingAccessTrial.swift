@@ -26,6 +26,31 @@ private actor FakeOwner {
     return HomeAgenda(items: [item], history: [])
   }
 
+  // This fixture has no network or notification access. Only a successful
+  // list response can replace the countdown with Home's due state.
+  var deadline: Int64?
+  var deadlineReads = 0
+  func deadlineRead(_ packet: [String: Any]) throws -> HomeAgenda? {
+    precondition(packet["op"] as? String == "list" && packet.count == 1)
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    if deadline == nil { deadline = now + 4000 }
+    let at = deadline!
+    if now >= at {
+      deadlineReads += 1
+      precondition(deadlineReads <= 2)
+      if deadlineReads == 1 || CommandLine.arguments.contains("--twice") {
+        throw URLError(.networkConnectionLost)
+      }
+      if CommandLine.arguments.contains("--denied") { return nil }
+      if CommandLine.arguments.contains("--removed") { return HomeAgenda(items: [], history: []) }
+    }
+    let item = HomeAgenda.Item(
+      id: "short", title: "Garden timer", kind: "reminder", condition: "always",
+      missed: "latest", at: at, occurrence: at, revision: 0, timerSeconds: 4,
+      due: deadlineReads == 2, repeat: "none")
+    return HomeAgenda(items: [item], history: [])
+  }
+
   var revoked = false
   var attempts = 0
   func delayed() async {
@@ -35,6 +60,7 @@ private actor FakeOwner {
     try? await Task.sleep(for: .seconds(35))
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
+    if CommandLine.arguments.contains("--deadline") { return try deadlineRead(packet) }
     if CommandLine.arguments.contains("--month-end") { return timer(packet) }
     if revoked {
       precondition(packet["op"] as? String == "list")

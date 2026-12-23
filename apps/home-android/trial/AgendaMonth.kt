@@ -1,5 +1,8 @@
 package garden.crux.home
 
+import java.io.EOFException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -67,12 +70,24 @@ internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision
 
 // Deadlines only advance a foreground read. If a response crossed a deadline,
 // check once more soon. A phone clock ahead of Home must not cause a tight loop.
-internal fun calendarReadDelay(now: Long, pending: Iterable<Long>): Long {
-    var wait = 15_000L
+internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
+    // Permission, certificate and malformed-response failures must surface
+    // immediately. Never retry an ordinary poll or any write.
+    fun mayRetry(op: String, error: Throwable, now: Long): Boolean =
+        op == "list" && deadline != null && deadline in (now - 15_000)..now &&
+            (error is SocketTimeoutException || error is SocketException || error is EOFException)
+}
+
+internal fun calendarPoll(now: Long, pending: Iterable<Long>): CalendarPoll {
+    var poll = CalendarPoll(15_000L)
     for (at in pending) {
-        val remaining = at - now
-        if (remaining in 1 until wait) wait = minOf(wait, remaining + 100)
-        else if (remaining in -999L..0L) wait = minOf(wait, 1_000L)
+        val delay = when (val remaining = at - now) {
+            in 1L..15_000L -> minOf(15_000L, remaining + 100)
+            in -999L..0L -> 1_000L
+            else -> continue
+        }
+        if (delay < poll.delay || (delay == poll.delay && at < (poll.deadline ?: Long.MAX_VALUE)))
+            poll = CalendarPoll(delay, at)
     }
-    return wait
+    return poll
 }

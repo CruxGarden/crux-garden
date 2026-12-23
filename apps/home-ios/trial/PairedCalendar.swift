@@ -186,7 +186,25 @@ struct PairedCalendar: View {
     draft = ScheduleDraft()
   }
 
-  private func send(_ packet: [String: Any] = ["op": "list"], quiet: Bool = false) {
+  // A lost deadline read would clear the open Calendar and stop polling.
+  // Retry only that read, within the same cancellable foreground task.
+  private func readDeadline(_ deadline: Int64) async throws -> HomeAgenda? {
+    do {
+      return try await request(["op": "list"])
+    } catch let error as URLError {
+      guard [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
+        .contains(error.code) else { throw error }
+      try await Task.sleep(for: .seconds(1))
+      let age = Date().timeIntervalSince1970 - Double(deadline) / 1000
+      guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == deadline,
+        (0...15).contains(age) else { throw error }
+      return try await request(["op": "list"])
+    }
+  }
+
+  private func send(
+    _ packet: [String: Any] = ["op": "list"], quiet: Bool = false, deadline: Int64? = nil
+  ) {
     guard phase == .active else { return }
     if polling && !quiet { pending?.cancel() }
     else if pending != nil { return }
@@ -198,7 +216,12 @@ struct PairedCalendar: View {
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil; polling = false; writing = false } }
       do {
-        let response = try await request(packet)
+        let response: HomeAgenda?
+        if let deadline, quiet && !write {
+          response = try await readDeadline(deadline)
+        } else {
+          response = try await request(packet)
+        }
         guard !Task.isCancelled else { return }
         guard let response else {
           accessDenied(write: write)
@@ -664,7 +687,7 @@ struct PairedCalendar: View {
       // Wait for that request, then recheck only if the same deadline remains.
       await pending?.value
       guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == next else { return }
-      send(quiet: true)
+      send(quiet: true, deadline: next)
     }
     // A task installed while the scene is inactive would keep that phase
     // across activation. Start each poll loop with a live Calendar visit.

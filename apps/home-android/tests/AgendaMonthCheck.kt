@@ -67,7 +67,8 @@ fun main() {
     check(march.scheduleDate(yesterday - 3_600_000) == corrected)
 
     val now = 1_800_000_000_000L
-    fun delay(vararg offsets: Long) = calendarReadDelay(now, offsets.map { now + it })
+    fun poll(vararg offsets: Long) = calendarPoll(now, offsets.map { now + it })
+    fun delay(vararg offsets: Long) = poll(*offsets).delay
 
     check(delay() == 15_000L)
     check(delay(20_000, 14_999) == 15_000L)
@@ -79,6 +80,21 @@ fun main() {
     check(delay(-500) == 1_000L)
     check(delay(-2_000, 2_000) == 2_100L)
     check(delay(-2_000) == 15_000L)
+
+    val timeout = java.net.SocketTimeoutException()
+    val deadline = poll(-2_000, 2_000, 9_000)
+    check(deadline.deadline == now + 2_000)
+    check(!poll().mayRetry("list", timeout, now + 15_000))
+    check(!poll(15_001).mayRetry("list", timeout, now + 16_000))
+    check(!deadline.mayRetry("list", timeout, now + 1_999))
+    check(deadline.mayRetry("list", timeout, now + 2_100))
+    check(deadline.mayRetry("list", java.net.ConnectException(), now + 3_100))
+    check(deadline.mayRetry("list", java.io.EOFException(), now + 17_000))
+    check(!deadline.mayRetry("list", timeout, now + 17_001))
+    check(!deadline.mayRetry("list", javax.net.ssl.SSLHandshakeException("pin"), now + 3_100))
+    check(!deadline.mayRetry("list", Exception("denied"), now + 3_100))
+    for (op in listOf("timer", "add", "snooze", "dismiss", "cancel", "reviewTimer", "chime"))
+        check(!deadline.mayRetry(op, timeout, now + 3_100))
 
     val reference = mapOf("id" to "fern", "occurrence" to start, "revision" to 7L)
     check(occurrenceAction("snooze", "fern", start, 7L) ==
