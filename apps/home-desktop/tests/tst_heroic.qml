@@ -41,6 +41,17 @@ Item {
         property string installingClient:""
         property string unseenFailure:""
         property var offer:({valid:true})
+        property int setupProbes:0
+        property bool waiting:false
+        function checkSetupOffer(active) {
+            waiting=active
+            if (active) setupProbes++
+        }
+        function replyToSetup() {
+            if (!waiting) return
+            waiting=false
+            if (held===client && offer.valid && !installingClient) status="approved"
+        }
         function select(role,id) {
             area=role
             client=id
@@ -118,6 +129,8 @@ Item {
             root.appHandoff.unseenFailure=""
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
+            root.appHandoff.setupProbes=0
+            root.appHandoff.waiting=false
         }
         function cleanup() {
             panel.close()
@@ -145,6 +158,94 @@ Item {
         }
         function test_tvOwnerSetup_data() {
             return test_tvInstall_data().concat([{tag:"Music",id:"jellyfin",area:"music",moves:0}])
+        }
+        function test_tvAutoApproval() {
+            const session=root.appHandoff
+            tv("music")
+            session.status="missing"
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            compare(session.setupProbes,0)
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            tryCompare(session,"setupProbes",1,500)
+            session.held="steam"
+            session.replyToSetup()
+            verify(panel.showingSetup)
+            focused("companionCheckApproval")
+            tryCompare(session,"setupProbes",2,4000)
+            root.active=false
+            verify(!session.waiting)
+            session.held="jellyfin"
+            session.replyToSetup()
+            verify(panel.showingSetup && !panel.approved)
+            root.active=true
+            tryCompare(session,"setupProbes",3,500)
+            session.approvalSeconds=23
+            session.replyToSetup()
+            focused("companionOpen")
+            verify(panel.approved && panel.helper.includes("0:23"))
+            verify(!panel.reviewingInstall && !panel.showingSetup)
+            compare(session.installs,0)
+            compare(session.launches,0)
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            keyClick(Qt.Key_Back)
+            compare(session.installs,0)
+        }
+        function test_tvSetupStopsChecking() {
+            const session=root.appHandoff
+            tv()
+            panel.choose(3)
+            session.status="missing"
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            tryCompare(session,"waiting",true,500)
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            verify(!session.waiting)
+            keyClick(Qt.Key_Down)
+            tryCompare(session,"waiting",true,500)
+            keyClick(Qt.Key_Back)
+            focused("companionSetup")
+            verify(!session.waiting)
+            session.held="steam"
+            session.replyToSetup()
+            verify(!panel.approved)
+            keyClick(Qt.Key_Select)
+            tryCompare(session,"waiting",true,500)
+            panel.close()
+            tryCompare(panel,"visible",false)
+            verify(!session.waiting)
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvManualCheckAfterLimit() {
+            const session=root.appHandoff
+            tv("films")
+            session.status="approvalExpired"
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            tryCompare(session,"setupProbes",1,500)
+            session.replyToSetup()
+            // Advance to the last check without waiting through the whole budget.
+            root.active=false
+            panel.setupChecks=panel.setupCheckLimit-1
+            root.active=true
+            tryCompare(session,"setupProbes",2,500)
+            session.replyToSetup()
+            session.held="jellyfin"
+            root.active=false
+            root.active=true
+            focused("companionCheckApproval")
+            wait(50)
+            compare(session.setupProbes,2)
+            verify(!session.waiting && !panel.approved)
+            keyClick(Qt.Key_Select)
+            focused("companionOpen")
+            verify(panel.approved && !panel.reviewingInstall)
+            compare(session.installs,0)
         }
         function test_tvOwnerSetup(data) {
             const session=root.appHandoff

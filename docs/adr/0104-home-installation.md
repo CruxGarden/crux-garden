@@ -32,6 +32,10 @@ The installed Fedora desktop uses the same opt-in and private export. The [Qt ad
 
 The [short-lived helper](../../apps/home-desktop/garden-view/LinuxNotify.cpp) rejects stale generations, consumes due seconds under lock before delivery and coalesces late wakes. It discards alerts older than 15 seconds. It requests a generic, transient [desktop notification](https://specifications.freedesktop.org/notification-spec/latest/hints.html) respecting mute. Delivery depends on the desktop session. Sleep, logout, Do Not Disturb, a failed submission or an already running helper can prevent delivery. Do not repeat failed sends or record them as acknowledged. Windows and the TV still require a running Home.
 
+### Windows desktop identity
+
+The per-user [Inno shortcut](../../apps/home-desktop/installer.iss) and the process use the same explicit [AppUserModelID](https://learn.microsoft.com/en-us/windows/win32/shell/appids), `garden.crux.Home`. Apply it before Qt creates windows. [Check](../../apps/home-desktop/check-windows.ps1) both identities and the shortcut destination after installation, update and rollback. Uninstall must remove the shortcut. Keep Home running for reminders. The identity alone does not give an unpackaged desktop program [scheduled toast support](https://learn.microsoft.com/en-us/uwp/api/windows.ui.notifications.toastnotificationmanager.createtoastnotifier?view=winrt-26100).
+
 ## Retry in the same desktop session
 
 The [private pipe](../../apps/home-desktop/garden-view/FileSession.h) remembers a fingerprint of the first local author, Home, shortcut IDs and Files root for the lifetime of the process. On Retry after the service exits, Qt clears the two panes, previews and route history, verifies that it still holds the profile lock and passes the expected fingerprint to its new child. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) compares the stored identities before opening the object store or starting web and paired listeners. An absent or different installation cannot receive pending commands or a browser grant through this restart. Starting a new desktop process establishes a fresh session.

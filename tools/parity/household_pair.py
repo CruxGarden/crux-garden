@@ -18,8 +18,11 @@ def observe(work, target):
     # The full trip includes private pairing codes. Keep simulator output and
     # temporary screenshots out of the report, including when the trial fails.
     try:
+        # Leave time after the native tour deadline to shut down the disposable
+        # device and discard its invitations. Individual UI waits stay short.
+        budget = 900 if calendar_only else (1200 if client == 'ios' else 1620)
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
-                     GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
+                     timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
                      GARDEN_CALENDAR_TRIAL='1' if calendar_only else '0',
                      **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
     except (RuntimeError, subprocess.TimeoutExpired) as error:

@@ -78,6 +78,7 @@ class HouseholdPairTests(unittest.TestCase):
             self.assertEqual(observe(work, target + '->desktop'),
                              {'grant': [True, False], 'calendar-month': [1, 0, 1]})
             self.assertEqual(run.call_args.args[-1], 'tools/parity/' + target + '-trial.py')
+            self.assertGreater(run.call_args.kwargs['timeout'], 1500 if target == 'android' else 960)
             self.assertEqual(run.call_args.kwargs['GARDEN_PAIRED_RUNTIME'], str(work / 'kit/src/runtime'))
         for result in ['no observation', marker + '\n' + marker, marker,
                        '\n'.join((marker, month, month)), marker + '\nHOUSEHOLD_MONTH [true,0,1]']:

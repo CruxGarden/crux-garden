@@ -25,7 +25,8 @@ def project(runtime):
         shutil.copytree("apps/home-ios", ios)
         sample = ios.parent / "home-desktop/garden-view"
         (ios.parent / "home-scene").mkdir()
-        shutil.copy("apps/home-scene/lighting.json",ios.parent / "home-scene")
+        for name in ("lighting.json", "solar.json"):
+            shutil.copy(Path("apps/home-scene") / name, ios.parent / "home-scene")
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
@@ -56,6 +57,9 @@ def main():
         # Let the banner expire without changing any notification preferences.
         time.sleep(30)
         runtime = os.environ.get("GARDEN_PAIRED_RUNTIME")
+        # The paired tour also drives Calendar, Smart Home and Files. Allow
+        # time for a cold simulator build without extending any UI wait.
+        build_timeout = 750 if runtime and not calendar_only else 480
         with project(runtime) as xcode, (output / "build.log").open("w") as log:
             run("xcodebuild", "test",
                 "-project", xcode,
@@ -64,7 +68,7 @@ def main():
                 "-parallel-testing-enabled", "NO",
                 "-derivedDataPath", output / "derived",
                 "-resultBundlePath", output / "trial.xcresult",
-                stdout=log, stderr=subprocess.STDOUT, timeout=480)
+                stdout=log, stderr=subprocess.STDOUT, timeout=build_timeout)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
         print(f"Inspect {output}/build.log for Xcode details", flush=True)
         raise
@@ -80,7 +84,7 @@ def main():
         pending = {"library", "persist", "tags", "dawn", "offline", "revoked",
                    "calendar-month", "calendar-counts", "weather-Rain", "weather-Storm",
                    "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
-                   "lighting-Midnight", "lighting-Night",
+                   "lighting-Midnight", "lighting-Local time", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
     if runtime and calendar_only:
         pending = {"calendar-ui"}

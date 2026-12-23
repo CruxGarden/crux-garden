@@ -92,6 +92,17 @@ class OfferTests(unittest.TestCase):
         self.assertEqual(first.reply, b'OFFER jellyfin ' + TOKEN + b' 190125\n')
         self.assertEqual(late.reply, first.reply)
 
+    def test_leaving_guide_mid_status_does_not_consume_or_renew_approval(self):
+        # Back closes the socket without waiting for the status reply.
+        gone, resumed, confirmed = Peer(b'STATUS\n'), Peer(b'STATUS\n'), Peer(INSTALL)
+        gone.sendall = Mock(side_effect=BrokenPipeError())
+        verify = Mock()
+        with patch.object(approval, 'boottime', side_effect=lambda: 180 if gone.closed else 10):
+            self.assertIs(self.send(gone, resumed, confirmed, recheck=verify), confirmed)
+        self.assertTrue(gone.closed and resumed.closed)
+        self.assertEqual(resumed.reply, b'OFFER jellyfin ' + TOKEN + b' 190000\n')
+        verify.assert_called_once_with()
+
     def test_wrong_peer_token_client_or_frame_never_confirms(self):
         peers = [Peer(b'STATUS\n', UID + 1), Peer(INSTALL, 0), Peer(b'STATUS\nINSTALL\n'),
                  Peer(INSTALL.replace(b'jellyfin', b'heroic')), Peer(INSTALL[:-1]),

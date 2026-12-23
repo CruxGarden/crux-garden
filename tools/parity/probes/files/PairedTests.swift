@@ -126,7 +126,7 @@ final class NavigationTests: XCTestCase {
     add(library)
     // Capture the same owner-backed panel in each lighting preset.
     // Restore Night before the independent weather and household checks.
-    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Night"] {
+    for choice in ["Dawn", "Daylight", "Twilight", "Midnight", "Local time", "Night"] {
       try tap("Home options")
       try tap("Lighting")
       try tap(choice)

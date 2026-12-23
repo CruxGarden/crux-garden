@@ -1,12 +1,17 @@
 package garden.crux.home
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.*
 import android.os.Bundle
 import android.view.*
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalTime
 import kotlin.math.*
 
 /** The sample stays separate from the paired, API-owned library. */
@@ -17,19 +22,58 @@ class GardenTrial : Activity() {
     private val items get() = nav.entries
     private lateinit var sample: JSONArray
     private var scene: Understory? = null
-    private val styles by lazy {
-        val data=JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
-        listOf("dawn","day","twilight","night","midnight").associateWith { key ->
-            GardenWeather.entries.associateWith { LightingStyle(data.getJSONObject(key), it) }
+    private val palettes by lazy {
+        JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
+    }
+    private val stops by lazy {
+        val rows = JSONArray(assets.open("solar.json").bufferedReader().use { it.readText() })
+        List(rows.length()) { i ->
+            val row = rows.getJSONArray(i)
+            SolarStop(row.getDouble(0), row.getString(1))
+        }.also { values ->
+            check(values.first().hour == 0.0 && values.last().hour == 24.0)
+            check(values.zipWithNext().all { (a, b) -> a.hour < b.hour } && values.all { palettes.has(it.key) })
         }
     }
-    private var lighting="night"
+    private var lighting = GardenLighting.NIGHT
     private var weather=GardenWeather.CLEAR
-    private val style get() = styles.getValue(if(connected) lighting else "night")
-        .getValue(if (connected) weather else GardenWeather.CLEAR)
+    private val night by lazy { resolve(GardenLighting.NIGHT, GardenWeather.CLEAR) }
+    private var pairedStyle: LightingStyle? = null
+    private val style get() = if (connected) pairedStyle ?: night else night
+    private fun resolve(mode: GardenLighting, condition: GardenWeather): LightingStyle {
+        val hour = mode.hour(LocalTime.now().toSecondOfDay() / 3600.0)
+        return LightingStyle(palettes, condition, SolarBlend(stops, hour))
+    }
+    private fun clockChanged() {
+        if (!connected || lighting != GardenLighting.LOCAL) return
+        val previous = style
+        val next = resolve(lighting, weather)
+        pairedStyle = next
+        household?.style = next
+        next.replace(previous, stage)
+        scene?.light(next, weather) ?: stage.rootView.invalidate()
+    }
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = clockChanged()
+    }
     private var hero = false
-    override fun onResume(){super.onResume();scene?.onResume();household?.resume()}
-    override fun onPause(){household?.clear();scene?.onPause();super.onPause()}
+    override fun onResume() {
+        super.onResume()
+        registerReceiver(clock, IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        })
+        clockChanged()
+        scene?.onResume()
+        household?.resume()
+    }
+    override fun onPause() {
+        unregisterReceiver(clock)
+        household?.clear()
+        scene?.onPause()
+        super.onPause()
+    }
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (density * value).roundToInt()
@@ -63,7 +107,8 @@ class GardenTrial : Activity() {
         }
         root.addView(stage, full, full)
         setContentView(root)
-        lighting=getPreferences(MODE_PRIVATE).getString("light",null)?.takeIf{styles.containsKey(it)} ?: "night"
+        val savedLight = getPreferences(MODE_PRIVATE).getString("light", null)
+        lighting = GardenLighting.entries.firstOrNull { it.key == savedLight } ?: GardenLighting.NIGHT
         val savedWeather=getPreferences(MODE_PRIVATE).getString("weather",null)
         weather=GardenWeather.entries.firstOrNull{it.name==savedWeather} ?: GardenWeather.CLEAR
         link=HomeLink.load(this)
@@ -518,6 +563,7 @@ class GardenTrial : Activity() {
     }
     private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive(retheme: Boolean = false) {
+        pairedStyle = resolve(lighting, weather)
         val map = exploring && liveMode=="Graph"
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
         scene?.light(style,weather) ?: stage.rootView.invalidate()
@@ -556,9 +602,9 @@ class GardenTrial : Activity() {
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
                             style.choices(options) {
-                                for ((key, variants) in styles) item(variants.getValue(weather).name, key == lighting) {
-                                    lighting = key
-                                    getPreferences(MODE_PRIVATE).edit().putString("light",key).apply()
+                                for (choice in GardenLighting.entries) item(choice.label, choice == lighting) {
+                                    lighting = choice
+                                    getPreferences(MODE_PRIVATE).edit().putString("light",choice.key).apply()
                                     showLive(retheme = true)
                                 }
                             }

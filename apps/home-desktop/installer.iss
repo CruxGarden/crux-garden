@@ -27,7 +27,7 @@ UninstallDisplayIcon={app}\bin\crux-home.exe
 Source: "..\..\{#HomeStage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\Crux Garden Home"; Filename: "{app}\bin\crux-home.exe"
+Name: "{autoprograms}\Crux Garden Home"; Filename: "{app}\bin\crux-home.exe"; AppUserModelID: "garden.crux.Home"
 
 [Run]
 Filename: "{app}\bin\crux-home.exe"; Description: "Open Crux Garden Home"; Flags: postinstall nowait skipifsilent

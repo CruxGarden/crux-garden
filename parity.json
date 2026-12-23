@@ -57,6 +57,8 @@
   "contract": [
     "apps/home-scene/",
     "tools/parity/probes.py",
+    "tools/parity/palette.py",
+    "tools/parity/probes/PanelColors.qml",
     "tools/parity/calendar.py",
     "tools/parity/weather_mobile.py",
     "tools/parity/probes/weather/",

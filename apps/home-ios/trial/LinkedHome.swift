@@ -281,7 +281,8 @@ struct LinkedHome: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("home.light") private var mood = "night"
   @AppStorage("home.weather") private var weather = GardenWeather.clear
-  private var style: LightingStyle { LightingStyle.resolve(mood, weather) }
+  @State private var localHour = LightingStyle.clockHour()
+  private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
   private var well: Color { style.color(\.field) }
   private var quiet: Color { style.color(\.quiet) }
   private var ink: Color { style.color(\.ink) }
@@ -844,9 +845,12 @@ struct LinkedHome: View {
         Menu {
           Button("Smart Home", systemImage: "house") { household = .appliances }
           Menu("Lighting", systemImage: "sun.max") {
-            Picker("Lighting", selection: $mood) {
-              ForEach(LightingStyle.keys, id: \.self) { key in
-                Text(LightingStyle.all[key]?.name ?? key).tag(key)
+            Picker("Lighting", selection: Binding(get: { mood }, set: { next in
+              if next == GardenLighting.local.key { localHour = LightingStyle.clockHour() }
+              mood = next
+            })) {
+              ForEach(GardenLighting.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode.key)
               }
             }
           }
@@ -920,6 +924,7 @@ struct LinkedHome: View {
         }
     }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood)
       .animation(reduced ? nil : .easeInOut(duration: 1), value: weather)
+      .modifier(LocalLightingClock(mood: mood, hour: $localHour))
       .foregroundStyle(ink).tint(ink).buttonStyle(PlasmaButton(style: style))
       .interactiveDismissDisabled(!op.isEmpty || busy)
       .sheet(item: $household) { area in

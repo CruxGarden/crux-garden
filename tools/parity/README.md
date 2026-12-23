@@ -343,7 +343,11 @@ open until they run at those levels.
 
 ### Connected native checks
 
-Use the same Xcode, Android SDK and Java setup as the sample trials. Install Home runtime dependencies as above. [The adapter](household_pair.py) builds a fresh Home service and boots a disposable phone. Run the two checks in sequence on the Mac test host.
+Use the same Xcode, Android SDK and Java setup as the sample trials. Install Home runtime dependencies as above. [The adapter](household_pair.py) builds a fresh Home service and boots a disposable phone. Run the two checks in sequence on the Mac test host. Allow up to 20 minutes
+for the full iPhone tour and 27 for Android, including device cleanup.
+The iPhone build and tour share a 750-second limit. The Android tour starts
+checking its 25-minute limit before each device command. These are budgets
+for the entire run. Individual interactions still use their own shorter waits.
 
 ```sh
 npm run --silent parity -- check --feature household --level pair --target 'ios->desktop' --strict
@@ -387,8 +391,8 @@ from the Files logic results.
    tag and its matches. Look for clipped labels and motion behind text.
 2. In the upper menu choose **Lighting** and then **Dawn**. Compare the
    flowers and panel color with Home in a browser. Switch to Night and
-   Midnight. The phone setting persists locally. Automatic local time is
-   currently available in the browser only among these three clients.
+   Midnight. Select **Local time** to follow the device clock, then
+   relaunch the phone app to check that your selection persists.
 3. Check reduced motion on the host. Rotate a phone, bring up the keyboard,
    scroll and return from the background. Verify no display work continues
    in a hidden page. Measure the device's frame times and energy use before
@@ -406,8 +410,21 @@ The [Qt probe](probes/PanelColors.qml) samples ten sRGB colors for every
 combination of the five lights and four weather conditions. The browser
 and paired phones read those values from the [lighting table](../../apps/home-scene/lighting.json).
 The installer calls the same Qt function for Night and Daylight. The
-browser interpolates between presets on the [Qt schedule](../../apps/home-web/src/solar.json)
-in Local time. Phone lighting remains a manual choice.
+browser and both paired phone trials interpolate between presets on the
+[Qt schedule](../../apps/home-scene/solar.json). On a phone, use **Home options →
+Lighting → Local time**. The first launch still uses Night. A manual selection
+stays fixed. Local time follows the phone clock while active and refreshes on
+return. Android dialogs retain the palette they opened with.
+
+The [lighting checks](../../parity/features/lighting.json) compare eight points
+on the curve, including the slow start of dawn and the approach to midnight.
+The Qt probe compares the interpolated table to the live desktop every 15 minutes
+for all ten roles in clear weather, rain, storm and snow. Rounding can shift a
+channel by one step out of 255. Snow can make the brightest text two steps
+brighter in Qt because Qt clips to white after blending. Presets must match exactly.
+Swift and Kotlin also test sRGB rounding and the six inputs to the scene.
+The browser regression moves the clock while a manual preset is held and
+checks that returning to Local time skips the old hour.
 
 After changing the desktop colors, set `QT_HOST` as above and regenerate
 both JSON files from a fresh kit. Commit the generated files with the change.
@@ -416,7 +433,7 @@ both JSON files from a fresh kit. Commit the generated files with the change.
 work=$(mktemp -d)
 apps/home-desktop/source-kit "$work/kit"
 python3 -B tools/parity/palette.py "$work/kit/src" --write
-npm run --silent parity -- check --feature lighting --target desktop --level logic --strict
+npm run --silent parity -- check --feature lighting --level logic --strict
 ```
 
 The desktop logic check compares the files against a fresh export without

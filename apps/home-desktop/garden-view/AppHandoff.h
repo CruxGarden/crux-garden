@@ -320,6 +320,21 @@ public:
         checkOffer();
 #endif
     }
+    Q_INVOKABLE void checkSetupOffer(bool active) {
+#ifdef HOME_DEVICE
+        // Only the focused owner guide polls. Leave the guide and its focus
+        // alone on absent or unrelated offers, including during a VT switch.
+        if (state!="missing" && state!="installFailed" && state!="approvalExpired") return;
+        if (!active) return probe.cancel();
+        if (!canInstall()) return;
+        probe.request("STATUS\n",[this,request=generation,prior=state](const QByteArray &reply) {
+            if (request!=generation || state!=prior || !canInstall() || tvAvailable()) return;
+            if (approval.accept(role,client,generation,reply)) tickApproval();
+        });
+#else
+        Q_UNUSED(active)
+#endif
+    }
     Q_INVOKABLE bool approvedFor(const QString &app,const QString &id) const {
 #ifdef HOME_DEVICE
         return state=="approved" && app==role && id==client &&

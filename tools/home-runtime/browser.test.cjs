@@ -436,14 +436,32 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
       return [style.backgroundColor, style.color];
     });
   await files.waitFor();
-  // Halfway from Qt's dawn stop (05:45) to daylight (08:30).
+  // Move the clock while a preset is selected. Returning to Local time
+  // should submit only the new sky to Plasma, even before the next tick.
+  await page.clock.setFixedTime(new Date(2026, 5, 2, 0, 0));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('main[data-light="midnight"]').waitFor();
   await light.selectOption('Night');
+  await page.locator('main[data-light="night"]').waitFor();
+  await page.evaluate(() => {
+    window.skyChanges = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) window.skyChanges.push(record.oldValue);
+    });
+    observer.observe(document.querySelector('main'), {
+      attributes: true,
+      attributeOldValue: true,
+      attributeFilter: ['data-light'],
+    });
+  });
+  // Halfway from Qt's dawn stop (05:45) to daylight (08:30).
   await page.clock.setFixedTime(new Date(2026, 5, 2, 7, 7, 30));
   await light.selectOption('Local time');
   await page.waitForFunction(() =>
     getComputedStyle(document.querySelector('section[aria-label="Files"]'))
       .backgroundColor === 'rgb(73, 76, 70)',
   );
+  assert.deepEqual(await page.evaluate(() => window.skyChanges), ['night']);
   for (const [period, mood] of Object.entries(palettes)) {
     await light.selectOption(mood.name);
     await page.locator('main[data-light="' + period + '"]').waitFor();

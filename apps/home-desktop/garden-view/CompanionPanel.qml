@@ -57,6 +57,19 @@ C.Popup {
     readonly property bool canSetup:television && (status==="missing" || status==="installFailed" || expired) &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
+    property int setupChecks:0
+    readonly property int setupCheckLimit:60
+    readonly property bool waitingForApproval:showingSetup && canSetup && opened && host.active && setupCheck.activeFocus
+    onWaitingForApprovalChanged:if (!waitingForApproval) appHandoff?.checkSetupOffer(false)
+    Timer {
+        interval:3000; repeat:true; triggeredOnStart:true
+        running:panel.waitingForApproval && panel.setupChecks<panel.setupCheckLimit
+        onTriggered:{
+            if (!running) return
+            ++panel.setupChecks
+            appHandoff.checkSetupOffer(true)
+        }
+    }
     readonly property bool running:television && status==="running"
     readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
     readonly property bool canResume:running && !!appHandoff?.canResume
@@ -394,7 +407,8 @@ C.Popup {
                 }
                 Ink {
                     width:parent.width; color:panel.host.quietInk
-                    text:"After installation, return to Ctrl+Alt+F2 and sign out."
+                    text:(panel.setupChecks<panel.setupCheckLimit ? "Home checks automatically. " : "Choose Check approval to check again. ")+
+                         "After installation, return to Ctrl+Alt+F2 and sign out."
                 }
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"
@@ -552,6 +566,7 @@ C.Popup {
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             onClicked:{
                                 if (!panel.canSetup || !panel.host.active || !panel.opened) return
+                                panel.setupChecks=0
                                 panel.showingSetup=true
                                 view.contentY=0
                                 panel.focusTV()

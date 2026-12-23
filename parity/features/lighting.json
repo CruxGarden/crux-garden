@@ -172,6 +172,55 @@
       "require": [],
       "test": "motion",
       "expect": "On device, interrupt a light transition and verify it starts from the visible color. With reduced motion, verify the new preset appears immediately."
+    },
+    {
+      "id": "AC-lighting-6",
+      "level": "logic",
+      "require": "all",
+      "test": "solar",
+      "expect": "Follow the same eased sky between presets from Midnight through Dawn and Daylight to Twilight, Night and back to Midnight.",
+      "expected": [
+        [
+          "midnight",
+          "night",
+          0.5
+        ],
+        [
+          "night",
+          "dawn",
+          0.5
+        ],
+        [
+          "dawn",
+          "day",
+          0.15625
+        ],
+        [
+          "dawn",
+          "day",
+          0.5
+        ],
+        [
+          "day",
+          "day",
+          1
+        ],
+        [
+          "day",
+          "twilight",
+          0.84375
+        ],
+        [
+          "twilight",
+          "night",
+          0.5
+        ],
+        [
+          "night",
+          "midnight",
+          0.5
+        ]
+      ]
     }
   ]
 }

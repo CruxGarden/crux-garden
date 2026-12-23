@@ -62,6 +62,11 @@
 #endif
 #endif
 
+#if defined(Q_OS_WIN) && !defined(HOME_GARDEN_TRIAL)
+#include <windows.h>
+#include <shobjidl.h>
+#endif
+
 #ifdef Q_OS_MACOS
 bool reducedMotion();
 #else
@@ -77,6 +82,19 @@ static void setHomeName(QCoreApplication &app) {
 }
 
 int main(int argc, char **argv) {
+#if defined(Q_OS_WIN) && !defined(HOME_GARDEN_TRIAL)
+    // Match the per-user Start menu shortcut before Qt creates any windows.
+    const HRESULT identity=SetCurrentProcessExplicitAppUserModelID(L"garden.crux.Home");
+    for (int i=1; i<argc; ++i) {
+        if (std::strcmp(argv[i],"--check-windows-identity")) continue;
+        if (argc!=3 || i!=1 || FAILED(identity)) return 40;
+        PWSTR actual=nullptr;
+        const bool matches=SUCCEEDED(GetCurrentProcessExplicitAppUserModelID(&actual)) &&
+                           actual && QString::fromWCharArray(actual)==QString::fromLatin1(argv[2]);
+        CoTaskMemFree(actual);
+        return matches ? 0 : 40;
+    }
+#endif
     // Validate before Qt consumes arguments or another probe selects a profile.
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     bool topicSeed=false, topicReopen=false;

@@ -112,7 +112,6 @@ function App() {
   useEffect(() => {
     if (mode !== 'Local time') return;
     const refresh = () => tick(localHour());
-    refresh();
     const timer = setInterval(refresh, 60000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -324,7 +323,15 @@ function App() {
       <header>
         <span>Crux Garden</span>
         <div className="atmosphere">
-          <LightingPicker mode={mode} onChange={setMode} />
+          <LightingPicker
+            mode={mode}
+            onChange={(next) => {
+              // Commit the clock and mode together so Plasma never starts
+              // a transition to the hour when the last preset was chosen.
+              if (next === 'Local time') tick(localHour());
+              setMode(next);
+            }}
+          />
           {picker}
         </div>
         {garden && <Household token={key} />}

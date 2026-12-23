@@ -2,7 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import source from '../../home-scene/plasma.frag';
 import moods from '../../home-scene/lighting.json';
 import { weatherInputs, type Weather } from './Weather';
-import solar from './solar.json';
+import solar from '../../home-scene/solar.json';
 
 type Light = keyof typeof moods;
 const stops = solar as [number, Light][];

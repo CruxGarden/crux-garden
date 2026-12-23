@@ -78,7 +78,8 @@ private struct Explorer: View {
     let sample: Sample
     @AppStorage("home.light") private var mood = "night"
     @AppStorage("home.weather") private var weather = GardenWeather.clear
-    private var style: LightingStyle { LightingStyle.resolve(mood, weather) }
+    @State private var localHour = LightingStyle.clockHour()
+    private var style: LightingStyle { LightingStyle.resolve(mood, weather, localHour: localHour) }
     private var quiet: Color { style.color(\.quiet) }
     private var panel: Color { style.color(\.panel) }
     @State private var nav: GardenNavigation
@@ -219,6 +220,7 @@ private struct Explorer: View {
                 }
             }
         }
+        .modifier(LocalLightingClock(mood: mood, hour: $localHour))
         .fullScreenCover(isPresented:$connected){LinkedHome().preferredColorScheme(.dark)}
         .confirmationDialog("Move to Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role:.destructive) { nav.trashCurrent() }

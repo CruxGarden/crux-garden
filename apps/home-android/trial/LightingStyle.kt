@@ -15,12 +15,17 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** Resolved sRGB surfaces from Qt. Panel colors already include their backdrop. */
-internal class LightingStyle(data: JSONObject, weather: GardenWeather) {
-    val name = data.getString("name")
-    val light = FloatArray(6) { data.getJSONArray("light").getDouble(it).toFloat() }
-    private val colors = if (weather == GardenWeather.CLEAR) data
-        else data.getJSONObject("weather").getJSONObject(weather.name.lowercase())
-    private fun color(key: String) = Color.parseColor("#" + colors.getString(key))
+internal class LightingStyle(data: JSONObject, weather: GardenWeather, private val blend: SolarBlend) {
+    private fun inputs(row: JSONObject) = FloatArray(6) { row.getJSONArray("light").getDouble(it).toFloat() }
+    private fun palette(row: JSONObject, weather: GardenWeather) = if (weather == GardenWeather.CLEAR) row
+        else row.getJSONObject("weather").getJSONObject(weather.name.lowercase())
+    private val first = data.getJSONObject(blend.first)
+    private val last = data.getJSONObject(blend.last)
+    val light = blend.scene(inputs(first), inputs(last))
+    private val start = palette(first, weather)
+    private val end = palette(last, weather)
+    private fun color(key: String) = Color.BLACK or blend.rgb(
+        start.getString(key).toInt(16), end.getString(key).toInt(16))
     val panel = color("panel")
     val field = color("field")
     val ink = color("ink")
@@ -41,6 +46,31 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather) {
     private val segments = fills(field)
     private val text = label(ink)
     private val secondary = label(quiet)
+
+    // Update the mounted controls without rebuilding forms, dismissing reviews or moving focus.
+    fun replace(previous: LightingStyle, view: View) {
+        (view.background as? GradientDrawable)?.let { fill ->
+            val colors = fill.color
+            when {
+                colors === previous.buttons -> fill.setColor(buttons)
+                colors === previous.segments -> fill.setColor(segments)
+                colors?.defaultColor == previous.panel -> fill.setColor(panel)
+                colors?.defaultColor == previous.field -> fill.setColor(field)
+            }
+        }
+        if (view is TextView) {
+            val colors = view.textColors
+            when {
+                colors === previous.text -> view.setTextColor(text)
+                colors === previous.secondary -> view.setTextColor(secondary)
+                colors.defaultColor == previous.ink -> view.setTextColor(ink)
+                colors.defaultColor == previous.quiet -> view.setTextColor(quiet)
+            }
+            if (view is CheckBox) view.buttonTintList = ColorStateList.valueOf(ink)
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) replace(previous, view.getChildAt(i))
+        view.invalidate()
+    }
 
     fun control(view: View, radius: Int = 24, segmented: Boolean = false) {
         view.setDefaultFocusHighlightEnabled(false)

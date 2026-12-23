@@ -1,6 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $target = Join-Path $env:RUNNER_TEMP 'Home test install'
+$programs = [Environment]::GetFolderPath('Programs')
+$shortcut = Join-Path $programs 'Crux Garden Home.lnk'
+if (Test-Path -LiteralPath $shortcut) { throw 'Expected a clean per-user Start menu for the Home installer test' }
 $compiler = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
 $marker = Join-Path $env:LOCALAPPDATA 'Home-test-marker'
 $version = (Get-Content build/VERSION -Raw).Trim()
@@ -29,6 +32,19 @@ if ($env:HOME_CHANNEL -eq 'preview') {
         signtool.exe verify /pa $file
     }
 }
+function Test-HomeIdentity {
+    if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Missing per-user Home shortcut' }
+    $shell = New-Object -ComObject Shell.Application
+    $item = $shell.NameSpace($programs).ParseName('Crux Garden Home.lnk')
+    $appId = $item.ExtendedProperty('System.AppUserModel.ID')
+    if ($appId -cne 'garden.crux.Home') { throw 'Incorrect Start menu AppUserModelID' }
+    $executable = Join-Path $target 'bin\crux-home.exe'
+    if ($item.GetLink.Path -ne $executable) { throw 'Incorrect Home shortcut target' }
+    # Check the process identity without opening a profile or posting a notification.
+    $check = Start-Process $executable -ArgumentList '--check-windows-identity', $appId -Wait -PassThru
+    if ($check.ExitCode -ne 0) { throw 'Installed process and shortcut identities differ' }
+    Write-Host "Verified Start menu and process AppUserModelID $appId"
+}
 function Install-HomeTest($path, $expected, $source) {
     python -B -c 'import sys; sys.path.insert(0, "apps/home-desktop"); import home_update; home_update.check_windows_version(*sys.argv[1:])' $path $expected
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $target + '"'
@@ -39,6 +55,7 @@ function Install-HomeTest($path, $expected, $source) {
     $hash = (Get-FileHash "$target/bin/crux-home.exe").Hash
     if ($hash -ne (Get-FileHash "$source/bin/crux-home.exe").Hash) { throw "Unexpected executable for $expected" }
     Write-Host "Installed Home $installed SHA256 $hash"
+    Test-HomeIdentity
     $check = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-scene' -Wait -PassThru
     if ($check.ExitCode -ne 0) { throw "Installed scene failed with $($check.ExitCode)" }
     $service = Start-Process (Join-Path $target 'bin/crux-home.exe') -ArgumentList '--check-home-service' -Wait -PassThru
@@ -99,6 +116,7 @@ try {
     Install-HomeTest $baseline '0.1.0' 'baseline-stage'
     $result = Start-Process "$target/unins000.exe" -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
     if ($result.ExitCode -ne 0 -or (Test-Path "$target/bin/crux-home.exe")) { throw 'Uninstall failed' }
+    if (Test-Path -LiteralPath $shortcut) { throw 'Uninstall left the Home shortcut behind' }
 } finally {
     if ($thumb) { Remove-Item "Cert:\CurrentUser\My\$thumb" -DeleteKey }
 }

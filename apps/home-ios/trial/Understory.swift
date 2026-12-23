@@ -5,15 +5,14 @@ import SwiftUI
 /// blend an extra veil of scene color into a panel or control.
 struct LightingStyle: Decodable {
   struct Swatch: Decodable {
-    let color: Color
+    let rgb: UInt32
     init(from decoder: Decoder) throws {
       let input = try decoder.singleValueContainer()
       let hex = try input.decode(String.self)
       guard hex.count == 6, let value = UInt32(hex, radix: 16) else {
         throw DecodingError.dataCorruptedError(in: input, debugDescription: "Expected RRGGBB")
       }
-      color = Color(.sRGB, red: Double(value >> 16) / 255,
-                    green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+      rgb = value
     }
   }
   struct Palette: Decodable {
@@ -23,8 +22,9 @@ struct LightingStyle: Decodable {
     let rain, storm, snow: Palette
   }
   let name: String
-  let light: [Float]
+  private(set) var light: [Float]
   private var colors: Palette
+  private var transition: (SolarBlend, Palette)?
   private let weather: Weather
   private enum CodingKeys: CodingKey { case name, light, weather }
 
@@ -36,7 +36,17 @@ struct LightingStyle: Decodable {
     weather = try data.decode(Weather.self, forKey: .weather)
   }
 
-  static let keys = ["dawn", "day", "twilight", "night", "midnight"]
+  private static let stops: [SolarStop] = {
+    guard let url = Bundle.main.url(forResource: "solar", withExtension: "json"),
+      let source = try? Data(contentsOf: url),
+      let rows = try? JSONDecoder().decode([SolarStop].self, from: source),
+      rows.first?.hour == 0, rows.last?.hour == 24,
+      zip(rows, rows.dropFirst()).allSatisfy({ $0.hour < $1.hour }),
+      rows.allSatisfy({ all[$0.key] != nil })
+    else { preconditionFailure("The app requires a complete solar.json") }
+    return rows
+  }()
+  private static let keys = ["dawn", "day", "twilight", "night", "midnight"]
   static let all: [String: LightingStyle] = {
     guard let url = Bundle.main.url(forResource: "lighting", withExtension: "json"),
       let source = try? Data(contentsOf: url),
@@ -47,18 +57,60 @@ struct LightingStyle: Decodable {
   }()
   static let night = all["night"]!
 
-  static func resolve(_ key: String, _ weather: GardenWeather) -> LightingStyle {
-    var style = all[key] ?? night
+  private func palette(_ weather: GardenWeather) -> Palette {
     switch weather {
-    case .clear: break
-    case .rain: style.colors = style.weather.rain
-    case .storm: style.colors = style.weather.storm
-    case .snow: style.colors = style.weather.snow
+    case .clear: colors
+    case .rain: self.weather.rain
+    case .storm: self.weather.storm
+    case .snow: self.weather.snow
+    }
+  }
+
+  static func clockHour() -> Double {
+    let parts = Calendar.autoupdatingCurrent.dateComponents([.hour, .minute, .second], from: Date())
+    return Double(parts.hour!) + Double(parts.minute!) / 60 + Double(parts.second!) / 3600
+  }
+
+  static func resolve(_ key: String, _ weather: GardenWeather, localHour: Double) -> LightingStyle {
+    let mode = GardenLighting.allCases.first { $0.key == key } ?? .night
+    let blend = SolarBlend(stops, hour: mode.hour(localHour: localHour))
+    let end = all[blend.last]!
+    var style = blend.fraction == 1 ? end : all[blend.first]!
+    style.colors = style.palette(weather)
+    if blend.first != blend.last && blend.fraction > 0 && blend.fraction < 1 {
+      style.light = blend.scene(style.light, end.light)
+      style.transition = (blend, end.palette(weather))
     }
     return style
   }
 
-  func color(_ key: KeyPath<Palette, Swatch>) -> Color { colors[keyPath: key].color }
+  func color(_ key: KeyPath<Palette, Swatch>) -> Color {
+    let start = colors[keyPath: key].rgb
+    let value = transition.map { $0.0.rgb(start, $0.1[keyPath: key].rgb) } ?? start
+    return Color(.sRGB, red: Double(value >> 16) / 255,
+                 green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255)
+  }
+}
+
+struct LocalLightingClock: ViewModifier {
+  let mood: String
+  @Binding var hour: Double
+  @Environment(\.scenePhase) private var phase
+  private var following: Bool { phase == .active && mood == GardenLighting.local.key }
+
+  func body(content: Content) -> some View {
+    content
+      .task(id: following) {
+        guard following else { return }
+        while !Task.isCancelled {
+          hour = LightingStyle.clockHour()
+          do { try await Task.sleep(for: .seconds(60)) } catch { return }
+        }
+      }
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+        if following { hour = LightingStyle.clockHour() }
+      }
+  }
 }
 
 /// One background renderer for all the paired views. SwiftUI owns the controls.

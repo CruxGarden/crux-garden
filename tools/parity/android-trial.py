@@ -18,6 +18,9 @@ SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
+# Stop inside the trial so the owner and AVD finally blocks can still run.
+FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY
+DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
 def devices():
@@ -25,6 +28,8 @@ def devices():
 
 
 def call(*args):
+    if time.monotonic() >= DEADLINE:
+        raise TimeoutError('Android tour deadline reached')
     return subprocess.check_output([ADB, '-s', SERIAL, *args], text=True, timeout=35).strip()
 
 
@@ -292,13 +297,14 @@ def connected(runtime, screen):
                 raise ValueError('Phone retained Calendar after denial')
             return
         check_colors('night')
-        for key in ('dawn', 'twilight', 'midnight', 'day'):
+        for key in ('dawn', 'twilight', 'midnight', 'local', 'day'):
             action('Home options')
             action('Lighting')
-            action(palettes[key]['name'])
+            action('Local time' if key == 'local' else palettes[key]['name'])
             time.sleep(.8)
             screen('lighting-' + key, 'Library', 'Dewdrop')
-            check_colors(key)
+            if key != 'local':
+                check_colors(key)
         prior_weather = 'Clear'
         for choice in ('Rain', 'Storm', 'Snow', 'Clear'):
             action('Home options')

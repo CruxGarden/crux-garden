@@ -10,10 +10,11 @@ import kotlin.math.roundToInt
 internal abstract class HouseholdPanel(
     protected val host: Activity,
     protected val owner: HomeLink,
-    protected val style: LightingStyle,
+    style: LightingStyle,
     title: String,
     close: () -> Unit
 ) : LinearLayout(host) {
+    var style = style
     protected val full = LayoutParams.MATCH_PARENT
     protected val wrap = LayoutParams.WRAP_CONTENT
     protected fun dp(n: Int) = (resources.displayMetrics.density * n).roundToInt()

@@ -14,8 +14,8 @@ compiler=(kotlinc)
 if [[ -n ${KOTLINC:-} ]]; then compiler=(bash "$KOTLINC"); fi
 mkdir "$out/assets" "$out/dex"
 cp apps/home-desktop/garden-view/sample.json "$out/assets/"
-cp apps/home-scene/plasma.frag apps/home-scene/lighting.json "$out/assets/"
-"${compiler[@]}" apps/home-android/GardenNavigation.kt "$trial"/*.kt -cp "$platform" -include-runtime -d "$out/trial.jar"
+cp apps/home-scene/plasma.frag apps/home-scene/lighting.json apps/home-scene/solar.json "$out/assets/"
+"${compiler[@]}" apps/home-android/GardenNavigation.kt apps/home-android/GardenLighting.kt "$trial"/*.kt -cp "$platform" -include-runtime -d "$out/trial.jar"
 d8 --min-api 30 --lib "$platform" --output "$out/dex" "$out/trial.jar"
 aapt package -M "$trial/AndroidManifest.xml" -A "$out/assets" -I "$platform" -F "$out/raw.apk"
 cd "$out"

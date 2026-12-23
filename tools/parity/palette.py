@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 TABLE = ROOT / 'apps/home-scene/lighting.json'
-CLOCK = ROOT / 'apps/home-web/src/solar.json'
+CLOCK = ROOT / 'apps/home-scene/solar.json'
 ORDER = ('dawn', 'day', 'twilight', 'night', 'midnight')
 
 
@@ -18,22 +18,26 @@ def read_qt(source):
         view = Path(temp) / 'PanelColors.qml'
         shutil.copyfile(source / 'tv/Palettes.js', view.with_name('Palettes.js'))
         shutil.copyfile(Path(__file__).parent / 'probes' / view.name, view)
-        output = subprocess.check_output(
+        probe = subprocess.run(
             [Path(os.environ['QT_HOST']) / 'bin/qml', view],
             env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen', 'QT_QUICK_BACKEND': 'software'},
-            stderr=subprocess.STDOUT, text=True, timeout=30)
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+        output = probe.stdout
+        if probe.returncode:
+            raise ValueError(f'Qt color probe failed: {output[-500:]}')
     record, = [line.split('PALETTE ', 1)[1] for line in output.splitlines() if 'PALETTE ' in line]
     data = json.loads(record)
     if any(i < 0 for _, i in data['stops']):
         raise ValueError('Qt uses a solar material with no matching preset')
     return (dict(zip(ORDER, data['results'], strict=True)),
-            [[hour, ORDER[i]] for hour, i in data['stops']])
+            [[hour, ORDER[i]] for hour, i in data['stops']],
+            [[ORDER[a], ORDER[b], mix] for a, b, mix in data['samples']])
 
 
 def sync(source, *, write=False):
     current = json.loads(TABLE.read_text())
     # Keep the independent WebGL/Metal scene inputs. Only Qt owns the UI colors.
-    surfaces, stops = read_qt(source)
+    surfaces, stops, samples = read_qt(source)
     expected = {
         key: dict(name=current[key]['name'], light=current[key]['light'], **colors)
         for key, colors in surfaces.items()
@@ -49,6 +53,7 @@ def sync(source, *, write=False):
             changed.append('solar schedule')
         raise ValueError(f'Home colors differ from Qt in {changed}. '
                          'Run python3 tools/parity/palette.py KIT/src --write')
+    return samples
 
 
 if __name__ == '__main__':
