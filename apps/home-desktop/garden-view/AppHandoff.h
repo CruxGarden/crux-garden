@@ -5,6 +5,7 @@
 #include "TvApproval.h"
 #include "TvClients.h"
 #include "TvFocus.h"
+#include <QSet>
 #else
 #include "GameClients.h"
 #include "RetroLibrary.h"
@@ -53,6 +54,11 @@ class AppHandoff final : public QObject {
     TvApproval::Exchange probe;
     TvApproval::Offer approval;
     QTimer reviewDeadline;
+    // Back retires the selection and any unconfirmed offer. A confirmed
+    // installation belongs to its launcher until the owner finishes.
+    TvApproval::Exchange installation;
+    QString pendingInstall;
+    QSet<QString> unseenFailures;
     bool tvChoice() const {
         return !isolated && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
             TvApproval::supported(role,client);
@@ -62,7 +68,8 @@ class AppHandoff final : public QObject {
     }
     bool canInstall() const {
 #ifdef Q_OS_LINUX
-        return tvChoice() && launched.isEmpty() && player.state()==QProcess::NotRunning && allowed();
+        return tvChoice() && pendingInstall.isEmpty() && launched.isEmpty() &&
+            player.state()==QProcess::NotRunning && allowed();
 #else
         return false;
 #endif
@@ -85,27 +92,6 @@ class AppHandoff final : public QObject {
             update("approved");
         })) return update("missing");
         update("checking");
-    }
-    void pollInstallation(quint64 request) {
-        if (request!=generation || state!="installing") return;
-        auto *watch=new QFutureWatcher<bool>(this);
-        connect(watch,&QFutureWatcher<bool>::finished,this,[this,watch,request] {
-            watch->deleteLater();
-            if (request!=generation || state!="installing") return;
-            const bool current=canInstall();
-            if (!current || watch->result()) {
-                reviewDeadline.stop();
-                return update(current ? "ready" : "unavailable");
-            }
-            QTimer::singleShot(2000,this,[this,request]{ pollInstallation(request); });
-        });
-        QPromise<bool> job;
-        watch->setFuture(job.future());
-        QThreadPool::globalInstance()->start([job=std::move(job),key=client]() mutable {
-            job.start();
-            job.addResult(TvClients::available(key));
-            job.finish();
-        });
     }
     void openTv(const QString &game={}) {
         if (!allowed() || !tvAvailable()) return update("missing");
@@ -231,7 +217,6 @@ public:
         connect(&reviewDeadline,&QTimer::timeout,this,[this] {
             approval={};
             if (state=="approved") update("missing");
-            else if (state=="installing") update("installFailed");
         });
         TvSession::watch(&player,this,[this](bool ok) {
             const auto prior=std::exchange(launched,{});
@@ -315,6 +300,8 @@ public:
             if (request==generation) update(ready && allowed() ? "ready" : "missing");
         });
 #else
+        if (tvChoice() && client==pendingInstall) return update("installing");
+        if (tvChoice() && unseenFailures.remove(client)) return update("installFailed");
         if (tvAvailable()) return update("ready");
         checkOffer();
 #endif
@@ -336,21 +323,21 @@ public:
         if (!approvedFor(role,client)) { approval={}; return update("installFailed"); }
         const auto command=approval.take(role,client,generation);
         if (tvAvailable()) return update("ready");
-        // Submit now. After confirmation keep the bounded acknowledgment
-        // socket alive even if Back abandons this view. Never resubmit.
-        const auto request=++generation;
-        auto *install=new TvApproval::Exchange(this);
-        if (command.isEmpty() || !install->request(command,[this,request,install](const QByteArray &reply) {
-            install->deleteLater();
-            if (request!=generation || state!="installing") return;
-            if (!canInstall()) return update("unavailable");
-            if (reply!="STARTED\n") return update("installFailed");
-            reviewDeadline.start(600000);
-            pollInstallation(request);
-        })) {
-            install->deleteLater();
-            return update("installFailed");
-        }
+        // The owner replies once, after deployment. Never infer success
+        // from an early metadata file or apply this reply to another view.
+        ++generation;
+        if (command.isEmpty() || !installation.request(command,[this,key=client](const QByteArray &reply) {
+            if (pendingInstall!=key) return;
+            pendingInstall.clear();
+            const bool installed=reply=="INSTALLED\n" && TvClients::available(key);
+            if (client!=key || state!="installing" || !tvChoice()) {
+                if (!installed) unseenFailures.insert(key);
+                return;
+            }
+            if (!installed) return update("installFailed");
+            update(canInstall() ? "ready" : "unavailable");
+        })) return update("installFailed");
+        pendingInstall=client;
         update("installing");
 #endif
     }

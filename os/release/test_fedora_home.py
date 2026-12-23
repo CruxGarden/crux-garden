@@ -75,9 +75,10 @@ case "$1" in
         echo gyro-project-controls-v1; echo gyro-offline-copies-v1
         echo gyro-offline-pdf-v1; echo gyro-offline-topic-v1 ;;
       *'bash -s -- tv-install'*)
+        [[ "$*" == *'--network=none --read-only '* && "$*" == *'--tmpfs /root:'* ]]
         [[ "$*" == *'--tmpfs /var/lib/flatpak:'* && "$*" != *'-v '* ]]
-        grep -q tv-approved-install-v1
-        echo tv-approved-install-v1 ;;
+        grep -q tv-approved-install-v2
+        echo tv-approved-install-v2 ;;
       *'/opt/bluetooth.py'*)
         [[ "$*" == *'--cap-drop=ALL --user greetd'* && "$*" != *'-v '* ]]
         grep -q bluetooth-private-bus-v1

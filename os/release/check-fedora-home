@@ -60,8 +60,9 @@ timeout 75 podman run --rm --network=none --cap-drop=ALL --user greetd -i "$sdk"
 
 # Signed, local, inert app and runtime. The rootless SDK owns the entire
 # installation. There is no host mount, account, bus or external remote.
-timeout 120 podman run --rm --network=none --tmpfs /var/lib/flatpak:rw,nosuid,nodev,size=800m \
-  -i "$sdk" bash -s -- tv-install < os/poc/tests/tv-install/check | grep -Fx tv-approved-install-v1
+timeout 120 podman run --rm --network=none --read-only \
+  --tmpfs /root:rw,nosuid,nodev,size=64m --tmpfs /var/lib/flatpak:rw,nosuid,nodev,size=800m \
+  -i "$sdk" bash -s -- tv-install < os/poc/tests/tv-install/check | grep -Fx tv-approved-install-v2
 
 # Compile and check as the runner user, with only the unpacked kit mounted.
 podman run --rm --network=none --userns=keep-id -e HOME=/tmp/builder \

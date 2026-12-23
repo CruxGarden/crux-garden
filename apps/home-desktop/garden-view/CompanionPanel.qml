@@ -38,6 +38,7 @@ C.Popup {
     readonly property string status: appHandoff?.status || ""
     readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
+    property string progressClient:""
     readonly property bool checkInstall:television && (status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
@@ -61,7 +62,8 @@ C.Popup {
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
         if (approved) return "The owner approved this download for the shared TV."
-        if (installing) return "Downloading and installing "+labels[client]+" on this TV…"
+        if (installing) return "Press Back to leave. Installation will continue. Return here to check progress."
+        if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
         if (status==="failed") return "Couldn’t open "+labels[client]+". Check your installation."
@@ -113,7 +115,8 @@ C.Popup {
     }
     function focusTV() {
         if (!television || !opened || !host.active) return
-        if (installing || (!games && status==="checking")) {
+        if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
+        else if (!games && (installing || status==="checking")) {
             view.contentY=0
             view.forceActiveFocus(Qt.TabFocusReason)
         } else if (reviewingInstall) installCancel.forceActiveFocus(Qt.TabFocusReason)
@@ -130,9 +133,26 @@ C.Popup {
             reveal(tvGames)
         } else action.forceActiveFocus(Qt.TabFocusReason)
     }
+    // A status reply can arrive between a D-pad move and the next layout.
+    // Move to the new action only if the viewer stayed on the same control.
+    function focusAfterCheck(source) {
+        const selection=client
+        Qt.callLater(()=>{
+            if (panel.opened && panel.host.active && panel.client===selection &&
+                source?.activeFocus && action.visible && action.enabled)
+                action.forceActiveFocus(Qt.TabFocusReason)
+        })
+    }
     onRunningChanged:focusTV()
     onApprovedChanged:if (!approved && reviewingInstall) back()
-    onInstallingChanged:if (opened && television) Qt.callLater(focusTV)
+    onInstallingChanged:{
+        const sameClient=progressClient===client
+        progressClient=installing ? client : ""
+        if (!opened || !television || !host.active) return
+        if (installing) focusTV()
+        else if (games && sameClient && (status==="ready" || status==="installFailed"))
+            focusAfterCheck(options.itemAt(current))
+    }
     onClientChanged:reviewingInstall=false
     onRoleChanged:reviewingInstall=false
     onCanResumeChanged:if (running) focusTV()
@@ -141,7 +161,7 @@ C.Popup {
         reviewingInstall=false
         if (retry || status==="changed" || approved || installing) forgetGames()
         if (interrupted || status==="failed" || status==="changed") focusTV()
-        else if (!games && view.activeFocus && status!=="checking") Qt.callLater(focusTV)
+        else if (!games && view.activeFocus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
     Connections {
@@ -182,7 +202,7 @@ C.Popup {
         open()
     }
     function choose(i) {
-        if (running || installing || i<0 || i>=choices.length) return
+        if (running || i<0 || i>=choices.length) return
         reviewingInstall=false
         if (current!==i) {
             forgetGames()
@@ -315,22 +335,21 @@ C.Popup {
                     anchors.right:parent.right
                     text:"Back"; centered:true
                     onClicked:panel.back()
-                    KeyNavigation.down:panel.reviewingInstall ? installCancel : panel.installing ? null :
-                        panel.running ? resumeButton : panel.games ? options.itemAt(panel.current) : action
+                    KeyNavigation.down:panel.reviewingInstall ? installCancel : panel.running ? resumeButton :
+                        panel.games ? options.itemAt(panel.current) : panel.installing ? null : action
                 }
             }
             Column {
-                visible:panel.reviewingInstall || panel.installing
+                visible:panel.reviewingInstall
                 enabled:visible
                 width:body.width; spacing:14
                 Ink {
                     width:parent.width; font.pixelSize:panel.host.sky.topicTitle
-                    text:panel.installing ? panel.helper : "Install "+panel.labels[panel.client]+"?"
+                    text:"Install "+panel.labels[panel.client]+"?"
                 }
                 Ink {
                     width:parent.width
-                    text:panel.installing ? "When installation finishes, choose Open to start the app." :
-                        "The owner approved this third-party app. Home will download the app and its required files. Everyone using this TV can open it."
+                    text:"The owner approved this third-party app. Home will download the app and its required files. Everyone using this TV can open it."
                 }
                 Choice {
                     id:installCancel; objectName:"companionInstallCancel"
@@ -368,7 +387,7 @@ C.Popup {
                 }
             }
             Item {
-                visible:!panel.running && !panel.reviewingInstall && !panel.installing
+                visible:!panel.running && !panel.reviewingInstall
                 enabled:visible
                 width:body.width
                 height:Math.max(list.height,details.y+details.height)
@@ -413,11 +432,12 @@ C.Popup {
                         x:20; y:20+swap.offset; opacity:swap.progress
                         width:parent.width-40; spacing:panel.listing ? 9 : 14
                         Ink {
-                            visible:panel.games
-                            text:panel.labels[panel.client] || ""; width:parent.width
+                            visible:panel.games || panel.installing
+                            text:panel.installing ? "Installing "+panel.labels[panel.client]+"…" : panel.labels[panel.client] || ""
+                            width:parent.width
                             font.pixelSize:panel.host.sky.topicTitle
                         }
-                        Ink { width:parent.width; visible:!panel.listing && !panel.approved && !panel.checkInstall; text:panel.descriptions[panel.client] || "" }
+                        Ink { width:parent.width; visible:!panel.listing && !panel.approved && !panel.checkInstall && !panel.installing; text:panel.descriptions[panel.client] || "" }
                         LocalCode {
                             visible:television && panel.store && !!modules.length
                             objectName:"gogCode"
@@ -431,7 +451,8 @@ C.Popup {
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
-                            visible:!television || !panel.store; width:parent.width; centered:true; chosen:true
+                            visible:!television || (!panel.store && !panel.installing)
+                            width:parent.width; centered:true; chosen:true
                             text:panel.approved ? "Install "+panel.labels[panel.client] :
                                 panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
                                 panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :

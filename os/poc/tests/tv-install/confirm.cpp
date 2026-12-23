@@ -3,7 +3,6 @@
 #include "TvClients.h"
 #include <QCoreApplication>
 #include <QEventLoop>
-#include <QThread>
 #include <unistd.h>
 
 int main(int argc,char **argv) {
@@ -28,13 +27,10 @@ int main(int argc,char **argv) {
     const auto accepted=offer.take("games","heroic",2);
     if (accepted.isEmpty() || !offer.take("games","heroic",2).isEmpty()) return 3;
     if (ask(QByteArray(accepted).replace("heroic","steam"))!="DENIED\n") return 4;
-    if (ask(accepted)!="STARTED\n") return 5;
-    // An accepted request is not a completed deployment. Check Home can
-    // discover the new entry as the shared account, without launching it.
-    QDeadlineTimer installed(30000);
-    while (!TvClients::available("heroic")) {
-        if (installed.hasExpired()) return 7;
-        QThread::msleep(100);
-    }
+    const bool failure=qEnvironmentVariableIsSet("CRUX_PRIVATE_INSTALL_FAILURE");
+    const auto completion=ask(accepted);
+    if (completion!=(failure ? "FAILED\n" : "INSTALLED\n")) return 5;
+    // The final reply must follow a deployment Home can discover immediately.
+    if (TvClients::available("heroic")==failure) return 7;
     return 0;
 }

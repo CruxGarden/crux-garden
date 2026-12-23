@@ -561,7 +561,7 @@ This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth
 
 Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
 
-The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). If the owner approved a new install, choose the client within three minutes, select **Check again** if needed, then **Install**. Confirm with the D-pad and OK. Back leaves an accepted install running. Choose **Open** separately once it finishes.
+The owner first [sets up supported apps](../../os/poc/README.md#optional-game-and-media-clients-on-tv). If the owner approved a new install, choose the client within three minutes, select **Check again** if needed, then **Install**. Confirm with the D-pad and OK. Back leaves an accepted install running. You can use another installed launcher while you wait. Return to the same client to see its status. Select **Open** to launch or **Check again** if installation could not be confirmed.
 
 Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 

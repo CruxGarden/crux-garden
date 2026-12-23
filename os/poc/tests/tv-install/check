@@ -25,11 +25,14 @@ printf '[Application]\nname=com.heroicgameslauncher.hgl\nruntime=org.example.Tes
 flatpak build-export --arch="$arch" --gpg-sign="$key" --runtime repo runtime stable
 flatpak build-export --arch="$arch" --gpg-sign="$key" repo app stable
 flatpak build-update-repo --gpg-sign="$key" repo
-flatpak remote-add --system --gpg-import=pub.gpg flathub "file://$work/repo"
+# Import the test repository's signing key through a .flatpakrepo file.
+printf '[Flatpak Repo]\nTitle=Fixture\nUrl=file://%s/repo\nGPGKey=%s\n' \
+    "$work" "$(base64 -w0 pub.gpg)" > fixture.flatpakrepo
+flatpak remote-add --system --from flathub "$work/fixture.flatpakrepo"
 
 # The application and runtime contain only text. Substitute a signed local
 # source and drive the actual owner prompt without typing any credentials.
-timeout 75 python3 -IB - <<'PY'
+timeout 90 env -i PATH=/usr/bin:/bin HOME=/root LANG=C.UTF-8 python3 -IB - <<'PY'
 from pathlib import Path
 import pwd
 import runpy
@@ -37,7 +40,8 @@ import subprocess
 from unittest.mock import patch
 
 values = runpy.run_path('/opt/approve-client')['install'].__globals__
-values['URLS'] = {(Path.cwd() / 'repo').as_uri()}
+repo = Path.cwd() / 'repo'
+values['URLS'] = {repo.as_uri()}
 values['LIFETIME'] = 30
 account = pwd.getpwnam('greetd')
 assert account.pw_uid and account.pw_gid
@@ -60,25 +64,48 @@ assert key == 'heroic' and 'shared=network;' in lines
 assert any(item.startswith('runtime/org.example.TestRuntime/') for item in lines)
 assert not app.exists() and not sock.exists()
 values['review'] = owner_review
-def consent(prompt):
-    return 'INSTALL heroic' if 'INSTALL heroic' in prompt else ''
-# Wait for the owner review before the unprivileged process opens the socket.
-process = subprocess.Popen(['/bin/bash', '-ec', '''
-    for i in {1..500}; do
-        if [[ -S /run/crux-client-approval/offer ]]; then exec /opt/confirm; fi
-        sleep .05
-    done
-    exit 8
-'''], cwd='/', env={'PATH':'/usr/bin:/bin', 'CRUX_PRIVATE_INSTALL_TEST':'1'},
-    user=account.pw_uid, group=account.pw_gid, extra_groups=[])
-try:
-    with patch('builtins.input', side_effect=consent):
-        assert values['install']('heroic')
-    assert process.wait(timeout=35) == 0, process.returncode
-    assert not sock.exists() and (app/'files/share/fixture').read_text() == 'dummy\n'
-finally:
-    if process.poll() is None:
-        process.kill()
-        process.wait()
-print('tv-approved-install-v1')
+def confirm(*, interrupted):
+    env = {'PATH':'/usr/bin:/bin', 'CRUX_PRIVATE_INSTALL_TEST':'1'}
+    if interrupted:
+        env['CRUX_PRIVATE_INSTALL_FAILURE'] = '1'
+
+    def consent(prompt):
+        # Lose the source after resolution. The TV must see FAILED before
+        # any retry, even though an owner and a viewer both said yes.
+        if interrupted:
+            repo.rename(repo.with_name('offline'))
+        return 'INSTALL heroic' if 'INSTALL heroic' in prompt else ''
+
+    # The TV user must independently discover and accept the offer.
+    process = subprocess.Popen(['/bin/bash', '-ec', '''
+        for i in {1..500}; do
+            if [[ -S /run/crux-client-approval/offer ]]; then exec /opt/confirm; fi
+            sleep .05
+        done
+        exit 8
+    '''], cwd='/', env=env, user=account.pw_uid, group=account.pw_gid, extra_groups=[])
+    try:
+        with patch('builtins.input', side_effect=consent):
+            try:
+                result = values['install']('heroic')
+            except values['Refused'] as error:
+                assert interrupted and 'Installation failed' in str(error), str(error)
+            else:
+                assert result and not interrupted
+        assert process.wait(timeout=35) == 0, process.returncode
+        assert not sock.exists()
+        if interrupted:
+            assert not app.exists()
+        else:
+            assert (app/'files/share/fixture').read_text() == 'dummy\n'
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        if interrupted and not repo.exists():
+            repo.with_name('offline').rename(repo)
+
+confirm(interrupted=True)
+confirm(interrupted=False)
+print('tv-approved-install-v2')
 PY

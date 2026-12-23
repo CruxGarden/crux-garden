@@ -14,10 +14,11 @@ static bool writeFile(const QString &path,const QByteArray &contents) {
 }
 
 #ifdef Q_OS_LINUX
+enum class Peer { Normal, Cancel, Stall, Delayed };
 // Neither endpoint reaches the system socket. Exercise the exact framing,
 // including the write-side EOF required before the owner reads a request.
 static bool exchange(const QByteArray &command,const QByteArray &reply,const QByteArray &expected,
-                     bool cancel=false,bool stall=false) {
+                     Peer peer=Peer::Normal) {
     int pair[2];
     if (::socketpair(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0,pair)!=0) return false;
     if (TvApproval::rootPeer(pair[0])!=(::geteuid()==0)) return false;
@@ -39,9 +40,27 @@ static bool exchange(const QByteArray &command,const QByteArray &reply,const QBy
     };
     if (!send(reply.left(3))) return false;
     QCoreApplication::processEvents();
-    if (completed || !send(reply.mid(3))) return false;
-    if (!stall) ::shutdown(pair[1],SHUT_WR);
-    if (cancel) {
+    if (completed) return false;
+    const auto finish=[&]{
+        if (!send(reply.mid(3))) return false;
+        return peer==Peer::Stall || ::shutdown(pair[1],SHUT_WR)==0;
+    };
+    if (peer==Peer::Delayed) {
+        // Revisiting the launcher must not replace the original exchange
+        // or write a second command, even before the first reply is complete.
+        int duplicate[2];
+        if (::socketpair(AF_UNIX,SOCK_STREAM|SOCK_NONBLOCK|SOCK_CLOEXEC,0,duplicate)!=0) return false;
+        const bool submitted=transport.begin(duplicate[0],command,[](const QByteArray &){});
+        const auto extra=::read(duplicate[1],request,sizeof(request));
+        ::close(duplicate[1]);
+        if (submitted || extra!=0) return false;
+        // Deployment can outlast the short status deadline. Keep handling
+        // UI events while waiting for the rest of the one final reply.
+        QTimer::singleShot(TvApproval::Exchange::probeTimeout+250,Qt::PreciseTimer,&loop,[&]{
+            if (!finish()) loop.quit();
+        });
+    } else if (!finish()) return false;
+    if (peer==Peer::Cancel) {
         transport.cancel();
         QCoreApplication::processEvents();
     } else {
@@ -49,7 +68,7 @@ static bool exchange(const QByteArray &command,const QByteArray &reply,const QBy
         loop.exec();
     }
     ::close(pair[1]);
-    return completed==(cancel ? 0 : 1) && result==expected;
+    return completed==(peer==Peer::Cancel ? 0 : 1) && result==expected;
 }
 #endif
 
@@ -78,9 +97,12 @@ static bool approvals() {
     const auto command=offer.take("games","steam",9);
     if (command!="INSTALL steam "+token+"\n" || !offer.take("games","steam",9).isEmpty()) return false;
 #ifdef Q_OS_LINUX
-    if (!exchange("STATUS\n",reply,reply) || !exchange(command,"STARTED\n","STARTED\n") ||
+    if (!exchange("STATUS\n",reply,reply) || !exchange(command,"INSTALLED\n","INSTALLED\n",Peer::Delayed) ||
+        !exchange(command,"FAILED\n","FAILED\n") || !exchange(command,{},{}) ||
+        !exchange(command,"STARTED\n",{}) || !exchange(command,"INSTALLED\nFAILED\n",{}) ||
+        !exchange(command,"INSTALLED",{}) || !exchange(command,"FAILED\r\n",{}) ||
         !exchange(command,"DENIED\n","DENIED\n") || !exchange("STATUS\n",QByteArray(65,'x'),{}) ||
-        !exchange("STATUS\n",reply,{},true) || !exchange("STATUS\n",reply,{},false,true)) return false;
+        !exchange("STATUS\n",reply,{},Peer::Cancel) || !exchange("STATUS\n",reply,{},Peer::Stall)) return false;
 #endif
     return true;
 }

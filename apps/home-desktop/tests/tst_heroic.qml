@@ -37,19 +37,29 @@ Item {
         property string held:""
         property string area:""
         property int installs:0
+        property string installingClient:""
         property var offer:({valid:true})
         function select(role,id) {
             area=role
             client=id
-            status=runningClient ? "running" : held===id ? (offer.pending ? "checking" : "approved") : "ready"
+            if (runningClient) status="running"
+            else if (installingClient===id) status="installing"
+            else if (held!==id) status="ready"
+            else status=installingClient ? "missing" : offer.pending ? "checking" : "approved"
         }
         function approvedFor(role,id) {
-            return offer.valid && status==="approved" && role===area && id===client && id===held
+            return !installingClient && offer.valid && status==="approved" && role===area && id===client && id===held
         }
         function installApproved() {
             installs++
-            held=""
             status="installing"
+            installingClient=client
+            held=""
+        }
+        function finishInstall(success) {
+            const watching=client===installingClient
+            installingClient=""
+            if (watching) status=success ? "ready" : "installFailed"
         }
         function openSelected() {
             launches++
@@ -99,6 +109,7 @@ Item {
             root.appHandoff.resumptions=0
             root.appHandoff.launches=0
             root.appHandoff.installs=0
+            root.appHandoff.installingClient=""
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
         }
@@ -152,12 +163,14 @@ Item {
             compare(session.status,"installing")
             verify(!control("companionInstallConfirm").enabled)
             verify(!control("companionOpen").enabled)
-            if (data.moves) verify(!control("companion_gog").enabled)
+            verify(!control("companionOpen").visible)
+            verify(panel.helper.includes("Back") && panel.helper.includes("continue"))
+            if (data.moves) focused("companion_"+data.id)
             keyClick(Qt.Key_Select)
             compare(session.installs,1)
             compare(session.launches,0)
             compare(root.requests,0)
-            session.status="ready"
+            session.finishInstall(true)
             focused("companionOpen")
             compare(control("companionOpen").text,"Open "+data.tag)
             compare(session.launches,0)
@@ -224,7 +237,7 @@ Item {
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Select)
             compare(session.installs,1)
-            session.status="installFailed"
+            session.finishInstall(false)
             focused("companionOpen")
             compare(control("companionOpen").text,"Check again")
             verify(panel.helper.includes("owner"))
@@ -282,6 +295,109 @@ Item {
             compare(session.installs,1)
             compare(session.launches,0)
             tryCompare(sourceTile,"activeFocus",true)
+            tv()
+            for (let i=0;i<4;i++) keyClick(Qt.Key_Down)
+            focused("companion_retroarch")
+            verify(panel.installing && !control("companionOpen").visible)
+            session.finishInstall(true)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Open RetroArch")
+            compare(session.installs,1)
+            compare(session.launches,0)
+        }
+        function test_tvInstallAcrossShelves() {
+            const session=root.appHandoff
+            session.held="jellyfin"
+            tv("music")
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv("films")
+            verify(panel.installing)
+            keyClick(Qt.Key_Select)
+            compare(session.installs,1)
+            session.finishInstall(false)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            session.held="jellyfin"
+            keyClick(Qt.Key_Select)
+            compare(control("companionOpen").text,"Install Jellyfin")
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            compare(session.installs,1)
+            compare(session.launches,0)
+        }
+        function test_tvInstallOtherGames() {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            root.installed=[{id:"1",title:"Oak",installed:true}]
+            tv()
+            panel.choose(2)
+            verify(panel.installing && !control("scanHeroic").visible)
+            keyClick(Qt.Key_Down)
+            focused("companion_steam")
+            verify(!panel.installing)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused("scanSteam")
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            session.finishInstall(true)
+            wait(0)
+            verify(control("tvGames").activeFocus)
+            compare(session.launches,0)
+            keyClick(Qt.Key_Select)
+            compare(root.launched,"steam")
+        }
+        function test_tvInstallLateFocus() {
+            const session=root.appHandoff
+            session.installingClient="steam"
+            tv()
+            panel.choose(3)
+            session.finishInstall(true)
+            // Change rows before the queued layout and focus update runs.
+            panel.choose(4)
+            wait(0)
+            verify(control("companion_retroarch").activeFocus)
+            compare(session.launches,0)
+        }
+        function test_tvInstallOneAtATime() {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            session.held="steam"
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            keyClick(Qt.Key_Select)
+            verify(!panel.reviewingInstall)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Up)
+            focused("companion_heroic")
+            control("companionBack").forceActiveFocus()
+            session.finishInstall(true)
+            wait(0)
+            verify(control("companionBack").activeFocus)
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvInstallInactive() {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            tv()
+            panel.choose(2)
+            root.active=false
+            session.finishInstall(false)
+            wait(0)
+            verify(!control("companionOpen").activeFocus)
+            root.active=true
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            compare(session.launches,0)
         }
         function test_desktopIgnoresOffer() {
             root.appHandoff.held="heroic"

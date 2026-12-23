@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Installing TV apps](docs/adr/0112-tv-clients.md#single-installation-approval).** Home follows one approved install across Back and app changes. It shows a failed attempt as soon as the installer reports it and offers Open only after checking the installed app. A signed offline fixture verified failure and recovery. Each owner review still requires the administrator console. Real storefront and controller checks remain.
+
 **December 22 · [Slow Home recovery](os/poc/README.md#check-update-recovery).** Startup and offline playback checks now allow a delayed local API reply within their original deadline. Both passed with an 11-second delay. The TV app installer also counts time asleep against the owner's three-minute approval. Check the new ARM and x86 runs before qualifying a build for hardware.
 
 **December 22 · [Install a TV client](os/poc/README.md#optional-game-and-media-clients-on-tv).** The owner can review one install of Heroic, Steam, RetroArch or Jellyfin Desktop from the administrator console. The viewer has three minutes to confirm in Home and opens the app separately. A signed offline test package installed on Fedora 44. Test real packages and controller navigation on a booted TV next. Owner setup and approval still need a keyboard.

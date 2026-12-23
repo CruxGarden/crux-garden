@@ -78,8 +78,8 @@ inline int connectOwner() {
 }
 #endif
 
-// One short local exchange, never a long-running installer connection.
-// A complete reply requires EOF. Back cancels observation, never the install.
+// Each request gets one reply terminated by EOF. Only INSTALL may hold
+// the socket open while the owner deploys the reviewed transaction.
 class Exchange final : public QObject {
     using Receive=std::function<void(QByteArray)>;
 #ifdef Q_OS_LINUX
@@ -87,9 +87,12 @@ class Exchange final : public QObject {
     QTimer deadline;
     QByteArray reply;
     Receive receive;
+    bool installing=false;
     void finish(bool complete) {
         auto done=std::move(receive);
         auto message=std::move(reply);
+        if (installing && message!="INSTALLED\n" && message!="FAILED\n" && message!="DENIED\n")
+            complete=false;
         cancel();
         if (done) done(complete ? message : QByteArray{});
     }
@@ -105,9 +108,12 @@ class Exchange final : public QObject {
     }
 #endif
 public:
+    static constexpr int probeTimeout=1500;
+    static constexpr int installTimeout=600000;
     explicit Exchange(QObject *parent=nullptr) : QObject(parent) {
 #ifdef Q_OS_LINUX
         deadline.setSingleShot(true);
+        deadline.setTimerType(Qt::PreciseTimer);
         connect(&deadline,&QTimer::timeout,this,[this]{ finish(false); });
         connect(&reader,&QSocketNotifier::activated,this,[this]{ readReply(); });
 #endif
@@ -137,9 +143,9 @@ public:
 #ifdef Q_OS_LINUX
     // Takes ownership of an already-verified descriptor. Tests use a private socketpair.
     bool begin(int fd,const QByteArray &command,Receive done) {
-        cancel();
         if (fd<0) return false;
-        if (command.isEmpty() || ::send(fd,command.constData(),command.size(),MSG_NOSIGNAL|MSG_DONTWAIT)!=command.size() ||
+        if (reader.isValid() || command.isEmpty() ||
+            ::send(fd,command.constData(),command.size(),MSG_NOSIGNAL|MSG_DONTWAIT)!=command.size() ||
             ::shutdown(fd,SHUT_WR)!=0) {
             ::close(fd);
             return false;
@@ -147,7 +153,8 @@ public:
         receive=std::move(done);
         reader.setSocket(fd);
         reader.setEnabled(true);
-        deadline.start(1500);
+        installing=command.startsWith("INSTALL ");
+        deadline.start(installing ? installTimeout : probeTimeout);
         return true;
     }
 #endif

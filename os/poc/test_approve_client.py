@@ -1,6 +1,6 @@
 """No real accounts, system directories, Flatpak repositories or listening sockets."""
 
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 import io
@@ -35,6 +35,9 @@ class Peer:
         return self
 
     def __exit__(self, *args):
+        self.close()
+
+    def close(self):
         self.closed = True
 
     def getsockopt(self, level, option, size):
@@ -51,6 +54,7 @@ class Peer:
 
     def settimeout(self, seconds):
         assert 0 < seconds <= 2
+        self.timeout = seconds
 
 
 class OfferTests(unittest.TestCase):
@@ -68,13 +72,15 @@ class OfferTests(unittest.TestCase):
                 patch.object(approval.secrets, 'token_hex', return_value=TOKEN.decode()):
             return approval.serve(listener, UID, 'jellyfin', recheck)
 
-    def test_confirm_once_and_close_before_running(self):
+    def test_confirm_once_and_hold_only_the_accepted_stream(self):
         status, first, replay = Peer(b'STATUS\n'), Peer(INSTALL), Peer(INSTALL)
         verify = Mock()
-        self.assertTrue(self.send(status, first, replay, recheck=verify))
+        self.assertIs(self.send(status, first, replay, recheck=verify), first)
         self.assertEqual(status.reply, b'OFFER jellyfin ' + TOKEN + b'\n')
-        self.assertEqual(first.reply, b'STARTED\n')
-        self.assertTrue(status.closed and first.closed)
+        self.assertEqual(first.reply, b'')
+        self.assertTrue(status.closed)
+        self.assertFalse(first.closed)
+        first.close()
         self.assertFalse(replay.reply)
         verify.assert_called_once_with()
 
@@ -117,6 +123,28 @@ class OfferTests(unittest.TestCase):
             self.assertFalse(approval.serve(listener, UID, 'heroic', Mock()))
         listener.settimeout.assert_called_once_with(2)
 
+    def test_listener_removed_while_stream_and_lock_stay_until_result(self):
+        peer = Peer(INSTALL)
+        tv = SimpleNamespace(pw_uid=UID, pw_gid=UID)
+        with patch.object(approval.pwd, 'getpwnam', return_value=tv), \
+                patch.object(approval, 'DIRECTORY') as directory, \
+                patch.object(approval.os, 'open', return_value=42), \
+                patch.object(approval.os, 'fstat', return_value=SimpleNamespace(st_uid=0, st_mode=0o750)), \
+                patch.object(approval.os, 'close') as close, patch.object(approval.os, 'fchown'), \
+                patch.object(approval.os, 'fchmod'), patch.object(approval.os, 'chown'), \
+                patch.object(approval.os, 'chmod'), patch.object(approval.os.path, 'lexists', return_value=False), \
+                patch.object(approval.fcntl, 'flock') as lock, patch.object(approval.socket, 'socket') as socket, \
+                patch.object(approval, 'serve', return_value=peer), redirect_stdout(io.StringIO()):
+            with ExitStack() as lifetime:
+                self.assertIs(approval.offer('jellyfin', Mock(), lifetime), peer)
+                socket.return_value.__exit__.assert_called_once()
+                (directory / 'offer').unlink.assert_called_once_with()
+                lock.assert_called_once_with(42, approval.fcntl.LOCK_EX | approval.fcntl.LOCK_NB)
+                close.assert_not_called()
+                self.assertFalse(peer.closed)
+            self.assertTrue(peer.closed)
+            close.assert_called_once_with(42)
+
     def test_another_owner_cannot_replace_live_offer(self):
         with patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID, pw_gid=UID)), \
                 patch.object(approval, 'DIRECTORY') as directory, patch.object(approval.os, 'open', return_value=42), \
@@ -124,7 +152,8 @@ class OfferTests(unittest.TestCase):
                 patch.object(approval.os, 'close'), patch.object(approval.os, 'fchown') as chown, \
                 patch.object(approval.fcntl, 'flock', side_effect=BlockingIOError()) as lock:
             with self.assertRaises(BlockingIOError):
-                approval.offer('heroic', Mock())
+                with ExitStack() as lifetime:
+                    approval.offer('heroic', Mock(), lifetime)
             lock.assert_called_once_with(42, approval.fcntl.LOCK_EX | approval.fcntl.LOCK_NB)
             chown.assert_not_called()
             directory.__truediv__.assert_not_called()
@@ -188,7 +217,13 @@ class TransactionTests(unittest.TestCase):
             self.callbacks['ready-pre-auth'](self.transaction)
             and self.callbacks['ready'](self.transaction))
         self.review = Mock(return_value=True)
-        self.offer = Mock(side_effect=lambda key, recheck: recheck() is None)
+        self.peer = Peer(INSTALL)
+
+        def confirm(key, recheck, lifetime):
+            recheck()
+            return lifetime.enter_context(self.peer)
+
+        self.offer = Mock(side_effect=confirm)
         repository = SimpleNamespace(Flatpak=self.flatpak, GLib=self.glib)
         for item in (patch.dict('sys.modules', {'gi': Mock(), 'gi.repository': repository}),
                      patch.object(approval, 'SYSTEM', self.system), patch.object(approval, 'trusted'),
@@ -198,6 +233,8 @@ class TransactionTests(unittest.TestCase):
 
     def test_one_held_system_transaction_for_specific_stable_app(self):
         self.assertTrue(approval.install('jellyfin'))
+        self.assertEqual(self.peer.reply, b'INSTALLED\n')
+        self.assertTrue(self.peer.closed)
         self.flatpak.Transaction.new_for_installation.assert_called_once_with(self.local, None)
         self.transaction.add_install.assert_called_once_with('flathub', REF, None)
         self.transaction.run.assert_called_once_with(None)
@@ -210,6 +247,59 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(key, 'jellyfin')
         for value in (REF, RUNTIME, 'a' * 64, 'sockets=wayland;'):
             self.assertIn(value, lines)
+
+    def test_no_early_reply_and_actual_transaction_failure(self):
+        for failure in (False, RuntimeError('private error')):
+            self.peer = Peer(INSTALL)
+
+            def fail_after_confirmation(_):
+                self.assertTrue(self.callbacks['ready'](self.transaction))
+                self.assertEqual(self.peer.reply, b'')
+                self.assertFalse(self.peer.closed)
+                if failure:
+                    raise failure
+                return False
+
+            self.transaction.run.side_effect = fail_after_confirmation
+            with self.assertRaises(approval.Refused):
+                approval.install('jellyfin')
+            self.assertEqual(self.peer.reply, b'FAILED\n')
+            self.assertTrue(self.peer.closed)
+            self.assertLessEqual(self.peer.timeout, 2)
+
+    def test_real_private_stream_observes_result_and_eof_only_after_run(self):
+        for succeeds, reply in ((True, b'INSTALLED\n'), (False, b'FAILED\n')):
+            self.peer, tv = approval.socket.socketpair()
+            with tv:
+                tv.shutdown(approval.socket.SHUT_WR)
+                tv.settimeout(1)
+
+                def finish(_):
+                    self.assertTrue(self.callbacks['ready'](self.transaction))
+                    tv.setblocking(False)
+                    with self.assertRaises(BlockingIOError):
+                        tv.recv(64)
+                    tv.settimeout(1)
+                    return succeeds
+
+                self.transaction.run.side_effect = finish
+                if succeeds:
+                    self.assertTrue(approval.install('jellyfin'))
+                else:
+                    with self.assertRaises(approval.Refused):
+                        approval.install('jellyfin')
+                self.assertEqual(tv.recv(64), reply)
+                self.assertEqual(tv.recv(64), b'')
+
+    def test_tv_disconnect_does_not_cancel_or_retry_the_install(self):
+        for error in (BrokenPipeError(), TimeoutError()):
+            self.peer = Peer(INSTALL)
+            self.peer.sendall = Mock(side_effect=error)
+            self.assertTrue(approval.install('jellyfin'))
+            self.assertTrue(self.peer.closed)
+            self.peer.sendall.assert_called_once_with(b'INSTALLED\n')
+            self.assertLessEqual(self.peer.timeout, 2)
+        self.assertEqual(self.transaction.run.call_count, 2)
 
     def test_reject_unsigned_redirected_and_disabled_sources(self):
         for fn, bad in ((self.remote.get_gpg_verify, False), (self.remote.get_disabled, True),
@@ -244,7 +334,7 @@ class TransactionTests(unittest.TestCase):
         self.offer.assert_not_called()
 
     def test_reject_changed_plan_keys_or_installed_app(self):
-        def change(key, recheck):
+        def change(key, recheck, lifetime):
             self.app.get_commit.return_value = 'b' * 64
             recheck()
             return True
@@ -254,7 +344,7 @@ class TransactionTests(unittest.TestCase):
         self.assertTrue(self.offer.called)
         self.offer.reset_mock()
         self.app.get_commit.return_value = 'a' * 64
-        def replace_key(key, recheck):
+        def replace_key(key, recheck, lifetime):
             (self.system / 'repo' / 'flathub.trustedkeys.gpg').write_bytes(b'changed')
             recheck()
             return True
@@ -269,12 +359,12 @@ class TransactionTests(unittest.TestCase):
         self.offer.assert_not_called()
 
     def test_config_and_runtime_selection_frozen_after_owner_review(self):
-        def change_config(key, recheck):
+        def change_config(key, recheck, lifetime):
             (self.system / 'repo' / 'config').write_text('updated')
             recheck()
             return True
 
-        def change_subpaths(key, recheck):
+        def change_subpaths(key, recheck, lifetime):
             self.runtime.get_subpaths.return_value = ['/locale/extra']
             recheck()
             return True
