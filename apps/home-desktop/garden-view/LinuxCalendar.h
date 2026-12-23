@@ -84,32 +84,36 @@ struct Plan {
         return true;
     }
 
-    // Coalesce close deadlines on a late wake. Sleep and missed reminders
-    // belong to Home. Persist the claim before crossing the notification bus.
-    bool claim(const QString &path,qint64 now) {
-        bool due=false;
-        if (times.isEmpty() || times.first().toInteger()>now) return false;
+    // Coalesce elapsed slots and persist the claim before delivery. Return
+    // the latest original deadline, or zero if no claim was committed.
+    qint64 claim(const QString &path,qint64 now) {
+        qint64 latest=0;
         while (!times.isEmpty() && times.first().toInteger()<=now) {
-            due=times.first().toInteger()>=now-15;
+            latest=times.first().toInteger();
             times.removeFirst();
         }
-        return save(path) && due;
+        return latest && save(path) ? latest : 0;
     }
 };
 
 template<class Clock,class Notify>
 void deliverDue(const QString &path,const QString &token,Clock now,Notify notify) {
     // systemd leaves a running helper alone when the next slot elapses.
-    // Drain only slots crossed during submission. Never wait for a future
-    // slot or retry a consumed one, even if the bus failed to acknowledge it.
+    // Drain slots crossed during a claim or submission. Never wait for a
+    // future slot or retry one the bus failed to acknowledge.
     for (int i=0; i<maxSlots; ++i) {
         QLockFile lock(path+".lock");
         if (!lock.tryLock(300)) return;
         auto plan=Plan::read(path);
-        if (token!=plan.token || !plan.claim(path,now())) return;
-        // Home can reclaim or replace the generation during this call.
+        if (token!=plan.token) return;
+        const auto started=now();
+        const auto at=plan.claim(path,started);
+        if (!at) return;
+        // Sleep during a file update can expire this slot or cross another.
+        // Keep checking the same generation even after a silent claim.
         lock.unlock();
-        notify(plan.sound);
+        const auto current=now();
+        if (at<=current && at>=qMax(started,current)-15) notify(plan.sound);
         if (plan.times.isEmpty() || plan.times.first().toInteger()>now()) return;
     }
 }

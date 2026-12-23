@@ -6,7 +6,7 @@ import { Standby } from './standby.mjs';
 
 // Deliberately local fault injector. Only this harness knows the primary is
 // dead. Real household routers do not offer this guarantee across a partition.
-export async function startGateways() {
+export async function startGateways(contacts) {
   const standby = new Standby();
   const willow = await startTrial({ standby });
   let birch,
@@ -40,14 +40,17 @@ export async function startGateways() {
       signal: AbortSignal.timeout(10000),
     });
     const { url, apiKey, secret } = birch;
+    const backupUrl = willow.origin.replace('http:', 'ws:') + '/room';
     child.send({
+      contacts,
       host: { url, apiKey, secret },
-      url: willow.origin.replace('http:', 'ws:') + '/room',
+      url: backupUrl,
     });
     const [{ origin, invites }] = await first;
     standby.origin = origin;
     return {
       origin,
+      backupUrl,
       invite: (id) => invites[id],
       close,
       async crash() {

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { startTrial } from './server.mjs';
+import { createContact } from './contacts.mjs';
 import { openTrial } from './trial.mjs';
 
 async function until(fn) {
@@ -151,32 +152,43 @@ test(
   'only the disconnected seat can use a resume grant once and a normal exit revokes it',
   { timeout: 20000 },
   async (t) => {
-    const trial = await startTrial();
-    t.after(() => trial.close());
     const id = 'Rowan';
+    const home = createContact(id);
+    const other = createContact('Fern');
+    const trial = await startTrial({ contacts: { [id]: home.pin } });
+    t.after(() => trial.close());
     async function open() {
       const ws = new WebSocket(
         trial.origin.replace('http://', 'ws://') + '/room',
         { origin: trial.origin },
       );
-      await once(ws, 'open');
+      const [message] = await once(ws, 'message');
+      const { type, nonce } = JSON.parse(message);
+      assert.equal(type, 'challenge');
+      ws.identify = (msg, signer = home) => ({
+        ...msg,
+        proof: signer.prove(ws.url, nonce, msg),
+      });
       return ws;
     }
     async function exchange(ws, msg, expected) {
       const response = once(ws, 'message');
-      ws.send(JSON.stringify(msg));
+      ws.send(JSON.stringify(msg.type === 'join' ? msg : ws.identify(msg)));
       const value = JSON.parse((await response)[0]);
       assert.equal(value.type, expected);
       return value;
     }
-    async function denied(msg) {
+    async function denied(msg, signer = home) {
       const ws = await open();
       const closed = once(ws, 'close');
-      ws.send(JSON.stringify(msg));
+      ws.send(JSON.stringify(signer ? ws.identify(msg, signer) : msg));
       assert.equal((await closed)[0], 4003);
     }
-    const a = await open();
     const invitation = trial.invite(id);
+    await denied({ invitation }, null);
+    await denied({ invitation }, other);
+    const a = await open();
+    await denied(a.identify({ invitation }), null);
     await exchange(a, { invitation }, 'invited');
     const first = await exchange(
       a,
@@ -188,6 +200,9 @@ test(
     trial.disconnect(id);
     await once(a, 'close');
     await denied({ invitation });
+    await denied(reconnect, null);
+    await denied(reconnect, other);
+
     await denied({ ...reconnect, id: 'Fern' });
     const b = await open();
     const second = await exchange(

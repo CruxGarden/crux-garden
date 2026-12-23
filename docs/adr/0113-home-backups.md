@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Lost cloud receipt.** A connection reset after an immutable upload or snapshot commit can leave Home uncertain whether the service stored it. The [client](../../apps/home-desktop/garden-view/home-account.cjs) retries the same request up to three times using the original identifier. Keep refresh token rotation outside this retry loop and stop on quota refusal. The [account fixture](../../apps/home-desktop/garden-view/home-account.test.cjs) loses a receipt and returns the original snapshot on retry.
+
 **December 23 · Drive fills during backup.** If writing or flushing a new encrypted object fails, clean up the temporary file only if the path still identifies the file we opened. Check its identity after writing because exFAT can assign a different one on the first write. [Retry tests](../../apps/home-desktop/garden-view/home-backup.test.cjs) verify a replacement survives, no partial snapshot appears and a retry can reuse complete objects and restore the original bytes on a drive without hard links.
 
 **December 23 · Stop daily backups.** When a scheduled transfer starts just before Stop, allow that copy to finish. Both successful completion and a disconnected drive must leave scheduling off. The [test](../../apps/home-desktop/garden-view/home-protection.test.cjs) runs the scheduled callback before submitting Stop and checks for both a new daily timer and an hourly retry.

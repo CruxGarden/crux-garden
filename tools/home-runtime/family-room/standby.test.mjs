@@ -1,13 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openTrial } from './trial.mjs';
-import { startGateways } from './gateways.mjs';
 
 const click = (page, name) =>
   page.getByRole('button', { name, exact: true }).click();
 async function family(t, choices, policy = 'Hosted') {
-  const fixture = await startGateways();
-  const trial = await openTrial(true, fixture);
+  const trial = await openTrial(true, { standby: true });
   t.after(() => trial.close());
   const pages = [];
   for (const [i, approve] of choices.entries()) {
@@ -144,6 +142,45 @@ test(
     }
     await click(trial.pages[0], 'Willow');
     await trial.pages[0].getByText(/No permitted connection/).waitFor();
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
+  'a delayed standby offer cannot undo an organizer removal during a split',
+  { timeout: 40000 },
+  async (t) => {
+    const trial = await family(t, [true, true, true]);
+    const [owner, peer, guest] = trial.pages;
+    for (const p of trial.pages) await p.getByText(/Willow ready/).waitFor();
+    // The owner's last removal has not reached the gateway. Simulate an
+    // in-flight offer arriving on that same socket before it disconnects.
+    await owner.evaluate(() => {
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (this.url.endsWith('/room') && JSON.parse(data).type === 'remove') {
+          this.dispatchEvent(
+            new MessageEvent('message', {
+              data: JSON.stringify({ type: 'standby', ticket: 'stale' }),
+            }),
+          );
+          WebSocket.prototype.send = send;
+          return;
+        }
+        return send.call(this, data);
+      };
+    });
+    await click(owner, 'Manage people');
+    await click(owner, 'Remove Ash');
+    assert.doesNotMatch(
+      await owner.getByRole('status').innerText(),
+      /Willow ready/,
+    );
+    await trial.crash();
+    for (const p of [owner, peer, guest]) {
+      await p.getByText(/^(Invitation closed|Connection closed)$/).waitFor();
+      assert.equal(await p.locator('video').count(), 0);
+    }
     assert.deepEqual(trial.errors, []);
   },
 );

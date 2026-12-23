@@ -11,20 +11,27 @@ esac
 # The build VM has tools and root permissions the console won't have.
 # Exercise the packaged API and SQLite as the same user as the TV session.
 check_home() {
-  echo "Checking $arch Home $1" >&2
+  local started=$SECONDS
   local deadline=120
   local video=
   if [[ " $* " == *" --check-video-reader "* ]]; then video=1; fi
-  # ARM builders emulate the entire Qt and Node journey.
-  if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then deadline=480; fi
+  if [[ $arch == arm64 && $1 == --check-home-navigation ]]; then
+    deadline=480
+    # Under qemu-user the full reader pass can spend six minutes just
+    # reaching the API restart. It must still reopen all seven originals,
+    # check receipts and resume an interrupted export in the same profile.
+    if [[ -n $video ]]; then deadline=900; fi
+  fi
+  echo "Checking $arch Home $* (limit ${deadline}s)" >&2
   timeout "$deadline" podman run --rm --arch "$arch" --network=none --user greetd -w /usr/libexec/crux-home \
     -e QT_QPA_PLATFORM=offscreen -e QT_QUICK_BACKEND=software -e QT_FORCE_STDERR_LOGGING=1 \
     -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
     ${video:+-i} --entrypoint /usr/libexec/crux-home/gyro "$image" "$@" || {
       status=$?
-      echo "Home $1 failed on $arch (exit $status)" >&2
+      echo "Home $* failed on $arch after $((SECONDS - started))s (exit $status)" >&2
       exit "$status"
     }
+  echo "Checked $arch Home $* in $((SECONDS - started))s" >&2
 }
 check_home --check-scene
 check_home --check-demo

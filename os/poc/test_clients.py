@@ -303,6 +303,7 @@ if [[ " $* " == *" --check-local-setup --ai-off "* ]]; then echo "${OFF-local-se
 if [[ " $* " == *" --check-local-setup --ai-local-only "* ]]; then echo "${LOCAL-local-setup-ready-v1}"; fi
 if [[ " $* " == *" --check-media-reader "* ]]; then
     cat > frames
+    if [[ -n ${MEDIA_STATUS:-} ]]; then exit "$MEDIA_STATUS"; fi
     echo '%s'
 fi
 ''' % json.dumps(MEDIA_REPORT))
@@ -334,13 +335,23 @@ fi
                                            '--check-document-reader --check-media-reader --check-video-reader --ai-off --silent'))
             self.assertIn(f'--arch {arch} --network=none --user greetd ', startup)
             self.assertTrue(startup.endswith('/gyro fixture --check-home-navigation --check-startup --ai-off --silent'))
-            self.assertTrue(startup.startswith('480 ' if arch == 'arm64' else '120 '))
+            self.assertTrue(media.startswith('900 ' if arch == 'arm64' else '120 '), media)
+            for command in (startup, *checks):
+                self.assertTrue(command.startswith('480 ' if arch == 'arm64' else '120 '), command)
             self.assertIn(f'--arch {arch} ', probe)
             self.assertIn('--network=none ', probe)
             self.assertIn('--user greetd ', probe)
             self.assertNotIn('HOME=/tmp', probe)
             self.assertTrue(probe.endswith(f'-i --entrypoint /usr/bin/python3 fixture -IB - {arch}'))
             self.assertEqual((self.kit / 'profile.py').read_bytes(), (HERE / 'check_profile.py').read_bytes())
+
+    def test_arm_reader_timeout_stops_before_the_next_check(self):
+        self.stub_console_checks()
+        result = subprocess.run(['bash', HERE / 'check-image', 'arm64', 'fixture'],
+                                cwd=self.kit, env={**self.env, 'MEDIA_STATUS': '124'}, capture_output=True)
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn(b'--check-video-reader', result.stderr)
+        self.assertNotIn('--check-startup', (self.kit / 'probes').read_text())
 
     def test_unusable_readiness_directory_stops_packaging(self):
         self.stub_console_checks()

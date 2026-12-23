@@ -27,6 +27,12 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Who can use the invitation
+
+The harness provisions a different temporary [contact key](contacts.mjs) for each simulated Home. Each browser can request a proof from its own fixture for a known gateway. The gateway must verify both the one-use invitation and a fresh signature from the intended contact before showing the join controls. Reconnecting and transferring to Willow each require a new proof. The [contact checks](contact.test.mjs) try a forwarded invitation, another key under the same name, an old challenge and a proof intended for a different gateway.
+
+The harness stands in for trusted pairing. It holds the keys in memory for one run. All traffic stays on loopback. This demonstrates how to check a guest after the two sides already know each other. Initial contact verification, mutual identity across machines and secure transport remain separate work.
+
 ### Rehearse a whole gateway failure
 
 From this directory run `npm start -- 3 --standby` with the same LiveKit environment. In all three windows select **Hosted**, opt in to **Allow Willow to take over** and join with your preferred test tracks. Mute one guest. Once all three show **Willow ready**, press Enter in the terminal. Birch's invitation process dies and its forwarding server shuts down. After a pause the same three participants should reconnect through Willow. Mute and video choices stay in place. Try again with one guest leaving the option off. Nobody should transfer.

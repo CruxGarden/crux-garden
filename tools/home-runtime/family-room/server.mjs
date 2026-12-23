@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SupervisedRoom } from './supervisor.mjs';
+import { verified } from './contacts.mjs';
 import { startHost } from './host.mjs';
 
 export const names = [
@@ -41,7 +42,12 @@ async function bundle() {
   );
 }
 
-export async function startTrial({ backup, standby, launch = startHost } = {}) {
+export async function startTrial({
+  contacts = {},
+  backup,
+  standby,
+  launch = startHost,
+} = {}) {
   const assets = await bundle();
   const hosts = [];
   const tickets = new Map(),
@@ -108,6 +114,7 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
           video,
           allowDirect,
           allowed,
+          pin: sessions.get(id).pin,
           ticket: randomBytes(32).toString('base64url'),
         }),
       );
@@ -184,9 +191,12 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
         pulse,
         lastReply,
         waiting = false;
-      function bind(id) {
+      const nonce = randomBytes(32).toString('base64url');
+      const url = 'ws://' + address + '/room';
+      function bind(id, pin) {
         seat = {
           id,
+          pin,
           ws,
           send(message) {
             if (this.ws?.readyState === WebSocket.OPEN)
@@ -225,6 +235,7 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
         seat.timer = setTimeout(() => end(seat, 4003), 5000);
       });
       ws.on('error', () => ws.terminate());
+      ws.send(JSON.stringify({ type: 'challenge', nonce }));
       ws.on('message', (data, binary) => {
         try {
           if (binary || ws.readyState !== ws.OPEN || room.stopped)
@@ -240,6 +251,7 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
                 prior.ws ||
                 !prior.resume ||
                 prior.resume !== msg.resume ||
+                !verified(prior.pin, url, nonce, prior.id, msg) ||
                 performance.now() >= prior.expires ||
                 !room.members.has(msg.id)
               )
@@ -259,14 +271,16 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
               return;
             }
             if (standby) {
+              if (!verified(standby.pinFor(msg.id), url, nonce, msg.id, msg))
+                return reject();
               waiting = true;
               if (
                 !standby.present(
                   msg,
                   ws,
-                  ({ id, video, allowDirect, allowed }, epoch, last) => {
+                  ({ id, pin, video, allowDirect, allowed }, epoch, last) => {
                     waiting = false;
-                    bind(id);
+                    bind(id, pin);
                     room.serial = Math.max(epoch, room.serial);
                     const joined = room.admit({
                       id,
@@ -289,12 +303,13 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
             if (
               !invite ||
               Date.now() >= invite.expiry ||
-              sessions.has(invite.id)
+              sessions.has(invite.id) ||
+              !verified(invite.pin, url, nonce, invite.id, msg)
             )
               return reject();
             tickets.delete(msg.invitation);
             const id = invite.id;
-            bind(id);
+            bind(id, invite.pin);
             seat.send({
               type: 'invited',
               id,
@@ -341,11 +356,16 @@ export async function startTrial({ backup, standby, launch = startHost } = {}) {
     });
   });
   function invite(id) {
-    if (!names.includes(id)) throw Error('Unknown trial participant');
+    if (!names.includes(id) || !Object.hasOwn(contacts, id) || !contacts[id])
+      throw Error('Unknown trial participant');
     for (const [token, prior] of tickets)
       if (prior.id === id) tickets.delete(token);
     const invitation = randomBytes(32).toString('base64url');
-    tickets.set(invitation, { id, expiry: Date.now() + 60000 });
+    tickets.set(invitation, {
+      id,
+      pin: contacts[id],
+      expiry: Date.now() + 60000,
+    });
     return invitation;
   }
   // Available to the in-process harness only.

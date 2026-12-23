@@ -367,6 +367,23 @@ def review(key, lines, *, numbered=False):
             return last and answer == confirm
 
 
+def require_fresh_client(key, installation=None):
+    # A previous transaction may have finished after Home lost its reply.
+    # A current entry alone blocks a retry, even if its target is broken.
+    app = CLIENTS[key]
+    for folder in (SYSTEM, SYSTEM / 'app', SYSTEM / 'app' / app):
+        if os.path.lexists(folder):
+            trusted(folder, True)
+    exists = os.path.lexists(SYSTEM / 'app' / app / 'current')
+    if not exists and installation is not None:
+        from gi.repository import Flatpak
+        refs = installation.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)
+        exists = any(item.get_name() == app for item in refs)
+    require(not exists, f'Found a system installation record for {MENU[key][1]}. '
+            'Check it with flatpak list --system --app. Sign out if a shell remains. '
+            'Press Ctrl+Alt+F1 and choose Check again in Home.')
+
+
 def install(key, *, numbered=False):
     import gi
     gi.require_version('Flatpak', '1.0')
@@ -383,6 +400,7 @@ def install(key, *, numbered=False):
     except Exception:
         raise Refused('Check the system Flathub URL, trusted keys and GPG verification '
                       'for summaries and commits. Configure Flathub separately.') from None
+    require_fresh_client(key, system)
     transaction = Flatpak.Transaction.new_for_installation(system, None)
     transaction.set_no_interaction(True)
     transaction.set_disable_prune(True)
@@ -401,13 +419,7 @@ def install(key, *, numbered=False):
         # URL and keyring throughout and freeze every config byte at review.
         snapshot = source(current, GLib)
         require(snapshot[:2] == origin[:2], 'The Flathub source or keyring changed.')
-        for folder in (SYSTEM / 'app', SYSTEM / 'app' / app):
-            if os.path.lexists(folder):
-                trusted(folder, True)
-        require(not os.path.lexists(SYSTEM / 'app' / app / 'current')
-                and not any(item.get_name() == app for item in
-                            current.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)),
-                'This app already has a system deployment. Check it in Home.')
+        require_fresh_client(key, current)
         return snapshot, plan(transaction, Flatpak, ref)
 
     asked = False
@@ -521,6 +533,8 @@ def main():
         os.environ.clear()
         os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
         key = choose_client() if numbered else sys.argv[1]
+        # Check the local entry before offering a persistent source change.
+        require_fresh_client(key)
         if numbered or sys.argv[2:]:
             setup_source()
         install(key, numbered=numbered)

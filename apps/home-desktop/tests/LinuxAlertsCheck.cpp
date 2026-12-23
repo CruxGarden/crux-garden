@@ -55,8 +55,8 @@ int main(int argc,char **argv) {
     if (perms & (QFile::ReadGroup|QFile::ReadOther|QFile::WriteGroup|QFile::WriteOther)) return 4;
     auto next=Plan::read(path);
     if (next.token!=plan.token || !next.sound || next.times!=plan.times) return 5;
-    if (next.claim(path,99) || next.claim(path,116) || next.times.size()!=3) return 6;
-    if (!next.claim(path,202) || Plan::read(path).claim(path,202)) return 7;
+    if (next.claim(path,99) || next.claim(path,116)!=100 || next.times.size()!=3) return 6;
+    if (next.claim(path,202)!=201 || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
     // systemd does not launch another instance while this one is
     // submitting a notification. Two crossed slots need one follow-up.
@@ -96,6 +96,30 @@ int main(int argc,char **argv) {
     now=100;
     deliverDue(path,plan.token,clock,[&](bool) { ++sent; now=118; });
     if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 40;
+    // The machine may sleep after the helper observes a due second,
+    // while it is replacing the schedule file. Recheck before notifying.
+    // A backward clock adjustment cannot revive an expired claim either.
+    Plan interrupted{plan.token,false,{100,300}};
+    struct Jump { qint64 start,finish; int expected; };
+    for (const Jump jump:{Jump{100,116,0},{100,115,1},{116,115,0},{100,99,0}}) {
+        if (!interrupted.save(path)) return 44;
+        sent=0;
+        now=jump.start;
+        const auto pause=[&] { const auto sampled=now; now=jump.finish; return sampled; };
+        deliverDue(path,plan.token,pause,[&](bool) { ++sent; });
+        if (sent!=jump.expected || Plan::read(path).times!=QJsonArray{300}) return 45;
+    }
+    // Consuming an already expired slot can span a fresh deadline too.
+    // systemd cannot launch a second helper while this one is running.
+    sent=0;
+    interrupted.times={100,117,300};
+    if (!interrupted.save(path)) return 46;
+    now=116;
+    const auto resume=[&] { const auto sampled=now; now=117; return sampled; };
+    deliverDue(path,plan.token,resume,[&](bool sound) { ++sent; audible|=sound; });
+    if (sent!=1 || audible || Plan::read(path).times!=QJsonArray{300}) return 47;
+    deliverDue(path,plan.token,clock,[&](bool) { ++sent; });
+    if (sent!=1 || !QFile::remove(path)) return 48;
     // A dangling link must never redirect a save. A link to a valid
     // schedule or a publicly readable copy must never authorize delivery.
     const auto target=dir.filePath("other");
@@ -119,7 +143,11 @@ int main(int argc,char **argv) {
     const auto imminent=prepareQuitSchedule({101},100,100);
     if (imminent.wakeups!=QList<qint64>{102}) return 23;
     plan.times=imminent.deadlines;
-    if (!plan.save(path) || plan.claim(path,117) || QFile::exists(path)) return 24;
+    if (!plan.save(path)) return 24;
+    now=117;
+    sent=0;
+    deliverDue(path,plan.token,clock,[&](bool) { ++sent; });
+    if (sent || QFile::exists(path)) return 49;
     if (!prepareQuitSchedule({101},100,115).wakeups.isEmpty()) return 25;
     plan.times={100,100};
     if (!plan.save(path) || !Plan::read(path).token.isEmpty()) return 9;

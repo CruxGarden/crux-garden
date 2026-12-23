@@ -17,6 +17,7 @@ export function session(invitation, update) {
     clearTimeout(silence);
     silence = setTimeout(() => leave('Connection closed'), 6500);
   }
+  let removing, removalTimeout;
   let current,
     pending,
     source,
@@ -52,6 +53,7 @@ export function session(invitation, update) {
     if (ended) return;
     ended = true;
     clearTimeout(retry);
+    clearTimeout(removalTimeout);
     clearTimeout(silence);
     clearTimeout(deadline);
     resume = standbyTicket = null;
@@ -61,6 +63,8 @@ export function session(invitation, update) {
     patch({ ended: true, standbyReady: false, stream: null, status: reason });
   }
   async function prepare(msg) {
+    if (removing && msg.members.some((member) => member.id === removing))
+      return;
     pending?.controller.abort();
     const { epoch, host } = msg;
     const candidate = {
@@ -119,23 +123,31 @@ export function session(invitation, update) {
     let opened = false;
     const channel = new WebSocket(takeOver ? backupUrl : controlUrl);
     socket = channel;
+    let challenged = false;
     channel.onopen = () => {
-      if (ended || channel !== socket) return;
       opened = true;
-      channel.send(
-        JSON.stringify(
-          takeOver
-            ? { id: state.id, ticket: standbyTicket }
-            : resume
-              ? { id: state.id, resume, epoch: current?.epoch }
-              : { invitation },
-        ),
-      );
     };
+    async function identify(nonce) {
+      const request = takeOver
+        ? { id: state.id, ticket: standbyTicket }
+        : resume
+          ? { id: state.id, resume, epoch: current?.epoch }
+          : { invitation };
+      const proof = await window.proveVisit(channel.url, nonce, request);
+      if (ended || channel !== socket || channel.readyState !== WebSocket.OPEN)
+        return;
+      if (!proof) return leave('Invitation closed');
+      channel.send(JSON.stringify({ ...request, proof }));
+    }
     channel.onclose = (e) => {
       if (ended || channel !== socket) return;
       clearTimeout(silence);
-      if (e.code !== 1006 || !resume || (takeOver && controlUrl !== backupUrl))
+      if (
+        removing ||
+        e.code !== 1006 ||
+        !resume ||
+        (takeOver && controlUrl !== backupUrl)
+      )
         return leave(
           e.code === 4003 ? 'Invitation closed' : 'Connection closed',
         );
@@ -159,6 +171,14 @@ export function session(invitation, update) {
     channel.onmessage = (e) => {
       if (ended || channel !== socket) return;
       const msg = JSON.parse(e.data);
+      if (msg.type === 'challenge') {
+        if (challenged) return leave('Invitation closed');
+        challenged = true;
+        void identify(msg.nonce).catch(() => {
+          if (channel === socket) leave('Invitation closed');
+        });
+        return;
+      }
       if (msg.type === 'ping') {
         watchControl();
         send({ type: 'pong' });
@@ -197,7 +217,8 @@ export function session(invitation, update) {
           backupOffered: !!backupUrl,
         });
       }
-      if (msg.type === 'standby' && approvedBackup) standby(msg.ticket);
+      if (msg.type === 'standby' && approvedBackup && !removing)
+        standby(msg.ticket);
       if (msg.type === 'notice') patch({ status: msg.text, changing: false });
       if (msg.type === 'clear') {
         reset();
@@ -222,6 +243,8 @@ export function session(invitation, update) {
         patch({ changing: false });
       }
       if (msg.type === 'commit') {
+        clearTimeout(removalTimeout);
+        removing = null;
         const old = current;
         current = pending;
         pending = null;
@@ -252,7 +275,12 @@ export function session(invitation, update) {
     remove(id) {
       // Even if the primary dies before acknowledging the removal, never
       // rejoin with a ticket that includes the person being removed.
+      if (ended || !state.owner || removing || deadline) return;
+      removing = id;
       standby(null);
+      reset();
+      patch({ status: 'Removing guest', changing: true });
+      removalTimeout = setTimeout(() => leave('Connection closed'), 15000);
       send({ type: 'remove', id });
     },
   };

@@ -258,6 +258,58 @@ test('a late AI stream is destroyed when the caller stops the turn or the owner 
   }
 });
 
+test('a lost cloud snapshot receipt retries the same publication without a second copy', async (t) => {
+  const waits = [];
+  t.mock.method(require('node:timers/promises'), 'setTimeout', async (ms) => {
+    waits.push(ms);
+  });
+  const id = 'c'.repeat(64);
+  const snapshots = new Map();
+  const attempts = [];
+  const account = homeAccount(async ({ method, path, body }) => {
+    if (path === '/auth/login') return reply(credentials);
+    assert.equal(method, 'POST');
+    assert.equal(path, '/home-backups/snapshots');
+    const key = JSON.parse(body).id;
+    attempts.push(key);
+    if (!snapshots.has(key)) {
+      snapshots.set(key, { id: key, createdAt: new Date(0).toISOString() });
+      throw Object.assign(Error('Lost receipt'), { code: 'ECONNRESET' });
+    }
+    return reply(snapshots.get(key));
+  });
+  await account.authenticate(login);
+  const receipt = await account.remoteStore().commit(id);
+  assert.deepEqual(receipt, snapshots.get(id));
+  assert.equal(snapshots.size, 1);
+  assert.deepEqual(attempts, [id, id]);
+  assert.deepEqual(waits, [1000]);
+});
+
+test('backup retries never replay quota refusals or a lost token renewal', async (t) => {
+  t.mock.method(require('node:timers/promises'), 'setTimeout', async () => {
+    assert.fail('Unexpected retry');
+  });
+  const reset = Promise.withResolvers();
+  const { account, calls, login, advance } = fixture(
+    reply(credentials),
+    reply({}, 402),
+    reset.promise,
+  );
+  await login();
+  const store = account.remoteStore();
+  const id = 'b'.repeat(64);
+  await assert.rejects(store.put(id, Buffer.from('fixture')), { status: 402 });
+  advance(30_000);
+  const pending = store.missing([id]);
+  reset.reject(Object.assign(Error('Lost renewal'), { code: 'ECONNRESET' }));
+  await assert.rejects(pending, { code: 'ECONNRESET' });
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ['/auth/login', '/home-backups/objects/' + id, '/auth/token'],
+  );
+});
+
 test('immutable backup reads respect Retry-After and stop at the retry budget', async (t) => {
   const timers = require('node:timers/promises');
   const waits = [];

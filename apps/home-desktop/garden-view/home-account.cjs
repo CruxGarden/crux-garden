@@ -145,7 +145,7 @@ function homeAccount(send = transport, now = Date.now) {
       renew: now() + Math.max(1, count(creds.expiresIn) - 90) * 1000,
     };
   }
-  async function call(identity, path, body, options) {
+  function renewIfNeeded(identity) {
     const s = checked(identity);
     if (s.renew <= now()) {
       s.refreshing ??= post(
@@ -161,8 +161,12 @@ function homeAccount(send = transport, now = Date.now) {
         .finally(() => {
           s.refreshing = undefined;
         });
-      await s.refreshing;
+      return s.refreshing;
     }
+  }
+  async function call(identity, path, body, options) {
+    const renewal = renewIfNeeded(identity);
+    if (renewal) await renewal;
     return post(path, body, { ...options, session: checked(identity) });
   }
   async function usage(identity) {
@@ -194,13 +198,20 @@ function homeAccount(send = transport, now = Date.now) {
       );
       for (let attempt = 0; ; attempt++) {
         cancel.throwIfAborted();
+        // Rotation can consume the refresh token even if its reply is lost.
+        // Keep it outside the retry handler for the immutable backup request.
+        const renewal = renewIfNeeded(identity);
+        if (renewal) await renewal;
         try {
-          return await call(identity, '/home-backups/' + path, data, {
+          return await post('/home-backups/' + path, data, {
             ...options,
+            session: checked(identity),
             signal: cancel,
           });
         } catch (error) {
-          if (attempt >= 3 || ![409, 429].includes(error.status)) throw error;
+          const retryable =
+            error.code === 'ECONNRESET' || [409, 429].includes(error.status);
+          if (attempt >= 3 || !retryable) throw error;
           const seconds =
             error.retry || (error.status === 429 ? 60 : 2 ** attempt);
           if (seconds > 90) throw error;

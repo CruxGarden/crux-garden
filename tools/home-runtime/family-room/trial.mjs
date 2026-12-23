@@ -1,9 +1,17 @@
+import { createContact } from './contacts.mjs';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { startTrial, names } from './server.mjs';
 
-export async function openTrial(headless = true, fixture) {
-  const server = fixture ?? (await startTrial());
+export async function openTrial(headless = true, { standby = false } = {}) {
+  const homes = new Map(names.map((id) => [id, createContact(id)]));
+  const contacts = Object.fromEntries(
+    [...homes].map(([id, home]) => [id, home.pin]),
+  );
+  const server = standby
+    ? await (await import('./gateways.mjs')).startGateways(contacts)
+    : await startTrial({ contacts });
+  const primary = server.origin.replace('http:', 'ws:') + '/room';
   let browser;
   try {
     browser = await chromium.launch({
@@ -25,6 +33,19 @@ export async function openTrial(headless = true, fixture) {
       reducedMotion: 'reduce',
     });
     page.setDefaultTimeout(18000);
+    // Stand in for a separate local Home service. A page can only ask its
+    // own service for a visit proof bound to a known gateway and seat.
+    await page.exposeBinding('proveVisit', ({ frame }, url, nonce, request) => {
+      if (
+        frame !== page.mainFrame() ||
+        new URL(frame.url()).origin !== server.origin ||
+        typeof url !== 'string' ||
+        (url !== primary && url !== server.backupUrl) ||
+        (request.invitation !== undefined && request.invitation !== invitation)
+      )
+        return null;
+      return homes.get(id).prove(url, nonce, request);
+    });
     page.on('pageerror', (e) => errors.push(e.name));
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -47,10 +68,7 @@ if (
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   const standby = process.argv.includes('--standby');
-  const fixture = standby
-    ? await (await import('./gateways.mjs')).startGateways()
-    : undefined;
-  const trial = await openTrial(false, fixture);
+  const trial = await openTrial(false, { standby });
   try {
     const size = Number(
       process.argv.slice(2).find((arg) => arg !== '--standby') || 4,

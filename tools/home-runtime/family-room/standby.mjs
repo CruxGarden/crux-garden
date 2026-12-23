@@ -19,6 +19,11 @@ export class Standby {
     this.#timer = setTimeout(() => this.close(), 5000);
   }
 
+  pinFor(id) {
+    if (this.#active && performance.now() < this.#deadline)
+      return this.#snapshot?.roster.find((member) => member.id === id)?.pin;
+  }
+
   present({ id, ticket }, socket, grant) {
     if (
       !this.#active ||

@@ -395,6 +395,28 @@ class TransactionTests(unittest.TestCase):
         self.review.assert_not_called()
         self.offer.assert_not_called()
 
+    def test_existing_app_recovery_precedes_remote_resolution(self):
+        # The TV may have lost its completion reply while the app was installed.
+        self.local.list_installed_refs_by_kind.return_value = [Mock(get_name=lambda: APP)]
+        self.transaction.run.side_effect = RuntimeError('offline')
+        with self.assertRaisesRegex(approval.Refused, 'Jellyfin Desktop.*Check again'):
+            approval.install('jellyfin')
+        self.flatpak.Transaction.new_for_installation.assert_not_called()
+        self.review.assert_not_called()
+        self.offer.assert_not_called()
+
+    def test_deployment_during_review_still_stops_installation(self):
+        def while_reviewing(*args):
+            self.local.list_installed_refs_by_kind.return_value = [Mock(get_name=lambda: APP)]
+            return True
+
+        self.review.side_effect = while_reviewing
+        with self.assertRaises(approval.Refused):
+            approval.install('jellyfin')
+        self.review.assert_called_once()
+        self.offer.assert_called_once()
+        self.assertEqual(self.peer.reply, b'')
+
     def test_reject_changed_plan_keys_or_installed_app(self):
         def change(key, recheck, lifetime):
             self.app.get_commit.return_value = 'b' * 64
@@ -520,9 +542,17 @@ else:
 
 
 class ApprovalTests(unittest.TestCase):
-    def menu(self, choice, *, account=101, trust=True):
+    def menu(self, choice, *, account=101, trust=True, existing=False, named=False):
         with ExitStack() as stack:
-            stack.enter_context(patch.object(approval.sys, 'argv', ['tool']))
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'flatpak'
+            stack.enter_context(patch.object(approval, 'SYSTEM', root))
+            stack.enter_context(patch.object(approval, 'trusted'))
+            if existing:
+                app = root / 'app' / APP
+                (app / 'x86_64' / 'stable').mkdir(parents=True)
+                (app / 'current').symlink_to('x86_64/stable')
+            argv = ['tool', 'jellyfin', '--setup'] if named else ['tool']
+            stack.enter_context(patch.object(approval.sys, 'argv', argv))
             stack.enter_context(patch.object(os, 'geteuid', return_value=0))
             stack.enter_context(patch.object(os, 'environ', {'SUDO_UID': str(account)}))
             stack.enter_context(patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID)))
@@ -547,6 +577,19 @@ class ApprovalTests(unittest.TestCase):
                     self.assertEqual(approval.review(key, ['synthetic'], numbered=True),
                                      answer == f'INSTALL {number}')
                 self.assertIn(approval.CLIENTS[key], screen.getvalue())
+
+    def test_owner_retry_never_adds_a_source_for_an_existing_client(self):
+        for named in (False, True):
+            with self.subTest(named=named):
+                with self.assertRaisesRegex(SystemExit, 'Jellyfin Desktop.*Check again'):
+                    self.menu('4', existing=True, named=named)
+                self.setup.assert_not_called()
+                self.install.assert_not_called()
+
+    def test_another_existing_client_does_not_block_fresh_setup(self):
+        self.menu('2', existing=True)
+        self.setup.assert_called_once_with()
+        self.install.assert_called_once_with('steam', numbered=True)
 
     def test_console_menu_cannot_bypass_owner_or_source(self):
         for choice in ('', '0', '5', '01', ' 1', '1 x', 'heroic', '--setup', 'INSTALL 1'):
