@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** The local group trial now offers an optional second gateway. A real network split remains untested. The [installer guide](docs/projects/os/preview.md) points straight to the first boot on a new PC. Reached empty game library help by D-pad, recovered from a full backup drive in simulation and corrected late Calendar permission changes on both phones. Windows packaging and the bundled browser check passed on [d99988c](https://github.com/CruxGarden/crux-garden/actions/runs/51393868806).
+
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** A brief interruption can now reconnect to the same local gateway with the same consent. [TV setup](docs/adr/0112-tv-clients.md) refuses a clipped Flathub review. Recheck [Windows setup](docs/adr/0104-home-installation.md) and the [two-Home test](tools/home-runtime/peer-recovery.test.cjs) in GitHub after separate CI failures.
 
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The local group trial recovered from a crashed or frozen route controller. The invitation gateway still needs its own recovery path. Fixed duplicate [Calendar sounds](docs/adr/0104-home-installation.md) after late saves and made [TV exit instructions](docs/adr/0112-tv-clients.md) reachable above Resume on short screens.
@@ -1660,6 +1662,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Approved backup gateway](tools/home-runtime/family-room/standby.test.mjs).** A three-person synthetic group can recover from the primary invitation process dying and its forwarding server stopping on one machine. Check unanimous opt-in, separate permission for forwarding, fresh grants and removal. Next prove independent peer identity and that a network split cannot leave two Homes issuing grants. An absent guest currently prevents recovery. Do not weaken consent to recover a smaller group.
 
 **December 23 · [Signaling interruption](tools/home-runtime/family-room/reconnect.test.mjs).** The isolated trial now pauses outgoing media and gives an admitted participant five seconds to return. The next step is losing the gateway itself. Before another Garden can take over, require agreement about current members, exclusions, the permitted hosts and which controller can issue grants. Test a partition, a stale invitation and a removal just before takeover. If the survivors cannot agree, end the call safely.
 

@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Drive fills during backup.** If writing or flushing a new encrypted object fails, clean up the temporary file only if the path still identifies the file we opened. Check its identity after writing because exFAT can assign a different one on the first write. [Retry tests](../../apps/home-desktop/garden-view/home-backup.test.cjs) verify a replacement survives, no partial snapshot appears and a retry can reuse complete objects and restore the original bytes on a drive without hard links.
+
 **December 23 · Stop daily backups.** When a scheduled transfer starts just before Stop, allow that copy to finish. Both successful completion and a disconnected drive must leave scheduling off. The [test](../../apps/home-desktop/garden-view/home-protection.test.cjs) runs the scheduled callback before submitting Stop and checks for both a new daily timer and an hourly retry.
 
 The [Home owner](../../apps/home-desktop/garden-view/home.cjs) prepares one recoverable profile. An owner may choose a mounted folder without an account or sign in to store encrypted snapshots on crux.garden. Each destination has an independent recovery phrase. The local browser handles review, progress, account usage and recovery. Neither a paired Files grant nor a Gyro instruction can choose a path, authorize backup or read account usage. The TV session needs a trusted owner flow before enabling any of these operations.

@@ -415,7 +415,10 @@ class GardenTrial : Activity() {
     private var at=0
     private var pending=false
     private var homeOptions: View? = null
-    private val filesDue = FilesDueCount<HomeLink>()
+    private val filesDue = FilesDueCount<HomeLink> {
+        (household as? CalendarPanel)?.updateCountChoice()
+        updateDueCount()
+    }
     private var countBadge: TextView? = null
     private val countPoll = Runnable { updateDueCount() }
     private enum class Interruption { OFFLINE, REVOKED }

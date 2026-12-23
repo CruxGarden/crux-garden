@@ -1040,7 +1040,7 @@ struct LinkedHome: View {
           // Each area has its own grant. A denial here never unpairs Files.
           switch area {
           case .calendar:
-            PairedCalendar(style: style, showDueCount: $due.enabled) { packet in
+            PairedCalendar(style: style, filesDue: due) { packet in
               do {
                 let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
                 return response

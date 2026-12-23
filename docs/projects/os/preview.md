@@ -2,6 +2,8 @@
 
 [Download the guide as a PDF](Crux-Garden-OS-Signed-Preview.pdf)
 
+**Already made a USB stick for a new Intel or AMD PC?** Follow the [blank-drive walkthrough](first-install.md#install) from step 2. Keep your verified USB. The PC will run from its internal drive after installation.
+
 ### Existing alpha.5 direct disks
 
 For a fresh install, use a preview newer than 0.2.0-alpha.5. If you already wrote the alpha.5 **raw disk**, press **Ctrl+Alt+F2**, sign in as **owner**, run `sudo systemctl mask boot.automount` and restart before checking for updates. This keeps the OS boot mount available during shutdown. Skip this step on ISO installs and newer disks. If the upgrade did not take, check `cat /usr/share/crux-os/sequence` and `sudo crux-update status`. An attempted release number can be higher than the installed one. A newer signed release can still install.

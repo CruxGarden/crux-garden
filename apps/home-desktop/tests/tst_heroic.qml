@@ -2315,6 +2315,65 @@ Item {
             tryCompare(panel,"visible",false)
             tryCompare(sourceTile,"activeFocus",true)
         }
+        function test_tvEmptyAfterInstall_data() { return test_tvInstalledGames_data() }
+        function test_tvEmptyAfterInstall(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            function checkScan() {
+                focused(data.scan)
+                fullyVisible(data.scan)
+                const label=control(data.scan).contentItem
+                verify(!label.truncated && label.contentWidth<=label.width+1)
+            }
+            try {
+                window.width=224
+                window.height=160
+                session.held=data.tag.toLowerCase()
+                tv()
+                for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(session.installs,1)
+                session.finishInstall(true)
+                focused("companionOpen")
+                keyClick(Qt.Key_Down)
+                checkScan()
+                keyClick(Qt.Key_Select)
+                tryCompare(panel,"checkedGames",true)
+                const message=control("emptyGames")
+                verify(message.text.includes(data.tag))
+                focused("emptyGames")
+                fullyVisible("emptyGames")
+                root.active=false
+                root.active=true
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(root.requests,1)
+                focused("emptyGames")
+                keyClick(Qt.Key_Up)
+                checkScan()
+                keyClick(Qt.Key_Down)
+                focused("emptyGames")
+                keyClick(Qt.Key_Left)
+                focused("companion_"+data.tag.toLowerCase())
+
+                // Taller screens keep Refresh games focused with the result.
+                window.height=240
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                checkScan()
+                fullyVisible("emptyGames")
+                root.installed=[{id:"99",title:"Fresh",installed:true}]
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+                verify(!message.visible)
+                compare(root.requests,2)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvEmptyAndChanged() {
             tv()
             panel.choose(2)

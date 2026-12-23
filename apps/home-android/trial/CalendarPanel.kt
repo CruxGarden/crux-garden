@@ -237,6 +237,7 @@ internal class CalendarPanel(
         else if (writing) notice.text = "Saving…"
         else if (agenda == null) notice.text = "Checking Calendar…"
         val upload = if (preview) gyro.beginReview() else null
+        val checkGrant = filesDue.watchCalendar(owner)
         Thread {
             val result = runCatching {
                 owner.call("/api/agenda", input, upload).also {
@@ -248,6 +249,7 @@ internal class CalendarPanel(
                 }
             }
             host.runOnUiThread {
+                checkGrant((result.exceptionOrNull() as? HomeLink.Failure)?.status)
                 if (!current()) return@runOnUiThread
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
@@ -291,7 +293,6 @@ internal class CalendarPanel(
                 }.onFailure { error ->
                     fun failed() {
                         val status = (error as? HomeLink.Failure)?.status
-                        if (status == 401 || status == 403) filesDue.forget()
                         val retry = when {
                             status != null && status in 400..499 -> null
                             op == "add" && input.has("creationId") -> input

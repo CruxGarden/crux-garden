@@ -613,6 +613,54 @@ test('recovery stops before appending the next chunk to a changed file', async (
   assert.deepEqual(fs.readFileSync(join(retry, 'objects', digest(raw))), raw);
 });
 
+test('failed backup publication preserves a replacement at its temporary path', async (t) => {
+  const { drive } = scratch(t);
+  const store = await driveStore(drive);
+  const id = digest('fixture');
+  let replacement;
+  t.mock.method(fs, 'linkSync', (temp) => {
+    fs.renameSync(temp, temp + '.moved');
+    replacement = temp;
+    fs.writeFileSync(temp, 'another file');
+    throw Object.assign(Error('Disk full'), { code: 'ENOSPC' });
+  });
+  await assert.rejects(store.put(id, Buffer.from('fixture')), {
+    code: 'ENOSPC',
+  });
+  assert.equal(fs.readFileSync(replacement, 'utf8'), 'another file');
+  assert.deepEqual(await store.missing([id]), [id]);
+});
+
+test('disk full during backup releases the unfinished drive object before retry', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const job = { store, directory, passphrase };
+  const write = fs.writeFileSync;
+  const failure = t.mock.method(fs, 'writeFileSync', (file, bytes, ...args) => {
+    // Stop partway through the encrypted loose object.
+    if (Buffer.isBuffer(bytes) && bytes.length === raw.length + 28) {
+      write(file, bytes.subarray(0, 100), ...args);
+      throw Object.assign(Error('Disk full'), { code: 'ENOSPC' });
+    }
+    return write(file, bytes, ...args);
+  });
+  await assert.rejects(backup(job), { code: 'ENOSPC' });
+  failure.mock.restore();
+  assert.deepEqual((await store.list()).snapshots, []);
+  const files = fs.readdirSync(drive, { recursive: true });
+  assert.deepEqual(files.filter((name) => name.includes('.pending-')), []);
+
+  // Continue even on removable filesystems without hard links.
+  t.mock.method(fs, 'linkSync', () => {
+    throw Object.assign(Error('No hard links'), { code: 'ENOTSUP' });
+  });
+  const { id, reusedBytes } = await backup(job);
+  assert.ok(reusedBytes > 0);
+  const dest = join(root, 'recovered');
+  await restore({ directory: dest, store, passphrase, id });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
 test('disk full after a partial recovery write removes the unfinished copy', async (t) => {
   const { directory, drive, root, raw } = fixture(t);
   const store = await driveStore(drive);

@@ -5,6 +5,14 @@ import { connectDirect } from './mesh.js';
 // Candidate routes are verified offscreen, then swapped as a unit.
 export function session(invitation, update) {
   let socket, resume, retry, deadline, silence;
+  let controlUrl = 'ws://' + location.host + '/room';
+  let backupUrl,
+    approvedBackup = false,
+    standbyTicket;
+  function standby(ticket) {
+    standbyTicket = ticket;
+    patch({ standbyReady: !!ticket });
+  }
   function watchControl() {
     clearTimeout(silence);
     silence = setTimeout(() => leave('Connection closed'), 6500);
@@ -46,11 +54,11 @@ export function session(invitation, update) {
     clearTimeout(retry);
     clearTimeout(silence);
     clearTimeout(deadline);
-    resume = null;
+    resume = standbyTicket = null;
     socket.close(1000);
     reset();
     source?.stop();
-    patch({ ended: true, stream: null, status: reason });
+    patch({ ended: true, standbyReady: false, stream: null, status: reason });
   }
   async function prepare(msg) {
     pending?.controller.abort();
@@ -106,24 +114,28 @@ export function session(invitation, update) {
       if (pending === candidate) send({ type: 'failed', epoch });
     }
   }
-  function connect() {
+  function connect(takeOver = false) {
     if (ended) return;
-    const channel = new WebSocket('ws://' + location.host + '/room');
+    let opened = false;
+    const channel = new WebSocket(takeOver ? backupUrl : controlUrl);
     socket = channel;
     channel.onopen = () => {
       if (ended || channel !== socket) return;
+      opened = true;
       channel.send(
         JSON.stringify(
-          resume
-            ? { id: state.id, resume, epoch: current?.epoch }
-            : { invitation },
+          takeOver
+            ? { id: state.id, ticket: standbyTicket }
+            : resume
+              ? { id: state.id, resume, epoch: current?.epoch }
+              : { invitation },
         ),
       );
     };
     channel.onclose = (e) => {
       if (ended || channel !== socket) return;
       clearTimeout(silence);
-      if (e.code !== 1006 || !resume)
+      if (e.code !== 1006 || !resume || (takeOver && controlUrl !== backupUrl))
         return leave(
           e.code === 4003 ? 'Invitation closed' : 'Connection closed',
         );
@@ -138,7 +150,11 @@ export function session(invitation, update) {
           suspended: true,
         });
       }
-      retry = setTimeout(connect, 250);
+      // Give the original gateway the first chance to resume this seat.
+      retry = setTimeout(
+        () => connect(!opened && approvedBackup && !!standbyTicket),
+        250,
+      );
     };
     channel.onmessage = (e) => {
       if (ended || channel !== socket) return;
@@ -151,6 +167,11 @@ export function session(invitation, update) {
       if (msg.type === 'granted') {
         watchControl();
         resume = msg.resume;
+        if (takeOver) {
+          controlUrl = backupUrl;
+          approvedBackup = false;
+          standby(null);
+        }
         if (deadline) {
           clearTimeout(deadline);
           deadline = null;
@@ -166,8 +187,17 @@ export function session(invitation, update) {
         }
         return;
       }
-      if (msg.type === 'invited')
-        patch({ id: msg.id, owner: msg.owner, status: 'Ready' });
+      if (msg.type === 'invited') {
+        if (/^ws:\/\/127\.0\.0\.1:\d{1,5}\/room$/.test(msg.backup))
+          backupUrl = msg.backup;
+        patch({
+          id: msg.id,
+          owner: msg.owner,
+          status: 'Ready',
+          backupOffered: !!backupUrl,
+        });
+      }
+      if (msg.type === 'standby' && approvedBackup) standby(msg.ticket);
       if (msg.type === 'notice') patch({ status: msg.text, changing: false });
       if (msg.type === 'clear') {
         reset();
@@ -203,13 +233,14 @@ export function session(invitation, update) {
   }
   connect();
   return {
-    join(capture, policy) {
+    join(capture, policy, allowBackup = false) {
       if (ended || source || !state.id) return;
       source = capture(state.id);
       const video = source.stream.getVideoTracks().length > 0;
       watchControl();
       patch({ stream: source.stream, status: 'Joining', changing: true });
-      send({ type: 'join', video, policy });
+      approvedBackup = allowBackup === true && !!backupUrl;
+      send({ type: 'join', video, policy, approvedBackup });
     },
     mute() {
       const muted = !state.muted;
@@ -218,6 +249,11 @@ export function session(invitation, update) {
     },
     leave,
     move: (host) => send({ type: 'move', host }),
-    remove: (id) => send({ type: 'remove', id }),
+    remove(id) {
+      // Even if the primary dies before acknowledging the removal, never
+      // rejoin with a ticket that includes the person being removed.
+      standby(null);
+      send({ type: 'remove', id });
+    },
   };
 }

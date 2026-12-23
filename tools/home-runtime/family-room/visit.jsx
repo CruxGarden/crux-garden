@@ -67,6 +67,7 @@ function Tile({ id, stream, remove }) {
 function Visit() {
   const [view, set] = useState({ status: 'Connecting', peers: [] });
   const [manage, setManage] = useState(false);
+  const [allowBackup, setAllowBackup] = useState(false);
   const [policy, select] = useState('Auto');
   const conn = useRef(null);
   const removing = useRef(false);
@@ -148,6 +149,7 @@ function Visit() {
       </div>
       <div role="status" tabIndex={-1}>
         {view.status}
+        {view.standbyReady && ' · Willow ready'}
         {view.host &&
           ' · ' +
             (view.host === 'Direct' ? 'Direct' : 'Hosted by ' + view.host)}
@@ -181,18 +183,38 @@ function Visit() {
               }[policy]
             }
           </p>
+          {view.backupOffered && (
+            <>
+              <p>
+                With everyone's permission, Willow can keep the guest list and
+                connection choices in case Birch stops.
+              </p>
+              <div className="buttons">
+                <button
+                  aria-pressed={allowBackup}
+                  onClick={() => setAllowBackup(!allowBackup)}
+                >
+                  Allow Willow to take over
+                </button>
+              </div>
+            </>
+          )}
           <div className="buttons">
             <button id="decline" onClick={() => call.leave()}>
               Decline
             </button>
             <button
-              onClick={() => call.join((id) => synthetic(id, false), policy)}
+              onClick={() =>
+                call.join((id) => synthetic(id, false), policy, allowBackup)
+              }
             >
               Audio only
             </button>
             <button
               className="primary"
-              onClick={() => call.join((id) => synthetic(id, true), policy)}
+              onClick={() =>
+                call.join((id) => synthetic(id, true), policy, allowBackup)
+              }
             >
               Join with video
             </button>

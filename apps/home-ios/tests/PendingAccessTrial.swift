@@ -99,6 +99,7 @@ private actor FakeOwner {
 @main
 struct PendingAccessTrial: App {
   private let owner = FakeOwner()
+  @StateObject private var filesDue = CalendarDueCount()
   var body: some Scene {
     WindowGroup {
       if CommandLine.arguments.contains("--smart") {
@@ -107,7 +108,7 @@ struct PendingAccessTrial: App {
           review: { _, _ in await owner.reviewLight() })
       } else {
         PairedCalendar(
-          style: .night, showDueCount: .constant(false), request: { try await owner.calendar($0) },
+          style: .night, filesDue: filesDue, request: { try await owner.calendar($0) },
           review: { _ in await owner.reviewTimer() })
       }
     }

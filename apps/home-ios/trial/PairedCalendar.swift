@@ -124,7 +124,7 @@ private struct ScheduleDraft {
 // phone no longer has access to Calendar. Nothing is cached across visits.
 struct PairedCalendar: View {
   let style: LightingStyle
-  @Binding var showDueCount: Bool
+  @ObservedObject var filesDue: CalendarDueCount
   let request: ([String: Any]) async throws -> HomeAgenda?
   let review: (String) async throws -> TimerReview?
   @StateObject private var speech = GyroSpeech()
@@ -152,7 +152,6 @@ struct PairedCalendar: View {
   @State private var accessCheck = PendingAccessCheck()
   private var ink: Color { style.color(\.ink) }
   private func accessDenied(write: Bool = false) {
-    showDueCount = false
     clear()
     notice = (write ? "Change unconfirmed. " : "") + "In Home, open Devices and allow Calendar for this phone."
   }
@@ -186,11 +185,15 @@ struct PairedCalendar: View {
     draft = ScheduleDraft()
   }
 
+  private func calendarRequest(_ packet: [String: Any]) async throws -> HomeAgenda? {
+    try await filesDue.observingGrant { try await request(packet) }
+  }
+
   // A lost deadline read would clear the open Calendar and stop polling.
   // Retry only that read, within the same cancellable foreground task.
   private func readDeadline(_ deadline: Int64) async throws -> HomeAgenda? {
     do {
-      return try await request(["op": "list"])
+      return try await calendarRequest(["op": "list"])
     } catch let error as URLError {
       guard [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
         .contains(error.code) else { throw error }
@@ -198,7 +201,7 @@ struct PairedCalendar: View {
       let age = Date().timeIntervalSince1970 - Double(deadline) / 1000
       guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == deadline,
         (0...15).contains(age) else { throw error }
-      return try await request(["op": "list"])
+      return try await calendarRequest(["op": "list"])
     }
   }
 
@@ -220,7 +223,7 @@ struct PairedCalendar: View {
         if let deadline, quiet && !write {
           response = try await readDeadline(deadline)
         } else {
-          response = try await request(packet)
+          response = try await calendarRequest(packet)
         }
         guard !Task.isCancelled else { return }
         guard let response else {
@@ -319,7 +322,7 @@ struct PairedCalendar: View {
       guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active,
         screen == .gyro, agenda != nil else { return }
       do {
-        let result = try await review(words)
+        let result = try await filesDue.observingGrant { try await review(words) }
         guard !Task.isCancelled, gyroReview.pending == ticket, screen == .gyro else { return }
         guard let result else {
           accessDenied()
@@ -590,7 +593,7 @@ struct PairedCalendar: View {
     } else if timelineView == .activity {
       activity(snapshot)
     } else {
-      Toggle(isOn: $showDueCount) {
+      Toggle(isOn: $filesDue.enabled) {
         VStack(alignment: .leading, spacing: 3) {
           Text("Show due count in Files")
           Text("This visit only, while Files or Atlas is open.")
@@ -698,7 +701,7 @@ struct PairedCalendar: View {
         guard !Task.isCancelled, agenda != nil else { return }
         if let pending, writing || gyroReview.pending != nil {
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
-            try await request(["op": "list"]) != nil
+            try await calendarRequest(["op": "list"]) != nil
           }) {
             accessDenied(write: writing)
           }

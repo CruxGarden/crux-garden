@@ -109,7 +109,29 @@ async function driveStore(directory) {
   function publish(file, bytes) {
     const dir = path.dirname(file);
     const temp = path.join(dir, '.pending-' + randomBytes(16).toString('hex'));
-    fs.writeFileSync(temp, bytes, { mode: 0o600, flag: 'wx', flush: true });
+    const staging = fs.openSync(temp, 'wx', 0o600);
+    let staged;
+    try {
+      try {
+        fs.writeFileSync(staging, bytes);
+        fs.fsyncSync(staging);
+      } finally {
+        // Even a partial write can change the inode on exFAT.
+        try {
+          staged = fs.fstatSync(staging, { bigint: true });
+        } finally {
+          fs.closeSync(staging);
+        }
+      }
+      check(same(staged, stat(temp)), corrupt);
+      linkOrCopy(temp, file);
+    } finally {
+      // A disk-full retry must not leak space or remove a replacement.
+      if (same(staged, stat(temp))) fs.unlinkSync(temp);
+    }
+    syncFolder(dir);
+  }
+  function linkOrCopy(temp, file) {
     try {
       try {
         fs.linkSync(temp, file);
@@ -135,10 +157,7 @@ async function driveStore(directory) {
       }
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-    } finally {
-      fs.unlinkSync(temp);
     }
-    syncFolder(dir);
   }
   function record(file, id) {
     const createdAt = read(file, 64).toString('utf8');

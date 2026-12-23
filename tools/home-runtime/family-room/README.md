@@ -27,9 +27,17 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Rehearse a whole gateway failure
+
+From this directory run `npm start -- 3 --standby` with the same LiveKit environment. In all three windows select **Hosted**, opt in to **Allow Willow to take over** and join with your preferred test tracks. Mute one guest. Once all three show **Willow ready**, press Enter in the terminal. Birch's invitation process dies and its forwarding server shuts down. After a pause the same three participants should reconnect through Willow. Mute and video choices stay in place. Try again with one guest leaving the option off. Nobody should transfer.
+
+The [standby trial](standby.test.mjs) runs separate invitation gateways on loopback. The [harness](gateways.mjs) observes the primary process exit directly. A network timeout alone cannot prove that a distant Garden stopped. This trial requires all participants to answer within five seconds, including the organizer if still present. One absent person ends the attempt. Willow cannot accept fresh invitations after taking over. [Ticket checks](standby-policy.test.mjs) cover stale membership, missing replies and replay.
+
+### How the trial works
+
 [Policy](policy.mjs) ranks consenting reachable servers using fixture upload, load, delay and loss. Its initial thresholds need field measurements. [Room control](coordinator.mjs) holds one membership and issues room-scoped media grants for each route attempt. Only the invited organizer can request a move or removal. A failed elective move preserves a working connection. A forced departure clears the old route before survivors get fresh grants. The old room cannot grant entry to the replacement. [Browser sessions](session.js) keep one source per participant and stage incoming tracks separately. [Direct](mesh.js) and [forwarded](media.js) routes check incoming RTP before reporting ready.
 
-The [server](server.mjs) and [launchers](host.mjs) are local test infrastructure. They must never be exposed to the internet. The [gateway supervisor](supervisor.mjs) keeps the WebSockets, confirmed roster and current route in memory while the [routing process](controller.mjs) handles moves, checks readiness and issues short-lived media grants. The gateway restarts that process at most twice. It asks for a response every two seconds to detect a freeze. Losing the gateway still ends the call.
+The [server](server.mjs) and [launchers](host.mjs) are local test infrastructure. They must never be exposed to the internet. The [gateway supervisor](supervisor.mjs) keeps the WebSockets, confirmed roster and current route in memory while the [routing process](controller.mjs) handles moves, checks readiness and issues short-lived media grants. The gateway restarts that process at most twice. It asks for a response every two seconds to detect a freeze. In the default trial, losing the gateway ends the call.
 
 The [recovery checks](recovery.test.mjs) kill the routing process during a three-person call. Check that the remote player receives a fresh frame on the same stream, a prohibited move is rejected, an authorized move works and a forwarding process can subsequently fail. A second test freezes the routing process during an offer, removes a participant, then checks that an old reply cannot commit. These tests require macOS or Linux.
 

@@ -251,7 +251,8 @@ C.Popup {
         } else if (readingInstructions || (readingResume && !resumeAvailable)) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
-        } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus) focusTV()
+        } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus &&
+                   !(empty.visible && empty.focus)) focusTV()
     }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
@@ -320,7 +321,7 @@ C.Popup {
     }
     function focusGames() {
         if (!opened || !host.active || closeButton.focus || !listing || !tvReady) return
-        const target=tvGames.visible ? tvGames : scan
+        const target=tvGames.visible ? tvGames : empty.separate ? empty : scan
         target.forceActiveFocus(Qt.TabFocusReason)
         reveal(target)
     }
@@ -374,8 +375,10 @@ C.Popup {
             view.contentY=Math.max(pos,Math.min(view.contentY,pos+item.height-view.height))
             return
         }
+        // Show the result with Refresh games when both fit on the TV.
+        const bottom=pos+(item===scan && empty.showWithScan ? empty.combinedHeight : item.height)
         if (pos<view.contentY) view.contentY=pos
-        if (pos+item.height>view.contentY+view.height) view.contentY=pos+item.height-view.height
+        if (bottom>view.contentY+view.height) view.contentY=bottom-view.height
     }
     parent:C.Overlay.overlay
     // Popup lives outside the 960 × 540 scene. Keep its scaled bounds
@@ -888,11 +891,12 @@ C.Popup {
                             visible:panel.hasLibrary && !panel.retry && (!television || panel.tvReady || panel.status==="checking")
                             enabled:panel.opened && panel.status!=="checking" && !panel.running
                             width:parent.width; centered:true
+                            wrapLabel:television
                             text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam || television ? "Show installed games" : "Show my GOG games"
                             onClicked:panel.refreshGames()
                             KeyNavigation.left:options.itemAt(panel.current)
                             KeyNavigation.up:action
-                            KeyNavigation.down:tvGames.visible ? tvGames : search.visible ? search : null
+                            KeyNavigation.down:tvGames.visible ? tvGames : empty.separate ? empty : search.visible ? search : null
                         }
                         ListView {
                             id:tvGames; objectName:"tvGames"
@@ -970,10 +974,15 @@ C.Popup {
                             KeyNavigation.up:scan
                             KeyNavigation.down:coreChoice.visible ? coreChoice : playGame.visible ? playGame : previousGame.visible ? previousGame : null
                         }
-                        Ink {
-                            id:empty
+                        GuideStep {
+                            id:empty; objectName:"emptyGames"
                             visible:panel.checkedGames && panel.status!=="unmounted" && !tvGames.visible
-                            width:parent.width
+                            padding:0
+                            readonly property real combinedHeight:scan.height+parent.spacing+height
+                            readonly property bool showWithScan:television && visible && combinedHeight<=panel.viewportLimit
+                            readonly property bool separate:television && visible && !showWithScan
+                            KeyNavigation.up:television ? scan : null
+                            KeyNavigation.left:television ? options.itemAt(panel.current) : null
                             text:panel.selectedGame ? panel.selectedGame.title+
                                 (panel.steam ? "  ·  App "+panel.selectedGame.id : panel.retro ? "  ·  "+panel.selectedGame.system : "")+
                                 "  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :

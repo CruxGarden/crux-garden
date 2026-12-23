@@ -66,6 +66,31 @@ struct CalendarDueCountCheck {
     badge.enabled = false
     precondition(badge.count == nil)
 
+    // The Calendar sheet can disappear before a list or review refusal
+    // arrives. Files may already have a fresh count after reapproval.
+    for (initial, replace, denied) in [
+      (true, false, true), (true, true, true), (false, false, true), (true, false, false),
+    ] {
+      badge.enabled = initial
+      var release: CheckedContinuation<String?, Never>?
+      let panel = Task { @MainActor in
+        _ = await badge.observingGrant {
+          await withCheckedContinuation { release = $0 }
+        }
+      }
+      while release == nil { await Task.yield() }
+      panel.cancel()
+      if replace { badge.enabled = false }
+      if !badge.enabled { badge.enabled = true }
+      await receive(2)
+      precondition(badge.count == 2)
+      release!.resume(returning: denied ? nil : "allowed")
+      await panel.value
+      let keep = !initial || replace || !denied
+      precondition(badge.enabled == keep && badge.count == (keep ? 2 : nil))
+      badge.enabled = false
+    }
+
     let expiring = CalendarDueCount(lifetime: .milliseconds(20))
     expiring.enabled = true
     expiring.refresh { Reply(count: 2) }

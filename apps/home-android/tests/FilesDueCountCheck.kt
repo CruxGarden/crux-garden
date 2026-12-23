@@ -78,4 +78,31 @@ fun main() {
     state.finish(disconnected, 5, null, denied = true)
     state.finish(checkNotNull(state.poll(other, 6)), 7, 2)
     check(state.enabled(other) && state.count == 2)
+
+    // Closing Calendar invalidates a list or review result, but Home may
+    // restore access before its refusal arrives and Files can read again.
+    var updates = 0
+    val badge = FilesDueCount<Any> { updates++ }
+    val beforeOptIn = badge.watchCalendar(first)
+    badge.choose(first, true)
+    val deniedPanel = badge.watchCalendar(first)
+    badge.finish(checkNotNull(badge.poll(first, 1)), 2, 2)
+    beforeOptIn(403)
+    for (status in listOf(null, 200, 400, 409, 500)) badge.watchCalendar(first)(status)
+    check(updates == 0 && badge.count == 2)
+    deniedPanel(403)
+    check(updates == 1 && !badge.enabled(first) && badge.count == 0)
+    check(badge.poll(first, 3) == null)
+    badge.choose(first, true)
+    val oldChoice = badge.watchCalendar(first)
+    badge.choose(first, false)
+    badge.choose(first, true)
+    oldChoice(401)
+    check(updates == 1 && badge.enabled(first))
+    val oldPairing = badge.watchCalendar(first)
+    badge.choose(other, true)
+    oldPairing(403)
+    check(updates == 1 && badge.enabled(other))
+    badge.watchCalendar(other)(401)
+    check(updates == 2 && !badge.enabled(other))
 }

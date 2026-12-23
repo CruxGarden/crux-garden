@@ -65,6 +65,7 @@ export class SupervisedRoom extends Membership {
         this.current = null;
       if (id) this.members.get(id)?.send(message);
       else this.broadcast(message);
+      if (message.type === 'commit') this.onCommit?.(message.epoch);
     });
     this.exited = new Promise((resolve) =>
       child.once('close', () => {

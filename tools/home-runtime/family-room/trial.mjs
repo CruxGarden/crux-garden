@@ -2,8 +2,8 @@ import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { startTrial, names } from './server.mjs';
 
-export async function openTrial(headless = true) {
-  const server = await startTrial();
+export async function openTrial(headless = true, fixture) {
+  const server = fixture ?? (await startTrial());
   let browser;
   try {
     browser = await chromium.launch({
@@ -46,15 +46,30 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
-  const trial = await openTrial(false);
+  const standby = process.argv.includes('--standby');
+  const fixture = standby
+    ? await (await import('./gateways.mjs')).startGateways()
+    : undefined;
+  const trial = await openTrial(false, fixture);
   try {
-    const size = Number(process.argv[2] || 4);
+    const size = Number(
+      process.argv.slice(2).find((arg) => arg !== '--standby') || 4,
+    );
     if (!Number.isInteger(size) || size < 2 || size > 8)
       throw Error('Choose 2 through 8 homes.');
     for (const id of names.slice(0, size)) await trial.participant(id);
     console.log(
       'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',
     );
+    if (standby) {
+      console.log(
+        'After everyone sees Willow ready, press Enter here to stop Birch.',
+      );
+      process.stdin.once('data', () => {
+        process.stdin.pause();
+        void trial.crash();
+      });
+    }
     await new Promise((resolve) => {
       const pages = trial.browser.contexts().flatMap((c) => c.pages());
       let open = pages.length;
@@ -66,6 +81,7 @@ if (
       trial.browser.once('disconnected', resolve);
     });
   } finally {
+    if (standby) process.stdin.pause();
     await trial.close();
   }
 }

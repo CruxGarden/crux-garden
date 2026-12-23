@@ -8,10 +8,8 @@ import Foundation
 
   @Published var enabled = false {
     didSet {
-      if !enabled {
-        choice &+= 1
-        hide()
-      }
+      if oldValue != enabled { choice &+= 1 }
+      if !enabled { hide() }
     }
   }
   @Published private(set) var count: Int?
@@ -35,13 +33,19 @@ import Foundation
     count = nil
   }
 
-  // A nil reply means the Calendar grant was denied. A failed read only
-  // removes the badge. Files keeps its own, independent connection state.
+  // A refusal from any Calendar operation ends this opt-in, even if the
+  // panel has closed. Ignore failures and replies for a superseded choice.
+  func observingGrant<Value>(_ request: () async throws -> Value?) async rethrows -> Value? {
+    let requestedChoice = choice
+    let reply = try await request()
+    if reply == nil && enabled && requestedChoice == choice { enabled = false }
+    return reply
+  }
+
   func refresh(_ request: @escaping () async throws -> Reply?) {
     guard enabled else { return }
     if let pending, !pending.isCancelled { return }
     let previous = pending
-    let requestedChoice = choice
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil } }
       // A fast hide and return can outpace cancellation of a network read.
@@ -50,13 +54,7 @@ import Foundation
       // A stalled request cannot extend the life of a remote observation.
       let deadline = ContinuousClock.now.advanced(by: lifetime)
       do {
-        // Hiding invalidates the number, but an explicit refusal still
-        // ends this opt-in. Never turn off a newer choice or pairing.
-        guard let reply = try await request() else {
-          if requestedChoice == choice { enabled = false }
-          return
-        }
-        guard !Task.isCancelled else { return }
+        guard let reply = try await observingGrant(request), !Task.isCancelled else { return }
         clearCount()
         guard ContinuousClock.now < deadline, (1...256).contains(reply.count) else { return }
         count = reply.count

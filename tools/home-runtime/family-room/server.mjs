@@ -41,7 +41,7 @@ async function bundle() {
   );
 }
 
-export async function startTrial() {
+export async function startTrial({ backup, standby, launch = startHost } = {}) {
   const assets = await bundle();
   const hosts = [];
   const tickets = new Map(),
@@ -89,6 +89,32 @@ export async function startTrial() {
   const room = new SupervisedRoom(hosts, () => {
     for (const seat of sessions.values()) end(seat, 1011);
   });
+  // Only a fully committed roster with unanimous permission gets a standby.
+  function withdraw() {
+    if (!backup) return;
+    backup.checkpoint(null);
+    room.broadcast({ type: 'standby' });
+  }
+  if (backup)
+    room.onCommit = (epoch) => {
+      if (
+        room.members.size < 2 ||
+        ![...room.members.values()].every((m) => m.approvedBackup)
+      )
+        return;
+      const roster = [...room.members.values()].map(
+        ({ id, video, allowDirect, allowed }) => ({
+          id,
+          video,
+          allowDirect,
+          allowed,
+          ticket: randomBytes(32).toString('base64url'),
+        }),
+      );
+      backup.checkpoint({ epoch, roster });
+      for (const { id, ticket } of roster)
+        sessions.get(id).send({ type: 'standby', ticket });
+    };
   function end(seat, code) {
     if (!seat || sessions.get(seat.id) !== seat) return;
     sessions.delete(seat.id);
@@ -96,6 +122,7 @@ export async function startTrial() {
     seat.resume = null;
     for (const [token, prior] of tickets)
       if (prior.id === seat.id) tickets.delete(token);
+    if (room.members.has(seat.id)) withdraw();
     room.leave(seat.id);
     seat.ws?.close(code);
   }
@@ -113,8 +140,13 @@ export async function startTrial() {
     await Promise.all([stopping, ...hosts.map((h) => h.stop())]);
   }
   try {
-    for (const [i, id] of ['Birch', 'Willow'].entries()) {
-      const h = await startHost();
+    const hostNames = standby
+      ? ['Willow']
+      : backup
+        ? ['Birch']
+        : ['Birch', 'Willow'];
+    for (const [i, id] of hostNames.entries()) {
+      const h = await launch();
       hosts.push({
         ...h,
         id,
@@ -142,13 +174,27 @@ export async function startTrial() {
   server.on('upgrade', (req, socket, head) => {
     if (
       req.headers.host !== address ||
-      req.headers.origin !== origin ||
+      req.headers.origin !== (standby ? standby.origin : origin) ||
       req.url !== '/room' ||
       sockets.clients.size >= 16
     )
       return socket.destroy();
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      let seat, pulse, lastReply;
+      let seat,
+        pulse,
+        lastReply,
+        waiting = false;
+      function bind(id) {
+        seat = {
+          id,
+          ws,
+          send(message) {
+            if (this.ws?.readyState === WebSocket.OPEN)
+              this.ws.send(JSON.stringify(message));
+          },
+        };
+        sessions.set(id, seat);
+      }
       function reject() {
         if (seat?.ws === ws) end(seat, 4003);
         else ws.close(4003);
@@ -184,6 +230,7 @@ export async function startTrial() {
           if (binary || ws.readyState !== ws.OPEN || room.stopped)
             return reject();
           const msg = JSON.parse(data);
+          if (waiting) return reject();
           if (!seat) {
             clearTimeout(timeout);
             if (msg.resume !== undefined) {
@@ -211,6 +258,33 @@ export async function startTrial() {
               else room.invalidate();
               return;
             }
+            if (standby) {
+              waiting = true;
+              if (
+                !standby.present(
+                  msg,
+                  ws,
+                  ({ id, video, allowDirect, allowed }, epoch, last) => {
+                    waiting = false;
+                    bind(id);
+                    room.serial = Math.max(epoch, room.serial);
+                    const joined = room.admit({
+                      id,
+                      video,
+                      allowDirect,
+                      allowed,
+                      owner: id === names[0],
+                      send: (m) => seat.send(m),
+                    });
+                    if (!joined) return reject();
+                    grant();
+                    if (last) room.restore();
+                  },
+                )
+              )
+                reject();
+              return;
+            }
             const invite = tickets.get(msg.invitation);
             if (
               !invite ||
@@ -220,16 +294,13 @@ export async function startTrial() {
               return reject();
             tickets.delete(msg.invitation);
             const id = invite.id;
-            seat = {
+            bind(id);
+            seat.send({
+              type: 'invited',
               id,
-              ws,
-              send(message) {
-                if (this.ws?.readyState === WebSocket.OPEN)
-                  this.ws.send(JSON.stringify(message));
-              },
-            };
-            sessions.set(id, seat);
-            seat.send({ type: 'invited', id, owner: id === names[0] });
+              owner: id === names[0],
+              backup: backup?.url,
+            });
             return;
           }
           const { id } = seat;
@@ -248,9 +319,11 @@ export async function startTrial() {
               send: (message) => seat.send(message),
               owner: id === names[0],
               allowDirect: msg.policy !== 'Hosted',
-              allowed: msg.policy === 'Direct' ? [] : hosts.map((h) => h.id),
+              allowed: msg.policy === 'Direct' ? [] : ['Birch', 'Willow'],
+              approvedBackup: !!backup && msg.approvedBackup === true,
             });
             if (!joined) return reject();
+            withdraw();
             grant();
           } else if (
             msg.type === 'remove' &&

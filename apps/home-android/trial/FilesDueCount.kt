@@ -2,25 +2,38 @@ package garden.crux.home
 
 /** Main-thread state for one open visit. The owner is the live connection,
  * never a stored device identifier. No agenda entries pass through here. */
-internal class FilesDueCount<Owner : Any> {
+internal class FilesDueCount<Owner : Any>(private val onCalendarDenied: () -> Unit = {}) {
     class Read(val started: Long) {
         var current = true
             internal set
         internal var sameChoice = true
     }
 
-    private var optedIn: Owner? = null
+    private class Choice<Owner>(val owner: Owner)
+    private var optedIn: Choice<Owner>? = null
     private var reading: Read? = null
     private var nextRead = 0L
     private var expires = 0L
     var count = 0
         private set
 
-    fun enabled(owner: Owner) = optedIn === owner
+    fun enabled(owner: Owner) = optedIn?.owner === owner
 
     fun choose(owner: Owner, show: Boolean) {
         forget()
-        if (show) optedIn = owner
+        if (show) optedIn = Choice(owner)
+    }
+
+    // A Calendar panel can close while a list, review or edit is in flight.
+    // A late refusal applies only to the choice that existed at submission.
+    fun watchCalendar(owner: Owner): (Int?) -> Unit {
+        val choice = optedIn
+        return { status ->
+            if ((status == 401 || status == 403) && choice?.owner === owner && choice === optedIn) {
+                forget()
+                onCalendarDenied()
+            }
+        }
     }
 
     fun forget() {
