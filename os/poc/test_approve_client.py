@@ -1,13 +1,20 @@
 """No real accounts, system directories, Flatpak repositories or listening sockets."""
 
 from contextlib import ExitStack, redirect_stdout
+import fcntl
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 import io
 import os
 from pathlib import Path
+import pty
+import select
+import signal
 import struct
+import subprocess
+import sys
 import tempfile
+import termios
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -436,6 +443,72 @@ class TransactionTests(unittest.TestCase):
         self.offer.assert_not_called()
 
 
+class OwnerMenuTerminalTests(unittest.TestCase):
+    """Run just the picker and a synthetic review. No sudo or Flatpak."""
+
+    def picker(self, steps, result):
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        # A fresh private terminal can report a zero-sized screen.
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 16, 48, 0, 0))
+        original = termios.tcgetattr(slave)
+        script = """
+import runpy, sys
+owner = runpy.run_path(sys.argv[1])
+try:
+    key = owner['choose_client']()
+except owner['Refused']:
+    print('Cancelled')
+except KeyboardInterrupt:
+    print('Interrupted')
+else:
+    print('Reviewing', key)
+    print('Approved', owner['review'](key, ['Synthetic permission'], numbered=True))
+"""
+        args = [sys.executable, '-I', '-B', '-c', script, approval.__file__]
+        with subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env={'PATH': '/usr/bin:/bin'}) as proc:
+            try:
+                output = b''
+                for prompt, keys in steps + [(result, b'')]:
+                    while prompt not in output:
+                        self.assertTrue(select.select([master], [], [], 2)[0], output)
+                        output += os.read(master, 4096)
+                    output = output.split(prompt, 1)[1]
+                    if keys is None:
+                        proc.send_signal(signal.SIGINT)
+                    elif keys:
+                        os.write(master, keys)
+                self.assertEqual(proc.wait(timeout=2), 0)
+                self.assertEqual(termios.tcgetattr(slave), original)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+    def test_owner_arrows_only_select_a_review(self):
+        self.picker([(b'> Cancel', b'\x1b[B'),
+                     (b'> 1 Heroic for GOG', b'\x1b[B\x1b[B'),
+                     (b'> 3 RetroArch', b'\x1b[A'),
+                     (b'> 2 Steam', b'\r'),
+                     (b'Reviewing steam', b''),
+                     (b'Approve with INSTALL 2', b'\r')], b'Approved False')
+
+    def test_owner_number_still_needs_a_fresh_confirmation(self):
+        self.picker([(b'> Cancel', b'4\rINSTALL 4\r'),
+                     (b'Reviewing jellyfin', b''),
+                     (b'Approve with INSTALL 4', b'INSTALL 3\r')], b'Approved False')
+        self.picker([(b'> Cancel', b'4\r'),
+                     (b'Approve with INSTALL 4', b'INSTALL 4\r')], b'Approved True')
+
+    def test_owner_interrupt_restores_the_console(self):
+        self.picker([(b'> Cancel', b'\x1bOB'), (b'> 1 Heroic for GOG', None)], b'Interrupted')
+
+    def test_owner_picker_starts_on_cancel_and_rejects_invalid_input(self):
+        for keys in (b'\r', b'\x1b[A\r', b'\x1b[B\x1b[A\r', b'\x1b[D', b'\x1b', b'01\r', b'12\r', b'Q'):
+            with self.subTest(keys=keys):
+                self.picker([(b'> Cancel', keys)], b'Cancelled')
+
+
 class ApprovalTests(unittest.TestCase):
     def menu(self, choice, *, account=101, trust=True):
         with ExitStack() as stack:
@@ -447,7 +520,7 @@ class ApprovalTests(unittest.TestCase):
             stack.enter_context(patch.object(os, 'ttyname', return_value='/dev/tty2'))
             stack.enter_context(patch.object(os, 'chdir'))
             stack.enter_context(redirect_stdout(io.StringIO()))
-            self.ask = stack.enter_context(patch('builtins.input', return_value=choice))
+            self.ask = stack.enter_context(patch.object(approval, 'pick_number', return_value=choice))
             self.setup = stack.enter_context(patch.object(approval, 'setup_source'))
             if not trust:
                 self.setup.side_effect = approval.Refused('Source setup cancelled.')

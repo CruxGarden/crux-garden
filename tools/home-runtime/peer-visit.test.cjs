@@ -39,6 +39,9 @@ test(
       const url = new URL(home.url);
       origins.add(url.origin);
       const page = await browser.newPage({
+        // A headless runner cannot answer Chromium's local-network prompt.
+        // Limit these grants to this temporary profile and simulated devices.
+        permissions: ['local-network-access', 'microphone', 'camera'],
         viewport: { width, height: 760 },
         // Match browser.test.cjs for software Plasma on CI. Keep CSS layout,
         // media capture, decoding and playback at their original sizes.
@@ -127,7 +130,28 @@ test(
         .getByPlaceholder('Paste reply')
         .fill(await b.getByLabel('Your reply').inputValue());
       await button(a, 'Connect').click();
-      const digits = await a.locator('.visit-number').innerText();
+      // ICE negotiation can outlast the usual locator budget. Keep the
+      // real browser handshake and report only state names on a failure.
+      const digits = await a
+        .locator('.visit-number')
+        .innerText({ timeout: 25000 })
+        .catch(async (error) => {
+          const state = await Promise.all(
+            [a, b].map((page) =>
+              page.evaluate(() => {
+                const pc = window.probe.peers.at(-1);
+                return [
+                  pc.signalingState,
+                  pc.iceConnectionState,
+                  pc.connectionState,
+                  pc.sctp?.state || 'none',
+                ].join('/');
+              }),
+            ),
+          );
+          t.diagnostic('VISIT_STATE ' + state.join(' '));
+          throw error;
+        });
       assert.match(digits, /^\d{4} \d{4}$/);
       assert.equal(await b.locator('.visit-number').innerText(), digits);
       await button(a, 'Numbers match').click();

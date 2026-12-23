@@ -5,6 +5,8 @@ const lifetime = 5 * 60_000;
 export const codeLimit = 64 * 1024;
 export const messageLimit = 2000;
 const confirmation = 'confirm';
+const noRoute =
+  'No working route. Check both Homes are online, then try a new visit on a shared network or with a family relay.';
 const candidate = /^a=candidate:/m;
 const validText = (text: unknown): text is string =>
   typeof text === 'string' && text.length <= messageLimit && !!text.trim();
@@ -98,6 +100,7 @@ export class GardenPeer {
   private digits?: string;
   private expires = Date.now() + lifetime;
   private deadline: number;
+  private connectingTimer?: number;
   private disconnectTimer?: number;
   private emit: (event: VisitEvent) => void;
 
@@ -151,10 +154,7 @@ export class GardenPeer {
       const state = this.pc.connectionState;
       if (state === 'failed' || state === 'closed') {
         if (this.local && this.remote) this.fail();
-        else
-          this.fail(
-            'No working route. Check both Homes are online, then try a new visit on a shared network or with a family relay.',
-          );
+        else this.fail(noRoute);
       } else if (state === 'connected') {
         this.clearInterruption();
       } else if (
@@ -214,6 +214,7 @@ export class GardenPeer {
     )
       return this.fail('This browser cannot negotiate both audio and video.');
     this.comparing = true;
+    window.clearTimeout(this.connectingTimer);
     try {
       this.digits = await comparison(this.pc);
       if (!this.closed) this.emit({ state: 'compare', value: this.digits });
@@ -254,6 +255,10 @@ export class GardenPeer {
     }
   }
   async finish(reply: string) {
+    if (this.closed || this.connectingTimer !== undefined) return;
+    // Allow five minutes to exchange codes, but don't make a caller wait
+    // that long for an unreachable address after submitting the reply.
+    this.connectingTimer = window.setTimeout(() => this.fail(noRoute), 30000);
     this.emit({ state: 'connecting' });
     try {
       await this.pc.setRemoteDescription(description(reply, 'answer'));
@@ -300,6 +305,7 @@ export class GardenPeer {
   }
   close() {
     this.closed = true;
+    window.clearTimeout(this.connectingTimer);
     clearTimeout(this.deadline);
     this.clearInterruption();
     for (const c of [this.text, this.files, this.calls]) {

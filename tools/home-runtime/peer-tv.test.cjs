@@ -20,6 +20,9 @@ test(
     const errors = [];
     async function makeTV(port) {
       const page = await browser.newPage({
+        // A headless runner cannot answer Chromium's local-network prompt.
+        // Limit these grants to this temporary profile and simulated devices.
+        permissions: ['local-network-access', 'microphone', 'camera'],
         viewport: { width: 1280, height: 720 },
         // Match browser.test.cjs for software Plasma on CI. Keep CSS layout,
         // media capture, decoding and playback at their original sizes.

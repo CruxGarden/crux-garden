@@ -3208,6 +3208,81 @@ test('Month view and Agenda filter by Home’s due state without changing delive
   t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'due-filter': result }));
 });
 
+for (const pending of ['a stalled list', 'a stalled cancellation', 'a stale cancellation reply']) {
+  test(`Calendar sound discovers a remote timer despite ${pending}`, async (t) => {
+    const { first, home } = await audibleCalendar(t);
+    let serial = 800;
+    const change = async (value) => (await home.navigate({
+      v: 1, op: 'household', id: 'household-' + ++serial, area: 'agenda', value,
+    })).result;
+    const list = pending === 'a stalled list';
+    const earlyReply = pending === 'a stale cancellation reply';
+    if (list) await first.getByRole('button', { name: 'Back', exact: true }).click();
+    else {
+      await change({ op: 'add', kind: 'reminder', title: 'Cancel me', at: Date.now() + 60000 });
+      await first.getByText('Cancel me', { exact: true }).waitFor();
+    }
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const claims = [];
+    let writes = 0;
+    let holdRefresh = false;
+    let timer;
+    await first.route('**/api/agenda', async (route) => {
+      const { op, deadlines } = route.request().postDataJSON();
+      if (op === 'chime') claims.push(deadlines);
+      if (op === 'cancel') ++writes;
+      // Lose the follow-up read so it cannot hide a stale save reply
+      // disarming a timer that the tab has already observed.
+      if (holdRefresh && op === 'tick') {
+        holdRefresh = false;
+        return route.abort();
+      }
+      if (op !== (list ? 'list' : 'cancel')) return route.continue();
+      const response = await route.fetch();
+      held.resolve();
+      await release.promise;
+      return route.fulfill({ response }).catch(() => {});
+    });
+    try {
+      if (list) await first.getByRole('button', { name: /^Calendar/ }).click();
+      else await first.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await Promise.race([
+        held.promise,
+        new Promise((_, reject) => AbortSignal.timeout(5000).addEventListener(
+          'abort', () => reject(new Error('Calendar reply was not held')),
+        )),
+      ]);
+      await first.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      const armed = first.waitForResponse(async (response) => {
+        if (!response.url().endsWith('/api/agenda')) return false;
+        const body = response.request().postDataJSON();
+        return body.op === 'tick' && body.alerts && (await response.json()).timers?.[0]?.due === false;
+      }, { timeout: 2500 });
+      ({ items: [timer] } = await change({ op: 'timer', seconds: 3, nonce: '103-9' }));
+      const snapshot = await (await armed).json();
+      assert.deepEqual(snapshot.timers, [{ id: timer.id, at: timer.at, due: false }]);
+      if (earlyReply) {
+        holdRefresh = true;
+        release.resolve();
+        await first.getByText('Checking…', { exact: true }).waitFor({ state: 'hidden' });
+      }
+      await first.waitForFunction(() => window.chimes === 1, null, { timeout: 5500 });
+      assert.equal(await first.getByRole('button', { name: /^Calendar/ }).isDisabled(), !earlyReply);
+    } finally {
+      release.resolve();
+    }
+    await first.getByText('Checking…', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal(holdRefresh, false);
+    assert.equal(writes, list ? 0 : 1);
+    assert.deepEqual(claims, [[{ id: timer.id, at: timer.at }]]);
+    assert.equal(await first.evaluate(() => window.chimes), 1);
+  });
+}
+
 test('Calendar sound checks an unrelated deadline through a stalled Calendar save', async (t) => {
   const result = await stalledCalendarSave(t, false);
   t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'pending-save': result }));
@@ -3244,10 +3319,10 @@ async function stalledCalendarSave(t, loseFirstDeadline) {
   await first.route('**/api/agenda', async (route) => {
     const { op, deadlines } = route.request().postDataJSON();
     if (op === 'chime') claims.push(deadlines);
-    // Drop both checks for the earlier reminder. The hidden tab must
-    // check the next deadline independently, before the save resolves.
+    // Lose the cancellation signal's early read as well, so the first
+    // deadline stays armed. Count only the deadline check and its retry.
     if (loseFirstDeadline && op === 'tick' && writes && lost < 2) {
-      ++lost;
+      if (Date.now() >= at - 100) ++lost;
       return route.abort();
     }
     if (op !== 'cancel') return route.continue();

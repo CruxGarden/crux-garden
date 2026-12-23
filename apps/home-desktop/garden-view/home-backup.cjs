@@ -454,14 +454,32 @@ function restoredFolder(dir, selected) {
     made.set(file, fs.fstatSync(fd, { bigint: true }));
     return fd;
   }
-  function allocated(name, fd) {
-    // exFAT can assign a different inode at first allocation. Prove the
-    // path still points to our exclusive handle before remembering it.
+  // A path can retain its inode even after another writer replaces its
+  // contents. Check across every download and again before cleanup.
+  function unchanged(file) {
+    const expected = made.get(file);
+    const info = stat(file);
+    return (
+      same(expected, info) &&
+      info.nlink === 1n &&
+      info.ctimeNs === expected.ctimeNs &&
+      info.mtimeNs === expected.mtimeNs &&
+      info.size === expected.size
+    );
+  }
+  function write(name, fd, bytes) {
     current();
     const file = path.join(dir, name);
-    const info = fs.fstatSync(fd, { bigint: true });
-    check(same(info, stat(file)) && info.nlink === 1n, exists);
-    made.set(file, info);
+    check(unchanged(file), exists);
+    try {
+      fs.writeFileSync(fd, bytes);
+    } finally {
+      // exFAT can assign a different inode at first allocation. Remember
+      // our open handle's new state even after a partial disk-full write.
+      const info = fs.fstatSync(fd, { bigint: true });
+      check(same(info, stat(file)) && info.nlink === 1n, exists);
+      made.set(file, info);
+    }
   }
   function verified(file) {
     const current = stat(file);
@@ -472,8 +490,8 @@ function restoredFolder(dir, selected) {
     // Only remove files created here. Never recursively delete a caller path.
     try {
       current();
-      for (const [file, info] of made)
-        if (same(info, stat(file))) fs.unlinkSync(file);
+      for (const file of made.keys())
+        if (unchanged(file)) fs.unlinkSync(file);
       if (sub) fs.rmdirSync(loose);
       fs.rmdirSync(dir);
     } catch {
@@ -489,15 +507,7 @@ function restoredFolder(dir, selected) {
   }
   function complete(marker) {
     current();
-    for (const [file, info] of made) {
-      const current = stat(file);
-      check(
-        same(info, current) &&
-          current.ctimeNs === info.ctimeNs &&
-          current.size === info.size,
-        exists,
-      );
-    }
+    for (const file of made.keys()) check(unchanged(file), exists);
     check(
       contents(dir).every(
         (name) => name === 'objects' || made.has(path.join(dir, name)),
@@ -509,7 +519,7 @@ function restoredFolder(dir, selected) {
     // Home refuses to open an incomplete directory without this marker.
     const fd = create('files.version');
     try {
-      fs.writeFileSync(fd, marker);
+      write('files.version', fd, marker);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -522,7 +532,7 @@ function restoredFolder(dir, selected) {
     loose,
     current,
     create,
-    allocated,
+    write,
     verified,
     cleanup,
     complete,
@@ -604,14 +614,12 @@ async function restore({ directory, store, passphrase, id, progress }) {
         }
         check(name === last && size === length, corrupt);
         const bytes = await keys.fetch('chunk', part);
-        target.current();
         check(
           bytes.length === Math.min(chunk, size - offset) &&
             totals.bytes + bytes.length <= root.bytes,
           corrupt,
         );
-        fs.writeFileSync(fd, bytes);
-        if (!offset) target.allocated(name, fd);
+        target.write(name, fd, bytes);
         digest.update(bytes);
         offset += bytes.length;
         totals.bytes += bytes.length;

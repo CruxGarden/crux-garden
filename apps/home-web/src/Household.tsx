@@ -259,6 +259,9 @@ export function Household({ token }: { token: string }) {
   // a save or replay it when the page loses focus.
   const pendingRequest = useRef<Area | 'agenda-list' | null>(null);
   const serial = useRef({ agenda: 0, lights: 0 });
+  // Several title-free ticks can share one pending save. Their replies
+  // may arrive out of order, including before the save's older snapshot.
+  const snapshots = useRef({ sent: 0, observed: 0 });
   const refreshAfterSave = useRef(false);
   const writingItem = useRef<unknown>(undefined);
   async function run(
@@ -266,8 +269,8 @@ export function Household({ token }: { token: string }) {
     data: Record<string, unknown>,
     quiet: boolean | 'deadline' = false,
   ) {
-    // Only a deadline may request a title-free tick alongside a save.
-    // Keep the save's reply, controls and error handling independent.
+    // A deadline or remote change may request a title-free tick alongside
+    // a save. Keep the save's reply, controls and errors independent.
     const alongsideSave =
       quiet === 'deadline' && pendingRequest.current === 'agenda';
     if (
@@ -279,6 +282,7 @@ export function Household({ token }: { token: string }) {
     const stamp = alongsideSave
       ? serial.current[target]
       : ++serial.current[target];
+    const snapshot = target === 'agenda' ? ++snapshots.current.sent : 0;
     if (alongsideSave) refreshAfterSave.current = true;
     if (!quiet) {
       writingItem.current = data.id;
@@ -312,18 +316,20 @@ export function Household({ token }: { token: string }) {
         return;
       }
       if (target === 'agenda') {
-        bell.observe(
-          data.op === 'tick'
-            ? [...(result.timers ?? []), ...(result.reminders ?? [])].filter(
-                (item) => !alongsideSave || item.id !== writingItem.current,
-              )
-            : result.items.filter((item: Entry) => item.kind === 'reminder'),
-          checkDeadline,
-        );
-        if (data.op === 'tick') badge(result.count);
-        else {
+        if (snapshot > snapshots.current.observed) {
+          snapshots.current.observed = snapshot;
+          bell.observe(
+            data.op === 'tick'
+              ? [...(result.timers ?? []), ...(result.reminders ?? [])].filter(
+                  (item) => !alongsideSave || item.id !== writingItem.current,
+                )
+              : result.items.filter((item: Entry) => item.kind === 'reminder'),
+            checkDeadline,
+          );
+          badge(data.op === 'tick' ? result.count : result.due.length);
+        }
+        if (data.op !== 'tick') {
           setAgenda(result);
-          badge(result.due.length);
           if (month && data.op === 'snooze') {
             const saved = result.items.find(
               (item: Entry) =>
@@ -396,9 +402,8 @@ export function Household({ token }: { token: string }) {
   useEffect(() => {
     if (bell.enabled)
       return watchCalendar(token, () => {
-        if (pendingRequest.current === 'agenda')
-          refreshAfterSave.current = true;
-        else void poll();
+        // Another client can start a timer shorter than the save timeout.
+        void checkDeadline();
       });
     void poll();
   }, [token, bell.enabled]);

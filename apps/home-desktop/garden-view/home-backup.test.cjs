@@ -176,7 +176,7 @@ test(
   },
 );
 
-function fixture(t) {
+function fixture(t, size = 80000) {
   const result = scratch(t),
     { directory } = result;
   const loose = join(directory, 'objects');
@@ -189,7 +189,7 @@ function fixture(t) {
     'owner-private.pem',
   ])
     fs.writeFileSync(join(directory, name), secret);
-  const raw = Buffer.alloc(80000, 71);
+  const raw = Buffer.alloc(size, 71);
   const filename = join(loose, digest(raw));
   fs.writeFileSync(filename, raw);
   const leaf = Buffer.from(
@@ -554,6 +554,86 @@ test('incoming owner lock and a changed destination fail closed', async (t) => {
   db.close();
   await assert.rejects(backup(job), /incomplete/);
   assert.equal(store.snapshots.length, 1);
+});
+
+test('cancelled recovery preserves a verified file rewritten in place', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const { id, files } = await backup({ store, directory, passphrase });
+  const dest = join(root, 'recovered');
+  const file = join(dest, 'objects', digest(raw));
+  const replacement = Buffer.alloc(raw.length, 42);
+  await assert.rejects(
+    restore({
+      directory: dest,
+      store,
+      passphrase,
+      id,
+      progress: (done) => {
+        if (done.files !== files) return;
+        // Another writer reuses the same inode and length during recovery.
+        fs.writeFileSync(file, replacement);
+        fs.utimesSync(file, 1234, 1234);
+        throw Error('cancelled');
+      },
+    }),
+    /cancelled/,
+  );
+  assert.deepEqual(fs.readFileSync(file), replacement);
+  assert.deepEqual(fs.readdirSync(dest), ['objects']);
+});
+
+test('recovery stops before appending the next chunk to a changed file', async (t) => {
+  const { directory, drive, root, raw } = fixture(t, 4 * 1024 * 1024 + 17);
+  const store = await driveStore(drive);
+  const { id } = await backup({ store, directory, passphrase });
+  const dest = join(root, 'recovered');
+  const file = join(dest, 'objects', digest(raw));
+  const replacement = 'Keep this instead';
+  let changed = false;
+  await assert.rejects(
+    restore({
+      directory: dest,
+      store,
+      passphrase,
+      id,
+      progress: () => {
+        if (changed || !fs.existsSync(file)) return;
+        changed = true;
+        fs.writeFileSync(file, replacement);
+      },
+    }),
+    /Existing files cannot be replaced/,
+  );
+  assert.ok(changed);
+  assert.equal(fs.readFileSync(file, 'utf8'), replacement);
+  assert.ok(!fs.existsSync(join(dest, 'files.version')));
+  const retry = join(root, 'retry');
+  await restore({ directory: retry, store, passphrase, id });
+  assert.deepEqual(fs.readFileSync(join(retry, 'objects', digest(raw))), raw);
+});
+
+test('disk full after a partial recovery write removes the unfinished copy', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const { id } = await backup({ store, directory, passphrase });
+  const dest = join(root, 'recovered');
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (fd, bytes, ...args) => {
+    if (
+      typeof fd === 'number' &&
+      Buffer.isBuffer(bytes) &&
+      raw.equals(bytes)
+    ) {
+      write(fd, bytes.subarray(0, 100));
+      throw Object.assign(Error('Disk full'), { code: 'ENOSPC' });
+    }
+    return write(fd, bytes, ...args);
+  });
+  await assert.rejects(restore({ directory: dest, store, passphrase, id }), {
+    code: 'ENOSPC',
+  });
+  assert.ok(!fs.existsSync(dest));
 });
 
 test('recovery pins the selected parent before fetching the snapshot', async (t) => {

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · Interrupted work.** Restore preserves files it detects another writer changed. The browser now follows a short timer created on another device during an outstanding Calendar cancellation. In the TV administrator menu, arrow keys choose the app to review. Login and typed permission remain separate. A stalled [visit](#peer-to-peer-garden-connections) now offers recovery after 30 seconds. The x86 image check passed on b7cd328. Recheck ARM and desktop packaging, including the browser connection test.
+
 **December 23 · Living-room checks.** [Visits](#peer-to-peer-garden-connections) now protect against accepting video with a misplaced OK. Installation actions fit short TV panels. Desktop Calendar can discover another client’s short timer during a pending read or cancellation. Revoking phone control clears stale appliance decisions only for commands already sent. Local checks passed. Watch GitHub packaging and both installer builds before using this branch for hardware trials.
 
 **December 23 · [Family visits are part of MVP](#peer-to-peer-garden-connections).** The [desktop trial](apps/home-desktop/README.md#visit-family) lets two Homes exchange messages, call, share a file and retain selected chats locally. The TV path is a separate test. Real household reachability, saved contacts and a complete couch experience are open. Drive recovery now stops if the destination folder is replaced during the transfer.
@@ -1638,6 +1640,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · Unreachable homes.** After the caller submits the reply, allow 30 seconds to open the channels before offering a fresh invitation or a household relay. The existing five-minute limit still applies when exchanging codes and comparing digits. No fallback is contacted automatically. Test with an unresponsive connection and let both people take longer than 30 seconds to compare the numbers.
 
 **December 23 · Remote control trial.** A video request interrupts a focused Audio call button without inheriting consent. The [TV test](tools/home-runtime/peer-tv.test.cjs) starts on Decline, checks a held OK, plays synthetic video and verifies both microphones and cameras stop on Back. Still require explicit hardware permission tests and safe return to Home on the installed console.
 

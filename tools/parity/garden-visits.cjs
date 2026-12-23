@@ -26,9 +26,10 @@ if (result.status !== 0) {
   const test = failed.split('\n')[0];
   const site = failed.match(/peer-visit\.test\.cjs:\d+:\d+(?=\))/)?.[0];
   const reason = failed.match(/^ +(?:name|code): '([A-Za-z0-9_]+)'/m)?.[1];
+  const state = tap.match(/^# VISIT_STATE ([a-z/-]+ [a-z/-]+)$/m)?.[1];
   throw Error(
     result.error?.message ||
-      [test, reason, site].filter(Boolean).join(' ') ||
+      [test, reason, site, state].filter(Boolean).join(' ') ||
       'Visit runner exited ' + result.status,
   );
 }

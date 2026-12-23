@@ -88,6 +88,37 @@ test('a silent family relay does not prevent a direct visit', async (t) => {
   assert.equal(await page.evaluate(() => b.peer.route()), 'Direct');
 });
 
+test('a stalled reply frees the caller without contacting any fallback', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(async () => {
+    window.a = makePeer();
+    const b = makePeer();
+    await a.peer.start();
+    await b.peer.start(a.events[0].value);
+    const reply = b.events[0].value;
+    b.peer.close();
+    // Keep the browser waiting for signaling. No connection or media can open.
+    a.pc.setRemoteDescription = () => new Promise(() => {});
+    void a.peer.finish(reply);
+  });
+  await page.clock.fastForward(29000);
+  assert.equal(await page.evaluate(() => a.events.at(-1).state), 'connecting');
+  await page.clock.fastForward(2000);
+  assert.equal(await page.evaluate(() => a.events.at(-1).state), 'error');
+  assert.match(
+    await page.evaluate(() => a.events.at(-1).value),
+    /family relay/,
+  );
+  assert.equal(await page.evaluate(() => a.pc.signalingState), 'closed');
+  await page.clock.fastForward(300000);
+  assert.equal(
+    await page.evaluate(
+      () => a.events.filter((e) => e.state === 'error').length,
+    ),
+    1,
+  );
+});
+
 test('confirmation is deliberate and a short outage preserves the same visit', async (t) => {
   const page = await setup(t);
   await page.evaluate(async () => {
@@ -108,6 +139,8 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
   await page.waitForFunction(() =>
     [a, b].every((p) => p.events.at(-1).state === 'compare'),
   );
+  // Exchanging the digits privately can take longer than finding a route.
+  await page.clock.fastForward(31000);
   const digits = await page.evaluate(() => a.events.at(-1).value);
   assert.match(digits, /^\d{4} \d{4}$/);
   await page.evaluate(() => {

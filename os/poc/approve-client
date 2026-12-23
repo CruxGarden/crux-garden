@@ -8,14 +8,17 @@ from pathlib import Path
 import pwd
 import re
 import secrets
+import select
 import shutil
 import socket
 import stat
 import struct
 import subprocess
 import sys
+import termios
 import textwrap
 import time
+import tty
 
 CLIENTS = {'heroic': 'com.heroicgameslauncher.hgl', 'steam': 'com.valvesoftware.Steam',
            'retroarch': 'org.libretro.RetroArch', 'jellyfin': 'org.jellyfin.JellyfinDesktop'}
@@ -226,11 +229,53 @@ def plan(transaction, flatpak, ref):
     return rows
 
 
+def pick_number():
+    # Only read the authenticated console. Arrow keys can choose a review,
+    # never an approval. Keep signals enabled and restore line editing for
+    # the separate, typed source and installation confirmations.
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    choices = [('', 'Cancel'), *MENU.values()]
+    shortcuts = {number.encode('ascii'): i for i, (number, _) in enumerate(choices) if number}
+    index = 0
+    try:
+        tty.setcbreak(fd)
+        print('Up/Down or 1-4, then Enter. Q cancels.')
+        while True:
+            number, name = choices[index]
+            label = f'{number} {name}' if number else name
+            print(f'\r> {label:<20}', end='', flush=True)
+            key = os.read(fd, 1)
+            if key in (b'\r', b'\n'):
+                return number
+            if not index and key in shortcuts:
+                index = shortcuts[key]
+            elif key == b'\x1b':
+                # A lone Escape or an incomplete key sequence cancels.
+                sequence = b''
+                for _ in range(2):
+                    if not select.select([fd], [], [], 0.25)[0]:
+                        break
+                    sequence += os.read(fd, 1)
+                if sequence in (b'[A', b'OA'):
+                    index = max(0, index - 1)
+                elif sequence in (b'[B', b'OB'):
+                    index = min(len(choices) - 1, index + 1)
+                else:
+                    raise Refused('No app selected.')
+            else:
+                raise Refused('No app selected.')
+    finally:
+        # Do not carry queued keystrokes into the next owner prompt.
+        termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+        print()
+
+
 def choose_client():
     print('Choose one app to review for the shared TV.')
     for key, (number, label) in MENU.items():
         print(f'  {number}  {label} ({CLIENTS[key]})')
-    choice = input('Enter the app number, anything else cancels > ')
+    choice = pick_number()
     for key, (number, _) in MENU.items():
         if choice == number:
             return key

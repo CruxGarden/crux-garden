@@ -28,6 +28,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 23 · Selecting the app.** The authenticated owner can use Up, Down and Enter or an app number and Enter on the [private console](../../os/poc/approve-client). Enter starts on Cancel. Discard buffered picker input before the typed confirmations. The [terminal tests](../../os/poc/test_approve_client.py) cover cancellation, interruption, shortcuts and stale input. This uses terminal keys only. The shared Home session receives no privilege to inject keys or approve an installation.
+
 **December 23 · Owner shortcut.** The [VT2 login shortcut](../../os/poc/tv-setup.sh) offers `tvsetup` to an interactive Bash administrator on the second console. Login never reads an extra answer or opens an offer. Typing the command replaces that login shell with a fresh sudo check for the fixed, argument-free menu. The owner still chooses the app on the trusted console and reviews the complete transaction. When the helper ends, the replaced login shell cannot leave an administrator prompt behind. Keep the full command available on other shells and older systems. Verify logout on the real TV. A keyboard is still required.
 
 The [isolated terminal checks](../../os/poc/test_tv_setup.py) substitute a private terminal, synthetic groups and a fake executable. They check no automatic approval, no shortcut on unrelated logins, argument and redirection refusal, and no shell resumption. Both image builds check for a root-owned, non-setuid helper and protected profile script. Do not give the shared TV account or a paired phone sudo rights.
