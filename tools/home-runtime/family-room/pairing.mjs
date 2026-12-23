@@ -37,7 +37,12 @@ function startHome(lost) {
   }
   return {
     ask,
-    close() {
+    async close(graceful = false) {
+      if (graceful && child.connected)
+        await Promise.race([
+          ask('shutdown'),
+          new Promise((resolve) => setTimeout(resolve, 500)),
+        ]);
       child.kill();
       return exited;
     },
@@ -46,9 +51,14 @@ function startHome(lost) {
 
 // One fixed visit group. No connection choices or media grants on approval.
 // The organizer has no shortcut around the other Homes' local decisions.
-export async function introduce(ids, server, { lifetime = 120000 } = {}) {
-  const gateway = server.origin.replace('http:', 'ws:') + '/room';
-  const gateways = [gateway, server.backupUrl].filter(Boolean);
+export async function introduce(
+  ids,
+  server,
+  { lifetime = 120000, profiles } = {},
+) {
+  if (!server.gateway) throw Error('Missing secure invitation gateway');
+  const gateways = [server.gateway, server.backupGateway].filter(Boolean);
+  const links = new Map();
   const homes = new Map();
   const decisions = new Set();
   const confirming = new Set();
@@ -60,21 +70,29 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
     closing;
   function stop() {
     if (phase === 'closed') return closing;
+    const graceful = phase === 'ready';
     phase = 'closed';
     clearTimeout(timer);
     result.resolve(false);
     for (const id of ids) server.revoke(id);
-    closing = Promise.all([...homes.values()].map((home) => home.close()));
+    closing = Promise.all(
+      [...homes.values()].map((home) => home.close(graceful)),
+    );
     return closing;
   }
-  function forget(id) {
+  async function forget(id, erase = false) {
     // One person may withdraw their own membership. They cannot revoke the
     // contacts of the others. Retire the whole session when only one remains.
     if (phase !== 'ready' || retired.has(id)) return;
     retired.add(id);
-    if (ids.length - retired.size < 2) return stop();
     server.revoke(id);
-    return homes.get(id).close();
+    const home = homes.get(id);
+    // A crashed worker must not erase remembered contacts. Forget is a
+    // separate local choice and must be acknowledged by that Home.
+    const cleared = erase && (await home.ask('forget'));
+    if (ids.length - retired.size < 2) await stop();
+    else await home.close(true);
+    return cleared === true;
   }
   const timer = setTimeout(stop, lifetime);
   let roster;
@@ -87,7 +105,16 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
     // Supply addresses only. Each Home obtains all the call keys directly
     // from its peers, including those of the organizer and later guests.
     const addresses = await Promise.all(
-      ids.map((id) => homes.get(id).ask('init', { id, gateways })),
+      ids.map((id) =>
+        homes
+          .get(id)
+          .ask('init', {
+            id,
+            gateways,
+            origin: server.origin,
+            directory: profiles?.[id],
+          }),
+      ),
     );
     if (addresses.some((entry, i) => entry?.id !== ids[i]))
       throw Error('Contact unavailable');
@@ -144,7 +171,21 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
           !approvals.every(Boolean)
         )
           throw Error('Missing approval');
+        for (const [i, name] of ids.entries()) links.set(name, approvals[i]);
         await server.authorize(roster);
+        if (phase !== 'pending' || performance.now() >= deadline) {
+          for (const name of ids) server.revoke(name);
+          await stop();
+          return false;
+        }
+        // The separate process restart fixture can remember identity after
+        // gateway registration. Interactive visits remain memory-only.
+        if (profiles) {
+          const saved = await Promise.all(
+            ids.map((name) => homes.get(name).ask('remember')),
+          );
+          if (!saved.every(Boolean)) throw Error('Could not remember contacts');
+        }
       } catch {
         await stop();
         return false;
@@ -186,12 +227,15 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
           return null;
         }
         if (action === 'forget' && phase === 'ready') {
-          await forget(id);
-          return null;
+          return forget(id, true);
         }
         if (action === 'confirm') return decide(id, code);
         if (action === 'wait' && (await result.promise) && phase === 'ready')
-          return invite();
+          return {
+            invitation: invite(),
+            urls: links.get(id),
+            backup: server.backupGateway?.url,
+          };
         return null;
       },
     );

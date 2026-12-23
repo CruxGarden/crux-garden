@@ -3,9 +3,9 @@ import { connectDirect } from './mesh.js';
 
 // One participant, one capture lifetime, at most one audible route.
 // Candidate routes are verified offscreen, then swapped as a unit.
-export function session(invitation, update) {
+export function session(invitation, update, control) {
   let socket, resume, retry, deadline, silence;
-  let controlUrl = 'ws://' + location.host + '/room';
+  let controlUrl = control?.urls[0] ?? 'ws://' + location.host + '/room';
   let backupUrl,
     approvedBackup = false,
     standbyTicket;
@@ -208,7 +208,10 @@ export function session(invitation, update) {
         return;
       }
       if (msg.type === 'invited') {
-        if (/^ws:\/\/127\.0\.0\.1:\d{1,5}\/room$/.test(msg.backup))
+        if (control) {
+          if (msg.backup !== control.backup) return leave('Gateway changed');
+          backupUrl = control.urls[1];
+        } else if (/^ws:\/\/127\.0\.0\.1:\d{1,5}\/room$/.test(msg.backup))
           backupUrl = msg.backup;
         patch({
           id: msg.id,

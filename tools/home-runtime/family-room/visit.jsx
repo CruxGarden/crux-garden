@@ -86,18 +86,20 @@ function Visit() {
       set({ status: 'Connection cancelled', peers: [], ended: true });
     }
     async function begin() {
-      let invitation = secret;
+      let invitation = secret,
+        control;
       if (window.contactTrial) {
         const group = await window.contactTrial('review');
         if (!group || done) return cancel();
         setReview(group);
         set({ status: 'Compare codes', peers: [] });
-        invitation = await window.contactTrial('wait');
+        control = await window.contactTrial('wait');
+        invitation = control?.invitation;
         if (!invitation || done) return cancel();
         setReview(null);
         set({ status: 'Connecting', peers: [] });
       }
-      conn.current = session(invitation, set);
+      conn.current = session(invitation, set, control);
     }
     void begin().catch(cancel);
     function end() {
@@ -385,9 +387,11 @@ function Visit() {
               <button
                 onClick={() => {
                   call.leave();
-                  void window.contactTrial('forget').then(() =>
+                  void window.contactTrial('forget').then((cleared) =>
                     set({
-                      status: 'Group forgotten',
+                      status: cleared
+                        ? 'Group forgotten'
+                        : 'Visit ended. Could not confirm removal.',
                       peers: [],
                       ended: true,
                     }),

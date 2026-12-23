@@ -10,6 +10,13 @@ Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a T
 
 > **Two drives can be erased.** Flashing erases the USB. Installing can erase the internal drive. Back up anything important. With the PC powered off, disconnect other storage so you cannot select it by mistake.
 
+## First power-on of a new build
+
+1. Leave the installer unplugged. Connect a wired keyboard and a display. If the processor includes integrated graphics, try the motherboard video output first. Otherwise use the graphics card. Select the correct input on the TV.
+2. Turn on the power supply and press the case power button. Tap the firmware setup key shown at startup. Allow several minutes for the first DDR5 memory check. If the display stays blank, check the TV input and try the other graphics output if available.
+3. In firmware, confirm the processor, memory capacity, cooling and blank internal drive. Leave tuning at defaults. Stop if the drive is missing or the processor overheats. Shut down before connecting the USB stick.
+4. Look up the one-time boot menu key for your board. For example, on ASRock B650I Lightning WiFi use [F2 or Delete for setup](https://download.asrock.com/Manual/Software/AMD%20X670/Software_BIOS%20Setup%20Guide_English.pdf) and [F11 for the boot menu](https://download.asrock.com/Manual/RAID/B650I%20Lightning%20WiFi/English.pdf#page=13).
+
 ## Download and verify
 
 - **Signed preview** · Follow the [signed download and verification steps](preview.md#download-and-verify). Choose the **x86_64 ISO** for USB. The separate [Crux Garden Installer](../../../apps/os-installer/README.md#try-the-helper) can download and verify this version for you.

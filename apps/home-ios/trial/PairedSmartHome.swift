@@ -64,13 +64,30 @@ struct SharedDevices: Decodable {
   let applied: Int
   var expiry: Date { Date(timeIntervalSince1970: Double(until) / 1000) }
 
-  // Retry takes no IDs. Home retries its entire failure set for this grant.
-  var canRetry: Bool {
-    (1...16).contains(failedIds.count) && Set(failedIds).count == failedIds.count &&
-      failedIds.allSatisfy { id in
-        let matches = lights.filter { $0.id == id }
-        return matches.count == 1 && matches[0].failed && matches[0].available
-      }
+  // Friendly names can repeat. Use the shared entity ID whenever the
+  // label could also identify another control in this snapshot.
+  func displayName(id: String, name: String) -> String {
+    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let key = title.lowercased()
+    func conflicts(_ other: String, _ label: String) -> Bool {
+      other != id && (other == key || label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key)
+    }
+    if title.isEmpty || lights.contains(where: { conflicts($0.id, $0.name) })
+      || thermostats.contains(where: { conflicts($0.id, $0.name) }) { return id }
+    return title
+  }
+
+  // A failed manual switch can also mark a row unconfirmed. Only the
+  // grant's Evening failure set is retried, and only as a whole.
+  var retryNames: [String]? {
+    guard (1...16).contains(failedIds.count), Set(failedIds).count == failedIds.count else { return nil }
+    var names: [String] = []
+    for id in failedIds {
+      let matches = lights.filter { $0.id == id }
+      guard matches.count == 1, let lamp = matches.first, lamp.failed, lamp.available else { return nil }
+      names.append(displayName(id: id, name: lamp.name))
+    }
+    return names
   }
 
   var canAsk: Bool {
@@ -362,9 +379,9 @@ struct PairedSmartHome: View {
       .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
   }
 
-  private func thermostat(_ zone: SharedDevices.Thermostat, revision: String) -> some View {
+  private func thermostat(_ zone: SharedDevices.Thermostat, title: String, revision: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(zone.name).font(.headline)
+      Text(title).font(.headline)
       Text(zone.state.replacingOccurrences(of: "_", with: " ").capitalized
         + " · Current " + zone.reading(zone.current)).font(.subheadline).foregroundStyle(style.color(\.quiet))
       Text("Target " + zone.reading(zone.target))
@@ -375,12 +392,13 @@ struct PairedSmartHome: View {
         let higher = zone.adjacentTarget(from: draft, raising: true)
         HStack {
           Button { if let lower { targets[zone.id] = lower } } label: { Image(systemName: "minus") }
-            .accessibilityLabel("Lower " + zone.name).disabled(lower == nil)
+            .accessibilityLabel("Lower " + title).disabled(lower == nil)
           Button("Set " + zone.reading(draft)) {
             send(.temperature(zone.id, draft, zone.unit), revision: revision)
           }.disabled(draft == target || !zone.permits(draft))
+            .accessibilityValue(title)
           Button { if let higher { targets[zone.id] = higher } } label: { Image(systemName: "plus") }
-            .accessibilityLabel("Raise " + zone.name).disabled(higher == nil)
+            .accessibilityLabel("Raise " + title).disabled(higher == nil)
         }.buttonStyle(PlasmaButton(style: style))
       } else {
         Text("Read only").font(.footnote).foregroundStyle(style.color(\.quiet))
@@ -390,20 +408,20 @@ struct PairedSmartHome: View {
     .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
   }
 
-  private func light(_ lamp: SharedDevices.Lamp, revision: String) -> some View {
+  private func light(_ lamp: SharedDevices.Lamp, title: String, revision: String) -> some View {
     let on = lamp.state == "on"
     let selected = evening.contains(lamp.id)
     return VStack(alignment: .leading, spacing: 10) {
       HStack {
         VStack(alignment: .leading) {
-          Text(lamp.name).font(.headline)
+          Text(title).font(.headline)
           Text(lamp.state.capitalized).font(.subheadline).foregroundStyle(style.color(\.quiet))
         }
         Spacer()
         if lamp.available {
           Button(on ? "Turn off" : "Turn on") {
             send(.light(lamp.id, !on), revision: revision)
-          }.accessibilityLabel((on ? "Turn off " : "Turn on ") + lamp.name)
+          }.accessibilityLabel((on ? "Turn off " : "Turn on ") + title)
             .buttonStyle(PlasmaButton(style: style))
         }
       }
@@ -414,7 +432,7 @@ struct PairedSmartHome: View {
           if include && evening.count < 16 { evening.insert(lamp.id) }
           else { evening.remove(lamp.id) }
         }))
-        .accessibilityLabel("Include " + lamp.name + " in Evening")
+        .accessibilityLabel("Include " + title + " in Evening")
         .disabled(!lamp.available || (!selected && evening.count >= 16))
         .tint(style.color(\.action))
     }.padding(16).background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
@@ -423,8 +441,12 @@ struct PairedSmartHome: View {
   @ViewBuilder private func controls(_ snapshot: SharedDevices) -> some View {
     Text("Access until " + snapshot.expiry.formatted(date: .abbreviated, time: .shortened))
       .font(.footnote).foregroundStyle(style.color(\.quiet))
-    ForEach(snapshot.thermostats) { zone in thermostat(zone, revision: snapshot.revision) }
-    ForEach(snapshot.lights) { lamp in light(lamp, revision: snapshot.revision) }
+    ForEach(snapshot.thermostats) { zone in
+      thermostat(zone, title: snapshot.displayName(id: zone.id, name: zone.name), revision: snapshot.revision)
+    }
+    ForEach(snapshot.lights) { lamp in
+      light(lamp, title: snapshot.displayName(id: lamp.id, name: lamp.name), revision: snapshot.revision)
+    }
     if !snapshot.lights.isEmpty {
       Text("Evening turns on selected lights with warm white and 35% brightness where supported.")
         .font(.footnote).foregroundStyle(style.color(\.quiet))
@@ -434,10 +456,12 @@ struct PairedSmartHome: View {
     } else if snapshot.thermostats.isEmpty {
       Text("No shared devices are available.")
     }
-    if snapshot.canRetry {
+    if let names = snapshot.retryNames {
+      let summary = "Retry applies Evening to " + names.formatted(.list(type: .and)) + "."
+      Text(summary)
       Button("Retry failed lights") {
         send(.retry(snapshot.failedIds), revision: snapshot.revision)
-      }.buttonStyle(PlasmaButton(style: style))
+      }.buttonStyle(PlasmaButton(style: style)).accessibilityValue(summary)
     } else if !snapshot.failedIds.isEmpty {
       Text("Refresh Smart Home to check unavailable lights before retrying.")
     }

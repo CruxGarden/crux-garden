@@ -39,7 +39,11 @@ Follow the standby exercise below. After recovery, choose **Forget group** in on
 
 Each [test Home](contact-home.mjs) creates its own temporary keys in a separate process. The harness supplies a directory of certificates and loopback ports. Each Home reads every other Home's public call key over a [mutually authenticated TLS connection](contact-link.mjs). After confirmation each Home asks the others again and checks that everyone approved the same full group and gateway details. The nine digits are for people to compare. The contacts check the full digest. Without `--pair`, contacts are prearranged.
 
-[Restart tests](contact-link.test.mjs) give each service a temporary private directory for a test identity and known certificate fingerprints. Even a known contact must confirm again. The interactive trial keeps everything in memory. The harness still controls the directory, browser and invitation gateway. Only contact exchange uses mutual TLS. Keep this trial on loopback.
+[Restart tests](contact-link.test.mjs) give each service a temporary private directory for a test identity and known certificate fingerprints. Even a known contact must confirm again. The [process restart exercise](introduction.test.mjs) replaces a contact's service and checks that a changed identity stops the next visit until the local owner forgets the group. Forgetting on one Home leaves everyone else's contacts alone. Cancellation while the gateway registers the group invalidates a late approval.
+
+With `--pair`, the comparison covers both the address and certificate of each invitation gateway. Each browser talks to [its own Home](gateway-link.mjs) over a private loopback WebSocket. Its Home verifies the gateway certificate over TLS 1.3 before opening that socket. The gateway checks a fresh signed challenge for each connection. [Connection checks](gateway-link.test.mjs) cover a different certificate, wrong browser origin, plaintext access through the page server and reconnect.
+
+The interactive trial keeps everything in memory. Keep the entire trial on loopback. The harness still controls the directory, browser and crash detection. The browser link, LiveKit signaling and prearranged trial still use local plaintext WebSockets. Room control TLS alone provides no end-to-end media protection.
 
 ### Rehearse a whole gateway failure
 

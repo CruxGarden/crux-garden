@@ -9,11 +9,28 @@ internal data class SharedLight(val id: String, val title: String, val state: St
         lights.count { it.shortName == shortName } == 1
 }
 
-// Home retries the entire grant's failure set, including any newly missing IDs.
-internal fun canRetryEvening(ids: List<String>, lamps: List<SharedLight>) =
-    ids.size in 1..16 && ids.toSet().size == ids.size && ids.all { id ->
-        lamps.singleOrNull { it.id == id }?.let { it.failed && it.available } == true
+// Use one label for the controls and the retry list. A friendly name
+// that matches a different device's ID is also ambiguous.
+internal fun applianceTitles(devices: List<Pair<String, String>>): Map<String, String> =
+    devices.associate { (id, name) ->
+        val title = name.trim()
+        val key = title.lowercase()
+        val ambiguous = devices.any { (other, label) ->
+            other != id && (other == key || label.trim().lowercase() == key)
+        }
+        id to if (title.isEmpty() || ambiguous) id else title
     }
+
+// A single switch can be unconfirmed too. Home retries only the grant's
+// Evening failures, and the entire set must still be available.
+internal fun eveningRetryNames(ids: List<String>, lamps: List<SharedLight>): List<String>? {
+    if (ids.size !in 1..16 || ids.toSet().size != ids.size) return null
+    return ids.map { id ->
+        val lamp = lamps.singleOrNull { it.id == id } ?: return null
+        if (!lamp.failed || !lamp.available) return null
+        lamp.title
+    }
+}
 
 internal fun verifiedEvening(ids: List<String>, lamps: List<SharedLight>, failed: List<String>, applied: Int): Boolean {
     if (ids.size !in 1..16 || ids.toSet().size != ids.size || failed.toSet().size != failed.size ||

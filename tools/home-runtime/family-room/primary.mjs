@@ -2,9 +2,10 @@
 // so it can clean up even when this process is killed without warning.
 import { startTrial, names } from './server.mjs';
 process.once('disconnect', () => process.exit(0));
-process.once('message', async ({ contacts, url, host }) => {
+process.once('message', async ({ contacts, url, host, secure }) => {
   const primary = await startTrial({
     contacts,
+    secure,
     backup: { url, checkpoint: (snapshot) => process.send({ snapshot }) },
     launch: async () => ({
       ...host,
@@ -26,5 +27,9 @@ process.once('message', async ({ contacts, url, host }) => {
       process.send({ approved: invitations() });
     }
   });
-  process.send({ origin: primary.origin, invites: invitations() });
+  process.send({
+    origin: primary.origin,
+    gateway: primary.gateway,
+    invites: invitations(),
+  });
 });

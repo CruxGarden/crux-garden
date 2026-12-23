@@ -1,6 +1,6 @@
 """No real accounts, system directories, Flatpak repositories or listening sockets."""
 
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stdout
 import fcntl
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -77,7 +77,8 @@ class OfferTests(unittest.TestCase):
         listener.accept.side_effect = [(p, None) for p in peers] + [TimeoutError()]
         with patch.object(approval.socket, 'SO_PEERCRED', 17, create=True), \
                 patch.object(approval.secrets, 'token_hex', return_value=TOKEN.decode()):
-            return approval.serve(listener, UID, 'jellyfin', recheck)
+            deadline = approval.boottime() + approval.LIFETIME
+            return approval.serve(listener, UID, 'jellyfin', recheck, deadline)
 
     def test_confirm_once_and_hold_only_the_accepted_stream(self):
         status, first, replay = Peer(b'STATUS\n'), Peer(INSTALL), Peer(INSTALL)
@@ -144,13 +145,13 @@ class OfferTests(unittest.TestCase):
 
     def test_idle_offer_releases_lock_promptly_after_waking(self):
         listener = Mock()
-        with patch.object(approval, 'boottime', side_effect=[10, 10, 191]):
+        with patch.object(approval, 'boottime', side_effect=[10, 191]):
             listener.accept.side_effect = TimeoutError()
-            self.assertFalse(approval.serve(listener, UID, 'heroic', Mock()))
+            self.assertFalse(approval.serve(listener, UID, 'heroic', Mock(), 190))
         listener.settimeout.assert_called_once_with(2)
 
-    def test_listener_removed_while_stream_and_lock_stay_until_result(self):
-        peer = Peer(INSTALL)
+    @contextmanager
+    def owner_listener(self):
         tv = SimpleNamespace(pw_uid=UID, pw_gid=UID)
         with patch.object(approval.pwd, 'getpwnam', return_value=tv), \
                 patch.object(approval, 'DIRECTORY') as directory, \
@@ -160,18 +161,52 @@ class OfferTests(unittest.TestCase):
                 patch.object(approval.os, 'fchmod'), patch.object(approval.os, 'chown'), \
                 patch.object(approval.os, 'chmod'), patch.object(approval.os.path, 'lexists', return_value=False), \
                 patch.object(approval.fcntl, 'flock') as lock, patch.object(approval.socket, 'socket') as socket, \
-                patch.object(approval, 'serve', return_value=peer), redirect_stdout(io.StringIO()) as screen:
+                patch.object(approval.socket, 'SO_PEERCRED', 17, create=True), \
+                patch.object(approval.secrets, 'token_hex', return_value=TOKEN.decode()), \
+                redirect_stdout(io.StringIO()) as screen:
+            yield SimpleNamespace(listener=socket.return_value.__enter__.return_value, close=close,
+                                  socket=socket.return_value, path=directory / 'offer', lock=lock, screen=screen)
+
+    def test_listener_setup_uses_only_time_left_after_consent(self):
+        status, install = Peer(b'STATUS\n'), Peer(INSTALL)
+        with self.owner_listener() as owner, patch.object(approval, 'boottime', return_value=10.125) as clock:
+            owner.listener.listen.side_effect = lambda _: setattr(clock, 'return_value', 180)
+            owner.listener.accept.side_effect = [(status, None), (install, None)]
+            with ExitStack() as lifetime:
+                self.assertIs(approval.offer('jellyfin', Mock(), lifetime), install)
+                self.assertEqual(status.reply, b'OFFER jellyfin ' + TOKEN + b' 190125\n')
+
+    def test_sleep_before_first_status_cannot_revive_expired_consent(self):
+        for stage in ('socket', 'console'):
+            recheck = Mock()
+            with self.subTest(stage=stage), self.owner_listener() as owner, \
+                    patch.object(approval, 'boottime', return_value=10) as clock, \
+                    patch.object(owner.screen, 'flush') as flush:
+                delay = owner.listener.listen if stage == 'socket' else flush
+                delay.side_effect = lambda *_: setattr(clock, 'return_value', 191)
+                owner.listener.accept.side_effect = [(Peer(b'STATUS\n'), None), (Peer(INSTALL), None)]
+                with ExitStack() as lifetime:
+                    self.assertIsNone(approval.offer('jellyfin', recheck, lifetime))
+                owner.listener.accept.assert_not_called()
+                recheck.assert_not_called()
+                owner.path.unlink.assert_called_once_with()
+                owner.close.assert_called_once_with(42)
+
+    def test_listener_removed_while_stream_and_lock_stay_until_result(self):
+        peer = Peer(INSTALL)
+        with self.owner_listener() as owner:
+            owner.listener.accept.side_effect = [(peer, None)]
             with ExitStack() as lifetime:
                 self.assertIs(approval.offer('jellyfin', Mock(), lifetime), peer)
                 for text in ('Jellyfin Desktop', 'Ctrl+Alt+F1', 'Check approval', 'Install', 'Ctrl+Alt+F2'):
-                    self.assertIn(text, screen.getvalue())
-                socket.return_value.__exit__.assert_called_once()
-                (directory / 'offer').unlink.assert_called_once_with()
-                lock.assert_called_once_with(42, approval.fcntl.LOCK_EX | approval.fcntl.LOCK_NB)
-                close.assert_not_called()
+                    self.assertIn(text, owner.screen.getvalue())
+                owner.socket.__exit__.assert_called_once()
+                owner.path.unlink.assert_called_once_with()
+                owner.lock.assert_called_once_with(42, approval.fcntl.LOCK_EX | approval.fcntl.LOCK_NB)
+                owner.close.assert_not_called()
                 self.assertFalse(peer.closed)
             self.assertTrue(peer.closed)
-            close.assert_called_once_with(42)
+            owner.close.assert_called_once_with(42)
 
     def test_another_owner_cannot_replace_live_offer(self):
         with patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID, pw_gid=UID)), \

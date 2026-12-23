@@ -17,6 +17,7 @@
 // receives a random generation so late wakes cannot consume a replacement.
 namespace LinuxCalendar {
 constexpr int maxSlots=32;
+constexpr int registrationTimeoutMs=1500;
 constexpr auto helper="/usr/lib/crux-home/crux-calendar-alert";
 constexpr auto notifications="org.freedesktop.Notifications";
 constexpr auto manager="org.freedesktop.systemd1";
@@ -103,7 +104,9 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
     // future slot or retry one the bus failed to acknowledge.
     for (int i=0; i<maxSlots; ++i) {
         QLockFile lock(path+".lock");
-        if (!lock.tryLock(300)) return;
+        // A near deadline can wake this helper before systemd-run returns.
+        // Wait out registration, then read the current generation and clock.
+        if (!lock.tryLock(registrationTimeoutMs+300)) return;
         auto plan=Plan::read(path);
         if (token!=plan.token) return;
         const auto started=now();

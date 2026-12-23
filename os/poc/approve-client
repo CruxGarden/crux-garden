@@ -64,9 +64,8 @@ def request(peer, deadline):
     return b''
 
 
-def serve(listener, uid, key, recheck):
+def serve(listener, uid, key, recheck, deadline):
     token = f'{key} {secrets.token_hex(16)}'.encode('ascii')
-    deadline = boottime() + LIFETIME
     # Both ends use this machine's suspend-aware clock. Reopening the
     # panel must not give a late viewer a new three-minute countdown.
     offer = b'OFFER ' + token + f' {int(deadline * 1000)}\n'.encode('ascii')
@@ -110,6 +109,9 @@ def serve(listener, uid, key, recheck):
 
 
 def offer(key, recheck, lifetime):
+    # Start the owner's clock before account lookup, socket setup or console
+    # output. A slow handoff or a suspend must count against the same offer.
+    deadline = boottime() + LIFETIME
     tv = pwd.getpwnam('greetd')
     require(tv.pw_uid > 0 and tv.pw_gid > 0)
     # /run is root-controlled. Never unlink an existing socket unless we
@@ -138,12 +140,14 @@ def offer(key, recheck, lifetime):
             os.chown(path, 0, tv.pw_gid)
             os.chmod(path, 0o660)
             listener.listen(4)
-            print(f'{MENU[key][1]} is ready for TV confirmation for three minutes.')
+            if boottime() >= deadline:
+                return None
+            print(f'Confirm {MENU[key][1]} in Home before the approval expires.')
             print('Leave this command running. Press Ctrl+Alt+F1 to return to Home.')
             print('Choose Check approval or Check again, then Install and confirm.')
             print('Ctrl+C cancels only before TV confirmation.')
             print('Afterwards, check Ctrl+Alt+F2. Sign out if a shell remains.', flush=True)
-            peer = serve(listener, tv.pw_uid, key, recheck)
+            peer = serve(listener, tv.pw_uid, key, recheck, deadline)
             if peer is not None:
                 return lifetime.enter_context(peer)
         finally:

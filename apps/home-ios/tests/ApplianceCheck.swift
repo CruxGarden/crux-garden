@@ -19,11 +19,26 @@ struct ApplianceCheck {
     let retry = ApplianceChange.retry(failed)
     precondition(retry.packet.keys.sorted() == ["op"])
     precondition(evening.receipt(partial) == "1 verified. 1 unconfirmed.")
-    precondition(partial.canRetry)
-    precondition(!snapshot([study], failed: failed).canRetry)
+    precondition(partial.retryNames == ["Den"])
+    precondition(snapshot([study], failed: failed).retryNames == nil)
     let unavailable = Lamp(id: den.id, name: den.name, state: "unavailable", failed: true)
-    precondition(!snapshot([unavailable], failed: failed).canRetry)
-    precondition(!snapshot(both, failed: failed + failed).canRetry)
+    precondition(snapshot([unavailable], failed: failed).retryNames == nil)
+    precondition(snapshot(both, failed: failed + failed).retryNames == nil)
+    // Both lamps failed Evening. A later manual switch failed on East, so
+    // both rows remain unconfirmed but only West will be retried.
+    let east = Lamp(id: "light.east", name: "Desk", state: "off", failed: true)
+    let west = Lamp(id: "light.west", name: "desk", state: "off", failed: true)
+    let all = [east, west, den]
+    let mixed = snapshot(all, failed: [west.id])
+    precondition(mixed.displayName(id: east.id, name: east.name) == east.id)
+    precondition(mixed.retryNames == [west.id])
+    precondition(snapshot(all, failed: [den.id, east.id]).retryNames == ["Den", east.id])
+    precondition(snapshot(all).retryNames == nil)
+    precondition(snapshot([east, west, west], failed: [west.id]).retryNames == nil)
+    precondition(snapshot([east, unavailable], failed: [east.id, den.id]).retryNames == nil)
+    precondition(snapshot(both, failed: [study.id]).retryNames == nil)
+    let alias = Lamp(id: "light.other", name: "light.east", state: "off", failed: true)
+    precondition(snapshot(all + [alias], failed: [alias.id]).retryNames == [alias.id])
     precondition(evening.receipt(snapshot(both, failed: failed, applied: 2)).hasPrefix("Change unconfirmed"))
     precondition(evening.receipt(snapshot(both, failed: [study.id])).hasPrefix("Change unconfirmed"))
     precondition(retry.receipt(snapshot(both)).hasPrefix("Change unconfirmed"))
@@ -49,6 +64,11 @@ struct ApplianceCheck {
     // setpoint. The first tap chooses the next permitted value in its direction.
     let snapshot = hall("°C", target: 20.3)
     let between = snapshot.thermostats[0]
+    let hallLamp = Lamp(id: "light.hall", name: "Hall", state: "off", failed: true)
+    let sharedRoom = SharedDevices(revision: "reviewed", until: .max, connected: true,
+      lights: [hallLamp], thermostats: [between], failedIds: [hallLamp.id], applied: 0)
+    precondition(sharedRoom.displayName(id: between.id, name: between.name) == "climate.hall")
+    precondition(sharedRoom.retryNames == [hallLamp.id])
     precondition(between.editable && !between.permits(20.3))
     precondition(between.adjacentTarget(from: 20.3, raising: false) == 20)
     precondition(between.adjacentTarget(from: 20.3, raising: true) == 20.5)

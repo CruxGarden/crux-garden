@@ -72,7 +72,8 @@ void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
     }
     QProcess runner;
     runner.start("/usr/bin/systemd-run",args);
-    if (!runner.waitForFinished(1500) || runner.exitStatus()!=QProcess::NormalExit || runner.exitCode()!=0) {
+    if (!runner.waitForFinished(registrationTimeoutMs) ||
+        runner.exitStatus()!=QProcess::NormalExit || runner.exitCode()!=0) {
         if (runner.state()!=QProcess::NotRunning) runner.kill();
         QFile::remove(path);
         qWarning("Could not schedule Calendar alerts");

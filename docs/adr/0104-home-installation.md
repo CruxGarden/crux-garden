@@ -50,6 +50,8 @@ The [Mac adapter](../../apps/home-desktop/garden-view/MacAlerts.mm) explicitly b
 
 ### Fedora Calendar handoff on quit
 
+**December 23 · Timer waking during registration.** The detached helper can wake while Home still holds the plan lock during timer registration. Allow the helper the registration budget plus 300 ms, then recheck the plan generation and time under lock. A newer plan wins. The UI wait stays unchanged. The [lock contention test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) covers delivery and replacement during the wait.
+
 **December 23 · Clock changes while saving.** Sample the time again after saving a claim. Drop a delivery that expired during the write or moved back into the future. Keep checking for another due reminder in the same schedule even after a silent claim. The [clock tests](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) cover the 15-second boundary and a second reminder becoming due while an old one is being removed.
 
 **December 23 · Locked schedule.** A verified reopening can exhaust its cancellation attempts while the prior helper holds the schedule lock. On ordinary exit the [Fedora adapter](../../apps/home-desktop/garden-view/LinuxAlerts.cpp) makes a final attempt for up to 300 ms. Submitting a replacement retires that cleanup. If the lock remains busy even at exit, cancellation is still best effort.

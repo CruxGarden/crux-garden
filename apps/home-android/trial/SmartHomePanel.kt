@@ -222,11 +222,8 @@ internal class SmartHomePanel(
         val thermostats = data.devices("thermostats")
         val failedIds = data.getJSONArray("failedIds").let { ids -> List(ids.length()) { ids.getString(it) } }
         val applied = data.optInt("applied", -1)
-        val names = (lights + thermostats).groupingBy { it.optString("name").trim().lowercase() }.eachCount()
-        fun name(row: JSONObject): String {
-            val value = row.optString("name").trim()
-            return if (value.isBlank() || names[value.lowercase()] != 1) row.optString("id") else value
-        }
+        val names = applianceTitles((lights + thermostats).map { it.getString("id") to it.optString("name") })
+        fun name(row: JSONObject) = names.getValue(row.getString("id"))
         val lamps = lights.map {
             SharedLight(it.getString("id"), name(it), it.optString("state"), it.optBoolean("failed"))
         }
@@ -356,8 +353,13 @@ internal class SmartHomePanel(
             rows.addView(label("Evening turns on selected lights at 35% in warm white where supported."))
             rows.addView(evening.apply { visibility = GONE }, full, wrap)
         }
-        if (canRetryEvening(failedIds, lamps)) {
-            rows.addView(control("Retry failed lights") { send(command("retry"), scene = failedIds) }, full, wrap)
+        val retryNames = eveningRetryNames(failedIds, lamps)
+        if (retryNames != null) {
+            val summary = "Retry applies Evening to " + retryNames.joinToString(", ") + "."
+            rows.addView(label(summary))
+            rows.addView(control("Retry failed lights") {
+                send(command("retry"), scene = failedIds)
+            }.apply { stateDescription = summary }, full, wrap)
         } else if (failedIds.isNotEmpty()) {
             rows.addView(label("Refresh Smart Home to check unavailable lights before retrying."))
         }

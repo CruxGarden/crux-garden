@@ -26,8 +26,8 @@ export async function openTrial(
     [...homes].map(([id, home]) => [id, home.pin]),
   );
   const server = standby
-    ? await (await import('./gateways.mjs')).startGateways(contacts)
-    : await startTrial({ contacts });
+    ? await (await import('./gateways.mjs')).startGateways(contacts, !!pair)
+    : await startTrial({ contacts, secure: !!pair });
   const primary = server.origin.replace('http:', 'ws:') + '/room';
   let browser, introduction;
   try {
@@ -65,7 +65,7 @@ export async function openTrial(
         frame !== page.mainFrame() ||
         new URL(frame.url()).origin !== server.origin ||
         typeof url !== 'string' ||
-        (url !== primary && url !== server.backupUrl) ||
+        (!introduction && url !== primary && url !== server.backupUrl) ||
         (request.invitation !== undefined && request.invitation !== invitation)
       )
         return null;

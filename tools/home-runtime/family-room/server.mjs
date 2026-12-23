@@ -3,6 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { identity } from './contact-link.mjs';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -44,6 +46,7 @@ async function bundle() {
 
 export async function startTrial({
   contacts = {},
+  secure = false,
   backup,
   standby,
   launch = startHost,
@@ -92,6 +95,14 @@ export async function startTrial({
         : assets.get(path),
     );
   });
+  // In reviewed visits the page server never accepts signaling.
+  const credentials = secure ? identity('Gateway') : null;
+  const signaling = secure
+    ? createSecureServer(
+        { ...credentials, minVersion: 'TLSv1.3' },
+        (req, res) => res.writeHead(404).end(),
+      )
+    : server;
   const room = new SupervisedRoom(hosts, () => {
     for (const seat of sessions.values()) end(seat, 1011);
   });
@@ -144,6 +155,10 @@ export async function startTrial({
     sockets.close();
     server.close();
     server.closeAllConnections();
+    if (secure) {
+      signaling.close();
+      signaling.closeAllConnections();
+    }
     await Promise.all([stopping, ...hosts.map((h) => h.stop())]);
   }
   try {
@@ -173,14 +188,21 @@ export async function startTrial({
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     address = '127.0.0.1:' + server.address().port;
+    if (secure) {
+      signaling.listen(0, '127.0.0.1');
+      await once(signaling, 'listening');
+    }
   } catch (error) {
     await close();
     throw error;
   }
   const origin = 'http://' + address;
-  server.on('upgrade', (req, socket, head) => {
+  const host = '127.0.0.1:' + signaling.address().port;
+  const url = (secure ? 'wss://' : 'ws://') + host + '/room';
+  const gateway = secure ? { url, cert: credentials.cert } : null;
+  signaling.on('upgrade', (req, socket, head) => {
     if (
-      req.headers.host !== address ||
+      req.headers.host !== host ||
       req.headers.origin !== (standby ? standby.origin : origin) ||
       req.url !== '/room' ||
       sockets.clients.size >= 16
@@ -192,7 +214,7 @@ export async function startTrial({
         lastReply,
         waiting = false;
       const nonce = randomBytes(32).toString('base64url');
-      const url = 'ws://' + address + '/room';
+
       function bind(id, pin) {
         seat = {
           id,
@@ -368,13 +390,20 @@ export async function startTrial({
     });
     return invitation;
   }
+  const withdrawn = new Set();
   function authorize(roster) {
-    if (closed || standby || Object.keys(contacts).length)
+    if (
+      closed ||
+      standby ||
+      Object.keys(contacts).length ||
+      roster.some(([id]) => withdrawn.has(id))
+    )
       throw Error('Contacts unavailable');
     Object.assign(contacts, Object.fromEntries(roster));
   }
   // Revoke both unused invitations and any active or disconnected seat.
   function revoke(id) {
+    withdrawn.add(id);
     delete contacts[id];
     for (const [key, invitation] of tickets)
       if (invitation.id === id) tickets.delete(key);
@@ -384,5 +413,15 @@ export async function startTrial({
   function disconnect(id) {
     sessions.get(id)?.ws?.terminate();
   }
-  return { origin, invite, room, hosts, close, disconnect, authorize, revoke };
+  return {
+    origin,
+    gateway,
+    invite,
+    room,
+    hosts,
+    close,
+    disconnect,
+    authorize,
+    revoke,
+  };
 }

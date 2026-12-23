@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QFileInfo>
+#include <chrono>
+#include <thread>
 
 using namespace LinuxCalendar;
 
@@ -120,6 +122,29 @@ int main(int argc,char **argv) {
     if (sent!=1 || audible || Plan::read(path).times!=QJsonArray{300}) return 47;
     deliverDue(path,plan.token,clock,[&](bool) { ++sent; });
     if (sent!=1 || !QFile::remove(path)) return 48;
+    // The user timer may fire before systemd-run returns. Simulate a
+    // successful registration still holding the lock 450 ms after wake.
+    // A replacement while the helper waits must keep its own deadlines.
+    for (const bool replace:{false,true}) {
+        QLockFile registration(path+".lock");
+        if (!registration.tryLock() || !adjacent.save(path)) return 50;
+        sent=0;
+        now=100;
+        std::thread waking([&] {
+            deliverDue(path,adjacent.token,clock,[&](bool) { ++sent; });
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(450));
+        const bool saved=!replace || replacement.save(path);
+        registration.unlock();
+        waking.join();
+        if (!saved || sent!=(replace ? 0 : 1)) return 51;
+        deliverDue(path,adjacent.token,clock,[&](bool) { ++sent; });
+        const auto remaining=Plan::read(path);
+        if (sent!=(replace ? 0 : 1) ||
+            remaining.token!=(replace ? replacement.token : adjacent.token) ||
+            remaining.times!=(replace ? replacement.times : QJsonArray{101,102,300}) ||
+            !QFile::remove(path)) return 52;
+    }
     // A dangling link must never redirect a save. A link to a valid
     // schedule or a publicly readable copy must never authorize delivery.
     const auto target=dir.filePath("other");

@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 23 · Invitation signaling.** With code comparison, include each gateway's WSS address and certificate fingerprint in the review. Each [Home process](../../tools/home-runtime/family-room/gateway-link.mjs) checks the agreed TLS endpoint before the browser can send an invitation. Keep the browser's private local path separate from the gateway address used for the signed proof. The page server cannot accept room sessions. A broken link allows recovery within prior consent. Forget requires confirmation from that Home and ends its connection. A withdrawal during registration blocks any delayed grant.
+
+[Restart tests](../../tools/home-runtime/family-room/introduction.test.mjs) replace whole processes using scratch identities. Known contacts still confirm every visit. The interactive demo keeps no durable contacts. Initial trust, detection of a distant host failure and LiveKit media protection remain separate work. Keep these services on loopback.
+
 **December 23 · Independent contact checks.** In the [group trial](../../tools/home-runtime/family-room/README.md#compare-a-group-code), each synthetic Home now retrieves public call keys and checks the group's approval directly with each other Home using TLS 1.3 and certificates on both ends. A missing participant, a different gateway list or an unrecognized certificate stops admission. The harness still distributes the initial directory. [Restart fixtures](../../tools/home-runtime/family-room/contact-link.test.mjs) retain known identities only in private scratch profiles. No approval, session or route decision carries over.
 
 **Media choice.** Start muted even when joining with video. A silent track keeps negotiation stable. Only the explicit test microphone choice or Unmute can start the synthetic audio source. [Remote tests](../../tools/home-runtime/family-room/tv.test.mjs) observe the source, track and focus before and after a route change. No physical microphones or cameras participate.

@@ -74,6 +74,8 @@ test('fresh services remember an explicitly saved identity but no approvals or g
   a.confirm(first.code);
   b.confirm(first.code);
   await Promise.all([a.seal(), b.seal()]);
+  a.remember();
+  b.remember();
   await Promise.all([a.close(), b.close()]);
   const earlier = a.address;
   a = await home(t, 'Rowan', one);
@@ -111,6 +113,7 @@ test('a smaller visit cannot silently erase trust in a missing household', async
   const [review] = await compare(a, b, c);
   for (const h of [a, b, c]) h.confirm(review.code);
   await a.seal();
+  a.remember();
   await a.close();
   a = await home(t, 'Rowan', dir);
   const d = await home(t, 'Willow');
@@ -118,6 +121,7 @@ test('a smaller visit cannot silently erase trust in a missing household', async
   a.confirm(pair.code);
   d.confirm(pair.code);
   await a.seal();
+  a.remember();
   await a.close();
   a = await home(t, 'Rowan', dir);
   const impostor = await home(t, 'Fern');

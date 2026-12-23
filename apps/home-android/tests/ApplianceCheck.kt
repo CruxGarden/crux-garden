@@ -8,10 +8,24 @@ fun main() {
     val selected = lights.map { it.id }
     val retry = listOf(den.id)
     check(verifiedEvening(selected, lights, retry, 1))
-    check(canRetryEvening(retry, lights))
-    check(!canRetryEvening(retry, listOf(study)))
-    check(!canRetryEvening(retry, listOf(den.copy(state = "unavailable"))))
-    check(!canRetryEvening(retry + retry, lights))
+    check(eveningRetryNames(retry, lights) == listOf("Den"))
+    check(eveningRetryNames(retry, listOf(study)) == null)
+    check(eveningRetryNames(retry, listOf(den.copy(state = "unavailable"))) == null)
+    check(eveningRetryNames(retry + retry, lights) == null)
+    // A failed manual switch on East supersedes its Evening failure. Both
+    // lamps remain unconfirmed but only West is still a retry target.
+    val names = applianceTitles(listOf("light.east" to "Desk", "light.west" to "desk",
+        "light.other" to "light.east", "light.den" to "Den"))
+    val east = SharedLight("light.east", names.getValue("light.east"), "off", failed = true)
+    val west = SharedLight("light.west", names.getValue("light.west"), "off", failed = true)
+    val all = listOf(east, west, den)
+    check(east.title == east.id && names["light.other"] == "light.other" && names[den.id] == "Den")
+    check(eveningRetryNames(listOf(west.id), all) == listOf(west.id))
+    check(eveningRetryNames(listOf(den.id, east.id), all) == listOf("Den", east.id))
+    check(eveningRetryNames(emptyList(), all) == null)
+    check(eveningRetryNames(listOf(west.id), all + west) == null)
+    check(eveningRetryNames(listOf(east.id, den.id), listOf(east, den.copy(state = "unknown"))) == null)
+    check(eveningRetryNames(listOf(study.id), lights) == null)
     check(!verifiedEvening(selected, lights, retry, 2))
     check(!verifiedEvening(selected, lights, listOf(study.id), 1))
     check(!verifiedEvening(retry, lights, emptyList(), 1))
@@ -23,6 +37,8 @@ fun main() {
     check(reviewedAppliance(lights, emptyList(), "reviewed", proposal::get) == ApplianceChange.Light(study, false))
     check(reviewedAppliance(lights, emptyList(), "replaced", proposal::get) == null)
     val hall = SharedThermostat("climate.hall", "Hall", "°C", "heat", 5.0, 30.0, 0.5, 20.5, true)
+    val room = applianceTitles(listOf("light.hall" to "Hall", hall.id to hall.title))
+    check(room[hall.id] == hall.id && room["light.hall"] == "light.hall")
     val heat = mapOf("kind" to "temperature", "id" to hall.id, "revision" to "reviewed",
         "unit" to "°C", "target" to 21.0)
     check(reviewedAppliance(lights, listOf(hall), "reviewed", heat::get) == ApplianceChange.Temperature(hall, 21.0))

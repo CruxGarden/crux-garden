@@ -1,13 +1,16 @@
 // Only the local owner fixture has this IPC channel. Other Homes can ask
 // for the public contact and approval over mutual TLS, never a signature.
 import { contactLink } from './contact-link.mjs';
-let service;
+import { gatewayLink } from './gateway-link.mjs';
+let service, link, origin, gateways;
 process.once('disconnect', () => process.exit(0));
 async function handle(action, data) {
   switch (action) {
     case 'init':
       if (service) return null;
-      service = await contactLink(data.id, data.gateways);
+      origin = data.origin;
+      gateways = data.gateways;
+      service = await contactLink(data.id, gateways, data.directory);
       return service.address;
     case 'configure':
       service.configure(data);
@@ -17,9 +20,23 @@ async function handle(action, data) {
     case 'confirm':
       return service.confirm(data);
     case 'seal':
-      return service.seal();
+      await service.seal();
+      link = await gatewayLink(origin, gateways);
+      return link.urls;
+    case 'remember':
+      return service.remember();
+    case 'forget':
+      await service.forget();
+      return true;
+    case 'shutdown':
+      await link?.close();
+      return true;
     case 'prove':
-      return service.prove(data.url, data.nonce, data.request);
+      return service.prove(
+        gateways[link?.urls.indexOf(data.url)]?.url,
+        data.nonce,
+        data.request,
+      );
     default:
       return null;
   }

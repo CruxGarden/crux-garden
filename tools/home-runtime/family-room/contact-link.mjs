@@ -16,7 +16,7 @@ import { createContact } from './contacts.mjs';
 
 const host = '127.0.0.1';
 const tlsOptions = { minVersion: 'TLSv1.3', rejectUnauthorized: true };
-function identity(id) {
+export function identity(id) {
   const { publicKey, privateKey: key } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
     privateKeyEncoding: { format: 'pem', type: 'pkcs8' },
@@ -233,16 +233,20 @@ export async function contactLink(id, gateways, directory) {
       cards.some((c) => c.approval !== digest)
     )
       throw Error('Group approval incomplete');
+    ready = true;
+    return true;
+  }
+  function remember() {
+    if (!ready || closed) throw Error('Unapproved contact');
     // A new invitation never replaces contacts outside this visit.
     const known = { ...data.known };
     for (const peer of peers)
       if (peer.id !== id) known[peer.id] = peer.fingerprint;
     save(known);
-    ready = true;
     return true;
   }
   function prove(url, nonce, request) {
-    return ready && !closed && gateways.includes(url)
+    return ready && !closed && gateways.some((g) => (g.url ?? g) === url)
       ? home.prove(url, nonce, request)
       : null;
   }
@@ -259,5 +263,15 @@ export async function contactLink(id, gateways, directory) {
     save(known);
     return close();
   }
-  return { address, configure, review, confirm, seal, prove, forget, close };
+  return {
+    address,
+    configure,
+    review,
+    confirm,
+    seal,
+    remember,
+    prove,
+    forget,
+    close,
+  };
 }
