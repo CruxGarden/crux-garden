@@ -46,6 +46,12 @@ test(
         return route.fulfill({ path: join(assets, name) });
       });
       await page.addInitScript(() => {
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config) {
+            super(config);
+            window.peer = this;
+          }
+        };
         const devices = navigator.mediaDevices;
         const capture = devices.getUserMedia.bind(devices);
         window.tracks = [];
@@ -85,10 +91,45 @@ test(
       .getByPlaceholder('Paste reply')
       .fill(await b.getByLabel('Your reply').inputValue());
     await select(a, 'Connect');
-    assert.equal(
-      await a.locator('.visit-number').innerText(),
-      await b.locator('.visit-number').innerText(),
-    );
+    // Let GardenPeer finish its 30 s connection attempt. Wait for both TVs
+    // concurrently and stop immediately if either reports a failed visit.
+    async function comparison(page) {
+      const result = await page
+        .locator('.visit-number, [role="alert"]')
+        .evaluate(
+          (el) => (el.matches('.visit-number') ? el.innerText : null),
+          undefined,
+          { timeout: 32000 },
+        );
+      if (result === null) throw Error('TV visit failed before comparison');
+      return result;
+    }
+    try {
+      const [first, second] = await Promise.all([comparison(a), comparison(b)]);
+      assert.ok(
+        /^\d{4} \d{4}$/.test(first) && first === second,
+        'Expected matching comparison numbers on both TVs',
+      );
+    } catch (error) {
+      // Keep invitations, addresses and the comparison numbers out of CI.
+      const states = await Promise.all(
+        [a, b].map((page) =>
+          page
+            .evaluate(() => {
+              const pc = window.peer;
+              return [
+                pc.signalingState,
+                pc.iceConnectionState,
+                pc.connectionState,
+                pc.sctp?.state || 'none',
+              ].join('/');
+            })
+            .catch(() => 'unavailable'),
+        ),
+      );
+      t.diagnostic('TV_VISIT_STATE ' + states.join(' '));
+      throw error;
+    }
     await select(a, 'Numbers match');
     await select(b, 'Numbers match');
     // A remote user poised to start audio must never confirm a surprise video

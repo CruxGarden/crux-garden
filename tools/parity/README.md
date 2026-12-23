@@ -650,7 +650,7 @@ Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a
 
 ```sh
 npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
-node --test tools/home-runtime/peer-{call,files,recovery}.test.cjs
+node --test tools/home-runtime/peer-{probe,call,files,recovery}.test.cjs
 tools/home-runtime/check-visit-relay
 export CG_TV_VISIT="$(mktemp -d)"
 node tools/home-runtime/build-visit.mjs "$(dirname "$HOME_RUNTIME")" "$CG_TV_VISIT"

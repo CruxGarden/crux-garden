@@ -6,8 +6,11 @@
     unexpected.getTracks().forEach(t => t.stop());
     throw new Error('Cancel granted access');
   } catch (e) {
-    // A device failure does not prove that Cancel denied permission.
-    if (!(e instanceof DOMException) || e.name !== 'NotAllowedError') throw e;
+    // Qt 6.11 returns INVALID_STATE for an empty set of granted devices.
+    // The native harness independently requires Cancel and three approvals.
+    if (!(e instanceof DOMException)) throw e;
+    const qtDenied = e.name === 'AbortError' && e.message === 'Invalid state';
+    if (e.name !== 'NotAllowedError' && !qtDenied) throw e;
   }
   for (const video of [false, false, true]) {
     const stream = await capture(video);

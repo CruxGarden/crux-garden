@@ -72,8 +72,13 @@ Window {
             const pending = request
             request = null
             page.forceActiveFocus()
-            if (accepted && window.active) pending.grant()
-            else pending.deny()
+            if (accepted && window.active) {
+                pending.grant()
+                console.info("Visit decision allow")
+            } else {
+                pending.deny()
+                console.info("Visit decision deny")
+            }
             // Fedora Qt 6.11 can remember the last decision for this page
             // even with AskEveryTime. Every new capture needs a new review.
             pending.reset()

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [TV consent](os/poc/visit/README.md).** The Fedora trial now checks the native Cancel and Allow once decisions in order alongside camera and microphone results. Two simulated TVs can take the full connection window to compare numbers. Both architecture checks need another run before a physical TV trial.
+
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The browser and TV trial can answer video calls with audio alone or switch to audio during a call. Two simulated Homes passed direct and family relay tests. Saved contacts, independent networks, physical TVs and mobile visits are still open.
 
 **December 23 · [Build checks](.github/workflows/home-desktop.yml).** Both OS architectures and ARM disk installation passed on b7cd328. The next desktop build cleared the browser connection test and stopped on an outdated Go version in the test fixture. Reproduced and corrected locally. Check the replacement builds. [Calendar alerts](parity/features/calendar-alerts.json) now cover a timer started on another device while desktop or web awaits a cancellation reply. Six cases per phone platform remain planned.
