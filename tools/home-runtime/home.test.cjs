@@ -6111,3 +6111,76 @@ for (const phase of ['stream-in', 'manifest verification']) {
     },
   );
 }
+
+test('Files preview serves only current local originals and never extends a phone grant', async (t) => {
+  const { home, call, code } = await phoneSession(t);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'browser-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { token } = await call('/api/pair', code, {});
+  const { origin, hash } = new URL(home.url);
+  const headers = { Authorization: 'Bearer ' + hash.slice(1) };
+  const shelf = async () =>
+    (await fetch(origin + '/api/shelf', { headers })).json();
+  const start = await (await fetch(origin + '/api/files', { headers })).json();
+  const id = start.items[0].id;
+  const originals = {
+    'Map.html': '<img src="outside">secret text',
+    'Path.md': 'a'.repeat(4095) + '🌿'.repeat(36000),
+    'Hidden.svg': '<svg onload="alert(1)"/>',
+    'Fake.png': 'not an image',
+    'Binary.txt': 'x\0x',
+  };
+  const urls = Object.entries(originals).map(([name, bytes]) => {
+    const path = join(dir, name);
+    fs.writeFileSync(path, bytes);
+    return require('node:url').pathToFileURL(path).href;
+  });
+  const plan = await home.request({
+    op: 'inspect',
+    id,
+    revision: start.revision,
+    value: { folder: false, urls },
+  });
+  assert.ifError(plan.error);
+  const result = await home.request({
+    op: 'migrate',
+    id,
+    revision: plan.revision,
+  });
+  assert.ifError(result.error);
+  const { revision } = result;
+  const row = (title) => result.rows.find((r) => r.title === title).id;
+  const path = (item, rev = revision) =>
+    '/api/preview?' + new URLSearchParams({ id: item, revision: rev });
+  const read = (url) => fetch(origin + url, { headers });
+  const item = row('Map.html');
+  const link = path(item);
+  assert.equal((await read(link)).status, 200);
+  assert.equal((await fetch(origin + link)).status, 401);
+  assert.equal((await call(link, token)).status, 403);
+  assert.equal((await read(link + '&path=original')).status, 400);
+  assert.equal((await read(link + '&id=' + id)).status, 400);
+  assert.equal((await read(path(item, start.revision))).status, 409);
+  assert.equal((await read(path(id))).status, 404);
+  const page = await read(link);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await page.json(), {
+    text: originals['Map.html'],
+    truncated: false,
+  });
+  assert.deepEqual(await (await read(path(row('Path.md')))).json(), {
+    text: 'a'.repeat(4095),
+    truncated: true,
+  });
+  for (const name of ['Hidden.svg', 'Fake.png', 'Binary.txt'])
+    assert.deepEqual(await (await read(path(row(name)))).json(), {});
+  assert.doesNotMatch(JSON.stringify(await shelf()), /secret text/);
+  assert.doesNotMatch(
+    await (await read('/api/atlas?id=' + item)).text(),
+    /secret text/,
+  );
+  const trash = await home.request({ op: 'trash', id: item, revision });
+  assert.ifError(trash.error);
+  assert.equal((await read(link)).status, 409);
+  assert.equal((await read(path(item, trash.revision))).status, 404);
+});

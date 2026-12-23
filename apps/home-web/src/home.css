@@ -165,6 +165,24 @@ p,
 label {
   color: var(--quiet);
 }
+.original-image {
+  display: block;
+  margin: 1.5rem auto;
+  max-width: 100%;
+  max-height: 48vh;
+  object-fit: contain;
+}
+.original-text {
+  padding: 1rem;
+  max-height: 48vh;
+  overflow: auto;
+  tab-size: 2;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  background: var(--field);
+  border-radius: var(--corner);
+}
+.original-text,
 .note {
   white-space: pre-wrap;
   color: var(--ink);

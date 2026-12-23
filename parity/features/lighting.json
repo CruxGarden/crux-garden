@@ -3,6 +3,14 @@
   "goal": "Local time follows the user's clock. Each manual choice holds a specific point in the day.",
   "criteria": [
     {
+      "id": "AC-lighting-7",
+      "level": "pair",
+      "require": ["android->desktop"],
+      "test": "open-surfaces",
+      "expect": "Compare five paired phone presets to the Qt palette. Change local time while typing and while a menu is open. Both surfaces follow Daylight without losing text, focus or menu choices.",
+      "expected": [5, true, true]
+    },
+    {
       "id": "AC-lighting-1",
       "level": "logic",
       "require": "all",

@@ -1,3 +1,4 @@
+import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
@@ -705,7 +706,11 @@ function App() {
                           </button>
                         </>
                       ) : (
-                        <p>Open this file in the desktop app.</p>
+                        <OriginalPreview
+                          item={current}
+                          token={key}
+                          revision={garden.revision}
+                        />
                       )}
                     </>
                   )}

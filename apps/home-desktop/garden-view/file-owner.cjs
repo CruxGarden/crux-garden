@@ -2518,7 +2518,7 @@ async function openFiles(
       }
       return read();
     }
-    async function route(packet) {
+    async function route(packet, browserPreview = false) {
       const { id, op, gardenId, cruxId, after } = packet;
       const reply = (result) => ({ v: 1, id, result });
       const unavailable = () => reply({ status: 'unavailable' });
@@ -2621,6 +2621,12 @@ async function openFiles(
         const note = detail.note || detail.version;
         const original = detail.file === 'original';
         const format = original && imageName(detail.title);
+        // Only the local browser adapter can request this narrower projection.
+        // Exclude note bodies, versions and unsupported formats before reading.
+        if (browserPreview) {
+          if (note || !original || detail.id !== cruxId) return unavailable();
+          if (!format && !textName(detail.title)) return reply({ revision, detail });
+        }
         const largePreview =
           original &&
           Number.isSafeInteger(detail.size) &&
@@ -3034,7 +3040,7 @@ async function openFiles(
       // Pairing follows the identities in the open database, never the
       // directory name or an identity supplied by an HTTP client.
       profile,
-      agenda: profile && require('./agenda.cjs').createAgenda({db,profile}),
+      agenda: profile && require('./agenda.cjs').createAgenda({ db, profile }),
       conversations:
         profile &&
         require('./gyro-chat.cjs').conversationStore(
@@ -3341,6 +3347,30 @@ async function openFiles(
         const branch = await atlas.branch(id || root, start);
         const detail = await atlas.detail(branch.window.focus);
         return { ...branch, detail, revision };
+      },
+      async browserPreview(cruxId, expected) {
+        // Reuse Atlas visibility, head checks and bounded reads. Never pass
+        // the inspector itself, or let the HTTP client choose an operation.
+        const { result } = await route(
+          { v: 1, id: 1, op: 'atlasPreview', cruxId, revision: expected },
+          true,
+        );
+        const detail = result.detail;
+        if (!detail || result.revision !== expected || revision !== expected)
+          return null;
+        const format = imageName(detail.title);
+        if (
+          format &&
+          detail.image?.startsWith('data:image/' + format + ';base64,')
+        )
+          return {
+            image: detail.image,
+            pixelWidth: detail.pixelWidth,
+            pixelHeight: detail.pixelHeight,
+          };
+        if (textName(detail.title) && typeof detail.text === 'string')
+          return { text: detail.text, truncated: !!detail.truncated };
+        return {};
       },
       async browserContext(input) {
         if (!paged) return request({ op: 'read', browser: true });

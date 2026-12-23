@@ -11,6 +11,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -47,8 +49,19 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     private val text = label(ink)
     private val secondary = label(quiet)
 
+    // These windows live outside the activity view tree. Never own a review
+    // or replace its dismissal listener just to follow the clock.
+    private val dialogs = WeakHashMap<AlertDialog, Unit>()
+    private var menu = WeakReference<Choices>(null)
+
     // Update the mounted controls without rebuilding forms, dismissing reviews or moving focus.
     fun replace(previous: LightingStyle, view: View) {
+        replaceView(previous, view)
+        previous.dialogs.keys.toList().filter { it.isShowing }.forEach(::decorate)
+        previous.menu.get()?.refresh(this)
+    }
+
+    private fun replaceView(previous: LightingStyle, view: View) {
         (view.background as? GradientDrawable)?.let { fill ->
             val colors = fill.color
             when {
@@ -68,7 +81,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
             }
             if (view is CheckBox) view.buttonTintList = ColorStateList.valueOf(ink)
         }
-        if (view is ViewGroup) for (i in 0 until view.childCount) replace(previous, view.getChildAt(i))
+        if (view is ViewGroup) for (i in 0 until view.childCount) replaceView(previous, view.getChildAt(i))
         view.invalidate()
     }
 
@@ -92,6 +105,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     fun decorate(dialog: AlertDialog) {
         if (dialog is DatePickerDialog || dialog is TimePickerDialog) return
         val window = dialog.window ?: return
+        dialogs[dialog] = Unit
         val density = dialog.context.resources.displayMetrics.density
         window.setBackgroundDrawable(Plasma.fill(panel, 24 * density))
         fun tint(view: View) {
@@ -116,6 +130,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
                 }
                 is ListView -> {
                     view.selector = ColorDrawable(Color.TRANSPARENT)
+                    for (i in 0 until view.childCount) control(view.getChildAt(i), 0)
                     view.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
                         override fun onChildViewAdded(parent: View, child: View) = control(child, 0)
                         override fun onChildViewRemoved(parent: View, child: View) {}
@@ -133,13 +148,25 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     private class Entry(val name: String, val selected: Boolean, val run: () -> Unit)
     inner class Choices {
         private val entries = mutableListOf<Entry>()
+        private var colors = this@LightingStyle
+        private lateinit var popup: ListPopupWindow
+
+        fun refresh(next: LightingStyle) {
+            if (!popup.isShowing) return
+            (popup.background as? GradientDrawable)?.setColor(next.panel)
+            popup.listView?.let { next.replaceView(colors, it) }
+            colors = next
+            next.menu = WeakReference(this)
+        }
+
         fun item(name: String, selected: Boolean = false, run: () -> Unit) {
             entries.add(Entry(name, selected, run))
         }
         fun show(anchor: View) {
             val context = anchor.context
             fun dp(n: Int) = (n * anchor.resources.displayMetrics.density).roundToInt()
-            val popup = ListPopupWindow(context)
+            popup = ListPopupWindow(context)
+            menu = WeakReference(this)
             popup.anchorView = anchor
             popup.isModal = true
             popup.width = minOf(dp(245), anchor.rootView.width - dp(24))
@@ -157,7 +184,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
                         gravity = Gravity.CENTER_VERTICAL
                         minHeight = dp(48)
                         setPadding(dp(16), dp(8), dp(16), dp(8))
-                        control(this, 12)
+                        colors.control(this, 12)
                         isActivated = entries[i].selected
                         stateDescription = if (isActivated) "Selected" else null
                     }

@@ -104,14 +104,31 @@ int main(int argc,char **argv) {
                 if (fixture.removals!=1) return app.exit(14);
                 owner.setReady(true);
                 if (fixture.removals!=2) return app.exit(15);
+                const auto crossed=(qint64)[NSDate date].timeIntervalSince1970;
+                // On a quick quit before Calendar takes ownership, a just-due
+                // slot may already have fired. Never replay it.
+                alerts.schedule({crossed},false,crossed-1);
+                if (fixture.requests.count!=2 || fixture.removals!=2) return app.exit(17);
                 alerts.connectOwner(owner);
                 owner.setReady(true);
                 alerts.schedule({},false);
                 if (fixture.removals!=3) return app.exit(16);
+                // After a successful handoff the same clock edge is safe:
+                // one wake covers a crossed and an imminent deadline.
+                alerts.schedule({crossed,crossed+1},false,crossed-1);
+                if (fixture.requests.count!=3) return app.exit(18);
+                auto imminent=fixture.requests.lastObject;
+                auto wake=(UNCalendarNotificationTrigger *)imminent.trigger;
+                auto calendar=[NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+                auto target=[calendar dateFromComponents:wake.dateComponents];
+                if (wake.repeats || target.timeIntervalSince1970<crossed+2 ||
+                    imminent.content.sound || imminent.content.userInfo.count) return app.exit(19);
+                alerts.schedule({crossed-30},false,crossed-31);
+                if (fixture.requests.count!=3) return app.exit(20);
                 alerts.toggle();
             } else if (phase==2 && alerts.state()=="off") {
                 alerts.schedule(times,false);
-                app.exit(fixture.requests.count==2 ? 0 : 6);
+                app.exit(fixture.requests.count==3 ? 0 : 6);
             } else app.exit(7);
         });
         QTimer::singleShot(0,&alerts,&QuitAlerts::toggle);

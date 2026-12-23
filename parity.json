@@ -77,6 +77,20 @@
   ],
   "runners": [
     {
+      "feature": "lighting",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Paired Android API 35 emulator with simulated time zone changes",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "personal-files",
+      "level": "ui",
+      "target": "web",
+      "environment": "Local Files and Atlas in Chromium with a disposable Home library",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
+    {
       "feature": "weather",
       "level": "logic",
       "target": "ios",

@@ -43,6 +43,20 @@ int main(int argc,char **argv) {
     if (next.claim(path,99) || next.claim(path,116) || next.times.size()!=3) return 6;
     if (!next.claim(path,202) || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    // The owner closes across second 101. The next two deadlines would
+    // collide with its deferred wake. Keep one trigger and one later wake.
+    const auto close=prepareQuitSchedule({100,101,102,103,200},100,101);
+    if (close.wakeups!=QList<qint64>{103,200} ||
+        close.deadlines!=QJsonArray{101,102,103,200}) return 21;
+    plan.times=close.deadlines;
+    if (!plan.save(path) || !plan.claim(path,103) || Plan::read(path).claim(path,103) ||
+        Plan::read(path).times!=QJsonArray{200}) return 22;
+    // A delayed wake after sleep must not get a fresh 15-second lifetime.
+    const auto imminent=prepareQuitSchedule({101},100,100);
+    if (imminent.wakeups!=QList<qint64>{102}) return 23;
+    plan.times=imminent.deadlines;
+    if (!plan.save(path) || plan.claim(path,117) || QFile::exists(path)) return 24;
+    if (!prepareQuitSchedule({101},100,115).wakeups.isEmpty()) return 25;
     plan.times={100,100};
     if (!plan.save(path) || !Plan::read(path).token.isEmpty()) return 9;
     plan.times={100.5};

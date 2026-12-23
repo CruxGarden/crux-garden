@@ -12,11 +12,13 @@ struct HomeAgenda: Decodable {
     let timerSeconds: Int?
     let due: Bool
     let `repeat`: String
+
+    var snoozed: Bool { !due && at != occurrence }
   }
 
   struct Record: Decodable {
-    let title, state: String
-    let at: Int64
+    let title, state, kind: String
+    let at, occurrence: Int64
   }
 
   let items: [Item]
@@ -316,6 +318,14 @@ struct PairedCalendar: View {
   @ViewBuilder private var editor: some View {
     Text(draft.original == nil ? "New schedule" : "Edit " + draft.kind).font(.largeTitle.bold())
     if stale { Text("This schedule changed in Home. Cancel and reopen it to see the latest version.") }
+    if let original = draft.original {
+      if original.repeat != "none" {
+        Text("Changes apply to this and future occurrences.").font(.footnote)
+      }
+      if original.snoozed {
+        Text("Changing the time replaces this snooze.").font(.footnote)
+      }
+    }
     PlasmaInput("Title", text: $draft.title, style: style).submitLabel(.done)
     if draft.title.utf16.count > 160 { Text("Use up to 160 characters.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
     if draft.original == nil {
@@ -357,6 +367,7 @@ struct PairedCalendar: View {
         Text(item.title).font(.headline)
         Spacer()
         if item.due { Label("Due", systemImage: "bell.fill").font(.subheadline) }
+        else if item.snoozed { Label("Snoozed", systemImage: "moon.zzz").font(.subheadline) }
       }
       if item.timerSeconds != nil {
         if !item.due {
@@ -366,6 +377,10 @@ struct PairedCalendar: View {
         }
       } else {
         Text(item.kind.capitalized + " · " + timestamp(item.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
+      }
+      if item.at != item.occurrence {
+        Text("Originally scheduled for " + timestamp(item.occurrence))
+          .font(.footnote).foregroundStyle(style.color(\.quiet))
       }
       if item.repeat != "none" {
         Text(item.repeat.capitalized + (item.condition == "always" ? "" : " · " + item.condition))
@@ -397,7 +412,7 @@ struct PairedCalendar: View {
       }
       Button { cancellation = item } label: {
         Image(systemName: "trash")
-      }.accessibilityLabel("Cancel " + item.title)
+      }.accessibilityLabel((item.repeat == "none" ? "Cancel " : "Cancel series ") + item.title)
     }
   }
 
@@ -467,6 +482,8 @@ struct PairedCalendar: View {
         VStack(alignment: .leading, spacing: 5) {
           Text(event.title).font(.headline)
           Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
+          Text(event.kind.capitalized + " · Scheduled for " + timestamp(event.occurrence))
+            .font(.footnote).foregroundStyle(style.color(\.quiet))
         }
       }
     } else {
@@ -529,11 +546,12 @@ struct PairedCalendar: View {
     .padding(20).background(style.color(\.panel)).foregroundStyle(ink).tint(ink)
     .preferredColorScheme(.dark)
     .confirmationDialog(
-      "Cancel “" + (cancellation?.title ?? "") + "” and all future occurrences?",
+      "Cancel “" + (cancellation?.title ?? "") + "”" +
+        (cancellation?.repeat == "none" ? "?" : " and all future occurrences?"),
       isPresented: Binding(get: { cancellation != nil }, set: { if !$0 { cancellation = nil } }),
       titleVisibility: .visible, presenting: cancellation
     ) { item in
-      Button("Cancel schedule", role: .destructive) { act("cancel", on: item) }
+      Button(item.repeat == "none" ? "Cancel schedule" : "Cancel series", role: .destructive) { act("cancel", on: item) }
       Button("Keep schedule", role: .cancel) {}
     }
     .onChange(of: phase, initial: true) {

@@ -500,7 +500,7 @@ async function startHome(
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
-          "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+          "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
       });
@@ -531,6 +531,7 @@ async function startHome(
         '/api/devices',
         '/api/drop',
         '/api/files',
+        '/api/preview',
         '/api/shelf',
         '/api/atlas',
         '/api/destinations',
@@ -624,6 +625,21 @@ async function startHome(
       start < 0
     )
       return send(400);
+    if (path === '/api/preview') {
+      if (phone) return send(403);
+      if (req.method !== 'GET') return send(405);
+      const revision = params.get('revision');
+      if (!id || !revision || revision.length > 128 || params.size !== 2)
+        return send(400);
+      try {
+        const data = await betweenItems(() => owner.browserPreview(id, revision));
+        if (revision !== owner.currentRevision()) return send(409);
+        if (!data) return send(404);
+        return send(200, JSON.stringify(data), 'application/json');
+      } catch {
+        return send(500);
+      }
+    }
     if (path === '/api/trash') {
       if (req.method !== 'GET') return send(405);
       try {

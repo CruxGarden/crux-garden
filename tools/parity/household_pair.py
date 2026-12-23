@@ -9,24 +9,26 @@ import tempfile
 from probes import run
 
 
+def single(output, marker):
+    lines = [s.removeprefix(marker) for s in output.splitlines() if s.startswith(marker)]
+    if len(lines) != 1:
+        raise ValueError('Expected one ' + marker.strip() + ' observation')
+    value = json.loads(lines[0])
+    if not isinstance(value, list):
+        raise ValueError('Expected an array for ' + marker.strip())
+    return value
+
+
 def review_result(output):
-    def single(marker):
-        lines = [s.removeprefix(marker) for s in output.splitlines() if s.startswith(marker)]
-        if len(lines) != 1:
-            raise ValueError('Expected one ' + marker.strip() + ' observation')
-        value = json.loads(lines[0])
-        if not isinstance(value, list):
-            raise ValueError('Expected an array for ' + marker.strip())
-        return value
-    ui = single('REVIEW_UI ')
-    owner = single('REVIEW_OWNER ')
+    ui = single(output, 'REVIEW_UI ')
+    owner = single(output, 'REVIEW_OWNER ')
     if (len(ui) != 5 or type(ui[4]) is not bool or len(owner) != 2 or
             any(type(n) is not int or n < 0 for n in ui[:4] + owner)):
         raise ValueError('Invalid paired review observation')
     return ui + owner
 
 
-def observe(work, target, *, review_only=False):
+def observe(work, target, *, review_only=False, lighting_only=False):
     calendar_only = target in ('ios', 'android')
     client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     kit = work / 'kit'
@@ -41,6 +43,7 @@ def observe(work, target, *, review_only=False):
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
                      GARDEN_CALENDAR_TRIAL='1' if calendar_only else '0',
+                     GARDEN_LIGHTING_TRIAL='1' if lighting_only else '0',
                      GARDEN_REVIEW_TRIAL='1' if review_only else '0',
                      **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
     except (RuntimeError, subprocess.TimeoutExpired) as error:
@@ -54,28 +57,32 @@ def observe(work, target, *, review_only=False):
             if match:
                 where = f' at PairedTests.swift line {match[1]}'
         if client == 'android':
-            match = re.search(r'android-trial[.]py", line ([0-9]{1,5}), in (?:connected|calendar_view|revoked_review)\b', str(error))
+            source = r'android-trial[.]py", line ([0-9]{1,5}), in '
+            match = re.search(source + r'(?:submit|calendar_view|revoked_review)\b', str(error))
+            if not match:
+                match = re.search(source + r'connected\b', str(error))
             if match:
                 where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
+    if lighting_only:
+        result = single(output, 'LIGHTING_UI ')
+        if (len(result) != 3 or type(result[0]) is not int or
+                any(type(x) is not bool for x in result[1:])):
+            raise ValueError('Invalid Android lighting observation')
+        return {'open-surfaces': result}
     if calendar_only:
-        records = [line.removeprefix('CALENDAR_UI ') for line in output.splitlines()
-                   if line.startswith('CALENDAR_UI ')]
-        if len(records) != 1:
-            raise ValueError('Expected one native Calendar UI observation')
-        values = json.loads(records[0])
-        if (not isinstance(values, list) or len(values) != 4 or type(values[3]) is not bool or
+        values = single(output, 'CALENDAR_UI ')
+        if (len(values) != 4 or type(values[3]) is not bool or
                 any(type(count) is not int or count < 0 for count in values[:3])):
             raise ValueError('Invalid native Calendar UI observation')
-        retries = [line.removeprefix('CALENDAR_RETRY ') for line in output.splitlines()
-                   if line.startswith('CALENDAR_RETRY ')]
-        if len(retries) != 1:
-            raise ValueError('Expected one saved Calendar retry result')
-        retry = json.loads(retries[0])
-        if (not isinstance(retry, list) or len(retry) != 3 or type(retry[2]) is not bool or
+        retry = single(output, 'CALENDAR_RETRY ')
+        if (len(retry) != 3 or type(retry[2]) is not bool or
                 any(type(count) is not int or count < 0 for count in retry[:2])):
             raise ValueError('Invalid Calendar retry observation')
-        return {'calendar-month': values, 'paired-retry': retry}
+        snooze = single(output, 'CALENDAR_SNOOZE ')
+        if len(snooze) != 3 or any(type(value) is not bool for value in snooze):
+            raise ValueError('Invalid Calendar snooze observation')
+        return {'calendar-month': values, 'paired-retry': retry, 'paired-snooze': snooze}
     if review_only:
         return {'review-revocation': review_result(output)}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()
@@ -119,7 +126,8 @@ if __name__ == '__main__':
                 data['paired-month'] = data.pop('calendar-month')
             else:
                 data = observe(Path(scratch), request['target'],
-                               review_only=request['feature'] == 'household-controls')
+                               review_only=request['feature'] == 'household-controls',
+                               lighting_only=request['feature'] == 'lighting')
             print(json.dumps({name: data[name] for name in request['tests']}))
         else:
             raise SystemExit('Use --calendar-ui followed by ios or android')

@@ -1,6 +1,7 @@
 #pragma once
+#include "QuitPlan.h"
+#include <QDateTime>
 #include <QObject>
-#include <QJsonArray>
 #include <QTimer>
 
 // One-session permission. Only anonymous deadlines leave the owner.
@@ -12,6 +13,7 @@ class QuitAlerts final : public QObject {
     QTimer retry;
     int retries=0;
     bool reclaim();
+    void submit(const QuitSchedule &plan,bool sound);
 public:
     QuitAlerts() {
         retry.setSingleShot(true);
@@ -45,7 +47,14 @@ public:
             retry.start(100*retries);
         }
     }
-    void schedule(const QJsonArray &seconds,bool sound);
+    void schedule(const QJsonArray &seconds,bool sound,qint64 requested=0) {
+        if (status!="enabled" || seconds.size()>32) return;
+        const auto now=QDateTime::currentSecsSinceEpoch();
+        // Only recover a deadline crossed during shutdown if the previous
+        // session's slots had already been retired before this handoff.
+        const auto after=reclaimed && requested>0 ? requested : now;
+        submit(prepareQuitSchedule(seconds,after,now),sound);
+    }
     Q_INVOKABLE void toggle();
 signals:
     void changed();

@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  const lightingOnly = process.argv[4] === '--lighting-only';
   const calendarOnly = process.argv[4] === '--calendar-only';
   const reviewOnly = process.argv[4] === '--review-only';
   // Advance only this disposable owner process, never a phone or the system clock.
@@ -122,7 +123,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !calendarOnly && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !lightingOnly && !calendarOnly && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -400,6 +401,7 @@ async function main() {
       ['revoke-history', () => revoke('Reader')],
     ];
     const calendarAdds = [];
+    if (lightingOnly) steps.splice(1);
     if (calendarOnly) {
       // The short UI trial uses UTC only on the disposable phone and in
       // this fixture. Keep the full paired task and its history unmodified.
@@ -424,14 +426,46 @@ async function main() {
           await api('devices', { op: 'calendar', id: phone.id, enabled: true });
         },
       ]);
-      // After the Month check, lose two successful replies on this
-      // disposable TLS connection. Observe just the synthetic add packets
-      // without consuming the owner's request stream or logging any fields.
-      steps.push(['retry-start', async () => {
+      let series, delivery;
+      steps.push(['series-start', async () => {
         const { items } = await api('agenda', { op: 'list' });
         assert.equal(items.length, 3);
         for (const { id, occurrence, revision } of items)
           await api('agenda', { op: 'cancel', id, occurrence, revision });
+        const added = await api('agenda', {
+          op: 'add', kind: 'task', title: 'Water seedlings',
+          repeat: 'daily', at: Date.now() - 3_600_000,
+        });
+        [series] = added.items;
+        assert.ok(series.due);
+      }]);
+      steps.push(['series-snoozed', async () => {
+        const { items: [item], history } = await api('agenda', { op: 'list' });
+        assert.equal(item.id, series.id);
+        assert.equal(item.occurrence, series.occurrence);
+        assert.ok(!item.due && item.at > Date.now());
+        assert.equal(history.find((h) => h.id === series.id).state, 'snoozed');
+        delivery = item.at;
+      }]);
+      steps.push(['series-edited', async () => {
+        const { items: [item] } = await api('agenda', { op: 'list' });
+        assert.equal(item.title, 'Water seedlings today');
+        assert.equal(item.id, series.id);
+        observed.retained = !item.due && item.occurrence === series.occurrence && item.at === delivery;
+      }]);
+      // Lose two successful replies on this disposable TLS connection.
+      // Observe only synthetic add packets, without consuming the owner's
+      // request stream or logging any fields.
+      steps.push(['retry-start', async () => {
+        const { items: [item], history } = await api('agenda', { op: 'list' });
+        const receipts = history.filter((h) => h.id === series.id);
+        observed.completed = receipts.length === 1 && receipts[0].state === 'completed' &&
+          receipts[0].occurrence === series.occurrence;
+        const original = new Date(series.occurrence);
+        const tomorrow = original.setDate(original.getDate() + 1);
+        assert.equal(item.id, series.id);
+        observed.advanced = !item.due && item.occurrence === tomorrow && item.at === tomorrow;
+        await api('agenda', { op: 'cancel', id: item.id, occurrence: item.occurrence, revision: item.revision });
         channel('http.server.request.start').subscribe(({ request, response }) => {
           if (!request.socket.encrypted || request.url !== '/api/agenda') return;
           const read = request.read;
@@ -596,11 +630,15 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (lightingOnly) return;
         if (calendarOnly) {
           assert.ok(!devices[0].calendar);
           const { items } = await api('agenda', { op: 'list' });
           assert.equal(items.length, 2);
           assert.equal(calendarAdds.length, 3);
+          console.log('CALENDAR_SNOOZE ' + JSON.stringify([
+            observed.retained, observed.completed, observed.advanced,
+          ]));
           console.log('CALENDAR_RETRY ' + JSON.stringify([
             calendarAdds.length, items.length, !!devices[0].calendar,
           ]));

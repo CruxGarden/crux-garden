@@ -21,7 +21,7 @@ internal class SmartHomePanel(
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Smart Home", close) {
     private val rows = LinearLayout(host).apply { orientation = VERTICAL }
-    private val gyro = GyroRequest(host, style)
+    private val gyro = GyroRequest(host) { this.style }
     private var review: AlertDialog? = null
     private var active = false
     private var busy = false

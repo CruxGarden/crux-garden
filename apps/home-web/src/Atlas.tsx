@@ -1,3 +1,4 @@
+import { OriginalPreview } from './OriginalPreview';
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
 import { Fragment, useRef, useState } from 'react';
@@ -21,6 +22,7 @@ type Branch = {
     title: string;
     location?: string;
     ancestors?: { id: string; title: string }[];
+    file?: string;
     size?: number | null;
     type?: string | null;
     mimeType?: string | null;
@@ -298,6 +300,9 @@ export function Atlas({
           </button>
         )}
       </div>
+      {meta && !matches && detail.file === 'original' && (
+        <OriginalPreview item={item} token={token} revision={revision} />
+      )}
       {meta ? (
         <dl className="facts" key={item.id}>
           <dt>Kind</dt>

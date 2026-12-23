@@ -24,6 +24,7 @@
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
+#include <QDateTime>
 #endif
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
@@ -349,6 +350,7 @@ public:
 #ifdef HOME_QUIT_ALERTS
         const bool exportAlerts=canNotifyAfterExit && quitAlerts.state()=="enabled" &&
             !expectedProfile.isEmpty() && child.state()==QProcess::Running;
+        const auto requestedAt=exportAlerts ? QDateTime::currentSecsSinceEpoch() : 0;
         if (exportAlerts) child.write(R"({"op":"quitAlerts"})" "\n");
 #endif
         child.closeWriteChannel();
@@ -359,7 +361,7 @@ public:
 #ifdef HOME_QUIT_ALERTS
         if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
             if (const auto plan=readQuitPlan(child.readAllStandardOutput()))
-                quitAlerts.schedule(*plan,quitSound);
+                quitAlerts.schedule(*plan,quitSound,requestedAt);
         }
 #endif
     }

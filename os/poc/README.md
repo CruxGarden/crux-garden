@@ -40,6 +40,8 @@ The [image recipe](Containerfile.deps) includes Flatpak and checks the host tool
 5. Return to Home. With **Check approval** focused, the guide checks automatically for up to three minutes. Select it for an immediate check, or choose **Check again** on the app. Choose **Install** and confirm with the D-pad and OK before the countdown ends. The three minutes start at owner approval. Checking again does not restart the clock. If time runs out, the owner must approve again. While waiting for a check, installation or Resume, press Up to reach **Back**. Leaving an accepted installation keeps it running. Reopen the same panel for its result. In Games the D-pad returns to the installing launcher on the next visit if it is still listed.
 6. After completion or cancellation, press Ctrl+Alt+F2 and sign out of the administrator account. Press Ctrl+Alt+F1 to return to Home. Choose **Open** separately. If installation failed, recheck before requesting fresh approval.
 
+Try **Open** and then press **Back** during **Preparing to open**. Stay in Home and check that no player or game appears later. Repeat after selecting a title in Steam or Heroic. Once the client has started, use the Guide shortcut to return to Home and **Resume** to switch back. Back in Home leaves the client running.
+
 The helper only handles fresh stable installs from the signed system Flathub source. If the client requires other changes, review them separately on the owner console. An unavailable CPU build still requires a compatible client.
 
 **Manual installation on the owner console**

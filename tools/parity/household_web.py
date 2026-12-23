@@ -14,13 +14,17 @@ def observe(work, feature):
     # replace dependencies while another platform is running its own trial.
     run("node", "tools/home-runtime/build.mjs", kit / "src")
     pattern = {
+        "personal-files": "^Files preview",
         "calendar": "^Month view",
         "calendar-alerts": "^Calendar sound",
         "household": "^Calendar|^Appliance access",
         "household-controls": "^Gyro speech|^Calendar and Smart Home",
         "weather": "^Weather follows",
     }[feature]
-    prefix = "# WEATHER_UI " if feature == "weather" else "# HOUSEHOLD_UI "
+    prefix = {
+        "weather": "# WEATHER_UI ",
+        "personal-files": "# FILE_PREVIEW_UI ",
+    }.get(feature, "# HOUSEHOLD_UI ")
     output = run("node", "--test", "--test-reporter=tap",
                  "--test-name-pattern=" + pattern,
                  "tools/home-runtime/browser.test.cjs",

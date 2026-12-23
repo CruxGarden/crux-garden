@@ -17,10 +17,11 @@ GPU = 'host' if os.environ.get('GARDEN_AVD_HOST_GPU') == '1' else 'swiftshader_i
 SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
+LIGHTING_ONLY = os.environ.get('GARDEN_LIGHTING_TRIAL') == '1'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 REVIEW_ONLY = os.environ.get('GARDEN_REVIEW_TRIAL') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
-FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY and not REVIEW_ONLY
+FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not CALENDAR_ONLY and not REVIEW_ONLY and not LIGHTING_ONLY
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -159,17 +160,24 @@ def connected(runtime, screen):
     from paired import paired_owner
     palettes = json.loads((ROOT / 'apps/home-scene/lighting.json').read_text())
 
-    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest')):
+    def check_colors(light, weather='Clear', keys=('panel', 'action', 'field', 'ink', 'rest'), bounds=None):
         # API 35 emits a 16-byte header followed by uncompressed RGBA pixels.
         # Verify large flat regions and solid glyph cores, not antialiased edges.
         raw = subprocess.check_output([ADB, '-s', SERIAL, 'exec-out', 'screencap'], timeout=20)
         if int.from_bytes(raw[8:12], 'little') != 1:
             raise ValueError('Expected RGBA_8888 from the disposable API 35 display')
+        width = int.from_bytes(raw[:4], 'little')
+        pixels = raw[16:]
+        if bounds:
+            # The stage behind a popup already has the new colors. Check
+            # inside the actual menu row or editor, not the rest of Files.
+            left, top, right, bottom = map(int, re.findall(r'\d+', bounds))
+            pixels = b''.join(pixels[4*(y*width+left):4*(y*width+right)] for y in range(top, bottom))
         palette = palettes[light]
         if weather != 'Clear':
             palette = palette['weather'][weather.lower()]
         for key in keys:
-            if raw.count(bytes.fromhex(palette[key] + 'ff'), 16) < 80:
+            if pixels.count(bytes.fromhex(palette[key] + 'ff')) < 80:
                 raise ValueError(f'Missing {light} {weather} {key} pixels')
 
     def action(label):
@@ -300,21 +308,99 @@ def connected(runtime, screen):
         wait_for_text('Dewdrop')
         return initial, after
 
-    with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY) as owner:
+    with paired_owner(runtime, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
+                      lighting_only=LIGHTING_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if LIGHTING_ONLY:
+            # Only this freshly booted AVD changes zones. Shift the virtual
+            # local hour from early night to the flat part of Daylight.
+            def zone(hour):
+                utc = int(call('shell', 'date', '-u', '+%H'))
+                offset = (hour - utc + 12) % 24 - 12
+                call('shell', 'cmd', 'alarm', 'set-timezone', f'Etc/GMT{-offset:+d}')
+                time.sleep(1)
+                if int(call('shell', 'date', '+%H')) not in (hour, hour + 1):
+                    raise ValueError('AVD time zone did not change')
+
+            zone(1)
+            check_colors('night')
+            checked = ['night']
+            for key in ('dawn', 'twilight', 'midnight', 'day', 'local'):
+                action('Home options')
+                action('Lighting')
+                action('Local time' if key == 'local' else palettes[key]['name'])
+                screen('lighting-' + key, 'Library', 'Dewdrop')
+                if key != 'local':
+                    check_colors(key)
+                    checked.append(key)
+            action('Search')
+            action('Name, note or #tag')
+            call('shell', 'input', 'text', 'Dew')
+            wait_for_text('Dew')
+            zone(10)
+            dialog = screen('dialog-day', 'Search files', 'Dew')
+            editor = next(n for n in dialog if n['text'] == 'Dew')
+            check_colors('day', keys=('panel', 'ink', 'rest'))
+            check_colors('day', keys=('field',), bounds=editor['bounds'])
+            action('Cancel')
+            screen('files-day', 'Library', 'Dewdrop')
+            check_colors('day')
+            zone(1)
+            action('Home options')
+            wait_for_text('Lighting')
+            zone(10)
+            menu = screen('menu-day', 'Lighting', 'Calendar')
+            lighting = next(n for n in menu if n['text'] == 'Lighting')
+            check_colors('day', keys=('rest', 'ink'), bounds=lighting['bounds'])
+            print('LIGHTING_UI ' + json.dumps([len(checked), editor['focused'] == 'true',
+                                             lighting['enabled'] == 'true']))
+            return
         if CALENDAR_ONLY:
             owner.step('calendar-view')
             print('CALENDAR_UI ' + json.dumps(calendar_view()))
             action('Upcoming')
+            owner.step('series-start')
+            action('Refresh')
+            wait_for_text('Task · Due')
+            action('Water seedlings')
+            action('Snooze 10 min')
+            snoozed = wait_for_text('Task · Snoozed')
+            prefix = 'Originally scheduled for '
+            scheduled, = [n['text'].removeprefix(prefix) for n in snoozed if n['text'].startswith(prefix)]
+            if not scheduled or not any(n['text'] == 'Daily' for n in snoozed):
+                raise ValueError('Snooze hid the occurrence or recurrence')
+            owner.step('series-snoozed')
+            action('Water seedlings')
+            action('Edit schedule')
+            wait_for_text('Changing the time replaces this snooze.')
+            action('Water seedlings')
+            call('shell', 'input', 'keyevent', 'MOVE_END')
+            call('shell', 'input', 'text', '%stoday')
+            action('Save')
+            wait_for_text('Water seedlings today')
+            wait_for_text('Task · Snoozed')
+            owner.step('series-edited')
+            action('Water seedlings today')
+            action('Complete')
+            next_task = wait_for_text('Task · Daily')
+            if any(n['text'].startswith(prefix) for n in next_task):
+                raise ValueError('Snooze carried into the next occurrence')
+            action('History')
+            wait_for_text('Task · Completed')
+            wait_for_text('Scheduled for ' + scheduled)
+            action('Upcoming')
             owner.step('retry-start')
+            action('Refresh')
+            wait_for_text('No upcoming items.')
 
             def submit(title):
                 action('New')
                 action('Title')
                 call('shell', 'input', 'text', title)
+                wait_for_text(title)
                 action('Save')
                 hidden = wait_for_text('Save unconfirmed. Refresh Calendar before trying again.')
                 if any(n['text'] in ('Retry save', title) for n in hidden):
@@ -412,8 +498,8 @@ def connected(runtime, screen):
         action('Refresh')
         screen('calendar-edited-refresh','ChimesEvening','Reminder · Weekly')
         action('ChimesEvening')
-        action('Cancel schedule')
-        action('Cancel schedule')
+        action('Cancel series')
+        action('Cancel series')
         action('History')
         screen('calendar-cancelled','ChimesEvening','Reminder · Cancelled')
         action('Ask Gyro')

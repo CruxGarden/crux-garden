@@ -88,6 +88,7 @@ C.Popup {
         }
         if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
+        if (status==="starting") return "Preparing to open "+labels[client]+". Press Back to cancel."
         if (status==="checking") return "Checking this computer…"
         if (approved) return approvalTime+" Choose Install to review this download."
         if (expired) return "Owner approval expired. Ask the owner to approve "+labels[client]+" again, then choose Check again."
@@ -151,7 +152,7 @@ C.Popup {
         if (!television || !opened || !host.active) return
         if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
         if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
-        else if (!games && (installing || status==="checking")) {
+        else if (status==="starting" || (!games && (installing || status==="checking"))) {
             view.contentY=0
             view.forceActiveFocus(Qt.TabFocusReason)
         } else if (reviewingInstall) installCancel.forceActiveFocus(Qt.TabFocusReason)
@@ -196,7 +197,9 @@ C.Popup {
         showingSetup=false
         reviewingInstall=false
         if (retry || status==="changed" || approved || installing) forgetGames()
-        if (interrupted || status==="failed" || status==="changed") focusTV()
+        // Open and Play are disabled while preparing. Keep Back reachable
+        // so leaving cancels the pending launch before the client starts.
+        if (interrupted || status==="starting" || status==="failed" || status==="changed") focusTV()
         else if (view.activeFocus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
@@ -294,7 +297,7 @@ C.Popup {
         if (games && installing) returnInstallClient=client
         showingSetup=false
         reviewingInstall=false
-        if (television ? ["checking","approved","installing"].includes(status) :
+        if (television ? ["checking","starting","approved","installing"].includes(status) :
                 status==="checking" && hasLibrary) appHandoff.clear()
     }
     onClosed:{
@@ -550,6 +553,7 @@ C.Popup {
                             visible:!television || (!panel.store && !panel.installing)
                             width:parent.width; centered:true; chosen:true
                             text:panel.approved ? "Install "+panel.labels[panel.client] :
+                                panel.status==="starting" ? "Opening…" :
                                 panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
                                 panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
                                 !television && (panel.store || !panel.games) ? "Open in browser" : "Open "+panel.labels[panel.client]

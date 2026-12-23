@@ -52,7 +52,7 @@ npm run --silent parity -- check --feature calendar --level pair --target 'ios->
 npm run --silent parity -- check --feature calendar --level pair --target 'android->desktop' --strict
 ```
 
-AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
+AC-calendar-3 follows the same steps as AC-calendar-1. Each phone selects a date with two items, follows one in the next month, checks an empty date and returns to Today. AC-calendar-5 snoozes a daily task and renames it. The owner checks the exact snooze time, the original occurrence in completion history and the next local day. AC-calendar-4 then removes the seeded items and drops two successful save replies on the disposable owner. Each phone refreshes and explicitly retries the first save. The owner checks the original packet, revokes Calendar after the second save and expects two items from three submissions. The phone must hide the retry and all entries when access ends. Report these results as paired checks. The hosted single-client workflow has no phone simulators and the standalone phone UI checks remain planned.
 
 The [browser adapter](household_web.py) reports observed state from [Chromium](../home-runtime/browser.test.cjs). Ten UI checks cover save retries, schedule history and editing, observed controls, light and thermostat speech review, Calendar access, appliance sharing and opt-in timer and reminder sound. The audio test inspects the samples without playing them. CI also runs [Swift cancellation](../../apps/home-ios/tests/GyroReviewCheck.swift) and [Android delayed upload](../../apps/home-android/tests/ReviewUploadCheck.kt) checks without live services. Four desktop logic checks include a duplicate timer confirmation, restart and a single alert after advancing the test clock one hour. The installed Qt companion check also enters the timer request through Message Gyro and confirms the deadline. Never report simulated speech as a hardware pass. The [connected native checks](#connected-native-checks) exercise the iOS and Android interfaces against a disposable owner. Run those checks through Parity with the pair commands below.
 
@@ -326,6 +326,7 @@ owner suite. Avoid overlapping dependency installs in the same checkout.
 npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
 node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
 npm run parity -- check --feature personal-files --strict
+npm run parity -- check --feature personal-files --level ui --target web --strict
 npm run --silent parity -- check --target desktop --target web --target ios --target android --json > /tmp/home-parity.json
 ```
 
@@ -422,7 +423,19 @@ browser and both paired phone trials interpolate between presets on the
 [Qt schedule](../../apps/home-scene/solar.json). On a phone, use **Home options →
 Lighting → Local time**. The first launch still uses Night. A manual selection
 stays fixed. Local time follows the phone clock while active and refreshes on
-return. Android dialogs retain the palette they opened with.
+return. Android also updates open Home dialogs and menus. System date and time
+pickers keep their platform styling.
+
+On a prepared Android host, run the following check with the emulator port free.
+
+```sh
+npm run --silent parity -- check --feature lighting --level pair --target 'android->desktop' --strict
+```
+
+The disposable API 35 emulator samples actual pixels in five presets. In Local
+time it changes the emulator time zone while a search draft and then the Home
+menu are open. It checks the editor and menu row separately from the page
+behind them. The host clock and personal devices stay untouched.
 
 The [lighting checks](../../parity/features/lighting.json) compare eight points
 on the curve, including the slow start of dawn and the approach to midnight.

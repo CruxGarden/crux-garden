@@ -48,27 +48,21 @@ QuitAlerts::~QuitAlerts() {
     if (retry.isActive()) cancelPending(300);
 }
 
-void QuitAlerts::schedule(const QJsonArray &seconds,bool sound) {
-    if (!ownerReady || status!="enabled" || seconds.size()>32) return;
+void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
+    if (!ownerReady) return;
     // The event loop has stopped. Finish any outstanding cancellation now,
     // including an explicit replacement with an empty plan.
     retry.stop();
     if (!reclaimed) reclaimed=cancelPending(300);
     const auto path=marker();
-    if (path.isEmpty() || seconds.isEmpty()) return;
-    Plan plan{QUuid::createUuid().toString(QUuid::Id128),sound,{}};
+    if (path.isEmpty() || schedule.wakeups.isEmpty()) return;
+    Plan plan{QUuid::createUuid().toString(QUuid::Id128),sound,schedule.deadlines};
     QStringList args={"--user","--quiet","--no-block","--collect","--unit="+unit(plan.token),
         "--timer-property=AccuracySec=1s","--timer-property=RemainAfterElapse=no"};
-    auto last=QDateTime::currentSecsSinceEpoch()+1;
-    for (const auto value:seconds) {
-        const auto stamp=value.toInteger();
-        if (stamp<=last || stamp>253402300799LL) continue;
-        last=stamp;
-        plan.times.append(stamp);
+    for (const auto stamp:schedule.wakeups) {
         args << "--on-calendar="+QDateTime::fromSecsSinceEpoch(stamp,QTimeZone::UTC)
             .toString("yyyy-MM-dd HH:mm:ss 'UTC'");
     }
-    if (plan.times.isEmpty()) return;
     args << helper << plan.token;
     QLockFile lock(path+".lock");
     if (!lock.tryLock(300) || !plan.save(path)) {

@@ -2,6 +2,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <optional>
 
 // Only the final complete record of a clean, opted-in owner shutdown can
@@ -28,4 +29,27 @@ inline std::optional<QJsonArray> readQuitPlan(const QByteArray &output) {
         last=at;
     }
     return seconds;
+}
+
+struct QuitSchedule {
+    QJsonArray deadlines;
+    QList<qint64> wakeups;
+};
+
+// The exported deadlines were still pending when Home closed the owner.
+// Leave at least one full second to register an OS wakeup. Merge collisions
+// but keep the original seconds for Fedora's stale check after sleep.
+inline QuitSchedule prepareQuitSchedule(const QJsonArray &seconds,qint64 requested,qint64 now) {
+    QuitSchedule plan;
+    const auto earliest=now+2;
+    qint64 last=requested;
+    for (const auto value:seconds) {
+        const auto at=value.toInteger();
+        if (at<=last || at<earliest-15 || at>253402300799LL) continue;
+        last=at;
+        plan.deadlines.append(at);
+        const auto wake=qMax(at,earliest);
+        if (plan.wakeups.isEmpty() || plan.wakeups.last()!=wake) plan.wakeups.append(wake);
+    }
+    return plan;
 }

@@ -102,8 +102,16 @@ class AppHandoff final : public QObject {
         })) return update("missing");
         update("checking");
     }
+    // An app may disappear between installation, the library recheck and
+    // Guide preparation. Offer owner setup only on a still-authorized route.
+    bool verifyTvClient() {
+        if (!allowed() || !tvChoice()) update("unavailable");
+        else if (!TvClients::available(client)) update("missing");
+        else return true;
+        return false;
+    }
     void openTv(const QString &game={}) {
-        if (!allowed() || !tvAvailable()) return update("missing");
+        if (!verifyTvClient()) return;
         if (player.state()!=QProcess::NotRunning) return;
         const auto args=TvClients::arguments(client,game);
         if (args.isEmpty()) return update("failed");
@@ -121,11 +129,10 @@ class AppHandoff final : public QObject {
         // Pin Home before the launcher maps a window. A stale attempt must
         // never launch after Back, a different selection or a revoked route.
         const auto attempt=++generation;
-        update("checking");
+        update("starting");
         focus.prepare([this,attempt,args] {
-            if (generation!=attempt || !allowed() || !tvAvailable()) {
+            if (generation!=attempt || !verifyTvClient()) {
                 focus.stop();
-                if (generation==attempt) update("unavailable");
                 return;
             }
             launched=client;
@@ -371,7 +378,7 @@ public:
 #endif
     }
     Q_INVOKABLE void loadGames(const QVariantMap &selection={},const QString &core={}) {
-        if (isolated || state=="checking" || state=="running" || state=="approved" ||
+        if (isolated || state=="checking" || state=="starting" || state=="running" || state=="approved" ||
             state=="installing" || !allowed() || role!="games") return;
 #if defined(Q_OS_MACOS) && defined(HOME_SERVICE) && !defined(HOME_DEVICE)
         if (client=="retroarch" && directRetro()) {
@@ -390,18 +397,22 @@ public:
         if (client!="heroic" && client!="steam") return;
 #ifdef HOME_DEVICE
         const auto launcher=client;
-        if (!tvAvailable()) return update("missing");
+        if (!verifyTvClient()) return;
+        // Back can cancel a title from the start of its cache recheck
+        // through Guide preparation. A plain library refresh never launches.
+        update(selection.isEmpty() ? "checking" : "starting");
 #else
         const auto launcher=GameClients::Detail::find(client);
         if (launcher.isEmpty()) return update("missing");
-#endif
         update("checking");
+#endif
         auto *watch=new QFutureWatcher<QVariantList>(this);
         connect(watch,&QFutureWatcher<QVariantList>::finished,this,[this,watch,selection,launcher,request=++generation] {
             watch->deleteLater();
             if (request!=generation) return;
 #ifdef HOME_DEVICE
-            if (!allowed() || !tvAvailable() || client!=launcher) return update("unavailable");
+            if (client!=launcher) return update("unavailable");
+            if (!verifyTvClient()) return;
 #else
             if (!allowed() || GameClients::Detail::find(client)!=launcher) return update("unavailable");
 #endif

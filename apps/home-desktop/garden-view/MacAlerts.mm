@@ -51,12 +51,11 @@ void QuitAlerts::toggle() {
         }];
 }
 
-void QuitAlerts::schedule(const QJsonArray &seconds,bool sound) {
-    if (status!="enabled" || seconds.size()>limit) return;
+void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
     // A clean export may arrive before the first successful Calendar read.
     // Clear leftover slots even when this shorter plan has no deadlines.
     calendarReady();
-    if (seconds.isEmpty()) return;
+    if (plan.wakeups.isEmpty()) return;
     auto calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
     calendar.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
     auto center=alertCenter();
@@ -65,12 +64,8 @@ void QuitAlerts::schedule(const QJsonArray &seconds,bool sound) {
     content.body=@"A timer or reminder is due.";
     if (sound) content.sound=[UNNotificationSound defaultSound];
     auto group=dispatch_group_create();
-    qint64 last=0;
     int index=0;
-    for (const auto value : seconds) {
-        const auto stamp=value.toInteger();
-        if (stamp<=last || stamp<=[NSDate date].timeIntervalSince1970+1) continue;
-        last=stamp;
+    for (const auto stamp : plan.wakeups) {
         auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
         auto parts=[calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay|
             NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:date];

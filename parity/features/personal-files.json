@@ -3,6 +3,14 @@
   "goal": "Keep the same Crux and its contents while changing its placement. Use each platform’s own controls.",
   "criteria": [
     {
+      "id": "AC-personal-files-6",
+      "level": "ui",
+      "require": ["web"],
+      "test": "local-preview",
+      "expect": "Open imported HTML as inert text in Files and Atlas Meta, bound long Markdown to 4096 characters, decode a one-pixel PNG and decline SVG.",
+      "expected": [true, 4096, 1, true]
+    },
+    {
       "id": "AC-personal-files-1",
       "level": "logic",
       "require": "all",

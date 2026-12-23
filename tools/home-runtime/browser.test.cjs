@@ -2632,3 +2632,70 @@ test(
     t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({ 'external-save': result }));
   },
 );
+
+test('Files preview shows inert code and small images in Files and Atlas Meta', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  const code = '<img src="/should-never-load"><script>throw Error()</script>';
+  const dataTransfer = await page.evaluateHandle((html) => {
+    const data = new DataTransfer();
+    const image = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+      (c) => c.charCodeAt(0),
+    );
+    data.items.add(new File([html], 'Draft.html'));
+    data.items.add(new File([image], 'Leaf.png'));
+    data.items.add(new File(['a'.repeat(8192)], 'Path.md'));
+    data.items.add(new File(['<svg/>'], 'Plant.svg'));
+    return data;
+  }, code);
+  await page.dispatchEvent('main', 'drop', { dataTransfer });
+  const press = (name) =>
+    page.getByRole('button', { name, exact: true }).click();
+  await press('Draft.html');
+  const preview = page.locator('article pre');
+  assert.equal(await preview.textContent(), code);
+  assert.equal(await preview.locator('*').count(), 0);
+  await press('Atlas');
+  await press('Meta');
+  const inert = (await page.locator('.atlas pre').textContent()) === code;
+  assert.equal(inert, true);
+  await press('Open in Files');
+  await press('Path.md');
+  await page.getByText('Preview only.', { exact: false }).waitFor();
+  const length = (await preview.textContent()).length;
+  assert.equal(length, 4096);
+  await press('Leaf.png');
+  const photo = page.getByRole('img', { name: 'Leaf.png' });
+  await photo.evaluate((node) => node.decode());
+  const width = await photo.evaluate((node) => node.naturalWidth);
+  assert.equal(width, 1);
+  assert.equal(await preview.count(), 0);
+  await press('Plant.svg');
+  await page.getByText('Open this file in the desktop app.').waitFor();
+  assert.equal(await photo.count(), 0);
+  assert.deepEqual(errors, []);
+  const unsupported =
+    (await page.locator('article img, article pre').count()) === 0;
+  assert.equal(unsupported, true);
+  t.diagnostic(
+    'FILE_PREVIEW_UI ' +
+      JSON.stringify({ 'local-preview': [inert, length, width, unsupported] }),
+  );
+});

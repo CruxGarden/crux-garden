@@ -4,7 +4,10 @@ set -euo pipefail
 cd "$1"
 source os/poc/migrate-clients
 load_migrate_clients os/migrate-clients.txt || { echo 'Invalid Migrate client configuration' >&2; exit 1; }
+# In the emulated aarch64 SDK CMake can miss this installed module during
+# prefix discovery. Use Fedora's config directory and retain Qt's checks.
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
+  -DQt6ShaderTools_DIR=/usr/lib64/cmake/Qt6ShaderTools \
   -DHOME_SERVICE=ON \
   -DHOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY:-}" \
   -DHOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID:-}"

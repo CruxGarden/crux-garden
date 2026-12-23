@@ -27,7 +27,7 @@ internal class CalendarPanel(
     style: LightingStyle,
     close: () -> Unit
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
-    private val gyro = GyroRequest(host, style)
+    private val gyro = GyroRequest(host) { this.style }
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
     private val newTimer = control("Timer") { chooseTimer() }
@@ -356,9 +356,13 @@ internal class CalendarPanel(
             override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
                 val row = getItem(i)
                 val timer = row.has("timerSeconds")
+                val at = row.getLong("at")
+                val occurrence = row.getLong("occurrence")
+                val shifted = !inHistory && at != occurrence
                 val state = when {
                     inHistory -> row.getString("state")
                     row.optBoolean("due") -> "Due"
+                    shifted -> "Snoozed"
                     timer -> "Running"
                     row.optString("repeat") == "none" -> "Once"
                     else -> row.optString("repeat")
@@ -369,12 +373,13 @@ internal class CalendarPanel(
                     addView(label("", 19))
                     addView(label("").apply { setTextColor(style.quiet) })
                     addView(label("").apply { setTextColor(style.quiet) })
+                    addView(label("", 14).apply { setTextColor(style.quiet) })
+                    addView(label("", 14).apply { setTextColor(style.quiet) })
                     style.control(this, 16)
                 }
                 (line.getChildAt(0) as TextView).text = row.getString("title")
                 val kind = if (timer) "Timer" else row.getString("kind").replaceFirstChar { it.uppercase() }
                 (line.getChildAt(1) as TextView).text = kind + " · " + state.replaceFirstChar { it.uppercase() }
-                val at = row.getLong("at")
                 (line.getChildAt(2) as TextView).apply {
                     val ticking = timer && !inHistory && !row.optBoolean("due")
                     tag = if (ticking) at else null
@@ -384,6 +389,24 @@ internal class CalendarPanel(
                     typeface = if (ticking) timerFace else Typeface.DEFAULT
                     fontFeatureSettings = if (ticking) "tnum" else null
                     text = if (ticking) remaining(at) else format.format(Date(at))
+                }
+                (line.getChildAt(3) as TextView).apply {
+                    visibility = if (inHistory || shifted) VISIBLE else GONE
+                    text = if (inHistory) "Scheduled for " + format.format(Date(occurrence))
+                        else if (shifted) "Originally scheduled for " + format.format(Date(occurrence))
+                        else ""
+                }
+                (line.getChildAt(4) as TextView).apply {
+                    val frequency = row.optString("repeat")
+                    val days = row.optString("condition")
+                    text = when {
+                        inHistory || frequency == "none" -> ""
+                        shifted || row.optBoolean("due") -> frequency.replaceFirstChar { it.uppercase() } +
+                            (if (days == "always") "" else " · $days")
+                        days != "always" -> days.replaceFirstChar { it.uppercase() }
+                        else -> ""
+                    }
+                    visibility = if (text.isEmpty()) GONE else VISIBLE
                 }
                 return line
             }
@@ -413,7 +436,11 @@ internal class CalendarPanel(
         }
         val options = linkedMapOf<String, String>()
         val timer = item.has("timerSeconds")
-        val cancel = if (timer) "Stop timer" else "Cancel schedule"
+        val cancel = when {
+            timer -> "Stop timer"
+            item.getString("repeat") != "none" -> "Cancel series"
+            else -> "Cancel schedule"
+        }
         if (item.getString("kind") == "task") options["Complete"] = "complete"
         else if (item.getBoolean("due")) options["Dismiss"] = "dismiss"
         if (item.getBoolean("due")) options["Snooze 10 min"] = "snooze"
@@ -544,8 +571,11 @@ internal class CalendarPanel(
         } else {
             fields.addView(TextView(host).apply {
                 text = item.getString("kind").replaceFirstChar { it.uppercase() } +
-                    " · Changes apply to this and future occurrences."
+                    (if (item.getString("repeat") != "none") " · Changes apply to this and future occurrences." else "")
             })
+            if (!item.getBoolean("due") && item.getLong("at") != item.getLong("occurrence")) {
+                fields.addView(TextView(host).apply { text = "Changing the time replaces this snooze." })
+            }
             null
         }
         val at = Calendar.getInstance().apply {

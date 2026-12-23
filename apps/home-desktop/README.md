@@ -69,7 +69,11 @@ For voice in the Qt conversation, open the microphone control or press **Ctrl+Sh
 - macOS uses on-device US English recognition when available. The OS image uses a small offline PocketSphinx vocabulary. Standalone Linux needs the matching executable and English model installed.
 - If local recognition is unavailable, including on Windows, type the request. The [local browser](#smart-home) has its own speech support.
 
+On Mac and Fedora, a reminder due just as you quit may arrive a couple of seconds later. Alerts in that same second share a notification. Reopening Home immediately can cancel that notification. Check Calendar for missed items.
+
 ## Calendar
+
+On paired phones, a snoozed item shows both its next alert and the original scheduled time. Renaming keeps the snooze. Changing the time replaces it. Check the series warning before editing future occurrences or cancelling a repeat. History shows when you acted and which occurrence it affected.
 
 Use **Apps → Calendar → New** or **Calendar → New reminder, task or event** in the local browser. Enter a title and local date and time. Select a reminder, task or event. Choose once, daily or weekly, optionally restricted to weekdays or weekends. Select what to do after downtime before saving.
 
@@ -103,6 +107,8 @@ This is a read-only view of the same library under the same profile. Anyone look
 Choose **Meta** beside **Graph** to see details and a preview. Select a sidebar row or use the arrow keys. **Browse** steps into a Garden within Atlas. **Open** visits the selected destination. Choose **Read version** to compare a saved version. Choose **Graph** to resume the same view, including your **2D** or **3D** choice. Choosing a different Garden with **Browse** changes the branch.
 
 In the browser and on paired phones, **Meta** shows up to three levels of folders. Choose a folder to open its graph. **Back** returns to the previous item. For a file, **Modified** refers to the original file. **Created** and **Updated** describe the item in Home. Dates use your device’s time zone. Expand **Contents** in a browser for up to five titles. These details do not download the original.
+
+In the local browser, select an imported file in **Files** or **Atlas → Meta** to preview it. Text and code show up to 4,096 UTF-16 units. HTML appears as plain text. PNG and JPEG previews require a file up to 128 KiB, no side over 4,096 pixels and at most 4,194,304 pixels. Use the desktop app for larger images, documents and playback. Paired phones receive file details only.
 
 To inspect access, select the built-in **Settings** item in Meta and choose **Paired devices**. Each entry shows the name and library permissions granted to a personal device. The list describes access even if the phone is asleep or offline. **Hide devices** closes it. Pair or revoke from **Devices** in the local browser.
 

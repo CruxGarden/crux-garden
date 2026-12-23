@@ -2,6 +2,12 @@
 
 **December 18, 2026 · Local preview.** Extends [one Home installation](0104-home-installation.md). The Qt app still owns the process lifetime. The installed service serves the built React client on loopback and uses one SQLite owner for Qt, web and paired edits. Sharing is initially off.
 
+## Original previews in the local browser
+
+**December 23.** The [Files and Atlas preview](../../apps/home-web/src/OriginalPreview.tsx) requests one currently selected original by ID and revision. Only the same-origin browser with the local owner token may use this read. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) reuses the Atlas visibility and content checks. The response contains either inert UTF-8 text with a truncation flag, a validated PNG or JPEG data URL with dimensions, or an empty object for unsupported formats. Neither storage paths nor arbitrary commands are request fields. Keep image data out of shelf and graph responses. Changing the selection or revision clears the displayed preview and aborts the previous request.
+
+Paired phones cannot access this endpoint, including with Files management enabled. Serving originals to a remote device would require its own permission and revocation design. The [owner tests](../../tools/home-runtime/home.test.cjs) exercise phone denial, stale revisions, Trash, binary inputs and malformed queries.
+
 ## Personal phones
 
 The authenticated local Devices panel creates an invitation for one of the owner's own devices. The owner chooses a private IPv4 interface and grants library reads or reads plus folder and Note creation, Note editing and tag changes. Organizing files requires a second explicit choice when issuing the invitation. Existing devices keep their previous rights. This is the current personal owner scope. Shared member accounts and remote internet access remain separate work. Never use an owner invitation for a guest. A local name identifies the device for revocation.

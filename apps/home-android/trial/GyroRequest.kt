@@ -9,7 +9,7 @@ import android.widget.*
 import kotlin.math.roundToInt
 
 /** Dictation only populates an editable local draft. Review is the first network action. */
-internal class GyroRequest(private val host: Activity, private val style: LightingStyle) {
+internal class GyroRequest(private val host: Activity, private val style: () -> LightingStyle) {
     private val speech = PhoneSpeech(host)
     private var review: AlertDialog? = null
     private var upload: ReviewUpload? = null
@@ -54,7 +54,7 @@ internal class GyroRequest(private val host: Activity, private val style: Lighti
             .setView(ScrollView(host).apply { addView(content) })
             .setNegativeButton("Cancel", null).setPositiveButton("Review", null)
         if (supported) builder.setNeutralButton(if (speech.permitted) "Speak" else "Allow mic", null)
-        val dialog = builder.showStyled(style)
+        val dialog = builder.showStyled(style())
         review = dialog
         dialog.setOnDismissListener {
             if (review === dialog) {
