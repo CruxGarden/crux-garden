@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**Next planning discussion.** After the current MVP work, review [peer-to-peer Garden connections](#peer-to-peer-garden-connections) with Daniel.
+
 **December 22 · [Owner setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar alerts](apps/home-desktop/README.md#gyro-timers-and-voice) and [navigation](tools/parity/README.md).** The TV owner can select a numbered app at the console. Mac users can opt in to private alerts for their next normal quit. Search paths in paired Files and the web app let you open a parent and return to your place. Web Atlas can jump between groups.
 
 **Next.** Check installed Mac alerts with consent and investigate native scheduling on Windows and Linux. The TV still needs trusted keyboard-free approval and real controller and storefront tests. Continue paired Atlas and Files work against the [Parity plan](parity.json).
@@ -1546,6 +1548,14 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 **Developer tools.** Keep a separate entry for connecting a coding agent. [Omarchy’s launcher](https://github.com/omacom/omarchy/blob/quattro/bin/omarchy-agent-account-add) runs the installed tools’ own sign-in commands, including `codex login` and `claude auth login`. Home could open the official tool for a project, show which profile is using it and let that tool manage sign-in and logout. Check [Claude Code distribution requirements](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products) before bundling. Preserve the published binary, all authentication choices and the user's billing relationship. Never route general Gyro requests through a coding tool’s session.
 
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
+
+## Peer-to-peer Garden connections
+
+**Queued for discussion with Daniel after the current Home MVP pass.** Start from the [three-Garden evaluation](https://github.com/CruxGarden/crux-garden/blob/77c017ed60a7b3789cafcb9926de7d546a21a832/docs/projects/home/garden-network.md#three-garden-trial) on the separate evaluation branch. Compare it with [personal device pairing](docs/adr/0106-home-pairing.md), [remote access to your own Home](#remote-access-to-home) and the [isolated Iroh experiment](experiments/remote-task/README.md). The experiment used simulated permissions. It did not establish household-to-household sharing.
+
+Begin with one family inviting another to view an album. Walk through what the visitor sees in Atlas, which items they can stream or keep, and what happens when the host stops sharing during playback. Separate the visitor’s rights from personal device grants. Keep unrelated files, Gyro, Calendar and appliance controls private.
+
+Decide together what belongs in the first trial. Include first contact and reconnection without a Crux account or hosted service, an optional managed route through crux.garden and a consenting third Garden that forwards traffic without gaining album access. Revisit Iroh, libp2p and Causeway against those requirements before choosing a transport. No implementation or change to the current release scope is implied.
 
 ## Remote access to Home
 
