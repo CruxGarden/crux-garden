@@ -43,6 +43,11 @@ Item {
         return true
     }
     Household { id:panel; host:root; session:root; allowTimerSounds:!root.muted && !root.silent }
+    QtObject {
+        id:alerts
+        property string state:"off"
+        function toggle() { state=state==="enabled"?"off":"enabled" }
+    }
     SignalSpy { id:bell; target:panel; signalName:"timerCompleted" }
     TestCase {
         name:"Household";when:windowShown
@@ -55,6 +60,26 @@ Item {
             root.muted=false;root.silent=false;bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
+        function test_optInAfterQuit() {
+            root.muted=true
+            panel.present("calendar")
+            ready()
+            const row=control("afterQuit")
+            const button=control("afterQuitAlerts")
+            verify(!row.visible)
+            row.alerts=alerts
+            try {
+                verify(row.visible && button.enabled && !button.checked)
+                button.click()
+                verify(button.checked)
+                panel.showCalendar("month")
+                verify(!row.visible)
+                panel.showCalendar("agenda")
+                verify(button.checked)
+                button.click()
+                verify(!button.checked)
+            } finally { row.alerts=null }
+        }
         function test_localDays() {
             // The Parity runner sets Pacific time. Local midnights are 23 hours apart.
             const start=new Date(2024,2,10).getTime()

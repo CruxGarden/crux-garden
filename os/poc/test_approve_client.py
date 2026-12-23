@@ -301,6 +301,14 @@ class TransactionTests(unittest.TestCase):
             self.assertLessEqual(self.peer.timeout, 2)
         self.assertEqual(self.transaction.run.call_count, 2)
 
+    def test_numbered_review_holds_the_selected_transaction(self):
+        self.assertTrue(approval.install('jellyfin', numbered=True))
+        self.transaction.add_install.assert_called_once_with('flathub', REF, None)
+        self.assertEqual(self.review.call_args.args[0], 'jellyfin')
+        self.assertEqual(self.review.call_args.kwargs, {'numbered': True})
+        self.assertIn(REF, self.review.call_args.args[1])
+        self.assertEqual(self.offer.call_args.args[0], 'jellyfin')
+
     def test_reject_unsigned_redirected_and_disabled_sources(self):
         for fn, bad in ((self.remote.get_gpg_verify, False), (self.remote.get_disabled, True),
                         (self.remote.get_url, 'file:///tmp/fixture'), (self.remote.get_url, URL + '../'),
@@ -382,6 +390,50 @@ class TransactionTests(unittest.TestCase):
 
 
 class ApprovalTests(unittest.TestCase):
+    def menu(self, choice, *, account=101, trust=True):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(approval.sys, 'argv', ['tool']))
+            stack.enter_context(patch.object(os, 'geteuid', return_value=0))
+            stack.enter_context(patch.object(os, 'environ', {'SUDO_UID': str(account)}))
+            stack.enter_context(patch.object(approval.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=UID)))
+            stack.enter_context(patch.object(os, 'isatty', return_value=True))
+            stack.enter_context(patch.object(os, 'ttyname', return_value='/dev/tty2'))
+            stack.enter_context(patch.object(os, 'chdir'))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            self.ask = stack.enter_context(patch('builtins.input', return_value=choice))
+            self.setup = stack.enter_context(patch.object(approval, 'setup_source'))
+            if not trust:
+                self.setup.side_effect = approval.Refused('Source setup cancelled.')
+            self.install = stack.enter_context(patch.object(approval, 'install'))
+            approval.main()
+
+    def test_console_menu_fixed_choices_and_separate_approval(self):
+        for number, key in enumerate(('heroic', 'steam', 'retroarch', 'jellyfin'), 1):
+            self.menu(str(number))
+            self.setup.assert_called_once_with()
+            self.install.assert_called_once_with(key, numbered=True)
+            for answer in ('', str(number), f'INSTALL {number % 4 + 1}', 'INSTALL ' + key, f'INSTALL {number}'):
+                with patch('builtins.input', return_value=answer), redirect_stdout(io.StringIO()) as screen:
+                    self.assertEqual(approval.review(key, ['synthetic'], numbered=True),
+                                     answer == f'INSTALL {number}')
+                self.assertIn(approval.CLIENTS[key], screen.getvalue())
+
+    def test_console_menu_cannot_bypass_owner_or_source(self):
+        for choice in ('', '0', '5', '01', ' 1', '1 x', 'heroic', '--setup', 'INSTALL 1'):
+            with self.assertRaises(SystemExit):
+                self.menu(choice)
+            self.setup.assert_not_called()
+            self.install.assert_not_called()
+        with self.assertRaises(SystemExit):
+            self.menu('1', account=UID)
+        self.ask.assert_not_called()
+        self.setup.assert_not_called()
+        self.install.assert_not_called()
+        with self.assertRaises(SystemExit):
+            self.menu('1', trust=False)
+        self.setup.assert_called_once_with()
+        self.install.assert_not_called()
+
     def test_configured_source_is_never_replaced(self):
         with patch.object(approval.subprocess, 'run') as run, patch('builtins.input') as ask:
             run.return_value.stdout = b'other\nflathub\n'

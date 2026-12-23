@@ -49,7 +49,9 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 
 In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
 
-Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). **Keep Home running and the computer awake for alerts.** Reopening it restores the countdown or shows the missed reminder. Closing the app or putting the computer to sleep does not schedule a background alarm.
+Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
+
+**On a Mac** open **Calendar → Agenda → Notify after quit** and allow macOS notifications. This applies to your next normal quit only. Select the control again to turn it off. Home sends macOS the next 32 distinct timer and reminder times, rounded up to the next second. Alerts hide names and stay silent when Home is muted. Reopening Home cancels the pending alerts and returns control to Calendar. Each repeating reminder contributes only its next occurrence. Power loss, a crash, very short countdowns, sleep, Focus and system notification settings can prevent or delay delivery. Test with an unimportant reminder first.
 
 - With sound on, desktop and TV can chime for a timer or reminder while Home is minimized or behind a game. You keep focus and no title appears over the game. Tasks and events stay visual. Simultaneous alerts share a chime. Muted or overdue alerts do not replay.
 - Home must see the pending item before it comes due and confirm its delivery within 15 seconds. A schedule created on another device can take up to 15 seconds to appear. For very short timers, use the device running Home.

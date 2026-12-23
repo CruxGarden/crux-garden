@@ -43,6 +43,8 @@ C.Popup {
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
     property bool showingSetup:false
+    // A display hint only. The owner selects the app on the trusted console.
+    readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
     readonly property bool canSetup:television && (status==="missing" || status==="installFailed") &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
@@ -359,7 +361,7 @@ C.Popup {
                 }
                 Ink {
                     width:parent.width
-                    text:"The owner needs a keyboard for approval. Press Ctrl+Alt+F2, sign in as the administrator and run"
+                    text:"With a keyboard, press Ctrl+Alt+F2, sign in as the administrator and run"
                 }
                 Rectangle {
                     width:parent.width; height:command.height+24
@@ -367,12 +369,15 @@ C.Popup {
                     Ink {
                         id:command; objectName:"companionSetupCommand"
                         x:12; y:12; width:parent.width-24
-                        text:panel.showingSetup && panel.canSetup ? "sudo crux-approve-client "+panel.client+" --setup" : ""
+                        text:panel.showingSetup && panel.canSetup ? "sudo crux-approve-client" : ""
                     }
                 }
                 Ink {
+                    objectName:"companionSetupChoice"
                     width:parent.width
-                    text:"Review Flathub and the app permissions. If you approve, leave the command running. Press Ctrl+Alt+F1 and check here within three minutes."
+                    text:panel.showingSetup && panel.canSetup ?
+                        "Choose "+panel.setupNumbers[panel.client]+" for "+panel.labels[panel.client]+
+                        ". Review Flathub and the app permissions. If you approve, leave the command running. Press Ctrl+Alt+F1 and check here within three minutes." : ""
                 }
                 Ink {
                     width:parent.width; color:panel.host.quietInk

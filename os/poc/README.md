@@ -33,10 +33,10 @@ The [image recipe](Containerfile.deps) includes Flatpak and checks the host tool
 
 **Approve one installation for the TV**
 
-1. In Home, choose Heroic for GOG, Steam, RetroArch or Jellyfin. If the app is missing, move down from **Check again** to **Owner setup**. The screen shows the command for that app.
-2. The owner uses a keyboard. Press Ctrl+Alt+F2 and sign in with the administrator account. For GOG run `sudo crux-approve-client heroic --setup`. For another client replace `heroic` with `steam`, `retroarch` or `jellyfin`.
-3. If Flathub is absent, review the [source and signing key](https://docs.flatpak.org/en/latest/using-flatpak.html#add-a-remote). Type `ADD FLATHUB` only if you trust that source for the whole system. The source stays configured even if the app installation is cancelled. Omit `--setup` to use an existing source only.
-4. Review the app, permissions, sizes and dependencies. If you agree, type the requested phrase, for example `INSTALL heroic`. Leave the command running. Press Ctrl+Alt+F1. Stay at the TV while signed in. Anyone on this TV can accept this exact offer for three minutes, including time asleep. Ctrl+C on the owner console withdraws an unaccepted offer.
+1. In Home, choose Heroic for GOG, Steam, RetroArch or Jellyfin. If the app is missing, move down from **Check again** to **Owner setup**. Note the app name and number.
+2. The owner uses a keyboard. Press Ctrl+Alt+F2 and sign in with the administrator account. Run `sudo crux-approve-client`. Choose 1 for Heroic (GOG), 2 for Steam, 3 for RetroArch or 4 for Jellyfin Desktop. Check the app name independently.
+3. If Flathub is absent, review the [source and signing key](https://docs.flatpak.org/en/latest/using-flatpak.html#add-a-remote). Type `ADD FLATHUB` only if you trust that source for the whole system. The source stays configured even if the app installation is cancelled. For an existing source only, run the helper with a name such as `sudo crux-approve-client heroic` instead of opening the menu. The named form also accepts `--setup`.
+4. Review the app, permissions, sizes and dependencies. If you agree, type the requested phrase, such as `INSTALL 1` for Heroic in the menu or `INSTALL heroic` in the named form. Leave the command running. Press Ctrl+Alt+F1. Stay at the TV while signed in. Anyone on this TV can accept this exact offer for three minutes, including time asleep. Ctrl+C on the owner console withdraws an unaccepted offer.
 5. Choose **Check approval** in the guide or **Check again** on the app. Choose **Install** and confirm with the D-pad and OK. Back leaves an accepted installation running. Reopen the same panel for its result.
 6. After completion or cancellation, press Ctrl+Alt+F2 and sign out of the administrator account. Press Ctrl+Alt+F1 to return to Home. Choose **Open** separately. If installation failed, recheck before requesting fresh approval.
 

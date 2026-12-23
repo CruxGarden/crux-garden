@@ -376,6 +376,73 @@ test('Atlas restores filtered groups, current metadata and Files history without
   assert.deepEqual(errors, []);
 });
 
+test('Files and Atlas follow the right parent of same-name matches and restore the search', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-trails-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  let state = await home.request({ op: 'read' });
+  const root = state.rows[0].id;
+  const create = async (id, title, description = '') => {
+    state = await home.request({
+      op: 'create',
+      revision: state.revision,
+      id,
+      value: { garden: !description, title, description },
+    });
+    assert.ifError(state.error);
+    return state.focus;
+  };
+  const parents = [];
+  for (const name of ['East', 'West']) {
+    const parent = await create(await create(root, name), 'Field recordings');
+    parents.push(parent);
+    await create(parent, 'Estuary', name + ' bank');
+  }
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+    viewport: { width: 375, height: 735 },
+  });
+  page.setDefaultTimeout(7000);
+  await page.goto(home.url);
+  const files = page.getByRole('region', { name: 'Files' });
+  const search = page.getByRole('searchbox');
+  await search.fill('Estuary');
+  const match = (name) => files.locator('.row').filter({ hasText: name });
+  await match('West')
+    .getByRole('button', { name: 'Field recordings', exact: true })
+    .click();
+  await page.getByRole('heading', { name: 'Field recordings' }).waitFor();
+  assert.equal(await page.evaluate(() => history.state.item), parents[1]);
+  assert.equal(await search.inputValue(), '');
+  await page.goBack();
+  await match('East')
+    .getByRole('button', { name: /Estuary/ })
+    .click();
+  await page.getByText('East bank', { exact: true }).waitFor();
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Atlas').click();
+  await button('Meta').click();
+  const atlas = page.getByRole('region', { name: 'Atlas' });
+  await atlas.getByRole('button', { name: 'East', exact: true }).click();
+  await atlas.getByRole('heading', { name: 'East', exact: true }).waitFor();
+  await atlas.getByRole('button', { name: 'Back' }).click();
+  await atlas.getByRole('heading', { name: 'Estuary' }).waitFor();
+  assert.equal(await button('Meta').getAttribute('aria-pressed'), 'true');
+  await page.goBack();
+  await match('West').waitFor();
+  assert.equal(await search.inputValue(), 'Estuary');
+  assert.ok(
+    !JSON.stringify(await page.evaluate(() => history.state)).includes(
+      'Estuary',
+    ),
+  );
+  assert.ok(await files.evaluate((el) => el.scrollWidth <= el.clientWidth));
+});
+
 test('interrupted Home reads retry in place without replaying writes or showing expired content', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-reconnect-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -472,6 +539,40 @@ test('interrupted Home reads retry in place without replaying writes or showing 
     await skip('Next', i + 1 + '–' + (i + 6) + ' of 108');
   const member = graph.locator('.sky button[title]').first();
   const identity = await member.getAttribute('title');
+  const jump = async (name, range) => {
+    await graph.getByRole('button', { name: 'Jump to group' }).click();
+    await skip(name, range);
+  };
+  const trigger = graph.getByRole('button', { name: 'Jump to group' });
+  await trigger.click();
+  await graph.getByRole('button', { name: 'Last group' }).press('Escape');
+  assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+  assert.ok(
+    await trigger.evaluate((button) => button === document.activeElement),
+  );
+  await jump('Last group', '103–108 of 108');
+  await jump('Back 96', '7–12 of 108');
+  await jump('First group', '1–6 of 108');
+  await jump('Forward 96', '97–102 of 108');
+  assert.equal(await member.getAttribute('title'), identity);
+  // Follow the containing folder. Branch windows use 24 neighbors, unlike
+  // the 96-item search shelf. Returning should restore both group and page.
+  const folder = page
+    .getByRole('region', { name: 'Files' })
+    .locator('.row')
+    .first()
+    .locator('.folder-trail button')
+    .last();
+  const title = await folder.innerText();
+  await folder.click();
+  await graph.getByRole('heading', { name: title, exact: true }).waitFor();
+  await jump('Forward 24', '25–30 of 108');
+  await jump('Last group', '103–108 of 108');
+  await jump('Back 24', '79–84 of 108');
+  await graph.getByRole('button', { name: 'Back', exact: true }).click();
+  await graph.getByText('97–102 of 108', { exact: true }).waitFor();
+  assert.equal(await find.inputValue(), 'Entry');
+  assert.equal(await member.getAttribute('title'), identity);
   await skip('Previous', '91–96 of 108');
   await skip('Next', '97–102 of 108');
   assert.equal(await member.getAttribute('title'), identity);

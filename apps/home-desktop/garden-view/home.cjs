@@ -904,7 +904,7 @@ async function startHome(
           ? { ...draft, description: note.text }
           : draft;
       }),
-    async close() {
+    async close(quitAlerts = false) {
       closedIndex = true;
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
@@ -922,7 +922,18 @@ async function startHome(
       pairing.stop();
       await chat.close();
       await storage.idle();
-      await owner.close();
+      try {
+        // After revocation and draining writes, take only upcoming instants.
+        // The native shell accepts this only at a clean, opted-in shutdown.
+        if (quitAlerts !== true || device || demo || !owner.agenda) return;
+        const {items} = await owner.agenda.run({op:'tick'});
+        const now = Date.now();
+        const times = items.filter(item => item.kind === 'reminder' && !item.due && item.at > now)
+          .map(item => Math.ceil(item.at / 1000));
+        return [...new Set(times)].slice(0, 32);
+      } finally {
+        await owner.close();
+      }
     },
   };
 }

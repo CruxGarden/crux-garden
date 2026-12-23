@@ -3403,6 +3403,7 @@ async function serve(owner) {
     failure,
     importing = false;
   let response = Promise.resolve();
+  let quitAlerts = false;
   const replyToNavigation = async (packet, task) => {
     const navigation = await task.catch(() => ({
       v: 1,
@@ -3414,6 +3415,12 @@ async function serve(owner) {
   try {
     for await (const line of lines) {
       const msg = JSON.parse(line);
+      // Only FileSession can request the final snapshot over its private pipe.
+      // Do not act until EOF, after all in-flight work finishes.
+      if (msg.op === 'quitAlerts') {
+        quitAlerts = true;
+        continue;
+      }
       // Chat has its own numbered replies. Do not hold the navigation or
       // Files writer queue while a local model is generating tokens.
       if (msg.chat && owner.chat) {
@@ -3504,7 +3511,9 @@ async function serve(owner) {
     }
   } finally {
     await response;
-    await owner.close();
+    const times = await owner.close(quitAlerts && !failure);
+    if (quitAlerts && Array.isArray(times))
+      process.stdout.write(JSON.stringify({ quitAlerts: times }) + '\n');
   }
   if (failure) throw failure;
 }

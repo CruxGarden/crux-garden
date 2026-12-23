@@ -283,7 +283,9 @@ C.Popup {
                 panel.dueCount=result.due.length
                 panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
                     result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
-                if (op==="timer") panel.notice="Timer started. Keep Home open for the alert."
+                if (op==="timer") panel.notice=afterQuit.alerts?.state==="enabled"
+                    ? "Timer started. macOS alerts are on for this quit."
+                    : "Timer started. Keep Home open for the alert."
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
@@ -388,6 +390,28 @@ C.Popup {
                     Action { text:"Month"; objectName:"monthView"; checked:panel.month&&!panel.adding; onClicked:panel.showCalendar("month") }
                     Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
                     Action { text:"Activity"; checked:panel.history; onClicked:panel.showCalendar("activity") }
+                }
+                Column {
+                    property var alerts:typeof macQuitAlerts!=="undefined" ? macQuitAlerts : null
+                    id:afterQuit
+                    objectName:"afterQuit"
+                    visible:!!alerts && panel.calendar && !panel.adding && !panel.month && !panel.history
+                    width:parent.width
+                    spacing:4
+                    Action {
+                        objectName:"afterQuitAlerts"
+                        checked:afterQuit.alerts?.state==="enabled"
+                        text:checked?"Notify after quit · On":"Notify after quit"
+                        enabled:afterQuit.alerts?.state!=="requesting"
+                        onClicked:afterQuit.alerts.toggle()
+                    }
+                    Hint {
+                        width:parent.width
+                        wrapMode:Text.WordWrap
+                        text:afterQuit.alerts?.state==="denied"?"Allow notifications for Home in macOS System Settings, then try again.":
+                            "For this quit only, macOS can show up to 32 timer and reminder alerts without titles. "+
+                            (panel.allowTimerSounds?"Sound is on.":"Alerts will be silent.")
+                    }
                 }
                 Column {
                     id:monthView

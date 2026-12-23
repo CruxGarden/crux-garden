@@ -2,6 +2,7 @@ import garden.crux.home.GardenItem
 import garden.crux.home.GardenNavigation
 import garden.crux.home.HomeHistory
 import garden.crux.home.HomeVisit
+import garden.crux.home.gardenPath
 
 fun main(args: Array<String>) {
     val items = generateSequence(::readLine).map { line ->
@@ -49,6 +50,16 @@ fun main(args: Array<String>) {
     } else if (args[0] == "find") {
         nav.matches(args[1]).firstOrNull()?.let { note ->
             val local = GardenNavigation(items)
+            val root = local.selection
+            val folder = checkNotNull(note.parent)
+            val duplicate = note.copy(id = "other", parent = root)
+            val page = (items + duplicate).associateBy { it.id }.toMutableMap()
+            check(gardenPath(note.id, page).map { it.id } == listOf(root, folder, note.id))
+            check(gardenPath(duplicate.id, page).map { it.id } == listOf(root, duplicate.id))
+            page[folder] = page.getValue(folder).copy(parent = folder)
+            check(gardenPath(note.id, page).isEmpty())
+            page.remove(folder)
+            check(gardenPath(note.id, page).isEmpty())
             check(local.move(note.id,local.selection))
             local.undoMove()
             local.select(note.id)

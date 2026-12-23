@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 22 · [Owner setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar alerts](apps/home-desktop/README.md#gyro-timers-and-voice) and [navigation](tools/parity/README.md).** The TV owner can select a numbered app at the console. Mac users can opt in to private alerts for their next normal quit. Search paths in paired Files and the web app let you open a parent and return to your place. Web Atlas can jump between groups.
+
+**Next.** Check installed Mac alerts with consent and investigate native scheduling on Windows and Linux. The TV still needs trusted keyboard-free approval and real controller and storefront tests. Continue paired Atlas and Files work against the [Parity plan](parity.json).
+
 **December 22 · [TV setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar](apps/home-desktop/README.md#calendar) and [alerts](apps/home-desktop/README.md#gyro-timers-and-voice).** The TV guides the owner through adding a source and approving one app. The administrator still needs a keyboard. Month is available in Qt, the local browser and both paired phone clients. Desktop and TV can chime behind a game while Home is running. All four calendar implementations passed [local date checks](parity/features/calendar.json).
 
 **Next.** Test real TV sign-in, installation, game return and controller compatibility. Controller-only owner approval needs a separate trusted input path. Evaluate opt-in OS scheduling for alerts after quitting, with edits, cancellations, profile changes, clock changes and one delivery per occurrence. Keep the service lifetime in [ADR 0104](docs/adr/0104-home-installation.md) intact. Prioritize the remaining Atlas and Files journeys by platform. A phone must never inherit appliance access from Files.
@@ -51,8 +55,8 @@
 | Area | Implemented | Still open |
 | --- | --- | --- |
 | [Smart Home](apps/home-desktop/README.md#smart-home) | Local Qt and browser manual switches, Evening scene and failed-only retry, thermostat setpoint and observed state. Gyro opens a temperature review on Qt, local web and paired phones. Paired phones have separate, revocable controls with expiry. Stale actions require a new review. | Test actual voice and appliance response, including the TV remote |
-| [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity. Owner web grant and revocation, month and agenda views, editing and manual or Gyro timers across clients. Qt can chime while minimized | Delivery after quit, additional permitted actions and multi-person testing |
-| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with eight household UI checks plus month navigation. Mobile Calendar and Smart Home have separate owner grants. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
+| [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity. Owner web grant and revocation, month and agenda views, editing and manual or Gyro timers across clients. Qt can chime while minimized. Mac supports one-session opt-in on normal quit | Verify real Mac delivery, add scheduling on other supported systems, test additional permitted actions and multi-person use |
+| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with eight household UI checks plus month navigation. Mobile Calendar and Smart Home have separate owner grants. Phones and browser can follow folder paths from search and go Back. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
 
 **After the private MVP.** Keep remote Garden networking, Builder, story mode and custom personas outside these checks. A managed media server and automatic third-party player installation need their own review.
 

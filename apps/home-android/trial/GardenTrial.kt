@@ -773,13 +773,39 @@ class GardenTrial : Activity() {
                 if(filter.isEmpty())for(tag in item.tags)actions("#"+tag to {exchange{readLive(lastFile,0,"#"+tag,follow=true)}})
                 if(liveMode=="Files" && (item.garden || filter.isNotEmpty()))for(child in children){
                     gap()
+                    val folders=if(filter.isEmpty()) emptyList() else gardenPath(child.id,byId).dropLast(1)
+                    val trail=folders.joinToString(" › "){it.title}
                     val cell=row().apply{
                         background=Plasma.fill(style.rest,dp(20).toFloat())
                         addView(pearl(child,10f),dp(48),dp(52))
-                        addView(label(child.title,18))
-                        action(child.title){exchange{readLive(child.id,follow=true)}}
+                        val title=column().apply {
+                            addView(label(child.title,18))
+                            if(trail.isNotEmpty())addView(label(trail,14))
+                            setPadding(0,dp(6),dp(6),dp(6))
+                        }
+                        addView(title,LinearLayout.LayoutParams(0,wrap,1f))
+                        action(if(trail.isEmpty())child.title else child.title+", "+trail){
+                            exchange{readLive(child.id,follow=true)}
+                        }
                     }
-                    page.addView(cell,full,wrap)
+                    if(folders.isEmpty())page.addView(cell,full,wrap)
+                    else {
+                        val places=pill("Folders",true){}
+                        places.action("Folders for "+child.title){
+                            PopupMenu(this,places).apply {
+                                for(folder in folders)menu.add(folder.title).setOnMenuItemClickListener {
+                                    exchange{readLive(folder.id,follow=true)}
+                                    true
+                                }
+                                show()
+                            }
+                        }
+                        page.addView(row().apply {
+                            addView(cell,LinearLayout.LayoutParams(0,wrap,1f))
+                            addView(Space(context),dp(6),1)
+                            addView(places,wrap,dp(48))
+                        },full,wrap)
+                    }
                 }
             }
             data.optJSONObject("shelf")?.let{p->

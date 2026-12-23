@@ -1,11 +1,11 @@
-import { Household } from "./Household";
+import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
 import { Plasma, type Light } from './Plasma';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LightingPicker, skyHour, type Lighting } from './GardenLighting';
-import { Atlas, Destination } from './Atlas';
+import { Atlas, Destination, FolderTrail } from './Atlas';
 import './home.css';
 import { Connections, Trash, dropped, upload } from './Connections';
 
@@ -430,35 +430,44 @@ function App() {
               {children.length === 0 && (
                 <p>{term ? 'No results' : 'This Garden is empty.'}</p>
               )}
-              {children.map((i) => (
-                <button
-                  key={i.id}
-                  className="row"
-                  aria-current={current.id === i.id}
-                  onClick={() => select(i.id)}
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d={
-                        i.garden
-                          ? 'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z'
-                          : 'M5 3H15L19 7V21H5Z M9 11H15 M9 15H14'
-                      }
+              {children.map((i) => {
+                const folders = term ? ancestry(i).slice(0, -1) : [];
+                const title = (
+                  <button
+                    key={i.id}
+                    className={term ? 'match-title' : 'row'}
+                    aria-label={
+                      term
+                        ? [i.title, ...folders.map((a) => a.title)].join(' › ')
+                        : undefined
+                    }
+                    aria-current={current.id === i.id}
+                    onClick={() => select(i.id)}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d={
+                          i.garden
+                            ? 'M2 6Q2 4 4 4H9L12 7H20Q22 7 22 9V18Q22 20 20 20H4Q2 20 2 18Z'
+                            : 'M5 3H15L19 7V21H5Z M9 11H15 M9 15H14'
+                        }
+                      />
+                    </svg>
+                    <span>{i.title}</span>
+                  </button>
+                );
+                return term ? (
+                  <div className="row match" key={i.id}>
+                    {title}
+                    <FolderTrail
+                      folders={folders}
+                      browse={(id) => select(id)}
                     />
-                  </svg>
-                  <span>
-                    {i.title}
-                    {term && (
-                      <small>
-                        {ancestry(i)
-                          .slice(0, -1)
-                          .map((a) => a.title)
-                          .join(' › ')}
-                      </small>
-                    )}
-                  </span>
-                </button>
-              ))}
+                  </div>
+                ) : (
+                  title
+                );
+              })}
             </section>
             <article>
               {atlas && !draft ? (

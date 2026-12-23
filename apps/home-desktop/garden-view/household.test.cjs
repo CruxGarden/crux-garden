@@ -80,7 +80,12 @@ async function fixture(t) {
     assert.equal(result.status, 200);
     return result.body;
   }
-  return { native, request, web, restart, key, dir };
+  async function quit(enabled) {
+    const active = home;
+    home = undefined;
+    return active.close(enabled);
+  }
+  return { native, request, web, restart, key, dir, quit };
 }
 
 test('native and browser use the same persisted owner agenda across restarts', async (t) => {
@@ -1135,4 +1140,45 @@ test('Gyro light reviews are scoped, revocable, read-only and tied to the named 
     'off',
   );
   assert.equal(writes.length, 2);
+});
+
+test('only opted-in shutdown exports coalesced upcoming deadlines after final edits', async t => {
+  const {native,web,restart,quit} = await fixture(t);
+  const future=Date.now()+120000;
+  const add=(at,kind='reminder') => web('agenda',{op:'add',title:'Private',kind,at});
+  await add(future,'task');
+  await add(future+3000,'event');
+  const recent=await add(Date.now()-2000);
+  const overdue=recent.due[0];
+  await add(future+5000);
+  await add(future+5000);
+  const last=await add(future+6000);
+  const id=last.items.find(item=>item.at===future+6000).id;
+  await web('agenda',{op:'cancel',id});
+  const started=await native('agenda',{op:'timer',seconds:600,nonce:'1234567890123-1'});
+  const timer=started.items.find(item=>item.timerSeconds);
+  assert.equal(await quit(false),undefined);
+  await restart();
+  await web('agenda',{op:'snooze',id:overdue.id,occurrence:overdue.occurrence,at:future+2000});
+  const times=await quit(true);
+  assert.deepEqual(times,[future+2000,future+5000,timer.at].map(at=>Math.ceil(at/1000)));
+  await restart();
+  assert.equal((await web('agenda',list)).due.length,0);
+});
+
+test('private pipe returns only the requested alarm instants at EOF', async t => {
+  const {native,quit,dir}=await fixture(t);
+  const at=Date.now()+3600000;
+  await native('agenda',{op:'add',kind:'reminder',title:'Private',at});
+  await quit(false);
+  const {spawnSync}=require('node:child_process');
+  for (const input of ['', '{"op":"quitAlerts"}\n']) {
+    const run=spawnSync(process.execPath,['-e',`
+      console.log=console.info=console.debug=console.error;
+      const {startHome,serve}=require('./home.cjs');
+      startHome(process.argv[1],process.argv[2]).then(serve);
+    `,runtime,dir],{cwd:__dirname,input,encoding:'utf8',timeout:20000});
+    assert.equal(run.status,0,run.stderr);
+    assert.equal(run.stdout,input ? JSON.stringify({quitAlerts:[Math.ceil(at/1000)]})+'\n':'');
+  }
 });

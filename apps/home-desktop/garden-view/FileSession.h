@@ -21,6 +21,9 @@
 #include <QThreadPool>
 #include <QUuid>
 #include "ExportVolumes.h"
+#ifdef HOME_MAC_ALERTS
+#include "MacAlerts.h"
+#endif
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
 class FileSession final : public QObject {
@@ -331,14 +334,30 @@ public:
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
+#ifdef HOME_MAC_ALERTS
+    MacAlerts quitAlerts;
+    bool canNotifyAfterExit=false, quitSound=false;
+#endif
     ~FileSession() {
         flushPlayback(true);
         child.disconnect(this);
+#ifdef HOME_MAC_ALERTS
+        const bool exportAlerts=canNotifyAfterExit && quitAlerts.state()=="enabled" &&
+            !expectedProfile.isEmpty() && child.state()==QProcess::Running;
+        if (exportAlerts) child.write(R"({"op":"quitAlerts"})" "\n");
+#endif
         child.closeWriteChannel();
         if (child.state()!=QProcess::NotRunning && !child.waitForFinished(4000)) {
             child.kill();
             child.waitForFinished();
         }
+#ifdef HOME_MAC_ALERTS
+        if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
+            const auto output=child.readAllStandardOutput().trimmed();
+            const auto last=output.mid(output.lastIndexOf('\n')+1);
+            quitAlerts.schedule(QJsonDocument::fromJson(last).object()["quitAlerts"].toArray(),quitSound);
+        }
+#endif
     }
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     // C++ only. These checks own the disposable directory and child.

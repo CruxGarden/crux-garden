@@ -353,6 +353,19 @@ def connected(runtime, screen):
         returned = screen('forward-tag','#mist','Wind 98')
         if any(n['content-desc']=='Forward' for n in returned):
             raise ValueError('Forward still available after last visit')
+        # The final two matches are on the second page. Their ancestors
+        # are part of this page, even though they aren't matches.
+        action('Files')
+        screen('search-folders','Wind 98','Library › Observatory')
+        action('Folders for Wind 98')
+        action('Observatory')
+        opened = screen('search-parent','Observatory','Trail 1')
+        if any(n['content-desc']=='Folders for Wind 98' for n in opened):
+            raise ValueError('Search remained open after following the folder')
+        action('Back')
+        screen('search-resumed','Wind 98','Library › Observatory')
+        action('Graph')
+        screen('search-graph','#mist','Wind 98')
         action('Back')
         action('Back')
         screen('from-search','Trail 7','Open in Files')

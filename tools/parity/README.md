@@ -408,6 +408,8 @@ Another Back returns to Library.
 After tagging Dewdrop, follow its pearl from #dawn and open Meta, then
 Files. Going back twice should restore Meta and then the tag graph.
 
+Paired iOS and Android Files show paths from the current owner snapshot. In search results use **Folders** to jump to an ancestor. Back should restore the query, page and Atlas group. A missing or cyclic chain must never lead to a guessed destination. The [iOS probe](probes/files/PairedTests.swift) and [Android trial](android-trial.py) visit Observatory from the second page of #mist, go back to Wind 98, then check Graph. Browser search and Atlas Meta also offer clickable ancestors supplied by Home.
+
 The [browser test](../home-runtime/browser.test.cjs) follows a 108-item
 search across the 96-item boundary in both directions, returns to the same
 group after inspecting an item and shrinks a search while Files is open. Returning should show current results. Searches stay

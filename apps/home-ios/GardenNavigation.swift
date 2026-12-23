@@ -79,6 +79,12 @@ struct GardenNavigation {
     }
 
     func path(to id: String) -> [GardenItem] {
+        Self.path(to: id, in: items)
+    }
+
+    // A paired Files page supplies the matches and their ancestors, not a
+    // complete garden. A missing link or cycle must never form a partial path.
+    static func path(to id: String, in items: [String: GardenItem]) -> [GardenItem] {
         var result: [GardenItem] = []
         var cursor: String? = id
         while let key = cursor {

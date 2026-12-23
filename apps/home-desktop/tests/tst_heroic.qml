@@ -137,7 +137,9 @@ Item {
                 {tag:"Jellyfin",id:"jellyfin",area:"films",moves:0}
             ]
         }
-        function test_tvOwnerSetup_data() { return test_tvInstall_data() }
+        function test_tvOwnerSetup_data() {
+            return test_tvInstall_data().concat([{tag:"Music",id:"jellyfin",area:"music",moves:0}])
+        }
         function test_tvOwnerSetup(data) {
             const session=root.appHandoff
             tv(data.area)
@@ -151,7 +153,18 @@ Item {
             focused("companionSetup")
             keyClick(Qt.Key_Select)
             focused("companionCheckApproval")
-            compare(control("companionSetupCommand").text,"sudo crux-approve-client "+data.id+" --setup")
+            compare(control("companionSetupCommand").text,"sudo crux-approve-client")
+            const number={heroic:1,steam:2,retroarch:3,jellyfin:4}[data.id]
+            verify(control("companionSetupChoice").text.startsWith("Choose "+number+" for "+panel.labels[data.id]))
+            for (const name of ["companionSetupCommand","companionSetupChoice","companionCheckApproval"]) {
+                const item=control(name)
+                tryVerify(()=>{
+                    const top=item.mapToItem(panel.contentItem,0,0).y
+                    return item.visible && item.height>0 && top>=-1 && top+item.height<=panel.contentItem.height+1
+                })
+            }
+            compare(session.installs,0)
+            compare(session.launches,0)
             verify(!control("companionOpen").enabled)
             keyClick(Qt.Key_Back)
             focused("companionSetup")

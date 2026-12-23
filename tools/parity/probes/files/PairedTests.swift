@@ -293,6 +293,25 @@ final class NavigationTests: XCTestCase {
     try tap("linkedForward")
     XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
     XCTAssertFalse(app.buttons["linkedForward"].exists)
+    // Resolve the containing folder from the second owner page. Back
+    // returns to those same search hits without losing their graph group.
+    try tap("Files")
+    let hit = app.buttons["Wind 98"]
+    XCTAssertTrue(hit.waitForExistence(timeout: 10))
+    XCTAssertEqual(hit.value as? String, "Library › Observatory")
+    let searchResults = XCTAttachment(screenshot: app.screenshot())
+    searchResults.name = "search-folders"
+    searchResults.lifetime = .keepAlways
+    add(searchResults)
+    try tap("Folders for Wind 98")
+    try tap("Observatory")
+    XCTAssertTrue(app.buttons["Trail 1"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Folders for Wind 98"].exists)
+    try tap("linkedBack")
+    XCTAssertTrue(hit.waitForExistence(timeout: 10))
+    XCTAssertEqual(hit.value as? String, "Library › Observatory")
+    try tap("Graph")
+    XCTAssertTrue(app.buttons["Wind 98"].waitForExistence(timeout: 10))
     try tap("linkedBack")
     try tap("linkedBack")
     XCTAssertTrue(app.buttons["Open in Files"].waitForExistence(timeout: 10))

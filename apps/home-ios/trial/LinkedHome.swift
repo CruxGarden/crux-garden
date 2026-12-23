@@ -495,17 +495,34 @@ struct LinkedHome: View {
         }
       }
       if !query.isEmpty && data.results.isEmpty { Text("No matches") }
+      let places = query.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: data.items.map { ($0.id, $0.pearl) })
       ForEach(item.garden || !query.isEmpty ? data.results : []) { child in
-        Button {
-          browse(child.id, follow: true)
-        } label: {
-          HStack {
-            Pearl(item: child.pearl, diameter: 18)
-            Text(child.title)
-            Spacer()
-            Image(systemName: "chevron.right")
-          }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        let folders = GardenNavigation.path(to: child.id, in: places).dropLast()
+        let path = folders.map(\.title).joined(separator: " › ")
+        HStack(spacing: 4) {
+          Button {
+            browse(child.id, follow: true)
+          } label: {
+            HStack {
+              Pearl(item: child.pearl, diameter: 18)
+              VStack(alignment: .leading, spacing: 3) {
+                Text(child.title)
+                if !path.isEmpty { Text(path).font(.footnote) }
+              }
+              Spacer()
+              Image(systemName: "chevron.right")
+            }.padding(.horizontal, 12).frame(minHeight: 46).contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityLabel(child.title).accessibilityValue(path)
+          if !folders.isEmpty {
+            Menu {
+              ForEach(folders) { folder in
+                Button(folder.title, systemImage: "folder") { browse(folder.id, follow: true) }
+              }
+            } label: {
+              Image(systemName: "folder").frame(width: 44, height: 44).background(glass, in: Circle())
+            }.accessibilityLabel("Folders for " + child.title).accessibilityValue(path)
+          }
+        }
       }
     }
   }

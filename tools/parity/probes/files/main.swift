@@ -56,6 +56,15 @@ if args[1] == "tags" {
     if let note = navigation.matches(args[2]).first, let folder = note.parent {
         var local = navigation
         let root = local.selection
+        // Search paths follow IDs even when two matches have the same name.
+        let duplicate = GardenItem(id: "other", title: note.title, parent: root, garden: false, links: [])
+        var page = Dictionary(uniqueKeysWithValues: (entries + [duplicate]).map { ($0.id, $0) })
+        precondition(GardenNavigation.path(to: note.id, in: page).map(\.id) == [root, folder, note.id])
+        precondition(GardenNavigation.path(to: duplicate.id, in: page).map(\.id) == [root, duplicate.id])
+        page[folder]?.parent = folder
+        precondition(GardenNavigation.path(to: note.id, in: page).isEmpty)
+        page[folder] = nil
+        precondition(GardenNavigation.path(to: note.id, in: page).isEmpty)
         precondition(local.move(note.id, into:root))
         local.undoMove()
         local.select(note.id)

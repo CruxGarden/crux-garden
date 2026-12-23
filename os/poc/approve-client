@@ -18,6 +18,10 @@ import time
 
 CLIENTS = {'heroic': 'com.heroicgameslauncher.hgl', 'steam': 'com.valvesoftware.Steam',
            'retroarch': 'org.libretro.RetroArch', 'jellyfin': 'org.jellyfin.JellyfinDesktop'}
+# Keep these fixed numbers in sync with CompanionPanel. The TV displays
+# a hint only. The administrator chooses independently on this console.
+MENU = {'heroic': ('1', 'Heroic for GOG'), 'steam': ('2', 'Steam'),
+        'retroarch': ('3', 'RetroArch'), 'jellyfin': ('4', 'Jellyfin Desktop')}
 SYSTEM = Path('/var/lib/flatpak')
 FLATHUB_REPO = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
 URLS = {'https://dl.flathub.org/repo', 'https://dl.flathub.org/repo/'}
@@ -215,7 +219,18 @@ def plan(transaction, flatpak, ref):
     return rows
 
 
-def review(key, lines):
+def choose_client():
+    print('Choose one app to review for the shared TV.')
+    for key, (number, label) in MENU.items():
+        print(f'  {number}  {label} ({CLIENTS[key]})')
+    choice = input('Enter the app number, anything else cancels > ')
+    for key, (number, _) in MENU.items():
+        if choice == number:
+            return key
+    raise Refused('No app selected.')
+
+
+def review(key, lines, *, numbered=False):
     # Terminal escapes, bidi controls and embedded newlines from metadata
     # must never be able to redraw or impersonate the administrator prompt.
     page = 0
@@ -229,11 +244,13 @@ def review(key, lines):
             page += 1
     print('Anyone using Home can accept this single system install for three minutes.')
     print('No client will open automatically. Accounts and saves can be shared on this TV.')
-    confirm = 'INSTALL ' + key
+    number, label = MENU[key]
+    print(f'Reviewed app {number}  {label} ({CLIENTS[key]})')
+    confirm = 'INSTALL ' + (number if numbered else key)
     return input(f'Type {confirm} to approve, anything else cancels > ') == confirm
 
 
-def install(key):
+def install(key, *, numbered=False):
     import gi
     gi.require_version('Flatpak', '1.0')
     from gi.repository import Flatpak, GLib
@@ -294,7 +311,8 @@ def install(key):
                 if metadata:
                     lines.append('Application metadata and permissions')
                     lines.extend(metadata.split('\n'))
-            require(review(key, lines), 'Approval cancelled.')
+            approved = review(key, lines, numbered=True) if numbered else review(key, lines)
+            require(approved, 'Approval cancelled.')
 
             def unchanged():
                 require(check() == (snapshot, rows), 'The approved source or plan changed.')
@@ -358,8 +376,9 @@ def setup_source():
 
 
 def main():
-    if len(sys.argv) not in (2, 3) or sys.argv[1] not in CLIENTS or sys.argv[2:] not in ([], ['--setup']):
-        sys.exit('Use sudo crux-approve-client heroic|steam|retroarch|jellyfin [--setup]')
+    numbered = len(sys.argv) == 1
+    if not numbered and (sys.argv[1] not in CLIENTS or sys.argv[2:] not in ([], ['--setup'])):
+        sys.exit('Use sudo crux-approve-client [heroic|steam|retroarch|jellyfin [--setup]]')
     try:
         require(os.geteuid() == 0 and int(os.environ.get('SUDO_UID', '0')) > 0
                 and int(os.environ['SUDO_UID']) != pwd.getpwnam('greetd').pw_uid
@@ -369,9 +388,10 @@ def main():
         os.chdir('/')
         os.environ.clear()
         os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
-        if sys.argv[2:]:
+        key = choose_client() if numbered else sys.argv[1]
+        if numbered or sys.argv[2:]:
             setup_source()
-        install(sys.argv[1])
+        install(key, numbered=numbered)
     except Refused as error:
         sys.exit(str(error))
     except (Exception, KeyboardInterrupt):

@@ -1,6 +1,6 @@
 import type { Projection } from './navigation';
 import { Neighborhood } from './Neighborhood';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useHomeRead } from './useHomeRead';
 
 type Node = {
@@ -20,6 +20,7 @@ type Branch = {
     id: string;
     title: string;
     location?: string;
+    ancestors?: { id: string; title: string }[];
     size?: number;
     type?: string;
     children: number;
@@ -29,6 +30,87 @@ type Branch = {
     tracks?: number;
   };
 };
+
+export function FolderTrail({
+  folders,
+  browse,
+}: {
+  folders: { id: string; title: string }[];
+  browse: (id: string) => void;
+}) {
+  return (
+    <span className="folder-trail">
+      {folders.map((folder, index) => (
+        <span key={folder.id}>
+          {index > 0 && ' › '}
+          <button type="button" onClick={() => browse(folder.id)}>
+            {folder.title}
+          </button>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function GroupPager({
+  start,
+  total,
+  limit,
+  page,
+}: {
+  start: number;
+  total: number;
+  limit: number;
+  page: (index: number) => void;
+}) {
+  const [expanded, expand] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const last = Math.floor((total - 1) / 6) * 6;
+  const range = `${start + 1}–${Math.min(start + 6, total)} of ${total}`;
+  return (
+    <div
+      className="group-pager"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && expanded) {
+          expand(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <div className="actions">
+        <button disabled={start === 0} onClick={() => page(start - 6)}>
+          Previous
+        </button>
+        <button
+          ref={trigger}
+          aria-label="Jump to group"
+          aria-description={range}
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          <small>{range}</small> {expanded ? '⌃' : '⌄'}
+        </button>
+        <button disabled={start === last} onClick={() => page(start + 6)}>
+          Next
+        </button>
+      </div>
+      {expanded && (
+        <div className="actions">
+          {start > 0 && <button onClick={() => page(0)}>First group</button>}
+          {start > limit && (
+            <button onClick={() => page(start - limit)}>Back {limit}</button>
+          )}
+          {start + limit < last && (
+            <button onClick={() => page(start + limit)}>Forward {limit}</button>
+          )}
+          {start < last && (
+            <button onClick={() => page(last)}>Last group</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 type Props = {
   graph: Projection;
   project: (change: Partial<Projection>, follow?: boolean) => void;
@@ -122,7 +204,6 @@ export function Atlas({
     }
     project({ group: position - offset });
   };
-  const section = range.start + range.ids.length;
   const group = range.ids.slice(
     Math.max(0, start - range.start),
     Math.max(0, start - range.start) + 6,
@@ -169,7 +250,13 @@ export function Atlas({
           {location && (
             <>
               <dt>Location</dt>
-              <dd>{location}</dd>
+              <dd>
+                {detail.ancestors?.length ? (
+                  <FolderTrail folders={detail.ancestors} browse={go} />
+                ) : (
+                  location
+                )}
+              </dd>
             </>
           )}
           {item.garden && (
@@ -227,23 +314,12 @@ export function Atlas({
             setSpatial={setSpatial}
           />
           {range.total > 6 && (
-            <div className="actions">
-              <button
-                disabled={start === 0}
-                onClick={() => page(Math.max(0, start - 6))}
-              >
-                Previous
-              </button>
-              <small>
-                {start + 1}–{Math.min(start + 6, section)} of {range.total}
-              </small>
-              <button
-                disabled={start + 6 >= range.total}
-                onClick={() => page(start + 6)}
-              >
-                Next
-              </button>
-            </div>
+            <GroupPager
+              start={start}
+              total={range.total}
+              limit={matches?.shelf?.limit ?? 24}
+              page={page}
+            />
           )}
         </>
       )}

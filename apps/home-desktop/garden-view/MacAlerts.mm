@@ -1,0 +1,82 @@
+#import <UserNotifications/UserNotifications.h>
+#include "MacAlerts.h"
+#include <QCoreApplication>
+#include <QPointer>
+#include <QDebug>
+
+#ifdef HOME_TEST_ALERT_CENTER
+extern UNUserNotificationCenter *alertCenter();
+#else
+static UNUserNotificationCenter *alertCenter() {
+    return [UNUserNotificationCenter currentNotificationCenter];
+}
+#endif
+
+namespace {
+constexpr int limit = 32;
+NSString *slotName(int index) {
+    return [NSString stringWithFormat:@"garden.crux.calendar.%d", index];
+}
+}
+
+void MacAlerts::reclaim() {
+    // Only after taking the installation lock. Leave unrelated alerts alone.
+    auto names = [NSMutableArray<NSString *> array];
+    for (int i=0; i<limit; ++i) [names addObject:slotName(i)];
+    [alertCenter() removePendingNotificationRequestsWithIdentifiers:names];
+}
+
+void MacAlerts::toggle() {
+    if (status=="requesting") return;
+    if (status=="enabled") {
+        status="off";
+        emit changed();
+        return;
+    }
+    status="requesting";
+    emit changed();
+    QPointer<MacAlerts> guard(this);
+    [alertCenter()
+        requestAuthorizationWithOptions:UNAuthorizationOptionSound|UNAuthorizationOptionAlert
+        completionHandler:^(BOOL granted, NSError *error) {
+            const bool ok=granted && !error;
+            QMetaObject::invokeMethod(QCoreApplication::instance(),[guard,ok] {
+                if (!guard) return;
+                guard->status=ok ? "enabled" : "denied";
+                emit guard->changed();
+            },Qt::QueuedConnection);
+        }];
+}
+
+void MacAlerts::schedule(const QJsonArray &seconds,bool sound) {
+    if (status!="enabled" || seconds.isEmpty() || seconds.size()>limit) return;
+    auto calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    calendar.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
+    auto center=alertCenter();
+    auto content=[[UNMutableNotificationContent alloc] init];
+    content.title=@"Crux Garden";
+    content.body=@"A timer or reminder is due.";
+    if (sound) content.sound=[UNNotificationSound defaultSound];
+    auto group=dispatch_group_create();
+    qint64 last=0;
+    int index=0;
+    for (const auto value : seconds) {
+        const auto stamp=value.toInteger();
+        if (stamp<=last || stamp<=[NSDate date].timeIntervalSince1970+1) continue;
+        last=stamp;
+        auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
+        auto parts=[calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay|
+            NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:date];
+        parts.timeZone=calendar.timeZone;
+        auto trigger=[UNCalendarNotificationTrigger triggerWithDateMatchingComponents:parts repeats:NO];
+        auto request=[UNNotificationRequest requestWithIdentifier:slotName(index++) content:content trigger:trigger];
+        dispatch_group_enter(group);
+        [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
+            if (error) qWarning("macOS could not schedule a Calendar alert");
+            dispatch_group_leave(group);
+        }];
+    }
+    // Keep the profile lock through submission, but never hang a shutdown.
+    if (dispatch_group_wait(group,dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC)))
+        qWarning("Calendar alert submission timed out");
+}

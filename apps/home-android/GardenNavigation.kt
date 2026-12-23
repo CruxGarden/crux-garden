@@ -12,6 +12,20 @@ data class GardenItem(
     val tags: List<String> = emptyList(),
 )
 
+// Paired search pages include ancestors but omit unrelated items.
+// Don't offer a partial path if the owner omits a link or returns a cycle.
+internal fun gardenPath(id: String, items: Map<String, GardenItem>): List<GardenItem> {
+    var cursor: String? = id
+    val result = mutableListOf<GardenItem>()
+    while (cursor != null) {
+        if (result.size >= items.size) return emptyList()
+        val item = items[cursor] ?: return emptyList()
+        result.add(item)
+        cursor = item.parent
+    }
+    return result.asReversed()
+}
+
 /** Local navigation over a snapshot. Moves are in-memory proposals only. */
 class GardenNavigation(entries: List<GardenItem>) {
     private val items = entries.associateByTo(linkedMapOf()) { it.id }
@@ -64,17 +78,7 @@ class GardenNavigation(entries: List<GardenItem>) {
         select(id)
     }
 
-    fun path(id: String): List<GardenItem> {
-        var cursor: String? = id
-        val result = mutableListOf<GardenItem>()
-        while (cursor != null) {
-            if (result.size >= items.size) return emptyList()
-            val item = items[cursor] ?: return emptyList()
-            result.add(item)
-            cursor = item.parent
-        }
-        return result.asReversed()
-    }
+    fun path(id: String): List<GardenItem> = gardenPath(id, items)
 
     val entries get() = items.values.filter { visible(it.id) }
 
