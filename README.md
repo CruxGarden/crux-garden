@@ -26,7 +26,7 @@ Use a test computer. These builds lack public signing and notarization. Keep sec
 
 ### Unsigned test installers
 
-For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads). Read the guide and compare the checksum before using a blank test disk. Installation can erase the disk. Both images passed installation and two disk boots in UEFI virtual machines. Physical systems still need testing. These snapshots carry no guarantee of signed updates or rollback.
+[Install from USB on a new PC](docs/projects/os/first-install.md) · For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads). Read the guide and compare the checksum before using a blank test disk. Installation can erase the disk. Both images passed installation and two disk boots in UEFI virtual machines. Physical systems still need testing. These snapshots carry no guarantee of signed updates or rollback.
 
 | Test system | Installer | Instructions and SHA-256 |
 | --- | --- | --- |

@@ -1,47 +1,43 @@
-# First physical install · Crux Garden OS 0.1.0-alpha.1
+# Install Crux Garden OS from USB on a new PC
 
-This is an **installer**. It writes an operating system to a disk. For a first hardware test, use a spare Intel or AMD x86-64 UEFI PC with **one blank SSD**. If you can't disconnect the everyday drives, [use a VM](../../../os/poc/INSTALL.md) instead.
+The USB starts the installer. After installation, **Crux Garden runs from the internal drive**. Keep the USB for recovery.
 
-The goal is to boot straight into Botanical Plasma Home twice, try Gyro on the intended display and shut down cleanly. The unsigned alpha runs a scripted demo offline. It has no live assistant, automatic updates or recovery wizard. Use test data only.
+Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a TV or monitor and an empty USB stick of at least 8 GB. You can prepare the USB on a different computer. The [installer test](../../../os/release/test-installed-home) uses a blank 64 GiB virtual disk. Physical PCs, Secure Boot and GPU support still need testing. For ARM64, use a [UEFI VM](../../../os/poc/INSTALL.md).
 
-**Have integrated Radeon graphics and an RTX card?** Start with the Radeon enabled and selected as the primary GPU in firmware. Connect the TV to the motherboard HDMI port. If the machine is still being assembled, try this run before adding the RTX card. [Why the port matters](#graphics-and-motion)
+> **Two drives can be erased.** Flashing erases the USB. Installing can erase the internal drive. Back up anything important. With the PC powered off, disconnect other storage so you cannot select it by mistake.
 
-## Before turning on the test PC
+## Download and verify
 
-- Have a keyboard, one monitor or TV, a disposable USB stick (8 GB or larger suggested) and a dedicated blank SSD ready. The [virtual USB test](../../../os/tests/bootc/README.md) used four virtual CPUs, 8 GiB RAM and a 40 GiB disk. A 64 GB or larger SSD gives some room. Hardware minimums are unknown.
-- This release has no qualified physical machines, Secure Boot configuration or proprietary NVIDIA driver support. The ARM64 release is for UEFI virtual machines. Skip Macs and ARM boards for this test.
-- [Download the x86-64 ISO (2.59 GB)](https://iso.crux.garden/os-v0.1.0-alpha.1/Crux-Garden-OS-0.1.0-alpha.1-x86_64.iso) from the [tagged release](https://github.com/CruxGarden/crux-garden/releases/tag/os-v0.1.0-alpha.1). Check the file against [SHA256SUMS](../../../os/release/os-v0.1.0-alpha.1/SHA256SUMS). Replace `IMAGE.iso` with the downloaded filename.
+- **Signed preview** · Follow the [signed download and verification steps](preview.md#download-and-verify). Choose the **x86_64 ISO** for USB. The separate [Crux Garden Installer](../../../apps/os-installer/README.md#try-the-helper) can download and verify this version for you.
+- **Unsigned team test with local AI** · [Download the x86-64 ISO (5.22 GB)](https://iso.crux.garden/testing/os/50904861794/x86_64/Crux-Garden-OS-x86_64.iso) or choose **OS → Linux PC · Intel or AMD → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads), even when preparing the USB on a Mac. Use test data only. This snapshot has no guarantee of signed updates or rollback.
+
+For the unsigned ISO, run the command for your computer in the download folder. Compare the result with the [build’s SHA-256](https://iso.crux.garden/testing/os/50904861794/x86_64/TESTING.txt). Stop on a mismatch. This checks file integrity only.
 
 | System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash IMAGE.iso -Algorithm SHA256` |
-| macOS | `shasum -a 256 IMAGE.iso` |
-| Linux | `sha256sum IMAGE.iso` |
-
-The x86-64 result must match `c99b261b4ded63015d32472e35b7dfd6f6edf38880ff9fd3e70c176531499bd5` (case insensitive). Stop on a mismatch.
+| Windows PowerShell | `Get-FileHash Crux-Garden-OS-x86_64.iso -Algorithm SHA256` |
+| macOS | `shasum -a 256 Crux-Garden-OS-x86_64.iso` |
+| Linux | `sha256sum Crux-Garden-OS-x86_64.iso` |
 
 ## Install
 
-1. In a USB image writer, choose the ISO and verify the **USB stick** by model and size. Writing erases the stick. Choose raw image or DD mode if asked. Eject it after writing.
-2. With the test PC powered off, disconnect every drive except the blank target SSD. Connect the screen, keyboard and installer USB. Leave networking disconnected.
-3. Use the one-time boot menu to start the USB in UEFI mode. Choose the media test and install entry. If firmware refuses it or the media check fails, stop and record the message.
-4. In the text installer, open **Installation Destination**. “Kickstart insufficient” means a selection is needed. Check the target against the blank SSD's size and model. **Stop if there is any doubt, unexpected storage, or a request to reclaim space.** Choose **Use Free Space** and **Standard Partition**. Confirm each screen with **c** and Enter.
-5. Open **User creation**. Enable **Create user**, set a username and a unique test password, and keep **Administrator** checked. This is the maintenance login. Root is locked.
-6. Verify the account and disk selections, then press **b** and Enter to install. When installation finishes, remove the USB and reboot from the SSD.
+1. **Flash the USB.** Open [balenaEtcher](https://etcher.io/), select the ISO, then select the **USB stick** by name and capacity. Choose **Flash**. Wait for verification and eject the stick. Decline any prompt to format it. Copying the ISO onto the stick as a file won't boot.
+2. **Boot the new PC.** Connect the keyboard, display and USB. Turn the PC on and press the one-time boot menu key shown at startup. Choose **UEFI** for the USB stick. Select **Test this media & install Crux Garden OS (Home POC)**. Stop if the check fails. Installation works offline.
+3. **Choose the internal drive.** At the text menu, type the number beside **Installation Destination** and press **Enter**. “Kickstart insufficient” means the installer needs your selection. Match the blank drive by model and capacity. Select only that drive. Choose **Use Free Space**, then **Standard Partition**. Press **c** and **Enter** to continue at each screen. If the drive is missing, unfamiliar or needs space reclaimed, stop. Use **q** at the main menu to quit.
+4. **Create your maintenance login.** Open **User creation**, enable **Create user**, set a username and password and keep **Administrator** checked. The installer uses a US keyboard layout. Save with **c** and **Enter**. The installer can skip this account and the root login is locked.
+5. **Confirm installation.** Check the selected disk and administrator one last time. Press **b** and **Enter** to start writing to the internal drive. Wait for the completion prompt. Remove the USB, then press **Enter** to reboot. If needed, choose the internal drive in the boot menu.
 
 ## Check the result
 
-- [ ] Home appears without a login. The clock starts in UTC. Check for screen cropping, flicker and stutter on the intended display.
-- [ ] Press **Space** to bring Gyro forward. Wait for the scripted interaction and press **Esc** to return.
-- [ ] Press **Ctrl+Alt+F2** and log in as the administrator. Run `sudo bootc status` and `systemctl --failed --no-pager`. Expect the booted image digest to start with `sha256:d51515c2cc5b` and zero failed units.
-- [ ] Run `sudo systemctl reboot`. Verify Home and Gyro again without the USB.
-- [ ] Return to the console, log in and run `sudo systemctl poweroff`. Confirm the PC powers down.
+Home should appear automatically. Press **F12** to open the system menu. Choose **Restart** and check that Home starts again with the USB disconnected. For networking use Ethernet or **Settings → Wi-Fi** where available. [Set up local AI on the team build](../../../apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device).
 
-For a blank screen, try **Ctrl+Alt+F2** and check `systemctl status greetd --no-pager`. If the console works, record the error before trying `sudo systemctl restart greetd`. Log out and use **Ctrl+Alt+F1** to return to Home.
+- **Installer appears again** · Quit before starting another installation. Remove the USB and boot the internal drive.
+- **Blank screen** · Check the display input. Try **Ctrl+Alt+F2**, sign in with your maintenance account and run `systemctl status greetd --no-pager`. On a fresh install, record errors before trying `sudo systemctl restart greetd`. Log out and press **Ctrl+Alt+F1** to return.
+- **Signed update fails** · See [preview recovery](preview.md#if-home-fails-after-an-update). Reinstalling from USB can erase saved work.
 
 ## Graphics and motion
 
-Start with a 1080p 60 Hz display if available. The alpha chooses the output mode automatically. Check the actual input mode on the TV. A 4K TV can start at 4K even when you expected 1080p.
+Start with a 1080p 60 Hz display if available. Home chooses the output mode automatically. Check the actual input mode on the TV. A 4K TV can start at 4K even when you expected 1080p.
 
 1. Let Home settle for 30 seconds. Watch the rings for a minute and enter and exit Gyro five times. Look for pauses during the approach, the larger rings and the return of the panels. Repeat at 4K if available. Record the input mode for each run.
 2. With Home running, press **Ctrl+Alt+F2**, log in and run the following command. It lists the app's rendering and worker threads.
@@ -52,7 +48,7 @@ Start with a 1080p 60 Hz display if available. The alpha chooses the output mode
 
    Entries like `llvmpipe-0` indicate CPU rendering. We reproduced this in the unaccelerated x86-64 VM. Absence of those entries alone cannot confirm acceleration. If the command reports a missing process, check the Home session. Log out and return with **Ctrl+Alt+F1**.
 
-The [alpha.1 package list](https://github.com/CruxGarden/crux-garden/releases/download/os-v0.1.0-alpha.1/packages-x86_64.tsv) includes GPU firmware and Mesa 26.2.8. We found AMDGPU and RadeonSI in the embedded image. For RTX cards, [Mesa uses NVK and Zink for OpenGL](https://docs.mesa3d.org/drivers/nvk.html). The image contains Nouveau and Zink but lacks the NVK library and Vulkan driver manifest supplied by [Fedora's mesa-vulkan-drivers package](https://packages.fedoraproject.org/pkgs/mesa/mesa-vulkan-drivers/fedora-44-updates.html). No proprietary NVIDIA driver ships either. Treat RTX output as unverified even if the installer displays correctly.
+The [team build package list](https://iso.crux.garden/testing/os/50904861794/x86_64/packages-x86_64.tsv) includes Mesa Vulkan drivers. Treat RTX output as unverified even if the installer displays correctly. On a system with integrated Radeon graphics, try that output first.
 
 ## Send back a short report
 

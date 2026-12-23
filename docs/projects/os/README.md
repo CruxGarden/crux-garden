@@ -2,7 +2,7 @@
 
 [Linux compatibility and downloads](../linux.md)
 
-[Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
+[Install from USB on a new PC](first-install.md) · [Signed previews and recovery](preview.md) · [Signed preview guide (PDF)](Crux-Garden-OS-Signed-Preview.pdf) · [Original alpha USB and VM guide](install.md) · [Two-page PDF](Crux-Garden-OS-Installation-Guide.pdf)
 
 [Current releases](https://github.com/CruxGarden/crux-garden/releases) · [Trust and recovery](../../adr/0102-os-preview-trust.md)
 
