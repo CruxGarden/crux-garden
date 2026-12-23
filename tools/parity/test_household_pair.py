@@ -12,23 +12,25 @@ class HouseholdPairTests(unittest.TestCase):
         criteria = {case['id']: case for case in json.loads(feature.read_text())['criteria']}
         self.assertEqual(criteria['AC-calendar-3']['expected'], criteria['AC-calendar-1']['expected'])
         self.assertEqual(criteria['AC-calendar-3']['require'], ['ios->desktop', 'android->desktop'])
+        self.assertEqual(criteria['AC-calendar-4']['require'], ['ios->desktop', 'android->desktop'])
+        self.assertEqual(criteria['AC-calendar-4']['expected'], [3, 2, False])
 
     @patch('household_pair.run')
     def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
-        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,true]']
+        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,true]\nCALENDAR_RETRY [3,2,false]']
         self.assertEqual(check_calendar(Path('/fresh'), 'ios'), {'calendar-month': [2, 1, 0, True]})
-        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,false]']
+        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,false]\nCALENDAR_RETRY [3,2,false]']
         with self.assertRaisesRegex(ValueError, 'AC-calendar-1 mismatch'):
             check_calendar(Path('/fresh'), 'android')
 
     @patch('household_pair.run')
     def test_calendar_ui_requires_selected_counts_and_today_from_the_fresh_trial(self, run):
         # Keep actual counts even when wrong. Only the criterion decides a match.
-        marker = 'CALENDAR_UI [2,3,0,false]'
+        marker = 'CALENDAR_UI [2,3,0,false]\nCALENDAR_RETRY [3,4,true]'
         for client in ('ios', 'android'):
             run.side_effect = ['', '', marker]
             self.assertEqual(observe(Path('/fresh'), client),
-                             {'calendar-month': [2, 3, 0, False]})
+                             {'calendar-month': [2, 3, 0, False], 'paired-retry': [3, 4, True]})
             self.assertEqual(run.call_args.kwargs['GARDEN_CALENDAR_TRIAL'], '1')
             self.assertEqual(run.call_args.args[-1], f'tools/parity/{client}-trial.py')
         for result in ['HOUSEHOLD_MONTH [1,0,1]', marker + '\n' + marker,
@@ -37,6 +39,16 @@ class HouseholdPairTests(unittest.TestCase):
             run.side_effect = ['', '', result]
             with self.assertRaises(ValueError):
                 observe(Path('/fresh'), 'android')
+
+    @patch('household_pair.run')
+    def test_retry_needs_one_fresh_owner_observation(self, run):
+        month = 'CALENDAR_UI [2,1,0,true]\n'
+        receipt = 'CALENDAR_RETRY [3,2,false]'
+        for result in ['', receipt + '\n' + receipt, 'CALENDAR_RETRY [3,2,0]',
+                       'CALENDAR_RETRY [true,2,false]', 'CALENDAR_RETRY [3,-1,false]']:
+            run.side_effect = ['', '', month + result]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'ios')
 
     def test_mobile_pair_checks_use_live_runners(self):
         root = Path(__file__).resolve().parents[2]

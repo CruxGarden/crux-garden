@@ -35,10 +35,20 @@ Window {
     property var pending
     property var delivered
     property double deadline: pending?.reminders[0].at || 0
+    signal calendarChanged()
     signal householdReply(string id,var result)
     function household(id,area,value) {
         if (area!=="agenda" || value.op!=="tick") return false
         ++polls
+        // A phone saves the reminder just after an empty poll. The next
+        // periodic read is 15 seconds away, well past this test's deadline.
+        if (polls===1) {
+            Qt.callLater(()=>{
+                householdReply(id,{count:0})
+                calendarChanged()
+            })
+            return true
+        }
         const snapshot=Date.now()>=deadline ? delivered : pending
         Qt.callLater(()=>householdReply(id,snapshot))
         return true
@@ -59,7 +69,7 @@ Window {
         qWarning() << component.errors();
         return 3;
     }
-    const auto at=QDateTime::currentMSecsSinceEpoch()+1800;
+    const auto at=QDateTime::currentMSecsSinceEpoch()+2500;
     for (bool due : {false,true}) {
         const QVariantMap reminder{{"id","fixture"},{"at",at},{"due",due}};
         const QVariantMap reply{{"count",int(due)},{"reminders",QVariantList{reminder}}};
@@ -69,7 +79,7 @@ Window {
     QTimer::singleShot(3600,&app,&QCoreApplication::quit);
     app.exec();
     if (window->isVisible() || window->property("pulses").toInt()<3 ||
-        window->property("polls").toInt()!=2 || window->property("timerChimeCount").toInt()!=1)
+        window->property("polls").toInt()!=3 || window->property("timerChimeCount").toInt()!=1)
         return 4;
     return 0;
 }

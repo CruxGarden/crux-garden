@@ -568,6 +568,54 @@ test('the TV refuses a missing or substituted library across complete owner exit
   assert.equal(fs.readFileSync(pin, 'utf8'), fresh.identity);
 });
 
+test('a browser save wakes the Qt pipe with no schedule data or duplicate wake', { timeout: 20000 }, async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-calendar-pipe-'));
+  const child = require('node:child_process').spawn(
+    process.execPath, [join(runtime, 'home.cjs'), dir, 'off', 'home'],
+    { stdio: ['pipe', 'pipe', 'ignore'] },
+  );
+  const closed = require('node:events').once(child, 'close');
+  t.after(async () => {
+    child.stdin.end();
+    await closed;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const lines = require('node:readline')
+    .createInterface({ input: child.stdout })
+    [Symbol.asyncIterator]();
+  const next = async () => {
+    const line = await lines.next();
+    assert.ok(!line.done);
+    return JSON.parse(line.value);
+  };
+  const url = new URL((await next()).web);
+  const add = async () => {
+    const response = await fetch(url.origin + '/api/agenda', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + url.hash.slice(1),
+        'Content-Type': 'application/json',
+        Origin: url.origin,
+      },
+      body: JSON.stringify({ op: 'timer', seconds: 60, nonce: '900-1' }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).items[0];
+  };
+  const timer = await add();
+  assert.deepEqual(await next(), { calendarChanged: true });
+  assert.deepEqual(await add(), timer);
+  const navigation = {
+    v: 1, id: 'household-1', op: 'household', area: 'agenda', value: { op: 'tick' },
+  };
+  child.stdin.write(JSON.stringify({ navigation }) + '\n');
+  const reply = await next();
+  assert.equal(reply.navigation?.id, navigation.id);
+  assert.deepEqual(reply.navigation.result.timers, [
+    { id: timer.id, at: timer.at, due: false },
+  ]);
+});
+
 test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {
   const { spawnSync } = require('node:child_process');
   const root = fs.mkdtempSync(join(tmpdir(), 'home-retry-'));

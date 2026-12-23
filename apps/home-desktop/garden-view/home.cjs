@@ -237,6 +237,7 @@ async function startHome(
     access,
     changed = () => {},
     devicesChanged,
+    calendarChanged,
     demo = false,
     device = false,
     expectedProfile,
@@ -442,7 +443,11 @@ async function startHome(
       return { error: 'Open your Home profile first.' };
     try {
       if (area === 'agenda') {
-        const result = await betweenItems(() => owner.agenda.run(value, calendarAllowed));
+        // Qt already receives its own snapshot. Web and paired writes
+        // prompt a fresh read over the private process pipe, without titles.
+        const result = await betweenItems(() => owner.agenda.run(
+          value, calendarAllowed, transport === browserLights ? calendarChanged : undefined,
+        ));
         if (value.op === 'tick') {
           const deadline = ({ id, at, due }) => ({ id, at, due });
           const timers = result.items.filter(item => item.timerSeconds).map(deadline);
@@ -1019,6 +1024,7 @@ if (require.main === module) {
       : undefined,
     expectedProfile: process.env.CRUX_HOME_EXPECTED_PROFILE,
     changed: () => send({ changed: true }),
+    calendarChanged: () => send({ calendarChanged: true }),
     devicesChanged: () =>
       send({ navigation: { v: 1, event: 'devicesChanged' } }),
   })

@@ -38,12 +38,14 @@ Item {
         property string area:""
         property int installs:0
         property string installingClient:""
+        property string unseenFailure:""
         property var offer:({valid:true})
         function select(role,id) {
             area=role
             client=id
             if (runningClient) status="running"
             else if (installingClient===id) status="installing"
+            else if (unseenFailure===id) { unseenFailure=""; status="installFailed" }
             else if (held!==id) status="ready"
             else status=installingClient ? "missing" : offer.pending ? "checking" : "approved"
         }
@@ -58,6 +60,7 @@ Item {
         }
         function finishInstall(success) {
             const watching=client===installingClient
+            if (!watching && !success) unseenFailure=installingClient
             installingClient=""
             if (watching) status=success ? "ready" : "installFailed"
         }
@@ -110,6 +113,7 @@ Item {
             root.appHandoff.launches=0
             root.appHandoff.installs=0
             root.appHandoff.installingClient=""
+            root.appHandoff.unseenFailure=""
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
         }
@@ -349,14 +353,73 @@ Item {
             compare(session.launches,0)
             tryCompare(sourceTile,"activeFocus",true)
             tv()
-            for (let i=0;i<4;i++) keyClick(Qt.Key_Down)
+            compare(panel.client,"retroarch")
             focused("companion_retroarch")
+            verify(panel.helper.includes("RetroArch"))
             verify(panel.installing && !control("companionOpen").visible)
             session.finishInstall(true)
             focused("companionOpen")
             compare(control("companionOpen").text,"Open RetroArch")
             compare(session.installs,1)
             compare(session.launches,0)
+        }
+        function test_tvInstallReturn_data() {
+            return [{tag:"deployed",success:true}, {tag:"failed",success:false}]
+        }
+        function test_tvInstallReturn(data) {
+            const session=root.appHandoff
+            session.installingClient="steam"
+            tv()
+            panel.choose(3)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv("films")
+            compare(panel.client,"jellyfin")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            session.finishInstall(data.success)
+            tv()
+            compare(panel.client,"steam")
+            focused("companion_steam")
+            compare(control("companionOpen").text,data.success ? "Open Steam" : "Check again")
+            keyClick(Qt.Key_Select)
+            focused("companionOpen")
+            compare(session.launches,0)
+            compare(session.installs,0)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            tv()
+            focused("companion_gog")
+        }
+        function test_tvInstallReturnCatalog_data() {
+            return [
+                {tag:"moved",choices:["gog","heroic","retroarch"],expected:"heroic"},
+                {tag:"removed",choices:["gog","steam","retroarch"],expected:"gog"}
+            ]
+        }
+        function test_tvInstallReturnCatalog(data) {
+            const session=root.appHandoff
+            session.installingClient="heroic"
+            tv()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            verify(panel.installing)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            const original=root.gardenNavPartners
+            try {
+                root.gardenNavPartners={games:data.choices}
+                tv()
+                compare(session.client,data.expected)
+                focused("companion_"+data.expected)
+                compare(session.installs,0)
+                compare(session.launches,0)
+                session.finishInstall(true)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+            } finally {
+                root.gardenNavPartners=original
+            }
         }
         function test_tvInstallAcrossShelves() {
             const session=root.appHandoff

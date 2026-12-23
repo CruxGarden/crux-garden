@@ -23,7 +23,7 @@ const runtime = resolve(process.env.FILES_API || '../api/build/local-runtime');
 const list = { op: 'list' };
 const status = { op: 'status' };
 
-async function fixture(t) {
+async function fixture(t, calendarChanged) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'household-'));
   let home,
     serial = 0;
@@ -33,7 +33,7 @@ async function fixture(t) {
   });
   async function restart() {
     await home?.close();
-    home = await startHome(runtime, dir, { loopbackPairing: true });
+    home = await startHome(runtime, dir, { loopbackPairing: true, calendarChanged });
   }
   await restart();
   const key = () => new URL(home.url).hash.slice(1);
@@ -940,7 +940,8 @@ test('Gyro uses one saved countdown and never turns a compound request into a ti
 });
 
 test('a phone can start and stop timers only while Calendar is shared', async (t) => {
-  const { web, native } = await fixture(t);
+  const wakes = [];
+  const { web, native } = await fixture(t, (...args) => wakes.push(args));
   const { call, token } = await pairPhone(web);
   const [phone] = (await web('devices')).devices;
   const share = (enabled) =>
@@ -982,9 +983,11 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   await share(true);
   assert.equal((await post({ ...hour, seconds: 0 })).status, 400);
   assert.equal((await post({ ...hour, nonce: '' })).status, 400);
+  assert.deepEqual(wakes, []);
   const first = await post(hour);
   assert.equal(first.status, 200);
   assert.deepEqual(await post(hour), first);
+  assert.deepEqual(wakes, [[]]);
   const [timer] = JSON.parse(first.body).items;
   const short = await native('agenda', {
     op: 'timer',
@@ -1015,6 +1018,14 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   assert.equal((await post(stop)).status, 200);
   assert.equal((await tick()).timers.length, 1);
   assert.equal((await tick()).timerAt, short.items[0].at);
+  // Only committed external changes wake Qt. No timer or grant details travel
+  // with the signal. Denials, stale decisions and reads never cause a loop.
+  assert.deepEqual(wakes, [[], []]);
+  await web('agenda', list);
+  await web('agenda', { op: 'tick' });
+  assert.deepEqual(wakes, [[], []]);
+  await web('agenda', { op: 'add', kind: 'reminder', title: 'Tea', at: Date.now()+5000 });
+  assert.deepEqual(wakes, [[], [], []]);
   assert.deepEqual(await call('/api/lights', token, status), denied);
 });
 

@@ -62,6 +62,7 @@ C.Popup {
         GyroRequests.resolveLight(lightReview,lamps) : null
     readonly property bool linked:host.linked
     onLinkedChanged: if (!linked) {
+        calendarDirty=false
         pollId=""
         // A foreground list can arm Calendar too. Retire its request ID
         // along with a background poll before accepting replies on Retry.
@@ -91,6 +92,8 @@ C.Popup {
     readonly property var thermostats: devices.thermostats || []
     property double timerAt:0
     property double nextDeadline:0
+    property bool retriedDeadline:false
+    onNextDeadlineChanged: retriedDeadline=false
     property var armedTimers:({})
     property bool allowTimerSounds:false
     signal timerCompleted()
@@ -141,7 +144,15 @@ C.Popup {
         const now=Date.now()
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
-        if (age>=0 && age<15000 && (pollId || !nextDeadline || now<nextDeadline)) return
+        if (age>=0 && age<15000) {
+            if (!nextDeadline || now<nextDeadline) return
+            if (pollId) {
+                // A lost tick would otherwise consume the whole chime window.
+                // Retry once, giving the replacement read its own reply ID.
+                if (age<5000 || now-nextDeadline>15000 || retriedDeadline) return
+                retriedDeadline=true
+            }
+        }
         refreshDue()
     }
     function startTimer(seconds) {
@@ -257,6 +268,15 @@ C.Popup {
         }
         send(draft)
     }
+    // A remote timer may expire before our next periodic poll. Coalesce
+    // writes and preserve foreground requests, including unsaved edits.
+    property bool calendarDirty:false
+    onBusyChanged: if (!busy && calendarDirty) Qt.callLater(refreshCalendar)
+    function refreshCalendar() {
+        if (!calendarDirty || busy || !linked) return
+        calendarDirty=false
+        refreshDue()
+    }
     function refreshDue() {
         if (!linked || !session || busy) return
         lastPollAt=Date.now()
@@ -276,6 +296,13 @@ C.Popup {
     }
     Connections {
         target:panel.session
+        function onCalendarChanged() {
+            if (!panel.linked) return
+            // A pending background reply predates the save or cancellation.
+            panel.pollId=""
+            panel.calendarDirty=true
+            Qt.callLater(panel.refreshCalendar)
+        }
         function onHouseholdReply(id,result) {
             if (id && id===panel.pollId) {
                 panel.pollId=""

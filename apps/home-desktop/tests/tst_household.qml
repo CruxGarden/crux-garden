@@ -22,6 +22,7 @@ Item {
     property var changes:[]
     property var schedules:[]
     property string editError:""
+    signal calendarChanged()
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
@@ -242,6 +243,73 @@ Item {
             ready()
             compare(bell.count,2)
         }
+        function test_backgroundNoEarlyRetryOutsideChimeWindow() {
+            root.visible=false
+            root.holdPoll=true
+            for (const at of [Date.now()+60000,Date.now()-20000]) {
+                panel.updateTimers([timer("tea",at)],at-1000)
+                panel.refreshDue()
+                const pending=panel.pollId
+                panel.lastPollAt=Date.now()-10000
+                panel.calendarPulse()
+                compare(panel.pollId,pending)
+                root.householdReply(pending,{count:0})
+            }
+            compare(root.polls,2)
+            compare(bell.count,0)
+        }
+        function test_backgroundLostDeadlineReply() {
+            const at=Date.now()-11000
+            const due={count:1,reminders:[{id:"flowers",at,due:true}]}
+            root.visible=false
+            root.holdPoll=true
+            panel.updateTimers([],at-1000,0,[{id:"flowers",at,due:false}])
+            panel.calendarPulse()
+            const lost=panel.pollId
+            verify(lost!=="")
+            panel.calendarPulse()
+            compare(root.polls,1)
+            // The window wakes before the chime cutoff without a reply
+            // to the read sent at the deadline.
+            panel.lastPollAt=at
+            panel.calendarPulse()
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==lost)
+            compare(bell.count,0)
+            panel.lastPollAt=at+5000
+            panel.calendarPulse()
+            compare(root.polls,2)
+            root.householdReply(lost,{count:0,reminders:[]})
+            compare(panel.pollId,retry)
+            root.householdReply(retry,due)
+            compare(bell.count,1)
+            root.householdReply(lost,due)
+            compare(bell.count,1)
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"deadline-retry":[root.polls,bell.count]}))
+        }
+        function test_externalSaveWhilePolling() {
+            root.visible=false
+            root.holdPoll=true
+            panel.refreshDue()
+            const old=panel.pollId
+            verify(old!=="")
+            const at=Date.now()+6000
+            root.schedules=[timer("phone",at)]
+            root.calendarChanged()
+            root.calendarChanged()
+            compare(root.polls,1)
+            root.holdPoll=false
+            root.householdReply(old,{count:0})
+            tryCompare(panel,"nextDeadline",at,1000)
+            const armed=panel.armedTimers.phone===at
+            compare(root.polls,2)
+            root.schedules=[]
+            root.calendarChanged()
+            tryCompare(panel,"nextDeadline",0,1000)
+            compare(root.polls,3)
+            compare(bell.count,0)
+            console.log("HOUSEHOLD_UI "+JSON.stringify({"external-save":[armed,root.polls,panel.nextDeadline,bell.count]}))
+        }
         function test_backgroundPollLossAndDisconnection() {
             const at=Date.now()-100
             root.visible=false
@@ -330,6 +398,20 @@ Item {
             keyClick(Qt.Key_Select)
             tryCompare(panel,"adding",true)
             return root.schedules[0]
+        }
+        function test_externalSavePreservesEditor() {
+            const item=openEdit()
+            const field=control("scheduleTitle")
+            field.text="Basil"
+            const at=Date.now()+30000
+            root.schedules=[Object.assign({},item,{title:"Rosemary",revision:4}),timer("phone",at)]
+            root.calendarChanged()
+            tryCompare(panel,"nextDeadline",at)
+            compare(panel.editing.revision,3)
+            compare(field.text,"Basil")
+            compare(root.activeFocusItem,field)
+            compare(root.changes.length,0)
+            compare(bell.count,0)
         }
         function test_renameSnoozeWithRemote() {
             root.television=true

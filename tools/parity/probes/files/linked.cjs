@@ -397,6 +397,7 @@ async function main() {
       ],
       ['revoke-history', () => revoke('Reader')],
     ];
+    const calendarAdds = [];
     if (calendarOnly) {
       // The short UI trial uses UTC only on the disposable phone and in
       // this fixture. Keep the full paired task and its history unmodified.
@@ -421,6 +422,48 @@ async function main() {
           await api('devices', { op: 'calendar', id: phone.id, enabled: true });
         },
       ]);
+      // After the Month check, lose two successful replies on this
+      // disposable TLS connection. Observe just the synthetic add packets
+      // without consuming the owner's request stream or logging any fields.
+      steps.push(['retry-start', async () => {
+        const { items } = await api('agenda', { op: 'list' });
+        assert.equal(items.length, 3);
+        for (const { id, occurrence, revision } of items)
+          await api('agenda', { op: 'cancel', id, occurrence, revision });
+        channel('http.server.request.start').subscribe(({ request, response }) => {
+          if (!request.socket.encrypted || request.url !== '/api/agenda') return;
+          const read = request.read;
+          let bytes = '';
+          request.read = function (...args) {
+            const chunk = read.apply(this, args);
+            if (chunk) bytes += chunk;
+            return chunk;
+          };
+          const end = response.end;
+          response.end = function (...args) {
+            if (response.statusCode === 200) {
+              const packet = JSON.parse(bytes);
+              if (packet.op === 'add') {
+                calendarAdds.push(packet);
+                if (calendarAdds.length === 1 || calendarAdds.length === 3) {
+                  response.destroy();
+                  return;
+                }
+              }
+            }
+            return end.apply(this, args);
+          };
+        });
+      }]);
+      steps.push(['retry-review', () => assert.equal(calendarAdds.length, 1)]);
+      steps.push(['retry-revoke', async () => {
+        assert.equal(calendarAdds.length, 3);
+        assert.ok(calendarAdds[0].creationId);
+        assert.deepEqual(calendarAdds[0], calendarAdds[1]);
+        assert.notEqual(calendarAdds[0].creationId, calendarAdds[2].creationId);
+        const { devices: [phone] } = await api('devices');
+        await api('devices', { op: 'calendar', id: phone.id, enabled: false });
+      }]);
     }
     let pending = false;
     control.on('request', async (req, res) => {
@@ -465,9 +508,13 @@ async function main() {
           ['Trial'],
         );
         if (calendarOnly) {
-          assert.ok(devices[0].calendar);
+          assert.ok(!devices[0].calendar);
           const { items } = await api('agenda', { op: 'list' });
-          assert.equal(items.length, 3);
+          assert.equal(items.length, 2);
+          assert.equal(calendarAdds.length, 3);
+          console.log('CALENDAR_RETRY ' + JSON.stringify([
+            calendarAdds.length, items.length, !!devices[0].calendar,
+          ]));
           return;
         }
         assert.ok(concurrentEdit);

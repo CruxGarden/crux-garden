@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 22 · [Calendar alerts](parity/features/calendar-alerts.json) and [TV launcher focus](apps/home-desktop/README.md#from-the-couch).** Phone and web schedule changes prompt a fresh read in running Home. Qt retries a lost deadline read once. A paired phone can explicitly resend an unconfirmed new schedule after access is verified. Leaving an installation in Games returns focus to that launcher on the next visit. The owner still signs in separately with a keyboard. Alerts after quit on Windows and Linux, notification delivery on hardware, and store sign-in through game return remain open.
+
 **December 22 · [Calendar](apps/home-desktop/README.md#calendar) and [TV setup](os/poc/README.md#optional-game-and-media-clients-on-tv).** Calendar protects new reminders, tasks and events against repeat submissions of the same draft. Both paired phone clients now have a [month navigation check](parity/features/calendar.json) against a live test owner. macOS keeps pending alerts until Home has the current schedule. The owner can page back through TV installation details before approving. Keyboard-free owner authentication, installed Mac delivery, background scheduling after exit on other systems and real TV tests remain open.
 
 **December 22 · [Plasma colors](tools/parity/README.md#keep-the-home-palette-in-sync).** Web, iOS and Android use the desktop panel, field, text and control colors for Dawn, Daylight, Twilight, Night and Midnight in clear weather, rain, storm and snow. Web Local time follows the Qt lighting curve. The installer shares the Night and Daylight colors. Parity checks the generated values against Qt. Physical display checks and release remain open.

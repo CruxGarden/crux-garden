@@ -105,6 +105,9 @@ struct PairedCalendar: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
+  // An add may have committed before the reply was lost. Keep its exact
+  // receipt only for this visit. Never resend on Refresh.
+  @State private var unconfirmed: [String: Any]?
   @State private var draft = ScheduleDraft()
   private enum Screen { case agenda, schedule, timer, gyro }
   @State private var screen = Screen.agenda
@@ -123,6 +126,7 @@ struct PairedCalendar: View {
     pending = nil
     polling = false
     agenda = nil
+    unconfirmed = nil
     cancellation = nil
     notice = ""
     timelineView = .agenda
@@ -144,6 +148,7 @@ struct PairedCalendar: View {
     else if pending != nil { return }
     polling = quiet
     let write = packet["op"] as? String != "list"
+    if write { unconfirmed = nil }
     if !quiet { notice = "" }
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil; polling = false } }
@@ -152,7 +157,8 @@ struct PairedCalendar: View {
         guard !Task.isCancelled else { return }
         guard let response else {
           clear()
-          notice = "In Home, open Devices and allow Calendar for this phone."
+          notice = (write ? "Change unconfirmed. " : "")
+            + "In Home, open Devices and allow Calendar for this phone."
           return
         }
         agenda = response
@@ -165,9 +171,10 @@ struct PairedCalendar: View {
         if let issue = error as? CalendarIssue {
           notice = String(issue.error.prefix(200))
         } else {
-          // A dropped response may follow a successful write. Only fetch
-          // the latest snapshot on retry, never replay the operation.
+          let creation = packet["op"] as? String == "add" && packet["creationId"] is String
+          let retry = creation ? packet : unconfirmed
           clear()
+          unconfirmed = retry
           notice = write
             ? "Change unconfirmed. Refresh Calendar before trying again."
             : "Home is unavailable. Check your connection and refresh."
@@ -186,6 +193,20 @@ struct PairedCalendar: View {
   private func timestamp(_ milliseconds: Int64) -> String {
     Date(timeIntervalSince1970: Double(milliseconds) / 1000)
       .formatted(date: .abbreviated, time: .shortened)
+  }
+
+  @ViewBuilder private var recovery: some View {
+    if let packet = unconfirmed, let title = packet["title"] as? String {
+      Text("Check Calendar for “" + title + "” before retrying.")
+      HStack {
+        Button("Retry save") {
+          guard agenda != nil, let current = unconfirmed,
+            current["creationId"] as? String == packet["creationId"] as? String else { return }
+          send(current)
+        }
+        Button("Clear retry") { unconfirmed = nil }
+      }.buttonStyle(PlasmaButton(style: style))
+    }
   }
 
   private var stale: Bool {
@@ -453,7 +474,7 @@ struct PairedCalendar: View {
           else { clear(); dismiss() }
         } label: {
           Text(screen == .agenda ? "Done" : "Cancel").padding(.horizontal, 8)
-        }.disabled(screen == .gyro && pending != nil && !polling)
+        }.disabled(pending != nil && !polling)
         Spacer()
         if pending != nil && !polling { ProgressView() }
         if screen == .agenda {
@@ -481,7 +502,9 @@ struct PairedCalendar: View {
           if !notice.isEmpty { Text(notice).accessibilityIdentifier("calendarNotice") }
           if let agenda {
             switch screen {
-            case .agenda: timeline(agenda)
+            case .agenda:
+              recovery
+              timeline(agenda)
             case .schedule: editor
             case .timer: timerEditor
             case .gyro: gyro

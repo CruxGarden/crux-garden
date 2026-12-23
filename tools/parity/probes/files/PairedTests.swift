@@ -87,6 +87,37 @@ final class NavigationTests: XCTestCase {
       result.name = "calendar-ui"
       result.lifetime = .keepAlways
       add(result)
+
+      try tap("Agenda")
+      _ = try await step("retry-start")
+      func submit(_ title: String) throws {
+        try tap("New schedule")
+        let field = app.textFields["Title"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(title + "\n")
+        try tap("Save schedule")
+        let warning = app.staticTexts["calendarNotice"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 14))
+        XCTAssertTrue(warning.label.contains("unconfirmed"))
+        XCTAssertFalse(app.buttons["Retry save"].exists)
+        XCTAssertFalse(app.staticTexts[title].exists)
+      }
+      try submit("Pear tree")
+      try tap("Refresh Calendar")
+      XCTAssertTrue(app.buttons["Retry save"].waitForExistence(timeout: 8))
+      _ = try await step("retry-review")
+      try tap("Retry save")
+      XCTAssertTrue(app.staticTexts["Pear tree"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.buttons["Retry save"].exists)
+      try submit("Plum tree")
+      _ = try await step("retry-revoke")
+      try tap("Refresh Calendar")
+      let warning = app.staticTexts["calendarNotice"]
+      XCTAssertTrue(warning.waitForExistence(timeout: 14))
+      XCTAssertTrue(warning.label.contains("allow Calendar"))
+      XCTAssertFalse(app.buttons["Retry save"].exists)
+      XCTAssertFalse(app.staticTexts["Pear tree"].exists)
       return
     }
     let library = XCTAttachment(screenshot: app.screenshot())

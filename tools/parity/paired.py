@@ -24,7 +24,7 @@ def paired_owner(runtime, *, calendar_only=False):
                         if host.returncode:
                             raise RuntimeError('Home could not verify the paired trial')
                         for result in output.splitlines():
-                            if result.startswith('HOUSEHOLD_PAIR '):
+                            if result.startswith(('HOUSEHOLD_PAIR ', 'CALENDAR_RETRY ')):
                                 print(result)
                         return
                 raise RuntimeError('Missing owner')

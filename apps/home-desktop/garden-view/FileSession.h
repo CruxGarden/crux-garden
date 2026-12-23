@@ -219,6 +219,10 @@ public:
                     emit chatReply(result);
                     continue;
                 }
+                if (reply.object()["calendarChanged"].toBool()) {
+                    emit calendarChanged();
+                    continue;
+                }
                 if (reply.object().contains("atlasBuilding")) {
                     setBuilding(reply.object()["atlasBuilding"].toBool());
                     continue;
@@ -778,6 +782,7 @@ signals:
 #endif
     void modelChanged();
     void chatReply(QVariantMap packet);
+    void calendarChanged();
     void householdReply(QString id,QVariantMap result);
     void navigationReply(QJsonObject packet);
     void shelfCounted(QVariantMap reply);

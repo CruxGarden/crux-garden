@@ -22,6 +22,8 @@ Only the owner can call the Calendar grant operation in Devices. Persist the cho
 
 A [timer](../../apps/home-desktop/README.md#gyro-timers-and-voice) is a one-time reminder under this same Calendar grant. The phone submits a duration and a request identifier. Home sets the deadline and deduplicates repeated submissions while the request is retained. No separate mobile alarm runs after Calendar closes. The client displays a countdown and reads Home at expiry. Only an observed due state can trigger a chime. Withdrawing Calendar removes access to the shared timer without cancelling it for other clients.
 
+**December 22 · Calendar retry.** After an uncertain new schedule submission a phone may hold that one packet in memory until the view closes, the app leaves the foreground, access ends or the user writes again. A fresh authorized read must precede an explicit retry. Send the original request unchanged. The owner checks the receipt against active entries and retained history. No background replay. This does not authorize retry of an appliance change. Committed external Calendar changes signal Qt to reread through its private pipe. No titles, times or device data travel in that signal.
+
 Revocation blocks further reads at Home. It cannot recall previously delivered information. The open phone Calendar rechecks every 15 seconds, clears on denial and discards its local snapshot when hidden. A refusal from Calendar alone does not imply that Files has been revoked. A separate Files request still checks the device. Stop all devices or revoke the device itself to withdraw all permissions.
 
 ## Selected appliances on a personal phone

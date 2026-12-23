@@ -264,6 +264,32 @@ def connected(runtime, screen):
         if CALENDAR_ONLY:
             owner.step('calendar-view')
             print('CALENDAR_UI ' + json.dumps(calendar_view()))
+            action('Upcoming')
+            owner.step('retry-start')
+
+            def submit(title):
+                action('New')
+                action('Title')
+                call('shell', 'input', 'text', title)
+                action('Save')
+                hidden = wait_for_text('Save unconfirmed. Refresh Calendar before trying again.')
+                if any(n['text'] in ('Retry save', title) for n in hidden):
+                    raise ValueError('Phone offered a retry before refreshing')
+
+            submit('Pear')
+            action('Refresh')
+            wait_for_text('Retry save')
+            owner.step('retry-review')
+            action('Retry save')
+            after = wait_for_text('Pear')
+            if any(n['text'] == 'Retry save' for n in after):
+                raise ValueError('Phone kept a confirmed draft')
+            submit('Plum')
+            owner.step('retry-revoke')
+            action('Refresh')
+            denied = wait_for_text('Allow Calendar for this phone in Devices on Home.')
+            if any(n['text'] in ('Retry save', 'Pear') for n in denied):
+                raise ValueError('Phone retained Calendar after denial')
             return
         check_colors('night')
         for key in ('dawn', 'twilight', 'midnight', 'day'):

@@ -77,7 +77,8 @@ private struct Link: Codable {
       }
       switch (response as? HTTPURLResponse)?.statusCode {
       case 200: return try JSONDecoder().decode(T.self, from: bytes)
-      case 400 where path == "/api/agenda":
+      case 400 where path == "/api/agenda", 409 where path == "/api/agenda",
+           422 where path == "/api/agenda":
         throw (try? JSONDecoder().decode(CalendarIssue.self, from: bytes))
           ?? CalendarIssue(error: "Check the schedule and try again.")
       case 400 where path == "/api/lights": throw SmartHomeIssue.stale

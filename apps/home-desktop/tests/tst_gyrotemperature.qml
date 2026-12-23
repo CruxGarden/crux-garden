@@ -23,6 +23,7 @@ Item {
     property bool connected:true
     property var changes:[]
     property var lights:[]
+    signal calendarChanged()
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
         if (data.op==="disconnect") connected=false

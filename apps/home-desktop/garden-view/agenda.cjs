@@ -312,7 +312,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     'Home profile unavailable.',
   );
   const key = 'home:agenda:1:' + profile;
-  async function execute(input, allowed) {
+  async function execute(input, allowed, onCommit) {
     check(allowed(), 'Calendar access ended.');
     check(
       input &&
@@ -390,7 +390,12 @@ function createAgenda({ db, profile, now = Date.now }) {
         changed = true;
       }
     } else if (!poll) changed = change(state, input, stamp) || changed;
-    if (changed) await db.putSetting(key, JSON.stringify(state));
+    if (changed) {
+      await db.putSetting(key, JSON.stringify(state));
+      // Wake the local console after storage commits. Polls can advance
+      // occurrences too, but must never set off a chain of refreshes.
+      if (!poll) onCommit?.();
+    }
     check(allowed(), 'Calendar access ended.');
     const items = state.items
       .map(({ anchor, previous, edited, nonce, creation, ...item }) => ({
@@ -407,8 +412,8 @@ function createAgenda({ db, profile, now = Date.now }) {
   // Concurrent timer and button calls on the same owner must not race.
   let tail = Promise.resolve();
   return {
-    run(input, allowed = () => true) {
-      const result = tail.then(() => execute(input, allowed));
+    run(input, allowed = () => true, onCommit) {
+      const result = tail.then(() => execute(input, allowed, onCommit));
       tail = result.catch(() => {});
       return result;
     },

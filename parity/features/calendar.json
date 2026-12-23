@@ -2,6 +2,7 @@
   "title": "Browse the calendar by month",
   "goal": "Choose real local dates and see scheduled items without inventing future occurrences.",
   "criteria": [
+    {"id":"AC-calendar-4","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-retry","expect":"Drop two successful Calendar save replies. Refresh and retry the first explicitly. Withdraw access after the second. Home receives three submissions, stores two schedules and the phone loses Calendar access.","expected":[3,2,false]},
     {"id":"AC-calendar-3","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-month","expect":"On a paired phone choose two items on one day, find one in the next month, check an empty day and return to Today using the connected Home calendar.","expected":[2,1,0,true]},
     {"id":"AC-calendar-2","level":"logic","require":"all","test":"local-days","expect":"Group the instants just before and at each midnight of the 23-hour day on March 10, 2024 in Los Angeles. Count March 9, 10 and 11.","expected":[1,2,1]},
     {"id":"AC-calendar-1","level":"ui","require":["desktop","web"],"test":"calendar-month","expect":"Choose a day with two scheduled items. Move to the next month, find one item on another day, check an empty day and return to Today.","expected":[2,1,0,true]}

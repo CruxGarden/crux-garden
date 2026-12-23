@@ -166,6 +166,13 @@
       "command": ["python3", "-B", "tools/parity/household_qt.py"]
     },
     {
+      "feature": "calendar-alerts",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Qt Home with hidden Calendar and an isolated owner fixture",
+      "command": ["python3", "-B", "tools/parity/household_qt.py"]
+    },
+    {
       "feature": "household",
       "level": "ui",
       "target": "web",

@@ -82,8 +82,8 @@ class HomeLink(private val address:String, private val pin:String, private val t
                 conn.doOutput=true
                 conn.setRequestProperty("Content-Type","application/json")
                 val bytes=body.toString().toByteArray()
-                // Stream appliance requests once. A buffered POST can be retried after a lost response.
-                if(path=="/api/lights")conn.setFixedLengthStreamingMode(bytes.size)
+                // Stream household changes once. A buffered POST can be retried after a lost response.
+                if(path=="/api/lights" || path=="/api/agenda")conn.setFixedLengthStreamingMode(bytes.size)
                 conn.outputStream.use{it.write(bytes)}
             }
             if(conn.responseCode!=200)throw Failure(conn.responseCode)

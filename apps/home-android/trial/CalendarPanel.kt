@@ -43,6 +43,10 @@ internal class CalendarPanel(
     private val list = ListView(host).apply { addHeaderView(monthHeader, null, false) }
     private val timerFace = Typeface.create(Typeface.DEFAULT, 500, false)
     private var agenda: JSONObject? = null
+    // Keep the exact add packet only for this visit. Require a fresh,
+    // authorized snapshot before offering a manual retry.
+    private var unconfirmed: JSONObject? = null
+    private val recovery = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
     private val inHistory get() = timeline == Timeline.HISTORY
     private var active = false
     private var writing = false
@@ -76,6 +80,7 @@ internal class CalendarPanel(
             addView(ask, weight())
         }, full, wrap)
         panel.addView(notice, full, wrap)
+        panel.addView(recovery, full, wrap)
         panel.addView(list, LayoutParams(full, 0, 1f))
         show(Timeline.UPCOMING)
     }
@@ -87,6 +92,27 @@ internal class CalendarPanel(
         request()
     }
 
+    private fun showRecovery() {
+        recovery.removeAllViews()
+        recovery.visibility = GONE
+        val packet = unconfirmed ?: return
+        if (agenda == null || writing) return
+        recovery.addView(label("Check Calendar for “" + packet.getString("title") + "” before retrying.").apply {
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        recovery.addView(LinearLayout(host).apply {
+            addView(control("Retry save") {
+                if (agenda != null && unconfirmed === packet) request(packet)
+            }, weight())
+            addView(control("Clear retry") {
+                unconfirmed = null
+                showRecovery()
+            }, weight())
+        }, full, wrap)
+        recovery.visibility = VISIBLE
+    }
+
     // Destroy any cached row views and open pickers too, including on access loss mid-edit.
     private fun erase() {
         gyro.cancel()
@@ -94,6 +120,8 @@ internal class CalendarPanel(
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
         agenda = null
+        unconfirmed = null
+        showRecovery()
         selectedDay = LocalDate.now()
         monthHeader.removeAllViews()
         monthHeader.visibility = GONE
@@ -132,6 +160,10 @@ internal class CalendarPanel(
         val preview = op == "reviewTimer"
         val mutation = !preview && op != "list"
         writing = preview || mutation
+        if (mutation) {
+            unconfirmed = null
+            showRecovery()
+        }
         controls()
         if (preview) notice.text = "Reviewing with Home…"
         else if (writing) notice.text = "Saving…"
@@ -169,6 +201,7 @@ internal class CalendarPanel(
                         return@runOnUiThread
                     }
                     controls()
+                    if (!background) showRecovery()
                     if (mutation && (timeline != Timeline.MONTH || op == "timer")) {
                         show(Timeline.UPCOMING)
                     } else {
@@ -177,9 +210,17 @@ internal class CalendarPanel(
                     }
                     schedulePoll()
                 }.onFailure {
+                    val status = (it as? HomeLink.Failure)?.status
+                    val retry = when {
+                        status != null && status in 400..499 -> null
+                        op == "add" && input.has("creationId") -> input
+                        else -> unconfirmed
+                    }
                     erase()
-                    notice.text = when ((it as? HomeLink.Failure)?.status) {
-                        403 -> "Allow Calendar for this phone in Devices on Home."
+                    unconfirmed = retry
+                    notice.text = when (status) {
+                        403 -> (if (mutation) "Change unconfirmed. " else "") +
+                            "Allow Calendar for this phone in Devices on Home."
                         400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."
                         else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
                                 else "Home unavailable. Check your connection and refresh Calendar."

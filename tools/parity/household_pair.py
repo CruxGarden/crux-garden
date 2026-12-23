@@ -46,7 +46,15 @@ def observe(work, target):
         if (not isinstance(values, list) or len(values) != 4 or type(values[3]) is not bool or
                 any(type(count) is not int or count < 0 for count in values[:3])):
             raise ValueError('Invalid native Calendar UI observation')
-        return {'calendar-month': values}
+        retries = [line.removeprefix('CALENDAR_RETRY ') for line in output.splitlines()
+                   if line.startswith('CALENDAR_RETRY ')]
+        if len(retries) != 1:
+            raise ValueError('Expected one saved Calendar retry result')
+        retry = json.loads(retries[0])
+        if (not isinstance(retry, list) or len(retry) != 3 or type(retry[2]) is not bool or
+                any(type(count) is not int or count < 0 for count in retry[:2])):
+            raise ValueError('Invalid Calendar retry observation')
+        return {'calendar-month': values, 'paired-retry': retry}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()
                if line.startswith('HOUSEHOLD_PAIR ')]
     if len(records) != 1:
@@ -84,7 +92,8 @@ if __name__ == '__main__':
             request = json.load(sys.stdin)
             if request['feature'] == 'calendar':
                 client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[request['target']]
-                data = {'paired-month': observe(Path(scratch), client)['calendar-month']}
+                data = observe(Path(scratch), client)
+                data['paired-month'] = data.pop('calendar-month')
             else:
                 data = observe(Path(scratch), request['target'])
             print(json.dumps({name: data[name] for name in request['tests']}))

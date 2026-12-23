@@ -1,0 +1,34 @@
+{
+  "title": "Deliver Calendar alerts while Home is out of focus",
+  "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
+  "criteria": [
+    {
+      "id": "AC-calendar-alerts-1",
+      "level": "ui",
+      "require": [
+        "desktop"
+      ],
+      "test": "external-save",
+      "expect": "A remote timer save prompts a fresh read before the next scheduled poll. Ignore the stale reply and disarm a cancelled timer without chiming.",
+      "expected": [
+        true,
+        3,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "AC-calendar-alerts-2",
+      "level": "ui",
+      "require": [
+        "desktop"
+      ],
+      "test": "deadline-retry",
+      "expect": "A hidden Calendar retries a lost deadline read once. A stale response cannot remove or repeat the confirmed chime.",
+      "expected": [
+        2,
+        1
+      ]
+    }
+  ]
+}

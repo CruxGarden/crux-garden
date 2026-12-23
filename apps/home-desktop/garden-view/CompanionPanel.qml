@@ -39,6 +39,9 @@ C.Popup {
     readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
     property string progressClient:""
+    // Back during an install remembers one Games row, never an offer or a
+    // result. Resolve its ID against the current catalog before selecting.
+    property string returnInstallClient:""
     readonly property bool checkInstall:television && (status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
@@ -68,7 +71,8 @@ C.Popup {
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
         if (approved) return "The owner approved this download for the shared TV."
-        if (installing) return "Press Back to leave. Installation will continue. Return here to check progress."
+        if (installing) return "Press Back to leave. Installation will continue. " +
+            (games ? "Reopen this panel to return to "+labels[client]+"." : "Return here to check progress.")
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -208,7 +212,8 @@ C.Popup {
         if (visible || !host.gardenNavPartners[area]?.length) return
         returnTo=source
         role=area
-        current=0
+        current=television && games && returnInstallClient ? Math.max(0,choices.indexOf(returnInstallClient)) : 0
+        if (games) returnInstallClient=""
         appHandoff.select(role,client)
         open()
     }
@@ -243,7 +248,7 @@ C.Popup {
     onOpened:{
         view.contentY=0
         if (running || installing) focusTV()
-        else if (games) choose(0)
+        else if (games) choose(current)
         else if (television) focusTV()
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
     }
@@ -261,6 +266,7 @@ C.Popup {
         }
     }
     onAboutToHide:{
+        if (games && installing) returnInstallClient=client
         showingSetup=false
         reviewingInstall=false
         if (television ? ["checking","approved","installing"].includes(status) :
