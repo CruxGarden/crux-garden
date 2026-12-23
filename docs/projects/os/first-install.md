@@ -47,7 +47,7 @@ For the unsigned ISO, run the command for your computer in the download folder. 
 
 ## Check the result
 
-Home should appear automatically. Press **F12** to open the system menu. Use Left and Right to choose an action and Enter to select it. If the keyboard controls sound, try **Fn + F12**.
+Home should appear automatically. If **Welcome to Crux Garden** appears, press **Esc** to close the guide. Press **F12** to open the system menu. Use Left and Right to choose an action and Enter to select it. If the keyboard controls sound, try **Fn + F12**.
 
 1. **Check the SSD.** Choose **Restart**, confirm and make sure Home starts again with the USB disconnected.
 2. **Connect to the network.** Use Ethernet or open **Settings → Wi-Fi**. On the team build you can also press **F12** and choose **Wi-Fi**. Choose your network, enter the password if prompted, select **Connect…**, review the prompt and choose **Connect**. Look for **Connected**. [Set up local AI on the team build](../../../apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device).
