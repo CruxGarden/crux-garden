@@ -27,9 +27,9 @@ Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a T
 ## Download and verify
 
 - **Signed preview** · Follow the [signed download and verification steps](preview.md#download-and-verify). Choose the **x86_64 ISO** for USB. The separate [Crux Garden Installer](../../../apps/os-installer/README.md#try-the-helper) can download and verify this version for you.
-- **Unsigned team test with local AI** · [Download the x86-64 ISO (5.22 GB)](https://iso.crux.garden/testing/os/50904861794/x86_64/Crux-Garden-OS-x86_64.iso) or choose **OS → Linux PC · Intel or AMD → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads), even when preparing the USB on a Mac. Use test data only. This snapshot has no guarantee of signed updates or rollback.
+- **Unsigned team test with local AI** · [Download the x86-64 ISO (5.28 GB)](https://iso.crux.garden/testing/os/51431216629/x86_64/Crux-Garden-OS-x86_64.iso) or choose **OS → Linux PC · Intel or AMD → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads), even when preparing the USB on a Mac. Use test data only. This snapshot has no guarantee of signed updates or rollback.
 
-For the unsigned ISO, run the command for your computer in the download folder. Compare the result with the [build’s SHA-256](https://iso.crux.garden/testing/os/50904861794/x86_64/TESTING.txt). Stop on a mismatch. This checks file integrity only.
+For the unsigned ISO, run the command for your computer in the download folder. Compare the result with the [build’s SHA-256](https://iso.crux.garden/testing/os/51431216629/x86_64/TESTING.txt). Stop on a mismatch. This checks file integrity only.
 
 | System | Command |
 | --- | --- |
@@ -70,7 +70,7 @@ Start with a 1080p 60 Hz display if available. Home chooses the output mode auto
 
    Entries like `llvmpipe-0` indicate CPU rendering. We reproduced this in the unaccelerated x86-64 VM. Absence of those entries alone cannot confirm acceleration. If the command reports a missing process, check the Home session. Log out and return with **Ctrl+Alt+F1**.
 
-The [team build package list](https://iso.crux.garden/testing/os/50904861794/x86_64/packages-x86_64.tsv) includes Mesa Vulkan drivers. Treat RTX output as unverified even if the installer displays correctly. On a system with integrated Radeon graphics, try that output first.
+The [team build package list](https://iso.crux.garden/testing/os/51431216629/x86_64/packages-x86_64.tsv) includes Mesa Vulkan drivers. Treat RTX output as unverified even if the installer displays correctly. On a system with integrated Radeon graphics, try that output first.
 
 ## Send back a short report
 

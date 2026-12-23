@@ -77,6 +77,7 @@ Resources:
               # Separate, explicitly approved test builds outside the update channel.
               - !Sub '${Images.Arn}/testing/home/0.1.153/*'
               - !Sub '${Images.Arn}/testing/os/50904861794/*'
+              - !Sub '${Images.Arn}/testing/os/51431216629/x86_64/*'
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${CDN}'

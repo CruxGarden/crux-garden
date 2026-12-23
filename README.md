@@ -32,7 +32,7 @@ For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https:
 
 | Test system | Installer | Instructions and SHA-256 |
 | --- | --- | --- |
-| Intel or AMD PC | [x86-64 ISO](https://iso.crux.garden/testing/os/50904861794/x86_64/Crux-Garden-OS-x86_64.iso) | [x86-64 guide](https://iso.crux.garden/testing/os/50904861794/x86_64/TESTING.txt) |
+| Intel or AMD PC | [x86-64 ISO](https://iso.crux.garden/testing/os/51431216629/x86_64/Crux-Garden-OS-x86_64.iso) | [x86-64 guide](https://iso.crux.garden/testing/os/51431216629/x86_64/TESTING.txt) |
 | ARM64 UEFI virtual machine | [ARM64 ISO](https://iso.crux.garden/testing/os/50904861794/arm64/Crux-Garden-OS-arm64.iso) | [ARM64 guide](https://iso.crux.garden/testing/os/50904861794/arm64/TESTING.txt) |
 
 Open [Gyro → Connect AI → Set up local AI](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device). Download Qwen2.5 once, then chat offline without an account or API key. The [standalone app](#try-the-standalone-app) connects to [Ollama or LM Studio](apps/home-desktop/README.md#local-gyro-chat) running on your computer.
