@@ -344,6 +344,38 @@ test('quit deadlines respect final cancellations, time bounds and the 32 slot li
   await assert.rejects(run({ op: 'quitDeadlines' }), /Invalid schedule/);
 });
 
+test('a late save cannot repeat a chime after the original reminder is dismissed', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  const claim = ({ id, at }) => run({ op: 'chime', deadlines: [{ id, at }] });
+  await run(reminder);
+  at(friday);
+  const { due: [first] } = await run(tick);
+  assert.deepEqual(await claim(first), { play: true });
+  await run({ op: 'dismiss', id: first.id });
+  at(friday + 1);
+  const { due: [late] } = await run({ ...reminder, title: 'Saved later' });
+  assert.deepEqual(await claim(late), { play: false });
+  const { due: [, next] } = await run({ ...reminder, at: friday + 1 });
+  assert.deepEqual(await quitDeadlines(friday - 1), [friday / 1000 + 1]);
+  assert.deepEqual(await claim(next), { play: true });
+  assert.deepEqual(await quitDeadlines(friday - 1), []);
+});
+
+test('a due reminder keeps its chime claim when the clock moves back', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  await run(reminder);
+  at(friday);
+  const { due: [{ id }] } = await run(tick);
+  const claim = { op: 'chime', deadlines: [{ id, at: friday }] };
+  assert.deepEqual(await run(claim), { play: true });
+  // Trigger cleanup outside the playback window before revisiting it.
+  at(friday + minute);
+  assert.deepEqual(await run(claim), { play: false });
+  at(friday + 500);
+  assert.deepEqual(await run(claim), { play: false });
+  assert.deepEqual(await quitDeadlines(friday - 1), []);
+});
+
 test('quit does not replay a delivery at the cutoff or after a clock reversal', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);

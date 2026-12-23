@@ -322,8 +322,9 @@ function createAgenda({ db, profile, now = Date.now }) {
   const key = 'home:agenda:1:' + profile;
   // One running owner serves Qt and every local browser. Clients only
   // request playback after observing pending -> due, never on first load.
-  // This in-memory receipt is independent of dismissal and calendar history.
-  const played = new Map();
+  // A save for the same instant can commit after a successful claim.
+  // Remember the instant independently of item IDs and dismissal.
+  const played = new Set();
   async function execute(input, allowed, onCommit) {
     check(allowed(), 'Calendar access ended.');
     check(
@@ -384,25 +385,25 @@ function createAgenda({ db, profile, now = Date.now }) {
           .filter((s) => s.due && s.kind === 'reminder')
           .map((s) => [s.id, s.at]),
       );
-      for (const [id, at] of played)
-        if (due.get(id) !== at) played.delete(id);
-      const claimed = new Set();
+      // Keep each receipt through the playback window, or longer while
+      // still due in case Home's clock moves back. Both sets are bounded.
+      const active = new Set(due.values());
+      for (const at of played)
+        if (!active.has(at) && (at > current || current - at > alertWindowMs))
+          played.delete(at);
+      let play = false;
       for (const { id, at } of deadlines) {
         if (
           due.get(id) === at &&
           current >= at &&
           current - at <= alertWindowMs &&
-          played.get(id) !== at
+          !played.has(at)
         ) {
-          claimed.add(at);
+          played.add(at);
+          play = true;
         }
       }
-      // Views can have different subsets armed. One valid request covers
-      // every committed reminder at that exact instant, including during
-      // shutdown. Other deadlines and each item's history stay independent.
-      for (const [id, at] of due)
-        if (claimed.has(at)) played.set(id, at);
-      return { play: claimed.size > 0 };
+      return { play };
     }
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     let changed = evaluate(state, stamp);
@@ -488,7 +489,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         item.kind !== 'reminder' ||
         item.at <= since ||
         (item.due && item.at > current) ||
-        played.get(item.id) === item.at
+        (item.due && played.has(item.at))
       )
         continue;
       seconds.add(Math.ceil(item.at / 1000));

@@ -77,3 +77,10 @@ main.room {
   text-align: center;
   color: var(--quiet);
 }
+.room button {
+  scroll-margin-block: 1em;
+}
+.room button:enabled:focus-visible {
+  outline: 0.16em solid var(--ink);
+  outline-offset: 0.14em;
+}

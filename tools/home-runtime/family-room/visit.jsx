@@ -6,6 +6,37 @@ import './visit.css';
 import { session } from './session';
 import { synthetic } from './synthetic';
 
+// Follow rendered rows, including a wrapped invitation or a second row of tiles.
+// Stop at the edges so holding an arrow cannot wrap onto a different action.
+function moveFocus(key) {
+  const buttons = [...document.querySelectorAll('.room button:enabled')];
+  const active = document.activeElement;
+  if (!buttons.includes(active)) {
+    document.querySelector('#decline, #mute')?.focus();
+    return;
+  }
+  const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+  const direction = key === 'ArrowLeft' || key === 'ArrowUp' ? -1 : 1;
+  const center = (button) => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return { x: x + width / 2, y: Math.round(y + height / 2) };
+  };
+  const origin = center(active);
+  const targets = buttons
+    .map((button) => {
+      const point = center(button);
+      return { button, dx: point.x - origin.x, dy: point.y - origin.y };
+    })
+    .filter(({ dx, dy }) =>
+      horizontal ? dy === 0 && dx * direction > 0 : dy * direction > 0,
+    )
+    .sort(
+      (a, b) =>
+        Math.abs(a.dy) - Math.abs(b.dy) || Math.abs(a.dx) - Math.abs(b.dx),
+    );
+  targets[0]?.button.focus();
+}
+
 function Tile({ id, stream, remove }) {
   const ref = useRef(null);
   const video = stream.getVideoTracks().length > 0;
@@ -38,6 +69,7 @@ function Visit() {
   const [manage, setManage] = useState(false);
   const [policy, select] = useState('Auto');
   const conn = useRef(null);
+  const removing = useRef(false);
   useEffect(() => {
     const secret = location.hash.slice(1);
     history.replaceState(null, '', '/');
@@ -47,23 +79,34 @@ function Visit() {
       app.leave();
     }
     function key(e) {
-      if (e.key === 'Escape' || e.key === 'BrowserBack') {
+      if (
+        e.defaultPrevented ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.isComposing
+      )
+        return;
+      if (['Escape', 'BrowserBack', 'GoBack'].includes(e.key)) {
         e.preventDefault();
         end();
         return;
       }
-      if (e.key === 'Enter' && e.repeat) {
-        e.preventDefault();
+      if (['Enter', ' ', 'Select'].includes(e.key)) {
+        // Native buttons handle keyboard activation. Some remotes send Select.
+        if (e.repeat || e.key === 'Select') e.preventDefault();
+        if (
+          !e.repeat &&
+          e.key === 'Select' &&
+          e.target instanceof HTMLButtonElement
+        )
+          e.target.click();
         return;
       }
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key))
-        return;
-      e.preventDefault();
-      const all = [...document.querySelectorAll('button:enabled')];
-      const dir = ['ArrowUp', 'ArrowLeft'].includes(e.key) ? -1 : 1;
-      all[
-        (all.indexOf(document.activeElement) + all.length + dir) % all.length
-      ]?.focus();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        moveFocus(e.key);
+      }
     }
     addEventListener('pagehide', end);
     addEventListener('keydown', key);
@@ -74,14 +117,26 @@ function Visit() {
     };
   }, []);
   useLayoutEffect(() => {
-    if (view.id)
-      document.querySelector(view.stream ? '#mute' : '#decline')?.focus();
-  }, [view.id, view.stream]);
+    // Keep the same person focused across updates. If their tile disappears,
+    // return to Manage people instead of selecting the next Remove button.
+    const active = document.activeElement;
+    if (active.matches('.room button:enabled')) {
+      active.scrollIntoView({ block: 'nearest' });
+    } else if (view.ended) {
+      document.querySelector('[role="status"]').focus();
+    } else if (view.id) {
+      const fallback = removing.current ? '#manage' : '#mute';
+      document.querySelector(view.stream ? fallback : '#decline')?.focus();
+    }
+  });
   const call = conn.current;
   const sky = lightingAt(new Date().getHours());
   return (
     <main
       className="room"
+      onFocus={(event) => {
+        removing.current = !!event.target.closest('.tile');
+      }}
       data-light={sky.nearest}
       style={surfaceStyle(sky, 'Clear')}
       data-epoch={view.epoch}
@@ -91,7 +146,7 @@ function Visit() {
         <h1>Visit family</h1>
         <span>{view.id} · Synthetic media</span>
       </div>
-      <div role="status">
+      <div role="status" tabIndex={-1}>
         {view.status}
         {view.host &&
           ' · ' +
@@ -166,7 +221,11 @@ function Visit() {
               {view.muted ? 'Unmute' : 'Mute'}
             </button>
             {view.owner && (
-              <button aria-pressed={manage} onClick={() => setManage(!manage)}>
+              <button
+                id="manage"
+                aria-pressed={manage}
+                onClick={() => setManage(!manage)}
+              >
                 Manage people
               </button>
             )}

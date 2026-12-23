@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Exit instructions on short screens.** If the instructions and Resume cannot fit together, Up from Resume focuses the text. Leave OK inactive on that text even if the client window disappears and returns. The [Qt tests](../../apps/home-desktop/tests/tst_heroic.qml) also check leaving the client while reading.
+
 **December 23 · Selected title on a short TV.** Heroic and Steam still page by three games with the shoulder buttons. The [list](../../apps/home-desktop/garden-view/CompanionPanel.qml) now fits a whole number of rows and brings the focused title into view after a resize or game return. The [short-screen test](../../apps/home-desktop/tests/tst_heroic.qml) checks both launchers with two visible rows, then one. Verify on a controller before release.
 
 A TV release needs a usable path from the couch to playback, a game or an article and back to Home. Keep the [Qt shell](0101-home-platform.md) running as Cage’s primary client. Home can play supported originals and display local Wikipedia results itself. Use external clients for game libraries and Jellyfin. QR codes remain optional shopping links.

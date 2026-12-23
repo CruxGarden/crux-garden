@@ -5,7 +5,7 @@ import { AccessToken, TrackSource } from 'livekit-server-sdk';
 import { chooseHost } from './policy.mjs';
 
 export const direct = 'Direct';
-export class FamilyRoom {
+export class Membership {
   members = new Map();
   current = null;
   pending = null;
@@ -39,6 +39,16 @@ export class FamilyRoom {
       ? { primary: direct, backup: primary }
       : { primary, backup: backup || (mesh ? direct : null) };
   }
+  admit(member) {
+    if (this.members.has(member.id)) return false;
+    this.members.set(member.id, member);
+    if (this.routes().primary) return true;
+    this.members.delete(member.id);
+    return false;
+  }
+}
+
+export class FamilyRoom extends Membership {
   async ticket(route, member) {
     if (route.host === direct) return {};
     const host = this.hosts.find((h) => h.id === route.host);
@@ -136,12 +146,7 @@ export class FamilyRoom {
     });
   }
   join(member) {
-    if (this.members.has(member.id)) return false;
-    this.members.set(member.id, member);
-    if (!this.routes().primary) {
-      this.members.delete(member.id);
-      return false;
-    }
+    if (!this.admit(member)) return false;
     this.prepare();
     return true;
   }

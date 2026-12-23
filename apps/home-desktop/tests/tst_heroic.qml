@@ -1081,6 +1081,56 @@ Item {
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvResumeInstructions_data() {
+            return [{tag:"return to Resume"}, {tag:"Resume briefly withdrawn",lost:true},
+                    {tag:"exit while reading",exit:true}]
+        }
+        function test_tvResumeInstructions(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                tv("films")
+                keyClick(Qt.Key_Select)
+                session.canResume=true
+                focused("companionResume")
+                const status=control("companionRunningStatus")
+                verify(status.text.includes("Quit Jellyfin"))
+                // Allow the instructions to fit alone, whatever the font metrics.
+                const target=Math.ceil(status.height)+24
+                window.height+=target-panel.contentItem.height
+                tryCompare(panel.contentItem,"height",target)
+                fullyVisible("companionResume")
+                tryVerify(()=>status.mapToItem(panel.contentItem,0,0).y<0)
+                keyClick(Qt.Key_Up)
+                focused("companionRunningStatus")
+                fullyVisible("companionRunningStatus")
+                root.active=false
+                if (data.exit) session.exitClient()
+                root.active=true
+                if (data.lost) {
+                    session.canResume=false
+                    wait(0)
+                    session.canResume=true
+                }
+                keyClick(Qt.Key_Select)
+                compare(session.resumptions,0)
+                compare(session.launches,1)
+                if (data.exit) {
+                    tryCompare(panel,"visible",false)
+                    return
+                }
+                focused("companionRunningStatus")
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                keyClick(Qt.Key_Down)
+                focused("companionRunningStatus")
+                keyClick(Qt.Key_Down)
+                focused("companionResume")
+                fullyVisible("companionResume")
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvShortResume() {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height

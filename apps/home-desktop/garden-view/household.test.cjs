@@ -1394,6 +1394,9 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
     (await request('agenda', { op: 'quitAlerts', requestedAt })).status,
     400,
   );
+  // A final save can arrive after the chime but before the owner closes.
+  // Keep the new reminder without exporting a second alert for that instant.
+  await add(1100);
   clock = start + 3700;
   const instants = await quit(true, requestedAt);
   assert.deepEqual(
@@ -1402,11 +1405,11 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
   );
   await restart();
   const restored = await web('agenda', list);
-  assert.equal(restored.due.length, 9);
-  assert.equal(restored.due.filter((item) => item.at === start + 1100).length, 2);
+  assert.equal(restored.due.length, 10);
+  assert.equal(restored.due.filter((item) => item.at === start + 1100).length, 3);
   assert.equal(
     restored.history.filter((item) => item.state === 'due').length,
-    9,
+    10,
   );
   assert.deepEqual(await quit(true, clock), [start / 1000 + 9]);
 });

@@ -227,8 +227,9 @@ C.Popup {
     function followTVState(resumeAvailable=false) {
         if (!opened || !host.active) return
         // A short screen also focuses the waiting text automatically.
-        // Preserve the warning only when it actually had focus.
-        const readingResume=resumeNotice.focus || (runningStatus.focus && resumeFocus===resumeNotice)
+        // Keep a deliberate reading stop distinct from that waiting state.
+        const readingInstructions=runningStatus.focus && resumeFocus===runningStatus
+        const readingResume=readingInstructions || resumeNotice.focus || (runningStatus.focus && resumeFocus===resumeNotice)
         const onResume=resumeFocus===resumeButton
         if (!running) resumeFocus=null
         if (onResume && !running) {
@@ -247,7 +248,7 @@ C.Popup {
                 const target=games ? options.itemAt(current) : closeButton
                 target?.forceActiveFocus(Qt.TabFocusReason)
             }
-        } else if (readingResume && !resumeAvailable) {
+        } else if (readingInstructions || (readingResume && !resumeAvailable)) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
         } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus) focusTV()
@@ -561,7 +562,7 @@ C.Popup {
                     onClicked:panel.back()
                     KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
                         panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
-                        view.waitingStep || (panel.running ? resumeButton :
+                        view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
                         panel.games ? options.itemAt(panel.current) : panel.installing ? null : action)
                 }
             }
@@ -698,6 +699,10 @@ C.Popup {
                 visible:panel.running
                 GuideStep {
                     id:runningStatus; objectName:"companionRunningStatus"
+                    // Back and Resume can both scroll the exit instructions out of view.
+                    readonly property bool separate:panel.canResume && !resumeNotice.visible &&
+                        height+parent.spacing+resumeButton.height>panel.viewportLimit
+                    onActiveFocusChanged:if (activeFocus && panel.canResume) panel.resumeFocus=runningStatus
                     text:panel.helper; padding:0
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeNotice.visible ? resumeNotice : resumeButton
@@ -717,7 +722,8 @@ C.Popup {
                     width:parent.width; centered:true; chosen:true
                     text:"Resume "+panel.runningName
                     onActiveFocusChanged:if (activeFocus && !panel.resumeVisit) panel.resumeFocus=resumeButton
-                    KeyNavigation.up:resumeNotice.visible && resumeNotice.height+parent.spacing+height>panel.viewportLimit ? resumeNotice : closeButton
+                    KeyNavigation.up:runningStatus.separate ? runningStatus :
+                        resumeNotice.visible && resumeNotice.height+parent.spacing+height>panel.viewportLimit ? resumeNotice : closeButton
                     onClicked:if (panel.canResume && panel.opened && panel.host.active) {
                         panel.resumeFocus=null
                         appHandoff.resume()

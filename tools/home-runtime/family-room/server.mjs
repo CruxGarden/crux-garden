@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { WebSocketServer } from 'ws';
-import { FamilyRoom } from './coordinator.mjs';
+import { SupervisedRoom } from './supervisor.mjs';
 import { startHost } from './host.mjs';
 
 export const names = [
@@ -86,18 +86,20 @@ export async function startTrial() {
         : assets.get(path),
     );
   });
-  const room = new FamilyRoom(hosts);
+  const room = new SupervisedRoom(hosts, () => {
+    for (const ws of sessions.values()) ws.close(1011);
+  });
   let address;
   let closed = false;
   async function close() {
     if (closed) return;
     closed = true;
-    room.close();
+    const stopping = room.close();
     for (const sock of sockets.clients) sock.terminate();
     sockets.close();
     server.close();
     server.closeAllConnections();
-    await Promise.all(hosts.map((h) => h.stop()));
+    await Promise.all([stopping, ...hosts.map((h) => h.stop())]);
   }
   try {
     for (const [i, id] of ['Birch', 'Willow'].entries()) {
@@ -117,6 +119,7 @@ export async function startTrial() {
         if (!closed) room.offline(id);
       });
     }
+    room.start();
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     address = '127.0.0.1:' + server.address().port;
@@ -164,6 +167,8 @@ export async function startTrial() {
             id = invite.id;
             sessions.set(id, ws);
             send({ type: 'invited', id, owner: id === names[0] });
+          } else if (sessions.get(id) !== ws) {
+            ws.close(4003);
           } else if (msg.type === 'join') {
             if (
               typeof msg.video !== 'boolean' ||
