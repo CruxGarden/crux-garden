@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [x86-64 VM pass](https://github.com/CruxGarden/crux-garden/actions/runs/51441241864).** The [unsigned 2320054 candidate](https://github.com/CruxGarden/crux-garden/actions/runs/51431216629/artifacts/17707685071) installed offline onto a blank 64 GiB disk. On the first disk boot the harness dismissed the welcome guide. Home responded to F12 on both disk boots. Verified ISO SHA-256 `8c73c8588f9d46c710c37f4c945d04b030ac5fee0b532f4e21cea4c0ff8ab667`. The seven-day GitHub artifact requires sign-in. No physical PC test, ARM boot qualification for this revision, or public release. The website still points to the earlier test image.
+
 **December 23 · [Hardware qualification retry](https://github.com/CruxGarden/crux-garden/actions/runs/51441241864).** The first x86 installation opened the welcome guide. The test now dismisses it and still requires live menu responses on two separate disk boots.
 
 **December 23 · Hardware trial.** [VM qualification](https://github.com/CruxGarden/crux-garden/actions/runs/51437360097) started for the x86-64 installer at 2320054. It adds [controller pairing and optional TV clients](os/poc/README.md#pair-a-controller), Calendar, local speech and Home Assistant controls over the public team image. The [TV call probe](os/poc/visit/README.md) is separate.
