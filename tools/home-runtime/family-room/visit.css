@@ -84,3 +84,9 @@ main.room {
   outline: 0.16em solid var(--ink);
   outline-offset: 0.14em;
 }
+
+.invite output {
+  font: 500 clamp(1.6rem, 5vw, 3rem) var(--font);
+  font-variant-numeric: tabular-nums;
+  word-spacing: 0.18em;
+}

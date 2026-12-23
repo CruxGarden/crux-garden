@@ -100,6 +100,7 @@ C.Popup {
         onTriggered:if (running && (!panel.reviewingInstall || panel.canConfirm)) appHandoff.checkHeldOffer(true)
         onRunningChanged:if (!running) appHandoff?.checkHeldOffer(false)
     }
+    readonly property bool starting:television && status==="starting"
     readonly property bool running:television && status==="running"
     readonly property bool guideAvailable:television && !!appHandoff?.guideAvailable
     readonly property bool canResume:running && !!appHandoff?.canResume
@@ -205,7 +206,10 @@ C.Popup {
         if (!television || !opened || !host.active) return
         if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
         if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
-        else if (status==="starting" || status==="checking" || (!games && installing)) {
+        else if (status==="starting") {
+            view.contentY=0
+            launchStatus.forceActiveFocus(Qt.TabFocusReason)
+        } else if (status==="checking" || (!games && installing)) {
             view.contentY=0
             view.forceActiveFocus(Qt.TabFocusReason)
         } else if (reviewingInstall) installCancel.forceActiveFocus(Qt.TabFocusReason)
@@ -294,9 +298,10 @@ C.Popup {
             if (!closeButton.focus) clientStatus.forceActiveFocus(Qt.TabFocusReason)
             return
         }
-        // Open and Play are disabled while preparing. Keep Back reachable
-        // so leaving cancels the pending launch before the client starts.
-        if (interrupted || status==="starting" || status==="failed" || status==="changed") followTVState()
+        // Read status directly here and in focusTV. The starting binding can
+        // still be stale when a quick Back needs to cancel a pending launch.
+        if (interrupted || status==="starting" || launchStatus.focus ||
+            status==="failed" || status==="changed") followTVState()
         else if (view.activeFocus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
@@ -565,6 +570,7 @@ C.Popup {
                     onClicked:panel.back()
                     KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
                         panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
+                        panel.starting ? launchStatus :
                         view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
                         panel.games ? options.itemAt(panel.current) : panel.installing ? null : action)
                 }
@@ -697,6 +703,16 @@ C.Popup {
                     KeyNavigation.up:installCancel
                 }
             }
+            // The launcher list can push the cancellation instructions below
+            // the viewport. Keep the list mounted for return to the same game.
+            GuideStep {
+                id:launchStatus; objectName:"companionLaunchStatus"
+                visible:panel.starting
+                readonly property string title:visible && panel.fromTitle ? panel.titles[tvGames.currentIndex]?.title || "" : ""
+                wrapMode:Text.Wrap
+                text:panel.helper+(title ? "\n"+title : "")
+                KeyNavigation.up:closeButton
+            }
             Column {
                 width:body.width; spacing:14
                 visible:panel.running
@@ -734,7 +750,7 @@ C.Popup {
                 }
             }
             Item {
-                visible:!panel.running && !panel.reviewingInstall && !panel.showingSetup
+                visible:!panel.starting && !panel.running && !panel.reviewingInstall && !panel.showingSetup
                 enabled:visible
                 width:body.width
                 height:Math.max(list.height,details.y+details.height)
@@ -830,7 +846,6 @@ C.Popup {
                             width:parent.width; centered:true; chosen:true
                             wrapLabel:panel.approved
                             text:panel.approved ? "Install "+panel.labels[panel.client] :
-                                panel.status==="starting" ? "Opening…" :
                                 panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
                                 panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :
                                 !television && (panel.store || !panel.games) ? "Open in browser" : "Open "+panel.labels[panel.client]

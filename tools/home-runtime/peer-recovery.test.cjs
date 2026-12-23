@@ -12,7 +12,7 @@ const script = buildSync({
   write: false,
 }).outputFiles[0].text;
 
-async function setup(t) {
+async function setup(t, prepare) {
   const browser = await chromium.launch({
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   });
@@ -28,12 +28,24 @@ async function setup(t) {
   await page.goto('http://localhost/');
   await page.clock.install();
   await page.addScriptTag({ content: script });
+  if (prepare) await page.evaluate(prepare);
   await page.evaluate(() => {
     let pc;
     window.RTCPeerConnection = class extends RTCPeerConnection {
       constructor(configuration) {
         super(configuration);
         pc = this;
+      }
+      close() {
+        // Chromium replaces the useful transport states with "closed".
+        this.beforeClose = [
+          this.signalingState,
+          this.iceGatheringState,
+          this.iceConnectionState,
+          this.connectionState,
+          this.sctp?.state,
+        ].filter(Boolean);
+        super.close();
       }
     };
     window.makePeer = (relay) => {
@@ -50,23 +62,38 @@ async function setup(t) {
   return page;
 }
 
-async function finishPair(page) {
+async function finishPair(page, expected = ['compare', 'compare']) {
   // Like GardenVisit, observe the peer events. Closing a stalled connection
   // can leave setRemoteDescription pending even after the 30s error event.
   await page.evaluate(() => {
-    void a.peer.finish(b.events[0].value);
+    // Never pass an error message to the other peer as a signaling code.
+    const reply = b.events.at(-1);
+    if (reply.state === 'reply') void a.peer.finish(reply.value);
   });
   const outcome = await page.waitForFunction(
     () => {
       const states = [a, b].map((p) => p.events.at(-1).state);
-      if (states.includes('error') || states.every((s) => s === 'compare'))
-        return states;
+      if (states.every((s) => s === 'compare')) return states;
+      if (!states.includes('error')) return;
+      function cause(value) {
+        if (value.includes('No direct route')) return 'no-candidate';
+        if (value.includes('No working route')) return 'no-route';
+        if (value.includes('invalid or expired')) return 'invalid-code';
+        if (value.includes('cannot negotiate')) return 'media';
+        return 'closed';
+      }
+      return [a, b].map(({ events, pc }) => {
+        const { state, value } = events.at(-1);
+        if (state !== 'error') return state;
+        return [...events.map((e) => e.state), cause(value), ...pc.beforeClose]
+          .join('/');
+      });
     },
     undefined,
     { timeout: 32000 },
   );
-  // Only report state names. The event values may contain private codes.
-  assert.deepEqual(await outcome.jsonValue(), ['compare', 'compare']);
+  // Only report states and fixed categories. Event values may be private.
+  assert.deepEqual(await outcome.jsonValue(), expected);
 }
 
 test('a silent family relay does not prevent a direct visit', async (t) => {
@@ -181,6 +208,8 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
   assert.equal(await page.evaluate(() => a.peer.send('back')), true);
   await page.waitForFunction(() => b.events.at(-1).state === 'message');
   assert.equal(await page.evaluate(() => b.events.at(-1).value), 'back');
+  await page.waitForFunction(() => a.events.at(-1).state === 'receipt');
+  assert.equal(await page.evaluate(() => a.events.at(-1).sequence), 1);
   await page.evaluate(() => signal('disconnected'));
   await page.clock.fastForward(20000);
   await page.evaluate(() => signal('connecting'));
@@ -189,8 +218,51 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
   assert.equal(await page.evaluate(() => a.pc.signalingState), 'closed');
 });
 
+// Exercise GardenPeer's offer, reply, confirmation and receipt handling
+// without asking ICE to find a route for every invalid-packet case.
+// The bundled direct and relay visits check receipts over real WebRTC.
+function orderedChannels() {
+  const links = Array.from({ length: 3 }, () => new MessageChannel());
+  let next = 1;
+  window.RTCPeerConnection = class extends EventTarget {
+    side = 'port' + next++;
+    iceGatheringState = 'complete';
+    createDataChannel(_label, { id }) {
+      const port = links[id][this.side];
+      port.send = (data) => port.postMessage(data);
+      port.bufferedAmount = 0;
+      port.readyState = 'open';
+      return port;
+    }
+    addTransceiver() {}
+    getTransceivers() {
+      return ['audio', 'video'].map((kind) => ({
+        receiver: { track: { kind } },
+        sender: {},
+        currentDirection: 'sendrecv',
+      }));
+    }
+    setLocalDescription() {
+      this.localDescription = {
+        type: this.remoteDescription ? 'answer' : 'offer',
+        sdp:
+          'v=0\r\nm=audio\r\nm=video\r\nm=application\r\n' +
+          'a=candidate:fixture\r\na=fingerprint:sha-256 AA:BB\r\n',
+      };
+    }
+    setRemoteDescription(description) {
+      this.remoteDescription = description;
+      if (description.type === 'answer') {
+        links[0].port1.onopen();
+        links[0].port2.onopen();
+      }
+    }
+    close() {}
+  };
+}
+
 async function textPair(t, legacy = false) {
-  const page = await setup(t);
+  const page = await setup(t, orderedChannels);
   await page.evaluate(async (legacy) => {
     const offer = (code) => {
       if (!legacy) return code;
@@ -236,6 +308,44 @@ test('receipts only advance for matching messages in the current visit', async (
     ),
     ['first', 'second'],
   );
+});
+
+test('a second receipt cannot skip an outstanding first message', async (t) => {
+  const page = await textPair(t);
+  await page.evaluate(() => {
+    const channel = b.peer.text;
+    const send = channel.send;
+    channel.send = (data) => {
+      if (data !== 'a:1') send(data);
+    };
+    a.peer.send('first');
+    a.peer.send('second');
+  });
+  await page.waitForFunction(() => a.events.at(-1).state === 'error');
+  assert.equal(
+    await page.evaluate(() => a.events.some((e) => e.state === 'receipt')),
+    false,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => b.events.filter((e) => e.state === 'message').length,
+    ),
+    2,
+  );
+});
+
+test('a missing reply candidate never becomes a reply code', async (t) => {
+  const page = await setup(t, orderedChannels);
+  await page.evaluate(async () => {
+    window.a = makePeer();
+    window.b = makePeer();
+    b.pc.setLocalDescription = () => {
+      b.pc.localDescription = { type: 'answer', sdp: 'v=0\r\n' };
+    };
+    await a.peer.start();
+    await b.peer.start(a.events[0].value);
+  });
+  await finishPair(page, ['invite', 'error/no-candidate/complete']);
 });
 
 test('a visit without negotiated receipts keeps plain messages', async (t) => {

@@ -2,6 +2,11 @@
 // process exit. A missing ping or a participant's request cannot elect a host.
 export class Standby {
   #snapshot;
+  #revoked = new Set();
+  revoke(id) {
+    this.#revoked.add(id);
+    if (this.#snapshot?.roster.some((member) => member.id === id)) this.close();
+  }
   #active = false;
   #waiting = new Map();
   #deadline;
@@ -9,7 +14,10 @@ export class Standby {
 
   checkpoint(snapshot) {
     if (this.#active) return;
-    this.#snapshot = snapshot;
+    // A checkpoint already in transit must not revive a forgotten contact.
+    this.#snapshot = snapshot?.roster.some((m) => this.#revoked.has(m.id))
+      ? null
+      : snapshot;
   }
 
   primaryExited() {

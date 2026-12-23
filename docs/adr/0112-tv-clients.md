@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Opening a TV app.** Keep the selected game and its list mounted behind a read-only [launch message](../../apps/home-desktop/garden-view/CompanionPanel.qml). Show cancellation instructions immediately below Back when opening Jellyfin, Steam or Heroic. Up reaches Back, Select on the instructions does nothing and cancellation restores the same game. [Tests](../../apps/home-desktop/tests/tst_heroic.qml) include a 320 × 216 viewport. Physical remote testing remains open.
+
 **December 23 · After TV installation.** Wrap long library actions for Steam and Heroic. Show the empty result with Refresh games where it fits. Otherwise let the viewer move down to read the result and back up to refresh. Keep the read-only stop through a window change. The [short-screen tests](../../apps/home-desktop/tests/tst_heroic.qml) start from a simulated approved installation.
 
 **December 23 · Exit instructions on short screens.** If the instructions and Resume cannot fit together, Up from Resume focuses the text. Leave OK inactive on that text even if the client window disappears and returns. The [Qt tests](../../apps/home-desktop/tests/tst_heroic.qml) also check leaving the client while reading.

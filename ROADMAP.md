@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** The local trial now requires unanimous code comparison in pairing mode. With three guests, one can leave after backup takeover while the others stay connected. Also fixed clipped TV launch instructions and iPhone thermostat adjustments between supported steps. Both [earlier OS images](https://github.com/CruxGarden/crux-garden/actions/runs/51401185937) passed automated checks. Real devices and calls between separate networks remain open.
+
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The trial rejects forwarded invitations and verifies the same guest again after a connection failure. Fixed [TV installation retries](docs/adr/0112-tv-clients.md), [late Fedora reminders](docs/adr/0104-home-installation.md#fedora-calendar-handoff-on-quit) and [lost cloud backup receipts](docs/adr/0113-home-backups.md). A prior ARM installer check expired during offline recovery. A longer deadline for that emulated check awaits CI proof.
 
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** The local group trial now offers an optional second gateway. A real network split remains untested. The [installer guide](docs/projects/os/preview.md) points straight to the first boot on a new PC. Reached empty game library help by D-pad, recovered from a full backup drive in simulation and corrected late Calendar permission changes on both phones. Windows packaging and the bundled browser check passed on [d99988c](https://github.com/CruxGarden/crux-garden/actions/runs/51393868806).
@@ -1664,6 +1666,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Compare a group code](tools/home-runtime/family-room/README.md#compare-a-group-code).** The trial now collects each Home's own consent and can forget a contact after changing gateways. Keys live in separate local processes. Next replace the trusted introduction harness with two independent Home services. Verify identity across restarts, explicit forgetting on either side, membership changes during a partition and recovery without granting new routes. Use only synthetic participants until those checks pass.
 
 **December 23 · [Contact checks](tools/home-runtime/family-room/contact.test.mjs).** Each simulated Home now proves its identity when accepting an invitation, reconnecting or moving to the standby. A forwarded link alone cannot take the organizer's seat. An interrupted removal prevents recovery with the excluded guest. Next replace the prearranged contact list with a mutually confirmed invitation between isolated Homes and test withdrawal on each side. Keep family contacts separate from trusted devices and household permissions. Internet routing and agreement across a network partition remain open.
 

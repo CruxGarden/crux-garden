@@ -31,7 +31,13 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 The harness provisions a different temporary [contact key](contacts.mjs) for each simulated Home. Each browser can request a proof from its own fixture for a known gateway. The gateway must verify both the one-use invitation and a fresh signature from the intended contact before showing the join controls. Reconnecting and transferring to Willow each require a new proof. The [contact checks](contact.test.mjs) try a forwarded invitation, another key under the same name, an old challenge and a proof intended for a different gateway.
 
-The harness stands in for trusted pairing. It holds the keys in memory for one run. All traffic stays on loopback. This demonstrates how to check a guest after the two sides already know each other. Initial contact verification, mutual identity across machines and secure transport remain separate work.
+### Compare a group code
+
+Run `npm start -- 3 --pair --standby` from this directory. In each window check the names and compare all nine digits with the others. Choose **Codes match** on every screen within two minutes. Cancel has initial focus. Back, a mismatch or a closed screen during review cancels the whole introduction. Each person then chooses whether to join and which routes and media to allow.
+
+Follow the standby exercise below. After recovery, choose **Forget group** in one window. **Keep** has initial focus. **Forget and leave** withdraws this Home's invitations and stops its signing process. The other two stay connected. In a pair, both leave. Start a fresh run to reconnect.
+
+Each [test Home](contact-home.mjs) creates its own temporary key in a separate process. The [trial](pairing.mjs) uses trusted local process messages to exchange the public keys and gateway addresses. The code is for comparison only. It cannot grant access by itself. Without `--pair` the trial starts with prearranged contacts. Both paths run on one computer. Persistent trust, independent network identity and secure transport between households still need work.
 
 ### Rehearse a whole gateway failure
 

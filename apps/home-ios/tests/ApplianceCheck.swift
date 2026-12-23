@@ -37,13 +37,55 @@ struct ApplianceCheck {
     precondition(proposal.match(partial) != nil)
     precondition(proposal.match(snapshot(both, revision: "new")) == nil)
     precondition(proposal.match(snapshot(both, until: 1)) == nil)
-    func hall(_ unit: String) -> SharedDevices {
+    func hall(_ unit: String, target: Double? = 21, min: Double = 5, max: Double = 30,
+              step: Double = 0.5, adjustable: Bool = true) -> SharedDevices {
       let zone = SharedDevices.Thermostat(id: "climate.hall", name: "Hall", state: "heat", unit: unit,
-                                         current: 20, target: 21, min: 5, max: 30, step: 0.5,
-                                         adjustable: true, failed: false)
+                                         current: 20, target: target, min: min, max: max, step: step,
+                                         adjustable: adjustable, failed: false)
       return SharedDevices(revision: "reviewed", until: .max, connected: true, lights: [],
                            thermostats: [zone], failedIds: [], applied: 1)
     }
+    // A reported value between steps is an observation, never a proposed
+    // setpoint. The first tap chooses the next permitted value in its direction.
+    let snapshot = hall("°C", target: 20.3)
+    let between = snapshot.thermostats[0]
+    precondition(between.editable && !between.permits(20.3))
+    precondition(between.adjacentTarget(from: 20.3, raising: false) == 20)
+    precondition(between.adjacentTarget(from: 20.3, raising: true) == 20.5)
+    func review(_ target: Double, revision: String = "reviewed") -> ApplianceReview {
+      ApplianceReview(kind: .temperature, id: between.id, revision: revision,
+                      on: nil, unit: "°C", target: target)
+    }
+    precondition(review(20.3).match(snapshot) == nil)
+    precondition(review(20.5, revision: "replaced").match(snapshot) == nil)
+    precondition(review(20.5).match(snapshot)?.change.packet["target"] as? Double == 20.5)
+
+    let tenths = hall("°C", target: 20, min: 20, max: 20.3, step: 0.1).thermostats[0]
+    var draft = 20.0
+    for expected in [20.1, 20.2, 20.3] {
+      draft = tenths.adjacentTarget(from: draft, raising: true)!
+      precondition(draft == expected && tenths.permits(draft))
+    }
+    precondition(tenths.adjacentTarget(from: draft, raising: true) == nil)
+    for expected in [20.2, 20.1, 20.0] {
+      draft = tenths.adjacentTarget(from: draft, raising: false)!
+      precondition(draft == expected && tenths.permits(draft))
+    }
+    precondition(tenths.adjacentTarget(from: draft, raising: false) == nil)
+    let fine = hall("°F", target: 65.01, min: 65, max: 65.02, step: 0.01).thermostats[0]
+    precondition(fine.adjacentTarget(from: 65.01, raising: true) == 65.02)
+    let offset = hall("°F", target: 70, min: 65.25, max: 70, step: 0.5).thermostats[0]
+    precondition(offset.adjacentTarget(from: 70, raising: false) == 69.75)
+    precondition(offset.adjacentTarget(from: 70, raising: true) == nil)
+    for unavailable in [
+      hall("°C", target: nil), hall("°C", target: 31), hall("°C", step: 0),
+      hall("°C", step: 26), hall("°C", adjustable: false), hall("°K"),
+    ] {
+      let zone = unavailable.thermostats[0]
+      precondition(!zone.editable && zone.adjacentTarget(from: 21, raising: true) == nil)
+      precondition(review(21).match(unavailable) == nil)
+    }
+
     let heat = ApplianceChange.temperature("climate.hall", 21, "°C")
     precondition(heat.receipt(hall("°C")).hasPrefix("Target verified"))
     precondition(heat.receipt(hall("°F")).hasPrefix("Change unconfirmed"))

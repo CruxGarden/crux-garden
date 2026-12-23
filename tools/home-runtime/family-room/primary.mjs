@@ -12,8 +12,19 @@ process.once('message', async ({ contacts, url, host }) => {
       stop: () => {},
     }),
   });
-  const invites = Object.fromEntries(
-    names.map((name) => [name, primary.invite(name)]),
-  );
-  process.send({ origin: primary.origin, invites });
+  function invitations() {
+    return Object.fromEntries(
+      names
+        .filter((name) => Object.hasOwn(contacts, name))
+        .map((name) => [name, primary.invite(name)]),
+    );
+  }
+  process.on('message', ({ revoke, roster }) => {
+    if (revoke) primary.revoke(revoke);
+    if (roster) {
+      primary.authorize(roster);
+      process.send({ approved: invitations() });
+    }
+  });
+  process.send({ origin: primary.origin, invites: invitations() });
 });

@@ -27,11 +27,14 @@ export async function startGateways(contacts) {
       execArgv: [],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
+    const registered = Promise.withResolvers();
     child.on('message', (msg) => {
+      if (msg.approved) registered.resolve(msg.approved);
       if (Object.hasOwn(msg, 'snapshot')) standby.checkpoint(msg.snapshot);
     });
     exited = new Promise((resolve) =>
       child.once('close', () => {
+        registered.resolve(null);
         if (!closing) standby.primaryExited();
         resolve();
       }),
@@ -48,10 +51,34 @@ export async function startGateways(contacts) {
     });
     const [{ origin, invites }] = await first;
     standby.origin = origin;
+    let canRegister = !Object.keys(contacts).length;
+    const forgotten = new Set();
     return {
       origin,
       backupUrl,
-      invite: (id) => invites[id],
+      async authorize(roster) {
+        if (!canRegister || !child.connected)
+          throw Error('Primary unavailable');
+        canRegister = false;
+        child.send({ roster }, (error) => {
+          if (error) registered.resolve(null);
+        });
+        const approved = await registered.promise;
+        if (!approved || forgotten.size) throw Error('Contact review ended');
+        Object.assign(invites, approved);
+      },
+      invite(id) {
+        if (!Object.hasOwn(invites, id) || forgotten.has(id))
+          throw Error('Unknown contact');
+        return invites[id];
+      },
+      revoke(id) {
+        forgotten.add(id);
+        delete invites[id];
+        standby.revoke(id);
+        willow.revoke(id);
+        if (child.connected) child.send({ revoke: id }, () => {});
+      },
       close,
       async crash() {
         child.kill('SIGKILL');

@@ -368,9 +368,21 @@ export async function startTrial({
     });
     return invitation;
   }
+  function authorize(roster) {
+    if (closed || standby || Object.keys(contacts).length)
+      throw Error('Contacts unavailable');
+    Object.assign(contacts, Object.fromEntries(roster));
+  }
+  // Revoke both unused invitations and any active or disconnected seat.
+  function revoke(id) {
+    delete contacts[id];
+    for (const [key, invitation] of tickets)
+      if (invitation.id === id) tickets.delete(key);
+    end(sessions.get(id), 4003);
+  }
   // Available to the in-process harness only.
   function disconnect(id) {
     sessions.get(id)?.ws?.terminate();
   }
-  return { origin, invite, room, hosts, close, disconnect };
+  return { origin, invite, room, hosts, close, disconnect, authorize, revoke };
 }

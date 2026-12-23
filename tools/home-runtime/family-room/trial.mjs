@@ -1,10 +1,27 @@
+import { introduce } from './pairing.mjs';
 import { createContact } from './contacts.mjs';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
 import { startTrial, names } from './server.mjs';
 
-export async function openTrial(headless = true, { standby = false } = {}) {
-  const homes = new Map(names.map((id) => [id, createContact(id)]));
+export async function openTrial(
+  headless = true,
+  { standby = false, pair } = {},
+) {
+  if (
+    pair &&
+    (pair.length < 2 ||
+      pair.length > names.length ||
+      pair[0] !== names[0] ||
+      new Set(pair).size !== pair.length ||
+      pair.some((id) => !names.includes(id)))
+  )
+    throw Error(
+      'Use --pair with two to eight distinct Homes starting with Rowan.',
+    );
+  const homes = new Map(
+    (pair ? [] : names).map((id) => [id, createContact(id)]),
+  );
   const contacts = Object.fromEntries(
     [...homes].map(([id, home]) => [id, home.pin]),
   );
@@ -12,8 +29,9 @@ export async function openTrial(headless = true, { standby = false } = {}) {
     ? await (await import('./gateways.mjs')).startGateways(contacts)
     : await startTrial({ contacts });
   const primary = server.origin.replace('http:', 'ws:') + '/room';
-  let browser;
+  let browser, introduction;
   try {
+    if (pair) introduction = await introduce(pair, server);
     browser = await chromium.launch({
       headless,
       args: [
@@ -23,16 +41,23 @@ export async function openTrial(headless = true, { standby = false } = {}) {
       ],
     });
   } catch (e) {
+    await introduction?.close();
     await server.close();
     throw e;
   }
   const errors = [];
-  async function participant(id, invitation = server.invite(id)) {
+  async function participant(id, invitation = pair ? null : server.invite(id)) {
     const page = await browser.newPage({
       viewport: { width: 1100, height: 680 },
       reducedMotion: 'reduce',
     });
     page.setDefaultTimeout(18000);
+    if (introduction)
+      await introduction.attach(
+        id,
+        page,
+        () => (invitation ??= server.invite(id)),
+      );
     // Stand in for a separate local Home service. A page can only ask its
     // own service for a visit proof bound to a known gateway and seat.
     await page.exposeBinding('proveVisit', ({ frame }, url, nonce, request) => {
@@ -44,6 +69,7 @@ export async function openTrial(headless = true, { standby = false } = {}) {
         (request.invitation !== undefined && request.invitation !== invitation)
       )
         return null;
+      if (introduction) return introduction.prove(id, url, nonce, request);
       return homes.get(id).prove(url, nonce, request);
     });
     page.on('pageerror', (e) => errors.push(e.name));
@@ -53,11 +79,12 @@ export async function openTrial(headless = true, { standby = false } = {}) {
       errors.push('unexpected network request');
       return route.abort();
     });
-    await page.goto(server.origin + '/#' + invitation);
+    await page.goto(server.origin + '/#' + (invitation ?? ''));
     return page;
   }
   async function close() {
     await browser.close();
+    await introduction?.close();
     await server.close();
   }
   return { ...server, participant, errors, close, browser };
@@ -68,13 +95,18 @@ if (
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   const standby = process.argv.includes('--standby');
-  const trial = await openTrial(false, { standby });
+  const pair = process.argv.includes('--pair');
+  const size = Number(
+    process.argv.slice(2).find((arg) => !arg.startsWith('--')) ||
+      (pair ? 2 : 4),
+  );
+  if (!Number.isInteger(size) || size < 2 || size > 8)
+    throw Error('Choose 2 through 8 homes.');
+  const trial = await openTrial(false, {
+    standby,
+    pair: pair ? names.slice(0, size) : undefined,
+  });
   try {
-    const size = Number(
-      process.argv.slice(2).find((arg) => arg !== '--standby') || 4,
-    );
-    if (!Number.isInteger(size) || size < 2 || size > 8)
-      throw Error('Choose 2 through 8 homes.');
     for (const id of names.slice(0, size)) await trial.participant(id);
     console.log(
       'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',

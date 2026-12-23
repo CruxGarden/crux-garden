@@ -67,3 +67,12 @@ test('a withdrawn roster cannot be revived after exit', (t) => {
   backup.checkpoint({ epoch: 3, roster });
   assert.equal(present('Fern', 'two').ok, false);
 });
+
+test('a checkpoint in flight cannot reauthorize a forgotten Home', (t) => {
+  const { backup, roster, present } = fixture(t);
+  backup.revoke('Fern');
+  backup.checkpoint({ epoch: 4, roster });
+  backup.primaryExited();
+  assert.equal(present('Rowan', 'one').ok, false);
+  assert.equal(present('Fern', 'two').ok, false);
+});

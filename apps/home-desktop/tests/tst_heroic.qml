@@ -1995,6 +1995,61 @@ Item {
             tryCompare(sourceTile,"activeFocus",true)
             compare(session.installs,0)
         }
+        function test_tvShortLaunch_data() { return test_tvCancelLaunch_data() }
+        function test_tvShortLaunch(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=320
+                window.height=216
+                session.deferLaunch=true
+                tv(data.index ? "games" : "films")
+                if (data.index) {
+                    for (let i=0;i<data.index;i++) keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Right)
+                }
+                if (data.title) {
+                    root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Fir",installed:true}]
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    focused("tvGames")
+                    keyClick(Qt.Key_Down)
+                }
+                keyClick(Qt.Key_Select)
+                compare(session.status,"starting")
+                fullyVisible("companionLaunchStatus")
+                const message=control("companionLaunchStatus")
+                verify(message.text.includes(panel.labels[data.id]) && message.text.includes("Back"))
+                if (data.title) verify(message.text.includes("Fir") && !message.text.includes("Oak"))
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                fullyVisible("companionBack")
+                if (!data.title) {
+                    keyClick(Qt.Key_Select)
+                    session.finishLaunch()
+                    tryCompare(panel,"visible",false)
+                    compare(session.launches,0)
+                    return
+                }
+                keyClick(Qt.Key_Down)
+                focused("companionLaunchStatus")
+                session.finishLaunch()
+                compare(root.played,"2")
+                verify(!message.visible)
+                root.active=false
+                session.canResume=true
+                root.active=true
+                focused("companionResume")
+                session.exitClient()
+                focused("companionStatus")
+                keyClick(Qt.Key_Down)
+                focused("tvGames")
+                compare(control("tvGames").currentIndex,1)
+                compare(session.launches,1)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvLaunchRecovery_data() {
             return [
                 {tag:"removed",result:"missing",setup:true},

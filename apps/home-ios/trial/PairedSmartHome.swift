@@ -19,12 +19,39 @@ struct SharedDevices: Decodable {
       return value.formatted(.number.precision(.fractionLength(0...3))) + unit
     }
 
-    func permits(_ value: Double) -> Bool {
+    // Home can report a target between steps. That observation remains
+    // editable, but each proposed change must land on Home's scale.
+    var editable: Bool {
       guard adjustable, state == "heat" || state == "cool", unit == "°C" || unit == "°F",
-        let min, let max, let step, min < max, step > 0, value >= min, value <= max
-      else { return false }
+        let min, let max, let step, let target, min.isFinite, max.isFinite, step.isFinite,
+        min < max, step > 0, step <= max - min else { return false }
+      return (min...max).contains(target)
+    }
+
+    private func position(_ value: Double) -> Double? {
+      guard editable, let min, let max, let step, (min...max).contains(value) else { return nil }
       let steps = (value - min) / step
-      return abs(steps - steps.rounded()) < 1e-7
+      // Match the owner's safe integer and step tolerance checks.
+      guard steps.rounded() <= 9_007_199_254_740_991 else { return nil }
+      return abs(steps - steps.rounded()) <= 1e-7 ? steps.rounded() : steps
+    }
+
+    func permits(_ value: Double) -> Bool {
+      guard let steps = position(value) else { return false }
+      return steps == steps.rounded()
+    }
+
+    func adjacentTarget(from value: Double, raising: Bool) -> Double? {
+      guard let steps = position(value), let min, let step,
+        let base = Decimal(string: String(min)), let increment = Decimal(string: String(step))
+      else { return nil }
+      let next = raising ? steps.rounded(.down) + 1 : steps.rounded(.up) - 1
+      // Anchor every tap to the minimum. Adding 0.1 repeatedly can drift
+      // past a valid maximum and disable the final step.
+      let exact = base + Decimal(Int64(next)) * increment
+      guard let target = Double(exact.description), permits(target),
+        raising ? target > value : target < value else { return nil }
+      return target
     }
   }
 
@@ -152,7 +179,7 @@ struct ApplianceReview: Decodable {
     case .temperature:
       guard on == nil, let target, let unit,
         let zone = unique(snapshot.thermostats, name: \.name),
-        zone.unit == unit, zone.permits(target), zone.target != nil else { return nil }
+        zone.unit == unit, zone.permits(target) else { return nil }
       return Confirmation(
         question: "Set " + zone.name + " to " + zone.reading(target) + "?",
         current: "Current target " + zone.reading(zone.target),
@@ -342,16 +369,18 @@ struct PairedSmartHome: View {
         + " · Current " + zone.reading(zone.current)).font(.subheadline).foregroundStyle(style.color(\.quiet))
       Text("Target " + zone.reading(zone.target))
       if zone.failed { Text("Target unconfirmed. Refresh to check.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
-      if let target = zone.target, let step = zone.step, zone.permits(target) {
+      if let target = zone.target, zone.editable {
         let draft = targets[zone.id] ?? target
+        let lower = zone.adjacentTarget(from: draft, raising: false)
+        let higher = zone.adjacentTarget(from: draft, raising: true)
         HStack {
-          Button { targets[zone.id] = draft - step } label: { Image(systemName: "minus") }
-            .accessibilityLabel("Lower " + zone.name).disabled(!zone.permits(draft - step))
+          Button { if let lower { targets[zone.id] = lower } } label: { Image(systemName: "minus") }
+            .accessibilityLabel("Lower " + zone.name).disabled(lower == nil)
           Button("Set " + zone.reading(draft)) {
             send(.temperature(zone.id, draft, zone.unit), revision: revision)
           }.disabled(draft == target || !zone.permits(draft))
-          Button { targets[zone.id] = draft + step } label: { Image(systemName: "plus") }
-            .accessibilityLabel("Raise " + zone.name).disabled(!zone.permits(draft + step))
+          Button { if let higher { targets[zone.id] = higher } } label: { Image(systemName: "plus") }
+            .accessibilityLabel("Raise " + zone.name).disabled(higher == nil)
         }.buttonStyle(PlasmaButton(style: style))
       } else {
         Text("Read only").font(.footnote).foregroundStyle(style.color(\.quiet))

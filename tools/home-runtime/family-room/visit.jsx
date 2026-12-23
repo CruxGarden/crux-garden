@@ -66,6 +66,9 @@ function Tile({ id, stream, remove }) {
 
 function Visit() {
   const [view, set] = useState({ status: 'Connecting', peers: [] });
+  const [review, setReview] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [forget, setForget] = useState(false);
   const [manage, setManage] = useState(false);
   const [allowBackup, setAllowBackup] = useState(false);
   const [policy, select] = useState('Auto');
@@ -74,10 +77,38 @@ function Visit() {
   useEffect(() => {
     const secret = location.hash.slice(1);
     history.replaceState(null, '', '/');
-    const app = session(secret, set);
-    conn.current = app;
+    let done = false;
+    function cancel() {
+      if (done) return;
+      done = true;
+      setReview(null);
+      set({ status: 'Connection cancelled', peers: [], ended: true });
+    }
+    async function begin() {
+      let invitation = secret;
+      if (window.contactTrial) {
+        const group = await window.contactTrial('review');
+        if (!group || done) return cancel();
+        setReview(group);
+        set({ status: 'Compare codes', peers: [] });
+        invitation = await window.contactTrial('wait');
+        if (!invitation || done) return cancel();
+        setReview(null);
+        set({ status: 'Connecting', peers: [] });
+      }
+      conn.current = session(invitation, set);
+    }
+    void begin().catch(cancel);
     function end() {
-      app.leave();
+      if (document.querySelector('#keep')) {
+        setForget(false);
+        return;
+      }
+      if (conn.current) conn.current.leave();
+      else if (!done) {
+        cancel();
+        void window.contactTrial?.('cancel');
+      }
     }
     function key(e) {
       if (
@@ -109,12 +140,19 @@ function Visit() {
         moveFocus(e.key);
       }
     }
-    addEventListener('pagehide', end);
+    function hide() {
+      if (conn.current) conn.current.leave();
+      else if (!done) {
+        done = true;
+        void window.contactTrial?.('cancel');
+      }
+    }
+    addEventListener('pagehide', hide);
     addEventListener('keydown', key);
     return () => {
-      removeEventListener('pagehide', end);
+      removeEventListener('pagehide', hide);
       removeEventListener('keydown', key);
-      end();
+      hide();
     };
   }, []);
   useLayoutEffect(() => {
@@ -123,13 +161,17 @@ function Visit() {
     const active = document.activeElement;
     if (active.matches('.room button:enabled')) {
       active.scrollIntoView({ block: 'nearest' });
-    } else if (view.ended) {
+    } else if (review) document.querySelector('#decline')?.focus();
+    else if (view.ended) {
       document.querySelector('[role="status"]').focus();
     } else if (view.id) {
       const fallback = removing.current ? '#manage' : '#mute';
       document.querySelector(view.stream ? fallback : '#decline')?.focus();
     }
   });
+  useLayoutEffect(() => {
+    if (forget) document.querySelector('#keep')?.focus();
+  }, [forget]);
   const call = conn.current;
   const sky = lightingAt(new Date().getHours());
   return (
@@ -155,7 +197,42 @@ function Visit() {
             (view.host === 'Direct' ? 'Direct' : 'Hosted by ' + view.host)}
         {view.host && view.backup && ' · Backup ' + view.backup}
       </div>
-      {view.id && !view.ended && !view.stream && (
+      {review && (
+        <div className="invite">
+          <h2>
+            Connect {review.id} with {review.others.join(', ')}?
+          </h2>
+          <p>
+            Compare this code on every screen in person or over a separate
+            trusted call.
+          </p>
+          <output>{review.code}</output>
+          <p>
+            For this trial only. Everyone chooses audio and video separately. No
+            access to your files or home controls.
+          </p>
+          <div className="buttons">
+            <button
+              id="decline"
+              onClick={() => void window.contactTrial('cancel')}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={confirming}
+              onClick={() => {
+                setConfirming(true);
+                set({ status: 'Waiting for everyone', peers: [] });
+                void window.contactTrial('confirm', review.code);
+              }}
+            >
+              Codes match
+            </button>
+          </div>
+        </div>
+      )}
+      {view.id && !view.ended && !view.stream && !forget && (
         <div className="invite">
           <h2>Join the family call?</h2>
           <p>
@@ -221,7 +298,7 @@ function Visit() {
           </div>
         </div>
       )}
-      {view.stream && (
+      {view.stream && !forget && (
         <>
           <div className="tiles">
             <Tile id="You" stream={view.stream} />
@@ -273,6 +350,43 @@ function Visit() {
           )}
         </>
       )}
+      {window.contactTrial &&
+        view.id &&
+        !view.ended &&
+        (forget ? (
+          <div className="invite">
+            <h2>Forget this group?</h2>
+            <p>
+              This Home leaves immediately. Others can stay connected. Rejoining
+              requires a new group code.
+            </p>
+            <div className="buttons">
+              <button id="keep" onClick={() => setForget(false)}>
+                Keep
+              </button>
+              <button
+                onClick={() => {
+                  call.leave();
+                  void window
+                    .contactTrial('forget')
+                    .then(() =>
+                      set({
+                        status: 'Group forgotten',
+                        peers: [],
+                        ended: true,
+                      }),
+                    );
+                }}
+              >
+                Forget and leave
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="buttons">
+            <button onClick={() => setForget(true)}>Forget group</button>
+          </div>
+        ))}
     </main>
   );
 }
