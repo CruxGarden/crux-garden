@@ -65,13 +65,17 @@ def vm(phase, extra):
                 process.wait()
 
 
+def screen_text(phase):
+    return run("tesseract", evidence / (phase + ".png"), "stdout",
+               capture_output=True, text=True).stdout
+
+
 def wait_for_screen(phase, process, pattern, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline and process.poll() is None:
         time.sleep(4)
         screen(phase)
-        result = run("tesseract", evidence / (phase + ".png"), "stdout",
-                     capture_output=True, text=True).stdout
+        result = screen_text(phase)
         if re.search(pattern, result, re.I):
             print(result[:1300], flush=True)
             return
@@ -113,6 +117,14 @@ def check():
             time.sleep(65)
             for attempt in range(8):
                 screen(phase + "-desktop")
+                # The first-run guide is modal. Dismiss only that guide,
+                # and still require the system menu on both independent boots.
+                content = screen_text(phase + "-desktop")
+                if re.search(r"Welcome to Crux Garden", content, re.I) and re.search(r"Explore Home", content, re.I):
+                    print(phase, "closing first-run guide", flush=True)
+                    press("esc")
+                    time.sleep(1)
+                    screen(phase + "-after-guide")
                 press("f12")
                 try:
                     wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System|Crux Garden OS.{0,60}\n.*Performance", 13)

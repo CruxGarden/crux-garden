@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 
 class InstalledHome(unittest.TestCase):
-    def exercise(self, failure=None):
+    def exercise(self, failure=None, welcome=False):
         here = Path(__file__).resolve().parent
         check = runpy.run_path(str(here / "test-installed-home"))["check"]
         stock = (here.parent / "poc/home.ks").read_bytes()
@@ -28,10 +28,13 @@ class InstalledHome(unittest.TestCase):
                 if phase == failure:
                     raise RuntimeError(phase)
 
+            def text(name):
+                return "Welcome to Crux Garden\nExplore Home" if welcome and name == "first-desktop" else "Home"
+
             keys = Mock()
             with patch.dict(check.__globals__, dict(
                 vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
-                time=Mock(), iso="test.iso", stock=stock, press=keys
+                time=Mock(), iso="test.iso", stock=stock, press=keys, screen_text=text
             )):
                 check()
             self.assertEqual([phase for phase, _ in calls], ["interactive", "first", "second"])
@@ -39,6 +42,14 @@ class InstalledHome(unittest.TestCase):
             self.assertEqual(calls[1][1], [])
             self.assertEqual(calls[2][1], [])
             self.assertEqual(sum(call.args == ("f12",) for call in keys.call_args_list), 2)
+
+            disk_keys = [event.args[0] for event in keys.call_args_list if event.args[0] in ("esc", "f12")]
+            self.assertEqual(disk_keys, (["esc"] if welcome else []) + ["f12", "esc"] * 2)
+
+    def test_first_run_guide_requires_dismissal_before_system_menu(self):
+        self.exercise(welcome=True)
+        with self.assertRaises(RuntimeError):
+            self.exercise("first", welcome=True)
 
     def test_interactive_install_then_two_disk_boots(self):
         self.exercise()

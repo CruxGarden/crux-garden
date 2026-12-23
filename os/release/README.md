@@ -18,7 +18,7 @@ Use [Test installed Home](../../.github/workflows/os-boot.yml) with the numeric 
 
 The test sends keyboard input to the stock text installer to use the free space on that single disk and choose Standard Partition. A disk this size exercises a separate home partition. On bootc, the real path is `/var/home`. The installer masks a duplicate `home.mount` on systems where `/home` is a symlink. Without that change GPT discovery could trigger emergency mode.
 
-After installation the test disconnects the ISO, boots twice in separate QEMU processes and opens the F12 menu on each boot. Inspect the screenshot artifacts and any failed OCR checks. This test does not exercise administrator creation, direct-write images, physical hardware or Secure Boot. If ARM emulation cannot reach the installer, repeat the same steps in a matching UEFI virtual machine and record the exact tested hash separately.
+After installation the test disconnects the ISO, boots twice in separate QEMU processes and opens the F12 menu on each boot. If the welcome guide appears, the test presses Escape first. Seeing the guide alone cannot pass the boot check. Inspect the screenshot artifacts and any failed OCR checks. This test does not exercise administrator creation, direct-write images, physical hardware or Secure Boot. If ARM emulation cannot reach the installer, repeat the same steps in a matching UEFI virtual machine and record the exact tested hash separately.
 
 Run `python3 -IB os/release/test_installed_home.py` with Python 3.11 or later to check the harness using simulated VM responses. This cannot qualify an image.
 
