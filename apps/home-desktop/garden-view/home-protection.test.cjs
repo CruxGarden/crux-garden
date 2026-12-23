@@ -81,9 +81,35 @@ test(
     assert.equal(count(), 2);
     await vault.command(input);
     await finish();
+
+    // A Stop daily backups request from an open panel can race the
+    // scheduled start. Finish that copy, but never arm the next one.
+    const started = timers.at(-1);
+    started.fire();
+    const stopping = await vault.command({ op: 'stopDaily', revision });
+    assert.equal(stopping.busy, true);
+    assert.equal((await finish()).daily, undefined);
+    assert.equal(count(), 4);
+    assert.equal(timers.at(-1), started);
+
+    // A disconnected drive must not revive a stopped schedule on error.
+    await vault.command(input);
+    await finish();
+    fs.renameSync(path, missing);
+    const failed = timers.at(-1);
+    failed.fire();
+    await vault.command({ op: 'stopDaily', revision });
+    const stopped = await finish();
+    assert.match(stopped.result.error, /original drive/);
+    assert.equal(stopped.daily, undefined);
+    assert.equal(timers.at(-1), failed);
+
+    fs.renameSync(missing, path);
+    await vault.command(input);
+    await finish();
     await vault.close();
     timers.at(-1).fire();
     assert.equal((await status()).daily, undefined);
-    assert.equal(count(), 3);
+    assert.equal(count(), 6);
   },
 );

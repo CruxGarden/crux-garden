@@ -70,6 +70,9 @@ function protection({
     return selected.target;
   }
   function stopDaily() {
+    // The timer may already have fired when the owner's stop arrives.
+    // Let that transfer finish without renewing or retrying it.
+    if (running) running.daily = false;
     if (schedule) clearTimeout(schedule.timer);
     schedule = undefined;
   }
@@ -106,7 +109,7 @@ function protection({
   }
   async function perform(
     job,
-    { op, destination, passphrase, id, daily, external, automatic },
+    { op, destination, passphrase, id, external, automatic },
   ) {
     let fault;
     const signal = job.controller.signal;
@@ -182,9 +185,10 @@ function protection({
         external: !!output,
         finished: now(),
       };
-      if (daily && !closed && !signal.aborted) arm(destination, passphrase);
+      if (job.daily && !closed && !signal.aborted) arm(destination, passphrase);
     } catch (e) {
       if (
+        job.daily &&
         automatic &&
         !closed &&
         !signal.aborted &&
@@ -225,7 +229,7 @@ function protection({
     if (op === 'restore')
       rejectUnless(typeof id === 'string' && /^[a-f0-9]{64}$/.test(id));
     if (op === 'backup') stopDaily();
-    const job = { op, controller: new AbortController() };
+    const job = { op, daily: input.daily, controller: new AbortController() };
     result = undefined;
     running = job;
     job.task = perform(job, input);

@@ -309,6 +309,13 @@ def space_summary(rows):
         yield 'This TV may be low on space. Consider cancelling and freeing space.'
 
 
+def discard_typeahead():
+    # Require fresh input for each screen. A pasted confirmation or held
+    # Enter from a previous page must not answer the next owner prompt.
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+
+
 def review(key, lines, *, numbered=False):
     # Terminal escapes, bidi controls and embedded newlines from metadata
     # must never be able to redraw or impersonate the administrator prompt.
@@ -337,6 +344,7 @@ def review(key, lines, *, numbered=False):
             'Widen the console before reviewing this installation.')
     page = 0
     while True:
+        discard_typeahead()
         print(f'{label}  |  {page + 1}/{len(pages)}')
         for text in pages[page]:
             print('  ' + text)
@@ -474,6 +482,7 @@ def setup_source():
                                check=True, stdout=subprocess.PIPE, timeout=15).stdout
         if b'flathub' in names.splitlines():
             return  # install() still validates the actual URL, keys and verification settings.
+        discard_typeahead()
         print('Flathub is a third-party app source. This adds its signing key and')
         print('repository for all users. It stays configured if you cancel the app.')
         print(FLATHUB_REPO)

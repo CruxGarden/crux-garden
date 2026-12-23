@@ -446,7 +446,7 @@ class TransactionTests(unittest.TestCase):
 class OwnerMenuTerminalTests(unittest.TestCase):
     """Run just the picker and a synthetic review. No sudo or Flatpak."""
 
-    def picker(self, steps, result):
+    def picker(self, steps, result, *, lines=1):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
@@ -464,9 +464,9 @@ except KeyboardInterrupt:
     print('Interrupted')
 else:
     print('Reviewing', key)
-    print('Approved', owner['review'](key, ['Synthetic permission'], numbered=True))
+    print('Approved', owner['review'](key, ['Synthetic permission'] * int(sys.argv[2]), numbered=True))
 """
-        args = [sys.executable, '-I', '-B', '-c', script, approval.__file__]
+        args = [sys.executable, '-I', '-B', '-c', script, approval.__file__, str(lines)]
         with subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env={'PATH': '/usr/bin:/bin'}) as proc:
             try:
                 output = b''
@@ -499,6 +499,16 @@ else:
                      (b'Approve with INSTALL 4', b'INSTALL 3\r')], b'Approved False')
         self.picker([(b'> Cancel', b'4\r'),
                      (b'Approve with INSTALL 4', b'INSTALL 4\r')], b'Approved True')
+
+    def test_next_page_cannot_also_approve_the_install(self):
+        # The first page fills this console. Only a fresh answer on the
+        # next page can approve the installation.
+        self.picker([(b'> Cancel', b'4\r'),
+                     (b'Enter for next page', b'\rINSTALL 4\r'),
+                     (b'Approve with INSTALL 4', b'Q\r')], b'Approved False', lines=12)
+        self.picker([(b'> Cancel', b'4\r'),
+                     (b'Enter for next page', b'\r'),
+                     (b'Approve with INSTALL 4', b'INSTALL 4\r')], b'Approved True', lines=12)
 
     def test_owner_interrupt_restores_the_console(self):
         self.picker([(b'> Cancel', b'\x1bOB'), (b'> 1 Heroic for GOG', None)], b'Interrupted')

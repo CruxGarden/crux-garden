@@ -20,9 +20,9 @@ signals:
     void browserChanged();
 };
 
-static void settle() {
+static void settle(int milliseconds=300) {
     QEventLoop loop;
-    QTimer::singleShot(300,&loop,&QEventLoop::quit);
+    QTimer::singleShot(milliseconds,&loop,&QEventLoop::quit);
     loop.exec();
 }
 
@@ -169,6 +169,19 @@ int main(int argc,char **argv) {
         helper.unlock();
     }
     if (QFile::exists(path)) return 20;
+    // A verified session may also outlast every automatic retry. After
+    // the helper releases the lock, an ordinary quit must still retire the
+    // old plan even when Calendar has no reason to refresh again.
+    {
+        QuitAlerts prolonged;
+        prolonged.connectOwner(owner,true);
+        if (!plan.save(path) || !helper.tryLock()) return 41;
+        owner.setReady(true);
+        settle(6500); // 100 + 200 + ... + 1000 ms of lock retries.
+        if (!QFile::exists(path)) return 42;
+        helper.unlock();
+    }
+    if (QFile::exists(path)) return 43;
     qputenv("XDG_RUNTIME_DIR","relative");
     if (!marker().isEmpty()) return 12;
     qInfo("Fedora Calendar deadline claims passed");

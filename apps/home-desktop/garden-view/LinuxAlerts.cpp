@@ -43,9 +43,9 @@ static bool cancelPending(int waitMs) {
 bool QuitAlerts::reclaim() { return cancelPending(0); }
 
 QuitAlerts::~QuitAlerts() {
-    // A brief verified session may quit without opting into a new plan
-    // before the event loop has had time to retry the old cancellation.
-    if (retry.isActive()) cancelPending(300);
+    // The verified session may quit before the first retry or after the
+    // last one. In either case the old generation can still be armed.
+    if (ownerReady && !reclaimed && retries>0) cancelPending(300);
 }
 
 void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
@@ -53,6 +53,7 @@ void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
     // The event loop has stopped. Finish any outstanding cancellation now,
     // including an explicit replacement with an empty plan.
     retry.stop();
+    retries=0; // The destructor must leave a replacement plan alone.
     if (!reclaimed) reclaimed=cancelPending(300);
     const auto path=marker();
     if (path.isEmpty() || schedule.wakeups.isEmpty()) return;
