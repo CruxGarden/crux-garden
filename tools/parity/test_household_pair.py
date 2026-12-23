@@ -3,10 +3,41 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from household_pair import observe
+from household_pair import check_calendar, observe
 
 
 class HouseholdPairTests(unittest.TestCase):
+    def test_calendar_pair_and_desktop_have_the_same_acceptance_value(self):
+        feature = Path(__file__).resolve().parents[2] / 'parity/features/calendar.json'
+        criteria = {case['id']: case for case in json.loads(feature.read_text())['criteria']}
+        self.assertEqual(criteria['AC-calendar-3']['expected'], criteria['AC-calendar-1']['expected'])
+        self.assertEqual(criteria['AC-calendar-3']['require'], ['ios->desktop', 'android->desktop'])
+
+    @patch('household_pair.run')
+    def test_calendar_ui_checks_the_same_criterion_as_desktop(self, run):
+        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,true]']
+        self.assertEqual(check_calendar(Path('/fresh'), 'ios'), {'calendar-month': [2, 1, 0, True]})
+        run.side_effect = ['', '', 'CALENDAR_UI [2,1,0,false]']
+        with self.assertRaisesRegex(ValueError, 'AC-calendar-1 mismatch'):
+            check_calendar(Path('/fresh'), 'android')
+
+    @patch('household_pair.run')
+    def test_calendar_ui_requires_selected_counts_and_today_from_the_fresh_trial(self, run):
+        # Keep actual counts even when wrong. Only the criterion decides a match.
+        marker = 'CALENDAR_UI [2,3,0,false]'
+        for client in ('ios', 'android'):
+            run.side_effect = ['', '', marker]
+            self.assertEqual(observe(Path('/fresh'), client),
+                             {'calendar-month': [2, 3, 0, False]})
+            self.assertEqual(run.call_args.kwargs['GARDEN_CALENDAR_TRIAL'], '1')
+            self.assertEqual(run.call_args.args[-1], f'tools/parity/{client}-trial.py')
+        for result in ['HOUSEHOLD_MONTH [1,0,1]', marker + '\n' + marker,
+                       'CALENDAR_UI [2,1,0,1]', 'CALENDAR_UI [2,true,0,true]',
+                       'CALENDAR_UI [1,0,1]', 'CALENDAR_UI [2,-1,0,true]']:
+            run.side_effect = ['', '', result]
+            with self.assertRaises(ValueError):
+                observe(Path('/fresh'), 'android')
+
     def test_mobile_pair_checks_use_live_runners(self):
         root = Path(__file__).resolve().parents[2]
         manifest = json.loads((root / 'parity.json').read_text())

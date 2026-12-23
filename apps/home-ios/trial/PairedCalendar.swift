@@ -51,6 +51,7 @@ private struct TimerDraft {
 
 private struct ScheduleDraft {
   let original: HomeAgenda.Item?
+  private let creationId = "\(Int64(Date().timeIntervalSince1970 * 1000))-\(UInt32.random(in: .min ... .max))"
   var title = ""
   var kind = "reminder"
   var date = Date().addingTimeInterval(3600)
@@ -85,6 +86,7 @@ private struct ScheduleDraft {
       if minute != original.at / 60_000 { fields["at"] = minute * 60_000 }
     } else {
       fields["op"] = "add"
+      fields["creationId"] = creationId
       fields["kind"] = kind
       fields["at"] = minute * 60_000
     }

@@ -17,6 +17,7 @@ GPU = 'host' if os.environ.get('GARDEN_AVD_HOST_GPU') == '1' else 'swiftshader_i
 SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
+CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
 
 
 def devices():
@@ -194,11 +195,76 @@ def connected(runtime, screen):
         action("Pair device")
         time.sleep(3)
 
-    with paired_owner(runtime) as owner:
+    def calendar_view():
+        action('Home options')
+        action('Calendar')
+        wait_for_text('Month')
+        action('Month')
+
+        def days():
+            time.sleep(.45)
+            cells = []
+            for node in hierarchy().iter('node'):
+                if node.get('package') != PACKAGE:
+                    continue
+                match = re.fullmatch(r'(.+), (\d+) items?', node.get('content-desc', ''))
+                if match:
+                    cells.append((match[1], int(match[2]), node.get('selected') == 'true',
+                                  node.get('content-desc')))
+            return cells
+
+        def selected(cells):
+            result, = [cell for cell in cells if cell[2]]
+            return result
+
+        def select(cell):
+            action(cell[3])
+            chosen = selected(days())
+            if chosen[0] != cell[0]:
+                raise ValueError('Calendar selected the wrong date')
+            return chosen[1]
+
+        def entries(*expected):
+            # A compact display may show only one row below the grid.
+            # Scroll the month list, then return to its navigation controls.
+            nodes = wait_for_text(expected[0])
+            if not all(any(n['text'] == title for n in nodes) for title in expected):
+                call('shell', 'input', 'swipe', '520', '1830', '520', '850', '300')
+                wait_for_text(expected[-1])
+                call('shell', 'input', 'swipe', '520', '850', '520', '1970', '250')
+                wait_for_text('Today')
+
+        current = days()
+        initial = selected(current)[0]
+        pair_day, = [cell for cell in current if cell[1] == 2]
+        first = select(pair_day)
+        entries('Prepare lanterns', 'Light lanterns')
+        action('Next month')
+        following = days()
+        single, = [cell for cell in following if cell[1] == 1]
+        second = select(single)
+        entries('Collect lanterns')
+        third = select([cell for cell in following if cell[1] == 0][2])
+        empty = wait_for_text('No items on this day in the current agenda.')
+        if any(n['text'].endswith(' lanterns') for n in empty):
+            raise ValueError('Empty calendar date still displayed an item')
+        action('Today')
+        # Read again if the accessibility tree still describes the old grid.
+        # Never tap a second time to manufacture a successful return.
+        for _ in range(3):
+            if selected(days())[0] == initial:
+                return [first, second, third, True]
+        return [first, second, third, False]
+
+    with paired_owner(runtime, calendar_only=CALENDAR_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        if CALENDAR_ONLY:
+            owner.step('calendar-view')
+            print('CALENDAR_UI ' + json.dumps(calendar_view()))
+            return
         check_colors('night')
         for key in ('dawn', 'twilight', 'midnight', 'day'):
             action('Home options')
@@ -598,7 +664,8 @@ tag.ids=google_apis_playstore
         emulator = subprocess.Popen(
             [SDK / 'emulator/emulator', '-avd', name, '-port', PORT, '-no-window', '-no-audio',
              '-no-snapshot', '-no-boot-anim', '-gpu', GPU, '-camera-back', 'none',
-             '-camera-front', 'none'], env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
+            '-camera-front', 'none', *(['-timezone', 'Etc/UTC'] if CALENDAR_ONLY else [])],
+            env=dict(os.environ, ANDROID_AVD_HOME=str(work)),
             stdout=log, stderr=subprocess.STDOUT)
         try:
             for _ in range(120):

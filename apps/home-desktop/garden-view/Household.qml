@@ -48,6 +48,7 @@ C.Popup {
         send({op:"list"})
     }
     property bool adding: false
+    property string creationId: ""
     property var editing: null
     property bool needsRefresh: false
     readonly property var repeats: ["none","daily","weekly"]
@@ -62,13 +63,21 @@ C.Popup {
     readonly property bool linked:host.linked
     onLinkedChanged: if (!linked) {
         pollId=""
+        // A foreground list can arm Calendar too. Retire its request ID
+        // along with a background poll before accepting replies on Retry.
+        if (request) {
+            deadline.stop()
+            request=""
+            refreshBeforeRetry()
+            notice="Reconnect to Home and check before trying again."
+        }
         lastPollAt=0
         armedTimers={}
         nextDeadline=0
         timerAt=0
         dueCount=0
         if (lightReview) close()
-    }
+    } else if (typeof macQuitAlerts!=="undefined") Qt.callLater(calendarPulse)
     property string notice: ""
     property string request: ""
     property string action: ""
@@ -113,6 +122,9 @@ C.Popup {
         clockNow=now
         nextDeadline=next
         timerAt=firstAt || timers[0]?.at || 0
+        // The profile handshake precedes this first usable snapshot. Keep
+        // the Mac's anonymous slots pending until Calendar owns the deadlines.
+        afterQuit.alerts?.calendarReady()
         if (ring && allowTimerSounds && linked) timerCompleted()
     }
     onAllowTimerSoundsChanged: {
@@ -194,6 +206,7 @@ C.Popup {
         // Retain the reviewed version even if a poll or another client
         // changes the schedule before the owner presses Save.
         editing=item ? Object.assign({},item,{displayTime:localTime(item.at)}) : null
+        creationId=item ? "" : Date.now()+"-"+Math.floor(Math.random()*1000000000)
         title.text=item ? item.title : ""
         const nextHour=new Date(Date.now()+3600000)
         if (month && !item) nextHour.setFullYear(year,monthIndex,selectedDate.getDate())
@@ -230,7 +243,7 @@ C.Popup {
             draft.op="edit"; draft.id=editing.id
             draft.occurrence=editing.occurrence; draft.revision=editing.revision
         } else {
-            draft.op="add"; draft.kind=kind.entries[kind.index].toLowerCase()
+            draft.op="add"; draft.creationId=creationId; draft.kind=kind.entries[kind.index].toLowerCase()
         }
         // Never round away seconds, reinterpret a DST fold or re-anchor a
         // snooze when the displayed minute hasn't actually changed.
@@ -252,7 +265,10 @@ C.Popup {
             return
         }
         pollId="household-"+(++serial)
-        if (!session.household(pollId,"agenda",{op:"tick"})) pollId=""
+        if (!session.household(pollId,"agenda",{op:"tick"})) {
+            pollId=""
+            lastPollAt=0
+        }
     }
     Timer {
         id:deadline; interval:22000
@@ -263,13 +279,13 @@ C.Popup {
         function onHouseholdReply(id,result) {
             if (id && id===panel.pollId) {
                 panel.pollId=""
-                if (result.count!==undefined) {
+                if (!result.error && Number.isInteger(result.count) && result.count>=0) {
                     panel.dueCount=result.count
                     panel.updateTimers(result.timers || [],Date.now(),result.timerAt,result.reminders || [])
-                }
+                } else panel.lastPollAt=0
                 return
             }
-            if (id!==panel.request) return
+            if (!id || id!==panel.request) return
             deadline.stop()
             const op=panel.action
             panel.request=""

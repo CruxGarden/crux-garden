@@ -12,6 +12,7 @@ import android.widget.*
 import org.json.JSONObject
 import java.text.DateFormat
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Calendar
@@ -46,7 +47,9 @@ internal class CalendarPanel(
     private var active = false
     private var writing = false
     private var serial = 0
-    private val poll = Runnable { request() }
+    private var drawnDay: LocalDate? = null
+    private var drawnZone: ZoneId? = null
+    private val poll = Runnable { request(background = true) }
     // Only advance visible labels locally. The owner decides when a timer is due.
     private val countdown = object : Runnable {
         override fun run() {
@@ -121,7 +124,7 @@ internal class CalendarPanel(
         postDelayed(poll, if (delay in 1..14999) delay + 100 else 15000)
     }
 
-    private fun request(input: JSONObject = JSONObject().put("op", "list")) {
+    private fun request(input: JSONObject = JSONObject().put("op", "list"), background: Boolean = false) {
         if (!active || writing) return
         removeCallbacks(poll)
         val ticket = ++serial
@@ -155,7 +158,16 @@ internal class CalendarPanel(
                     return@runOnUiThread
                 }
                 result.onSuccess {
+                    // Recreating the month grid during a tap can discard the click.
+                    // Still check the grant every poll and redraw at local midnight.
+                    val sameMonth = background && timeline == Timeline.MONTH &&
+                        drawnZone == ZoneId.systemDefault() && drawnDay == LocalDate.now() &&
+                        agenda?.getJSONArray("items")?.toString() == it.getJSONArray("items").toString()
                     agenda = it
+                    if (sameMonth) {
+                        schedulePoll()
+                        return@runOnUiThread
+                    }
                     controls()
                     if (mutation && (timeline != Timeline.MONTH || op == "timer")) {
                         show(Timeline.UPCOMING)
@@ -196,6 +208,8 @@ internal class CalendarPanel(
     private fun drawMonth(grid: AgendaMonth, counts: Map<LocalDate, Int>) {
         val fullDate = DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
         val today = LocalDate.now()
+        drawnDay = today
+        drawnZone = ZoneId.systemDefault()
         val heading = grid.first.format(DateTimeFormatter.ofPattern("LLLL uuuu"))
         fun arrow(text: String, description: String, step: Long) = control(text) {
             showDate(grid.move(step))
@@ -451,6 +465,7 @@ internal class CalendarPanel(
     }
 
     private fun compose(item: JSONObject? = null) {
+        val creationId = "${System.currentTimeMillis()}-${Random.nextInt(1_000_000_000)}"
         val fields = LinearLayout(host).apply {
             orientation = VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(10))
@@ -538,7 +553,8 @@ internal class CalendarPanel(
             val change = JSONObject().put("title", name).put("repeat", repeat())
                 .put("condition", condition()).put("missed", missed())
             if (item == null) {
-                change.put("op", "add").put("kind", checkNotNull(kind)()).put("at", at.timeInMillis)
+                change.put("op", "add").put("creationId", creationId)
+                    .put("kind", checkNotNull(kind)()).put("at", at.timeInMillis)
             } else {
                 // Keep the reference the user reviewed even if a poll has returned
                 // a newer revision. Home rejects stale writes, never replay them.

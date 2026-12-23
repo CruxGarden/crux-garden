@@ -132,8 +132,11 @@ def offer(key, recheck, lifetime):
             os.chown(path, 0, tv.pw_gid)
             os.chmod(path, 0o660)
             listener.listen(4)
-            print(f'Choose Install for {key} in Home within three minutes.',
-                  'Ctrl+C cancels only before TV confirmation.', flush=True)
+            print(f'{MENU[key][1]} is ready for TV confirmation for three minutes.')
+            print('Leave this command running. Press Ctrl+Alt+F1 to return to Home.')
+            print('Choose Check approval or Check again, then Install and confirm.')
+            print('Ctrl+C cancels only before TV confirmation.')
+            print('Afterwards, press Ctrl+Alt+F2 and sign out.', flush=True)
             peer = serve(listener, tv.pw_uid, key, recheck)
             if peer is not None:
                 return lifetime.enter_context(peer)
@@ -261,21 +264,38 @@ def space_summary(rows):
 def review(key, lines, *, numbered=False):
     # Terminal escapes, bidi controls and embedded newlines from metadata
     # must never be able to redraw or impersonate the administrator prompt.
-    page = 0
-    for line in lines:
-        for text in textwrap.wrap(ascii(line)[1:-1], 72):
-            if page == 15:
-                if input('Enter for more, anything else cancels > '):
-                    return False
-                page = 0
-            print('  ' + text)
-            page += 1
-    print('Anyone using Home can accept this single system install for three minutes.')
-    print('No client will open automatically. Accounts and saves can be shared on this TV.')
     number, label = MENU[key]
-    print(f'Reviewed app {number}  {label} ({CLIENTS[key]})')
     confirm = 'INSTALL ' + (number if numbered else key)
-    return input(f'Type {confirm} to approve, anything else cancels > ') == confirm
+    columns, height = shutil.get_terminal_size()
+    width = max(1, min(columns - 1, 96))
+    body = [text for line in lines for text in textwrap.wrap(ascii(line)[1:-1], max(1, width - 2))]
+    warning = [
+        'Anyone using Home can accept this single system install for three minutes.',
+        'No client opens automatically. Accounts and saves can be shared on this TV.',
+        f'Reviewed app {number}  {label} ({CLIENTS[key]})',
+    ]
+    footer = [text for line in warning for text in textwrap.wrap(line, width)]
+    # Use fixed boundaries for this review so going back shows exactly the
+    # same lines. Reserve space for the heading, warnings, controls and input.
+    size = max(1, height - len(footer) - 4)
+    pages = max(1, (len(body) + size - 1) // size)
+    page = 0
+    while True:
+        print(f'{label}  |  Page {page + 1} of {pages}')
+        for text in body[page * size:(page + 1) * size]:
+            print('  ' + text)
+        last = page == pages - 1
+        if last:
+            for text in footer:
+                print(text)
+        print(('P for previous page. ' if page else '') + 'Any other input cancels.')
+        answer = input(f'Type {confirm} to approve > ' if last else 'Enter for next page > ')
+        if page and answer in ('p', 'P'):
+            page -= 1
+        elif not last and answer == '':
+            page += 1
+        else:
+            return last and answer == confirm
 
 
 def install(key, *, numbered=False):

@@ -49,7 +49,11 @@ void MacAlerts::toggle() {
 }
 
 void MacAlerts::schedule(const QJsonArray &seconds,bool sound) {
-    if (status!="enabled" || seconds.isEmpty() || seconds.size()>limit) return;
+    if (status!="enabled" || seconds.size()>limit) return;
+    // A clean export may arrive before the first successful Calendar read.
+    // Clear leftover slots even when this shorter plan has no deadlines.
+    calendarReady();
+    if (seconds.isEmpty()) return;
     auto calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
     calendar.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
     auto center=alertCenter();

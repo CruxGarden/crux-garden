@@ -359,7 +359,10 @@ export function Household({ token }: { token: string }) {
           edit(undefined);
           panel.current
             ?.querySelectorAll('form')
-            .forEach((form) => form.reset());
+            .forEach((form) => {
+              delete form.dataset.creationId;
+              form.reset();
+            });
           report('');
           notify(undefined);
         }}
@@ -462,6 +465,12 @@ export function Household({ token }: { token: string }) {
                         return;
                       }
                       data.delete('at');
+                      // One save receipt per draft, even if the owner committed
+                      // the first request but its response never arrived.
+                      if (!editing) {
+                        form.dataset.creationId ??=
+                          Date.now() + '-' + crypto.getRandomValues(new Uint32Array(1))[0];
+                      }
                       const change = editing
                         ? {
                             op: 'edit',
@@ -470,7 +479,7 @@ export function Household({ token }: { token: string }) {
                             revision: editing.revision,
                             ...(localValue(editing.at) === when ? {} : { at }),
                           }
-                        : { op: 'add', at };
+                        : { op: 'add', at, creationId: form.dataset.creationId };
                       if (
                         await run('agenda', {
                           ...Object.fromEntries(data),
@@ -479,6 +488,7 @@ export function Household({ token }: { token: string }) {
                       ) {
                         if (month) setDay(new Date(at));
                         edit(undefined);
+                        delete form.dataset.creationId;
                         form.reset();
                         form.closest('details')?.removeAttribute('open');
                       }

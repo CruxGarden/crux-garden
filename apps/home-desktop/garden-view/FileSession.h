@@ -355,7 +355,10 @@ public:
         if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
             const auto output=child.readAllStandardOutput().trimmed();
             const auto last=output.mid(output.lastIndexOf('\n')+1);
-            quitAlerts.schedule(QJsonDocument::fromJson(last).object()["quitAlerts"].toArray(),quitSound);
+            // Only an explicit empty plan can retire the previous session's
+            // slots. A missing or malformed export is not an empty Calendar.
+            const auto plan=QJsonDocument::fromJson(last).object().value("quitAlerts");
+            if (plan.isArray()) quitAlerts.schedule(plan.toArray(),quitSound);
         }
 #endif
     }

@@ -430,7 +430,7 @@ int main(int argc, char **argv) {
     context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
 #ifdef HOME_MAC_ALERTS
     if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
-        session.quitAlerts.connectOwner(session);
+        session.quitAlerts.connectOwner(session,args.contains("--silent"));
         if (!args.contains("--silent")) context->setContextProperty("macQuitAlerts",&session.quitAlerts);
     }
 #endif

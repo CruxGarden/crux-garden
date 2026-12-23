@@ -261,3 +261,47 @@ test('bounded history does not remove older pending reminders', async () => {
   assert.equal(updated.history.length, 200);
   assert.equal(updated.items.length, 255);
 });
+
+test('an uncertain save can be retried across edits, delivery and restart without making another schedule', async () => {
+  const { run, open, writes, at, fail } = fixture();
+  const draft = { ...reminder, creationId: '1234567890123-42' };
+  fail(true);
+  await assert.rejects(run(draft), /Disk full/);
+  fail(false);
+  const [saved, retry] = await Promise.all([run(draft), run(draft)]);
+  assert.deepEqual(saved, retry);
+  assert.equal(writes(), 1);
+  const [original] = saved.items;
+  const ref = ({ id, occurrence, revision }) => ({ id, occurrence, revision });
+  const renamed = await run({ op: 'edit', ...ref(original), title: 'Water roses' });
+  assert.deepEqual(await open()(draft), renamed);
+  await assert.rejects(run({ ...draft, title: 'Another reminder' }), /already saved/);
+  at(friday);
+  const due = await open()(draft);
+  assert.equal(due.due.length, 1);
+  assert.equal(due.due[0].title, 'Water roses');
+  const done = await run({ op: 'dismiss', ...ref(due.due[0]) });
+  assert.deepEqual(await open()(draft), done);
+  assert.equal(done.items.length, 0);
+  assert.equal(done.history.length, 1);
+  for (const response of [saved, due, done])
+    assert.doesNotMatch(JSON.stringify(response), /creationId|1234567890123-42|fingerprint/);
+  // Same content, deliberately submitted as a separate draft or in another profile.
+  assert.equal((await run({ ...draft, creationId: '1234567890123-43' })).items.length, 1);
+  assert.equal((await open('other')(draft)).items.length, 1);
+});
+
+test('creation receipts are private, bounded, and checked only with Calendar access', async () => {
+  const { run, writes } = fixture();
+  for (const creationId of [null, '', 1, {}, 'bad', '1-12345678901'])
+    await assert.rejects(run({ ...reminder, creationId }), /Invalid schedule/);
+  assert.equal(writes(), 0);
+  for (const [i, kind] of ['event', 'task', 'reminder'].entries()) {
+    const draft = { ...reminder, kind, creationId: '1234-' + i };
+    const expected = await run(draft);
+    await assert.rejects(run(draft, () => false), /access ended/);
+    assert.deepEqual(await run({ ...draft, repeat: 'none' }), expected);
+    await assert.rejects(run({ ...draft, at: friday + minute }), /already saved/);
+  }
+  assert.equal(writes(), 3);
+});

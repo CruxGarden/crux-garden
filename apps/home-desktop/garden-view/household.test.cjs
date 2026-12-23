@@ -95,8 +95,11 @@ test('native and browser use the same persisted owner agenda across restarts', a
     kind: 'reminder',
     at: Date.now() - 60_000,
     title: 'Feed the birds',
+    creationId: '1709000000000-1',
   };
   const initial = await native('agenda', start);
+  assert.deepEqual(await web('agenda', start), initial);
+  assert.doesNotMatch(JSON.stringify(initial), /creation|fingerprint|1709000000000-1/);
   const [{ id, occurrence }] = initial.due;
   assert.deepEqual(await web('agenda', list), initial);
   assert.deepEqual(await native('agenda', { op: 'tick' }), {
@@ -129,6 +132,7 @@ test('native and browser use the same persisted owner agenda across restarts', a
   );
   const series = await web('agenda', {
     ...start,
+    creationId: '1709000000000-3',
     kind: 'task',
     repeat: 'daily',
   });
@@ -287,12 +291,16 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   );
   assert.deepEqual(await call('/api/shelf', token, { op: 'create' }), denied);
   assert.deepEqual(await call('/api/agenda', token), denied);
-  const result = await agenda({
+  const draft = {
     op: 'add',
+    creationId: '1709000000000-2',
     kind: 'task',
     title: 'Water herbs',
     at: Date.now() - 1000,
-  });
+  };
+  const result = await agenda(draft);
+  assert.deepEqual(await agenda(draft), result);
+  assert.doesNotMatch(result.body, /creation|fingerprint|1709000000000-2/);
   assert.equal(result.status, 200);
   assert.deepEqual(JSON.parse(result.body), await native('agenda', list));
   const [{ id, occurrence }] = JSON.parse(result.body).due;
@@ -303,6 +311,7 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.equal((await web('agenda', list)).history.length, 1);
   await web('devices', { ...grant, enabled: false });
   assert.deepEqual(await agenda(), denied);
+  assert.deepEqual(await agenda(draft), denied);
   assert.equal((await call('/api/shelf', token)).status, 200);
   await restart();
   assert.deepEqual(await agenda(), denied);

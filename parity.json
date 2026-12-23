@@ -111,6 +111,20 @@
     },
     {
       "feature": "calendar",
+      "level": "pair",
+      "target": "ios->desktop",
+      "environment": "SwiftUI iPhone simulator with a temporary Home calendar across two months",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
+      "level": "pair",
+      "target": "android->desktop",
+      "environment": "Kotlin Android emulator with a temporary Home calendar across two months",
+      "command": ["python3", "-B", "tools/parity/household_pair.py"]
+    },
+    {
+      "feature": "calendar",
       "level": "logic",
       "target": "android",
       "environment": "Kotlin local dates on JVM",

@@ -17,6 +17,8 @@ final class NavigationTests: XCTestCase {
 
   @MainActor func testHome() async throws {
     let app = XCUIApplication()
+    let calendarOnly = "FIXTURE_CALENDAR" == "1"
+    if calendarOnly { app.launchEnvironment["TZ"] = "UTC" }
     app.launch()
     func tap(_ label: String) throws {
       let button = app.buttons[label].firstMatch
@@ -39,6 +41,54 @@ final class NavigationTests: XCTestCase {
       }
     }
     try await pair("invite")
+    if calendarOnly {
+      _ = try await step("calendar-view")
+      try tap("Calendar")
+      try tap("Month")
+      func days(_ value: String) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "value == %@", value))
+      }
+      func selectedCount(_ cell: XCUIElement) throws -> Int {
+        guard cell.isSelected, let value = cell.value as? String,
+          let first = value.split(separator: " ").first, let count = Int(first)
+        else { throw NSError(domain: "Selected calendar count missing", code: 1) }
+        return count
+      }
+      let empty = days("0 items")
+      func selectedDate() throws -> String {
+        guard let day = empty.allElementsBoundByIndex.first(where: { $0.isSelected })
+        else { throw NSError(domain: "Selected calendar date missing", code: 1) }
+        return day.label
+      }
+      XCTAssertTrue(empty.firstMatch.waitForExistence(timeout: 8))
+      let initial = try selectedDate()
+      let pairDay = days("2 items").element
+      pairDay.tap()
+      let first = try selectedCount(pairDay)
+      XCTAssertTrue(app.staticTexts["Prepare lanterns"].waitForExistence(timeout: 8))
+      if !app.staticTexts["Light lanterns"].isHittable { app.swipeUp() }
+      XCTAssertTrue(app.staticTexts["Light lanterns"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.staticTexts["Collect lanterns"].exists)
+      if !app.buttons["Next month"].isHittable { app.swipeDown() }
+      try tap("Next month")
+      let one = days("1 item").element
+      one.tap()
+      let second = try selectedCount(one)
+      XCTAssertTrue(app.staticTexts["Collect lanterns"].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.staticTexts["Prepare lanterns"].exists)
+      let vacant = empty.element(boundBy: 2)
+      vacant.tap()
+      let third = try selectedCount(vacant)
+      XCTAssertTrue(app.staticTexts["No items on this day in the current agenda."].waitForExistence(timeout: 8))
+      XCTAssertFalse(app.staticTexts["Collect lanterns"].exists)
+      try tap("Today")
+      let restored = try selectedDate() == initial
+      let result = XCTAttachment(string: "[\(first),\(second),\(third),\(restored)]")
+      result.name = "calendar-ui"
+      result.lifetime = .keepAlways
+      add(result)
+      return
+    }
     let library = XCTAttachment(screenshot: app.screenshot())
     library.name = "library"
     library.lifetime = .keepAlways

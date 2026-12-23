@@ -7,10 +7,13 @@ import tempfile
 
 
 @contextmanager
-def paired_owner(runtime):
+def paired_owner(runtime, *, calendar_only=False):
     fixture = Path(__file__).parent / 'probes/files/linked.cjs'
     with tempfile.TemporaryDirectory(prefix='paired-home-') as profile:
-        with subprocess.Popen(['node', fixture, Path(runtime).resolve(), profile],
+        args = ['node', fixture, Path(runtime).resolve(), profile]
+        if calendar_only:
+            args.append('--calendar-only')
+        with subprocess.Popen(args,
                               text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as host:
             try:
                 for line in host.stdout:
@@ -19,7 +22,7 @@ def paired_owner(runtime):
                         yield Owner(int(port), key)
                         output, _ = host.communicate('check\n', timeout=15)
                         if host.returncode:
-                            raise RuntimeError('Home could not verify the final note')
+                            raise RuntimeError('Home could not verify the paired trial')
                         for result in output.splitlines():
                             if result.startswith('HOUSEHOLD_PAIR '):
                                 print(result)

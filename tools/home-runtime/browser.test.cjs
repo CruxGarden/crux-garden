@@ -895,9 +895,14 @@ test('interrupted Home reads retry in place without replaying writes or showing 
     reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(7000);
-  let posts = 0;
+  const writes = [];
   page.on('request', (r) => {
-    if (r.method() === 'POST') posts++;
+    if (r.method() !== 'POST') return;
+    const path = new URL(r.url()).pathname;
+    // The Calendar clock uses POST to check deadlines while Files is open.
+    // Ignore only this exact poll. Count every mutation, including replays.
+    if (path === '/api/agenda' && r.postDataJSON()?.op === 'tick') return;
+    writes.push(path);
   });
   const press = (name) =>
     page.getByRole('button', { name, exact: true }).click();
@@ -907,7 +912,13 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   await page.getByLabel('Note').fill('Still water');
   await press('Save');
   await page.getByText('Still water', { exact: true }).waitFor();
-  const writes = posts;
+  // Put a real read-only Calendar check inside this journey even when the
+  // runner finishes before the normal 15-second poll.
+  const tick = page.waitForResponse((r) =>
+    r.url().endsWith('/api/agenda') && r.request().postDataJSON().op === 'tick',
+  );
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal((await tick).status(), 200);
   async function interrupt(path, button) {
     await page.route('**/api/' + path + '*', (r) => r.abort(), { times: 1 });
     await press(button);
@@ -996,7 +1007,7 @@ test('interrupted Home reads retry in place without replaying writes or showing 
   await press('Atlas');
   await find.fill('');
   await page.getByText('Still water', { exact: true }).waitFor();
-  assert.equal(posts, writes);
+  assert.deepEqual(writes, ['/api/shelf']);
   await page.route('**/api/shelf*', (r) => r.fulfill({ status: 401 }));
   await page
     .getByText('Open this page again from Files in Crux Garden Home.')
@@ -1473,7 +1484,26 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
   await dialog
     .getByLabel('When')
     .fill(new Date(Date.now() - 60000).toISOString().slice(0, 16));
+  // Lose the first response after the owner commits, then save the same
+  // form again. A single due reminder must survive, without a second alert.
+  const lostSave = async (route) => {
+    if (route.request().postDataJSON().op !== 'add') return route.continue();
+    const first = await route.fetch();
+    assert.equal(first.status(), 200);
+    await route.abort();
+  };
+  await page.route('**/api/agenda', lostSave);
   await click('Save');
+  await dialog.getByText('Reconnect to Home', { exact: false }).waitFor();
+  await page.unroute('**/api/agenda', lostSave);
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/agenda') && r.request().postDataJSON().op === 'add',
+  );
+  await click('Save');
+  const retriedSave = await (await saved).json();
+  const receipt = [retriedSave.items.length, retriedSave.due.length, retriedSave.history.length];
+  assert.deepEqual(receipt, [1, 1, 1]);
+  console.log('HOUSEHOLD_UI ' + JSON.stringify({ 'retry-save': receipt }));
   await click('Snooze 10 min');
   await dialog.getByText('Snooze 10 min').waitFor({ state: 'hidden' });
   async function addSchedule(kind, title, when, repeat, days, missed) {

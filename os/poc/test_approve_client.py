@@ -134,9 +134,11 @@ class OfferTests(unittest.TestCase):
                 patch.object(approval.os, 'fchmod'), patch.object(approval.os, 'chown'), \
                 patch.object(approval.os, 'chmod'), patch.object(approval.os.path, 'lexists', return_value=False), \
                 patch.object(approval.fcntl, 'flock') as lock, patch.object(approval.socket, 'socket') as socket, \
-                patch.object(approval, 'serve', return_value=peer), redirect_stdout(io.StringIO()):
+                patch.object(approval, 'serve', return_value=peer), redirect_stdout(io.StringIO()) as screen:
             with ExitStack() as lifetime:
                 self.assertIs(approval.offer('jellyfin', Mock(), lifetime), peer)
+                for text in ('Jellyfin Desktop', 'Ctrl+Alt+F1', 'Check approval', 'Install', 'Ctrl+Alt+F2'):
+                    self.assertIn(text, screen.getvalue())
                 socket.return_value.__exit__.assert_called_once()
                 (directory / 'offer').unlink.assert_called_once_with()
                 lock.assert_called_once_with(42, approval.fcntl.LOCK_EX | approval.fcntl.LOCK_NB)
@@ -497,6 +499,38 @@ class ApprovalTests(unittest.TestCase):
                                  answer == 'INSTALL jellyfin')
             self.assertNotIn('\x1b', output.getvalue())
             self.assertNotIn('\u202e', output.getvalue())
+
+    def test_small_console_can_revisit_permissions_before_approval(self):
+        lines = [f'Permission {i:02}' for i in range(28)] + ['x' * 90]
+        pages = []
+
+        def read(prompt):
+            page = screen.getvalue()
+            screen.seek(0)
+            screen.truncate()
+            self.assertLessEqual(len(page.splitlines()) + 1, 16)
+            self.assertTrue(all(len(line) < 48 for line in page.splitlines()))
+            self.assertIn('Jellyfin Desktop', page)
+            pages.append(page)
+            if 'INSTALL' in prompt:
+                self.assertIn(APP, page)
+                return 'P' if pages.count(pages[-1]) == 1 else 'INSTALL 4'
+            return ''
+
+        with patch.object(approval.shutil, 'get_terminal_size', return_value=os.terminal_size((48, 16))), \
+                redirect_stdout(io.StringIO()) as screen, patch('builtins.input', side_effect=read):
+            self.assertTrue(approval.review('jellyfin', lines, numbered=True))
+        self.assertGreater(len(pages), 4)
+        self.assertEqual(pages[-4:-2], pages[-2:])
+        body = [line[2:] for page in pages[:-2] for line in page.splitlines() if line.startswith('  ')]
+        self.assertEqual(''.join(body), ''.join(lines))
+
+    def test_early_confirmation_cannot_skip_review_pages(self):
+        with patch.object(approval.shutil, 'get_terminal_size', return_value=os.terminal_size((80, 24))), \
+                patch('builtins.input', return_value='INSTALL 4') as ask, redirect_stdout(io.StringIO()):
+            self.assertFalse(approval.review('jellyfin', ['permissions'] * 100, numbered=True))
+        ask.assert_called_once()
+        self.assertNotIn('INSTALL', ask.call_args.args[0])
 
     def test_no_root_or_shared_tv_or_pipe(self):
         for effective, origin, tty in ((UID, '101', True), (0, str(UID), True),

@@ -2,6 +2,7 @@
   "title": "Manage the household calendar, lights and thermostats",
   "goal": "Use the Home owner to keep schedules and confirm device changes. Use an isolated Home Assistant fixture, with separate household permissions from Files.",
   "criteria": [
+    {"id":"AC-household-20","level":"ui","require":["web"],"test":"retry-save","expect":"Lose the response after Home saves a reminder, retry the same draft and check for one active item, one delivery and one history entry.","expected":[1,1,1]},
     {"id":"AC-household-19","level":"pair","require":["ios->desktop","android->desktop"],"test":"calendar-month","expect":"Find the paired task in Month. Check the next month is empty, return to Today, complete the task on its marked date and verify Home recorded completion.","expected":[1,0,1]},
     {"id":"AC-household-1","level":"logic","require":["desktop"],"test":"due","expect":"A due reminder survives reopening exactly once. Snooze keeps the same occurrence. Dismiss removes the reminder.","expected":[1,1,0,1,0,"dismissed"]},
     {"id":"AC-household-2","level":"logic","require":["desktop"],"test":"thermostat","expect":"Recognize the user's 70 degree request locally. Leave unspecified scale and device open until review. Send only a single confirmed target and verify it.","expected":[70,"","",0,"climate.hall",70,"heat",1]},

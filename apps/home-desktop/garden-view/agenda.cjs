@@ -1,5 +1,5 @@
 const { timerRequest } = require('./GyroRequests.js');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 // Run through Home's storage owner. A single bounded setting commits an
 // occurrence transition and its receipt together, including across restart.
@@ -18,7 +18,7 @@ const actions = {
   tick: [],
   reviewTimer: ['text'],
   timer: ['seconds', 'nonce'],
-  add: ['kind', ...editable],
+  add: ['kind', 'creationId', ...editable],
   edit: [...reference, ...editable],
   complete: reference,
   dismiss: reference,
@@ -38,7 +38,7 @@ const title = (value) =>
   !/[\p{Cc}\u2028\u2029]/u.test(value);
 const duration = (seconds) =>
   Number.isInteger(seconds) && seconds >= 1 && seconds <= 86400;
-const timerNonce = (value) =>
+const requestNonce = (value) =>
   typeof value === 'string' && /^\d{1,16}-\d{1,10}$/.test(value);
 const validItem = (s) =>
   s &&
@@ -46,7 +46,7 @@ const validItem = (s) =>
   title(s.title) &&
   (s.timerSeconds === undefined ||
     (duration(s.timerSeconds) &&
-      timerNonce(s.nonce) &&
+      requestNonce(s.nonce) &&
       s.kind === 'reminder' &&
       s.repeat === 'none')) &&
   kinds.includes(s.kind) &&
@@ -131,6 +131,32 @@ function schedule(input) {
   return s;
 }
 
+// Keep an optional save receipt with the item and its bounded history.
+// A retry must still identify the original request after an edit or snooze.
+// Bind to normalized input only, never to a newly generated ID or due state.
+function addSchedule(state, input) {
+  const item = schedule(input);
+  if (input.creationId !== undefined) {
+    check(requestNonce(input.creationId));
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([item.kind, item.title, item.anchor, item.repeat,
+        item.condition, item.missed]))
+      .digest('hex');
+    const previous = [...state.items, ...state.history].find(
+      (row) => row.creation?.id === input.creationId,
+    );
+    if (previous) {
+      check(previous.creation.fingerprint === fingerprint,
+        'This draft was already saved. Refresh Calendar before making changes.');
+      return false;
+    }
+    item.creation = { id: input.creationId, fingerprint };
+  }
+  check(state.items.length < maxItems, 'Finish or cancel a schedule first.');
+  state.items.push(item);
+  return true;
+}
+
 function bump(s) {
   s.revision = (s.revision ?? 0) + 1;
   check(Number.isSafeInteger(s.revision));
@@ -150,6 +176,7 @@ function record(state, s, status, now) {
     occurrence: s.occurrence,
     at: now,
     state: status,
+    ...(s.creation ? { creation: s.creation } : {}),
     ...(s.nonce ? { nonce: s.nonce } : {}),
   });
   if (state.history.length > maxHistory) state.history.length = maxHistory;
@@ -331,7 +358,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     if (input.op === 'timer') {
       const { seconds, nonce } = input;
       check(
-        duration(seconds) && timerNonce(nonce),
+        duration(seconds) && requestNonce(nonce),
         'Choose a duration up to 24 hours.',
       );
       // The same confirmation may arrive twice after a slow response or reconnect.
@@ -358,18 +385,15 @@ function createAgenda({ db, profile, now = Date.now }) {
         changed = true;
       }
     } else if (input.op === 'add') {
-      check(
-        state.items.length < maxItems,
-        'Finish or cancel a schedule first.',
-      );
-      state.items.push(schedule(input));
-      evaluate(state, stamp);
-      changed = true;
+      if (addSchedule(state, input)) {
+        evaluate(state, stamp);
+        changed = true;
+      }
     } else if (!poll) changed = change(state, input, stamp) || changed;
     if (changed) await db.putSetting(key, JSON.stringify(state));
     check(allowed(), 'Calendar access ended.');
     const items = state.items
-      .map(({ anchor, previous, edited, nonce, ...item }) => ({
+      .map(({ anchor, previous, edited, nonce, creation, ...item }) => ({
         ...item,
         revision: item.revision ?? 0,
       }))
@@ -377,7 +401,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     return {
       items,
       due: items.filter((s) => s.due),
-      history: state.history.map(({ nonce, ...item }) => item),
+      history: state.history.map(({ nonce, creation, ...item }) => item),
     };
   }
   // Concurrent timer and button calls on the same owner must not race.

@@ -10,6 +10,9 @@ import tempfile
 from contextlib import contextmanager
 
 
+calendar_only = os.environ.get("GARDEN_CALENDAR_TRIAL") == "1"
+
+
 @contextmanager
 def project(runtime):
     if not runtime:
@@ -26,9 +29,10 @@ def project(runtime):
         sample.mkdir(parents=True)
         shutil.copy("apps/home-desktop/garden-view/sample.json", sample)
         test = Path(__file__).parent / "probes/files/PairedTests.swift"
-        with paired_owner(runtime) as owner:
+        with paired_owner(runtime, calendar_only=calendar_only) as owner:
             (ios / "trial/NavigationTests.swift").write_text(
-                test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key))
+                test.read_text().replace("FIXTURE_PORT", str(owner.port)).replace("FIXTURE_KEY", owner.key)
+                .replace("FIXTURE_CALENDAR", str(int(calendar_only))))
             yield ios / "trial/GardenTrial.xcodeproj"
 
 
@@ -78,19 +82,23 @@ def main():
                    "lighting-Dawn", "lighting-Daylight", "lighting-Twilight",
                    "lighting-Midnight", "lighting-Night",
                    "weather-Snow", "weather-Clear", "atlas-detail"}
+    if runtime and calendar_only:
+        pending = {"calendar-ui"}
     for test in json.loads((screens / "manifest.json").read_text()):
         for attachment in test["attachments"]:
             name = attachment["suggestedHumanReadableName"].split("_")[0]
             if name in pending:
                 source = screens / attachment["exportedFileName"]
-                if name == "calendar-counts":
+                if name == "calendar-ui":
+                    print("CALENDAR_UI " + json.dumps(json.loads(source.read_text())))
+                elif name == "calendar-counts":
                     print("HOUSEHOLD_MONTH " + json.dumps(json.loads(source.read_text())))
                 else:
                     shutil.copyfile(source, output / f"{name}.png")
                 pending.remove(name)
     if pending:
         raise RuntimeError(f"Missing navigation screenshots: {sorted(pending)}")
-    if runtime:
+    if runtime and not calendar_only:
         with tempfile.TemporaryDirectory(prefix="lighting-check-") as scratch:
             check = Path(scratch) / "lighting"
             run("xcrun", "swiftc", "-O", "apps/home-ios/tests/LightingCheck.swift", "-o", check)

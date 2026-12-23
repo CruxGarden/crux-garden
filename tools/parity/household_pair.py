@@ -1,4 +1,4 @@
-"""Collect disposable owner observations and the mobile month view's marked-day counts."""
+"""Collect paired journeys or run --calendar-ui ios|android on a simulator host."""
 import json
 from pathlib import Path
 import re
@@ -10,7 +10,8 @@ from probes import run
 
 
 def observe(work, target):
-    client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
+    calendar_only = target in ('ios', 'android')
+    client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     kit = work / 'kit'
     run('apps/home-desktop/source-kit', kit)
     run('node', 'tools/home-runtime/build.mjs', kit / 'src')
@@ -19,6 +20,7 @@ def observe(work, target):
     try:
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
+                     GARDEN_CALENDAR_TRIAL='1' if calendar_only else '0',
                      **{f'GARDEN_{client.upper()}_OUTPUT': str(work / 'trial')})
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         # Preserve a source line for a simulator assertion without exposing
@@ -31,10 +33,20 @@ def observe(work, target):
             if match:
                 where = f' at PairedTests.swift line {match[1]}'
         if client == 'android':
-            match = re.search(r'android-trial[.]py", line ([0-9]{1,5}), in connected\b', str(error))
+            match = re.search(r'android-trial[.]py", line ([0-9]{1,5}), in (?:connected|calendar_view)\b', str(error))
             if match:
                 where = f' at android-trial.py line {match[1]}'
         raise RuntimeError(f'{client} paired trial failed{where}. Run the native trial locally for diagnostics.') from None
+    if calendar_only:
+        records = [line.removeprefix('CALENDAR_UI ') for line in output.splitlines()
+                   if line.startswith('CALENDAR_UI ')]
+        if len(records) != 1:
+            raise ValueError('Expected one native Calendar UI observation')
+        values = json.loads(records[0])
+        if (not isinstance(values, list) or len(values) != 4 or type(values[3]) is not bool or
+                any(type(count) is not int or count < 0 for count in values[:3])):
+            raise ValueError('Invalid native Calendar UI observation')
+        return {'calendar-month': values}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()
                if line.startswith('HOUSEHOLD_PAIR ')]
     if len(records) != 1:
@@ -52,8 +64,29 @@ def observe(work, target):
     return data
 
 
+def check_calendar(work, client):
+    # Hosted CI selects all single-client suites without a simulator SDK.
+    # Use the same acceptance value on a prepared host, never a cached report.
+    feature = Path(__file__).resolve().parents[2] / 'parity/features/calendar.json'
+    criterion, = [row for row in json.loads(feature.read_text())['criteria']
+                  if row['id'] == 'AC-calendar-1' and row['level'] == 'ui']
+    actual = observe(work, client)[criterion['test']]
+    if actual != criterion['expected']:
+        raise ValueError(f'{client} {criterion["id"]} mismatch: {actual}')
+    return {criterion['test']: actual}
+
+
 if __name__ == '__main__':
-    request = json.load(sys.stdin)
     with tempfile.TemporaryDirectory(prefix='paired-parity-') as scratch:
-        data = observe(Path(scratch), request['target'])
-        print(json.dumps({name: data[name] for name in request['tests']}))
+        if len(sys.argv) == 3 and sys.argv[1] == '--calendar-ui' and sys.argv[2] in ('ios', 'android'):
+            print(json.dumps(check_calendar(Path(scratch), sys.argv[2])))
+        elif len(sys.argv) == 1:
+            request = json.load(sys.stdin)
+            if request['feature'] == 'calendar':
+                client = {'ios->desktop': 'ios', 'android->desktop': 'android'}[request['target']]
+                data = {'paired-month': observe(Path(scratch), client)['calendar-month']}
+            else:
+                data = observe(Path(scratch), request['target'])
+            print(json.dumps({name: data[name] for name in request['tests']}))
+        else:
+            raise SystemExit('Use --calendar-ui ios or --calendar-ui android')

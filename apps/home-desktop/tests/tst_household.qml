@@ -39,13 +39,15 @@ Item {
             connected:true,applied:1,failedIds:[],lights:[{id:"light.a",name:"Lamp",state:"off"}],
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
-        }:data.op==="edit" && editError ? {error:editError}:{items:schedules,due,history:[]}))
+        }:["edit","add"].includes(data.op) && editError ? {error:editError}:{items:schedules,due,history:[]}))
         return true
     }
     Household { id:panel; host:root; session:root; allowTimerSounds:!root.muted && !root.silent }
     QtObject {
         id:alerts
         property string state:"off"
+        property double armedAt:0
+        function calendarReady() { armedAt=panel.nextDeadline }
         function toggle() { state=state==="enabled"?"off":"enabled" }
     }
     SignalSpy { id:bell; target:panel; signalName:"timerCompleted" }
@@ -60,6 +62,41 @@ Item {
             root.muted=false;root.silent=false;bell.clear()
         }
         function timer(id,at,due=false) { return {id,at,due,timerSeconds:30,title:"Tea",kind:"reminder",repeat:"none"} }
+        function test_firstCalendarReadAfterRetry() {
+            const row=control("afterQuit")
+            row.alerts=alerts
+            alerts.armedAt=-1
+            try {
+                root.holdPoll=true
+                panel.refreshDue()
+                const stale=panel.pollId
+                root.linked=false
+                root.linked=true
+                root.householdReply(stale,{count:0})
+                compare(alerts.armedAt,-1)
+                panel.send({op:"list"})
+                const priorList=panel.request
+                verify(priorList!=="")
+                root.linked=false
+                root.linked=true
+                root.householdReply(priorList,{items:[],due:[]})
+                compare(alerts.armedAt,-1)
+                panel.calendarPulse()
+                root.householdReply(panel.pollId,{error:"Unavailable"})
+                compare(alerts.armedAt,-1)
+                panel.calendarPulse()
+                verify(panel.pollId!=="")
+                const now=Date.now()
+                const at=now+60000
+                // A reminder already due at the first read belongs to macOS.
+                root.householdReply(panel.pollId,{count:1,timers:[timer("past",now-100,true),timer("future",at)]})
+                compare(alerts.armedAt,at)
+                compare(bell.count,0)
+                panel.updateTimers([timer("future",at,true)],at)
+                panel.updateTimers([timer("future",at,true)],at+1)
+                compare(bell.count,1)
+            } finally { row.alerts=null }
+        }
         function test_optInAfterQuit() {
             root.muted=true
             panel.present("calendar")
@@ -382,6 +419,27 @@ Item {
             findChild(panel.contentItem,"switch_light.a").click()
             compare(root.changes[0],{op:"setLight",id:"light.a",on:true})
             ready()
+        }
+        function test_lostSaveUsesSameReceipt(){
+            panel.present("calendar")
+            ready()
+            control("newSchedule").click()
+            control("scheduleTitle").text="Fern"
+            root.editError="No reply"
+            control("saveSchedule").click()
+            ready()
+            verify(panel.adding)
+            const receipt=root.changes[0].creationId
+            verify(/^\d+-\d+$/.test(receipt))
+            root.editError=""
+            control("saveSchedule").click()
+            ready()
+            compare(root.changes[1].creationId,receipt)
+            control("newSchedule").click()
+            control("scheduleTitle").text="Fern"
+            control("saveSchedule").click()
+            ready()
+            verify(root.changes[2].creationId!==receipt)
         }
         function test_agenda(){
             panel.present("calendar")

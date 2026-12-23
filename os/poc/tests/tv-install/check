@@ -83,11 +83,13 @@ def confirm(*, interrupted):
         env['CRUX_PRIVATE_INSTALL_FAILURE'] = '1'
 
     def consent(prompt):
+        if 'INSTALL heroic' not in prompt:
+            return ''  # Advance review pages before simulating owner consent.
         # Lose the source after resolution. The TV must see FAILED before
         # any retry, even though an owner and a viewer both said yes.
         if interrupted:
             repo.rename(repo.with_name('offline'))
-        return 'INSTALL heroic' if 'INSTALL heroic' in prompt else ''
+        return 'INSTALL heroic'
 
     # The TV user must independently discover and accept the offer.
     process = subprocess.Popen(['/bin/bash', '-ec', '''

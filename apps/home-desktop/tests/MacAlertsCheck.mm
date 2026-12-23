@@ -75,9 +75,20 @@ int main(int argc,char **argv) {
                 owner.setReady(false);
                 if (fixture.removals || reopened.state()!="off") return app.exit(9);
                 owner.setReady(true);
+                // A handshake alone cannot arm the in-app deadlines. Even
+                // a successful open may fail before the first Calendar read.
+                if (fixture.removals) return app.exit(11);
+                owner.setReady(false);
+                reopened.calendarReady();
+                if (fixture.removals) return app.exit(12);
+                owner.setReady(true);
+                if (fixture.removals) return app.exit(13);
+                reopened.calendarReady();
                 if (fixture.removals!=1 || fixture.cancelled.count!=32) return app.exit(4);
+                reopened.calendarReady();
                 owner.setReady(false);
                 owner.setReady(true);
+                reopened.calendarReady();
                 if (fixture.removals!=1) return app.exit(10);
                 for (int i=0;i<2;++i) {
                     auto request=fixture.requests[i];
@@ -87,6 +98,16 @@ int main(int argc,char **argv) {
                         ![request.content.body isEqual:@"A timer or reminder is due."] ||
                         request.content.sound || request.content.userInfo.count) return app.exit(5);
                 }
+                MacAlerts silent;
+                silent.connectOwner(owner,true);
+                owner.setReady(false);
+                if (fixture.removals!=1) return app.exit(14);
+                owner.setReady(true);
+                if (fixture.removals!=2) return app.exit(15);
+                alerts.connectOwner(owner);
+                owner.setReady(true);
+                alerts.schedule({},false);
+                if (fixture.removals!=3) return app.exit(16);
                 alerts.toggle();
             } else if (phase==2 && alerts.state()=="off") {
                 alerts.schedule(times,false);

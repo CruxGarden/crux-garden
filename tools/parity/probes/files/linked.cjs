@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  const calendarOnly = process.argv[4] === '--calendar-only';
   // Advance only this disposable owner process, never a phone or the system clock.
   const realNow = Date.now;
   let offset = 0;
@@ -120,7 +121,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; i <= 98; i++) {
+    for (let i = 1; !calendarOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -396,6 +397,31 @@ async function main() {
       ],
       ['revoke-history', () => revoke('Reader')],
     ];
+    if (calendarOnly) {
+      // The short UI trial uses UTC only on the disposable phone and in
+      // this fixture. Keep the full paired task and its history unmodified.
+      const now = new Date();
+      const at = (month, day, hour) =>
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + month, day, hour);
+      const first = now.getUTCDate() === 12 ? 10 : 12;
+      steps.splice(1, steps.length - 1, [
+        'calendar-view',
+        async () => {
+          const { devices } = await api('devices');
+          assert.equal(devices.length, 1);
+          const [phone] = devices;
+          assert.ok(!phone.calendar);
+          for (const [title, time] of [
+            ['Prepare lanterns', at(0, first, 11)],
+            ['Light lanterns', at(0, first, 15)],
+            ['Collect lanterns', at(1, 14, 12)],
+          ]) {
+            await api('agenda', { op: 'add', kind: 'task', title, at: time });
+          }
+          await api('devices', { op: 'calendar', id: phone.id, enabled: true });
+        },
+      ]);
+    }
     let pending = false;
     control.on('request', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
@@ -438,6 +464,12 @@ async function main() {
           devices.map((d) => d.name),
           ['Trial'],
         );
+        if (calendarOnly) {
+          assert.ok(devices[0].calendar);
+          const { items } = await api('agenda', { op: 'list' });
+          assert.equal(items.length, 3);
+          return;
+        }
         assert.ok(concurrentEdit);
         assert.ok(!(await concurrentEdit).error);
         const row = (await api('shelf')).items.find((i) => i.id === note.focus);
