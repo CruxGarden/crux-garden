@@ -81,7 +81,7 @@ struct PendingAccessTrial: App {
           review: { _, _ in await owner.reviewLight() })
       } else {
         PairedCalendar(
-          style: .night, request: { try await owner.calendar($0) },
+          style: .night, showDueCount: .constant(false), request: { try await owner.calendar($0) },
           review: { _ in await owner.reviewTimer() })
       }
     }

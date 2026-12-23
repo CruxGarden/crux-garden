@@ -106,8 +106,12 @@ def observe(work, target, *, review_only=False, lighting_only=False, files=False
         due = single(output, 'CALENDAR_DUE ')
         if len(due) != 3 or any(type(n) is not int or n < 0 for n in due):
             raise ValueError('Invalid Calendar due observation')
+        counts = single(output, 'CALENDAR_COUNT ')
+        if (len(counts) != 4 or type(counts[3]) is not bool or
+                any(type(n) is not int or not 0 <= n <= 256 for n in counts[:3])):
+            raise ValueError('Invalid Calendar count observation')
         return {'calendar-month': values, 'paired-retry': retry, 'paired-snooze': snooze,
-                'paired-skipped': skipped, 'paired-due': due}
+                'paired-skipped': skipped, 'paired-due': due, 'paired-count': counts}
     if review_only:
         return {'review-revocation': review_result(output)}
     records = [line.removeprefix('HOUSEHOLD_PAIR ') for line in output.splitlines()

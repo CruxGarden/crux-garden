@@ -18,7 +18,7 @@ def observe(work, feature):
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
         "household": "^Calendar|^Appliance access",
-        "household-controls": "^Gyro speech|^Calendar and Smart Home",
+        "household-controls": "^Gyro speech|^Calendar and Smart Home|^Home uses Qt surfaces",
         "weather": "^Weather follows",
     }[feature]
     prefix = {

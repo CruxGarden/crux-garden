@@ -467,7 +467,7 @@ C.Popup {
         id:field
         padding:10*panel.u
         font.family:outfitFamily; font.pixelSize:16*panel.u
-        color:panel.host.ink; placeholderTextColor:panel.host.quietInk
+        color:background.ink; placeholderTextColor:background.secondary
         Accessible.name:placeholderText
         background:ControlFrost { bright:false; resting:true; mood:panel.host.finishColors; keyboard:field.activeFocus }
     }

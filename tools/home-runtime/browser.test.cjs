@@ -515,14 +515,28 @@ test('Home uses Qt surfaces for every light and weather, dialogs and control sta
       ]);
       await page.keyboard.press('Escape');
       await sheet.waitFor({ state: 'hidden' });
-      // Escape restores keyboard focus to Calendar. Leave it at rest
-      // before sampling the header in the next weather condition.
+      await button('Smart Home').click();
+      const setup = page.getByRole('dialog', { name: 'Smart Home' });
+      await setup.waitFor();
+      await page.mouse.move(1, 1);
+      const inspect = button('Check lights and thermostats');
+      await setup.getByLabel('Access token').focus();
+      assert.deepEqual(await colors(setup), [rgb(expected.panel), rgb(expected.ink)]);
+      assert.deepEqual(await colors(inspect), [rgb(expected.rest), rgb(expected.ink)]);
+      await page.keyboard.press('Tab');
+      assert.deepEqual(await colors(inspect), [rgb(expected.active), rgb(expected.activeInk)]);
+      await page.keyboard.press('Escape');
+      await setup.waitFor({ state: 'hidden' });
+      // Return the header to rest before the next weather condition.
       await weather.focus();
       checkedSurfaces.add(period + '-' + condition);
     }
   }
   t.diagnostic(
-    'HOUSEHOLD_UI ' + JSON.stringify({ 'agenda-colors': checkedSurfaces.size }),
+    'HOUSEHOLD_UI ' + JSON.stringify({
+      'agenda-colors': checkedSurfaces.size,
+      'smart-home-colors': checkedSurfaces.size,
+    }),
   );
   const snow = palettes.midnight.weather.snow;
   const calendar = button('Calendar');

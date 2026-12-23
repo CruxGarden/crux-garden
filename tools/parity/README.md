@@ -54,6 +54,8 @@ npm run --silent parity -- check --feature calendar --level pair --target 'ios->
 npm run --silent parity -- check --feature calendar --level pair --target 'android->desktop' --strict
 ```
 
+AC-calendar-11 checks an optional due count while browsing Files and Atlas. After observing two due items in both places, withdraw only Calendar on Home. The number must disappear. Restore the grant, reopen Calendar and check that the option stays off. Home checks that the schedules and their history did not change. The Swift and Kotlin tests in the [Parity workflow](../../.github/workflows/parity.yml) separately exercise stalled reads and expiry without a device.
+
 AC-calendar-8 on paired phones and AC-calendar-9 on desktop and web check the same three counts. Show due keeps both due titles, hides the future event and Show all restores the event once. The owner verifies the schedule and activity are unchanged. A separate snooze or external update empties the filtered list and leaves a way back. Only timers and reminders can request a chime. A phone deadline prompts a read while Calendar is open.
 
 AC-calendar-6 filters two skipped occurrences on each phone. Only one still has a later occurrence on Home. The trial opens its new date after a rename, verifies one item there and checks that the owner's agenda is unchanged.
@@ -478,6 +480,8 @@ to check the open Calendar panel and selected Agenda tab under those same
 20 conditions. The Qt fixture also checks the focused control at TV scale.
 The browser trial opens the dialog in Chromium to check the colors in its
 top layer alongside the Files panel.
+
+AC-household-controls-5 checks Smart Home setup under every light and weather combination. The desktop and TV fixtures move focus between the address, token and action. A field using the brighter focus fill must use the corresponding dark text for both input and placeholder. The browser keeps its editing outline and tests the focused button with Tab. The trial never submits credentials.
 
 The paired Calendar checks sample the panel, text and selected tab on each phone in clear Daylight. Restrict the sample to the Calendar heading and its controls so a match in the underlying Library cannot hide a regression. The desktop and browser Month tests exercise an owner-confirmed snooze across dates. The browser check sets its own clock twenty minutes behind Home and verifies the ten-minute delay and keyboard focus on the saved date.
 

@@ -294,6 +294,31 @@ def connected(runtime, screen):
                 return [first, second, third, True]
         return [first, second, third, False]
 
+    def calendar_badge(mode, visible):
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            nodes = [n.attrib for n in hierarchy().iter('node') if n.get('package') == PACKAGE]
+            # A missing view or an interrupted Files connection is not evidence
+            # of a hidden count. Wait for the requested tab in the linked Library.
+            if (any(n['text'] == mode and n['selected'] == 'true' for n in nodes)
+                    and any(n['text'] == 'Library' for n in nodes)
+                    and any(n['content-desc'] == 'Home options' and n['enabled'] == 'true' for n in nodes)):
+                if any(n['text'] in ('Due fern', 'Due moss', 'Later seed') for n in nodes):
+                    raise ValueError('A Calendar title appeared outside Calendar')
+                badges = [n for n in nodes if re.fullmatch(r'\d+ due', n['text'])
+                          or re.fullmatch(r'\d+ Calendar items? due', n['content-desc'])]
+                if not visible and not badges:
+                    return 0
+                if visible and badges:
+                    badge, = badges
+                    number = int(badge['text'].split()[0])
+                    if badge['content-desc'] != f'{number} Calendar items due':
+                        raise ValueError('Calendar count missing its accessible label')
+                    check_colors('day', keys=('active', 'activeInk'), bounds=badge['bounds'])
+                    return number
+            time.sleep(.4)
+        raise ValueError('Calendar count did not update in ' + mode)
+
     def revoked_review(owner, timer):
         name = 'timer' if timer else 'light'
         title = 'Calendar' if timer else 'Smart Home'
@@ -586,6 +611,7 @@ def connected(runtime, screen):
             action('Close')
             wait_for_text('Library')
             owner.step('due-start')
+            calendar_badge('Files', False)
             action('Home options')
             action('Calendar')
             initial = wait_for_text('Show due (2)')
@@ -601,6 +627,25 @@ def connected(runtime, screen):
                 raise ValueError('Upcoming lost the due count')
             print('CALENDAR_DUE ' + json.dumps([sum(t in titles for t in ('Due fern', 'Due moss')),
                                                titles.count('Later seed'), restored.count('Later seed')]))
+            choice = 'Show due count in Files'
+            initial_choice, = [n for n in initial if n['text'] == choice]
+            if initial_choice['checked'] != 'false':
+                raise ValueError('Count enabled without opting in')
+            action(choice)
+            action('Close')
+            files_count = calendar_badge('Files', True)
+            action('Meta')
+            atlas_count = calendar_badge('Meta', True)
+            owner.step('count-revoke')
+            hidden_count = calendar_badge('Meta', False)
+            owner.step('count-restore')
+            action('Files')
+            calendar_badge('Files', False)
+            action('Home options')
+            action('Calendar')
+            restored_choice, = [n for n in wait_for_text(choice) if n['text'] == choice]
+            switched_off = restored_choice['checked'] == 'false' and restored_choice['enabled'] == 'true'
+            print('CALENDAR_COUNT ' + json.dumps([files_count, atlas_count, hidden_count, switched_off]))
             action('Close')
             wait_for_text('Library')
             owner.step('due-end')
@@ -666,7 +711,8 @@ def connected(runtime, screen):
             owner.step('retry-revoke')
             action('Refresh')
             denied = wait_for_text('Allow Calendar for this phone in Devices on Home.')
-            if any(n['text'] in ('Retry save', 'Pear', 'Show all') or n['text'].startswith('Show due (') for n in denied):
+            if any(n['text'] in ('Retry save', 'Pear', 'Show all', choice)
+                   or n['text'].startswith('Show due (') for n in denied):
                 raise ValueError('Phone retained Calendar after denial')
             return
         if REVIEW_ONLY:

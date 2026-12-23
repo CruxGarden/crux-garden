@@ -318,6 +318,12 @@ struct LinkedHome: View {
     var id: String { rawValue }
   }
   @State private var household: Household?
+  @Environment(\.scenePhase) private var phase
+  @StateObject private var due = CalendarDueCount()
+  private var showingCount: Bool {
+    due.enabled && phase == .active && household == nil && browsing &&
+      link != nil && data != nil && interruption == nil
+  }
   private var browsing: Bool { op.isEmpty && destination == nil && bin == nil }
   private var route: String {
     if let interruption { return interruption == .offline ? "offline" : "revoked" }
@@ -835,6 +841,7 @@ struct LinkedHome: View {
     }
   }
   private func forget() {
+    due.enabled = false
     lastSave = nil
     guard Link.remove() else {
       notice = "Couldn’t remove this pairing. Unlock the phone and try again."
@@ -911,12 +918,22 @@ struct LinkedHome: View {
       Spacer()
       if busy { ProgressView() }
       if interruption == nil && link != nil && browsing {
+        let count = showingCount ? due.count : nil
         Button {
           household = .calendar
         } label: {
-          Image(systemName: "calendar").frame(width: 44, height: 44)
+          VStack(spacing: 1) {
+            Image(systemName: "calendar")
+            if let count {
+              Text("\(count) due").font(.caption2.bold().monospacedDigit())
+                .padding(.horizontal, 5).foregroundStyle(style.color(\.activeInk))
+                .background(style.color(\.active), in: Capsule())
+            }
+          }.frame(minWidth: 44, minHeight: 44)
         }
-        .accessibilityLabel("Calendar").buttonStyle(PlasmaButton(style: style, compact: true))
+        .accessibilityLabel("Calendar")
+        .accessibilityValue(count.map { "\($0) due" } ?? "")
+        .buttonStyle(PlasmaButton(style: style, compact: true))
         .disabled(busy)
         Menu {
           Button("Smart Home", systemImage: "house") { household = .appliances }
@@ -1008,13 +1025,17 @@ struct LinkedHome: View {
           // Each area has its own grant. A denial here never unpairs Files.
           switch area {
           case .calendar:
-            PairedCalendar(style: style) { packet in
-              do { return try await link.call("/api/agenda", body: packet) }
-              catch LinkError.access { return nil }
+            PairedCalendar(style: style, showDueCount: $due.enabled) { packet in
+              do {
+                let response: HomeAgenda = try await link.call("/api/agenda", body: packet)
+                return response
+              } catch LinkError.access { return nil }
             } review: { text in
               let packet = ["op": "reviewTimer", "text": text]
-              do { return try await link.call("/api/agenda", body: packet) }
-              catch LinkError.access { return nil }
+              do {
+                let response: TimerReview = try await link.call("/api/agenda", body: packet)
+                return response
+              } catch LinkError.access { return nil }
             }
           case .appliances:
             PairedSmartHome(style: style) { packet in
@@ -1028,7 +1049,22 @@ struct LinkedHome: View {
           }
         }
       }
+      .onChange(of: showingCount) { if !showingCount { due.hide() } }
+      .task(id: showingCount) {
+        guard showingCount, let link else { return }
+        while !Task.isCancelled {
+          due.refresh {
+            do {
+              let reply: CalendarDueCount.Reply = try await link.call("/api/agenda", body: ["op": "dueCount"])
+              return reply
+            } catch LinkError.access { return nil }
+          }
+          do { try await Task.sleep(for: .seconds(15)) } catch { return }
+        }
+      }
+      .onDisappear { due.enabled = false }
       .onChange(of: link?.token) {
+        due.enabled = false
         household = nil
         lastSave = nil
       }

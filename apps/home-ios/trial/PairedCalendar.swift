@@ -111,6 +111,7 @@ private struct ScheduleDraft {
 // phone no longer has access to Calendar. Nothing is cached across visits.
 struct PairedCalendar: View {
   let style: LightingStyle
+  @Binding var showDueCount: Bool
   let request: ([String: Any]) async throws -> HomeAgenda?
   let review: (String) async throws -> TimerReview?
   @StateObject private var speech = GyroSpeech()
@@ -137,7 +138,11 @@ struct PairedCalendar: View {
   @State private var writing = false
   @State private var accessCheck = PendingAccessCheck()
   private var ink: Color { style.color(\.ink) }
-  private let denied = "In Home, open Devices and allow Calendar for this phone."
+  private func accessDenied(write: Bool = false) {
+    showDueCount = false
+    clear()
+    notice = (write ? "Change unconfirmed. " : "") + "In Home, open Devices and allow Calendar for this phone."
+  }
 
   private func clear() {
     accessCheck.cancel()
@@ -183,8 +188,7 @@ struct PairedCalendar: View {
         let response = try await request(packet)
         guard !Task.isCancelled else { return }
         guard let response else {
-          clear()
-          notice = (write ? "Change unconfirmed. " : "") + denied
+          accessDenied(write: write)
           return
         }
         agenda = response
@@ -285,8 +289,7 @@ struct PairedCalendar: View {
         let result = try await review(words)
         guard !Task.isCancelled, gyroReview.pending == ticket, screen == .gyro else { return }
         guard let result else {
-          clear()
-          notice = denied
+          accessDenied()
           return
         }
         guard result.valid else { notice = "Choose a timer from 1 second to 24 hours."; return }
@@ -547,6 +550,15 @@ struct PairedCalendar: View {
     } else if timelineView == .activity {
       activity(snapshot)
     } else {
+      Toggle(isOn: $showDueCount) {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Show due count in Files")
+          Text("This visit only, while Files or Atlas is open.")
+            .font(.footnote).foregroundStyle(style.color(\.quiet))
+        }
+      }.tint(style.color(\.action))
+        .accessibilityLabel("Show due count in Files")
+        .accessibilityHint("This visit only, while Files or Atlas is open.")
       let due = snapshot.dueItems
       let visible = dueOnly ? due : snapshot.items
       if dueOnly || !due.isEmpty {
@@ -648,9 +660,7 @@ struct PairedCalendar: View {
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             try await request(["op": "list"]) != nil
           }) {
-            let wasWriting = writing
-            clear()
-            notice = (wasWriting ? "Change unconfirmed. " : "") + denied
+            accessDenied(write: writing)
           }
         } else { send(quiet: true) }
       }

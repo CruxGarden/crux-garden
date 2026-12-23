@@ -162,6 +162,43 @@ Item {
             const filter=control("dueFilter")
             filter.forceActiveFocus(Qt.TabFocusReason)
             verify(filter.visible && filter.visualFocus && tab.checked)
+            const count=checkPalette((colors,checkColor)=>{
+                checkColor(tab.background.color,colors.nightSelection)
+                checkColor(tab.contentItem.color,colors.nightSelectedInk)
+                checkColor(filter.background.color,colors.controlActive)
+                checkColor(filter.contentItem.color,colors.controlActiveInk)
+            })
+            if (!data.tv) console.log("HOUSEHOLD_UI "+JSON.stringify({"agenda-colors":count}))
+        }
+        function test_smartHomePalette_data() { return test_agendaPalette_data() }
+        function test_smartHomePalette(data) {
+            root.television=data.tv
+            root.devices={connected:false,lights:[],thermostats:[]}
+            panel.present("smartHome")
+            ready()
+            const address=control("assistantAddress")
+            const token=control("assistantToken")
+            const inspect=control("inspectDevices")
+            verify(address.visible && token.visible && inspect.visible)
+            const count=checkPalette((colors,checkColor)=>{
+                for (const field of [address,token]) {
+                    field.forceActiveFocus(Qt.TabFocusReason)
+                    verify(field.activeFocus)
+                    checkColor(field.background.color,colors.controlActive)
+                    checkColor(field.color,colors.controlActiveInk)
+                    checkColor(field.placeholderTextColor,colors.controlActiveInk)
+                }
+                checkColor(inspect.background.color,colors.controlNightRest)
+                inspect.forceActiveFocus(Qt.TabFocusReason)
+                checkColor(inspect.background.color,colors.controlActive)
+                checkColor(inspect.contentItem.color,colors.controlActiveInk)
+                checkColor(address.color,colors.nightSelectedInk)
+                checkColor(address.placeholderTextColor,colors.nightAccent)
+            })
+            compare(root.changes.length,0)
+            if (!data.tv) console.log("HOUSEHOLD_UI "+JSON.stringify({"smart-home-colors":count}))
+        }
+        function checkPalette(checkControls) {
             const original=root.finishColors
             let checked=0
             // Compare the same eight-bit sRGB channels exported to the clients.
@@ -172,16 +209,13 @@ Item {
                         const colors=Palette.surfaces(Palette.solar(hour),...sky)
                         root.finishColors=colors
                         checkColor(panel.background.color,colors.panel)
-                        checkColor(tab.background.color,colors.nightSelection)
-                        checkColor(tab.contentItem.color,colors.nightSelectedInk)
-                        checkColor(filter.background.color,colors.controlActive)
-                        checkColor(filter.contentItem.color,colors.controlActiveInk)
+                        checkControls(colors,checkColor)
                         ++checked
                     }
                 }
             } finally { root.finishColors=original }
             compare(checked,20)
-            if (!data.tv) console.log("HOUSEHOLD_UI "+JSON.stringify({"agenda-colors":checked}))
+            return checked
         }
         function test_dueFilter() {
             const now=Date.now()

@@ -1068,6 +1068,44 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   assert.deepEqual(await call('/api/lights', token, status), denied);
 });
 
+test('paired due count needs Calendar, reveals only a number and leaves the local chime available', async (t) => {
+  let now = Date.now();
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => now }),
+  );
+  const { web, native } = await fixture(t);
+  const { call, token } = await pairPhone(web);
+  const [phone] = (await web('devices')).devices;
+  const share = (enabled) =>
+    web('devices', { op: 'calendar', id: phone.id, enabled });
+  const poll = (extra = {}) => call('/api/agenda', token, { op: 'dueCount', ...extra });
+  const denied = { status: 403, body: '' };
+  assert.deepEqual(await poll(), denied);
+  await share(true);
+  assert.deepEqual(await poll(), { status: 200, body: '{"count":0}' });
+  assert.equal((await poll({ alerts: true })).status, 400);
+  assert.equal((await poll({ occurrence: 1 })).status, 400);
+  const at = now + 2000;
+  for (const kind of ['reminder', 'task', 'event']) {
+    await native('agenda', {
+      op: 'add', title: 'Private', kind, at: kind === 'event' ? at + 60000 : at,
+    });
+  }
+  now = at;
+  const due = { status: 200, body: '{"count":2}' };
+  assert.deepEqual(await Promise.all([poll(), poll()]), [due, due]);
+  const snapshot = await web('agenda', list);
+  assert.equal(snapshot.due.length, 2);
+  assert.deepEqual(await poll(), due);
+  assert.deepEqual(await web('agenda', list), snapshot);
+  const { id } = snapshot.due.find((item) => item.kind === 'reminder');
+  assert.deepEqual(await native('agenda', { op: 'chime', deadlines: [{ id, at }] }), { play: true });
+  await share(false);
+  assert.deepEqual(await poll(), denied);
+});
+
 test('one local chime across desktop and browser, never claimed by a paired phone', async (t) => {
   let now = Date.now();
   const agenda = require('./agenda.cjs');

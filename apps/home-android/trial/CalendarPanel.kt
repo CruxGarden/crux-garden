@@ -1,6 +1,7 @@
 package garden.crux.home
 
 import android.app.*
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.text.InputFilter
 import android.text.SpannableString
@@ -25,7 +26,8 @@ internal class CalendarPanel(
     host: Activity,
     owner: HomeLink,
     style: LightingStyle,
-    close: () -> Unit
+    close: () -> Unit,
+    private val filesDue: FilesDueCount<HomeLink>
 ) : HouseholdPanel(host, owner, style, "Calendar", close) {
     private val ask = control("Ask Gyro") { askTimer() }
     private val newItem = control("New") { compose() }
@@ -51,8 +53,33 @@ internal class CalendarPanel(
     ).apply { setTextColor(style.quiet); visibility = GONE }
     private var selectedDay = LocalDate.now()
     private val monthHeader = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
-    // Let the grid scroll away with the agenda on short screens.
-    private val list = ListView(host).apply { addHeaderView(monthHeader, null, false) }
+    private val countChoice = CheckBox(host).apply {
+        text = "Show due count in Files"
+        isSaveEnabled = false
+        minHeight = dp(48)
+        setTextColor(style.ink)
+        buttonTintList = ColorStateList.valueOf(style.ink)
+        style.control(this)
+        setOnClickListener {
+            if (active && !writing && timeline == Timeline.UPCOMING && agenda != null)
+                filesDue.choose(owner, isChecked)
+            updateCountChoice()
+        }
+    }
+    private val countHeader = LinearLayout(host).apply {
+        orientation = VERTICAL
+        visibility = GONE
+        addView(countChoice, full, wrap)
+        addView(label("This visit only, while Files or Atlas is open.", 14).apply {
+            setTextColor(style.quiet)
+            setPadding(dp(8), dp(4), dp(8), dp(8))
+        })
+    }
+    // Let the grid and the visit setting scroll away on short screens.
+    private val list = ListView(host).apply {
+        addHeaderView(monthHeader, null, false)
+        addHeaderView(countHeader, null, false)
+    }
     private val timerFace = Typeface.create(Typeface.DEFAULT, 500, false)
     private var agenda: JSONObject? = null
     // Keep the exact add packet only for this visit. Require a fresh,
@@ -153,7 +180,16 @@ internal class CalendarPanel(
         erase()
     }
 
+    private fun updateCountChoice() {
+        val available = active && agenda != null && timeline == Timeline.UPCOMING
+        countHeader.visibility = if (available) VISIBLE else GONE
+        countChoice.isEnabled = available && !writing
+        countChoice.isChecked = available && filesDue.enabled(owner)
+        countChoice.isActivated = countChoice.isChecked
+    }
+
     private fun controls() {
+        updateCountChoice()
         refresh.isEnabled = active && !writing
         timelineFilter.isEnabled = active && !writing && agenda != null
         for (button in tabs + listOf(newItem, newTimer, ask)) {
@@ -243,6 +279,7 @@ internal class CalendarPanel(
                     schedulePoll()
                 }.onFailure {
                     val status = (it as? HomeLink.Failure)?.status
+                    if (status == 401 || status == 403) filesDue.forget()
                     val retry = when {
                         status != null && status in 400..499 -> null
                         op == "add" && input.has("creationId") -> input
@@ -277,6 +314,7 @@ internal class CalendarPanel(
     private fun show(value: Timeline) {
         timeline = value
         filtered = false
+        updateCountChoice()
         for ((index, button) in tabs.withIndex()) {
             button.isSelected = index == value.ordinal
         }

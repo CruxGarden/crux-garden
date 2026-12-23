@@ -496,6 +496,14 @@ async function main() {
         assert.deepEqual(dueAgenda.items.map(item => item.title), ['Due fern', 'Due moss', 'Later seed']);
         assert.deepEqual(dueAgenda.items.filter(item => item.due).map(item => item.title), ['Due fern', 'Due moss']);
       }]);
+      for (const [step, enabled] of [['count-revoke', false], ['count-restore', true]]) {
+        steps.push([step, async () => {
+          const { devices: [phone] } = await api('devices');
+          assert.equal(phone.calendar === true, !enabled);
+          await api('devices', { op: 'calendar', id: phone.id, enabled });
+          assert.deepEqual(await api('agenda', { op: 'list' }), dueAgenda);
+        }]);
+      }
       steps.push(['due-end', async () => {
         assert.deepEqual(await api('agenda', { op: 'list' }), dueAgenda);
         for (const { id, occurrence, revision } of dueAgenda.items)

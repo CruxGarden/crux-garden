@@ -119,7 +119,7 @@ def main():
         pending = {f"lighting-{preset['name']}-{weather}" for preset in presets.values()
                    for weather in ("Clear", "Rain", "Storm", "Snow")}
     elif runtime and calendar_only:
-        pending = {"calendar-ui", "calendar-skipped", "calendar-due", "calendar-title", "calendar-agenda"}
+        pending = {"calendar-ui", "calendar-skipped", "calendar-due", "calendar-count", "calendar-title", "calendar-agenda"}
     elif runtime and review_only:
         pending = {"review-access"}
     for test in json.loads((screens / "manifest.json").read_text()):
@@ -145,6 +145,12 @@ def main():
                     if not isinstance(counts, list) or len(counts) != 3 or not all(type(v) is int and v >= 0 for v in counts):
                         raise RuntimeError("Invalid Calendar Due observation")
                     print("CALENDAR_DUE " + json.dumps(counts, separators=(",", ":")))
+                elif name == "calendar-count":
+                    count = json.loads(source.read_text())
+                    if (not isinstance(count, list) or len(count) != 4 or type(count[3]) is not bool or
+                            not all(type(v) is int and 0 <= v <= 256 for v in count[:3])):
+                        raise RuntimeError("Invalid Calendar count observation")
+                    print("CALENDAR_COUNT " + json.dumps(count, separators=(",", ":")))
                 elif name == "calendar-counts":
                     print("HOUSEHOLD_MONTH " + json.dumps(json.loads(source.read_text())))
                 else:

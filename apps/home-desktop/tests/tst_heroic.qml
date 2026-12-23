@@ -795,6 +795,123 @@ Item {
             compare(session.installs,1)
             compare(session.launches,0)
         }
+        function test_tvShortInstall_data() {
+            return [{tag:"Steam",id:"steam",moves:3,success:true},
+                    {tag:"RetroArch",id:"retroarch",moves:4,success:false}]
+        }
+        function test_tvShortInstall(data) {
+            const window=root.Window.window, session=root.appHandoff
+            const w=window.width,h=window.height,row="companion_"+data.id
+            try {
+                window.width=320
+                window.height=240
+                session.installingClient=data.id
+                tv()
+                for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+                focused(row)
+                verify(control(row).text.includes("Installing"))
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv()
+                focused(row)
+                fullyVisible(row)
+                keyClick(Qt.Key_Right)
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes(data.tag))
+                keyClick(Qt.Key_Left)
+                focused(row)
+                fullyVisible(row)
+                keyClick(Qt.Key_Select)
+                focused("companionStatus")
+                session.finishInstall(data.success)
+                wait(0)
+                keyClick(Qt.Key_Select)
+                focused("companionStatus")
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                compare(control("companionOpen").text,data.success ? "Open "+data.tag : "Check again")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
+        function test_tvShortMediaStatus() {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=260
+                window.height=182
+                session.installingClient="jellyfin"
+                tv("films")
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                root.active=false
+                root.active=true
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                keyClick(Qt.Key_Down)
+                focused("companionStatus")
+                session.finishInstall(false)
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                compare(control("companionOpen").text,"Check again")
+                session.held="jellyfin"
+                keyClick(Qt.Key_Select)
+                focused("companionOpen")
+                verify(panel.approved)
+                // Fit the entire deadline but not the action too, regardless
+                // of the platform's text metrics.
+                const target=Math.round(control("companionStatus").height+32)
+                window.height+=target-panel.contentItem.height
+                tryCompare(panel.contentItem,"height",target)
+                keyClick(Qt.Key_Up)
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes("3:00"))
+                keyClick(Qt.Key_Select)
+                verify(!panel.reviewingInstall)
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Back)
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
+        function test_tvShortResume() {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                session.runningClient="steam"
+                session.resumeProblem="Guide is unavailable. Quit the app to return to Home."
+                tv("music")
+                fullyVisible("resumeProblem")
+                session.resumeProblem="Couldn’t switch windows. Try again or quit the app to return."
+                session.canResume=true
+                focused("companionResume")
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv("music")
+                focused("companionResume")
+                fullyVisible("companionResume")
+                keyClick(Qt.Key_Up)
+                focused("resumeProblem")
+                fullyVisible("resumeProblem")
+                keyClick(Qt.Key_Select)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                compare(session.runningClient,"steam")
+                compare(session.resumptions,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvInstallReturn_data() {
             return [{tag:"deployed",success:true}, {tag:"failed",success:false}]
         }
@@ -1664,6 +1781,21 @@ Item {
             compare(root.played,"")
             compare(root.requests,3)
         }
+        function checkSearchFocus(search) {
+            tryCompare(search,"activeFocus",true)
+            const original=root.finishColors
+            try {
+                for (const hour of Palette.lightHours.slice(1)) {
+                    for (const sky of [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]) {
+                        const colors=Palette.surfaces(Palette.solar(hour),...sky)
+                        root.finishColors=colors
+                        compare(String(search.background.color),String(colors.controlActive))
+                        compare(String(search.color),String(colors.controlActiveInk))
+                        compare(String(search.placeholderTextColor),String(colors.controlActiveInk))
+                    }
+                }
+            } finally { root.finishColors=original }
+        }
         function test_mountedRetro() {
             panel.present("games")
             tryCompare(panel,"opened",true)
@@ -1676,7 +1808,7 @@ Item {
             verify(scan.visible)
             verify(!play.visible)
             scan.click()
-            tryCompare(search,"activeFocus",true)
+            checkSearchFocus(search)
             search.text="Fern"
             verify(!play.visible)
             verify(!core.visible)
@@ -1706,7 +1838,7 @@ Item {
             verify(!play.visible)
             scan.click()
             compare(root.requests,1)
-            tryCompare(search,"activeFocus",true)
+            checkSearchFocus(search)
             search.text="zen"
             compare(play.text,"Play in Steam")
             compare(root.played,"")
@@ -1731,7 +1863,7 @@ Item {
             verify(scan.visible)
             scan.click()
             compare(root.requests,1)
-            tryCompare(search,"activeFocus",true)
+            checkSearchFocus(search)
             compare(play.text,"Play in Heroic")
             search.text="fer"
             compare(play.text,"Install in Heroic")

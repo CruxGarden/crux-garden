@@ -120,7 +120,7 @@ C.Popup {
         if (approvalLost) return "Home couldn’t verify the owner’s approval for "+labels[client]+". Check again or ask the owner to review setup."
         if (installing) return games ?
             "Installation will continue if you browse other launchers or press Back. Reopen this panel to return to "+labels[client]+"." :
-            "Press Back to leave. Installation will continue. Return here to check progress."
+            "Press Back to leave. "+labels[client]+" will continue installing. Return here to check progress."
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -335,7 +335,10 @@ C.Popup {
     y:(parent.height-height*scale)/2
     scale:television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
     width:Math.min(parent.width/scale-24,games && !running ? (television ? 820 : 676) : 470)
-    height:Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
+    // Navigation can run before the new client's content has been laid out.
+    // Compare with the available height, not the previous client's message.
+    readonly property real viewportLimit:parent.height/scale-24-2*padding
+    height:Math.min(viewportLimit,body.implicitHeight)+2*padding
     padding:width<450 ? 16 : 24
     modal:true; focus:true; clip:true
     onOpened:{
@@ -346,6 +349,9 @@ C.Popup {
         else if (games) choose(current)
         else if (television) focusTV()
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
+        // A retained launcher or Resume may already have focus, so moving
+        // the viewport to the top won't trigger its focus handler again.
+        if (television) Qt.callLater(view.revealFocus)
     }
     Connections {
         target:panel.host
@@ -354,6 +360,7 @@ C.Popup {
                 if (!panel.host.active) panel.reviewingInstall=false
                 else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
                 panel.followTVState()
+                if (panel.host.active && panel.opened) Qt.callLater(view.revealFocus)
                 return
             }
             // After an external handoff the same panel and route are still here.
@@ -404,6 +411,7 @@ C.Popup {
         onActiveFocusChanged:if (activeFocus) panel.reveal(step)
         // Keep a line of context when even this paragraph needs scrolling.
         function page(direction) {
+            if (height<=view.height) return false
             const top=step.mapToItem(view,0,0).y
             const remaining=direction<0 ? -top : top+height-view.height
             if (remaining<1) return false
@@ -446,10 +454,17 @@ C.Popup {
         enabled:!television || (panel.opened && panel.host.active)
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
+        readonly property Item waitingStep:contentHeight<=panel.viewportLimit ? null :
+            panel.installing && !panel.games ? clientStatus :
+            panel.running && !panel.canResume ? (resumeNotice.visible ? resumeNotice : runningStatus) : null
         // A newly focused control can move again as its text wraps.
         function revealFocus() {
             if (!television || !panel.activeFocus || !panel.host.active) return
             const target=view.Window.window?.activeFocusItem
+            if (target===view && waitingStep) {
+                waitingStep.forceActiveFocus(Qt.TabFocusReason)
+                return
+            }
             for (let item=target; item; item=item.parent)
                 if (item===body) { panel.reveal(target); return }
         }
@@ -487,8 +502,9 @@ C.Popup {
                     text:"Back"; centered:true
                     onClicked:panel.back()
                     KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
-                        panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) : panel.running ? resumeButton :
-                        panel.games ? options.itemAt(panel.current) : panel.installing ? null : action
+                        panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
+                        view.waitingStep || (panel.running ? resumeButton :
+                        panel.games ? options.itemAt(panel.current) : panel.installing ? null : action)
                 }
             }
             Column {
@@ -595,18 +611,24 @@ C.Popup {
             Column {
                 width:body.width; spacing:14
                 visible:panel.running
-                Ink { width:parent.width; text:panel.helper }
-                Ink {
-                    objectName:"resumeProblem"; visible:!!text; width:parent.width
+                GuideStep {
+                    id:runningStatus; text:panel.helper; padding:0
+                    KeyNavigation.up:closeButton
+                    KeyNavigation.down:resumeNotice.visible ? resumeNotice : resumeButton
+                }
+                GuideStep {
+                    id:resumeNotice; objectName:"resumeProblem"; visible:!!text
+                    quiet:true; padding:0
                     text:panel.running ? appHandoff.resumeProblem : ""
-                    color:panel.host.quietInk
+                    KeyNavigation.up:closeButton
+                    KeyNavigation.down:resumeButton
                 }
                 Choice {
                     id:resumeButton; objectName:"companionResume"
                     visible:panel.canResume
                     width:parent.width; centered:true; chosen:true
                     text:"Resume "+panel.runningName
-                    KeyNavigation.up:closeButton
+                    KeyNavigation.up:resumeNotice.visible && resumeNotice.height+parent.spacing+height>panel.viewportLimit ? resumeNotice : closeButton
                     onClicked:if (panel.canResume && panel.opened && panel.host.active) appHandoff.resume()
                 }
             }
@@ -626,7 +648,8 @@ C.Popup {
                             required property string modelData
                             required property int index
                             objectName:"companion_"+modelData
-                            text:panel.labels[modelData] || ""
+                            text:(panel.labels[modelData] || "")+
+                                (television && panel.narrow && modelData===appHandoff?.installingClient ? " · Installing" : "")
                             mark:modelData==="gogLibrary" ? "gog" : modelData
                             width:list.width
                             chosen:index===panel.current
@@ -634,13 +657,16 @@ C.Popup {
                             onClicked:{
                                 panel.choose(index)
                                 if (television && action.visible && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
+                                else if (panel.installing && panel.narrow) clientStatus.forceActiveFocus(Qt.TabFocusReason)
                             }
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
-                            Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason); else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
-                            Keys.onRightPressed:{
-                                panel.choose(index)
-                                if (action.visible) action.forceActiveFocus(Qt.TabFocusReason); else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
+                            function showDetails() {
+                                if (panel.installing) clientStatus.forceActiveFocus(Qt.TabFocusReason)
+                                else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason)
+                                else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             }
+                            Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else showDetails()
+                            Keys.onRightPressed:{panel.choose(index); showDetails()}
                         }
                     }
                 }
@@ -668,10 +694,14 @@ C.Popup {
                             modules:television && panel.store ? gardenNav?.destinations?.gameCodes?.[panel.client] || [] : []
                             maxSize:Math.min(150,copy.width)
                         }
-                        Ink {
-                            width:parent.width; text:panel.helper
-                            color:panel.host.quietInk; font.pixelSize:15
-                            Accessible.role:Accessible.StaticText
+                        GuideStep {
+                            id:clientStatus; objectName:"companionStatus"
+                            padding:0; quiet:true; font.pixelSize:15
+                            // A late deployment must not turn OK on this message into Open.
+                            text:activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. Press Down to choose Open." : panel.helper
+                            KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
+                            KeyNavigation.left:KeyNavigation.up
+                            KeyNavigation.down:action.visible && action.enabled ? action : null
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
@@ -697,7 +727,8 @@ C.Popup {
                                 } else { panel.fromTitle=false; appHandoff.openSelected() }
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.up:panel.games ? options.itemAt(panel.current) : closeButton
+                            KeyNavigation.up:television && (panel.approved || panel.retry) &&
+                                clientStatus.height+copy.spacing+height>panel.viewportLimit ? clientStatus : KeyNavigation.left
                             KeyNavigation.down:setupButton.visible ? setupButton : website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
                         }
                         Choice {
@@ -799,7 +830,7 @@ C.Popup {
                             width:parent.width; height:43; leftPadding:14; rightPadding:14
                             font.family:outfitFamily; font.pixelSize:16
                             placeholderText:"Find a game"
-                            placeholderTextColor:panel.host.quietInk; color:panel.host.ink
+                            placeholderTextColor:background.secondary; color:background.ink
                             background:ControlFrost {
                                 mood:panel.host.finishColors; bright:false; chosen:false
                                 pressed:false; hovered:search.hovered; keyboard:search.activeFocus

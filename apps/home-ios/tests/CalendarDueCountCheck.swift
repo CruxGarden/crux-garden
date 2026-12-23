@@ -1,0 +1,74 @@
+// Compile with trial/CalendarDueCount.swift. No network or simulator needed.
+import Foundation
+
+@main
+struct CalendarDueCountCheck {
+  @MainActor static func main() async {
+    typealias Reply = CalendarDueCount.Reply
+    let badge = CalendarDueCount()
+    precondition(!badge.enabled && badge.count == nil)
+    badge.refresh { preconditionFailure("No read before opting in") }
+    precondition(badge.pending == nil)
+
+    badge.enabled = true
+    func receive(_ number: Int) async {
+      badge.refresh { Reply(count: number) }
+      await badge.pending?.value
+    }
+    for count in [1, 256, 0, 2, -1, 3, 257] {
+      await receive(count)
+      precondition(badge.count == ((1...256).contains(count) ? count : nil))
+    }
+    await receive(2)
+    badge.refresh { throw URLError(.timedOut) }
+    await badge.pending?.value
+    precondition(badge.count == nil && badge.enabled)
+
+    // A delayed success or denial after hiding cannot affect the next visit.
+    // A second poll must wait until the cancelled read has actually finished.
+    for late in [Reply(count: 8), nil] {
+      await receive(4)
+      var release: CheckedContinuation<Reply?, Never>?
+      var finished = false
+      badge.refresh {
+        let reply = await withCheckedContinuation { release = $0 }
+        finished = true
+        return reply
+      }
+      while release == nil { await Task.yield() }
+      badge.refresh { preconditionFailure("Overlapping count reads") }
+      badge.hide()
+      precondition(badge.enabled && badge.count == nil)
+      badge.refresh {
+        precondition(finished && badge.enabled && badge.count == nil)
+        return Reply(count: 3)
+      }
+      await Task.yield()
+      release!.resume(returning: late)
+      await badge.pending?.value
+      precondition(badge.enabled && badge.count == 3)
+    }
+    badge.refresh { nil }
+    await badge.pending?.value
+    precondition(!badge.enabled && badge.count == nil)
+    badge.enabled = true
+    await receive(7)
+    badge.enabled = false
+    precondition(badge.count == nil)
+
+    let expiring = CalendarDueCount(lifetime: .milliseconds(20))
+    expiring.enabled = true
+    expiring.refresh { Reply(count: 2) }
+    await expiring.pending?.value
+    precondition(expiring.count == 2)
+    expiring.refresh {
+      try await Task.sleep(for: .milliseconds(80))
+      precondition(expiring.count == nil)
+      return Reply(count: 1)
+    }
+    await expiring.pending?.value
+    // The delayed reply was already too old to display on arrival.
+    precondition(expiring.enabled && expiring.count == nil)
+    expiring.enabled = false
+  }
+}

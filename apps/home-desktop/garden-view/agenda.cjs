@@ -17,6 +17,7 @@ const reference = ['id', 'occurrence', 'revision'];
 const actions = {
   list: [],
   tick: [],
+  dueCount: [],
   chime: ['deadlines'],
   reviewTimer: ['text'],
   timer: ['seconds', 'nonce'],
@@ -399,7 +400,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       }
       return { play };
     }
-    const poll = input.op === 'list' || input.op === 'tick';
+    const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     let changed = evaluate(state, stamp);
     if (input.op === 'timer') {
       const { seconds, nonce } = input;
@@ -443,6 +444,9 @@ function createAgenda({ db, profile, now = Date.now }) {
       if (!poll) onCommit?.();
     }
     check(allowed(), 'Calendar access ended.');
+    // A paired Files view only needs the number. Leave chimes to Home.
+    if (input.op === 'dueCount')
+      return { count: state.items.filter((item) => item.due).length };
     const items = state.items
       .map(({ anchor, previous, edited, nonce, creation, ...item }) => ({
         ...item,

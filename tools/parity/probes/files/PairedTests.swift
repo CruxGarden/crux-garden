@@ -276,6 +276,61 @@ final class NavigationTests: XCTestCase {
       due.name = "calendar-due"
       due.lifetime = .keepAlways
       add(due)
+
+      let optIn = app.switches["Show due count in Files"].firstMatch
+      func enableCount() throws {
+        XCTAssertTrue(optIn.waitForExistence(timeout: 8))
+        if !optIn.isHittable { app.swipeDown() }
+        XCTAssertEqual(optIn.value as? String, "0")
+        optIn.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(optIn.value as? String, "1")
+        try tap("Done")
+      }
+      try enableCount()
+      let badge = app.buttons.matching(
+        NSPredicate(format: "label == %@ AND value == %@", "Calendar", "2 due")).firstMatch
+      func displayedCount() throws -> Int {
+        let button = app.buttons["Calendar"]
+        XCTAssertTrue(button.isHittable)
+        XCTAssertFalse(app.staticTexts["Later seed"].exists)
+        for title in dueTitles { XCTAssertFalse(app.staticTexts[title].exists) }
+        guard let value = button.value as? String, !value.isEmpty else { return 0 }
+        return try XCTUnwrap(Int(value.split(separator: " ").first ?? ""))
+      }
+      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
+      XCTAssertTrue(badge.waitForExistence(timeout: 8))
+      XCTAssertEqual(try displayedCount(), 2)
+      // Leaving Files ends this opt-in without forgetting the pairing.
+      try tap("Close")
+      try tap("File actions")
+      try tap("Connect to Home")
+      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
+      XCTAssertEqual(try displayedCount(), 0)
+      try tap("Calendar")
+      try enableCount()
+      XCTAssertTrue(badge.waitForExistence(timeout: 8))
+      let filesCount = try displayedCount()
+      try tap("Graph")
+      XCTAssertTrue(app.buttons["Reset graph"].waitForExistence(timeout: 8))
+      XCUIDevice.shared.press(.home)
+      app.activate()
+      XCTAssertTrue(badge.waitForExistence(timeout: 8))
+      let atlasCount = try displayedCount()
+      _ = try await step("count-revoke")
+      XCTAssertTrue(badge.waitForNonExistence(timeout: 25))
+      let afterDenial = try displayedCount()
+      try tap("Files")
+      XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 8))
+      _ = try await step("count-restore")
+      try tap("Calendar")
+      XCTAssertTrue(optIn.waitForExistence(timeout: 8))
+      let reset = optIn.value as? String == "0"
+      XCTAssertTrue(reset)
+      XCTAssertEqual([filesCount, atlasCount, afterDenial], [2, 2, 0])
+      let count = XCTAttachment(string: "[\(filesCount),\(atlasCount),\(afterDenial),\(reset)]")
+      count.name = "calendar-count"
+      count.lifetime = .keepAlways
+      add(count)
       try tap("Done")
       _ = try await step("due-end")
 
@@ -343,6 +398,7 @@ final class NavigationTests: XCTestCase {
       XCTAssertTrue(warning.waitForExistence(timeout: 14))
       XCTAssertTrue(warning.label.contains("allow Calendar"))
       XCTAssertFalse(app.buttons["Retry save"].exists)
+      XCTAssertFalse(optIn.exists)
       XCTAssertFalse(app.staticTexts["Pear tree"].exists)
       XCTAssertFalse(app.buttons["Show all"].exists)
       XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Show due (")).firstMatch.exists)

@@ -33,6 +33,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     val ink = color("ink")
     val quiet = color("quiet")
     val active = color("active")
+    val activeInk = color("activeInk")
     val action = color("action")
     val rest = color("rest")
     private val states = arrayOf(
@@ -42,7 +43,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
     )
     private fun fills(base: Int) = ColorStateList(states, intArrayOf(field, active,
         color("pressed"), color("hover"), action, action, base))
-    private fun label(base: Int) = ColorStateList(states, intArrayOf(quiet, color("activeInk"),
+    private fun label(base: Int) = ColorStateList(states, intArrayOf(quiet, activeInk,
         base, base, base, base, base))
     private val buttons = fills(rest)
     private val segments = fills(field)
@@ -69,6 +70,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
                 colors === previous.segments -> fill.setColor(segments)
                 colors?.defaultColor == previous.panel -> fill.setColor(panel)
                 colors?.defaultColor == previous.field -> fill.setColor(field)
+                colors?.defaultColor == previous.active -> fill.setColor(active)
             }
         }
         if (view is TextView) {
@@ -78,6 +80,7 @@ internal class LightingStyle(data: JSONObject, weather: GardenWeather, private v
                 colors === previous.secondary -> view.setTextColor(secondary)
                 colors.defaultColor == previous.ink -> view.setTextColor(ink)
                 colors.defaultColor == previous.quiet -> view.setTextColor(quiet)
+                colors.defaultColor == previous.activeInk -> view.setTextColor(activeInk)
             }
             if (view is CheckBox) view.buttonTintList = ColorStateList.valueOf(ink)
         }

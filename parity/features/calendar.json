@@ -2,6 +2,7 @@
   "title": "Browse the Calendar and find due items",
   "goal": "Choose real local dates and see scheduled items without inventing future occurrences.",
   "criteria": [
+    {"id":"AC-calendar-11","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-count","expect":"Opt in for this visit. See two due items in Files and Atlas without opening Calendar again. Withdraw Calendar on Home and verify the count disappears. Restore access and verify the switch stays off.","expected":[2,2,0,true]},
     {"id":"AC-calendar-10","level":"ui","require":["desktop","web"],"test":"agenda-colors","expect":"Check the open Calendar panel, selected Agenda tab and text against Qt in each lighting and weather combination. Repeat with TV sizing and remote focus on Qt.","expected":20},
     {"id":"AC-calendar-9","level":"ui","require":["desktop","web"],"test":"due-filter","expect":"Show only the two items Home reports due, hide the later event, then restore it with Show all. Filtering leaves schedules untouched.","expected":[2,0,1]},
     {"id":"AC-calendar-8","level":"pair","require":["ios->desktop","android->desktop"],"test":"paired-due","expect":"On a paired phone show both due items, hide the later event, then restore it with Show all. Verify schedules and activity are unchanged on Home.","expected":[2,0,1]},

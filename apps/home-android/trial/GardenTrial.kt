@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.*
 import android.os.Bundle
+import android.os.SystemClock
+import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import org.json.JSONArray
@@ -57,8 +59,10 @@ class GardenTrial : Activity() {
         override fun onReceive(context: Context, intent: Intent) = clockChanged()
     }
     private var hero = false
+    private var resumed = false
     override fun onResume() {
         super.onResume()
+        resumed = true
         registerReceiver(clock, IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -67,12 +71,21 @@ class GardenTrial : Activity() {
         clockChanged()
         scene?.onResume()
         household?.resume()
+        updateDueCount()
     }
     override fun onPause() {
+        resumed = false
+        hideDueCount()
         unregisterReceiver(clock)
         household?.clear()
         scene?.onPause()
         super.onPause()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (::stage.isInitialized) {
+            if (hasFocus) updateDueCount() else hideDueCount()
+        }
     }
     private lateinit var stage: FrameLayout
     private val density get() = resources.displayMetrics.density
@@ -135,6 +148,8 @@ class GardenTrial : Activity() {
     private fun openPanel(factory: (Activity,HomeLink,LightingStyle,() -> Unit) -> HouseholdPanel) {
         val owner = link ?: return
         if(pending || !exploring || household != null) return
+        hideDueCount()
+        countBadge = null
         homeOptions = null
         hero = false
         scene?.layoutScene(false,stage.paddingTop)
@@ -402,10 +417,63 @@ class GardenTrial : Activity() {
     private var at=0
     private var pending=false
     private var homeOptions: View? = null
+    private val filesDue = FilesDueCount<HomeLink>()
+    private var countBadge: TextView? = null
+    private val countPoll = Runnable { updateDueCount() }
     private enum class Interruption { OFFLINE, REVOKED }
     private var interruption:Interruption?=null
 
+    private fun paintDueCount() {
+        val badge = countBadge ?: return
+        val count = filesDue.count
+        val text = if (count > 0) "$count due" else ""
+        if (badge.text == text) return
+        badge.text = text
+        badge.contentDescription = when (count) {
+            0 -> null
+            1 -> "1 Calendar item due"
+            else -> "$count Calendar items due"
+        }
+        badge.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    private fun hideDueCount() {
+        stage.removeCallbacks(countPoll)
+        filesDue.hide()
+        paintDueCount()
+    }
+
+    private fun updateDueCount() {
+        val owner = link
+        if (!resumed || !hasWindowFocus() || isFinishing || isDestroyed ||
+            owner == null || countBadge == null || household != null) return hideDueCount()
+        stage.removeCallbacks(countPoll)
+        val now = SystemClock.elapsedRealtime()
+        val read = filesDue.poll(owner, now)
+        paintDueCount()
+        filesDue.delay(now)?.let { stage.postDelayed(countPoll, it) }
+        if (read == null) return
+        // This is independent of exchange(). A Calendar refusal must not
+        // interrupt Files, replace a draft, or change navigation history.
+        Thread {
+            val result = runCatching {
+                val reply = owner.call("/api/agenda", JSONObject().put("op", "dueCount"))
+                check(reply.length() == 1)
+                reply.opt("count")
+            }
+            runOnUiThread {
+                val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
+                filesDue.finish(read, SystemClock.elapsedRealtime(), result.getOrNull(),
+                    denied = status == 401 || status == 403)
+                updateDueCount()
+            }
+        }.start()
+    }
+
     private fun forget() {
+        filesDue.forget()
+        hideDueCount()
+        countBadge = null
         homeOptions = null
         link?.history?.clear()
         HomeLink.forget(this)
@@ -443,6 +511,7 @@ class GardenTrial : Activity() {
                         interruption=if(revoked)Interruption.REVOKED else Interruption.OFFLINE
                         snapshot=null;bin=null;directory=null
                         if(revoked){
+                            filesDue.forget()
                             visits.clear();group=0;liveId="";liveMode="Files";at=0;lastFile="";filter=""
                         }
                     }
@@ -600,6 +669,8 @@ class GardenTrial : Activity() {
     }
     private val exploring get() = interruption == null && directory == null && bin == null
     private fun showLive(retheme: Boolean = false) {
+        if (!exploring) hideDueCount()
+        countBadge = null
         homeOptions = null
         pairedStyle = resolve(lighting, weather)
         val map = exploring && liveMode=="Graph"
@@ -631,8 +702,25 @@ class GardenTrial : Activity() {
                     if(visits.back!=null && visits.forward!=null)addView(Space(context),dp(6),1)
                     if(visits.forward!=null)arrow(true)
                 }
-                addView(Space(context),LinearLayout.LayoutParams(0,1,1f))
-                if(liveMode=="Files")addView(pill("Search"){search()},wrap,dp(48))
+                // Keep Home options anchored, even on narrow displays.
+                val trailing = row().apply {
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    if (liveMode == "Files") addView(pill("Search") { search() }.apply {
+                        setPadding(dp(10), 0, dp(10), 0)
+                    }, wrap, dp(48))
+                    countBadge = label("", 14, style.activeInk).apply {
+                        isSaveEnabled = false
+                        typeface = Typeface.DEFAULT_BOLD
+                        fontFeatureSettings = "tnum"
+                        maxLines = 2
+                        gravity = Gravity.CENTER
+                        setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+                        setPadding(dp(6), 0, dp(6), 0)
+                        background = Plasma.fill(style.active, dp(20).toFloat())
+                        visibility = View.GONE
+                    }.also { addView(it, wrap, dp(40)) }
+                }
+                addView(trailing, LinearLayout.LayoutParams(0, dp(48), 1f))
                 val options=pill("⋯"){}
                 homeOptions = options
                 options.action("Home options"){
@@ -646,7 +734,9 @@ class GardenTrial : Activity() {
                                 }
                             }
                         }
-                        item("Calendar") { openPanel(::CalendarPanel) }
+                        item("Calendar") { openPanel { host, owner, colors, close ->
+                            CalendarPanel(host, owner, colors, close, filesDue)
+                        } }
                         item("Smart Home") { openPanel(::SmartHomePanel) }
                         item("Lighting") {
                             style.choices(options) {
@@ -706,6 +796,7 @@ class GardenTrial : Activity() {
             }
             stage.removeAllViews()
             stage.addView(content,full,full)
+            updateDueCount()
             if(!retheme && animate){
                 page.alpha=0f
                 page.translationY=dp(9).toFloat()
