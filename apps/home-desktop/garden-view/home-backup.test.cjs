@@ -1,0 +1,557 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createHash, randomBytes } = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { backup, restore, driveStore } = require('./home-backup.cjs');
+
+const passphrase = 'synthetic recovery phrase 🍀';
+const runtime = process.env.HOME_RUNTIME ?? process.env.FILES_API;
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+function scratch(t) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'backup-test-'));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  function mkdir(name) {
+    const dir = join(root, name);
+    fs.mkdirSync(dir);
+    return dir;
+  }
+  return { root, mkdir, directory: mkdir('Home-v1'), drive: mkdir('external') };
+}
+
+test(
+  'recover a populated Home on a different path without its original import, devices or grants',
+  { skip: !runtime || !fs.existsSync(join(runtime, 'home.cjs')) },
+  async (t) => {
+    const { startHome } = require(join(runtime, 'home.cjs'));
+    const { root, directory, drive, mkdir } = scratch(t);
+    // Optional disposable mounted volume supplied by check-removable.
+    const mount = process.env.HOME_TEST_REMOVABLE;
+    const volume = mount ? fs.mkdtempSync(join(mount, 'cg-drive-')) : drive;
+    const src = mkdir('originals');
+    const input = [
+      ['short.txt', Buffer.from('A packed backup original')],
+      ['long.bin', randomBytes(8 * 1024 * 1024 + 11)],
+    ];
+    for (const [name, bytes] of input) fs.writeFileSync(join(src, name), bytes);
+    const provider = 'lmstudio',
+      model = 'fixture';
+    const home = await startHome(runtime, directory, {
+      access: () => 'drafts',
+      localInference: {
+        discoverModels: async () => [model],
+        streamChat: async ({ onText }) => {
+          onText('A synthetic reply');
+          return 'A synthetic reply';
+        },
+      },
+    });
+    const agenda = (owner, value) =>
+      owner
+        .navigate({
+          v: 1,
+          id: 'household-1',
+          op: 'household',
+          area: 'agenda',
+          value,
+        })
+        .then((reply) => reply.result);
+    let cruxId, snapshotId;
+    try {
+      await home.chat({ op: 'models', provider });
+      assert.ok(
+        (await home.chat({ op: 'connect', provider, model })).connected,
+      );
+      const answer = await home.chat({
+        op: 'send',
+        provider,
+        model,
+        name: 'Fixture topic',
+        prompt: 'Synthetic prompt',
+      });
+      assert.ifError(answer.error);
+      const added = await agenda(home, {
+        op: 'add',
+        kind: 'event',
+        title: 'Fixture event',
+        at: Date.now() + 3600000,
+      });
+      assert.equal(added.items[0].title, 'Fixture event');
+      const initial = await home.request({ op: 'read' });
+      const id = initial.rows[0].id;
+      const note = await home.request({
+        op: 'create',
+        id,
+        revision: initial.revision,
+        value: {
+          title: 'Fixture version',
+          description: 'Recorded before recovery',
+        },
+      });
+      cruxId = note.focus;
+      const marked = await home.navigate({
+        v: 1,
+        id: 1,
+        op: 'mark',
+        cruxId,
+        title: 'First',
+        revision: note.revision,
+      });
+      snapshotId = marked.result.snapshotId;
+      assert.ok(snapshotId);
+      const revision = (await home.request({ op: 'read' })).revision;
+      const review = await home.request({
+        op: 'inspect',
+        id,
+        revision,
+        value: { folder: true, urls: [pathToFileURL(src).href] },
+      });
+      assert.ifError(review.error);
+      const migrated = await home.request({
+        op: 'migrate',
+        id,
+        revision: review.revision,
+      });
+      assert.ifError(migrated.error);
+      assert.equal(migrated.migration, null);
+    } finally {
+      await home.close();
+    }
+    const store = await driveStore(volume);
+    const job = { directory, passphrase, store };
+    const result = await backup(job);
+    assert.ok(result.bytes > input[1][1].length);
+    const repeat = await backup(job);
+    assert.equal(repeat.uploadedBytes, 0);
+    assert.ok(repeat.reusedBytes >= input[1][1].length);
+    assert.notEqual(repeat.id, result.id);
+    for (const folder of [src, directory])
+      fs.rmSync(folder, { recursive: true });
+    const dest = join(mount ? volume : root, 'restored');
+    await restore({ ...job, id: result.id, directory: dest });
+    const recovered = await startHome(runtime, dest, {
+      access: () => 'drafts',
+    });
+    try {
+      assert.equal(recovered.profile, home.profile);
+      const history = await recovered.chat({ op: 'history' });
+      assert.equal(history.topic.name, 'Fixture topic');
+      assert.deepEqual(history.topic.turns, [
+        'Synthetic prompt',
+        'A synthetic reply',
+      ]);
+      assert.equal(
+        (await agenda(recovered, { op: 'list' })).items[0].title,
+        'Fixture event',
+      );
+      const state = await recovered.request({ op: 'read' });
+      const version = await recovered.navigate({
+        v: 1,
+        id: 1,
+        op: 'version',
+        cruxId,
+        snapshotId,
+        revision: state.revision,
+      });
+      assert.equal(version.result.text, 'Recorded before recovery');
+      for (const [name, bytes] of input) {
+        const files = await recovered.request({ op: 'read' });
+        const row = files.rows.find((r) => r.title === name);
+        const copy = await recovered.request({
+          op: 'export',
+          id: row.id,
+          revision: files.revision,
+          value: pathToFileURL(join(root, name)).href,
+        });
+        assert.ifError(copy.error);
+        assert.deepEqual(fs.readFileSync(join(root, name)), bytes);
+      }
+    } finally {
+      await recovered.close();
+    }
+  },
+);
+
+function fixture(t) {
+  const result = scratch(t),
+    { directory } = result;
+  const loose = join(directory, 'objects');
+  fs.mkdirSync(loose);
+  fs.writeFileSync(join(directory, 'files.version'), '2');
+  const secret = 'EXCLUDED_DEVICE_TEST_TOKEN';
+  for (const name of [
+    'paired-devices.json',
+    'credentials.json',
+    'owner-private.pem',
+  ])
+    fs.writeFileSync(join(directory, name), secret);
+  const raw = Buffer.alloc(80000, 71);
+  const filename = join(loose, digest(raw));
+  fs.writeFileSync(filename, raw);
+  const leaf = Buffer.from(
+    JSON.stringify({
+      type: 'leaf',
+      version: 1,
+      entries: [{ fingerprint: digest(raw), size: raw.length }],
+    }),
+  );
+  const graph = join(directory, 'files.db'),
+    pack = join(directory, 'objects.db');
+  const db = new DatabaseSync(graph);
+  const blobs = new DatabaseSync(pack);
+  try {
+    blobs.exec(
+      'CREATE TABLE objects(hash BLOB PRIMARY KEY,data BLOB NOT NULL) WITHOUT ROWID',
+    );
+    blobs
+      .prepare('INSERT INTO objects VALUES(?,?)')
+      .run(Buffer.from(digest(leaf), 'hex'), leaf);
+    db.exec(
+      'CREATE TABLE schema_version(version); INSERT INTO schema_version VALUES(7);' +
+        'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);CREATE TABLE authors(meta);' +
+        'CREATE TABLE cruxes(id);CREATE TABLE dimensions(id);CREATE TABLE artifacts(fingerprint);' +
+        'CREATE TABLE working_copies(base_state);CREATE TABLE task_merges(data);CREATE TABLE store(value);' +
+        'CREATE TABLE file_content_heads(root,format_version);CREATE TABLE edit_history(checkpoints);' +
+        'CREATE TABLE home_openai_clients(subject);CREATE TABLE home_openai_hosts(host)',
+    );
+    db.prepare('INSERT INTO home_openai_clients VALUES(?)').run(secret);
+    db.prepare('INSERT INTO file_content_heads VALUES(?,1)').run(digest(leaf));
+    const plan = {
+      ready: true,
+      ids: { library: 'library', home: 'root', apps: 'apps' },
+      filesRoot: 'library',
+    };
+    const write = db.prepare('INSERT INTO settings VALUES(?,?)');
+    for (const [key, value] of Object.entries({
+      'cruxgarden:local:homeId': 'home',
+      'cruxgarden:local:authorId': 'author',
+      'cruxgarden:local:rootGardenId': 'root',
+      'files:seed:1': '["library"]',
+      'home:destinations:1': JSON.stringify(plan),
+      'files:gyro:1': 'drafts',
+      'files:watch:1:home:author': secret,
+      'files:onedrive-suggestions:1:owner': secret,
+      'files:migrate:1': secret,
+      'files:library:music:1': secret,
+      'auth:token': secret,
+      'files:layout': '{"safe":true}',
+    }))
+      write.run(key, value);
+  } finally {
+    db.close();
+    blobs.close();
+  }
+  return { ...result, graph, pack, loose, filename, secret, raw };
+}
+function remote() {
+  const objects = new Map(),
+    snapshots = [];
+  return {
+    remote: true,
+    objects,
+    snapshots,
+    async missing(ids) {
+      assert.ok(ids.length <= 256);
+      return ids.filter((id) => !objects.has(id));
+    },
+    async put(id, content) {
+      assert.match(id, /^[a-f0-9]{64}$/);
+      assert.ok(Buffer.isBuffer(content) && content.length <= 5 * 1024 * 1024);
+      if (!objects.has(id)) objects.set(id, Buffer.from(content));
+    },
+    async get(id) {
+      assert.ok(objects.has(id), 'Missing object');
+      return Buffer.from(objects.get(id));
+    },
+    async list() {
+      return { snapshots };
+    },
+    async commit(id) {
+      const receipt = { id, createdAt: new Date().toISOString() };
+      snapshots.unshift(receipt);
+      return receipt;
+    },
+  };
+}
+
+test('drive snapshots strip access, preserve source and refuse an existing destination', async (t) => {
+  const { directory, drive, root, secret, graph, raw, filename } = fixture(t);
+  const original = fs.readFileSync(graph);
+  const store = await driveStore(drive),
+    options = { directory, store, passphrase };
+  const first = await backup(options);
+  assert.deepEqual(fs.readFileSync(graph), original);
+  assert.equal(first.files, 4);
+  assert.equal((await store.list()).snapshots[0].id, first.id);
+  const dest = join(root, 'recovered');
+  await assert.rejects(
+    restore({
+      ...options,
+      id: first.id,
+      directory: dest,
+      passphrase: 'incorrect test phrase',
+    }),
+    /passphrase/,
+  );
+  assert.ok(!fs.existsSync(dest));
+  await assert.rejects(
+    backup({ ...options, passphrase: 'another wrong phrase' }),
+    /passphrase/,
+  );
+  await assert.rejects(restore({ ...options, id: first.id }), /Existing/);
+  assert.deepEqual(fs.readFileSync(graph), original);
+  const result = await restore({ ...options, id: first.id, directory: dest });
+  assert.equal(result.bytes, first.bytes);
+  for (const name of [
+    'paired-devices.json',
+    'credentials.json',
+    'owner-private.pem',
+  ])
+    assert.ok(!fs.existsSync(join(dest, name)));
+  assert.ok(!fs.readFileSync(join(dest, 'files.db')).includes(secret));
+  assert.deepEqual(
+    fs.readFileSync(join(dest, 'objects', digest(raw))),
+    fs.readFileSync(filename),
+  );
+  const db = new DatabaseSync(join(dest, 'files.db'), { readOnly: true });
+  try {
+    const settings = Object.fromEntries(
+      db
+        .prepare('SELECT * FROM settings')
+        .all()
+        .map((row) => [row.key, row.value]),
+    );
+    assert.equal(settings['files:gyro:1'], 'off');
+    assert.equal(settings['files:layout'], '{"safe":true}');
+    assert.equal(settings['files:migrate:1'], undefined);
+    assert.equal(settings['files:library:music:1'], undefined);
+    assert.equal(
+      db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name LIKE 'home_openai_%'")
+        .get(),
+      undefined,
+    );
+  } finally {
+    db.close();
+  }
+  // A bad object cannot displace a previous commit.
+  const base = join(drive, 'Crux Garden Backups', 'objects');
+  const largest = fs
+    .readdirSync(base)
+    .flatMap((name) =>
+      fs.readdirSync(join(base, name)).map((key) => join(base, name, key)),
+    )
+    .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
+  const encrypted = fs.readFileSync(largest);
+  assert.ok(!encrypted.includes(raw.subarray(0, 64)));
+  encrypted[16] ^= 1;
+  fs.writeFileSync(largest, encrypted);
+  await assert.rejects(backup(options), /damaged/);
+  await assert.rejects(
+    restore({ ...options, id: first.id, directory: join(root, 'bad') }),
+    /damaged/,
+  );
+  assert.ok(!fs.existsSync(join(root, 'bad')));
+  assert.equal((await store.list()).snapshots.length, 1);
+});
+
+test('remote interruption resumes verified chunks and failed restore never replaces data', async (t) => {
+  const { directory, root, raw, secret } = fixture(t);
+  const store = remote(),
+    job = { directory, store, passphrase };
+  const progress = [];
+  const first = await backup({ ...job, progress: (x) => progress.push(x) });
+  assert.deepEqual(progress.at(-1), { bytes: first.bytes, files: first.files });
+  const count = store.objects.size;
+  for (const object of store.objects.values()) {
+    assert.ok(
+      !object.includes(secret) &&
+        !object.includes('files.db') &&
+        !object.includes('SQLite format'),
+    );
+  }
+  const other = remote();
+  await backup({ ...job, store: other });
+  assert.equal(
+    [...store.objects.keys()].filter((id) => other.objects.has(id)).length,
+    1,
+    'only public header address repeats',
+  );
+  const staged = join(root, 'stage');
+  fs.mkdirSync(staged);
+  for (const name of ['files.db', 'files.version', 'objects.db'])
+    fs.copyFileSync(join(directory, name), join(staged, name));
+  const db = new DatabaseSync(join(staged, 'files.db'));
+  db.exec("UPDATE settings SET value='{}' WHERE key='files:layout'");
+  db.close();
+  const next = {
+    ...job,
+    directory: staged,
+    objectsDirectory: join(directory, 'objects'),
+  };
+  await assert.rejects(
+    backup({
+      ...next,
+      progress: () => {
+        throw Error('interrupted');
+      },
+    }),
+    /interrupted/,
+  );
+  assert.equal(store.snapshots.length, 1);
+  assert.ok(store.objects.size > count);
+  const second = await backup(next);
+  assert.equal(second.uploadedBytes, 0);
+  assert.ok(second.reusedBytes >= raw.length);
+  assert.notEqual(second.id, first.id);
+  const dest = join(root, 'old');
+  await restore({ ...job, id: first.id, directory: dest });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+  const part = [...store.objects].find(
+    ([, bytes]) => bytes.length === raw.length + 28,
+  )[0];
+  const bad = join(root, 'damaged');
+  store.objects.delete(part);
+  await assert.rejects(
+    restore({ ...job, id: second.id, directory: bad }),
+    /Missing/,
+  );
+  assert.ok(!fs.existsSync(bad));
+  assert.ok(fs.existsSync(join(dest, 'files.version')));
+  await assert.rejects(restore({ ...job, id: '../old', directory: bad }));
+  assert.ok(!fs.existsSync(bad));
+});
+
+test('reject bad source, path aliases, open writers and partial snapshots before publication', async (t) => {
+  const { directory, root, graph, pack, filename, drive } = fixture(t);
+  const store = remote(),
+    job = { store, directory, passphrase };
+  for (const name of ['owner.lock', 'files.db-wal', 'objects.db-journal']) {
+    const file = join(directory, name);
+    fs.writeFileSync(file, 'active');
+    await assert.rejects(backup(job), /Close Home/);
+    fs.unlinkSync(file);
+  }
+  await assert.rejects(
+    backup({ ...job, store: await driveStore(directory) }),
+    /separate/,
+  );
+  await assert.rejects(
+    backup({ ...job, directory: directory + '/../Home-v1' }),
+    /folder/,
+  );
+  fs.renameSync(pack, pack + '.absent');
+  await assert.rejects(backup(job));
+  fs.renameSync(pack + '.absent', pack);
+  fs.linkSync(graph, join(root, 'alias'));
+  await assert.rejects(backup(job));
+  fs.unlinkSync(join(root, 'alias'));
+  if (process.platform !== 'win32') {
+    fs.symlinkSync(directory, join(root, 'alias'));
+    await assert.rejects(backup({ ...job, directory: join(root, 'alias') }));
+    await assert.rejects(driveStore(join(root, 'alias')));
+    await assert.rejects(
+      restore({
+        ...job,
+        id: '1'.repeat(64),
+        directory: join(root, 'alias', 'new'),
+      }),
+    );
+    fs.symlinkSync(root, join(drive, 'Crux Garden Backups'));
+    await assert.rejects(backup({ ...job, store: await driveStore(drive) }));
+    fs.renameSync(filename, filename + '.absent');
+    fs.symlinkSync(filename + '.absent', filename);
+    await assert.rejects(backup(job));
+    fs.unlinkSync(filename);
+    fs.renameSync(filename + '.absent', filename);
+  }
+  assert.equal(store.objects.size, 0);
+  fs.writeFileSync(filename, Buffer.alloc(80000, 1));
+  await assert.rejects(backup(job));
+  assert.equal(store.snapshots.length, 0);
+  fs.unlinkSync(filename);
+  await assert.rejects(backup(job));
+  assert.equal(store.snapshots.length, 0);
+});
+
+test('a damaged new remote upload cannot be committed', async (t) => {
+  const { directory } = fixture(t);
+  const store = remote();
+  const put = store.put;
+  store.put = async (id, bytes) => {
+    await put(id, bytes);
+    if (bytes.length > 1000) store.objects.get(id)[20] ^= 1;
+  };
+  await assert.rejects(backup({ store, directory, passphrase }), /damaged/);
+  assert.equal(store.snapshots.length, 0);
+});
+
+test('multi-page inventory restores every retained object and skips unrelated loose bytes', async (t) => {
+  const { directory, graph, loose, root } = fixture(t);
+  const db = new DatabaseSync(graph);
+  try {
+    db.exec('BEGIN');
+    const add = db.prepare('INSERT INTO artifacts(fingerprint) VALUES(?)');
+    for (let i = 0; i < 1025; i++) {
+      const bytes = Buffer.from('object ' + i);
+      add.run(digest(bytes));
+      fs.writeFileSync(join(loose, digest(bytes)), bytes);
+    }
+    db.exec('COMMIT');
+  } finally {
+    db.close();
+  }
+  // A new live import can publish after the private graph snapshot.
+  const extra = Buffer.from('not in snapshot');
+  fs.writeFileSync(join(loose, digest(extra)), extra);
+  const store = remote(),
+    dest = join(root, 'recovered');
+  const { id, files } = await backup({ directory, store, passphrase });
+  assert.equal(files, 1029);
+  await restore({ directory: dest, store, passphrase, id });
+  assert.equal(fs.readdirSync(join(dest, 'objects')).length, 1026);
+  assert.ok(!fs.existsSync(join(dest, 'objects', digest(extra))));
+  const last = Buffer.from('object 1024');
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(last))), last);
+});
+
+test('incoming owner lock and a changed destination fail closed', async (t) => {
+  const { directory, root, pack } = fixture(t);
+  const store = remote(),
+    job = { store, directory, passphrase },
+    lock = join(directory, 'owner.lock');
+  await assert.rejects(
+    backup({ ...job, progress: () => fs.writeFileSync(lock, 'busy') }),
+    /Close Home/,
+  );
+  assert.equal(store.snapshots.length, 0);
+  fs.unlinkSync(lock);
+  const { id } = await backup(job);
+  const dest = join(root, 'moved'),
+    detached = join(root, 'detached');
+  await assert.rejects(
+    restore({
+      ...job,
+      id,
+      directory: dest,
+      progress: () => {
+        if (fs.existsSync(detached)) return;
+        fs.renameSync(dest, detached);
+        fs.mkdirSync(dest);
+        fs.writeFileSync(join(dest, 'keep'), 'unrelated');
+      },
+    }),
+  );
+  assert.deepEqual(fs.readdirSync(dest), ['keep']);
+  assert.equal(fs.readFileSync(join(dest, 'keep'), 'utf8'), 'unrelated');
+  assert.ok(!fs.existsSync(join(detached, 'files.version')));
+  const db = new DatabaseSync(pack);
+  db.exec('UPDATE objects SET data=zeroblob(8)');
+  db.close();
+  await assert.rejects(backup(job), /incomplete/);
+  assert.equal(store.snapshots.length, 1);
+});

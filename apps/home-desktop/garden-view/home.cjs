@@ -270,6 +270,7 @@ async function startHome(
     localInference,
     managedLocal,
     personalOpenAI,
+    account,
     building,
     dropboxClient,
     dropboxSignIn,
@@ -356,6 +357,13 @@ async function startHome(
   // permission check in send() must see that change before any data leaves.
   const storage = serialQueue();
   const run = storage.run;
+  // Backups work independently of the AI policy. Only an explicitly
+  // cloud-enabled personal desktop can hand the session to Gyro.
+  const personal = !demo && !device && owner.profile;
+  if (personal) account ??= require('./home-account.cjs').homeAccount();
+  const vault = personal && require('./home-protection.cjs').protection({
+    account, directory, runtime, ai: !!personalOpenAI,
+  });
   const chat = require('./gyro-chat.cjs').chatSession(
     owner.conversations,
     () => !!owner.conversations && ['search', 'drafts'].includes(access?.()),
@@ -366,6 +374,7 @@ async function startHome(
     owner.imports,
     !demo && owner.profile && personalOpenAI,
     !demo && owner.profile && managedLocal,
+    personal && personalOpenAI && account,
   );
   const grants = serialQueue();
   function betweenItems(task) {
@@ -552,6 +561,7 @@ async function startHome(
         '/api/agenda/changes',
         '/api/lights',
         '/api/devices',
+        '/api/account',
         '/api/drop',
         '/api/files',
         '/api/preview',
@@ -757,6 +767,18 @@ async function startHome(
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
       }
+      if (path === '/api/account') {
+        if (phone || !vault) return send(403);
+        if (req.method !== 'POST') return send(405);
+        try {
+          const data = await vault.command(input);
+          return send(200, JSON.stringify(data), 'application/json');
+        } catch (error) {
+          const message = error instanceof require('./home-account.cjs').AccountError
+            ? error.message : 'Could not complete this action. Check the connection or backup folder.';
+          return send(400, JSON.stringify({error:message}), 'application/json');
+        }
+      }
       if (path === '/api/devices') {
         try {
           return send(
@@ -902,6 +924,12 @@ async function startHome(
       // web request or AI response can register an executable or URL.
       // Companion requests use string IDs outside Atlas's numeric series.
       // Return only an active owner-managed mount, never its private URL.
+      if (packet.v === 1 && !packet.browser && vault &&
+          ((packet.op === 'backupFolder' && packet.id === 'backup-folder') ||
+           (packet.op === 'restoreFolder' && packet.id === 'restore-folder'))) {
+        const reply = ok => ({v:1, id:packet.id, result:{ok}});
+        return vault.selectDrive(packet.path, packet.op === 'restoreFolder').then(()=>reply(true),()=>reply(false));
+      }
       if (packet.op === 'household' && packet.v === 1 && !packet.browser &&
           typeof packet.id === 'string' && /^household-[0-9]{1,12}$/.test(packet.id)) {
         return household(packet.area, packet.value).then(result => ({v:1,id:packet.id,result}));
@@ -1007,6 +1035,7 @@ async function startHome(
       }),
     async close(quitAlerts = false, requestedAt) {
       closedIndex = true;
+      if (vault) await vault.close();
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
       clearInterval(timer);
@@ -1057,6 +1086,7 @@ module.exports = {
   startHome,
   serve,
   launchPolicy,
+  homeAccount: require('./home-account.cjs').homeAccount,
   connectDrive: require('./drive-transport.cjs').connectDrive,
   connectDropbox: require('./dropbox-transport.cjs').connectDropbox,
 };

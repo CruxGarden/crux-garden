@@ -1,0 +1,351 @@
+// No server, account, saved credentials or wall-clock waits.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Readable } = require('node:stream');
+const { homeAccount, AccountError } = require('./home-account.cjs');
+
+const login = {
+  op: 'login',
+  email: 'owner@example.test',
+  code: 'fixture-code',
+};
+const credentials = {
+  accessToken: 'fixture-access',
+  refreshToken: 'fixture-refresh',
+  expiresIn: 120,
+};
+const renewal = {
+  ...credentials,
+  accessToken: 'fixture-renewed-access',
+  refreshToken: 'fixture-renewed-refresh',
+};
+const usage = {
+  planId: 'gardener',
+  available: true,
+  eligible: true,
+  windows: [5, 720].map((durationHours) => ({
+    durationHours,
+    limitMicrodollars: 10,
+    remainingMicrodollars: 3,
+  })),
+  recentRequests: [{ id: 'private-request' }],
+};
+const turn = {
+  requestId: '1bb63ad1-17de-445a-87d6-3591bf1e9f95',
+  body: {
+    model: 'garden-included',
+    messages: [{ role: 'user', content: 'Fern?' }],
+  },
+};
+
+function reply(value, statusCode = 200) {
+  const bytes = Buffer.isBuffer(value)
+    ? value
+    : Buffer.from(JSON.stringify(value));
+  return Object.assign(Readable.from([bytes]), { statusCode, headers: {} });
+}
+
+function fixture(...responses) {
+  let clock = 0;
+  const calls = [];
+  const account = homeAccount(
+    async (request) => {
+      calls.push(request);
+      assert.ok(responses.length, 'Unexpected transport request');
+      return responses.shift();
+    },
+    () => clock,
+  );
+  return {
+    account,
+    calls,
+    advance(ms) {
+      clock += ms;
+    },
+    login: () => account.authenticate(login),
+    infer: (identity = account.identity(), signal) =>
+      account.inference({ ...turn, identity, signal }),
+  };
+}
+
+test('email code and login keep credentials private and project only the two usage windows', async () => {
+  const { account, calls } = fixture(
+    reply({}),
+    reply(credentials),
+    reply(usage),
+  );
+  for (const packet of [
+    { ...login, email: 'bad' },
+    { ...login, code: '' },
+    { ...login, code: 'a'.repeat(257) },
+    { ...login, op: '../auth/token' },
+  ])
+    await assert.rejects(account.authenticate(packet), AccountError);
+  assert.equal(calls.length, 0);
+  await account.authenticate({ ...login, op: 'code' });
+  assert.equal(account.identity(), undefined);
+  assert.deepEqual(JSON.parse(calls[0].body), { email: login.email });
+  assert.equal(await account.authenticate(login), undefined);
+  assert.equal(account.email(), login.email);
+  assert.deepEqual(JSON.parse(calls[1].body), {
+    email: login.email,
+    code: login.code,
+  });
+  assert.ok(account.identity());
+  assert.doesNotMatch(JSON.stringify(account.identity()), /fixture|example/);
+  await assert.rejects(account.authenticate(login), AccountError);
+  assert.deepEqual(await account.usage(), {
+    plan: 'gardener',
+    available: true,
+    eligible: true,
+    windows: [5, 720].map((hours) => ({ hours, limit: 10, remaining: 3 })),
+  });
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.path, c.headers.authorization]),
+    [
+      ['POST', '/auth/code', undefined],
+      ['POST', '/auth/login', undefined],
+      ['GET', '/inference/usage', 'Bearer fixture-access'],
+    ],
+  );
+});
+
+test('usage and chat share one renewal, rotate both tokens and retain the original session identity', async () => {
+  const renewalPending = Promise.withResolvers();
+  const { account, calls, advance, infer, login } = fixture(
+    reply(credentials),
+    reply(usage),
+    renewalPending.promise,
+    reply(usage),
+    reply({}),
+    reply(credentials),
+    reply(usage),
+  );
+  await login();
+  const original = account.identity();
+  advance(29_999);
+  await account.usage();
+  assert.equal(calls[1].headers.authorization, 'Bearer fixture-access');
+  advance(1);
+  const pending = Promise.all([account.usage(), infer()]);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].path, '/auth/token');
+  assert.equal(calls[2].headers.authorization, undefined);
+  assert.deepEqual(JSON.parse(calls[2].body), {
+    refreshToken: credentials.refreshToken,
+  });
+  renewalPending.resolve(reply(renewal));
+  const [, stream] = await pending;
+  stream.destroy();
+  assert.equal(account.identity(), original);
+  assert.deepEqual(
+    calls.slice(3).map((c) => c.path),
+    ['/inference/usage', '/inference/v1/messages'],
+  );
+  for (const request of calls.slice(3))
+    assert.equal(
+      request.headers.authorization,
+      'Bearer fixture-renewed-access',
+    );
+  assert.equal(calls[4].headers['x-request-id'], turn.requestId);
+  advance(30_000);
+  await account.usage();
+  assert.deepEqual(JSON.parse(calls[5].body), {
+    refreshToken: renewal.refreshToken,
+  });
+});
+
+test('a delayed login cannot restore credentials or replace a newer sign-in after logout', async () => {
+  const delayed = Promise.withResolvers();
+  const { login, calls, account } = fixture(delayed.promise, reply(renewal));
+  const old = login();
+  await assert.rejects(login(), AccountError);
+  account.signOut();
+  assert.ok(calls[0].signal.aborted);
+  await login();
+  const current = account.identity();
+  const late = reply(credentials);
+  delayed.resolve(late);
+  await assert.rejects(old, { name: 'AbortError' });
+  assert.ok(late.destroyed);
+  assert.equal(account.identity(), current);
+});
+
+test('a late refresh cannot authorize requests in a new visit or sign it out', async () => {
+  const delayed = Promise.withResolvers();
+  const { login, calls, account, advance, infer } = fixture(
+    reply(credentials),
+    delayed.promise,
+    reply(renewal),
+  );
+  await login();
+  const previous = account.identity();
+  const backup = account.remoteStore();
+  advance(120_000);
+  const oldTurn = infer();
+  account.signOut();
+  assert.ok(calls[1].signal.aborted);
+  assert.equal(account.identity(), undefined);
+  assert.equal(account.email(), undefined);
+  await assert.rejects(account.usage(), AccountError);
+  await assert.rejects(infer(), AccountError);
+  await login();
+  const current = account.identity();
+  assert.notEqual(current, previous);
+  delayed.resolve(reply({}, 401));
+  await assert.rejects(oldTurn, { name: 'AbortError' });
+  assert.equal(account.identity(), current);
+  await assert.rejects(infer(previous), AccountError);
+  await assert.rejects(backup.list(), AccountError);
+  assert.equal(calls.length, 3);
+});
+
+test('cancelling an included turn during shared refresh spares usage and prevents chat dispatch', async () => {
+  const delayed = Promise.withResolvers();
+  const { login, calls, account, advance, infer } = fixture(
+    reply(credentials),
+    delayed.promise,
+    reply(usage),
+  );
+  await login();
+  advance(120_000);
+  const controller = new AbortController();
+  const turn = infer(account.identity(), controller.signal);
+  const status = account.usage();
+  controller.abort();
+  delayed.resolve(reply(renewal));
+  await assert.rejects(turn, { name: 'AbortError' });
+  assert.equal((await status).eligible, true);
+  assert.deepEqual(
+    calls.map((c) => c.path),
+    ['/auth/login', '/auth/token', '/inference/usage'],
+  );
+});
+
+test('an expired refresh token ends access without sending the metered request', async () => {
+  const { login, calls, account, advance, infer } = fixture(
+    reply(credentials),
+    reply({}, 401),
+  );
+  await login();
+  advance(120_000);
+  await assert.rejects(infer(), AccountError);
+  assert.equal(account.identity(), undefined);
+  assert.equal(account.email(), undefined);
+  assert.equal(calls.length, 2);
+});
+
+test('a late AI stream is destroyed when the caller stops the turn or the owner signs out', async () => {
+  for (const logout of [false, true]) {
+    const delayed = Promise.withResolvers();
+    const { login, account, calls, infer } = fixture(
+      reply(credentials),
+      delayed.promise,
+    );
+    await login();
+    const controller = new AbortController();
+    const identity = account.identity();
+    const turn = infer(identity, controller.signal);
+    if (logout) account.signOut();
+    else controller.abort();
+    assert.ok(calls[1].signal.aborted);
+    const late = reply({ detail: 'fixture-private' });
+    delayed.resolve(late);
+    await assert.rejects(turn, { name: 'AbortError' });
+    assert.ok(late.destroyed);
+    assert.equal(calls.length, 2);
+    assert.equal(account.identity(), logout ? undefined : identity);
+  }
+});
+
+test('immutable backup reads respect Retry-After and stop at the retry budget', async (t) => {
+  const timers = require('node:timers/promises');
+  const waits = [];
+  t.mock.method(timers, 'setTimeout', async (ms) => {
+    waits.push(ms);
+  });
+  const limited = (seconds) => {
+    const response = reply({}, 429);
+    response.headers['retry-after'] = String(seconds);
+    return response;
+  };
+  const id = 'a'.repeat(64);
+  const { login, account, calls } = fixture(
+    reply(credentials),
+    limited(3),
+    reply({ missing: [id] }),
+    limited(1),
+    limited(1),
+    limited(1),
+    limited(1),
+    limited(120),
+  );
+  await login();
+  const remote = account.remoteStore();
+  assert.deepEqual(await remote.missing([id]), [id]);
+  assert.deepEqual(waits, [3000]);
+  await assert.rejects(remote.missing([id]), { status: 429 });
+  assert.deepEqual(waits, [3000, 1000, 1000, 1000]);
+  await assert.rejects(remote.missing([id]), { status: 429 });
+  assert.equal(waits.length, 4);
+  assert.equal(calls.length, 8);
+  for (const call of calls.slice(1)) {
+    assert.equal(call.path, '/home-backups/missing');
+    assert.deepEqual(JSON.parse(call.body), { ids: [id] });
+  }
+});
+
+test('chat passes refusals through once, propagates logout and invalidates only an unauthorized account', async () => {
+  const codes = [402, 403, 429, 503, 401];
+  const { login, calls, account, infer } = fixture(
+    reply(credentials),
+    ...codes.map((code) => reply({}, code)),
+  );
+  await login();
+  const original = account.identity();
+  for (const code of codes) {
+    const stream = await infer();
+    assert.equal(stream.statusCode, code);
+    stream.destroy();
+    assert.equal(account.identity(), code === 401 ? undefined : original);
+  }
+  assert.equal(calls.length, 1 + codes.length);
+  assert.ok(calls.at(-1).signal.aborted);
+});
+
+test('bad login responses, oversized data and error bodies never become credentials or diagnostic text', async () => {
+  for (const response of [
+    reply({ ...credentials, accessToken: '' }),
+    reply({ ...credentials, refreshToken: null }),
+    reply({ ...credentials, expiresIn: -1 }),
+    reply({ detail: 'fixture-private' }, 302),
+    reply({ detail: 'fixture-private' }, 401),
+    reply(Buffer.alloc(1024 * 1024 + 1)),
+    reply(Buffer.from('fixture-private malformed')),
+  ]) {
+    const { login, calls, account } = fixture(response);
+    await assert.rejects(login(), (error) => {
+      assert.ok(error instanceof AccountError);
+      assert.doesNotMatch(error.message, /fixture|example/);
+      return true;
+    });
+    assert.equal(account.identity(), undefined);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('usage rejects malformed or unbounded amounts and never forwards private request data', async () => {
+  for (const windows of [
+    {},
+    [{ ...usage.windows[0], durationHours: -1 }],
+    [{ ...usage.windows[0], limitMicrodollars: Number.MAX_SAFE_INTEGER + 1 }],
+    [{ ...usage.windows[0], remainingMicrodollars: '3' }],
+  ]) {
+    const { login, account } = fixture(
+      reply(credentials),
+      reply({ ...usage, windows }),
+    );
+    await login();
+    await assert.rejects(account.usage(), AccountError);
+  }
+});

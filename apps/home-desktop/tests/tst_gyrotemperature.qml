@@ -13,6 +13,32 @@ Item {
     property var args:["--ai-off"]
     property var fileSession:null
     property var topic:({turns:[]})
+    function clearInput(){}
+    function resetChat(){topic={turns:[]}}
+    function acceptChat(){}
+    function showPartial(){}
+    QtObject {
+        id:desktop
+        property bool cloudAvailable:true
+        property bool deviceCloud:false
+        property bool deviceLocal:false
+        property bool cloudModel:false
+        property bool localModel:false
+        property bool browserAvailable:true
+        property int accountVisits:0
+        function openAccount(){++accountVisits;return true}
+        property var requests:[]
+        signal chatReply(var packet)
+        signal changed()
+        signal gyroFilesRevoked()
+        signal gyroDraftsRevoked()
+        signal failed()
+        function chat(packet){
+            requests=requests.concat([packet])
+            if (packet.op==="off") cloudModel=false
+            return true
+        }
+    }
     property string outfitFamily:"Helvetica"
     property var finishColors:Palette.surfaces(Palette.solar(0),0,0,0)
     property var sky:Palette.daylight
@@ -69,6 +95,63 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false)
             root.lightsOnly=false;root.changes=[];root.lights=[];root.connected=true;root.linked=true
+        }
+        function test_includedChat(){
+            root.fileSession=desktop
+            const sheet=findChild(chat,"gyroModelPicker")
+            const option=findChild(sheet.contentItem,"gyroGardenAI")
+            try {
+                chat.reviewCloud("garden")
+                compare(chat.provider,"")
+                root.args=[]
+                desktop.deviceCloud=true
+                chat.reviewCloud("garden")
+                compare(chat.provider,"")
+                desktop.deviceCloud=false
+                findChild(chat,"gyroModel").click()
+                tryCompare(sheet,"opened",true)
+                verify(option.visible)
+                option.click()
+                compare(desktop.requests.length,0)
+                verify(!findChild(sheet.contentItem,"gyroAPIKey").visible)
+                compare(desktop.accountVisits,0)
+                findChild(sheet.contentItem,"gyroGardenAccount").click()
+                compare(desktop.accountVisits,1)
+                compare(desktop.requests.length,0)
+                findChild(sheet.contentItem,"gyroUseGardenAI").click()
+                const review=desktop.requests[0]
+                compare(review.op,"models")
+                compare(review.provider,"garden")
+                verify(review.confirm && !review.apiKey && !review.registrationId)
+                desktop.chatReply({id:review.id,done:true,models:["garden-included"]})
+                const connect=desktop.requests[1]
+                compare(connect.op,"connect")
+                compare(connect.model,"garden-included")
+                desktop.cloudModel=true
+                desktop.chatReply({id:connect.id,done:true,connected:true,cloud:true})
+                tryCompare(sheet,"visible",false)
+                verify(chat.active && !chat.apiSession)
+                compare(findChild(chat,"gyroModel").text,"Crux Garden AI")
+                root.topic={id:"topic",name:"Private",revision:"1",turns:["Hi","Hello"]}
+                chat.send(root.topic,"More?")
+                tryCompare(sheet,"opened",true)
+                compare(desktop.requests.length,2)
+                findChild(sheet.contentItem,"gyroShareTopic").click()
+                const send=desktop.requests[2]
+                verify(send.confirm && send.shareHistory && !send.createFiles)
+                desktop.chatReply({id:send.id,done:true,gardenSessionEnded:true,error:"Reconnect"})
+                verify(!chat.active && !chat.included)
+                compare(chat.warning,"Reconnect")
+            } finally {
+                if (chat.provider) chat.disconnectModel()
+                sheet.close()
+                tryCompare(sheet,"visible",false)
+                desktop.requests=[]
+                desktop.accountVisits=0
+                desktop.deviceCloud=false
+                root.args=["--ai-off"]
+                root.fileSession=null
+            }
         }
         function startVoice(){
             const count=microphone.starts

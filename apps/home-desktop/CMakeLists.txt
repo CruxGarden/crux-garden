@@ -355,6 +355,8 @@ endif()
 
 # Isolated client discovery and loopback protocol tests. No real player launches.
 if(HOME_SERVICE AND NOT HOME_DEVICE)
+  add_executable(home-backup-volumes-check EXCLUDE_FROM_ALL tests/BackupVolumesCheck.cpp)
+  target_link_libraries(home-backup-volumes-check PRIVATE Qt6::Core)
   add_executable(home-retro-check EXCLUDE_FROM_ALL tests/RetroLibraryCheck.cpp)
   target_link_libraries(home-retro-check PRIVATE Qt6::Core)
   add_executable(home-tv-focus-check EXCLUDE_FROM_ALL tests/TvFocusCheck.cpp)
@@ -391,6 +393,7 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-tray-policy-check
     COMMAND home-quit-plan-check
     COMMAND home-speech-check
+    COMMAND home-backup-volumes-check
     COMMAND home-retro-check
     COMMAND home-tv-focus-check
     COMMAND home-tv-clients-check
@@ -399,5 +402,5 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-backup-volumes-check home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

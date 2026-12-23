@@ -1,0 +1,647 @@
+// Encrypted snapshots of a CLOSED Home-v1. The store sees only opaque keys,
+// encrypted objects, a public random vault salt and snapshot dates.
+'use strict';
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  createHash,
+  createHmac,
+  randomBytes,
+  scrypt,
+  createCipheriv,
+  createDecipheriv,
+  timingSafeEqual,
+} = require('node:crypto');
+const { promisify } = require('node:util');
+const { setImmediate: yieldToOwner } = require('node:timers/promises');
+const {
+  check,
+  hex,
+  cleanPath,
+  folder,
+  stat,
+  same,
+  regular,
+  readAt,
+  read,
+  withInput,
+  snapshot,
+  inspect,
+} = require('./home-backup-profile.cjs');
+
+const chunk = 4 * 1024 * 1024;
+const inventoryPage = 1024;
+const maxObject = 5 * 1024 * 1024;
+const corrupt = 'An encrypted backup object is missing or damaged.';
+const wrongKey = 'Incorrect recovery passphrase or damaged backup key.';
+const exists =
+  'Choose a new restore folder. Existing files cannot be replaced.';
+const separate = 'Keep the backup destination separate from the Home profile.';
+const saltName = createHash('sha256')
+  .update('Crux Garden Home backup v1 salt')
+  .digest('hex');
+const publicHeader = Buffer.from('CGHB1');
+const driveRoots = new WeakMap();
+function identifier(id) {
+  check(hex(id), corrupt);
+  return id;
+}
+function syncFolder(dir) {
+  if (process.platform === 'win32') return;
+  const fd = fs.openSync(
+    dir,
+    fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW,
+  );
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+function within(parent, file) {
+  const relative = path.relative(parent, file);
+  return (
+    !path.isAbsolute(relative) &&
+    relative !== '..' &&
+    !relative.startsWith('..' + path.sep)
+  );
+}
+function separateDrive(store, directory) {
+  const root = driveRoots.get(store);
+  if (root)
+    check(!within(root, directory) && !within(directory, root), separate);
+}
+
+// The selected folder must already be mounted. Never create it on another
+// volume after unplug, or follow replacement directories.
+async function driveStore(directory) {
+  const base = folder(directory),
+    device = stat(base);
+  const root = path.join(base, 'Crux Garden Backups');
+  const known = new Map([[base, device]]);
+  function location(parts, make = false) {
+    let dir = base;
+    for (const name of ['', path.basename(root), ...parts]) {
+      const parent = dir;
+      if (name) dir = path.join(dir, name);
+      if (!stat(dir)) {
+        check(!known.has(dir), 'Reconnect the original backup drive.');
+        if (!make) return;
+        fs.mkdirSync(dir, { mode: 0o700 });
+        syncFolder(parent);
+      }
+      const info = stat(dir);
+      check(
+        info.isDirectory() &&
+          info.dev === device.dev &&
+          (!known.has(dir) || same(known.get(dir), info)),
+        'Reconnect the original backup drive.',
+      );
+      known.set(dir, info);
+    }
+    return dir;
+  }
+  function object(id, make) {
+    const dir = location(['objects', identifier(id).slice(0, 2)], make);
+    return dir && path.join(dir, id);
+  }
+  function publish(file, bytes) {
+    const dir = path.dirname(file);
+    const temp = path.join(dir, '.pending-' + randomBytes(16).toString('hex'));
+    fs.writeFileSync(temp, bytes, { mode: 0o600, flag: 'wx', flush: true });
+    try {
+      try {
+        fs.linkSync(temp, file);
+      } catch (error) {
+        // Some removable filesystems have no hard links. Exclusive copy
+        // still prevents replacement; an incomplete copy fails verification.
+        if (
+          !['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EINVAL'].includes(
+            error.code,
+          )
+        )
+          throw error;
+        fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL);
+        const fd = fs.openSync(
+          file,
+          fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
+        );
+        try {
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    } finally {
+      fs.unlinkSync(temp);
+    }
+    syncFolder(dir);
+  }
+  function record(file, id) {
+    const createdAt = read(file, 64).toString('utf8');
+    check(
+      createdAt.length === 24 &&
+        new Date(createdAt).toISOString() === createdAt,
+      corrupt,
+    );
+    return { id, createdAt };
+  }
+  const store = {
+    async missing(ids) {
+      return ids.filter((id) => {
+        const file = object(id, false);
+        if (!file || !stat(file)) return true;
+        regular(stat(file), maxObject);
+        return false;
+      });
+    },
+    async put(id, bytes) {
+      check(Buffer.isBuffer(bytes) && bytes.length <= maxObject, corrupt);
+      publish(object(id, true), bytes);
+    },
+    async get(id) {
+      const file = object(id, false);
+      check(file && stat(file), corrupt);
+      return read(file, maxObject);
+    },
+    async commit(id) {
+      check(!(await store.missing([id])).length, corrupt);
+      const file = path.join(location(['snapshots'], true), identifier(id));
+      publish(file, Buffer.from(new Date().toISOString()));
+      return record(file, id);
+    },
+    async list() {
+      const dir = location(['snapshots']);
+      const snapshots = dir
+        ? fs
+            .readdirSync(dir)
+            .filter(hex)
+            .map((id) => record(path.join(dir, id), id))
+        : [];
+      return {
+        snapshots: snapshots.sort((a, b) =>
+          b.createdAt.localeCompare(a.createdAt),
+        ),
+      };
+    },
+  };
+  driveRoots.set(store, root);
+  return store;
+}
+
+async function missing(store, ids) {
+  const wanted = new Set(ids),
+    answer = await store.missing([...wanted]);
+  check(Array.isArray(answer) && answer.every((id) => wanted.has(id)), corrupt);
+  return new Set(answer);
+}
+async function vault(store, passphrase, initialize) {
+  check(
+    typeof passphrase === 'string' &&
+      passphrase.trim() &&
+      Buffer.byteLength(passphrase) >= 12 &&
+      Buffer.byteLength(passphrase) <= 1024 &&
+      Buffer.from(passphrase).toString('utf8') === passphrase,
+    'Use a recovery passphrase between 12 and 1024 UTF-8 bytes.',
+  );
+  const derive = async (salt) =>
+    promisify(scrypt)(passphrase, salt, 64, {
+      N: 65536,
+      r: 8,
+      p: 1,
+      maxmem: 128 * 1024 * 1024,
+    });
+  const verifier = (key) =>
+    createHmac('sha256', key.subarray(32))
+      .update('Home backup key v1')
+      .digest();
+  let generated, key;
+  if (initialize && (await missing(store, [saltName])).size) {
+    check((await store.list()).snapshots.length === 0, wrongKey);
+    const salt = randomBytes(32);
+    key = await derive(salt);
+    generated = Buffer.concat([publicHeader, salt, verifier(key)]);
+    await store.put(saltName, generated);
+  }
+  // Concurrent initialization can only adopt the first published salt.
+  const header = await store.get(saltName);
+  check(
+    Buffer.isBuffer(header) &&
+      header.length === 69 &&
+      header.subarray(0, 5).equals(publicHeader),
+    wrongKey,
+  );
+  if (!generated || !generated.equals(header))
+    key = await derive(header.subarray(5, 37));
+  check(timingSafeEqual(header.subarray(37), verifier(key)), wrongKey);
+  const address = (kind, bytes) =>
+    createHmac('sha256', key.subarray(32))
+      .update('Home backup v1/' + kind + '/')
+      .update(bytes)
+      .digest('hex');
+  const aad = (kind, id) =>
+    Buffer.from('Home backup v1/' + kind + '/' + identifier(id));
+  function encrypt(kind, id, bytes) {
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key.subarray(0, 32), nonce);
+    cipher.setAAD(aad(kind, id));
+    const body = cipher.update(bytes);
+    return Buffer.concat([nonce, body, cipher.final(), cipher.getAuthTag()]);
+  }
+  async function fetch(kind, id) {
+    const encrypted = await store.get(identifier(id));
+    check(
+      Buffer.isBuffer(encrypted) &&
+        encrypted.length >= 28 &&
+        encrypted.length <= chunk + 28,
+      corrupt,
+    );
+    try {
+      const decipher = createDecipheriv(
+        'aes-256-gcm',
+        key.subarray(0, 32),
+        encrypted.subarray(0, 12),
+      );
+      decipher.setAAD(aad(kind, id));
+      decipher.setAuthTag(encrypted.subarray(-16));
+      const bytes = Buffer.concat([
+        decipher.update(encrypted.subarray(12, -16)),
+        decipher.final(),
+      ]);
+      check(address(kind, bytes) === id, corrupt);
+      return bytes;
+    } catch {
+      throw new Error(corrupt);
+    }
+  }
+  async function save(kind, id, bytes, fresh) {
+    check(bytes.length <= chunk, corrupt);
+    if (fresh) await store.put(id, encrypt(kind, id, bytes));
+    // Only a remote service may vouch for blobs already in its immutable
+    // index. Verify every new transfer and every drive object by readback.
+    if (fresh || store.remote !== true) await fetch(kind, id);
+  }
+  async function manifest(kind, value) {
+    const bytes = Buffer.from(JSON.stringify(value));
+    const id = address(kind, bytes);
+    await save(kind, id, bytes, (await missing(store, [id])).size > 0);
+    return id;
+  }
+  return {
+    address,
+    save,
+    manifest,
+    fetch,
+    close() {
+      key.fill(0);
+    },
+  };
+}
+
+function progressOf({ files, bytes }) {
+  return { files, bytes };
+}
+async function backup({
+  directory,
+  objectsDirectory,
+  store,
+  passphrase,
+  progress,
+}) {
+  const source = folder(directory);
+  const objects = folder(objectsDirectory ?? path.join(source, 'objects'));
+  separateDrive(store, source);
+  separateDrive(store, objects);
+  if (
+    objectsDirectory &&
+    stat(path.join(path.dirname(objects), 'files.version'))
+  )
+    separateDrive(store, path.dirname(objects));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'home-backup-'));
+  let keys;
+  try {
+    const { version, loose, checkClosed } = snapshot(source, objects, tmp);
+    keys = await vault(store, passphrase, true);
+    const totals = { files: 1, bytes: 1, uploadedBytes: 0, reusedBytes: 0 };
+    const pages = [];
+    let rows = [],
+      batch = [],
+      buffered = 0;
+    async function flush() {
+      if (!batch.length) return;
+      await yieldToOwner();
+      const absent = await missing(
+        store,
+        batch.map((b) => b.id),
+      );
+      for (const { name, id, size, offset, bytes } of batch) {
+        const fresh = absent.delete(id);
+        await keys.save('chunk', id, bytes, fresh);
+        totals[fresh ? 'uploadedBytes' : 'reusedBytes'] += bytes.length;
+        totals.bytes += bytes.length;
+        if (offset + bytes.length === size) totals.files++;
+        rows.push([name, size, offset, id]);
+        if (rows.length === inventoryPage) {
+          pages.push(await keys.manifest('page', rows));
+          rows = [];
+        }
+        progress?.(progressOf(totals));
+      }
+      batch = [];
+      buffered = 0;
+    }
+    async function file(name, sourceFile, expected) {
+      const info = stat(sourceFile),
+        size = regular(info);
+      if (expected !== undefined) check(size === expected);
+      const hash = createHash('sha256');
+      for (let offset = 0; offset < size || offset === 0; offset += chunk) {
+        const bytes = withInput(sourceFile, (fd, length) => {
+          check(length === size);
+          return readAt(fd, Math.min(chunk, size - offset), offset);
+        });
+        hash.update(bytes);
+        batch.push({
+          name,
+          id: keys.address('chunk', bytes),
+          size,
+          offset,
+          bytes,
+        });
+        buffered += bytes.length;
+        if (batch.length >= 256 || buffered >= 16 * 1024 * 1024) await flush();
+      }
+      const after = stat(sourceFile);
+      check(same(info, after) && info.ctimeNs === after.ctimeNs);
+      if (expected !== undefined) check(hash.digest('hex') === name.slice(8));
+    }
+    await file('files.db', path.join(tmp, 'files.db'));
+    if (stat(path.join(tmp, 'objects.db')))
+      await file('objects.db', path.join(tmp, 'objects.db'));
+    for (const name of [...loose.keys()].sort())
+      await file('objects/' + name, path.join(objects, name), loose.get(name));
+    await flush();
+    if (rows.length) pages.push(await keys.manifest('page', rows));
+    checkClosed();
+    const id = await keys.manifest('snapshot', {
+      version: 1,
+      marker: version,
+      ...progressOf(totals),
+      pages,
+      nonce: randomBytes(16).toString('hex'),
+    });
+    await yieldToOwner();
+    progress?.(progressOf(totals));
+    checkClosed();
+    const receipt = await store.commit(id);
+    check(receipt.id === id, corrupt);
+    return { ...totals, id, createdAt: receipt.createdAt };
+  } finally {
+    keys?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// On macOS, exFAT adds AppleDouble metadata for the entries we create.
+// Never treat it as a restored object or follow it as a link.
+function contents(dir) {
+  const names = new Set(fs.readdirSync(dir));
+  if (process.platform === 'darwin') {
+    for (const name of names) {
+      const original = name.slice(2);
+      if (
+        name.startsWith('._') &&
+        !original.startsWith('.') &&
+        names.has(original)
+      ) {
+        regular(stat(path.join(dir, name)));
+        names.delete(name);
+      }
+    }
+  }
+  return [...names];
+}
+
+function restoredFolder(directory) {
+  const dir = cleanPath(directory),
+    parent = folder(path.dirname(dir));
+  check(!stat(dir), exists);
+  fs.mkdirSync(dir, { mode: 0o700 });
+  const root = stat(dir),
+    loose = path.join(dir, 'objects');
+  const made = new Map();
+  let sub;
+  function current() {
+    check(
+      same(root, stat(folder(dir))) && (!sub || same(sub, stat(folder(loose)))),
+      exists,
+    );
+  }
+  function create(name) {
+    current();
+    const file = path.join(dir, name);
+    const fd = fs.openSync(file, 'wx', 0o600);
+    made.set(file, fs.fstatSync(fd, { bigint: true }));
+    return fd;
+  }
+  function allocated(name, fd) {
+    // exFAT can assign a different inode at first allocation. Prove the
+    // path still points to our exclusive handle before remembering it.
+    current();
+    const file = path.join(dir, name);
+    const info = fs.fstatSync(fd, { bigint: true });
+    check(same(info, stat(file)) && info.nlink === 1n, exists);
+    made.set(file, info);
+  }
+  function verified(file) {
+    const current = stat(file);
+    check(same(made.get(file), current), exists);
+    made.set(file, current);
+  }
+  function cleanup() {
+    // Only remove files created here. Never recursively delete a caller path.
+    try {
+      current();
+      for (const [file, info] of made)
+        if (same(info, stat(file))) fs.unlinkSync(file);
+      if (sub) fs.rmdirSync(loose);
+      fs.rmdirSync(dir);
+    } catch {
+      /* Leave a changed or inaccessible destination alone. */
+    }
+  }
+  try {
+    fs.mkdirSync(loose, { mode: 0o700 });
+    sub = stat(loose);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+  function complete(marker) {
+    current();
+    for (const [file, info] of made) {
+      const current = stat(file);
+      check(
+        same(info, current) &&
+          current.ctimeNs === info.ctimeNs &&
+          current.size === info.size,
+        exists,
+      );
+    }
+    check(
+      contents(dir).every(
+        (name) => name === 'objects' || made.has(path.join(dir, name)),
+      ) && contents(loose).every((name) => made.has(path.join(loose, name))),
+      exists,
+    );
+    syncFolder(loose);
+    syncFolder(dir);
+    // Home refuses to open an incomplete directory without this marker.
+    const fd = create('files.version');
+    try {
+      fs.writeFileSync(fd, marker);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    syncFolder(dir);
+    syncFolder(parent);
+  }
+  return {
+    dir,
+    loose,
+    current,
+    create,
+    allocated,
+    verified,
+    cleanup,
+    complete,
+  };
+}
+
+async function restore({ directory, store, passphrase, id, progress }) {
+  identifier(id);
+  const dir = cleanPath(directory);
+  folder(path.dirname(dir));
+  check(!stat(dir), exists);
+  separateDrive(store, dir);
+  const keys = await vault(store, passphrase, false);
+  let target, fd;
+  try {
+    const getJSON = async (kind, key) =>
+      JSON.parse((await keys.fetch(kind, key)).toString('utf8'));
+    const root = await getJSON('snapshot', id);
+    check(
+      root?.version === 1 &&
+        ['1', '2'].includes(root.marker) &&
+        Number.isSafeInteger(root.files) &&
+        root.files >= 2 &&
+        Number.isSafeInteger(root.bytes) &&
+        root.bytes > 1 &&
+        Array.isArray(root.pages) &&
+        root.pages.length &&
+        root.pages.every(hex),
+      corrupt,
+    );
+    target = restoredFolder(dir);
+    const totals = { files: 1, bytes: 1 };
+    let last = '',
+      offset = 0,
+      size,
+      digest,
+      sinceYield = 0;
+    for (const page of root.pages) {
+      const entries = await getJSON('page', page);
+      check(
+        Array.isArray(entries) &&
+          entries.length > 0 &&
+          entries.length <= inventoryPage,
+        corrupt,
+      );
+      for (const entry of entries) {
+        if (++sinceYield === 16) {
+          await yieldToOwner();
+          sinceYield = 0;
+        }
+        check(Array.isArray(entry) && entry.length === 4, corrupt);
+        const [name, length, start, part] = entry;
+        check(
+          typeof name === 'string' &&
+            (name === 'files.db' ||
+              name === 'objects.db' ||
+              (name.startsWith('objects/') && hex(name.slice(8)))) &&
+            Number.isSafeInteger(length) &&
+            length >= 0 &&
+            Number.isSafeInteger(start) &&
+            start === offset &&
+            length <= root.bytes &&
+            hex(part),
+          corrupt,
+        );
+        if (!offset) {
+          check(
+            name > last &&
+              (last || name === 'files.db') &&
+              totals.files < root.files,
+            corrupt,
+          );
+          fd = target.create(name);
+          last = name;
+          size = length;
+          digest = createHash('sha256');
+        }
+        check(name === last && size === length, corrupt);
+        const bytes = await keys.fetch('chunk', part);
+        check(
+          bytes.length === Math.min(chunk, size - offset) &&
+            totals.bytes + bytes.length <= root.bytes,
+          corrupt,
+        );
+        fs.writeFileSync(fd, bytes);
+        if (!offset) target.allocated(name, fd);
+        digest.update(bytes);
+        offset += bytes.length;
+        totals.bytes += bytes.length;
+        if (offset === size) {
+          fs.fsyncSync(fd);
+          fs.closeSync(fd);
+          fd = undefined;
+          const expected = digest.digest('hex');
+          if (name.startsWith('objects/'))
+            check(expected === name.slice(8), corrupt);
+          target.current();
+          withInput(path.join(dir, name), (file, n) => {
+            check(n === size, corrupt);
+            const hash = createHash('sha256');
+            for (let off = 0; off < size; off += chunk)
+              hash.update(readAt(file, Math.min(size - off, chunk), off));
+            check(hash.digest('hex') === expected, corrupt);
+          });
+          target.verified(path.join(dir, name));
+          totals.files++;
+          offset = 0;
+        }
+        progress?.(progressOf(totals));
+      }
+    }
+    check(
+      !offset && totals.files === root.files && totals.bytes === root.bytes,
+      corrupt,
+    );
+    target.current();
+    const loose = inspect(dir, root.marker, target.loose);
+    check(loose.size === contents(target.loose).length, corrupt);
+    target.complete(root.marker);
+    return { id, ...totals };
+  } catch (error) {
+    if (fd !== undefined) fs.closeSync(fd);
+    target?.cleanup();
+    throw error;
+  } finally {
+    keys.close();
+  }
+}
+module.exports = { backup, restore, driveStore };

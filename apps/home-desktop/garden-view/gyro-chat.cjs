@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const local = require('./gyro-inference.cjs');
 
 const personal = require('./openai-session.cjs');
+const garden = require('./gyro-garden.cjs');
 class Notice extends Error {}
 function check(condition, message = 'This conversation is unavailable.') {
   if (!condition) throw new Notice(message);
@@ -78,6 +79,7 @@ function chatSession(
   imports,
   cloud,
   managed,
+  account,
 ) {
   // Only Qt receives these choices. Model output, prompts, saved history
   // and network clients cannot mint or execute a file action.
@@ -144,6 +146,7 @@ function chatSession(
     checkDevice();
     check(!closed && !job.signal.aborted && active === job, 'Stopped.');
     check(allowed(), 'AI is off for this session.');
+    if (selection?.provider === 'garden') selection.cloud.checkSession();
   }
   function stop() {
     if (!active) return;
@@ -708,6 +711,25 @@ function chatSession(
       await releaseEngine();
       valid(job);
       selection = undefined;
+      if (provider === 'garden') {
+        check(
+          !device &&
+            account &&
+            packet.confirm === true &&
+            Object.keys(packet).every((key) =>
+              ['id', 'op', 'provider', 'confirm'].includes(key),
+            ),
+          'Confirm Crux Garden AI on a private desktop.',
+        );
+        const session = garden.connect(account);
+        selection = {
+          provider,
+          cloud: session,
+          models: session.display.models,
+          shared: new Map(),
+        };
+        return session.display;
+      }
       if (provider === 'chatgpt' || provider === 'openai') {
         if (device)
           check(
@@ -941,7 +963,12 @@ function chatSession(
             (!topicId || packet.shareHistory === true),
           'Review this message and any recent conversation before sending.',
         );
-      check(packet.confirm === true, 'Confirm sending this message to OpenAI.');
+      check(
+        packet.confirm === true,
+        provider === 'garden'
+          ? 'Confirm sending this message to Crux Garden AI.'
+          : 'Confirm sending this message to OpenAI.',
+      );
       if (topicId)
         check(
           packet.shareHistory === true ||
@@ -1110,12 +1137,20 @@ function chatSession(
     const job = { id: packet?.id, controller, signal };
     active = job;
     job.done = execute(packet, emit, job)
-      .catch((e) => ({
-        error:
-          e instanceof Notice || e instanceof personal.PersonalError
-            ? e.message
-            : 'Could not complete the local conversation.',
-      }))
+      .catch((e) => {
+        if (e instanceof garden.SessionEnded) {
+          selection = undefined;
+          return { gardenSessionEnded: true, error: e.message };
+        }
+        return {
+          error:
+            e instanceof Notice ||
+            e instanceof personal.PersonalError ||
+            e instanceof garden.GardenError
+              ? e.message
+              : 'Could not complete the local conversation.',
+        };
+      })
       .then((result) => {
         checkDevice();
         if (job.deviceError) {

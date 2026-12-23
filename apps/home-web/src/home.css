@@ -796,3 +796,27 @@ button:focus-visible::before {
     font-size: clamp(1rem, 4.5vw, 1.17rem);
   }
 }
+
+.account {
+  width: min(30rem, 92vw);
+  max-height: 90dvh;
+  overflow-wrap: anywhere;
+}
+.account > .actions:first-child {
+  justify-content: space-between;
+}
+.account h2,
+.account h3 {
+  margin: 0;
+}
+.account progress {
+  display: block;
+  accent-color: var(--active);
+  margin-top: 0.45rem;
+  width: 100%;
+}
+.account form,
+.account label,
+.account input {
+  min-width: 0;
+}

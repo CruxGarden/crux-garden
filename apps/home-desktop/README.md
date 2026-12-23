@@ -180,6 +180,20 @@ Drop files into a writable folder in the local browser and confirm the import. Y
 
 The rest of the Home tour still uses examples. The personal profile lives in the app's local data directory under `Home-v1`. A new Library starts empty. Existing top-level work stays in place and remains accessible through the map and Files. The [installation decision](../../docs/adr/0104-home-installation.md) explains the local API and client permissions.
 
+## Back up and restore Home
+
+Personal desktop preview only. Keep an independent copy during testing. Use a drive you control and save the recovery phrase somewhere separate. A lost phrase cannot be reset by signing in.
+
+1. Plug in a drive and wait for it to mount. In **Files → More actions → Choose backup folder**, pick the drive or use **Browse folders…**. Use **Refresh drives** if you just plugged it in. Home creates a **Crux Garden Backups** folder inside the location you select.
+2. The local Account panel opens. Choose **Drive**, enter and repeat a long, unique phrase and select **Back up to drive**. Optional **Repeat daily** runs while Home stays open. **Sync now** adds another snapshot. Deleted files stay in earlier copies. Closing the panel lets the transfer continue. Quitting Home ends the schedule and forgets the phrase.
+3. For cloud storage, open **Files → More actions → Account and backups**. Choose **Sign in**, enter the emailed code, then choose **Cloud** and **Back up to crux.garden**. This needs the updated server. **Usage** shows encrypted Home bytes, total account storage and any included AI allowance. Interrupted transfers may use storage. Retry with the same phrase to reuse accepted pieces.
+4. To recover, select the original backup folder again or sign in to the same cloud account. For another destination first use **Files → More actions → Choose restore folder**. In Account select the source, **Restore**, the saved copy and its recovery phrase. Confirm where to put the new folder and choose **Restore a copy**. Allow space for the whole library. The recovered files are readable on that drive.
+5. Home creates a separate `Recovered-…/Home-v1`. Your working Garden stays open. To activate the copy, quit Home and its service first. Preserve the existing `Home-v1` separately and copy the whole recovered `Home-v1` into the app's local data directory. On Mac that directory is `~/Library/Application Support/Crux Garden Home/`. Never combine profiles. Reopen a conversation and export a known file before relying on the recovery. Review Gyro access, pair devices and reconnect services again.
+
+**Crux Garden AI** is optional. Sign in, check **Account → Usage** and select it in Gyro on a cloud-enabled personal desktop. Review what will be shared. This uses the account's included chat allowance. Drive backups need no subscription. Local models and AI-off remain available.
+
+For the [backup decision](../../docs/adr/0113-home-backups.md) and tests, build the Home service kit first. Run `tools/home-runtime/check-removable` with `HOME_RUNTIME` set to its absolute runtime directory on macOS. It mounts a disposable exFAT image, removes synthetic originals and reopens the recovered profile. The CMake `check-companions` target tests the chooser with simulated mounts.
+
 ## Undo changes in the local browser
 
 In Files, choose **Undo** or **Redo** next to the action name. You can reverse creating an item, editing a note, renaming, tagging, moving, sending to Trash and restoring. Use ⌘Z on Mac or Ctrl+Z on Windows and Linux. Hold Shift with the same shortcut for Redo. In a text field these shortcuts edit the text.

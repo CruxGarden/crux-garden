@@ -228,4 +228,11 @@ async function streamChat({ provider, model, messages, signal, onText }) {
   );
 }
 
-module.exports = { ReplyLimit, discoverModels, streamChat, chatBody, readChat };
+module.exports = {
+  ReplyLimit,
+  discoverModels,
+  streamChat,
+  chatBody,
+  readChat,
+  events,
+};

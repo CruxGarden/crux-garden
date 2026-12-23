@@ -3286,3 +3286,115 @@ async function stalledCalendarSave(t, loseFirstDeadline) {
   assert.deepEqual(result, [1, 1, 1]);
   return result;
 }
+test('Home vault browser backs up and restores to a separate drive, then shows usage and forgets secrets', async (t) => {
+  const { Readable } = require('node:stream');
+  const { homeAccount } = require(join(process.env.HOME_RUNTIME, 'home.cjs'));
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-vault-ui-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const [profile, drive, restore] = ['owner', 'drive', 'restored'].map(
+    (name) => {
+      const path = join(dir, name);
+      fs.mkdirSync(path);
+      return path;
+    },
+  );
+  const account = homeAccount(async ({ path }) => {
+    const data = {
+      '/auth/code': {},
+      '/auth/login': {
+        accessToken: 'token-in-owner',
+        refreshToken: 'refresh-in-owner',
+        expiresIn: 3600,
+      },
+      '/inference/usage': {
+        planId: 'gardener',
+        eligible: true,
+        available: true,
+        windows: [
+          {
+            durationHours: 5,
+            limitMicrodollars: 100,
+            remainingMicrodollars: 82,
+          },
+          {
+            durationHours: 720,
+            limitMicrodollars: 300,
+            remainingMicrodollars: 90,
+          },
+        ],
+      },
+      '/home-backups/snapshots': {
+        snapshots: [],
+        storageBytes: 2048,
+        limitBytes: 8192,
+        usedBytes: 4096,
+      },
+    }[path];
+    assert.ok(data);
+    return Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), {
+      statusCode: 200,
+    });
+  });
+  const home = await startHome(process.env.HOME_RUNTIME, profile, {
+    account,
+    personalOpenAI: true,
+  });
+  t.after(() => home.close());
+  for (const [op, id, path] of [
+    ['backupFolder', 'backup-folder', drive],
+    ['restoreFolder', 'restore-folder', restore],
+  ]) {
+    assert.equal((await home.navigate({ op, id, path, v: 1 })).result.ok, true);
+  }
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    viewport: { width: 390, height: 750 },
+  });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(home.url.replace('#', '#account:'));
+  const dialog = page.getByRole('dialog', { name: 'Account and backups' });
+  const click = (name) =>
+    dialog.getByRole('button', { name, exact: true }).click();
+  const phrase = 'rehearsal recovery phrase';
+  const secret = () =>
+    dialog.getByLabel('Recovery phrase', { exact: true }).fill(phrase);
+  await secret();
+  await dialog.getByLabel('Repeat phrase').fill('another phrase for test');
+  await click('Back up to drive');
+  await dialog.getByText('The recovery phrases do not match.').waitFor();
+  assert.deepEqual(fs.readdirSync(drive), []);
+  await dialog.getByLabel('Repeat phrase').fill(phrase);
+  await dialog.getByLabel(/Repeat daily/).check();
+  await click('Back up to drive');
+  await dialog.getByText(/Next backup to/).waitFor();
+  await click('Stop daily backups');
+  await click('Restore');
+  await dialog.getByLabel(/Recover into a new folder/).waitFor();
+  await secret();
+  await click('Restore a copy');
+  await dialog.getByText(/Recovered a separate copy/).waitFor();
+  assert.equal(fs.readdirSync(restore).length, 1);
+  await click('Sign in');
+  await dialog.getByLabel('Email', { exact: true }).fill('owner@example.test');
+  await click('Send code');
+  await dialog.getByLabel(/Code sent to/).fill('mock-email-code');
+  await click('Verify code');
+  await click('Usage');
+  await dialog.getByText(/2 KiB in Home/).waitFor();
+  await dialog.getByText(/82% left/).waitFor();
+  await dialog.getByText(/30% left/).waitFor();
+  assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
+  assert.doesNotMatch(
+    await page.evaluate(() =>
+      JSON.stringify([sessionStorage, localStorage, location.href]),
+    ),
+    /rehearsal|mock-email-code|token-in-owner|refresh-in-owner|owner@example/,
+  );
+  await click('Sign out');
+  await click('Close');
+  assert.deepEqual(errors, []);
+});

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Home backup and restore](#home-backup-and-restore).** Personal desktop and hosted API branches now include encrypted backups, subscription usage and optional Gyro chat. No production rollout. Saved [Daniel’s campaign direction](#a-new-kind-of-computer-for-the-home) for review.
+
 **December 23 · What still stands between the trial and MVP.** The [Home service](docs/adr/0106-home-pairing.md#personal-phones) owns the data. The local browser and paired phone trials reach it in different ways. The local browser runs on the Home machine. Phones pair on a private network with separate grants for Files, Calendar and Smart Home. Remote access is deferred. Passing a selected [Parity check](tools/parity/README.md#check-smart-home-and-calendar) does not establish full parity.
 
 | Area | Next acceptance check |
@@ -10,7 +12,7 @@
 | Cross-platform | Compare the same Garden through Atlas, Files, Gyro and media on desktop, the local browser and both paired phones. Register missing journeys before claiming coverage. Keep system installation and owner credentials on Home. |
 | Reminders | Verify opt-in delivery during sleep, quit and restart, including one alert per deadline. Phones currently require an open app. Validate the Windows tray, Mac notification and Fedora user timer with actual consent. |
 | Connected services | Test cloud import, interruption and resume with approved accounts. Try a local model on the target box. Use a real microphone for a light and a thermostat review, then withdraw access and verify Files still works. |
-| [Backups](#home-backup-and-restore) | Restore a new Home from an external drive and from an optional subscription backup. Verify originals and history offline. Never reactivate old device access. |
+| [Backups](#home-backup-and-restore) | The desktop trial reopens isolated recovered libraries. Verify a physical drive, new-machine activation, subscription service and safe TV consent. |
 | Release | Verify installation, updates, recovery and rollback from a single candidate on both architectures. Finish dependency and signing review before public distribution. |
 
 **This pass.** Short TV layouts keep the selected Steam or Heroic game in view. Calendar handles the repeated hour on all four clients. Fedora rechecks for reminders due during notification delivery.
@@ -826,12 +828,21 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 ## Home backup and restore
 
-**December 23 · Proposed MVP addition.** An import, a local edit history and an OS rollback all leave a household exposed to the loss of its disk. Only the [manual closed-profile copy](docs/projects/os/preview.md#protect-the-library) and [isolated recovery test](tools/home-runtime/home.test.cjs) exist for Home today. The test removes the original profile and import source, reopens a named Gyro conversation and compares both packed and streamed originals. No guided backup or cloud restore ships with this branch.
+**December 23 · [ADR 0113](docs/adr/0113-home-backups.md) · Personal desktop trial.** [Files and Account](apps/home-desktop/README.md#back-up-and-restore-home) support encrypted incremental copies on mounted drives and the separate [hosted API branch](https://github.com/CruxGarden/api/commit/ff95ecd1084a0119b8325b0980edf75d44f4cfa5). Choose a recovery destination separately. Daily backups run in the open Home session. Existing storage and included AI plans apply. Gyro can use Crux Garden AI after explicit selection. The server reports storage bytes and both AI allowance windows.
 
-1. **Free external drive first.** In Settings let the owner choose a destination, see required space, run a backup now or schedule it, and see the last verified copy. If the drive is absent, wait and resume when the same drive returns. Never initialize or erase a disk. Retain the previous verified copy through unplug, full disk and interrupted update.
-2. **One Home snapshot.** The local service coordinates the [graph, packed objects and large originals](docs/adr/0105-home-storage.md), retained versions, conversations, Calendar and settings. Establish consistency before transfer. Start with a stopped writer. Never copy an active SQLite file independently. Use a versioned inventory and verify completeness before claiming success. Compare established backup engines for incremental, resumable transfers, encryption and recovery on a replacement machine.
-3. **Optional crux.garden subscription.** Investigate reusing account, billing and storage entitlement checks. The separate hosted API's existing Garden ZIP upload is limited to 500 MiB per file. A media library needs resumable chunks and incremental storage. Design client-side encryption with owner-held recovery material, quota handling, retention and a way to export before service ends. Keep publication separate. No cloud upload without explicit opt-in. Pricing and compatibility remain unverified.
-4. **Restore before release.** Recover into a new location with the original machine unavailable. Verify file bytes, versions, tags, schedules and conversations. Leave the existing Garden intact on failure. Require fresh authorization for paired devices, appliances, providers and active automations. Never restore an old [pairing identity](docs/adr/0106-home-pairing.md#personal-phones) or replay overdue actions blindly. Exercise disconnects, corrupt or missing chunks, wrong recovery material and an older client. Both destinations must pass a real recovery rehearsal before they are advertised.
+**Evidence.** A mounted exFAT image and an isolated PostgreSQL service each recovered original bytes, chat, a saved version and Calendar after the original data was removed. Tested quota, damaged ciphertext, lost upload acknowledgement, duplicate publication, permission withdrawal and a changed drive. The server counts incomplete transfers too.
+
+**Before release.** Review the backup format, space estimates, retention and safe pruning. Test power loss, a full physical drive and a new machine. Add guided activation with rollback, durable owner-approved scheduling, a trusted TV flow and on-device recovery. Review third-party tools before committing to the format. Apply the hosted migration and validate a private production canary only after approval. Keep [manual recovery](docs/projects/os/preview.md#protect-the-library) available.
+
+## A new kind of computer for the home
+
+**December 23 · Campaign direction, pending review.** Daniel's line is “A new kind of computer for the home. Crux Garden.”
+
+**Homepage idea.** Your memories, your collections, your everyday plans. Together in one place you own. **Meet Crux Garden.** Keep the visual quiet enough for Gyro and the living Garden to carry it.
+
+**Things We Keep.** Each film follows one file and the people who care about it. In “A Little More,” a daughter opens her grandmother’s Sunday sauce recipe. Beside the garlic, one note reads “A little more than you think.” Her father finds a photograph of Grandma in that very kitchen, holding a huge bulb of garlic. The daughter smiles and adds another clove. Let the chopping and simmering fill the room. End on Daniel's line.
+
+**Other directions.** “Bring It Home” could help people gather a scattered collection. “The Living Room Sessions” could let households try the computer from a sofa. Verify the depicted features on the target release before making claims about voice, shared libraries or automatic preservation. No public copy has changed.
 
 ## Large personal imports
 

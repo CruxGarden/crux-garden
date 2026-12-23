@@ -1475,11 +1475,20 @@ Item {
         }
         if(dialog==="Migrate" && driveState && label===driveLabel) {toggleDrive();return}
         if(dialog==="Migrate" && dropboxState && label===signInLabel) {toggleDropbox();return}
+        if(label==="Choose backup folder" || label==="Choose restore folder") {
+            if (!fileSession.backupAvailable || busy || offline) return
+            storageChoices=fileSession.backupVolumes()
+            menu(label,0)
+            optionsView.contentY=0
+            Qt.callLater(()=>sheet.focusChoice(browseStorage))
+            return
+        }
         if(label==="Gyro in Files") {menu(label,0);return}
         if (["New note","New folder","Rename","Tags","Move","Edit note"].includes(label)) {menu(label,i);return}
         sheet.close()
         if(label==="Show in Library") revealInGarden()
         if(label==="Show in Atlas" || label==="Growth") showInAtlas(i)
+        if(label==="Account and backups" && !fileSession.openAccount()) toast("Couldn’t open the browser.")
         if(label==="Manage devices" && !fileSession.openDevices()) toast("Couldn’t open the browser.")
         if(label==="Open in browser" && !fileSession.openBrowser()) toast("Couldn’t open the browser.")
         if(label==="Open") {visit(i); if(rows[i].type)host.showCrux(true)}
@@ -1545,6 +1554,7 @@ Item {
         return items
     }
     function actions(){
+        if(choosingStorage) return []
         if(dialog==="Migrate") return (watchedFolder ?
             ["Review changes","Stop watching","Choose export folder","Choose split export","Check another folder"] :
             ["Choose export folder","Choose split export","Check for changes"])
@@ -1556,6 +1566,7 @@ Item {
               .concat(fixedClock?[]:["Gyro in Files"])
               .concat(host.embedded && host.homeScene.linked && !trash?["Show in Library"]:[])
               .concat(fileSession.browserAvailable?["Open in browser","Manage devices"]:[])
+              .concat(fileSession.backupAvailable?["Account and backups","Choose backup folder","Choose restore folder"]:[])
         if(trash) return ["Restore"]
         const r=rows[subject], index=items.indexOf(subject)
         if(r.modifiable===false) return canShowAtlas ? ["Open","Show in Atlas"] : ["Open"]
@@ -1586,6 +1597,28 @@ Item {
         exportSource.kind=kind
         if (!television) { exportSource.open(); return }
         exportLocations.refresh(true)
+    }
+    readonly property bool choosingRestore:dialog==="Choose restore folder"
+    readonly property bool choosingStorage:choosingRestore || dialog==="Choose backup folder"
+    property var storageChoices:[]
+    Native.FolderDialog {
+        id:backupFolder
+        title:"Choose backup folder"
+        onAccepted:if (!fileSession.chooseBackupFolder(selectedFolder))
+            ui.toast("Choose a local backup folder outside Home.")
+    }
+    Native.FolderDialog {
+        id:restoreFolder
+        title:"Choose restore folder"
+        onAccepted:if (!fileSession.chooseRestoreFolder(selectedFolder))
+            ui.toast("Choose a local restore folder outside Home.")
+    }
+    Connections {
+        target:fileSession
+        function onBackupFolderReady(ok,restore) {
+            if (!ok) ui.toast(restore ? "Check the restore folder and try again." :
+                                        "Check the backup folder and try again.")
+        }
     }
     Native.FolderDialog {
         id:restoreGog
@@ -2951,6 +2984,7 @@ Item {
         RouteMotion { id:checksMotion; kind:RouteMotion.Page; instant:host.immediate }
         onClosed:{
             copyOffer=null
+            ui.storageChoices=[]
             ui.reopenReview()
         }
         onAboutToHide:{
@@ -2967,13 +3001,13 @@ Item {
         }
         readonly property bool cloudOptions:ui.dialog==="Migrate" && (!!ui.oneDriveState || !!ui.driveState || !!ui.dropboxState || ui.driveConnected || ui.dropboxConnected)
         readonly property bool split:ui.dialog==="Migrate" && !showingOneDrive && !showingDropbox && !showingUsb && ui.width>=640
-        width:Math.min(split?680:ui.dialog==="Migrate"?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
+        width:Math.min(split?680:ui.dialog==="Migrate" || ui.choosingStorage?460:370,ui.width-30); height:Math.min(ui.height-40,body.implicitHeight+42)
         anchors.centerIn:parent; padding:21
         background:Rectangle { radius:ui.theme.radius; color:ui.theme.panel; border.color:ui.theme.rule }
         contentItem:Flickable {
             id:optionsView
             Keys.onPressed:event=>{
-                if (ui.dialog==="Migrate")
+                if (ui.dialog==="Migrate" || ui.choosingStorage)
                     ui.migrationKey(event,body,optionsView,()=>sheet.back())
             }
             clip:true; contentHeight:body.implicitHeight; boundsBehavior:Flickable.StopAtBounds
@@ -3256,6 +3290,55 @@ Item {
                     readonly property real groupWidth:sheet.split ? (width-spacing)/2 : width
                     Column {
                         width:parent.groupWidth; spacing:5
+                        Column {
+                            visible:ui.choosingStorage
+                            width:parent.width; spacing:8
+                            Ink {
+                                width:parent.width; wrapMode:Text.Wrap
+                                text:ui.choosingRestore ?
+                                    "Home will create a new recovered library inside your chosen folder. Confirm the restore in Account and backups." :
+                                    "Choose a drive or a folder for encrypted backups. Start a backup or review existing copies in Account and backups."
+                            }
+                            Btn {
+                                id:browseStorage; objectName:"browseStorage"
+                                width:parent.width; text:"Browse folders…"
+                                enabled:!!fileSession && fileSession.backupAvailable && !ui.busy
+                                onClicked:{
+                                    sheet.close()
+                                    if (ui.choosingRestore) restoreFolder.open()
+                                    else backupFolder.open()
+                                }
+                            }
+                            Ink {
+                                width:parent.width; color:ui.theme.secondary; wrapMode:Text.Wrap
+                                text:ui.storageChoices.length ? "Mounted drives" :
+                                    "No drive shortcuts found. Browse folders to choose a location."
+                            }
+                            Repeater {
+                                model:ui.storageChoices
+                                delegate:Btn {
+                                    required property var modelData
+                                    required property int index
+                                    objectName:"storageDrive"+index
+                                    width:parent.width; text:modelData.name
+                                    enabled:!!fileSession && fileSession.backupAvailable && !ui.busy
+                                    onClicked:{
+                                        const sent=fileSession.chooseBackupVolume(modelData.key,ui.choosingRestore)
+                                        sheet.close()
+                                        if (!sent) ui.toast("Reconnect the drive and choose it again.")
+                                    }
+                                }
+                            }
+                            Btn {
+                                objectName:"refreshStorage"
+                                width:parent.width; text:"Refresh drives"; quiet:true
+                                enabled:!!fileSession && fileSession.backupAvailable && !ui.busy
+                                onClicked:{
+                                    ui.storageChoices=fileSession.backupVolumes()
+                                    Qt.callLater(()=>sheet.focusChoice(browseStorage))
+                                }
+                            }
+                        }
                         Repeater {
                             model:sheet.visible && !form.visible && ui.dialog!=="Move" && ui.dialog!=="Gyro in Files"?ui.actions():[]
                             delegate:Btn {

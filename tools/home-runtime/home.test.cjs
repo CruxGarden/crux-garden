@@ -2856,6 +2856,7 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
   assert.ok(token);
   assert.equal((await call('/api/pair', code, {})).status, 403);
   assert.equal((await call('/api/devices', token)).status, 403);
+  assert.equal((await call('/api/account',token,{op:'status'})).status,403);
   assert.equal((await call('/api/drop', token, {})).status, 403);
   const shelf = await call('/api/shelf', token);
   const make = {
@@ -6406,4 +6407,226 @@ test('Files history is scoped to one active organizer, never to another phone or
   );
   assert.equal((await call('/api/agenda', again, { op: 'list' })).status, 403);
   assert.equal((await call('/api/lights', again, { op: 'list' })).status, 403);
+});
+// The packaged service runs with --jitless. Node's fetch test client
+// requires WebAssembly, so use plain HTTP to exercise this exact build.
+function vaultRequest(url, headers, payload) {
+  return new Promise((resolve, reject) => {
+    const method = payload ? 'POST' : 'GET';
+    const req = require('node:http').request(url, { headers, method }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (part) => (text += part));
+      res.on('error', reject);
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(payload && JSON.stringify(payload));
+  });
+}
+
+test('Home vault sync and external recovery use only native grants, reject a substituted drive and preserve the original', async (t) => {
+  const { home, dir, url, headers } = await session(t);
+  const base = fs.mkdtempSync(join(tmpdir(), 'vault-test-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const path = join(base, 'drive'),
+    output = join(base, 'restore');
+  fs.mkdirSync(path);
+  fs.mkdirSync(output);
+  const pick = (path, restore = false) =>
+    home.navigate({
+      op: restore ? 'restoreFolder' : 'backupFolder',
+      id: restore ? 'restore-folder' : 'backup-folder',
+      v: 1,
+      path,
+    });
+  const account = async (op, details = {}, status = 200) => {
+    const response = await vaultRequest(url.origin + '/api/account', headers, {op, ...details});
+    const value = JSON.parse(response.text);
+    assert.equal(response.status, status, JSON.stringify(value));
+    assert.doesNotMatch(JSON.stringify(value), /synthetic secret|vault-test-/);
+    return value;
+  };
+  const wait = async () => {
+    for (let i = 0; i < 300; i++) {
+      const s = await account('status');
+      if (!s.busy) return s;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail('Backup timed out');
+  };
+  const old = await account('status');
+  assert.equal(old.drive, false);
+  await account('backupFolder', { revision: old.revision, path }, 400);
+  assert.equal((await pick(dir)).result.ok, false);
+  assert.equal((await pick(path)).result.ok, true);
+  assert.equal((await pick(output, true)).result.ok, true);
+  await account('list', { revision: old.revision, destination: 'drive' }, 400);
+  const { revision } = await account('status');
+  const args = {
+    revision,
+    destination: 'drive',
+    passphrase: 'synthetic secret only',
+    confirm: true,
+    daily: true,
+  };
+  await account('backup', { ...args, confirm: false }, 400);
+  assert.deepEqual(fs.readdirSync(path), []);
+  await account('backup', args);
+  let state = await wait();
+  assert.ok(state.result.id, state.result.error);
+  assert.equal(state.daily, 'drive');
+  await account('syncNow', { revision, destination: 'drive', confirm: true });
+  state = await wait();
+  assert.equal(state.daily, 'drive');
+  await account('stopDaily', { revision });
+  await account('syncNow', args, 400);
+  const copies = await account('list', { revision, destination: 'drive' });
+  assert.ok(copies.snapshots.length);
+  const restore = { ...args, id: copies.snapshots[0].id, external: true };
+  await account('restore', {
+    ...restore,
+    passphrase: 'wrong synthetic phrase',
+  });
+  assert.match((await wait()).result.error, /restore/i);
+  assert.deepEqual(fs.readdirSync(output), []);
+  await account('restore', restore);
+  const { result, daily } = await wait();
+  assert.equal(daily, undefined);
+  assert.ok(result.folder, result.error);
+  const restored = await startHome(
+    runtime,
+    join(output, result.folder, 'Home-v1'),
+  );
+  await restored.close();
+  assert.equal(
+    (await vaultRequest(url.origin + '/api/files', headers)).status,
+    200,
+  );
+  fs.renameSync(path, join(base, 'away'));
+  fs.mkdirSync(path);
+  await account('backup', args);
+  assert.match((await wait()).result.error, /original drive/);
+  assert.deepEqual(fs.readdirSync(path), []);
+});
+
+test('Home vault restores a cloud copy over the account transport and handles quota and logout without leaking data', async (t) => {
+  const { Readable } = require('node:stream');
+  const { homeAccount } = require(join(runtime, 'home.cjs'));
+  const objects = new Map(),
+    snapshots = [];
+  let quota = true;
+  const account = homeAccount(async ({ headers, path, body, method }) => {
+    const reply = (value, statusCode = 200) =>
+      Object.assign(
+        Readable.from([
+          Buffer.isBuffer(value) ? value : Buffer.from(JSON.stringify(value)),
+        ]),
+        { statusCode },
+      );
+    if (path === '/auth/login')
+      return reply({
+        accessToken: 'mock-only-bearer',
+        refreshToken: 'mock-refresh',
+        expiresIn: 3600,
+      });
+    assert.equal(headers.authorization, 'Bearer mock-only-bearer');
+    if (path === '/inference/usage')
+      return reply({
+        planId: 'gardener',
+        available: true,
+        eligible: true,
+        windows: [],
+      });
+    if (path === '/home-backups/snapshots') {
+      if (method === 'GET')
+        return reply({
+          snapshots,
+          usedBytes: 500,
+          storageBytes: 250,
+          limitBytes: 1000,
+        });
+      const { id } = JSON.parse(body);
+      assert.ok(objects.has(id));
+      const receipt = { id, createdAt: new Date().toISOString() };
+      snapshots.push(receipt);
+      return reply(receipt);
+    }
+    if (path === '/home-backups/missing')
+      return reply({
+        missing: JSON.parse(body).ids.filter((id) => !objects.has(id)),
+      });
+    assert.match(path, /^\/home-backups\/objects\/[a-f0-9]{64}$/);
+    const id = path.split('/').pop();
+    if (method === 'GET') return reply(objects.get(id));
+    assert.equal(method, 'PUT');
+    if (quota) return reply({}, 402);
+    const boundary = headers['content-type'].split('boundary=')[1];
+    const bytes = body.subarray(
+      body.indexOf('\r\n\r\n') + 4,
+      body.lastIndexOf('\r\n--' + boundary + '--'),
+    );
+    assert.ok(
+      bytes.length > 0 &&
+        bytes.length <= 5242880 &&
+        !bytes.includes('SQLite format') &&
+        !bytes.includes('mock-only-bearer'),
+    );
+    if (!objects.has(id)) objects.set(id, bytes);
+    return reply({ id });
+  });
+  const { url, headers, dir } = await session(t, {
+    account,
+    personalOpenAI: true,
+  });
+  const call = async (op, details = {}, status = 200) => {
+    const r = await vaultRequest(url.origin + '/api/account', headers, {op, ...details});
+    const text = r.text;
+    assert.equal(r.status, status, text);
+    assert.doesNotMatch(text, /mock-only-bearer|mock-refresh|synthetic secret/);
+    return JSON.parse(text);
+  };
+  const wait = async () => {
+    for (let i = 0; i < 300; i++) {
+      const state = await call('status');
+      if (!state.busy) return state;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail('Cloud timeout');
+  };
+  const before = await call('status');
+  const { revision } = await call('login', {
+    revision: before.revision,
+    email: 'owner@example.test',
+    code: 'fixture',
+  });
+  const usage = await call('usage', { revision });
+  assert.equal(usage.usage.cloud.storageBytes, 250);
+  assert.equal(usage.usage.ai.plan, 'gardener');
+  const args = {
+    revision,
+    passphrase: 'synthetic secret only',
+    destination: 'cloud',
+    confirm: true,
+    daily: true,
+  };
+  await call('backup', args);
+  assert.match((await wait()).result.error, /limit/);
+  assert.equal(snapshots.length, 0);
+  quota = false;
+  await call('backup', args);
+  const state = await wait();
+  assert.ok(state.result.id, state.result.error);
+  assert.equal(state.daily, 'cloud');
+  await call('restore', { ...args, id: state.result.id });
+  const { result } = await wait();
+  assert.ok(result.folder, result.error);
+  const output = join(dir, '..', result.folder);
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }));
+  const copy = await startHome(runtime, join(output, 'Home-v1'));
+  await copy.close();
+  const signedOut = await call('logout', { revision });
+  assert.equal(signedOut.daily, undefined);
+  assert.equal(signedOut.email, undefined);
+  await call('backup', args, 400);
 });

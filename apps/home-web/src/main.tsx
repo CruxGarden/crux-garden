@@ -1,5 +1,6 @@
 import { OriginalPreview } from './OriginalPreview';
 import { useWeather } from './Weather';
+import { Account } from './Account';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
@@ -57,9 +58,14 @@ type Draft = {
 };
 // Consume the fixed desktop destination before the first render. Only the
 // normal credential survives a reload. No action or grant is encoded here.
+const accountLink = /^#account:([0-9a-f]{64})$/.exec(location.hash);
 const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
 const key =
-  devicesLink?.[1] || location.hash.slice(1) || sessionStorage.getItem('home') || '';
+  accountLink?.[1] ||
+  devicesLink?.[1] ||
+  location.hash.slice(1) ||
+  sessionStorage.getItem('home') ||
+  '';
 history.replaceState(location.hash ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
@@ -418,6 +424,7 @@ function App() {
           />
           {picker}
         </div>
+        {garden && <Account token={key} visit={!!accountLink} />}
         {garden && <Household token={key} />}
         {garden && (
           <Connections

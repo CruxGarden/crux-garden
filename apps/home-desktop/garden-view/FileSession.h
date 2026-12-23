@@ -21,6 +21,7 @@
 #include <QThreadPool>
 #include <QUuid>
 #include "ExportVolumes.h"
+#include "BackupVolumes.h"
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
@@ -30,6 +31,7 @@
 class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
+    Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
     Q_PROPERTY(int draftCount READ draftCount NOTIFY draftsChanged)
     // Interrupted editor text belongs to this desktop process only. Never
@@ -39,6 +41,17 @@ class FileSession final : public QObject {
         bool editing;
     };
     ExportVolumes exportPicker;
+    BackupVolumes backupPicker;
+    QString folderRequest;
+    bool submitFolder(const QUrl &url,bool restore) {
+        if (!backupAvailable() || !folderRequest.isEmpty()) return false;
+        const auto path=BackupVolumes::localPath(url);
+        if (!backupPicker.permits(path)) return false;
+        const auto id=restore?QStringLiteral("restore-folder"):QStringLiteral("backup-folder");
+        if (!navigate({{"v",1},{"op",restore?"restoreFolder":"backupFolder"},{"id",id},{"path",path}})) return false;
+        folderRequest=id;
+        return true;
+    }
     QList<NoteDraft> drafts;
     int reviewing = -1;
     bool indexing = false;
@@ -236,6 +249,14 @@ public:
                 }
                 if (reply.object().contains("navigation")) {
                     const auto packet = reply.object()["navigation"].toObject();
+                    const auto id=packet["id"].toString();
+                    if (id=="backup-folder" || id=="restore-folder") {
+                        if (id!=folderRequest) continue;
+                        folderRequest.clear();
+                        const bool ok=packet["v"].toInt()==1 && packet["result"].toObject()["ok"].toBool();
+                        emit backupFolderReady(ok && openAccount(),id=="restore-folder");
+                        continue;
+                    }
                     if (packet["id"].toString().startsWith("household-")) {
                         emit householdReply(packet["id"].toString(),packet["result"].toObject().toVariantMap());
                         continue;
@@ -336,7 +357,7 @@ public:
             releaseMedia();
         });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
-        connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
+        connect(&child,&QProcess::finished,this,[this]{ folderRequest.clear(); browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
 #ifdef HOME_QUIT_ALERTS
@@ -461,6 +482,29 @@ public:
                                       const QString &current,const QString &selected) const {
         return exportPicker.checked(key,requested,current,selected);
     }
+    Q_SIGNAL void backupFolderReady(bool ok,bool restore);
+    bool backupAvailable() const {
+        return browserAvailable() && requireProfile && !expectedProfile.isEmpty();
+    }
+    Q_INVOKABLE QVariantList backupVolumes() {
+        if (!backupAvailable()) return {};
+        return backupPicker.list();
+    }
+    Q_INVOKABLE bool chooseBackupVolume(const QString &key,bool restore) {
+        return backupAvailable() && submitFolder(backupPicker.selected(key),restore);
+    }
+    Q_INVOKABLE bool chooseBackupFolder(const QUrl &url) {
+        return submitFolder(url,false);
+    }
+    Q_INVOKABLE bool chooseRestoreFolder(const QUrl &url) {
+        return submitFolder(url,true);
+    }
+    Q_INVOKABLE bool openAccount() const {
+        if (!backupAvailable()) return false;
+        auto url=browserUrl;
+        url.setFragment("account:"+url.fragment());
+        return QDesktopServices::openUrl(url);
+    }
     Q_INVOKABLE bool openDevices() const {
         if (!browserAvailable()) return false;
         // Keep the owner credential in the fragment, outside HTTP and QML.
@@ -534,8 +578,9 @@ public:
                              args.contains("--gyro-files-read-only") ? "search" : "drafts";
 #ifdef HOME_SERVICE
         // The empty packaging probe never reaches the large-library path.
-        if (args.contains("--check-home-service") && !QFileInfo(base+"/atlas-worker.cjs").isFile()) {
-            qWarning("Missing Atlas worker in the Home service package");
+        if (args.contains("--check-home-service") &&
+            (!QFileInfo(base+"/atlas-worker.cjs").isFile() || !QFileInfo(base+"/home-vault-worker.cjs").isFile())) {
+            qWarning("Missing Atlas or backup worker in the Home service package");
             return false;
         }
         const bool check=args.contains("--files-check") || args.contains("--home-files-check");
@@ -671,6 +716,7 @@ public:
     Q_INVOKABLE bool chat(QVariantMap packet) {
         if (child.state()==QProcess::NotRunning) return false;
         const QString op=packet.value("op").toString();
+        if (packet.value("provider")=="garden" && (!cloudAvailable() || deviceCloud())) return false;
         if ((op=="localSetup" || op=="prepareLocal" || op=="removeDamaged") && !deviceLocal()) return false;
         if (deviceCloud() && (op=="accounts" || packet.value("provider")=="chatgpt" ||
                               packet.contains("registrationId") || packet.value("createFiles").toBool())) return false;

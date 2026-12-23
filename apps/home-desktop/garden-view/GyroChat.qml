@@ -24,7 +24,8 @@ Item {
     readonly property bool cloudAvailable: !disabledByHost && !!fileSession?.cloudAvailable
     readonly property bool deviceCloud: cloudAvailable && !!fileSession?.deviceCloud
     readonly property bool deviceLocal: !disabledByHost && !!fileSession?.deviceLocal
-    readonly property bool cloud: provider==="chatgpt" || provider==="openai"
+    readonly property bool included: provider==="garden"
+    readonly property bool cloud: included || provider==="chatgpt" || provider==="openai"
     readonly property bool deviceSession: deviceCloud && cloud
     readonly property bool inGyro: !!host.engaged
     property bool openingNote:false
@@ -63,7 +64,7 @@ Item {
     property bool welcome:false
     readonly property bool settingUp:cloud && !active
     readonly property string modelName:modelNames[choices.indexOf(modelId)] || modelId
-    readonly property string billing:provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
+    readonly property string billing:included ? "Crux Garden AI" : provider==="chatgpt" ? "Using ChatGPT plan" : "OpenAI API billing"
     onCloudAvailableChanged:if (!cloudAvailable && cloud) disconnectModel()
     readonly property bool busy: pending !== 0
     readonly property bool choosing: voice.visible || requestHelp.visible || wiki.visible || sheet.visible || search.visible || review.visible || saved.visible
@@ -72,7 +73,7 @@ Item {
     property string question: ""
     property string answer: ""
     property var savedTurns: []
-    readonly property string providerName: provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
+    readonly property string providerName: included ? "Crux Garden AI" : provider==="chatgpt" ? "ChatGPT" : provider==="openai" ? "OpenAI API" :
         provider==="managed" ? "On this device" : provider==="ollama" ? "Ollama" : "LM Studio"
 
     function request(packet) {
@@ -175,7 +176,7 @@ Item {
         Qt.callLater(picker.focusSetup)
     }
     function reviewCloud(name) {
-        if (!cloudAvailable || busy || active || !["chatgpt","openai"].includes(name)) return
+        if (!cloudAvailable || busy || active || !["garden","chatgpt","openai"].includes(name)) return
         if (deviceCloud && (name!=="openai" || !inGyro)) return
         choices=[]
         modelNames=[]
@@ -185,6 +186,11 @@ Item {
             body.forceLayout()
             picker.contentY=0
             apiKey.forceActiveFocus(Qt.TabFocusReason)
+        }
+        else if (included) {
+            body.forceLayout()
+            picker.contentY=0
+            cancelConnection.forceActiveFocus(Qt.TabFocusReason)
         }
         else request({op:"accounts"})
     }
@@ -206,8 +212,10 @@ Item {
                 }
                 packet.confirmDevice=true
             }
-        } else if (another) packet.another=true
-        else if (accounts[registration]) packet.registrationId=accounts[registration].id
+        } else if (provider==="chatgpt") {
+            if (another) packet.another=true
+            else if (accounts[registration]) packet.registrationId=accounts[registration].id
+        }
         account=""
         choices=[]
         modelNames=[]
@@ -510,6 +518,13 @@ Item {
         }
         // Expiry can arrive during any operation. Retire the native connection
         // and all outstanding UI choices before routing an ordinary reply.
+        if (included && packet.gardenSessionEnded===true) {
+            releaseModel()
+            warning=packet.error
+            picker.contentY=0
+            if (inGyro) sheet.open()
+            return
+        }
         if (deviceSession && packet.deviceSessionEnded===true) {
             releaseModel()
             warning=packet.error || "Device session ended. Reconnect to use cloud AI."
@@ -634,6 +649,7 @@ Item {
             welcome=provider==="chatgpt" && !!packet.firstUse
             if (!choices.length) warning=cloud ? "No models are available for this account." :
                 "No installed models found. Load a model in "+providerName+" and retry."
+            if (included && choices.length===1 && sheet.visible) choose(choices[0])
             if (deviceLocal) Qt.callLater(picker.focusDiscovery)
         } else {
             if (cloud && previous==="send" && packet.topic?.id)
@@ -1926,7 +1942,7 @@ Item {
     }
     Choice {
         id:connectModel; objectName:"gyroModel"
-        service:chat.active && !chat.busy && chat.provider!=="managed" ? chat.provider : ""
+        service:chat.active && !chat.busy && !chat.included && chat.provider!=="managed" ? chat.provider : ""
         width: wikiButton.visible ? 200 : 228; height:40; y:0
         x:wikiButton.visible ? (chat.active || savedButton.visible ? -20 : 62) :
             chat.active || savedButton.visible ? 40 : (parent.width-width)/2
@@ -2280,7 +2296,7 @@ Item {
                 readonly property bool manage:chat.active && !chat.confirming && !chat.viewingTrash && !chat.sharing && !chat.reviewingFiles && !exporting
                 Note {
                     font.pixelSize:chat.host.sky.topicTitle; color:chat.host.ink
-                    service:chat.cloud && !body.exporting && !chat.sharing && !chat.confirming && !chat.viewingTrash && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
+                    service:chat.cloud && !chat.included && !body.exporting && !chat.sharing && !chat.confirming && !chat.viewingTrash && !(body.review && chat.provider==="chatgpt") ? chat.provider : ""
                     text:chat.localRepair ? "Remove damaged copy?" :
                         chat.settingUpLocal ? "Set up local AI" :
                         body.exporting ? (chat.exportedName ? "Saved to Library" :
@@ -2300,6 +2316,8 @@ Item {
                         chat.sharing && chat.deviceSession ? "“"+chat.sharing.text+"”\n\n"+
                         (chat.sharing.id ? "Include recent messages from “"+chat.sharing.name+"” or send just this message as a new conversation. " : "")+
                         "OpenAI bills this project. Anyone using this Home profile can read the saved chat." :
+                        chat.sharing && chat.included ? "Share recent messages from “"+chat.sharing.name+
+                        "” with Crux Garden and Anthropic? This uses your included allowance. Your choice lasts for this conversation and session." :
                         chat.sharing ? "Send your message and recent messages from “"+chat.sharing.name+
                         "” directly to OpenAI? This choice lasts for this conversation and session." :
                         chat.confirming ? "“"+chat.trashTarget?.name+"”\n\nYou can restore it from Conversation Trash." :
@@ -2420,6 +2438,11 @@ Item {
                 Column {
                     width:parent.width; spacing:8; visible:body.start && chat.cloudAvailable
                     Note { text:chat.deviceCloud ? "Shared device · Optional paid API" : "Personal accounts · Private computers only" }
+                    Choice {
+                        objectName:"gyroGardenAI"; visible:!chat.deviceCloud
+                        width:parent.width; text:"Crux Garden AI · Included chat"
+                        enabled:!chat.busy; onClicked:chat.reviewCloud("garden")
+                    }
                     Row {
                         spacing:8
                         Choice {
@@ -2436,17 +2459,32 @@ Item {
                 }
                 Note {
                     visible:body.review && !chat.welcome
-                    text:chat.deviceCloud ?
+                    text:chat.included ?
+                        "Use your Gardener or Gardener Plus allowance for Claude. Your messages and approved recent conversation go through Crux Garden to Anthropic. Files stay here. This Home saves your chats." :
+                        chat.deviceCloud ?
                         "Use a separate project key for this device. Anyone here can use it while connected. OpenAI bills the project for messages." :
                         "Your messages and recent conversation go directly to OpenAI. Files stay here. Home saves chats on this computer. Use a private profile."
                 }
                 Note {
                     visible:body.review && !chat.welcome
-                    text:chat.deviceCloud ?
+                    text:chat.included ?
+                        "To sign in, choose Open in browser → Account → Sign in. Check limits in Account → Usage. Stopping a reply can still use allowance." :
+                        chat.deviceCloud ?
                         "Review each message and any recent history before sending to OpenAI. Files stay here. Anyone using this Home profile can read saved chats. The key stays in memory until you leave Gyro or go five minutes without a request." :
                         chat.provider==="chatgpt" ?
                         "Your plan or credits cover eligible requests. Home remembers your registration and verified email. Sign in each session. Your ChatGPT history stays separate." :
                         "OpenAI bills API usage separately from ChatGPT. Your key is used only for this session."
+                }
+                Choice {
+                    objectName:"gyroGardenAccount"
+                    visible:chat.included && !!fileSession?.browserAvailable && (body.review || body.manage)
+                    width:parent.width; text:"Account and usage"; enabled:!chat.busy
+                    onClicked:if (!fileSession.openAccount()) chat.warning="Couldn’t open the browser."
+                }
+                Choice {
+                    objectName:"gyroUseGardenAI"; visible:body.review && chat.included
+                    width:parent.width; text:"Use Crux Garden AI"
+                    onClicked:chat.connectCloud()
                 }
                 C.TextField {
                     id:apiKey; objectName:"gyroAPIKey"
@@ -2683,10 +2721,14 @@ Item {
                     visible:body.manage && chat.provider==="chatgpt"
                     text:"Disconnect ends this session here. You can also remove access in ChatGPT settings."
                 }
+                Note {
+                    visible:body.manage && chat.included
+                    text:"See your allowance in Account → Usage. Disconnecting Gyro leaves Home signed in."
+                }
                 Choice {
                     objectName:"gyroDisconnect"
                     width:parent.width; visible:body.manage; enabled:!chat.busy
-                    text:chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
+                    text:chat.included ? "Disconnect Crux Garden AI" : chat.deviceSession ? "Disconnect project key" : chat.cloud ? "Disconnect account" : "Disconnect model"
                     onClicked:chat.disconnectModel()
                 }
                 Row {
