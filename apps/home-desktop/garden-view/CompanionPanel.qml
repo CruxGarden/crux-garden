@@ -42,13 +42,19 @@ C.Popup {
     // Back during an install remembers one Games row, never an offer or a
     // result. Resolve its ID against the current catalog before selecting.
     property string returnInstallClient:""
-    readonly property bool checkInstall:television && (status==="installFailed" || (status==="approved" && !approved))
+    readonly property bool expired:television && status==="approvalExpired"
+    readonly property string approvalTime:{
+        if (!approved) return ""
+        const seconds=appHandoff.approvalSeconds
+        return "Owner approval expires in "+Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+"."
+    }
+    readonly property bool checkInstall:television && (expired || status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
     property bool showingSetup:false
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
-    readonly property bool canSetup:television && (status==="missing" || status==="installFailed") &&
+    readonly property bool canSetup:television && (status==="missing" || status==="installFailed" || expired) &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
     readonly property bool running:television && status==="running"
@@ -70,7 +76,8 @@ C.Popup {
         if (status==="unmounted") return "No Games folder mounted. Check Library access in Files."
         if (status==="changed") return "Your game list changed. Refresh before continuing."
         if (status==="checking") return "Checking this computer…"
-        if (approved) return "The owner approved this download for the shared TV."
+        if (approved) return approvalTime+" Choose Install to review this download."
+        if (expired) return "Owner approval expired. Ask the owner to approve "+labels[client]+" again, then choose Check again."
         if (installing) return "Press Back to leave. Installation will continue. " +
             (games ? "Reopen this panel to return to "+labels[client]+"." : "Return here to check progress.")
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
@@ -383,7 +390,7 @@ C.Popup {
                     width:parent.width
                     text:panel.showingSetup && panel.canSetup ?
                         "Choose "+panel.setupNumbers[panel.client]+" for "+panel.labels[panel.client]+
-                        ". Review Flathub and the app permissions. If you approve, leave the command running. Press Ctrl+Alt+F1 and check here within three minutes." : ""
+                        ". Review Flathub and the app permissions. Leave the command running. After approval, press Ctrl+Alt+F1 and confirm here within three minutes." : ""
                 }
                 Ink {
                     width:parent.width; color:panel.host.quietInk
@@ -413,6 +420,11 @@ C.Popup {
                 Ink {
                     width:parent.width
                     text:"The owner approved this third-party app. Home will download the app and its required files. Everyone using this TV can open it."
+                }
+                Ink {
+                    objectName:"companionApprovalTime"
+                    width:parent.width
+                    text:panel.approvalTime
                 }
                 Choice {
                     id:installCancel; objectName:"companionInstallCancel"

@@ -21,8 +21,8 @@
 #include <QThreadPool>
 #include <QUuid>
 #include "ExportVolumes.h"
-#ifdef HOME_MAC_ALERTS
-#include "MacAlerts.h"
+#ifdef HOME_QUIT_ALERTS
+#include "QuitAlerts.h"
 #endif
 
 // A single private child owns this isolated desktop profile. Qt never writes SQL.
@@ -338,14 +338,14 @@ public:
         connect(&child,&QProcess::finished,this,[this]{ browserUrl.clear(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
-#ifdef HOME_MAC_ALERTS
-    MacAlerts quitAlerts;
+#ifdef HOME_QUIT_ALERTS
+    QuitAlerts quitAlerts;
     bool canNotifyAfterExit=false, quitSound=false;
 #endif
     ~FileSession() {
         flushPlayback(true);
         child.disconnect(this);
-#ifdef HOME_MAC_ALERTS
+#ifdef HOME_QUIT_ALERTS
         const bool exportAlerts=canNotifyAfterExit && quitAlerts.state()=="enabled" &&
             !expectedProfile.isEmpty() && child.state()==QProcess::Running;
         if (exportAlerts) child.write(R"({"op":"quitAlerts"})" "\n");
@@ -355,7 +355,7 @@ public:
             child.kill();
             child.waitForFinished();
         }
-#ifdef HOME_MAC_ALERTS
+#ifdef HOME_QUIT_ALERTS
         if (exportAlerts && child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) {
             const auto output=child.readAllStandardOutput().trimmed();
             const auto last=output.mid(output.lastIndexOf('\n')+1);

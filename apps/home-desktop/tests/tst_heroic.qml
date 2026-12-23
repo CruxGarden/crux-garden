@@ -37,6 +37,7 @@ Item {
         property string held:""
         property string area:""
         property int installs:0
+        property int approvalSeconds:180
         property string installingClient:""
         property string unseenFailure:""
         property var offer:({valid:true})
@@ -112,6 +113,7 @@ Item {
             root.appHandoff.resumptions=0
             root.appHandoff.launches=0
             root.appHandoff.installs=0
+            root.appHandoff.approvalSeconds=180
             root.appHandoff.installingClient=""
             root.appHandoff.unseenFailure=""
             root.appHandoff.held=""
@@ -238,7 +240,9 @@ Item {
         function test_tvInstallBackAndExpiry() {
             const session=root.appHandoff
             session.held="jellyfin"
+            session.approvalSeconds=61
             tv("music")
+            verify(panel.helper.includes("1:01"))
             for (const key of [Qt.Key_Back,Qt.Key_Escape]) {
                 keyClick(Qt.Key_Select)
                 keyClick(Qt.Key_Down)
@@ -249,9 +253,18 @@ Item {
             }
             keyClick(Qt.Key_Select)
             keyClick(Qt.Key_Down)
-            session.status="missing"
+            session.approvalSeconds=5
+            // Native status and approvalSeconds share the same notifier.
+            session.statusChanged()
+            focused("companionInstallConfirm")
+            verify(control("companionApprovalTime").text.includes("0:05"))
+            session.approvalSeconds=0
+            session.status="approvalExpired"
             focused("companionOpen")
             verify(!panel.reviewingInstall)
+            verify(panel.helper.includes("expired"))
+            compare(control("companionOpen").text,"Check again")
+            verify(control("companionSetup").visible)
             panel.confirmInstall()
             compare(session.installs,0)
             keyClick(Qt.Key_Back)

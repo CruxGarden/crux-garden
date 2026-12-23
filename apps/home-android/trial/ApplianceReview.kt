@@ -1,12 +1,27 @@
 package garden.crux.home
 
-internal data class SharedLight(val id: String, val title: String, val state: String) {
+internal data class SharedLight(val id: String, val title: String, val state: String, val failed: Boolean = false) {
     val available get() = state == "on" || state == "off"
 
     // "Study", "Study light" and "Study lamp" all sound like the same request.
     private val shortName = title.trim().lowercase().removeSuffix(" light").removeSuffix(" lamp")
     fun reviewable(lights: List<SharedLight>) = available && title != id && shortName.isNotBlank() &&
         lights.count { it.shortName == shortName } == 1
+}
+
+// Home retries the entire grant's failure set, including any newly missing IDs.
+internal fun canRetryEvening(ids: List<String>, lamps: List<SharedLight>) =
+    ids.size in 1..16 && ids.toSet().size == ids.size && ids.all { id ->
+        lamps.singleOrNull { it.id == id }?.let { it.failed && it.available } == true
+    }
+
+internal fun verifiedEvening(ids: List<String>, lamps: List<SharedLight>, failed: List<String>, applied: Int): Boolean {
+    if (ids.size !in 1..16 || ids.toSet().size != ids.size || failed.toSet().size != failed.size ||
+        !ids.containsAll(failed) || applied != ids.size - failed.size) return false
+    return ids.all { id ->
+        val lamp = lamps.singleOrNull { it.id == id } ?: return false
+        if (id in failed) lamp.failed else !lamp.failed && lamp.state == "on"
+    }
 }
 
 internal sealed interface ApplianceChange {

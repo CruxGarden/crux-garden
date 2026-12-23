@@ -1,6 +1,6 @@
 // Isolated double for the notification center. No prompts or OS deliveries.
 #import <UserNotifications/UserNotifications.h>
-#include "../garden-view/MacAlerts.h"
+#include "../garden-view/QuitAlerts.h"
 #include <QCoreApplication>
 #include <QTimer>
 
@@ -49,13 +49,13 @@ int main(int argc,char **argv) {
         QCoreApplication app(argc,argv);
         fixture=[CalendarCenter new];
         fixture.requests=[NSMutableArray array];
-        MacAlerts alerts;
+        QuitAlerts alerts;
         const qint64 stamp=(qint64)[NSDate date].timeIntervalSince1970+3600;
         const QJsonArray times{1,stamp,stamp,stamp+1};
         alerts.schedule(times,false);
         if (fixture.requests.count) return 1;
         int phase=0;
-        QObject::connect(&alerts,&MacAlerts::changed,&app,[&] {
+        QObject::connect(&alerts,&QuitAlerts::changed,&app,[&] {
             if (alerts.state()=="requesting") return;
             if (phase==0 && alerts.state()=="denied") {
                 alerts.schedule(times,false);
@@ -70,7 +70,7 @@ int main(int argc,char **argv) {
                 // A failed start must leave the previous session's slots
                 // pending. Retry can claim them once the profile opens.
                 TestOwner owner;
-                MacAlerts reopened;
+                QuitAlerts reopened;
                 reopened.connectOwner(owner);
                 owner.setReady(false);
                 if (fixture.removals || reopened.state()!="off") return app.exit(9);
@@ -98,7 +98,7 @@ int main(int argc,char **argv) {
                         ![request.content.body isEqual:@"A timer or reminder is due."] ||
                         request.content.sound || request.content.userInfo.count) return app.exit(5);
                 }
-                MacAlerts silent;
+                QuitAlerts silent;
                 silent.connectOwner(owner,true);
                 owner.setReady(false);
                 if (fixture.removals!=1) return app.exit(14);
@@ -114,7 +114,7 @@ int main(int argc,char **argv) {
                 app.exit(fixture.requests.count==2 ? 0 : 6);
             } else app.exit(7);
         });
-        QTimer::singleShot(0,&alerts,&MacAlerts::toggle);
+        QTimer::singleShot(0,&alerts,&QuitAlerts::toggle);
         QTimer::singleShot(3000,&app,[]{ QCoreApplication::exit(8); });
         return app.exec();
     }

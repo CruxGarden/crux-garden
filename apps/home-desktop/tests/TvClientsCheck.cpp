@@ -75,25 +75,34 @@ static bool exchange(const QByteArray &command,const QByteArray &reply,const QBy
 static bool approvals() {
     TvApproval::Offer offer;
     const QByteArray token="0123456789abcdef0123456789abcdef";
-    const QByteArray reply="OFFER steam "+token+"\n";
+    const auto now=TvApproval::bootMilliseconds();
+    const auto stamp=QByteArray::number(now+30000);
+    const auto tail=" "+stamp+"\n";
+    const QByteArray reply="OFFER steam "+token+tail;
     for (const auto &key:{"steam","heroic","retroarch","jellyfin","kiwix","gog","gogLibrary","unknown"}) {
         for (const auto &area:{"games","films","music","books"}) {
             const auto app=QByteArray(key),role=QByteArray(area);
             const bool valid=(role=="games" && (app=="steam" || app=="heroic" || app=="retroarch")) ||
                 ((role=="films" || role=="music") && app=="jellyfin");
-            if (offer.accept(area,key,7,"OFFER "+app+" "+token+"\n")!=valid) return false;
+            if (offer.accept(area,key,7,"OFFER "+app+" "+token+tail)!=valid) return false;
         }
     }
     for (const auto &bad:QList<QByteArray>{"",reply.trimmed(),reply+"\n",reply+"STARTED\n",
-            "OFFER steam "+token.toUpper()+"\n","OFFER steam "+token.left(31)+"\n",
-            "OFFER heroic "+token+"\n","OFFER steam "+token+"\r\n"}) {
+            "OFFER steam "+token.toUpper()+tail,"OFFER steam "+token.left(31)+tail,
+            "OFFER heroic "+token+tail,"OFFER steam "+token+"\n",
+            "OFFER steam "+token+" 0"+stamp+"\n","OFFER steam "+token+" +"+stamp+"\n",
+            "OFFER steam "+token+" "+stamp+"\r\n","OFFER steam "+token+" "+stamp+" extra\n",
+            "OFFER steam "+token+" "+QByteArray::number(now)+"\n",
+            "OFFER steam "+token+" "+QByteArray::number(now+190000)+"\n"}) {
         if (offer.accept("games","steam",7,bad) || offer.matches("games","steam",7)) return false;
     }
-    if (!offer.accept("films","jellyfin",7,"OFFER jellyfin "+token+"\n") ||
+    if (!offer.accept("films","jellyfin",7,"OFFER jellyfin "+token+tail) ||
         !offer.take("music","jellyfin",7).isEmpty()) return false;
     if (!offer.accept("games","steam",7,reply) || offer.matches("games","heroic",7) ||
         !offer.take("games","steam",8).isEmpty() || offer.matches("games","steam",7)) return false;
-    if (!offer.accept("games","steam",9,reply)) return false;
+    if (!offer.accept("games","steam",9,reply) || offer.remainingMs(now)!=30000 ||
+        offer.remainingMs(now+29999)!=1 || offer.remainingMs(now+30000)!=0 ||
+        offer.remainingMs(now+86400000)!=0 || offer.remainingMs(-1)!=0) return false;
     const auto command=offer.take("games","steam",9);
     if (command!="INSTALL steam "+token+"\n" || !offer.take("games","steam",9).isEmpty()) return false;
 #ifdef Q_OS_LINUX

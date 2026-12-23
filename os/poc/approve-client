@@ -62,8 +62,11 @@ def request(peer, deadline):
 
 
 def serve(listener, uid, key, recheck):
-    token = f'{key} {secrets.token_hex(16)}\n'.encode('ascii')
+    token = f'{key} {secrets.token_hex(16)}'.encode('ascii')
     deadline = boottime() + LIFETIME
+    # Both ends use this machine's suspend-aware clock. Reopening the
+    # panel must not give a late viewer a new three-minute countdown.
+    offer = b'OFFER ' + token + f' {int(deadline * 1000)}\n'.encode('ascii')
     while (remaining := deadline - boottime()) > 0:
         # Socket timeouts can pause during suspend. Release the lock
         # promptly on wake even if nobody has returned to Home yet.
@@ -80,9 +83,9 @@ def serve(listener, uid, key, recheck):
                     socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i')))
                 line = request(peer, deadline) if sender == uid else b''
                 if line == b'STATUS\n' and boottime() < deadline:
-                    peer.sendall(b'OFFER ' + token)
+                    peer.sendall(offer)
                     continue
-                if not secrets.compare_digest(line, b'INSTALL ' + token):
+                if not secrets.compare_digest(line, b'INSTALL ' + token + b'\n'):
                     peer.sendall(b'DENIED\n')
                     continue
             except OSError:

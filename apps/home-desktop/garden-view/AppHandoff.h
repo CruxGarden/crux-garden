@@ -25,6 +25,7 @@ class AppHandoff final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool directRetro READ directRetro CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(int approvalSeconds READ approvalSeconds NOTIFY changed)
     Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
     Q_PROPERTY(bool guideAvailable READ guideAvailable NOTIFY changed)
     Q_PROPERTY(QString runningClient READ runningClient NOTIFY changed)
@@ -79,6 +80,17 @@ class AppHandoff final : public QObject {
         approval={};
         reviewDeadline.stop();
     }
+    void tickApproval() {
+        // Recompute at the next displayed second, including after suspend.
+        // The owner can still withdraw or reject this exact offer earlier.
+        const int left=approval.remainingMs();
+        if (!left) {
+            cancelReview();
+            return update("approvalExpired");
+        }
+        reviewDeadline.start(1+(left-1)%1000);
+        update("approved");
+    }
     void checkOffer() {
         if (!canInstall()) return update("missing");
         if (!probe.request("STATUS\n",[this,request=generation](const QByteArray &reply) {
@@ -86,10 +98,7 @@ class AppHandoff final : public QObject {
             if (!canInstall()) return update("unavailable");
             if (tvAvailable()) return update("ready");
             if (!approval.accept(role,client,generation,reply)) return update("missing");
-            // The owner may withdraw the offer earlier. Only its original
-            // nonce can be consumed, and the owner checks expiry again.
-            reviewDeadline.start(180000);
-            update("approved");
+            tickApproval();
         })) return update("missing");
         update("checking");
     }
@@ -215,8 +224,7 @@ public:
         reviewDeadline.setSingleShot(true);
         reviewDeadline.setTimerType(Qt::PreciseTimer);
         connect(&reviewDeadline,&QTimer::timeout,this,[this] {
-            approval={};
-            if (state=="approved") update("missing");
+            if (state=="approved") tickApproval();
         });
         TvSession::watch(&player,this,[this](bool ok) {
             const auto prior=std::exchange(launched,{});
@@ -228,6 +236,12 @@ public:
 #endif
     }
     QString status() const { return state; }
+    int approvalSeconds() const {
+#ifdef HOME_DEVICE
+        if (state=="approved") return (approval.remainingMs()+999)/1000;
+#endif
+        return 0;
+    }
     bool canResume() const {
 #ifdef HOME_DEVICE
         return !launched.isEmpty() && focus.canResume();

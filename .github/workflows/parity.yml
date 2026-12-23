@@ -52,6 +52,12 @@ jobs:
           source "$RUNNER_TEMP/sdk/bin/activate"
           python -m pip install aqtinstall==3.3.0 numpy==2.2.6 ninja
           aqt install-qt mac desktop 6.9.3 clang_64 -O "$RUNNER_TEMP/Qt" -m qtmultimedia qtshadertools
+      - name: Check paired light and thermostat receipts without devices
+        run: |
+          swiftc apps/home-ios/trial/PairedSmartHome.swift apps/home-ios/tests/ApplianceCheck.swift -o "$RUNNER_TEMP/ios-receipts"
+          "$RUNNER_TEMP/ios-receipts"
+          kotlinc apps/home-android/trial/{Appliance,Thermostat}Review.kt apps/home-android/tests/ApplianceCheck.kt -include-runtime -d "$RUNNER_TEMP/android-receipts.jar"
+          java -jar "$RUNNER_TEMP/android-receipts.jar"
       - name: Prepare the packaged browser client test
         run: |
           npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links

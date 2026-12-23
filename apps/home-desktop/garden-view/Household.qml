@@ -78,7 +78,7 @@ C.Popup {
         timerAt=0
         dueCount=0
         if (lightReview) close()
-    } else if (typeof macQuitAlerts!=="undefined") Qt.callLater(calendarPulse)
+    } else if (typeof homeQuitAlerts!=="undefined") Qt.callLater(calendarPulse)
     property string notice: ""
     property string request: ""
     property string action: ""
@@ -126,7 +126,7 @@ C.Popup {
         nextDeadline=next
         timerAt=firstAt || timers[0]?.at || 0
         // The profile handshake precedes this first usable snapshot. Keep
-        // the Mac's anonymous slots pending until Calendar owns the deadlines.
+        // the system’s anonymous slots pending until Calendar owns the deadlines.
         afterQuit.alerts?.calendarReady()
         if (ring && allowTimerSounds && linked) timerCompleted()
     }
@@ -327,7 +327,7 @@ C.Popup {
                 panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
                     result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
                 if (op==="timer") panel.notice=afterQuit.alerts?.state==="enabled"
-                    ? "Timer started. macOS alerts are on for this quit."
+                    ? "Timer started. Notifications are on for this quit."
                     : "Timer started. Keep Home open for the alert."
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) panel.agenda=result
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
@@ -435,7 +435,7 @@ C.Popup {
                     Action { text:"Activity"; checked:panel.history; onClicked:panel.showCalendar("activity") }
                 }
                 Column {
-                    property var alerts:typeof macQuitAlerts!=="undefined" ? macQuitAlerts : null
+                    property var alerts:typeof homeQuitAlerts!=="undefined" ? homeQuitAlerts : null
                     id:afterQuit
                     objectName:"afterQuit"
                     visible:!!alerts && panel.calendar && !panel.adding && !panel.month && !panel.history
@@ -451,9 +451,13 @@ C.Popup {
                     Hint {
                         width:parent.width
                         wrapMode:Text.WordWrap
-                        text:afterQuit.alerts?.state==="denied"?"Allow notifications for Home in macOS System Settings, then try again.":
-                            "For this quit only, macOS can show up to 32 timer and reminder alerts without titles. "+
-                            (panel.allowTimerSounds?"Sound is on.":"Alerts will be silent.")
+                        readonly property bool fedora:Qt.platform.os==="linux"
+                        text:afterQuit.alerts?.state==="denied"
+                            ? (fedora ? "Desktop notifications or the session timer service are unavailable. Keep Home open."
+                                : "Allow notifications for Home in macOS System Settings, then try again.")
+                            : "For this quit only, show up to 32 timer and reminder alerts without titles. "+
+                                (fedora ? "Stay signed in to your desktop. " : "")+
+                                (panel.allowTimerSounds?"Sound is on.":"Alerts will be silent.")
                     }
                 }
                 Column {

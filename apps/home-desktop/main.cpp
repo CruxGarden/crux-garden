@@ -428,10 +428,10 @@ int main(int argc, char **argv) {
     context->setContextProperty("fixedClock",false);
     context->setContextProperty("orbitCapture",false);
     context->setContextProperty("gardenSample",QVariantList{QVariantMap{{"title","My Garden"},{"parent",-1},{"garden",true}}});
-#ifdef HOME_MAC_ALERTS
+#ifdef HOME_QUIT_ALERTS
     if (personal && args.filter("--check").isEmpty() && !disposable && !location.isEmpty()) {
         session.quitAlerts.connectOwner(session,args.contains("--silent"));
-        if (!args.contains("--silent")) context->setContextProperty("macQuitAlerts",&session.quitAlerts);
+        if (!args.contains("--silent")) context->setContextProperty("homeQuitAlerts",&session.quitAlerts);
     }
 #endif
     if (personal && !session.launch()) qWarning() << "Home storage unavailable, check for an existing Home session";
@@ -604,7 +604,7 @@ int main(int argc, char **argv) {
             });
         }
     }
-#ifdef HOME_MAC_ALERTS
+#ifdef HOME_QUIT_ALERTS
     if (personal && !checkingNavigation && !args.contains("--silent")) {
         QObject::connect(&app,&QCoreApplication::aboutToQuit,window,[window,&session] {
             session.canNotifyAfterExit=window->property("linked").toBool();

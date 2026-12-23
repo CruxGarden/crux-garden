@@ -75,14 +75,22 @@ class OfferTests(unittest.TestCase):
     def test_confirm_once_and_hold_only_the_accepted_stream(self):
         status, first, replay = Peer(b'STATUS\n'), Peer(INSTALL), Peer(INSTALL)
         verify = Mock()
-        self.assertIs(self.send(status, first, replay, recheck=verify), first)
-        self.assertEqual(status.reply, b'OFFER jellyfin ' + TOKEN + b'\n')
+        with patch.object(approval, 'boottime', return_value=10):
+            self.assertIs(self.send(status, first, replay, recheck=verify), first)
+        self.assertEqual(status.reply, b'OFFER jellyfin ' + TOKEN + b' 190000\n')
         self.assertEqual(first.reply, b'')
         self.assertTrue(status.closed)
         self.assertFalse(first.closed)
         first.close()
         self.assertFalse(replay.reply)
         verify.assert_called_once_with()
+
+    def test_late_status_cannot_restart_approval_clock(self):
+        first, late, install = Peer(b'STATUS\n'), Peer(b'STATUS\n'), Peer(INSTALL)
+        with patch.object(approval, 'boottime', side_effect=lambda: 189.2 if first.closed else 10.125):
+            self.assertIs(self.send(first, late, install), install)
+        self.assertEqual(first.reply, b'OFFER jellyfin ' + TOKEN + b' 190125\n')
+        self.assertEqual(late.reply, first.reply)
 
     def test_wrong_peer_token_client_or_frame_never_confirms(self):
         peers = [Peer(b'STATUS\n', UID + 1), Peer(INSTALL, 0), Peer(b'STATUS\nINSTALL\n'),

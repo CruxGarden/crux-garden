@@ -25,11 +25,14 @@ internal class SmartHomePanel(
     private var review: AlertDialog? = null
     private var active = false
     private var busy = false
+    private var writing = false
     private var serial = 0
     private var revision = ""
     private var until = 0L
     private val poll = Runnable { send(JSONObject().put("op", "status")) }
-    private val expired = Runnable { erase("Sharing ended. Ask Home to share devices again.") }
+    private val expired = Runnable {
+        erase((if (writing) "Change unconfirmed. " else "") + "Sharing ended. Ask Home to share devices again.")
+    }
 
     init {
         panel.addView(notice, full, wrap)
@@ -58,6 +61,7 @@ internal class SmartHomePanel(
         until = 0
         notice.text = message
         busy = false
+        writing = false
         refresh.isEnabled = active
     }
 
@@ -67,7 +71,8 @@ internal class SmartHomePanel(
         review = null
     }
 
-    private fun send(input: JSONObject, proposal: ((JSONObject) -> Unit)? = null) {
+    private fun send(input: JSONObject, scene: List<String> = emptyList(), unit: String? = null,
+                     proposal: ((JSONObject) -> Unit)? = null) {
         if (!active || busy) return
         val op = input.getString("op")
         val background = op == "status"
@@ -79,6 +84,7 @@ internal class SmartHomePanel(
         }
         removeCallbacks(poll)
         val ticket = ++serial
+        writing = write
         if (!background) {
             busy = true
             refresh.isEnabled = false
@@ -93,6 +99,7 @@ internal class SmartHomePanel(
                 owner.call("/api/lights", input).also {
                     check(it.get("revision") is String && it.getString("revision").isNotEmpty())
                     if (proposal == null) {
+                        check(it.opt("connected") == true)
                         it.getLong("until")
                         it.getJSONArray("lights")
                         it.getJSONArray("thermostats")
@@ -111,7 +118,8 @@ internal class SmartHomePanel(
                         return@runOnUiThread
                     }
                     erase(when ((it as? HomeLink.Failure)?.status) {
-                        403 -> "Share devices with this phone in Devices on Home."
+                        403 -> (if (write) "Change unconfirmed. " else "") +
+                            "Share devices with this phone in Devices on Home."
                         400, 409 -> "Devices changed or unavailable. Refresh and review before trying again."
                         else -> if (write) "Change unconfirmed. Refresh to check the device."
                                 else "Home unavailable. Check your connection and refresh."
@@ -125,6 +133,7 @@ internal class SmartHomePanel(
                     }
                     val remaining = data.getLong("until") - System.currentTimeMillis()
                     if (remaining <= 0) return@runOnUiThread expired.run()
+                    writing = false
                     removeCallbacks(expired)
                     postDelayed(expired, remaining)
                     val next = data.getString("revision")
@@ -132,7 +141,7 @@ internal class SmartHomePanel(
                         closeReview()
                         revision = next
                         until = data.getLong("until")
-                        render(data, input)
+                        render(data, input, scene, unit)
                     }
                     postDelayed(poll, 15000)
                 }
@@ -196,7 +205,7 @@ internal class SmartHomePanel(
                     }
                 }
                 val confirmation = builder.setPositiveButton(confirm) { dialog, _ ->
-                    if (review === dialog) send(command)
+                    if (review === dialog) send(command, unit = (change as? ApplianceChange.Temperature)?.device?.unit)
                 }.showStyled(style)
                 review = confirmation
                 confirmation.setOnDismissListener { if (review === confirmation) review = null }
@@ -204,16 +213,19 @@ internal class SmartHomePanel(
         }
     }
 
-    private fun render(data: JSONObject, input: JSONObject) {
+    private fun render(data: JSONObject, input: JSONObject, scene: List<String>, expectedUnit: String?) {
         rows.removeAllViews()
         val lights = data.devices("lights")
         val thermostats = data.devices("thermostats")
-        val failed = data.getJSONArray("failedIds").length()
-        val applied = data.optInt("applied")
+        val failedIds = data.getJSONArray("failedIds").let { ids -> List(ids.length()) { ids.getString(it) } }
+        val applied = data.optInt("applied", -1)
         val names = (lights + thermostats).groupingBy { it.optString("name").trim().lowercase() }.eachCount()
         fun name(row: JSONObject): String {
             val value = row.optString("name").trim()
             return if (value.isBlank() || names[value.lowercase()] != 1) row.optString("id") else value
+        }
+        val lamps = lights.map {
+            SharedLight(it.getString("id"), name(it), it.optString("state"), it.optBoolean("failed"))
         }
         val id = input.optString("id")
         val op = input.getString("op")
@@ -224,19 +236,20 @@ internal class SmartHomePanel(
             }
             "temperature" -> thermostats.any {
                 it.optString("id") == id && !it.optBoolean("failed") &&
+                    expectedUnit != null && it.optString("unit") == expectedUnit &&
                     abs(it.optDouble("target") - input.getDouble("target")) < 1e-7
             }
             else -> false
         }
         notice.text = when (op) {
             "temperature", "setLight" -> if (verified) "Change verified." else "Change unconfirmed. Refresh to check."
-            "evening", "retry" -> "$applied verified. $failed unconfirmed."
+            "evening", "retry" -> if (verifiedEvening(scene, lamps, failedIds, applied))
+                "$applied verified. " + failedIds.size + " unconfirmed." else "Change unconfirmed. Refresh to check."
             "status" -> "Devices changed. Review the new settings."
             else -> "Shared until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until))
         }
         if (thermostats.isEmpty() && lights.isEmpty()) {
             rows.addView(label("No shared devices available."))
-            return
         }
 
         val reviewed = revision
@@ -252,7 +265,6 @@ internal class SmartHomePanel(
                 it.optDouble("min"), it.optDouble("max"), it.optDouble("step"), it.optDouble("target"),
                 it.optBoolean("adjustable"))
         }
-        val lamps = lights.map { SharedLight(it.getString("id"), name(it), it.optString("state")) }
         if (shown.any { it.editable } || lamps.any { it.reviewable(lamps) }) {
             rows.addView(control("Ask Gyro") { askGyro(lamps, shown, reviewed) },
                 LayoutParams(full, wrap).apply { bottomMargin = dp(10) })
@@ -291,7 +303,7 @@ internal class SmartHomePanel(
                         field.error = "Use ${reading(min)} to ${reading(max)} in ${reading(step)} steps."
                     } else {
                         dialog.dismiss()
-                        send(command("temperature").put("id", thermostat.getString("id")).put("target", value))
+                        send(command("temperature").put("id", thermostat.getString("id")).put("target", value), unit = unit)
                     }
                 }
             }.apply { contentDescription = "Change target for $title" }, full, wrap)
@@ -299,7 +311,7 @@ internal class SmartHomePanel(
 
         val selected = mutableSetOf<String>()
         val evening = control("Run Evening") {
-            if (selected.isNotEmpty()) send(command("evening").put("ids", JSONArray(selected)))
+            if (selected.isNotEmpty()) send(command("evening").put("ids", JSONArray(selected)), scene = selected.toList())
         }.apply { isEnabled = false }
         val choices = mutableListOf<CheckBox>()
         for ((index, lamp) in lamps.withIndex()) {
@@ -339,6 +351,10 @@ internal class SmartHomePanel(
             rows.addView(label("Evening turns on selected lights at 35% in warm white where supported."))
             rows.addView(evening.apply { visibility = GONE }, full, wrap)
         }
-        if (failed > 0) rows.addView(control("Retry failed lights") { send(command("retry")) }, full, wrap)
+        if (canRetryEvening(failedIds, lamps)) {
+            rows.addView(control("Retry failed lights") { send(command("retry"), scene = failedIds) }, full, wrap)
+        } else if (failedIds.isNotEmpty()) {
+            rows.addView(label("Refresh Smart Home to check unavailable lights before retrying."))
+        }
     }
 }

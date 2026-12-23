@@ -2,7 +2,7 @@
 
 #include <QString>
 #include <QByteArray>
-#include <QDeadlineTimer>
+#include <chrono>
 #include <QObject>
 #include <QSocketNotifier>
 #include <QTimer>
@@ -13,10 +13,24 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
 namespace TvApproval {
+// STATUS carries an absolute deadline from the same OS, never wall time.
+inline qint64 bootMilliseconds() {
+#ifdef Q_OS_LINUX
+    timespec value{};
+    if (::clock_gettime(CLOCK_BOOTTIME,&value)!=0) return -1;
+    return qint64(value.tv_sec)*1000 + value.tv_nsec/1000000;
+#else
+    // Only the isolated parser fixture runs off Linux.
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
+#endif
+}
+
 inline bool supported(const QString &role,const QString &client) {
     return (role=="games" && (client=="heroic" || client=="steam" || client=="retroarch")) ||
            ((role=="films" || role=="music") && client=="jellyfin");
@@ -28,24 +42,33 @@ class Offer {
     QString area,key;
     quint64 visit=0;
     QByteArray nonce;
-    QDeadlineTimer expiry;
+    qint64 expiry=0;
 public:
+    int remainingMs(qint64 now=bootMilliseconds()) const {
+        if (nonce.isEmpty() || now<0 || expiry<=now || expiry-now>180000) return 0;
+        return int(expiry-now);
+    }
     bool accept(const QString &role,const QString &client,quint64 generation,const QByteArray &reply) {
         nonce.clear();
         if (!supported(role,client)) return false;
         const auto prefix="OFFER "+client.toLatin1()+" ";
-        if (!reply.startsWith(prefix) || reply.size()!=prefix.size()+33 || !reply.endsWith('\n')) return false;
+        if (!reply.startsWith(prefix) || reply.size()>64 || reply.size()<prefix.size()+35 ||
+            reply.at(prefix.size()+32)!=' ' || !reply.endsWith('\n')) return false;
         const auto token=reply.mid(prefix.size(),32);
         for (char c:token) if (!(c>='0' && c<='9') && !(c>='a' && c<='f')) return false;
+        const auto stamp=reply.sliced(prefix.size()+33).chopped(1);
+        bool valid=false;
+        expiry=stamp.toLongLong(&valid);
+        if (!valid || QByteArray::number(expiry)!=stamp) return false;
         area=role;
         key=client;
         visit=generation;
         nonce=token;
-        expiry.setRemainingTime(180000);
+        if (!remainingMs()) { nonce.clear(); return false; }
         return true;
     }
     bool matches(const QString &role,const QString &client,quint64 generation) const {
-        return !nonce.isEmpty() && !expiry.hasExpired() && visit==generation && area==role && key==client;
+        return remainingMs()>0 && visit==generation && area==role && key==client;
     }
     QByteArray take(const QString &role,const QString &client,quint64 generation) {
         const bool ok=matches(role,client,generation);

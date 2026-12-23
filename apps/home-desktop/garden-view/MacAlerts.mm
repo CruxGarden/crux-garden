@@ -1,5 +1,5 @@
 #import <UserNotifications/UserNotifications.h>
-#include "MacAlerts.h"
+#include "QuitAlerts.h"
 #include <QCoreApplication>
 #include <QPointer>
 #include <QDebug>
@@ -19,14 +19,14 @@ NSString *slotName(int index) {
 }
 }
 
-void MacAlerts::reclaim() {
+void QuitAlerts::reclaim() {
     // Only after taking the installation lock. Leave unrelated alerts alone.
     auto names = [NSMutableArray<NSString *> array];
     for (int i=0; i<limit; ++i) [names addObject:slotName(i)];
     [alertCenter() removePendingNotificationRequestsWithIdentifiers:names];
 }
 
-void MacAlerts::toggle() {
+void QuitAlerts::toggle() {
     if (status=="requesting") return;
     if (status=="enabled") {
         status="off";
@@ -35,7 +35,7 @@ void MacAlerts::toggle() {
     }
     status="requesting";
     emit changed();
-    QPointer<MacAlerts> guard(this);
+    QPointer<QuitAlerts> guard(this);
     [alertCenter()
         requestAuthorizationWithOptions:UNAuthorizationOptionSound|UNAuthorizationOptionAlert
         completionHandler:^(BOOL granted, NSError *error) {
@@ -48,7 +48,7 @@ void MacAlerts::toggle() {
         }];
 }
 
-void MacAlerts::schedule(const QJsonArray &seconds,bool sound) {
+void QuitAlerts::schedule(const QJsonArray &seconds,bool sound) {
     if (status!="enabled" || seconds.size()>limit) return;
     // A clean export may arrive before the first successful Calendar read.
     // Clear leftover slots even when this shorter plan has no deadlines.
