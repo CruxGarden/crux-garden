@@ -1,5 +1,7 @@
 # Install Crux Garden OS from USB on a new PC
 
+[One-page guide for the unsigned x86-64 team ISO (PDF)](Crux-Garden-USB-Install.pdf)
+
 The USB starts the installer. After installation, **Crux Garden runs from the internal drive**. Keep the USB for recovery.
 
 Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a TV or monitor and an empty USB stick of at least 8 GB. You can prepare the USB on a different computer. The [installer test](../../../os/release/test-installed-home) uses a blank 64 GiB virtual disk. Physical PCs, Secure Boot and GPU support still need testing. For ARM64, use a [UEFI VM](../../../os/poc/INSTALL.md).
