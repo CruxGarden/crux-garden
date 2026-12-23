@@ -4,6 +4,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QThread>
 
 // The child fixture is this same test binary. No third-party tool or real profile.
 class Home : public QObject {
@@ -41,12 +42,19 @@ struct KiwixCheck {
     static void use(KiwixSearch &reader,int port) { reader.port=port; }
 };
 
-static bool wait(KiwixSearch &reader) {
+static bool wait(KiwixSearch &reader,int limitMs=7000) {
     QElapsedTimer clock;
     clock.start();
-    while (reader.busy() && clock.elapsed()<7000) QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+    while (reader.busy() && clock.elapsed()<limitMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+        if (reader.busy()) QThread::msleep(2);
+    }
     return !reader.busy();
 }
+
+// KiwixSearch gives a new process up to 15 seconds to serve its catalog.
+// Let Home report its own failure before the harness stops waiting.
+static constexpr int archiveWaitMs=17000;
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
@@ -84,6 +92,10 @@ int main(int argc,char **argv) {
             if (!socket->peek(4096).contains("\r\n\r\n")) return;
             const auto request=socket->readAll();
             requests.append(request.split(' ')[1]);
+            // Simulate a starting child that accepts the first connection
+            // before its catalog is ready. A fresh probe must succeed within
+            // the same startup budget, even after a synchronous mount reply.
+            if (serving && requests.size()==1) return;
             const bool raw=request.startsWith("GET /raw/");
             const auto response=raw ? content : request.startsWith("GET /catalog/") ? directory : results;
             const auto headers=raw ? "Content-Type: "+mime+"\r\nETag: "+tag+"\r\n" : QByteArray{};
@@ -95,7 +107,7 @@ int main(int argc,char **argv) {
         });
     });
     if (serving) {
-        QTimer::singleShot(10000,&app,&QCoreApplication::quit);
+        QTimer::singleShot(20000,&app,&QCoreApplication::quit);
         return app.exec();
     }
     reader.search("fox & hare+#%25?");
@@ -279,7 +291,11 @@ int main(int argc,char **argv) {
     qputenv("CRUX_TEST_PRIVATE","fixture");
     reader.chooseArchive(archive);
     reader.startArchive();
-    if (!wait(reader) || !reader.running() || !reader.edition().contains("Wikipedia test")) return 46;
+    if (!wait(reader,archiveWaitMs) || !reader.running() || !reader.edition().contains("Wikipedia test")) {
+        qWarning() << "Kiwix fixture startup failed. Busy:" << reader.busy()
+                   << "running:" << reader.running() << "notice:" << reader.notice();
+        return 46;
+    }
     reader.search("fox");
     if (!wait(reader) || reader.results().size()!=1) return 47;
     auto owned=KiwixCheck::child(reader);
@@ -294,7 +310,8 @@ int main(int argc,char **argv) {
     file.close();
     reader.chooseArchive(archive);
     reader.startArchive();
-    if (!wait(reader) || reader.running() || reader.notice().isEmpty()) return 50;
+    if (!wait(reader,archiveWaitMs) || reader.running() ||
+        !reader.notice().contains("full-text index")) return 50;
     reader.search("never send");
     if (reader.busy() || !requests.isEmpty()) return 52;
     return 0;

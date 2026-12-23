@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections) and [offline Wikipedia](apps/home-desktop/README.md#offline-wikipedia).** A single call architecture must handle a growing group. Framework choice is open. Kiwix now keeps the selected archive when an old lookup completes and retries a silent local startup within the existing limit.
+
 **December 23 · [Family chat](#peer-to-peer-garden-connections).** Two Homes now confirm live text delivery. The direct and family relay fixtures each observed two receipts, Opus audio and VP8 video with synthetic devices. Keep the next trial focused on saved contacts, real networks and living-room echo.
 
 **December 23 · [Mobile Calendar](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone).** A transient deadline read failure can now recover on both phones while Calendar is open. Tests cover a due item, remote cancellation, denial and a second lost read. Keep chime ownership at Home. Phone background alerts still need a separate design for revocation.
@@ -1650,6 +1652,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · One room from two participants onward.** Daniel wants the same call from two people through a group. Joining or leaving must preserve everyone else’s audio, video and consent. Compare WebRTC mesh, a family-hosted selective forwarding unit and a mixer before selecting a framework. Test a third person joining and leaving a live two-person conversation without replacing it, then four or more homes on asymmetric connections. Measure each household’s upload, decoding load, echo, reconnection and what happens when the host leaves. Check invitation admission, removal, fresh media permission and return to Home with a remote. Keep personal messages separate when a guest joins. No automatic hosted fallback or infrastructure changes.
+
+Compare [LiveKit](https://docs.livekit.io/reference/internals/livekit-sfu/) for room management and media forwarding with [mediasoup](https://mediasoup.org/documentation/overview/) if Home needs lower-level control. [PeerJS](https://peerjs.com/docs/) can coordinate peer connections for a mesh. [Iroh](https://docs.iroh.computer/concepts/nat-traversal) remains a candidate for contact reachability. Establish how a home behind carrier NAT can ring a relative, who can see room membership and how to distribute media keys. The existing [WebRTC decision](docs/adr/0114-garden-visits.md) describes a two-Home trial only. No framework has been selected for groups.
 
 **December 23 · Live delivery.** [Visit family](apps/home-desktop/README.md#visit-family) confirms arrival at the other Home while the visit is open. Interrupting a visit with outstanding text shows a warning. A prior visit cannot mark new text delivered. Still need durable identities and duplicate prevention before retrying messages between visits.
 

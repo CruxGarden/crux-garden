@@ -210,12 +210,16 @@ class KiwixSearch final : public QObject {
             });
     }
     void requestMount() {
-        mountRequest="kiwix-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
-        if (lookup && lookup({{"v",1},{"op","mountedLibrary"},{"app","kiwix"},{"id",mountRequest}})) {
-            QTimer::singleShot(5000,this,[this,id=mountRequest] {
-                if (mountRequest==id) receivedMount({});
-            });
-        } else receivedMount({});
+        const auto id="kiwix-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+        mountRequest=id;
+        const bool sent=lookup && lookup({{"v",1},{"op","mountedLibrary"},{"app","kiwix"},{"id",id}});
+        // A reply can arrive inside lookup(). Never arm a timer for a
+        // cleared request, which would also match a later local archive.
+        if (mountRequest!=id) return;
+        if (!sent) return receivedMount({});
+        QTimer::singleShot(5000,this,[this,id] {
+            if (mountRequest==id) receivedMount({});
+        });
     }
     void receivedMount(const QString &path) {
         mountRequest.clear();
@@ -340,8 +344,11 @@ class KiwixSearch final : public QObject {
         connect(reply,&QNetworkReply::readyRead,reply,[reply,limit] {
             if (reply->bytesAvailable()>limit) reply->abort();
         });
-        QTimer::singleShot(5000,reply,[reply]{ if (!reply->isFinished()) reply->abort(); });
-        connect(reply,&QNetworkReply::finished,this,[this,reply,limit,article,accept=std::move(accept),rev=generation] {
+        auto *watchdog=new QTimer(reply);
+        watchdog->setSingleShot(true);
+        connect(watchdog,&QTimer::timeout,reply,[reply]{ if (!reply->isFinished()) reply->abort(); });
+        watchdog->start(5000);
+        connect(reply,&QNetworkReply::finished,this,[this,reply,watchdog,limit,article,accept=std::move(accept),rev=generation] {
             reply->deleteLater();
             if (generation!=rev) return;
             current.clear();
@@ -349,7 +356,17 @@ class KiwixSearch final : public QObject {
             if (reply->error()!=QNetworkReply::NoError ||
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200 ||
                 reply->bytesAvailable()>limit) {
-                if (starting && reply->error()==QNetworkReply::ConnectionRefusedError) { probe(); return; }
+                // A cold local server may stay silent instead of refusing
+                // the connection. Retry only a startup probe with no reply.
+                // startArchive's original 15-second deadline still applies.
+                const bool silentTimeout=!watchdog->isActive() &&
+                    reply->error()==QNetworkReply::OperationCanceledError &&
+                    !reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).isValid() &&
+                    reply->bytesAvailable()==0;
+                if (starting && (reply->error()==QNetworkReply::ConnectionRefusedError || silentTimeout)) {
+                    probe();
+                    return;
+                }
                 if (child && !article) { failed("Kiwix Serve isn’t responding. Start the archive again."); return; }
                 finish(article ? "This article is unavailable or exceeds 2 MiB." : canOpen() ?
                     "Choose Set up to open an archive, or check Kiwix Serve on port 8080." :
