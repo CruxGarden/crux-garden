@@ -1,3 +1,4 @@
+import { useWeather } from './Weather';
 import { Household } from './Household';
 import { expiredMessage } from './useHomeRead';
 import { useHomeNavigation } from './navigation';
@@ -113,6 +114,7 @@ function App() {
   const [error, report] = useState('');
   const [saving, save] = useState(false);
 
+  const { weather, picker } = useWeather();
   const [light, tick] = useState(() => period(mode));
   useEffect(() => {
     tick(period(mode));
@@ -267,6 +269,7 @@ function App() {
   return (
     <main
       data-light={light}
+      data-weather={weather}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
@@ -310,7 +313,7 @@ function App() {
         }
       }}
     >
-      <Plasma light={light} />
+      <Plasma light={light} weather={weather} />
       {over && (
         <div className="drop-hint">
           {folder?.canCreate && !editing && !atlas && !uploading
@@ -320,7 +323,10 @@ function App() {
       )}
       <header>
         <span>Crux Garden</span>
-        <LightingPicker mode={mode} onChange={setMode} />
+        <div className="atmosphere">
+          <LightingPicker mode={mode} onChange={setMode} />
+          {picker}
+        </div>
         {garden && <Household token={key} />}
         {garden && <Connections token={key} />}
       </header>

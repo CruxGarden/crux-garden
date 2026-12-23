@@ -8,8 +8,8 @@ trap 'rm -f "$tmp"/scene.{frag,qsb,metal}; rmdir "$tmp"' EXIT
   echo '#version 440'
   echo '#define METAL_TARGET'
   echo 'layout(location=0) out vec4 fragColor;'
-  echo 'layout(std140,binding=0) uniform Scene { vec4 frame; vec4 anchor; vec4 sky; };'
-  sed '1,/^uniform vec4 sky;/d' plasma.frag
+  echo 'layout(std140,binding=0) uniform Scene { vec4 frame; vec4 anchor; vec4 sky; vec4 climate; };'
+  sed '1,/^uniform vec4 climate;/d' plasma.frag
 } > "$tmp/scene.frag"
 qsb --msl 12 -o "$tmp/scene.qsb" "$tmp/scene.frag"
 qsb -x msl,12 -o "$tmp/scene.metal" "$tmp/scene.qsb"

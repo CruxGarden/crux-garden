@@ -122,6 +122,103 @@ test('Devices explains a profile mismatch without displaying old names', async (
   await page.getByText(/Pair each phone again/).waitFor();
 });
 
+test('mixed drops stop before conflicts and verify a retry even if Home loses the reply', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-drop-retry-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const owner = join(dir, 'owner');
+  const folder = join(dir, 'Photos');
+  const loose = join(dir, 'Blue.txt');
+  fs.mkdirSync(owner);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(loose, 'sky');
+  fs.writeFileSync(join(folder, 'Blue.txt'), 'water');
+  const hidden = join(folder, '.private');
+  fs.writeFileSync(hidden, 'skip');
+  const home = await startHome(process.env.HOME_RUNTIME, owner);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(8000);
+  await page.goto(home.url);
+  await page.getByText('New Garden').waitFor();
+  const session = await page.context().newCDPSession(page);
+  let posts = 0;
+  const prompts = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/drop')) posts++;
+  });
+  page.on('dialog', (dialog) => {
+    prompts.push(dialog.message());
+    return dialog.accept();
+  });
+  const drop = async () => {
+    for (const type of ['dragEnter', 'dragOver', 'drop'])
+      await session.send('Input.dispatchDragEvent', {
+        type,
+        x: 60,
+        y: 150,
+        data: { items: [], files: [loose, folder], dragOperationsMask: 1 },
+      });
+  };
+  const dismiss = page.getByRole('button', { name: 'Dismiss' });
+  // Chromium renames duplicate roots on OS drops. Supply unchanged names
+  // directly to exercise browsers that pass conflicts through.
+  for (const names of [
+    ['Blue.txt', 'Blue.txt'],
+    ['Photos/Blue.txt', 'Photos'],
+    ['Photos', 'Photos/Blue.txt'],
+  ]) {
+    const dataTransfer = await page.evaluateHandle((names) => {
+      const data = new DataTransfer();
+      for (const name of names) data.items.add(new File(['test'], name));
+      return data;
+    }, names);
+    await page.dispatchEvent('main', 'drop', { dataTransfer });
+    await page.getByText(/Two items share a name/).waitFor();
+    await dismiss.click();
+  }
+  await drop();
+  await page.getByText(/Nothing imported.*hidden items/).waitFor();
+  await dismiss.click();
+  assert.equal(posts, 0);
+  assert.deepEqual(prompts, []);
+  assert.equal((await home.request({ op: 'read' })).rows.length, 1);
+  // Remove the blocker and let the owner commit, but interrupt just the reply.
+  fs.unlinkSync(hidden);
+  await session.send('Fetch.enable', {
+    patterns: [{ urlPattern: '*/api/drop', requestStage: 'Response' }],
+  });
+  const statuses = [];
+  session.on('Fetch.requestPaused', ({ requestId, responseStatusCode }) => {
+    statuses.push(responseStatusCode);
+    return session.send('Fetch.failRequest', {
+      requestId,
+      errorReason: 'Failed',
+    });
+  });
+  await drop();
+  await page.getByText(/Check Files before dropping/).waitFor();
+  await dismiss.click();
+  await page.getByRole('button', { name: 'Photos', exact: true }).waitFor();
+  assert.deepEqual(statuses, [201]);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /Import 2 files into Library/);
+  assert.equal(posts, 1);
+  const { rows } = await home.request({ op: 'read' });
+  const copied = rows.filter((row) => row.title === 'Blue.txt');
+  assert.deepEqual(
+    copied.map((row) => [rows[row.parent].title, row.size]).sort(),
+    [
+      ['Library', 3],
+      ['Photos', 5],
+    ],
+  );
+});
+
 test('served Home can import a browser drop and manage a phone invitation', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-drop-ui-'));
   const home = await startHome(process.env.HOME_RUNTIME, dir, {
@@ -241,6 +338,71 @@ test('served Home can import a browser drop and manage a phone invitation', asyn
   await press('Restore');
   await press('Confirm restore');
   await page.getByText('Sunlight.txt', { exact: true }).first().waitFor();
+});
+
+test('Weather follows the visible picker, route and lighting without resetting the scene', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-weather-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    viewport: { width: 360, height: 640 }, reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  // Observe the uniforms submitted by the application, not a second model of the picker.
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawArrays;
+    gl.drawArrays = function (...args) {
+      draw.apply(this, args);
+      const program = this.getParameter(this.CURRENT_PROGRAM);
+      const climate = this.getUniformLocation(program, 'climate');
+      if (!climate || !this.canvas.classList.contains('understory')) return;
+      window.lastWeather = Array.from(this.getUniform(program, climate)).slice(0, 3);
+      const pixel = new Uint8Array(4);
+      this.readPixels(100, 485, 1, 1, this.RGBA, this.UNSIGNED_BYTE, pixel);
+      window.sceneColor = Array.from(pixel);
+    };
+  });
+  await page.goto(home.url);
+  const picker = page.getByRole('combobox', { name: 'Weather' });
+  await picker.waitFor();
+  const observed = [];
+  const colors = new Set();
+  const check = async (label, vector) => {
+    assert.equal(await picker.inputValue(), label);
+    await page.waitForFunction(expected =>
+      JSON.stringify(window.lastWeather) === JSON.stringify(expected), vector);
+    const values = await page.evaluate(() => [window.lastWeather, window.sceneColor]);
+    observed.push([await picker.inputValue(), ...values[0]]);
+    colors.add(JSON.stringify(values[1]));
+  };
+  await check('Clear', [0, 0, 0]);
+  for (const [label, vector] of [
+    ['Rain', [1, 0, 0]], ['Storm', [0, 1, 0]], ['Snow', [0, 0, 1]], ['Clear', [0, 0, 0]],
+  ]) {
+    await picker.selectOption(label);
+    await check(label, vector);
+  }
+  assert.equal(colors.size, 4);
+  await picker.selectOption('Snow');
+  await page.getByLabel('Lighting').selectOption('Midnight');
+  await page.getByRole('button', { name: 'Atlas', exact: true }).click();
+  await page.locator('.sky').waitFor();
+  await page.waitForFunction(() => window.lastWeather?.[2] === 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.reload();
+  await page.waitForFunction(() => window.lastWeather?.[2] === 1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await picker.selectOption('Storm');
+  await page.waitForFunction(() => window.lastWeather[1] > 0 && window.lastWeather[1] < 1);
+  await picker.selectOption('Rain');
+  await page.waitForFunction(() => window.lastWeather[0] === 1 && window.lastWeather[1] === 0);
+  await picker.selectOption('Clear');
+  await page.waitForFunction(() => window.lastWeather.every(value => value === 0));
+  console.log('WEATHER_UI ' + JSON.stringify({ manual: observed }));
 });
 
 test('Home keeps one scene across Atlas, lighting changes and reduced motion', async (t) => {

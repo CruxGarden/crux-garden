@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 22 · [Manual weather](tools/parity/README.md#check-manual-weather) and [browser imports](apps/home-desktop/README.md#drop-files-into-home).** Web and paired phones now offer Clear, Rain, Storm and Snow with the same controls available in desktop Settings. Gyro shares the tint. Browser drops check conflicts before uploading and avoid replaying an uncertain import.
+
+**MVP assessment.** The desktop and OS are in integration testing. TV installation still requires an authenticated console and keyboard. Verify real hardware, storefront handoff, controllers, voice, appliances, provider sign-in, OS recovery and packaged notifications before a public release. Full client parity is a separate implementation milestone. Paired phones have household controls, Calendar, Atlas and file operations. General Gyro conversations, viewing original media and documents, richer Atlas detail and bulk file actions remain. Keep desktop Migrate separate. Parity counts evidence per platform and test level, so they cannot establish a product completion percentage.
+
 **Next planning discussion.** After the current MVP work, review [peer-to-peer Garden connections](#peer-to-peer-garden-connections) with Daniel.
 
 **December 22 · [Owner setup](os/poc/README.md#optional-game-and-media-clients-on-tv), [Calendar alerts](apps/home-desktop/README.md#gyro-timers-and-voice) and [navigation](tools/parity/README.md).** The TV owner can select a numbered app at the console. Mac users can opt in to private alerts for their next normal quit. Search paths in paired Files and the web app let you open a parent and return to your place. Web Atlas can jump between groups.
@@ -58,7 +62,7 @@
 | --- | --- | --- |
 | [Smart Home](apps/home-desktop/README.md#smart-home) | Local Qt and browser manual switches, Evening scene and failed-only retry, thermostat setpoint and observed state. Gyro opens a temperature review on Qt, local web and paired phones. Paired phones have separate, revocable controls with expiry. Stale actions require a new review. | Test actual voice and appliance response, including the TV remote |
 | [Calendar](apps/home-desktop/README.md#calendar) | Profile schedules, day conditions, recurring reminders, tasks, events, snooze, missed delivery policy and Activity. Owner web grant and revocation, month and agenda views, editing and manual or Gyro timers across clients. Qt can chime while minimized. Mac supports one-session opt-in on normal quit | Verify real Mac delivery, add scheduling on other supported systems, test additional permitted actions and multi-person use |
-| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with eight household UI checks plus month navigation. Mobile Calendar and Smart Home have separate owner grants. Phones and browser can follow folder paths from search and go Back. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
+| Full parity | Files history now supports Back and Forward on paired mobile. Local browser has Calendar and Smart Home with eight household UI checks plus month navigation. Mobile Calendar and Smart Home have separate owner grants. Phones and browser can follow folder paths from search and go Back, and choose manual weather independently of lighting. | Automate paired hardware trials, implement remaining desktop journeys on other platforms and test on devices |
 
 **After the private MVP.** Keep remote Garden networking, Builder, story mode and custom personas outside these checks. A managed media server and automatic third-party player installation need their own review.
 

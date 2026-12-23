@@ -29,6 +29,7 @@ struct Understory: UIViewRepresentable {
   var hero: Bool
   var center: CGFloat
   var lighting = LightingStyle.night
+  var weather = GardenWeather.clear
   @Environment(\.scenePhase) private var phase
   @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -49,12 +50,13 @@ struct Understory: UIViewRepresentable {
     renderer.hero = hero
     renderer.center = center
     renderer.targetLight = lighting.light
+    renderer.weather = weather
     renderer.reduced = reduced
     let pause = reduced || phase != .active || view.delegate == nil
     if view.isPaused != pause { view.isPaused = pause }
     if view.isPaused { renderer.last = nil }
-    if reduced && phase == .active { view.setNeedsDisplay() }
     if view.enableSetNeedsDisplay != reduced { view.enableSetNeedsDisplay = reduced }
+    if reduced && phase == .active { view.setNeedsDisplay() }
   }
 
   static func dismantleUIView(_ view: MTKView, coordinator: Renderer) {
@@ -71,6 +73,8 @@ struct Understory: UIViewRepresentable {
     var reduced = false
     var targetLight = LightingStyle.night.light
     var light = LightingStyle.night.light
+    var weather = GardenWeather.clear
+    private var climate = SIMD4<Float>.zero
     private var elapsed: Float = 0
     private var visibility: Float = 0
     private var queue: MTLCommandQueue?
@@ -115,6 +119,7 @@ struct Understory: UIViewRepresentable {
           reduced || last == nil
           ? targetLight[i] : light[i] + (targetLight[i] - light[i]) * (1 - exp(-7 * dt))
       }
+      climate = weather.advance(climate, seconds: dt, immediate: reduced || last == nil)
       last = now
       let radius = Float(min(74, bounds.width * 0.18) * scale) * visibility
       let y = Float((center) / bounds.height)
@@ -122,6 +127,7 @@ struct Understory: UIViewRepresentable {
         SIMD4<Float>(Float(size.width), Float(size.height), elapsed, radius > 3 ? radius : 0),
         SIMD4<Float>(0.5, y, light[0], light[1]),
         SIMD4<Float>(light[2], light[3], light[4], light[5]),
+        climate,
       ]
       encoder.setRenderPipelineState(pipeline)
       uniforms.withUnsafeBytes { bytes in

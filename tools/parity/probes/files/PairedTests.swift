@@ -43,6 +43,23 @@ final class NavigationTests: XCTestCase {
     library.name = "library"
     library.lifetime = .keepAlways
     add(library)
+    var priorWeather = "Clear"
+    for choice in ["Rain", "Storm", "Snow", "Clear"] {
+      try tap("Home options")
+      try tap("Weather · " + priorWeather)
+      try tap(choice)
+      try await Task.sleep(for: .milliseconds(1400))
+      let sky = XCTAttachment(screenshot: app.screenshot())
+      sky.name = "weather-" + choice
+      sky.lifetime = .keepAlways
+      add(sky)
+      if choice == "Snow" {
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["Dewdrop"].waitForExistence(timeout: 30))
+      }
+      priorWeather = choice
+    }
     // Files access alone never authorizes Calendar. Exercise revocation
     // while Activity is open, then continue with the original Files grant.
     try tap("Calendar")

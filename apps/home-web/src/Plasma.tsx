@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import source from '../../home-scene/plasma.frag';
 import moods from '../../home-scene/lighting.json';
+import { weatherInputs, type Weather } from './Weather';
 export type Light = keyof typeof moods;
 const vertex = `#version 300 es
 void main(){
@@ -8,9 +9,10 @@ void main(){
 }`;
 
 // Stay mounted across route changes. No canvas input or access to Home data.
-export function Plasma({ light }: { light: Light }) {
+export function Plasma({ light, weather }: { light: Light; weather: Weather }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const update = useRef<(name: Light) => void>(() => {});
+  const setClimate = useRef<(name: Weather) => void>(() => {});
   useEffect(() => {
     const canvas = ref.current!;
     const gl = canvas.getContext('webgl2', {
@@ -29,7 +31,12 @@ export function Plasma({ light }: { light: Light }) {
     let pending: WebGLSync | null = null;
     let frame: WebGLUniformLocation | null,
       anchor: WebGLUniformLocation | null,
+      climate: WebGLUniformLocation | null,
       sky: WebGLUniformLocation | null;
+    let weatherStart = 0;
+    let goal = weatherInputs[canvas.parentElement!.dataset.weather as Weather];
+    let currentWeather: readonly number[] = goal;
+    let lastWeather = currentWeather;
     const initial = canvas.parentElement!.dataset.light as Light;
     let from = moods[initial].light,
       target = from,
@@ -78,6 +85,14 @@ export function Plasma({ light }: { light: Light }) {
       gl.uniform4f(frame, width, height, elapsed, radius);
       gl.uniform4f(anchor, x, y, current[0]!, current[1]!);
       gl.uniform4f(sky, current[2]!, current[3]!, current[4]!, current[5]!);
+      // Interrupt either transition without restarting the other one.
+      const fraction = motion.matches
+        ? 1
+        : Math.min(1, Math.max(0, (now - weatherStart) / 1000));
+      currentWeather = fraction === 1 ? goal : lastWeather.map(
+        (v, i) => v + (goal[i]! - v) * fraction * fraction * (3 - 2 * fraction),
+      );
+      gl.uniform4f(climate, currentWeather[0]!, currentWeather[1]!, currentWeather[2]!, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (!motion.matches)
         pending = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
@@ -117,6 +132,7 @@ export function Plasma({ light }: { light: Light }) {
       frame = gl.getUniformLocation(program, 'frame');
       anchor = gl.getUniformLocation(program, 'anchor');
       sky = gl.getUniformLocation(program, 'sky');
+      climate = gl.getUniformLocation(program, 'climate');
       repaint();
     }
     function lost(e: Event) {
@@ -126,6 +142,12 @@ export function Plasma({ light }: { light: Light }) {
       program = null;
       delete canvas.dataset.ready;
     }
+    setClimate.current = (name) => {
+      lastWeather = currentWeather;
+      goal = weatherInputs[name];
+      weatherStart = performance.now();
+      repaint();
+    };
     update.current = (name) => {
       from = current;
       target = moods[name].light;
@@ -164,5 +186,8 @@ export function Plasma({ light }: { light: Light }) {
   useEffect(() => {
     update.current(light);
   }, [light]);
+  useEffect(() => {
+    setClimate.current(weather);
+  }, [weather]);
   return <canvas ref={ref} className="understory" aria-hidden="true" />;
 }

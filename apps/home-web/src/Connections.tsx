@@ -1,4 +1,4 @@
-import { useHomeRead } from './useHomeRead';
+import { expiredMessage, useHomeRead } from './useHomeRead';
 import { ApplianceReview } from './ApplianceReview';
 import { useEffect, useRef, useState } from 'react';
 
@@ -410,6 +410,11 @@ export function Connections({ token }: { token: string }) {
 }
 
 type Part = { file: File; path: string };
+const unreadableDrop =
+  'Nothing imported. Check that all files and folders are readable, then drop them again.';
+const hiddenDrop =
+  'Nothing imported. Remove hidden items from the selection or review the folder in desktop import.';
+
 export async function dropped(data: DataTransfer) {
   const parts: Part[] = [];
   const roots = Array.from(data.items)
@@ -421,20 +426,19 @@ export async function dropped(data: DataTransfer) {
     parts.push({ file, path });
   };
   async function walk(entry: FileSystemEntry, prefix = ''): Promise<void> {
-    if (entry.name.startsWith('.'))
-      throw Error(
-        'Hidden items cannot be imported here. Use desktop import to review this folder.',
-      );
+    if (entry.name.startsWith('.')) throw Error(hiddenDrop);
     if (entry.isFile) {
       const file = await new Promise<File>((ok, fail) =>
-        (entry as FileSystemFileEntry).file(ok, fail),
+        (entry as FileSystemFileEntry).file(ok, () =>
+          fail(Error(unreadableDrop)),
+        ),
       );
       append(file, prefix + file.name);
     } else if (entry.isDirectory) {
       const reader = (entry as FileSystemDirectoryEntry).createReader();
       for (;;) {
         const children = await new Promise<FileSystemEntry[]>((ok, fail) =>
-          reader.readEntries(ok, fail),
+          reader.readEntries(ok, () => fail(Error(unreadableDrop))),
         );
         if (!children.length) break;
         for (const next of children)
@@ -446,7 +450,7 @@ export async function dropped(data: DataTransfer) {
   for (const root of roots) {
     if (root.entry?.isDirectory) await walk(root.entry);
     else if (root.file) append(root.file, root.file.name);
-    else throw Error('Could not read this item.');
+    else throw Error(unreadableDrop);
   }
   return parts;
 }
@@ -459,13 +463,25 @@ export async function upload(
 ) {
   const files = parts.map(({ path, file }) => ({ path, size: file.size }));
   const head = JSON.stringify({ id, revision, files }) + '\n';
-  if (!files.length) throw Error('No files to import.');
+  if (!files.length)
+    throw Error('No files to import. Empty folders are skipped.');
   if (
-    files.some((f) => f.path.startsWith('.')) ||
     new Blob([head]).size > 65536 ||
     files.reduce((s, f) => s + f.size, 0) > 4 * 1024 ** 3
   )
-    throw Error('Use desktop import to review large or hidden selections.');
+    throw Error('Use desktop import to review large selections.');
+  if (files.some(({ path }) => path.startsWith('.'))) throw Error(hiddenDrop);
+  // A file and a folder cannot share the same relative path in staging.
+  const names = new Set(files.map((file) => file.path));
+  const conflict = files.some(({ path }) => {
+    for (let i = 0; i < path.length; i++)
+      if (path[i] === '/' && names.has(path.slice(0, i))) return true;
+    return false;
+  });
+  if (names.size !== files.length || conflict)
+    throw Error(
+      'Nothing imported. Two items share a name in the same folder. Rename one or drop them separately.',
+    );
   if (
     !confirm(
       'Import ' +
@@ -485,7 +501,20 @@ export async function upload(
       'Content-Type': 'application/octet-stream',
     },
     body: new Blob([head, ...parts.map((p) => p.file)]),
+  }).catch(() => {
+    throw Error(
+      'Home could not confirm the import. Check Files before dropping these items again.',
+    );
   });
+  if (res.status === 401) throw Error(expiredMessage);
+  if (res.status === 400)
+    throw Error(
+      'Check for unsupported or duplicate names, then try desktop import.',
+    );
+  if (res.status === 507)
+    throw Error(
+      'Home needs more storage. Free some space and check Files before retrying.',
+    );
   if (!res.ok)
     throw Error(
       res.status === 409

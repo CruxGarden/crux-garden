@@ -185,6 +185,18 @@ def connected(runtime, screen):
         action("Connect to Home")
         pair(owner.step('invite'))
         screen('live','Library','Dewdrop')
+        prior_weather = 'Clear'
+        for choice in ('Rain', 'Storm', 'Snow', 'Clear'):
+            action('Home options')
+            action('Weather · ' + prior_weather)
+            action(choice)
+            time.sleep(1.2)
+            screen('weather-' + choice, 'Library', 'Dewdrop')
+            if choice == 'Snow':
+                call('shell','am','force-stop',PACKAGE)
+                call('shell','am','start','-W','-n',PACKAGE+'/garden.crux.home.GardenTrial')
+                wait_for_text('Dewdrop')
+            prior_weather = choice
         action('Home options')
         action('Calendar')
         permission = 'Allow Calendar for this phone in Devices on Home.'

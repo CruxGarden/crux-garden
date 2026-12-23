@@ -17,6 +17,7 @@
 		107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D398 /* LinkedHome.swift */; };
 		107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D399 /* PairedCalendar.swift */; };
 		107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39C /* AgendaMonth.swift */; };
+		107888947979EA1AE8C102F8 /* GardenWeather.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39D /* GardenWeather.swift */; };
 		107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39A /* PairedSmartHome.swift */; };
 		107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990349860A7294141878D39B /* GyroSpeech.swift */; };
 		ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA349860A7294141878D392 /* Understory.swift */; };
@@ -42,6 +43,7 @@
 		990349860A7294141878D398 /* LinkedHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LinkedHome.swift; sourceTree = "<group>"; };
 		990349860A7294141878D399 /* PairedCalendar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedCalendar.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39C /* AgendaMonth.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AgendaMonth.swift; sourceTree = "<group>"; };
+		990349860A7294141878D39D /* GardenWeather.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GardenWeather.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39A /* PairedSmartHome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PairedSmartHome.swift; sourceTree = "<group>"; };
 		990349860A7294141878D39B /* GyroSpeech.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GyroSpeech.swift; sourceTree = "<group>"; };
 		ACA349860A7294141878D392 /* Understory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Understory.swift; sourceTree = "<group>"; };
@@ -98,6 +100,7 @@
 				990349860A7294141878D398 /* LinkedHome.swift */,
 				990349860A7294141878D399 /* PairedCalendar.swift */,
 				990349860A7294141878D39C /* AgendaMonth.swift */,
+				990349860A7294141878D39D /* GardenWeather.swift */,
 				990349860A7294141878D39A /* PairedSmartHome.swift */,
 				990349860A7294141878D39B /* GyroSpeech.swift */,
 				ACA349860A7294141878D392 /* Understory.swift */,
@@ -220,6 +223,7 @@
 				107888947979EA1AE8C102B7 /* LinkedHome.swift in Sources */,
 				107888947979EA1AE8C102C7 /* PairedCalendar.swift in Sources */,
 				107888947979EA1AE8C102F7 /* AgendaMonth.swift in Sources */,
+				107888947979EA1AE8C102F8 /* GardenWeather.swift in Sources */,
 				107888947979EA1AE8C102D7 /* PairedSmartHome.swift in Sources */,
 				107888947979EA1AE8C102E7 /* GyroSpeech.swift in Sources */,
 				ABA888947979EA1AE8C102B2 /* Understory.swift in Sources */,

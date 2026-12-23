@@ -13,17 +13,22 @@ def observe(work, feature):
     # CI installs tools/home-runtime once before running Parity. Do not
     # replace dependencies while another platform is running its own trial.
     run("node", "tools/home-runtime/build.mjs", kit / "src")
-    pattern = "^Month view" if feature == "calendar" else "^Gyro speech|^Calendar|^Appliance access"
+    pattern = {
+        "calendar": "^Month view",
+        "household": "^Gyro speech|^Calendar|^Appliance access",
+        "weather": "^Weather follows",
+    }[feature]
+    prefix = "# WEATHER_UI " if feature == "weather" else "# HOUSEHOLD_UI "
     output = run("node", "--test", "--test-reporter=tap",
                  "--test-name-pattern=" + pattern,
                  "tools/home-runtime/browser.test.cjs",
                  HOME_RUNTIME=str(kit / "src/runtime"))
     observed = {}
     for line in output.splitlines():
-        if line.startswith("# HOUSEHOLD_UI "):
-            row = json.loads(line.removeprefix("# HOUSEHOLD_UI "))
+        if line.startswith(prefix):
+            row = json.loads(line.removeprefix(prefix))
             if observed.keys() & row.keys():
-                raise ValueError("Duplicate household observation")
+                raise ValueError("Duplicate browser observation")
             observed.update(row)
     return observed
 

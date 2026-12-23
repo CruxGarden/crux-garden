@@ -4,6 +4,7 @@ out vec4 fragColor;
 uniform vec4 frame; // pixels, active seconds, Gyro radius in pixels
 uniform vec4 anchor; // normalized top-left origin, light and warmth
 uniform vec4 sky; // canopy tint, midnight weight
+uniform vec4 climate; // manual rain, storm and snow weights, reserved
 // Single-pass portrait composition. The membrane, calyx and stalk below
 // are adapted from the Qt Home Understory shader (night and daylight).
 const float turn=6.28318530718;
@@ -11,7 +12,7 @@ const float stillness=1.;
 const float bloom=.24;
 float phase, day, dawn, gold, sift, incident;
 vec3 canopy, jade, blush, toLamp, emitter;
-const vec4 weather=vec4(0.);
+float wet;
 vec4 air;
 float square(float a){ return a*a; }
 float gauss(float a){return exp(-square(a));}
@@ -130,7 +131,7 @@ vec3 veil(vec3 base,vec2 p,float seed,float opening,float height,float tilt,floa
     body+=gold*blush*a*(.32*rim+.18*gill+.07*side)*smoothstep(.21,.87,y);
     body+=transmitted*a*(.41+.29*sift)*(.24+.76*y)*(glimmer*(.36+.38*gill+.32*rim)+vec3(.92,.96,.68)*(.52*rim+.11*side));
     body+=canopy*a*(.13+.28*rim+.17*gill)*(.32+.68*y);
-    body+=jade*incident*weather.z*a*glint*(.22+.58*gill);
+    body+=jade*incident*wet*a*glint*(.22+.58*gill);
     vec3 lamina=base*mix(.68,mix(.82,.43,smoothstep(.04,.43,a)),day)+body;
     // Roll the specular shoulder off while retaining the pigment in the lip.
     vec3 surplus=max(lamina-.76,vec3(0.));
@@ -232,6 +233,47 @@ vec3 gyro(vec3 bg,vec2 p,float unit,float time){
     return mix(bg,band*(.88+.24*depth),inside(best,aa));
 }
 
+// Adapted from the desktop garden. Sample three focal distances along
+// the same vertical lanes. Wind moves the flowers, never the rain.
+float shower(vec2 ray,float depth,float spacing,float aperture){
+    vec2 point=ray*depth;
+    vec2 grid=point/vec2(spacing,.82);
+    float lane=floor(grid.x);
+    float count=floor(38.+19.*hash(vec2(lane,depth)));
+    // Randomize the start of each lane and close the loop after 32 seconds.
+    grid.y+=hash(vec2(depth,lane+2.7))+phase/turn*count;
+    vec2 cell=vec2(lane,mod(floor(grid.y),count))+depth;
+    float size=hash(cell);
+    float strength=smoothstep(.46,.96,hash(cell+17.3));
+    float jitter=mix(.56,.28,smoothstep(.006,.03,aperture));
+    float x=fract(grid.x)-.5-jitter*(hash(cell+5.4)-.5);
+    float y=fract(grid.y)-.5;
+    float blur=aperture*(.58+.51*size);
+    float pixel=depth/min(frame.x,frame.y);
+    float width=length(vec3(.0024+.002*size,.68*pixel,blur));
+    float trail=count*(.00108+.00061*size);
+    float d=x*spacing/width;
+    float bead=gauss((y+.5*trail)/(.49*trail+blur/.82));
+    float tail=gauss(y/(trail+blur/.82));
+    return strength*gauss(d)*(.63*tail+.34*bead)*(.54+.46*size);
+}
+
+// Loop each layer after a whole number of cells. Flakes rock slowly
+// within their lanes, catching Gyro's light as they drift past.
+float flurry(vec2 q,float scale,float turns,float radius){
+    vec2 grid=q*scale;
+    grid.x-=scale*.083*mix(air.x,air.z,.3);
+    grid.x+=.33*sin(phase+q.y*3.)+.13*cos(phase*2.+q.y*6.);
+    float lane=floor(grid.x);
+    float count=turns+floor(hash(vec2(lane,scale))*4.);
+    grid.y+=phase/turn*count;
+    vec2 cell=vec2(lane,mod(floor(grid.y),count));
+    float r=hash(cell+scale);
+    vec2 offset=fract(grid)-vec2(.5+.15*sin(phase*2.+r*47.),.26+.48*hash(cell+2.3));
+    float d=length(offset)/max(radius*(.45+.6*r),scale*.78/min(frame.x,frame.y));
+    return smoothstep(.55,.94,r)*(.58*gauss(d)+.11*gauss(d*.42));
+}
+
 void main(){
     vec2 uv=gl_FragCoord.xy/frame.xy;
 #ifndef METAL_TARGET
@@ -246,7 +288,10 @@ void main(){
     day=dawn*(1.-gold);
     jade=vec3(.42,.96,.84);
     blush=sky.rgb;
-    air=vec4(.0,.04,.04,.05)*sin(phase);
+    wet=climate.x+climate.y;
+    float breeze=dot(climate.xyz,vec3(.38,.92,.16));
+    float gust=.58*sin(2.*phase)+.27*sin(5.*phase+.8)+.15*sin(9.*phase);
+    air=vec4(.0,.04,.04,.05)*sin(phase)+breeze*gust*vec4(.68,.56,.43,.32);
     canopy=sky.rgb*(day+.58*gold);
     vec2 q=uv*vec2(6.,2.);
     q.x+=.25*sin(3.*q.y+q.x)+.07*sin(phase);
@@ -265,14 +310,33 @@ void main(){
     float wide=smoothstep(.72,1.3,frame.x/frame.y);
     // Lift the crown into the opening above a portrait sheet. Let the
     // stalks disappear into the haze before they reach the lower bezel.
+    vec2 rainRay=bed-size*.5;
+    vec3 reflected=vec3(.36,.47,.55)*(.55+.38*sift+.17*dawn)+jade*.13*incident;
+    if(wet>0.) c+=reflected*wet*.22*shower(rainRay,5.4,.106,.006);
+    if(climate.z>0.) c+=reflected*climate.z*.42*flurry(bed,17.,6.,.035);
     vec3 forest=c;
     float portrait=1.-wide;
     c=spire(c,bed-vec2(size.x-.064-.10*wide,size.y*(.61-.43*wide)),.27,.40,.33,.009,-.35);
     c=spire(c,bed-vec2(.047,size.y*(.69-.43*wide)),.91,.38,.43,.006,.14);
     c=spire(c,bed-vec2(.196,size.y*(.62-.46*wide)),2.75,.19,.31,.005,.11);
     c=mix(forest,c,1.-smoothstep(.65,.94,uv.y)*portrait);
+    if(wet>0.){
+        float drops=.53*shower(rainRay,3.6,.119,.002)+.22*shower(rainRay,2.2,.195,.018);
+        c+=reflected*wet*(.81+.36*climate.y)*drops;
+    }
+    if(climate.z>0.){
+        float flakes=.61*flurry(bed+2.,9.,9.,.028)+.17*flurry(bed-1.,5.,7.,.052);
+        c+=climate.z*flakes*(vec3(.70,.80,.88)+.2*jade*incident);
+    }
     c*=.64+.36*gauss(length(uv-.5)*2.);
     c+=(hash(gl_FragCoord.xy)-.5)/255.;
     if(frame.w>0.)c=gyro(c,view*unit/frame.w,frame.w,t);
+    // Grade Gyro and its surroundings together. Keep the day's light
+    // beneath cool rain, darker slate storms and diffuse silver snow.
+    float grey=dot(c,vec3(.2126,.7152,.0722));
+    vec3 cloud=vec3(grey*.87,grey,grey*1.12)+vec3(.012,.023,.042);
+    vec3 storm=vec3(.74,.78,.84)*grey+vec3(.006,.009,.015);
+    vec3 snow=vec3(grey+.058,grey+.065,grey+.078);
+    c+=climate.x*.46*(cloud-c)+climate.y*.71*(storm-c)+climate.z*.62*(snow-c);
     fragColor=vec4(c,1.);
 }

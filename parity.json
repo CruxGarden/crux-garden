@@ -58,6 +58,8 @@
     "apps/home-scene/",
     "tools/parity/probes.py",
     "tools/parity/calendar.py",
+    "tools/parity/weather_mobile.py",
+    "tools/parity/probes/weather/",
     "tools/parity/garden.py",
     "tools/parity/home_navigation.py",
     "tools/parity/files.py",
@@ -72,6 +74,27 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "weather",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift weather model for the Metal scene",
+      "command": ["python3", "-B", "tools/parity/weather_mobile.py"]
+    },
+    {
+      "feature": "weather",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin weather model for the OpenGL ES scene",
+      "command": ["python3", "-B", "tools/parity/weather_mobile.py"]
+    },
+    {
+      "feature": "weather",
+      "level": "ui",
+      "target": "web",
+      "environment": "Bundled Home in Chromium with WebGL 2",
+      "command": ["python3", "-B", "tools/parity/household_web.py"]
+    },
     {
       "feature": "household",
       "level": "pair",

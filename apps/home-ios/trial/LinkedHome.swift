@@ -198,6 +198,7 @@ struct PlasmaButton: ButtonStyle {
 struct LinkedHome: View {
   @Environment(\.accessibilityReduceMotion) private var reduced
   @AppStorage("home.light") private var mood = "night"
+  @AppStorage("home.weather") private var weather = GardenWeather.clear
   private var style: LightingStyle { LightingStyle.all[mood] ?? .night }
   private var well: Color { style.color(\.field) }
   private var glass: Color { style.color(\.rest) }
@@ -747,6 +748,13 @@ struct LinkedHome: View {
               }
             }
           }
+          Menu("Weather · " + weather.rawValue, systemImage: "cloud") {
+            Picker("Weather", selection: $weather) {
+              ForEach(GardenWeather.allCases, id: \.self) { choice in
+                Text(choice.rawValue).tag(choice)
+              }
+            }
+          }
           Button("Refresh", systemImage: "arrow.clockwise") {
             browse(data?.focus ?? "", data?.shelf?.start ?? 0, query, mode, group: graphStart)
           }
@@ -806,7 +814,7 @@ struct LinkedHome: View {
         .background {
           ZStack {
             well
-            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style)
+            Understory(hero: hero, center: box.safeAreaInsets.top + 132, lighting: style, weather: weather)
           }.ignoresSafeArea().allowsHitTesting(false)
         }
     }.animation(reduced ? nil : .easeInOut(duration: 0.52), value: mood).foregroundStyle(ink).tint(

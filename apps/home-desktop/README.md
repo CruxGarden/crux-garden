@@ -191,7 +191,7 @@ Revoking a phone also blocks an Atlas preview that Home is still preparing for i
 ## Drop files into Home
 
 - **Desktop** — Open Files and drop either files from one directory or one folder onto the current folder view. Check the destination and review the import before copying. Normal migration limits and recovery apply.
-- **Local browser** — Open the destination in Files, drop files or a folder and confirm the count and name. Keep the tab open. Empty folders are skipped. Hidden entries, unsafe names, unsupported browser folder APIs or a changed destination can prevent import. Check Files before repeating an interrupted drop.
+- **Local browser** — Open the destination in Files, drop files or a folder and confirm the count and name. Keep the tab open. Empty folders are skipped. The browser checks for duplicate paths, files that collide with a folder and unreadable or hidden items before upload. Rename conflicting items or drop them separately. If Home cannot confirm an import, check Files before retrying. The browser never resends the selection on its own.
 - **Larger jobs** — Use desktop review and resume. Web drops stage bytes locally and need additional free space. Per drop the browser accepts up to 500 files, 4 GiB total, a 64 KiB manifest and a five-minute HTTP request. No cloud account is involved.
 
 ## Shared device build

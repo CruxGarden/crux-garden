@@ -113,9 +113,15 @@ header {
 header img {
   width: 1.5em;
 }
+header .atmosphere {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-left: auto;
+  gap: 0.5rem;
+}
 header select {
   font: 1rem var(--font);
-  margin-left: auto;
   color: var(--ink);
 }
 nav {
@@ -547,6 +553,18 @@ main {
   aspect-ratio: 1;
   margin: 0 auto 1rem;
   background: center / contain no-repeat url('/mark.png');
+}
+/* Preserve a weather tint around the static mark without WebGL. */
+main[data-weather='Rain'] { --cloud: #56789345; }
+main[data-weather='Storm'] { --cloud: #21273188; }
+main[data-weather='Snow'] { --cloud: #bbc4ce55; }
+main[data-weather]:not([data-weather='Clear']):not(:has(.understory[data-ready]))::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--cloud);
 }
 main:has(.understory[data-ready]) .presence {
   background: none;

@@ -68,11 +68,26 @@ Stop the server with Ctrl+C.
    acceptance criteria. Give it to an agent or open the same role with
    `tasks`. Dispatch does not launch workers.
 3. Run the verification command in the task using the local CLI. For example,
-   `npm run parity -- check --feature weather --target desktop --strict`.
+   `npm run parity -- check --feature weather --target desktop --level ui --strict`.
    Use `npm run parity -- review --feature weather --role qt --base FULL_SHA`
    to compare changed paths with the contract commit. Check the diff too.
 4. After integrating the clients, rerun the whole check. Keep the JSON from
    that revision. Do not infer full parity from one target or a passed gate.
+
+## Check manual weather
+
+Run the [weather contract](../../parity/features/weather.json) with the published CLI.
+
+```sh
+npm run --silent parity -- check --feature weather --level ui --target desktop --target web --strict
+npm run --silent parity -- check --feature weather --level logic --target ios --target android --strict
+npm run --silent parity -- check --feature weather --json > ../weather.json
+npm run --silent parity -- dashboard --report ../weather.json --name "Crux Garden" --out ../weather.html
+```
+
+The [desktop runner](probes/home.h) reads the live Settings controls. The [browser test](../home-runtime/browser.test.cjs) observes the WebGL 2 uniforms and samples rendered pixels after Clear, Rain, Storm, Snow and Clear. It checks an interrupted transition, reduced motion, Atlas and reload. The [mobile runner](weather_mobile.py) checks the actual Swift and Kotlin interpolation and final inputs. It does not drive a phone.
+
+For the separate paired UI trials, choose **Weather** beside Lighting. Check the scene through Snow, relaunch the paired client, check that Snow remains selected, then return to Clear. Review the [iOS](probes/files/PairedTests.swift) and [Android](android-trial.py) screenshots for visible precipitation. The web preference lasts for the tab. Phones retain their own choice locally. No location, forecast service or household permission is involved.
 
 ## Test environments
 
@@ -85,7 +100,8 @@ Stop the server with Ctrl+C.
   the selected label, lighting inputs and panel tint or weather inputs. This
   measures UI behavior, not GPU output or frame timing.
 - **React web** uses esbuild and server-rendered options in Node. This checks
-  an initial component independently of the public website.
+  an initial component independently of the public website. The Calendar,
+  household and weather UI checks also use the bundled app in Chromium.
 - **Swift iOS** typechecks against the iPhoneOS SDK with Xcode. The model runs
   on macOS. **Kotlin Android** runs the model on the JVM. Install a JDK and
   kotlinc or set KOTLINC to Android Studio's compiler shell script.

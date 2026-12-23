@@ -18,8 +18,9 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
     private val scene = Scene()
     private var running = false
     private var previous = 0L
-    fun light(style: LightingStyle) {
+    fun light(style: LightingStyle, weather: GardenWeather = GardenWeather.CLEAR) {
         scene.target = style.light
+        scene.weather = weather
         requestRender()
     }
 
@@ -99,6 +100,9 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
         private var frame=0
         private var anchor=0
         private var sky=0
+        private var climate=0
+        private val precipitation=FloatArray(4)
+        @Volatile var weather=GardenWeather.CLEAR
         @Volatile var target = floatArrayOf(0f,0f,.08f,.28f,.22f,0f)
         private val current = target.clone()
 
@@ -129,6 +133,7 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
             frame=GL.glGetUniformLocation(program,"frame")
             anchor=GL.glGetUniformLocation(program,"anchor")
             sky=GL.glGetUniformLocation(program,"sky")
+            climate=GL.glGetUniformLocation(program,"climate")
             last=0L
         }
 
@@ -151,6 +156,8 @@ internal class Understory(context: Context) : GLSurfaceView(context), Choreograp
                 current[i]+(light[i]-current[i])*(1f-exp(-7f*dt))
             GL.glUniform4f(anchor,.5f,center,current[0],current[1])
             GL.glUniform4fv(sky,1,current,2)
+            weather.advance(precipitation, dt, dt == 0f)
+            GL.glUniform4fv(climate,1,precipitation,0)
             GL.glDrawArrays(GL.GL_TRIANGLES,0,3)
         }
     }

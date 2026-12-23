@@ -22,6 +22,7 @@ class GardenTrial : Activity() {
         listOf("dawn","day","twilight","night","midnight").associateWith { LightingStyle(data.getJSONObject(it)) }
     }
     private var lighting="night"
+    private var weather=GardenWeather.CLEAR
     private val style get() = styles.getValue(if(connected) lighting else "night")
     private val textInk get() = if(connected && exploring && liveMode=="Graph")Plasma.ink else style.ink
     private var hero = false
@@ -61,6 +62,8 @@ class GardenTrial : Activity() {
         root.addView(stage, full, full)
         setContentView(root)
         lighting=getPreferences(MODE_PRIVATE).getString("light",null)?.takeIf{styles.containsKey(it)} ?: "night"
+        val savedWeather=getPreferences(MODE_PRIVATE).getString("weather",null)
+        weather=GardenWeather.entries.firstOrNull{it.name==savedWeather} ?: GardenWeather.CLEAR
         link=HomeLink.load(this)
         if(link!=null)connect() else render()
     }
@@ -522,7 +525,7 @@ class GardenTrial : Activity() {
     private fun showLive() {
         val map = exploring && liveMode=="Graph"
         hero = exploring && !map && resources.configuration.screenHeightDp > 610 && scene!=null
-        scene?.light(style)
+        scene?.light(style,weather)
         scene?.layoutScene(hero,stage.paddingTop)
         val page=column().apply {
             setPadding(dp(18),dp(18),dp(18),dp(22))
@@ -564,6 +567,16 @@ class GardenTrial : Activity() {
                                 true
                             }
                         }
+                        val conditions=menu.addSubMenu("Weather · "+weather.label)
+                        for(choice in GardenWeather.entries) {
+                            conditions.add(choice.label).setChecked(choice==weather).setOnMenuItemClickListener {
+                                weather=choice
+                                getPreferences(MODE_PRIVATE).edit().putString("weather",choice.name).apply()
+                                scene?.light(style,choice)
+                                true
+                            }
+                        }
+                        conditions.setGroupCheckable(0,true,true)
                         menu.add("Refresh").setOnMenuItemClickListener {exchange{readLive(liveId,at,filter,liveMode,restoreGroup=group)};true}
                         if(link?.manage==true)menu.add("Trash").setOnMenuItemClickListener {trash();true}
                         menu.add("Forget on this phone").setOnMenuItemClickListener {
