@@ -1,42 +1,30 @@
-// One isolated test Home per invited household. No TCP listener, persistent
-// key or access to the owner's session. IPC simulates a private introduction.
-import { createHash } from 'node:crypto';
-import { createContact } from './contacts.mjs';
-let id,
-  home,
-  gateways,
-  comparison,
-  approved = false;
+// Only the local owner fixture has this IPC channel. Other Homes can ask
+// for the public contact and approval over mutual TLS, never a signature.
+import { contactLink } from './contact-link.mjs';
+let service;
 process.once('disconnect', () => process.exit(0));
-process.on('message', ({ key, action, data }) => {
-  function answer(value) {
-    process.send({ key, value });
+async function handle(action, data) {
+  switch (action) {
+    case 'init':
+      if (service) return null;
+      service = await contactLink(data.id, data.gateways);
+      return service.address;
+    case 'configure':
+      service.configure(data);
+      return true;
+    case 'review':
+      return service.review();
+    case 'confirm':
+      return service.confirm(data);
+    case 'seal':
+      return service.seal();
+    case 'prove':
+      return service.prove(data.url, data.nonce, data.request);
+    default:
+      return null;
   }
-  if (action === 'init' && !home) {
-    id = data.id;
-    gateways = data.gateways;
-    home = createContact(id);
-    return answer(home.pin);
-  }
-  if (action === 'review' && home && !comparison) {
-    // Each Home must find its own original public key in the proposed group.
-    const own = data.filter(([name]) => name === id);
-    if (own.length !== 1 || own[0][1] !== home.pin) return answer(null);
-    const digest = createHash('sha256')
-      .update(JSON.stringify(['Visit family', gateways, data]))
-      .digest();
-    comparison = String(digest.readUInt32BE() % 1_000_000_000)
-      .padStart(9, '0')
-      .match(/.../g)
-      .join(' ');
-    return answer(comparison);
-  }
-  if (action === 'confirm' && comparison && !approved && data === comparison) {
-    approved = true;
-    return answer(true);
-  }
-  if (action === 'prove' && approved && gateways.includes(data.url)) {
-    return answer(home.prove(data.url, data.nonce, data.request));
-  }
-  answer(null);
+}
+process.on('message', async ({ key, action, data }) => {
+  const value = await handle(action, data).catch(() => null);
+  if (process.connected) process.send({ key, value });
 });

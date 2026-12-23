@@ -113,6 +113,7 @@ C.Popup {
             notice="Reconnect to Home and check before trying again."
         }
         lastPollAt=0
+        alertCutoff=0
         armedTimers={}
         chimeRequests={}
         nextDeadline=0
@@ -138,6 +139,7 @@ C.Popup {
     property double retriedDeadline:0
     property double writePollAt:0
     onNextDeadlineChanged:{ retriedDeadline=0; writePollAt=0 }
+    property double alertCutoff:0
     property var armedTimers:({})
     property var chimeRequests:({})
     property bool allowTimerSounds:false
@@ -153,6 +155,9 @@ C.Popup {
     // and delivery time to change from pending to due in Home's reply.
     function updateTimers(timers,now,firstAt,reminders=[]) {
         if (!linked) return
+        // The first accepted snapshot takes over from the prior OS plan.
+        // Never recover an elapsed deadline from before this handoff.
+        if (!alertCutoff) alertCutoff=now
         const armed={}
         const deadlines=[]
         let next=0
@@ -161,7 +166,10 @@ C.Popup {
             if (busy && calendar && timer.id===writeItem) continue
             const at=timer.at
             if (!timer.due) {
-                if (at>now || armedTimers[timer.id]===at) armed[timer.id]=at
+                // A short remote timer can expire in transit. A late pending
+                // snapshot arms a fresh check, never a chime by itself.
+                const late=allowTimerSounds && at>alertCutoff && now-at<=15000
+                if (at>now || armedTimers[timer.id]===at || late) armed[timer.id]=at
                 if (!next || at<next) next=at
             } else if (armedTimers[timer.id]===at && now>=at && now-at<=15000) {
                 deadlines.push({id:timer.id,at})
@@ -191,6 +199,7 @@ C.Popup {
         if (!allowTimerSounds) chimeRequests={}
         else {
             const now=Date.now()
+            if (alertCutoff) alertCutoff=now
             for (const id in armedTimers) if (armedTimers[id]<=now) delete armedTimers[id]
         }
     }

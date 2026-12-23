@@ -84,24 +84,33 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
         id,
         startHome(() => (phase === 'pending' ? stop() : forget(id))),
       );
-    roster = await Promise.all(
-      ids.map(async (id) => [
-        id,
-        await homes.get(id).ask('init', { id, gateways }),
-      ]),
+    // Supply addresses only. Each Home obtains all the call keys directly
+    // from its peers, including those of the organizer and later guests.
+    const addresses = await Promise.all(
+      ids.map((id) => homes.get(id).ask('init', { id, gateways })),
     );
-    if (roster.some(([, pin]) => !pin)) throw Error('Contact unavailable');
-    await Promise.all(
-      ids.map(async (id) =>
-        codes.set(id, await homes.get(id).ask('review', roster)),
-      ),
+    if (addresses.some((entry, i) => entry?.id !== ids[i]))
+      throw Error('Contact unavailable');
+    const configured = await Promise.all(
+      ids.map((id) => homes.get(id).ask('configure', addresses)),
     );
+    if (!configured.every(Boolean)) throw Error('Contact setup failed');
+    const reviews = await Promise.all(
+      ids.map((id) => homes.get(id).ask('review')),
+    );
+    roster = reviews[0]?.roster;
     if (
-      !codes.get(ids[0]) ||
-      new Set(codes.values()).size !== 1 ||
-      phase === 'closed'
+      !roster ||
+      phase === 'closed' ||
+      reviews.some(
+        (r) =>
+          !r?.code ||
+          r.code !== reviews[0].code ||
+          JSON.stringify(r.roster) !== JSON.stringify(roster),
+      )
     )
       throw Error('Contact review failed');
+    for (const [i, id] of ids.entries()) codes.set(id, reviews[i].code);
   } catch (error) {
     await stop();
     throw error;
@@ -124,6 +133,17 @@ export async function introduce(ids, server, { lifetime = 120000 } = {}) {
     decisions.add(id);
     if (decisions.size === ids.length) {
       try {
+        // Every Home needs direct evidence of all the other approvals.
+        // A matching code or an organizer's assertion alone is insufficient.
+        const approvals = await Promise.all(
+          ids.map((name) => homes.get(name).ask('seal')),
+        );
+        if (
+          phase !== 'pending' ||
+          performance.now() >= deadline ||
+          !approvals.every(Boolean)
+        )
+          throw Error('Missing approval');
         await server.authorize(roster);
       } catch {
         await stop();

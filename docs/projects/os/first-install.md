@@ -4,6 +4,8 @@
 
 The USB starts the installer. After installation, **Crux Garden runs from the internal drive**. Keep the USB for recovery.
 
+**Which port?** Look at the motherboard ports on the back of the new PC. Plug the stick directly into a matching rectangular USB-A or oval USB-C port. The front ports on the case need an internal connection. If you prepare the stick on a USB-C laptop and the PC has USB-A, a dual-ended stick fits both. Choose the image for the new PC.
+
 Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a TV or monitor and an empty USB stick of at least 8 GB. You can prepare the USB on a different computer. The [installer test](../../../os/release/test-installed-home) uses a blank 64 GiB virtual disk. Physical PCs, Secure Boot and GPU support still need testing. For ARM64, use a [UEFI VM](../../../os/poc/INSTALL.md).
 
 > **Two drives can be erased.** Flashing erases the USB. Installing can erase the internal drive. Back up anything important. With the PC powered off, disconnect other storage so you cannot select it by mistake.

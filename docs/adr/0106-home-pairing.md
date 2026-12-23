@@ -76,6 +76,8 @@ On Android the notification shade can cover a resumed activity. The [household p
 
 ## Selected appliances on a personal phone
 
+**December 23 · Android permission checks.** During a pending Calendar or device review or write, the [phone](../../apps/home-android/trial/HouseholdPanel.kt) checks the original permission every 15 seconds. A refusal clears the panel and invalidates late replies. Show an outstanding write as unconfirmed. Never repeat it to check access. [Checks](../../apps/home-android/tests/ReviewUploadCheck.kt) cover cancellation and permission changes.
+
 **December 23 · Thermostat steps.** An available heater may report 20.3 °C but only accept half-degree changes. [On iPhone](../../apps/home-ios/trial/PairedSmartHome.swift), show that reading and offer 20.0 or 20.5 as the next draft. Anchor subsequent values to the minimum to avoid drift. Only **Set** or an explicitly confirmed Gyro request submits a change. [Tests](../../apps/home-ios/tests/ApplianceCheck.swift) cover unavailable readings and the last step at the top of the range.
 
 **December 22 · Manual controls.** Only the local browser owner can [share appliances](../../apps/home-desktop/README.md#pair-a-personal-phone) after pairing. Each [grant](../../apps/home-desktop/garden-view/appliance-grants.cjs) names one paired device and up to 16 controllable Home Assistant entity IDs. A phone can request a filtered snapshot, refresh, set a selected light or thermostat, or run Evening on selected lamps and retry its own failures. A later switch cancels an earlier pending retry for that lamp. Home keeps the server address, token, connection management and other devices private. The independent Qt session cannot be delegated.

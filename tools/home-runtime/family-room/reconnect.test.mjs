@@ -47,6 +47,7 @@ test(
     const third = await trial.participant('Ash');
     await click(owner, 'Hosted');
     await click(owner, 'Audio only');
+    await click(guest, 'Test mic off');
     await click(guest, 'Join with video');
     await click(third, 'Audio only');
     for (const p of [owner, guest, third])

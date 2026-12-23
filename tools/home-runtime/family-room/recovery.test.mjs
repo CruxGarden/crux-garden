@@ -43,6 +43,7 @@ test(
     for (const id of ['Rowan', 'Fern', 'Ash']) {
       const p = await trial.participant(id);
       pages.push(p);
+      if (id === 'Ash') await click(p, 'Test mic off');
       if (id === 'Rowan') await click(p, 'Hosted');
       await click(p, id === 'Fern' ? 'Join with video' : 'Audio only');
     }

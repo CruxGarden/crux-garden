@@ -1866,6 +1866,86 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvInstalledGameControls_data() {
+            const cases=[]
+            for (const row of test_tvInstalledGames_data()) {
+                cases.push({tag:row.tag+" controller",client:row,back:Qt.Key_Escape})
+                cases.push({tag:row.tag+" remote after focus loss",client:row,back:Qt.Key_Back,away:true})
+            }
+            return cases
+        }
+        function test_tvInstalledGameControls(data) {
+            const session=root.appHandoff
+            function switchWindows() { root.active=false; root.active=true }
+            tv()
+            session.offer={valid:true,missing:true}
+            for (let i=0;i<data.client.moves;i++) keyClick(Qt.Key_Down)
+            const client=panel.client
+            compare(session.status,"missing")
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            focused("companionCheckApproval")
+            root.active=false
+            session.held=client
+            session.offer={valid:true}
+            root.active=true
+            tryCompare(session,"waiting",true,500)
+            session.replyToSetup()
+            focused("companionOpen")
+            keyClick(Qt.Key_Return)
+            focused("companionInstallCancel")
+            compare(session.installs,0)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            compare(session.installs,1)
+            session.finishInstall(true)
+            focused("companionOpen")
+            compare(session.launches,0)
+
+            // Only the launcher can add games. Leave it before scanning.
+            keyClick(Qt.Key_Return)
+            compare(session.runningClient,client)
+            compare(root.played,"")
+            root.active=false
+            root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Fir",installed:true}]
+            session.exitClient()
+            root.active=true
+            focused("companionOpen")
+            keyClick(Qt.Key_Down)
+            focused(data.client.scan)
+            keyClick(Qt.Key_Return)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            if (data.away) switchWindows()
+            keyClick(Qt.Key_Return)
+            compare(root.played,"2")
+            root.active=false
+            session.exitClient()
+            root.active=true
+            focused("tvGames")
+
+            // LinuxGamepad sends Escape for the east button. Both controller
+            // and remote should back up one level without losing the title.
+            keyClick(data.back)
+            verify(panel.opened)
+            focused("companion_"+client)
+            switchWindows()
+            keyClick(Qt.Key_Return)
+            compare(session.launches,2)
+            if (data.away) switchWindows()
+            focused("companionOpen")
+            keyClick(Qt.Key_Down)
+            if (data.away) switchWindows()
+            focused(data.client.scan)
+            keyClick(Qt.Key_Down)
+            focused("tvGames")
+            compare(control("tvGames").currentIndex,1)
+            compare(root.requests,1)
+            keyClick(data.back)
+            keyClick(data.back)
+            tryCompare(panel,"visible",false)
+        }
         function test_tvShortGameReturn_data() { return test_tvInstalledGames_data() }
         function test_tvShortGameReturn(data) {
             const window=root.Window.window,session=root.appHandoff

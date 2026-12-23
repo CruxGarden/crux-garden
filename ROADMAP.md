@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** Local group introductions now check consent directly between services. The controller returns to the selected game, Android checks permissions during slow requests and [Calendar](parity/features/calendar-alerts.json) handles a pending reply that arrived after a timer expired. The [USB walkthrough](docs/projects/os/first-install.md) covers which connector to use.
+
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** The local trial now requires unanimous code comparison in pairing mode. With three guests, one can leave after backup takeover while the others stay connected. Also fixed clipped TV launch instructions and iPhone thermostat adjustments between supported steps. Both [earlier OS images](https://github.com/CruxGarden/crux-garden/actions/runs/51401185937) passed automated checks. Real devices and calls between separate networks remain open.
 
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The trial rejects forwarded invitations and verifies the same guest again after a connection failure. Fixed [TV installation retries](docs/adr/0112-tv-clients.md), [late Fedora reminders](docs/adr/0104-home-installation.md#fedora-calendar-handoff-on-quit) and [lost cloud backup receipts](docs/adr/0113-home-backups.md). A prior ARM installer check expired during offline recovery. A longer deadline for that emulated check awaits CI proof.
@@ -1666,6 +1668,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Direct contact checks](tools/home-runtime/family-room/contact-link.test.mjs).** Each service now checks each participant over mutual TLS in the local pairing exercise. A restart fixture checks identity continuity and explicit forgetting. Video starts with test audio muted by default. Next test a revoked seat during an interrupted introduction, persist withdrawal across separate processes, and move invitation signaling onto authenticated connections before trying separate household networks. Controller agreement under a split and private media across forwarding servers remain open.
 
 **December 23 · [Compare a group code](tools/home-runtime/family-room/README.md#compare-a-group-code).** The trial now collects each Home's own consent and can forget a contact after changing gateways. Keys live in separate local processes. Next replace the trusted introduction harness with two independent Home services. Verify identity across restarts, explicit forgetting on either side, membership changes during a partition and recovery without granting new routes. Use only synthetic participants until those checks pass.
 

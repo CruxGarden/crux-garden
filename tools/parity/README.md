@@ -24,6 +24,8 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+AC-calendar-alerts-7 delays a pending reply until a short remote timer has expired. A hidden Home that was listening at the deadline must wait for a fresh due response, make one claim and play one chime. Reopening Home after the deadline must stay quiet.
+
 AC-calendar-alerts-6 starts a timer on a second client while a cancellation reply is held and Home is hidden. Observe the pending cancellation at chime time, one cancellation request, one matching delivery claim and one chime. A late response must not replay the sound or the request.
 
 AC-calendar-12 checks the two occurrences of 1:30 a.m. on November 3, 2024 in Los Angeles. The desktop and web controls each save the default one-hour suggestion twice with different start times. Check that Home receives distinct timestamps one hour apart. The phone Calendar logic tests separately check the original time of a snoozed item, including seconds, after reselecting the same local minute.

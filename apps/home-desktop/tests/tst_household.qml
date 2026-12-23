@@ -511,6 +511,33 @@ Item {
                 root.chimeRequest=""
             }
         }
+        function test_delayedNewTimerInBackground_data() {
+            return [{tag:"listening",play:true},{tag:"reopened"},{tag:"muted"},{tag:"cancelled"}]
+        }
+        function test_delayedNewTimerInBackground(row) {
+            root.visible=false
+            root.linked=false
+            root.linked=true
+            const at=Date.now()-1000
+            // A first pending snapshot arrives after a short timer expires.
+            // Only a client already listening at the deadline may claim it.
+            if (row.tag!=="reopened") panel.updateTimers([],at-2000)
+            if (row.tag==="muted") { root.muted=true; root.muted=false }
+            panel.updateTimers([timer("late",at)],at+500)
+            const earlyClaims=root.claims
+            compare(earlyClaims,0)
+            root.schedules=row.tag==="cancelled" ? [] : [timer("late",at,true)]
+            panel.calendarPulse()
+            tryCompare(panel,"pollId","")
+            compare(root.claimed,row.play?[{id:"late",at}]:[])
+            compare(bell.count,row.play?1:0)
+            panel.refreshDue()
+            tryCompare(panel,"pollId","")
+            compare(bell.count,row.play?1:0)
+            if (row.play) console.log("HOUSEHOLD_UI "+JSON.stringify({
+                "late-pending-timer":[earlyClaims,root.claims,bell.count]
+            }))
+        }
         function test_backgroundOwnerAlertOnce() {
             const at=Date.now()-100
             root.visible=false

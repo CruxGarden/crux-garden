@@ -2645,6 +2645,46 @@ async function audibleCalendar(t) {
   return { first, home, calendar, sound };
 }
 
+test('Calendar sound follows a short remote timer when its pending reply arrives late', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  const hidden = first.waitForResponse((r) =>
+    r.url().endsWith('/api/agenda') && r.request().postDataJSON().op === 'tick',
+  );
+  await first.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await hidden;
+  const claims = [];
+  const reads = [];
+  let earlyClaims;
+  await first.route('**/api/agenda', async (route) => {
+    const { op, deadlines } = route.request().postDataJSON();
+    if (op === 'chime') claims.push(deadlines);
+    if (op !== 'tick') return route.continue();
+    const response = await route.fetch();
+    const timer = (await response.json()).timers?.[0];
+    if (timer) {
+      if (timer.due) earlyClaims = claims.length;
+      reads.push(timer.due);
+      if (!timer.due)
+        await new Promise((resolve) => setTimeout(resolve, timer.at - Date.now() + 100));
+    }
+    await route.fulfill({ response });
+  });
+  const { result: { items: [timer] } } = await home.navigate({
+    v: 1, op: 'household', id: 'household-501', area: 'agenda',
+    value: { op: 'timer', seconds: 2, nonce: '103-9' },
+  });
+  await first.waitForFunction(() => window.chimes === 1, null, { timeout: 5500 });
+  assert.deepEqual(reads, [false, true]);
+  assert.deepEqual(claims, [[{ id: timer.id, at: timer.at }]]);
+  const chimes = await first.evaluate(() => window.chimes);
+  t.diagnostic('HOUSEHOLD_UI ' + JSON.stringify({
+    'late-pending-timer': [earlyClaims, claims.length, chimes],
+  }));
+});
+
 test('Calendar sound stays quiet when desktop claims the same alert first', async (t) => {
   const { first, home } = await audibleCalendar(t);
   const owner = async (id, value) => (await home.navigate({

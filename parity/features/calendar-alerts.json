@@ -3,6 +3,14 @@
   "goal": "Confirm each delivery with the running owner, even while another app has focus. Keep schedule details private and never repeat a chime.",
   "criteria": [
     {
+      "id": "AC-calendar-alerts-7",
+      "level": "ui",
+      "require": ["desktop", "web"],
+      "test": "late-pending-timer",
+      "expect": "While Home is hidden and listening, deliver a new timer's pending reply just after its deadline. Stay silent until Home confirms it is due, then claim and play exactly once.",
+      "expected": [0, 1, 1]
+    },
+    {
       "id": "AC-calendar-alerts-6",
       "level": "ui",
       "require": ["desktop", "web"],

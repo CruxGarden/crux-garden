@@ -175,6 +175,7 @@ internal class CalendarPanel(
 
     override fun clearData() {
         serial++
+        accessCheck.cancel()
         cancelPoll()
         writing = false
         erase()
@@ -238,6 +239,12 @@ internal class CalendarPanel(
         else if (agenda == null) notice.text = "Checking Calendar…"
         val upload = if (preview) gyro.beginReview() else null
         val checkGrant = filesDue.watchCalendar(owner)
+        val denied = (if (mutation) "Change unconfirmed. " else "") +
+            "Allow Calendar for this phone in Devices on Home."
+        if (writing) watchAccess(PendingGrant.Calendar, checkGrant) {
+            clearData()
+            notice.text = denied
+        }
         Thread {
             val result = runCatching {
                 owner.call("/api/agenda", input, upload).also {
@@ -251,6 +258,7 @@ internal class CalendarPanel(
             host.runOnUiThread {
                 checkGrant((result.exceptionOrNull() as? HomeLink.Failure)?.status)
                 if (!current()) return@runOnUiThread
+                accessCheck.cancel()
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
@@ -301,8 +309,7 @@ internal class CalendarPanel(
                         erase()
                         unconfirmed = retry
                         notice.text = when (status) {
-                            403 -> (if (mutation) "Change unconfirmed. " else "") +
-                                "Allow Calendar for this phone in Devices on Home."
+                            401, 403 -> denied
                             400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."
                             else -> if (mutation) "Save unconfirmed. Refresh Calendar before trying again."
                                     else "Home unavailable. Check your connection and refresh Calendar."

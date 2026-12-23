@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** Shared paired panel geometry. Each surface checks its own owner grant. */
@@ -64,6 +65,30 @@ internal abstract class HouseholdPanel(
     }
 
     protected val gyro = GyroRequest(host, ::watchReview) { this.style }
+    protected val accessCheck = PendingAccessCheck(
+        { timer, delay -> postDelayed(timer, delay) }, { removeCallbacks(it) }
+    )
+
+    protected fun watchAccess(grant: PendingGrant, onRefusal: (Int?) -> Unit = {}, denied: () -> Unit) {
+        accessCheck.watch({ complete ->
+            Thread {
+                val result = runCatching {
+                    val reply = owner.call(grant.path, JSONObject().put("op", grant.op))
+                    grant.allowed(reply::opt)
+                }
+                val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
+                val refused = status == 401 || status == 403
+                host.runOnUiThread {
+                    // A late refusal still ends the original Files badge opt-in.
+                    if (refused) onRefusal(status)
+                    if (!active || host.isFinishing || host.isDestroyed) return@runOnUiThread
+                    // A transport failure leaves the original operation pending.
+                    complete(if (refused) false else result.getOrNull())
+                }
+            }.start()
+        }, denied)
+    }
+
     protected var active = false
         private set
     private var resumed = false

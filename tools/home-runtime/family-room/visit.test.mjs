@@ -61,6 +61,7 @@ test(
     await a.keyboard.press('ArrowRight');
     await a.keyboard.press('Enter');
     await media(a, 'Direct', 1, 1);
+    await click(b, 'Test mic off');
     await click(b, 'Join with video');
     const group = (n, h, v) =>
       Promise.all(pages.slice(0, n).map((p) => media(p, h, n, v)));

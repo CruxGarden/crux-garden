@@ -47,4 +47,61 @@ fun main() {
     fresh.send(payload) { sink }
     cancelled { fresh.send(payload) { error("Submitted a review twice") } }
     check(sink.toByteArray().contentEquals(payload))
+    pendingAccess()
+}
+
+private fun pendingAccess() {
+    val calendar = PendingGrant.Calendar
+    check(calendar.path == "/api/agenda" && calendar.op == "list")
+    check(calendar.allowed { error("A permission check cannot use a schedule") })
+    val until = 1_800_000_000_000L
+    val review = PendingGrant.Devices(until, "shown")
+    val write = PendingGrant.Devices(until, null)
+    val status = mapOf("connected" to true, "until" to until, "revision" to "shown")
+    for (grant in listOf(review, write)) {
+        check(grant.path == "/api/lights" && grant.op == "status")
+        check(grant.allowed(status::get))
+        check(!grant.allowed((status + ("until" to until + 1))::get))
+        check(!grant.allowed((status + ("connected" to false))::get))
+    }
+    val updated = status + ("revision" to "updated")
+    check(!review.allowed(updated::get) && write.allowed(updated::get))
+
+    // Hold the original request and drive the panel timer without sleeping.
+    // A lost poll or a valid status must not complete or replay the request.
+    val timers = mutableListOf<Runnable>()
+    val replies = mutableListOf<(Boolean?) -> Unit>()
+    val access = PendingAccessCheck({ timer, ms ->
+        check(ms == 15_000L && timers.isEmpty())
+        timers.add(timer)
+    }, { timers.remove(it) })
+    var denials = 0
+    fun watch() = access.watch({ replies.add(it) }) { denials++ }
+    fun tick() = timers.removeAt(0).run()
+    watch()
+    check(replies.isEmpty())
+    tick()
+    tick()
+    check(replies.size == 1) // No overlapping checks.
+    replies.removeAt(0)(null)
+    tick()
+    replies.removeAt(0)(true)
+    check(denials == 0)
+    tick()
+    replies.removeAt(0)(false)
+    check(denials == 1 && timers.isEmpty())
+
+    // A late response cannot clear a new request, even if the same device
+    // and revision are shown. Completion and focus loss retire the timer.
+    watch()
+    tick()
+    val oldTimer = timers.single()
+    watch()
+    oldTimer.run()
+    tick()
+    replies.removeAt(0)(false)
+    check(denials == 1 && timers.size == 1)
+    access.cancel()
+    replies.removeAt(0)(false)
+    check(denials == 1 && timers.isEmpty() && replies.isEmpty())
 }

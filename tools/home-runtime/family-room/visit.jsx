@@ -70,6 +70,7 @@ function Visit() {
   const [confirming, setConfirming] = useState(false);
   const [forget, setForget] = useState(false);
   const [manage, setManage] = useState(false);
+  const [microphone, setMicrophone] = useState(false);
   const [allowBackup, setAllowBackup] = useState(false);
   const [policy, select] = useState('Auto');
   const conn = useRef(null);
@@ -239,6 +240,12 @@ function Visit() {
             This local trial uses silent test tracks and animated lights. Your
             camera and microphone stay off.
           </p>
+          <button
+            aria-pressed={microphone}
+            onClick={() => setMicrophone(!microphone)}
+          >
+            Test mic {microphone ? 'on' : 'off'}
+          </button>
           <p>Allow connections</p>
           <div className="buttons">
             {['Auto', 'Direct', 'Hosted'].map((p) => (
@@ -282,7 +289,12 @@ function Visit() {
             </button>
             <button
               onClick={() =>
-                call.join((id) => synthetic(id, false), policy, allowBackup)
+                call.join(
+                  (id) => synthetic(id, false),
+                  policy,
+                  allowBackup,
+                  microphone,
+                )
               }
             >
               Audio only
@@ -290,7 +302,12 @@ function Visit() {
             <button
               className="primary"
               onClick={() =>
-                call.join((id) => synthetic(id, true), policy, allowBackup)
+                call.join(
+                  (id) => synthetic(id, true),
+                  policy,
+                  allowBackup,
+                  microphone,
+                )
               }
             >
               Join with video
@@ -318,6 +335,7 @@ function Visit() {
           <div className="buttons">
             <button
               id="mute"
+              disabled={view.suspended && view.muted}
               aria-pressed={view.muted}
               onClick={() => call.mute()}
             >
@@ -367,15 +385,13 @@ function Visit() {
               <button
                 onClick={() => {
                   call.leave();
-                  void window
-                    .contactTrial('forget')
-                    .then(() =>
-                      set({
-                        status: 'Group forgotten',
-                        peers: [],
-                        ended: true,
-                      }),
-                    );
+                  void window.contactTrial('forget').then(() =>
+                    set({
+                      status: 'Group forgotten',
+                      peers: [],
+                      ended: true,
+                    }),
+                  );
                 }}
               >
                 Forget and leave

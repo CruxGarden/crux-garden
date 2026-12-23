@@ -417,7 +417,11 @@ C.Popup {
             if (television) {
                 if (!panel.host.active) panel.reviewingInstall=false
                 else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
-                panel.followTVState()
+                // A window switch while browsing must not turn the next OK
+                // into Open or Play. An actual client exit still restores the title.
+                const browsing=panel.listing && panel.tvReady &&
+                    (tvGames.focus || scan.focus || action.focus || options.itemAt(panel.current)?.focus)
+                if (!browsing) panel.followTVState()
                 if (panel.host.active && panel.opened) Qt.callLater(view.revealFocus)
                 return
             }
@@ -958,6 +962,7 @@ C.Popup {
                             Keys.onDownPressed:incrementCurrentIndex()
                             Keys.onLeftPressed:panel.choose(panel.current)
                             Keys.onBackPressed:e=>{ if (!e.isAutoRepeat) panel.choose(panel.current) }
+                            Keys.onEscapePressed:e=>{ if (!e.isAutoRepeat) panel.choose(panel.current) }
                             Keys.onReturnPressed:e=>{ if (!e.isAutoRepeat) play() }
                             Keys.onEnterPressed:e=>{ if (!e.isAutoRepeat) play() }
                             Keys.onSelectPressed:e=>{ if (!e.isAutoRepeat) play() }

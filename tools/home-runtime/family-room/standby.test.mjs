@@ -10,6 +10,7 @@ async function family(t, choices, policy = 'Hosted') {
   const pages = [];
   for (const [i, approve] of choices.entries()) {
     const page = await trial.participant(['Rowan', 'Fern', 'Ash'][i]);
+    if (i === 2) await click(page, 'Test mic off');
     await click(page, policy);
     if (approve) await click(page, 'Allow Willow to take over');
     await click(page, i === 1 ? 'Join with video' : 'Audio only');

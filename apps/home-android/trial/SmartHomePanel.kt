@@ -44,6 +44,7 @@ internal class SmartHomePanel(
 
     private fun erase(message: String) {
         serial++
+        accessCheck.cancel()
         removeCallbacks(poll)
         removeCallbacks(expired)
         closeReview()
@@ -86,6 +87,11 @@ internal class SmartHomePanel(
             }
         }
         val upload = if (proposal != null) gyro.beginReview(until) else null
+        val denied = (if (write) "Change unconfirmed. " else "") +
+            "Share devices with this phone in Devices on Home."
+        if (write || proposal != null) {
+            watchAccess(PendingGrant.Devices(until, if (write) null else revision)) { erase(denied) }
+        }
         Thread {
             val result = runCatching {
                 owner.call("/api/lights", input, upload).also {
@@ -101,6 +107,7 @@ internal class SmartHomePanel(
             }
             host.runOnUiThread {
                 if (!active || ticket != serial || host.isFinishing || host.isDestroyed) return@runOnUiThread
+                accessCheck.cancel()
                 busy = false
                 refresh.isEnabled = true
                 result.onFailure {
@@ -114,8 +121,7 @@ internal class SmartHomePanel(
                         return@runOnUiThread
                     }
                     erase(when ((it as? HomeLink.Failure)?.status) {
-                        403 -> (if (write) "Change unconfirmed. " else "") +
-                            "Share devices with this phone in Devices on Home."
+                        401, 403 -> denied
                         400, 409 -> "Devices changed or unavailable. Refresh and review before trying again."
                         else -> if (write) "Change unconfirmed. Refresh to check the device."
                                 else "Home unavailable. Check your connection and refresh."

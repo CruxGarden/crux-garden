@@ -8,7 +8,13 @@ export function synthetic(id, video) {
   tone.frequency.value = 200 + id.charCodeAt(0);
   gain.gain.value = 0.015;
   tone.connect(gain).connect(out);
-  tone.start();
+  // A silent track keeps the transport stable without starting the test
+  // source. Only a separate microphone decision may produce a signal.
+  let started = false;
+  function enableAudio() {
+    if (!started) tone.start();
+    started = true;
+  }
   const stream = out.stream;
   let timer;
   if (video) {
@@ -39,10 +45,11 @@ export function synthetic(id, video) {
   }
   return {
     stream,
+    enableAudio,
     stop() {
       stream.getTracks().forEach((t) => t.stop());
       clearInterval(timer);
-      tone.stop();
+      if (started) tone.stop();
       void ctx.close();
     },
   };

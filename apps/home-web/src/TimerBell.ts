@@ -61,6 +61,7 @@ export function watchCalendar(token: string, refresh: () => void) {
 export function useTimerBell(token: string) {
   const audio = useRef<AudioContext | null>(null);
   const armed = useRef(new Map<string, number>());
+  const listeningSince = useRef(0);
   const deadline = useRef<number | undefined>(undefined);
   const [enabled, setEnabled] = useState(false);
 
@@ -115,6 +116,7 @@ export function useTimerBell(token: string) {
           if (audio.current !== context) return;
           if (!lock) throw new Error('busy');
           const now = Date.now();
+          listeningSince.current = now;
           for (const [id, at] of armed.current)
             if (at <= now) armed.current.delete(id);
           await new Promise<void>((resolve) => {
@@ -177,7 +179,13 @@ export function useTimerBell(token: string) {
     for (const timer of timers) {
       const tracked = armed.current.get(timer.id) === timer.at;
       if (!timer.due) {
-        if (timer.at > now || tracked) next.set(timer.id, timer.at);
+        // A pending reply may cross a short remote timer's deadline.
+        // Check again only if this tab already held the sound lock then.
+        const late =
+          active() &&
+          timer.at > listeningSince.current &&
+          now - timer.at <= 15000;
+        if (timer.at > now || tracked || late) next.set(timer.id, timer.at);
       } else if (tracked && now >= timer.at && now - timer.at <= 15000) {
         due.push({ id: timer.id, at: timer.at });
       }

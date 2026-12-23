@@ -256,17 +256,27 @@ export function session(invitation, update) {
   }
   connect();
   return {
-    join(capture, policy, allowBackup = false) {
+    join(capture, policy, allowBackup = false, microphone = false) {
       if (ended || source || !state.id) return;
       source = capture(state.id);
       const video = source.stream.getVideoTracks().length > 0;
       watchControl();
-      patch({ stream: source.stream, status: 'Joining', changing: true });
+      const muted = microphone !== true;
+      setStreamMuted(source.stream, muted);
+      if (!muted) source.enableAudio();
+      patch({
+        stream: source.stream,
+        muted,
+        status: 'Joining',
+        changing: true,
+      });
       approvedBackup = allowBackup === true && !!backupUrl;
       send({ type: 'join', video, policy, approvedBackup });
     },
     mute() {
+      if (ended || !source || (deadline && state.muted)) return;
       const muted = !state.muted;
+      if (!muted) source.enableAudio();
       setStreamMuted(source.stream, muted, !!deadline);
       patch({ muted });
     },

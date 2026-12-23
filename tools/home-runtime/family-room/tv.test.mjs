@@ -55,7 +55,7 @@ test('remote consent requires a fresh activation and arrows follow the invitatio
   assert.equal(await page.locator('video').count(), 0);
   await remote(page, 'Select');
   await connected(page, 1);
-  await focused(page, 'Mute');
+  await focused(page, 'Unmute');
   assert.equal(
     await page
       .locator('video')
@@ -65,7 +65,7 @@ test('remote consent requires a fresh activation and arrows follow the invitatio
   await page.keyboard.down('Enter');
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
-  await focused(page, 'Unmute');
+  await focused(page, 'Mute');
   await remote(page, 'BrowserBack');
   await page.getByText('Visit ended').waitFor();
   assert.equal(await page.locator('video').count(), 0);
@@ -80,7 +80,7 @@ test('remote focus survives a route change, arrival and removal without targetin
     await p.locator('#decline').waitFor();
     await press(p, 'ArrowRight', 'ArrowRight', 'Enter');
     await connected(p, size);
-    await focused(p, 'Mute');
+    await focused(p, 'Unmute');
     return p;
   }
   const owner = await join('Rowan', 1);
@@ -90,7 +90,7 @@ test('remote focus survives a route change, arrival and removal without targetin
   await focused(owner, 'Birch'); // Current route Direct is disabled.
   await press(owner, 'Enter');
   await owner.locator('main[data-host="Birch"]').waitFor();
-  await focused(owner, 'Mute');
+  await focused(owner, 'Unmute');
   await press(owner, 'ArrowRight', 'Enter', 'ArrowUp');
   await focused(owner, 'Remove Birch');
   const third = await join('Willow', 3);
@@ -127,4 +127,42 @@ test('wrapped invitation keeps the video option separate and Back exits without 
   assert.equal(await page.locator('[role=status]:focus').count(), 1);
   assert.equal(trial.room.members.size, 0);
   assert.deepEqual(trial.errors, []);
+});
+
+test('video consent alone never starts the test mic, even on a later route', async (t) => {
+  const trial = await openTrial();
+  t.after(() => trial.close());
+  const page = await trial.participant('Rowan');
+  const guest = await trial.participant('Fern');
+  await page.evaluate(() => {
+    const start = OscillatorNode.prototype.start;
+    window.started = 0;
+    OscillatorNode.prototype.start = function (...args) {
+      window.started++;
+      return start.apply(this, args);
+    };
+  });
+  await page.getByText('Join with video').click();
+  await connected(page, 1);
+  const audio = () =>
+    page.evaluate(() => [
+      window.started,
+      document.querySelector('video').srcObject.getAudioTracks()[0].enabled,
+    ]);
+  assert.deepEqual(await audio(), [0, false]);
+  await guest.getByRole('button', { name: 'Audio only', exact: true }).click();
+  await connected(page, 2);
+  await page.getByRole('button', { name: 'Willow', exact: true }).click();
+  await page.locator('main[data-host=Willow]').waitFor();
+  await connected(page, 2);
+  assert.deepEqual(await audio(), [0, false]);
+  await focused(page, 'Unmute');
+  await remote(page, 'Select', true);
+  assert.deepEqual(await audio(), [0, false]);
+  await remote(page, 'Select');
+  await focused(page, 'Mute');
+  assert.deepEqual(await audio(), [1, true]);
+  await remote(page, 'Select');
+  await focused(page, 'Unmute');
+  assert.deepEqual(await audio(), [1, false]);
 });

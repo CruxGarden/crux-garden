@@ -1,0 +1,263 @@
+// Synthetic Home contacts only. The directory locates the endpoints. Each
+// service checks every other endpoint itself, before and after code review.
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  X509Certificate,
+} from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { connect, createServer } from 'node:tls';
+import forge from 'node-forge';
+import { createContact } from './contacts.mjs';
+
+const host = '127.0.0.1';
+const tlsOptions = { minVersion: 'TLSv1.3', rejectUnauthorized: true };
+function identity(id) {
+  const { publicKey, privateKey: key } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+    privateKeyEncoding: { format: 'pem', type: 'pkcs8' },
+    publicKeyEncoding: { format: 'pem', type: 'spki' },
+  });
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(publicKey);
+  cert.serialNumber = '01' + randomBytes(15).toString('hex');
+  cert.validity.notBefore = new Date(Date.now() - 60000);
+  cert.validity.notAfter = new Date(Date.now() + 86400000);
+  const subject = [{ name: 'commonName', value: 'Trial ' + id }];
+  cert.setSubject(subject);
+  cert.setIssuer(subject);
+  cert.setExtensions([
+    { name: 'basicConstraints', cA: false },
+    { name: 'keyUsage', digitalSignature: true },
+    { name: 'extKeyUsage', serverAuth: true, clientAuth: true },
+    { name: 'subjectAltName', altNames: [{ type: 7, ip: host }] },
+  ]);
+  cert.sign(forge.pki.privateKeyFromPem(key), forge.md.sha256.create());
+  return { key, cert: forge.pki.certificateToPem(cert) };
+}
+
+function pin(cert) {
+  return new X509Certificate(cert).fingerprint256;
+}
+
+// Only the restart fixture supplies a disposable private directory. Never
+// store a call key, contact code, session credential or media permission.
+function profile(id, directory) {
+  const path = directory && join(directory, 'trial.json');
+  const data =
+    path && existsSync(path)
+      ? JSON.parse(readFileSync(path, 'utf8'))
+      : { id, tls: identity(id), known: {} };
+  if (data.id !== id) throw Error('Unexpected test Home');
+  function save(known) {
+    if (path) {
+      writeFileSync(path + '.new', JSON.stringify({ ...data, known }), {
+        mode: 0o600,
+        flag: 'wx',
+      });
+      renameSync(path + '.new', path);
+    }
+    data.known = known;
+  }
+  if (path && !existsSync(path)) save({});
+  return { data, save };
+}
+
+// A pinned peer sends exactly one bounded public card and closes. No remote
+// request can trigger confirmation, mutate contacts or ask for a signature.
+async function fetchCard(tls, peer) {
+  const socket = connect({
+    ...tlsOptions,
+    ...tls,
+    host,
+    port: peer.port,
+    ca: peer.cert,
+  });
+  const timeout = setTimeout(
+    () => socket.destroy(Error('Contact timed out')),
+    4000,
+  );
+  try {
+    await once(socket, 'secureConnect');
+    if (socket.getPeerCertificate().fingerprint256 !== peer.fingerprint)
+      throw Error('Unknown contact');
+    let bytes = 0;
+    const parts = [];
+    for await (const chunk of socket) {
+      bytes += chunk.length;
+      if (bytes > 1024) throw Error('Contact too large');
+      parts.push(chunk);
+    }
+    const card = JSON.parse(Buffer.concat(parts).toString('utf8'));
+    if (card.id !== peer.id || typeof card.key !== 'string')
+      throw Error('Unexpected contact');
+    const signingKey = createPublicKey(card.key);
+    if (
+      signingKey.asymmetricKeyType !== 'ed25519' ||
+      signingKey.export({ type: 'spki', format: 'pem' }) !== card.key
+    )
+      throw Error('Invalid call key');
+    return card;
+  } finally {
+    clearTimeout(timeout);
+    socket.destroy();
+  }
+}
+
+export async function contactLink(id, gateways, directory) {
+  const { data, save } = profile(id, directory);
+  const home = createContact(id);
+  let peers,
+    reviewed,
+    confirmed = false,
+    ready = false,
+    closed = false;
+  const server = createServer(
+    {
+      ...tlsOptions,
+      ...data.tls,
+      requestCert: true,
+      ca: [],
+      handshakeTimeout: 4000,
+    },
+    (socket) => {
+      socket.on('error', () => socket.destroy());
+      if (
+        closed ||
+        !peers?.some(
+          (p) =>
+            p.id !== id &&
+            p.fingerprint === socket.getPeerCertificate().fingerprint256,
+        )
+      )
+        return socket.destroy();
+      socket.end(JSON.stringify(card()));
+    },
+  );
+  server.maxConnections = 16;
+  const sockets = new Set();
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
+  server.listen(0, host);
+  await once(server, 'listening');
+  const address = { id, cert: data.tls.cert, port: server.address().port };
+  function card() {
+    return { id, key: home.pin, approval: confirmed ? reviewed.digest : null };
+  }
+  function configure(contacts) {
+    if (closed || peers || contacts.length < 2 || contacts.length > 8)
+      throw Error('Invalid directory');
+    const entries = contacts.map(({ id, cert, port }) => ({
+      id,
+      cert,
+      port,
+      fingerprint: pin(cert),
+    }));
+    if (
+      new Set(entries.map((p) => p.fingerprint)).size !== entries.length ||
+      new Set(entries.map((p) => p.id)).size !== entries.length ||
+      !entries.some(
+        (p) =>
+          p.id === id && p.cert === address.cert && p.port === address.port,
+      ) ||
+      entries.some(
+        (p) =>
+          !/^[A-Za-z]{1,32}$/.test(p.id) ||
+          !Number.isInteger(p.port) ||
+          p.port <= 0 ||
+          p.port > 65535 ||
+          (Object.hasOwn(data.known, p.id) &&
+            data.known[p.id] !== p.fingerprint),
+      )
+    )
+      throw Error('Contact changed');
+    server.setSecureContext({
+      ...tlsOptions,
+      ...data.tls,
+      ca: entries.filter((p) => p.id !== id).map((p) => p.cert),
+    });
+    peers = entries;
+  }
+  async function collect() {
+    if (closed || !peers) throw Error('Contact unavailable');
+    const cards = await Promise.all(
+      peers.map((p) => (p.id === id ? card() : fetchCard(data.tls, p))),
+    );
+    if (closed || new Set(cards.map((c) => c.key)).size !== peers.length)
+      throw Error('Contact unavailable');
+    const roster = cards.map((c) => [c.id, c.key]);
+    const digest = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'Visit family v2',
+          gateways,
+          peers.map((p) => p.fingerprint),
+          roster,
+        ]),
+      )
+      .digest();
+    return {
+      cards,
+      roster,
+      digest: digest.toString('hex'),
+      code: String(digest.readUInt32BE() % 1_000_000_000)
+        .padStart(9, '0')
+        .match(/.../g)
+        .join(' '),
+    };
+  }
+  async function review() {
+    if (reviewed) throw Error('Already reviewed');
+    reviewed = await collect();
+    return { roster: reviewed.roster, code: reviewed.code };
+  }
+  function confirm(code) {
+    if (closed || !reviewed || confirmed || code !== reviewed.code)
+      return false;
+    confirmed = true;
+    return true;
+  }
+  async function seal() {
+    if (!confirmed || ready || closed) throw Error('Missing confirmation');
+    const { cards, digest } = await collect();
+    if (
+      !confirmed ||
+      closed ||
+      digest !== reviewed.digest ||
+      cards.some((c) => c.approval !== digest)
+    )
+      throw Error('Group approval incomplete');
+    // A new invitation never replaces contacts outside this visit.
+    const known = { ...data.known };
+    for (const peer of peers)
+      if (peer.id !== id) known[peer.id] = peer.fingerprint;
+    save(known);
+    ready = true;
+    return true;
+  }
+  function prove(url, nonce, request) {
+    return ready && !closed && gateways.includes(url)
+      ? home.prove(url, nonce, request)
+      : null;
+  }
+  function close() {
+    if (closed) return;
+    closed = true;
+    for (const socket of sockets) socket.destroy();
+    return new Promise((resolve) => server.close(resolve));
+  }
+  function forget() {
+    confirmed = ready = false;
+    const known = { ...data.known };
+    for (const peer of peers ?? []) delete known[peer.id];
+    save(known);
+    return close();
+  }
+  return { address, configure, review, confirm, seal, prove, forget, close };
+}
