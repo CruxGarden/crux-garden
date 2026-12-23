@@ -17,7 +17,10 @@ async function setup(t) {
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   });
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({
+    // Match the other headless visit fixtures without granting media access.
+    permissions: ['local-network-access'],
+  });
   page.setDefaultTimeout(5000);
   await page.route('**/*', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<body></body>' }),
@@ -45,6 +48,25 @@ async function setup(t) {
     };
   });
   return page;
+}
+
+async function finishPair(page) {
+  // Like GardenVisit, observe the peer events. Closing a stalled connection
+  // can leave setRemoteDescription pending even after the 30s error event.
+  await page.evaluate(() => {
+    void a.peer.finish(b.events[0].value);
+  });
+  const outcome = await page.waitForFunction(
+    () => {
+      const states = [a, b].map((p) => p.events.at(-1).state);
+      if (states.includes('error') || states.every((s) => s === 'compare'))
+        return states;
+    },
+    undefined,
+    { timeout: 32000 },
+  );
+  // Only report state names. The event values may contain private codes.
+  assert.deepEqual(await outcome.jsonValue(), ['compare', 'compare']);
 }
 
 test('a silent family relay does not prevent a direct visit', async (t) => {
@@ -76,11 +98,8 @@ test('a silent family relay does not prevent a direct visit', async (t) => {
   await page.evaluate(async () => {
     window.b = makePeer();
     await b.peer.start(a.events[0].value);
-    await a.peer.finish(b.events[0].value);
   });
-  await page.waitForFunction(() =>
-    [a, b].every((p) => p.events.at(-1).state === 'compare'),
-  );
+  await finishPair(page);
   assert.deepEqual(
     await page.evaluate(() => b.pc.getConfiguration().iceServers),
     [],
@@ -127,7 +146,6 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
     a.peer.confirm(); // Before the digits are available, this must do nothing.
     await a.peer.start();
     await b.peer.start(a.events[0].value);
-    await a.peer.finish(b.events[0].value);
     window.signal = (value) => {
       Object.defineProperty(a.pc, 'connectionState', {
         value,
@@ -136,9 +154,7 @@ test('confirmation is deliberate and a short outage preserves the same visit', a
       a.pc.dispatchEvent(new Event('connectionstatechange'));
     };
   });
-  await page.waitForFunction(() =>
-    [a, b].every((p) => p.events.at(-1).state === 'compare'),
-  );
+  await finishPair(page);
   // Exchanging the digits privately can take longer than finding a route.
   await page.clock.fastForward(31000);
   const digits = await page.evaluate(() => a.events.at(-1).value);
@@ -187,11 +203,8 @@ async function textPair(t, legacy = false) {
     window.b = makePeer();
     await a.peer.start();
     await b.peer.start(offer(a.events[0].value));
-    await a.peer.finish(b.events[0].value);
   }, legacy);
-  await page.waitForFunction(() =>
-    [a, b].every((p) => p.events.at(-1).state === 'compare'),
-  );
+  await finishPair(page);
   await page.evaluate(() => {
     a.peer.confirm();
     b.peer.confirm();

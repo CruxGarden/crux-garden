@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import WebSocket from 'ws';
+import { startTrial } from './server.mjs';
+import { openTrial } from './trial.mjs';
+
+async function until(fn) {
+  for (let i = 0; i < 300; i++) {
+    if (fn()) return;
+    await delay(20);
+  }
+  assert.fail('Signaling did not settle');
+}
+
+async function holdResume(trial, guest, id) {
+  // Hold just the reconnect handshake. Browser sockets to the media server stay live.
+  await guest.evaluate(() => {
+    window.release = null;
+    window.source = document.querySelector('video').srcObject;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (this.url.endsWith('/room') && JSON.parse(data).resume) {
+        window.release = () => send.call(this, data);
+        WebSocket.prototype.send = send;
+        return;
+      }
+      return send.call(this, data);
+    };
+  });
+  trial.disconnect(id);
+  await guest.waitForFunction(() => !!window.release);
+}
+
+test(
+  'lost control pauses outbound tracks and resumes the same call without widening consent',
+  { timeout: 60000 },
+  async (t) => {
+    const trial = await openTrial();
+    t.after(() => trial.close());
+    const click = (p, name) =>
+      p.getByRole('button', { name, exact: true }).click();
+    const owner = await trial.participant('Rowan');
+    const guest = await trial.participant('Fern');
+    const third = await trial.participant('Ash');
+    await click(owner, 'Hosted');
+    await click(owner, 'Audio only');
+    await click(guest, 'Join with video');
+    await click(third, 'Audio only');
+    for (const p of [owner, guest, third])
+      await p.waitForFunction(
+        () =>
+          document.querySelectorAll('video').length === 3 &&
+          document
+            .querySelector('[role=status]')
+            .textContent.startsWith('Connected'),
+      );
+    await click(guest, 'Mute');
+    const before = trial.room.current.epoch;
+    await holdResume(trial, guest, 'Fern');
+    assert.ok(
+      await guest.evaluate(() =>
+        window.source.getTracks().every((t) => !t.enabled),
+      ),
+    );
+    await guest.evaluate(() => window.release());
+    await guest.getByText(/^Connected/).waitFor();
+    assert.equal(trial.room.current.epoch, before);
+    await owner
+      .locator('video[aria-label="Fern"]')
+      .evaluate(
+        (v) =>
+          new Promise((resolve) =>
+            v.requestVideoFrameCallback(() => resolve()),
+          ),
+      );
+    assert.ok(
+      await guest.evaluate(
+        () =>
+          window.source === document.querySelector('video').srcObject &&
+          !window.source.getAudioTracks()[0].enabled &&
+          window.source.getVideoTracks()[0].enabled,
+      ),
+    );
+    await click(owner, 'Direct');
+    await owner.getByText(/No permitted connection/).waitFor();
+    await click(owner, 'Willow');
+    await guest.locator('main[data-host=Willow]').waitFor();
+    assert.ok(
+      await guest.evaluate(() => !window.source.getAudioTracks()[0].enabled),
+    );
+    // Losing the old media host during the interruption must force
+    // a fresh route, even if one participant still sees the old stream.
+    await holdResume(trial, guest, 'Fern');
+    const old = trial.hosts.find((h) => h.id === 'Willow');
+    process.kill(old.pid, 'SIGKILL');
+    await old.closed;
+    await guest.evaluate(() => window.release());
+    for (const p of [owner, guest, third])
+      await p.locator('main[data-host=Birch]').waitFor();
+    assert.ok(
+      await guest.evaluate(() => !window.source.getAudioTracks()[0].enabled),
+    );
+
+    await holdResume(trial, guest, 'Fern');
+    await click(owner, 'Manage people');
+    await click(owner, 'Remove Fern');
+    await until(() => !trial.room.members.has('Fern'));
+    await guest.evaluate(() => window.release());
+    await guest.getByText('Invitation closed').waitFor();
+    for (const p of [owner, third])
+      await p.waitForFunction(
+        () =>
+          document.querySelector('main')?.dataset.host === 'Birch' &&
+          document.querySelectorAll('video').length === 2 &&
+          !document.querySelector('video[aria-label="Fern"]'),
+      );
+    assert.ok(
+      await guest.evaluate(() =>
+        window.source.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
+  'a direct visit releases all tracks when control cannot return',
+  { timeout: 30000 },
+  async (t) => {
+    const trial = await openTrial();
+    t.after(() => trial.close());
+    const p = await trial.participant('Rowan');
+    await p.getByRole('button', { name: 'Direct', exact: true }).click();
+    await p.getByRole('button', { name: 'Audio only' }).click();
+    await p.getByText(/^Connected/).waitFor();
+    await holdResume(trial, p, 'Rowan');
+    await p.getByText('Connection closed').waitFor();
+    await until(() => !trial.room.members.size);
+    assert.ok(
+      await p.evaluate(() =>
+        window.source.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
+  'only the disconnected seat can use a resume grant once and a normal exit revokes it',
+  { timeout: 20000 },
+  async (t) => {
+    const trial = await startTrial();
+    t.after(() => trial.close());
+    const id = 'Rowan';
+    async function open() {
+      const ws = new WebSocket(
+        trial.origin.replace('http://', 'ws://') + '/room',
+        { origin: trial.origin },
+      );
+      await once(ws, 'open');
+      return ws;
+    }
+    async function exchange(ws, msg, expected) {
+      const response = once(ws, 'message');
+      ws.send(JSON.stringify(msg));
+      const value = JSON.parse((await response)[0]);
+      assert.equal(value.type, expected);
+      return value;
+    }
+    async function denied(msg) {
+      const ws = await open();
+      const closed = once(ws, 'close');
+      ws.send(JSON.stringify(msg));
+      assert.equal((await closed)[0], 4003);
+    }
+    const a = await open();
+    const invitation = trial.invite(id);
+    await exchange(a, { invitation }, 'invited');
+    const first = await exchange(
+      a,
+      { type: 'join', video: false, policy: 'Direct' },
+      'granted',
+    );
+    const reconnect = { id, resume: first.resume };
+    await denied(reconnect);
+    trial.disconnect(id);
+    await once(a, 'close');
+    await denied({ invitation });
+    await denied({ ...reconnect, id: 'Fern' });
+    const b = await open();
+    const second = await exchange(
+      b,
+      { ...reconnect, video: true, policy: 'Hosted' },
+      'granted',
+    );
+    assert.ok(!!second.resume && second.resume !== first.resume);
+    assert.equal(trial.room.members.get(id).video, false);
+    assert.deepEqual(trial.room.members.get(id).allowed, []);
+    trial.disconnect(id);
+    await once(b, 'close');
+    await denied(reconnect);
+    const c = await open();
+    const third = await exchange(c, { id, resume: second.resume }, 'granted');
+    c.close(1000);
+    await until(() => !trial.room.members.size);
+    await denied({ id, resume: third.resume });
+  },
+);
+
+test(
+  'a silent signaling path cannot leave a live source running indefinitely',
+  { timeout: 30000 },
+  async (t) => {
+    const trial = await openTrial();
+    t.after(() => trial.close());
+    const p = await trial.participant('Rowan');
+    await p.getByRole('button', { name: 'Audio only' }).click();
+    await p.getByText(/^Connected/).waitFor();
+    // Simulate a read path that silently stops delivering the control heartbeat.
+    await p.evaluate(() => {
+      window.source = document.querySelector('video').srcObject;
+      const parse = JSON.parse;
+      JSON.parse = function (data, ...args) {
+        const message = parse.call(JSON, data, ...args);
+        return message?.type === 'ping' ? {} : message;
+      };
+    });
+    await p.getByText('Connection closed').waitFor();
+    assert.ok(
+      await p.evaluate(() =>
+        window.source.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    await until(() => trial.room.members.size === 0);
+    assert.deepEqual(trial.errors, []);
+  },
+);

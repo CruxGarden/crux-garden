@@ -30,6 +30,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 23 · Source consent on a short console.** The [owner helper](../../os/poc/approve-client) wraps the warning and source URL and reserves room for the answer. Reject the change if the screen cannot show the complete prompt before typing or can no longer fit it afterward. The [terminal tests](../../os/poc/test_approve_client.py) cover a narrow console and a resize. Keep the later app review separate.
+
 **December 23 · Fresh owner input.** The [owner review](../../os/poc/approve-client) discards queued input before each page and the third-party source prompt. A paste that advances the review must not also approve installation. Check a fresh typed approval and cancellation on a [disposable terminal](../../os/poc/test_approve_client.py).
 
 **December 23 · Selecting the app.** The authenticated owner can use Up, Down and Enter or an app number and Enter on the [private console](../../os/poc/approve-client). Enter starts on Cancel. Discard buffered picker input before the typed confirmations. The [terminal tests](../../os/poc/test_approve_client.py) cover cancellation, interruption, shortcuts and stale input. This uses terminal keys only. The shared Home session receives no privilege to inject keys or approve an installation.

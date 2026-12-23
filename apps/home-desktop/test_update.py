@@ -1,10 +1,13 @@
+import ctypes
 import hashlib
 import json
+import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import home_update as update
 
@@ -70,19 +73,60 @@ class UpdateTest(unittest.TestCase):
             update.install(path, True, "0.1.10", "0.1.9")
             invoke.assert_called_once_with(["sudo", "dnf", "downgrade", "-y", path], check=True)
 
+    def test_windows_fixed_file_version_without_powershell(self):
+        path = self.root / "Home setup Ω.exe"
+        signature, size = 0xFEEF04BD, 52
+
+        # VS_FIXEDFILEINFO with the file and product versions deliberately different.
+        def read_root(buffer, key, value, length):
+            self.assertEqual(key, "\\")
+            struct.pack_into("<6I", buffer, 4, signature, 0x10000, 1, 43210 << 16, 1, 9 << 16)
+            ctypes.cast(value, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.addressof(buffer) + 4
+            ctypes.cast(length, ctypes.POINTER(ctypes.c_uint))[0] = size
+            return True
+
+        with patch.object(ctypes, "WinDLL", create=True) as dll, \
+                patch.object(subprocess, "check_output", side_effect=subprocess.TimeoutExpired("powershell.exe", 30)):
+            api = dll.return_value
+            api.GetFileVersionInfoSizeW.return_value = 56
+            api.GetFileVersionInfoW.return_value = True
+            api.VerQueryValueW.side_effect = read_root
+            update.check_windows_version(path, "0.1.43210")
+            api.GetFileVersionInfoSizeW.assert_called_once_with(str(path), None)
+            self.assertRaisesRegex(ValueError, "does not match", update.check_windows_version, path, "0.1.9")
+            for signature, size in ((0, 52), (0xFEEF04BD, 32)):
+                self.assertRaisesRegex(ValueError, "Invalid", update.check_windows_version, path, "0.1.43210")
+            api.VerQueryValueW.side_effect = None
+            api.VerQueryValueW.return_value = False
+            self.assertRaises(ValueError, update.check_windows_version, path, "0.1.0")
+
+    def test_windows_installed_version_matches_registry(self):
+        registry = MagicMock()
+        values = {"DisplayVersion": "0.1.0", "InstallLocation": str(self.root)}
+        registry.QueryValueEx.side_effect = lambda key, name: (values[name], 1)
+        with patch.dict(sys.modules, winreg=registry), \
+                patch.object(update, "windows_file_version", return_value="0.1.0.0") as query:
+            self.assertEqual(update.installed("exe"), "0.1.0")
+            query.assert_called_once_with(self.root / "bin" / "crux-home.exe")
+            query.return_value = "0.1.9.0"
+            self.assertRaisesRegex(ValueError, "does not match", update.installed, "exe")
+
     def test_windows_version_before_setup(self):
         path = self.root / "Home.exe"
-        with patch.object(subprocess, "check_output", return_value="0.1.8.0\n") as query, \
+        with patch.object(update, "windows_file_version", return_value="0.1.8.0") as query, \
                 patch.object(subprocess, "run") as invoke:
             self.assertRaisesRegex(ValueError, "Windows", update.install, path, False, "0.1.8", "0.1.9")
             invoke.assert_not_called()
-            query.return_value = "0.1.9.0\n"
+            query.return_value = "0.1.9.1"
+            self.assertRaisesRegex(ValueError, "Windows", update.install, path, False, "0.1.8", "0.1.9")
+            invoke.assert_not_called()
+            query.return_value = "0.1.9.0"
             update.install(path, False, "0.1.8", "0.1.9")
             self.assertIn("Get-AuthenticodeSignature", invoke.call_args_list[0].args[0][-1])
             self.assertEqual(invoke.call_args.args[0][0], path)
 
     def test_windows_signature_failure_stops_setup(self):
-        with patch.object(subprocess, "check_output", return_value="0.1.9.0"), \
+        with patch.object(update, "windows_file_version", return_value="0.1.9.0"), \
                 patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "powershell")) as invoke:
             self.assertRaises(subprocess.CalledProcessError, update.install,
                               self.root / "Home.exe", True, "0.1.10", "0.1.9")

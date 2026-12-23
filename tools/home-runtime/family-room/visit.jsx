@@ -208,7 +208,11 @@ function Visit() {
                 key={id}
                 id={id}
                 stream={stream}
-                remove={view.owner && manage ? () => call.remove(id) : null}
+                remove={
+                  view.owner && manage && !view.suspended
+                    ? () => call.remove(id)
+                    : null
+                }
               />
             ))}
           </div>

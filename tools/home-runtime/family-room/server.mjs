@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import { SupervisedRoom } from './supervisor.mjs';
 import { startHost } from './host.mjs';
 
@@ -87,14 +87,25 @@ export async function startTrial() {
     );
   });
   const room = new SupervisedRoom(hosts, () => {
-    for (const ws of sessions.values()) ws.close(1011);
+    for (const seat of sessions.values()) end(seat, 1011);
   });
+  function end(seat, code) {
+    if (!seat || sessions.get(seat.id) !== seat) return;
+    sessions.delete(seat.id);
+    clearTimeout(seat.timer);
+    seat.resume = null;
+    for (const [token, prior] of tickets)
+      if (prior.id === seat.id) tickets.delete(token);
+    room.leave(seat.id);
+    seat.ws?.close(code);
+  }
   let address;
   let closed = false;
   async function close() {
     if (closed) return;
     closed = true;
     const stopping = room.close();
+    for (const seat of sessions.values()) end(seat, 1001);
     for (const sock of sockets.clients) sock.terminate();
     sockets.close();
     server.close();
@@ -137,53 +148,110 @@ export async function startTrial() {
     )
       return socket.destroy();
     sockets.handleUpgrade(req, socket, head, (ws) => {
-      let id;
-      const send = (message) => {
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
-      };
+      let seat, pulse, lastReply;
+      function reject() {
+        if (seat?.ws === ws) end(seat, 4003);
+        else ws.close(4003);
+      }
+      function grant(keptEpoch = null) {
+        // Application replies also detect a frozen tab whose TCP socket
+        // still responds to WebSocket protocol pings.
+        lastReply = performance.now();
+        pulse = setInterval(() => {
+          // A silent peer must not start another grace period forever.
+          if (performance.now() - lastReply >= 8000) return end(seat, 4008);
+          seat.send({ type: 'ping' });
+        }, 2000);
+        seat.resume = randomBytes(32).toString('base64url');
+        seat.send({ type: 'granted', resume: seat.resume, keptEpoch });
+      }
       const timeout = setTimeout(() => ws.terminate(), 5000);
-      ws.on('close', () => {
+      ws.on('close', (code) => {
         clearTimeout(timeout);
-        if (id && sessions.get(id) === ws) {
-          sessions.delete(id);
-          room.leave(id);
-        }
+        clearInterval(pulse);
+        if (seat?.ws !== ws) return;
+        if (code !== 1006 || !seat.resume || !room.members.has(seat.id))
+          return end(seat, 1000);
+        // Only a broken transport gets a grace period. A departure or
+        // removal revokes the seat immediately, including during the gap.
+        seat.ws = null;
+        seat.expires = performance.now() + 5000;
+        seat.timer = setTimeout(() => end(seat, 4003), 5000);
       });
       ws.on('error', () => ws.terminate());
       ws.on('message', (data, binary) => {
         try {
-          if (binary || ws.readyState !== ws.OPEN) return ws.terminate();
+          if (binary || ws.readyState !== ws.OPEN || room.stopped)
+            return reject();
           const msg = JSON.parse(data);
-          if (!id) {
+          if (!seat) {
+            clearTimeout(timeout);
+            if (msg.resume !== undefined) {
+              const prior = sessions.get(msg.id);
+              if (
+                !prior ||
+                prior.ws ||
+                !prior.resume ||
+                prior.resume !== msg.resume ||
+                performance.now() >= prior.expires ||
+                !room.members.has(msg.id)
+              )
+                return reject();
+              seat = prior;
+              clearTimeout(seat.timer);
+              seat.ws = ws;
+              const keep =
+                !!room.current &&
+                room.current.epoch === msg.epoch &&
+                room.current.ids.includes(seat.id);
+              grant(keep ? room.current.epoch : null);
+              // Never replay missed grants, signals or actions. Fence any
+              // pending switch and start fresh if the route changed.
+              if (keep) room.restore();
+              else room.invalidate();
+              return;
+            }
             const invite = tickets.get(msg.invitation);
             if (
               !invite ||
               Date.now() >= invite.expiry ||
               sessions.has(invite.id)
             )
-              return ws.close(4003);
+              return reject();
             tickets.delete(msg.invitation);
-            clearTimeout(timeout);
-            id = invite.id;
-            sessions.set(id, ws);
-            send({ type: 'invited', id, owner: id === names[0] });
-          } else if (sessions.get(id) !== ws) {
-            ws.close(4003);
+            const id = invite.id;
+            seat = {
+              id,
+              ws,
+              send(message) {
+                if (this.ws?.readyState === WebSocket.OPEN)
+                  this.ws.send(JSON.stringify(message));
+              },
+            };
+            sessions.set(id, seat);
+            seat.send({ type: 'invited', id, owner: id === names[0] });
+            return;
+          }
+          const { id } = seat;
+          if (seat.ws !== ws || sessions.get(id) !== seat) return reject();
+          if (msg.type === 'pong') {
+            lastReply = performance.now();
           } else if (msg.type === 'join') {
             if (
               typeof msg.video !== 'boolean' ||
               !['Auto', 'Direct', 'Hosted'].includes(msg.policy)
             )
-              return ws.close(4003);
+              return reject();
             const joined = room.join({
               id,
               video: msg.video,
-              send,
+              send: (message) => seat.send(message),
               owner: id === names[0],
               allowDirect: msg.policy !== 'Hosted',
               allowed: msg.policy === 'Direct' ? [] : hosts.map((h) => h.id),
             });
-            if (!joined) ws.close(4003);
+            if (!joined) return reject();
+            grant();
           } else if (
             msg.type === 'remove' &&
             id === names[0] &&
@@ -191,11 +259,10 @@ export async function startTrial() {
             room.members.has(msg.id) &&
             msg.id !== id
           ) {
-            room.leave(msg.id);
-            sessions.get(msg.id)?.close(4003);
+            end(sessions.get(msg.id), 4003);
           } else room.receive(id, msg);
         } catch {
-          ws.close(4003);
+          reject();
         }
       });
     });
@@ -208,5 +275,9 @@ export async function startTrial() {
     tickets.set(invitation, { id, expiry: Date.now() + 60000 });
     return invitation;
   }
-  return { origin, invite, room, hosts, close };
+  // Available to the in-process harness only.
+  function disconnect(id) {
+    sessions.get(id)?.ws?.terminate();
+  }
+  return { origin, invite, room, hosts, close, disconnect };
 }

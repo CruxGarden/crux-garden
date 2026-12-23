@@ -15,11 +15,22 @@ setLogLevel(LogLevel.silent);
 // Publish clones so disconnecting either room can never stop the other's
 // devices. Apply mic changes synchronously to all copies including pending ones.
 const copies = new WeakMap();
+const pausedCameras = new WeakSet();
 
-export function setStreamMuted(stream, muted) {
-  for (const track of stream.getAudioTracks()) track.enabled = !muted;
-  for (const copy of copies.get(stream) ?? []) {
-    for (const track of copy.getAudioTracks()) track.enabled = !muted;
+export function setStreamMuted(stream, muted, suspended = false) {
+  // Pause the source and every published copy together during control loss.
+  // Only the tracks the participant already chose can be resumed.
+  for (const source of [stream, ...(copies.get(stream) ?? [])]) {
+    for (const track of source.getAudioTracks())
+      track.enabled = !muted && !suspended;
+    for (const track of source.getVideoTracks()) {
+      if (suspended && track.enabled) {
+        pausedCameras.add(track);
+        track.enabled = false;
+      } else if (!suspended && pausedCameras.delete(track)) {
+        track.enabled = true;
+      }
+    }
   }
 }
 

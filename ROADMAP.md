@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family visits](#peer-to-peer-garden-connections).** A brief interruption can now reconnect to the same local gateway with the same consent. [TV setup](docs/adr/0112-tv-clients.md) refuses a clipped Flathub review. Recheck [Windows setup](docs/adr/0104-home-installation.md) and the [two-Home test](tools/home-runtime/peer-recovery.test.cjs) in GitHub after separate CI failures.
+
 **December 23 · [Family visits](#peer-to-peer-garden-connections).** The local group trial recovered from a crashed or frozen route controller. The invitation gateway still needs its own recovery path. Fixed duplicate [Calendar sounds](docs/adr/0104-home-installation.md) after late saves and made [TV exit instructions](docs/adr/0112-tv-clients.md) reachable above Resume on short screens.
 
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** The isolated WebRTC and LiveKit trial now runs with two through eight synthetic participants. Prove control recovery and private identity before enabling real people. The [USB walkthrough](docs/projects/os/first-install.md) covers a new PC from first download to a second boot from disk.
@@ -1658,6 +1660,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Signaling interruption](tools/home-runtime/family-room/reconnect.test.mjs).** The isolated trial now pauses outgoing media and gives an admitted participant five seconds to return. The next step is losing the gateway itself. Before another Garden can take over, require agreement about current members, exclusions, the permitted hosts and which controller can issue grants. Test a partition, a stale invitation and a removal just before takeover. If the survivors cannot agree, end the call safely.
 
 **December 23 · [Control recovery](tools/home-runtime/family-room/recovery.test.mjs).** Three synthetic clients kept the same call after a controller crash. The next allowed move, forwarding server loss and guest removal worked. The [remote navigation tests](tools/home-runtime/family-room/tv.test.mjs) cover wrapped buttons, repeated input and a disappearing guest. Next test a severed signaling connection. Require a fresh, authenticated session or a short-lived proof that belongs to the same participant. Reject replay and removal during the interruption. A replacement gateway on another Garden must be able to verify the latest roster before it can admit anyone.
 

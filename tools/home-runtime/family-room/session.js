@@ -4,7 +4,11 @@ import { connectDirect } from './mesh.js';
 // One participant, one capture lifetime, at most one audible route.
 // Candidate routes are verified offscreen, then swapped as a unit.
 export function session(invitation, update) {
-  const socket = new WebSocket('ws://' + location.host + '/room');
+  let socket, resume, retry, deadline, silence;
+  function watchControl() {
+    clearTimeout(silence);
+    silence = setTimeout(() => leave('Connection closed'), 6500);
+  }
   let current,
     pending,
     source,
@@ -15,7 +19,8 @@ export function session(invitation, update) {
     update(state);
   };
   const send = (data) => {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+    if (!deadline && socket.readyState === WebSocket.OPEN)
+      socket.send(JSON.stringify(data));
   };
   function draw() {
     patch({
@@ -38,7 +43,11 @@ export function session(invitation, update) {
   function leave(reason = 'Visit ended') {
     if (ended) return;
     ended = true;
-    socket.close();
+    clearTimeout(retry);
+    clearTimeout(silence);
+    clearTimeout(deadline);
+    resume = null;
+    socket.close(1000);
     reset();
     source?.stop();
     patch({ ended: true, stream: null, status: reason });
@@ -97,57 +106,114 @@ export function session(invitation, update) {
       if (pending === candidate) send({ type: 'failed', epoch });
     }
   }
-  socket.onopen = () => send({ invitation });
-  socket.onclose = (e) =>
-    leave(e.code === 4003 ? 'Invitation closed' : 'Connection closed');
-  socket.onmessage = (e) => {
+  function connect() {
     if (ended) return;
-    const msg = JSON.parse(e.data);
-    if (msg.type === 'invited')
-      patch({ id: msg.id, owner: msg.owner, status: 'Ready' });
-    if (msg.type === 'notice') patch({ status: msg.text, changing: false });
-    if (msg.type === 'clear') {
-      reset();
-      patch({ status: 'Reconnecting', changing: false });
-    }
-    if (
-      current &&
-      (msg.type === 'clearActive' ||
-        (msg.type === 'lost' && current.host === msg.host))
-    ) {
-      current.controller.abort();
-      current = null;
-      draw();
-      patch({ status: 'Reconnecting' });
-    }
-    if (msg.type === 'prepare' && source) void prepare(msg);
-    if (!pending || pending.epoch !== msg.epoch) return;
-    if (msg.type === 'signal') pending.link?.receive?.(msg.from, msg.sdp);
-    if (msg.type === 'abort') {
-      pending.controller.abort();
-      pending = null;
-      patch({ changing: false });
-    }
-    if (msg.type === 'commit') {
-      const old = current;
-      current = pending;
-      pending = null;
-      draw();
-      patch({ status: 'Connected', changing: false, backup: msg.backup });
-      old?.controller.abort();
-    }
-  };
+    const channel = new WebSocket('ws://' + location.host + '/room');
+    socket = channel;
+    channel.onopen = () => {
+      if (ended || channel !== socket) return;
+      channel.send(
+        JSON.stringify(
+          resume
+            ? { id: state.id, resume, epoch: current?.epoch }
+            : { invitation },
+        ),
+      );
+    };
+    channel.onclose = (e) => {
+      if (ended || channel !== socket) return;
+      clearTimeout(silence);
+      if (e.code !== 1006 || !resume)
+        return leave(
+          e.code === 4003 ? 'Invitation closed' : 'Connection closed',
+        );
+      if (!deadline) {
+        deadline = setTimeout(() => leave('Connection closed'), 5000);
+        pending?.controller.abort();
+        pending = null;
+        setStreamMuted(source.stream, state.muted, true);
+        patch({
+          status: 'Reconnecting · Media paused',
+          changing: true,
+          suspended: true,
+        });
+      }
+      retry = setTimeout(connect, 250);
+    };
+    channel.onmessage = (e) => {
+      if (ended || channel !== socket) return;
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'ping') {
+        watchControl();
+        send({ type: 'pong' });
+        return;
+      }
+      if (msg.type === 'granted') {
+        watchControl();
+        resume = msg.resume;
+        if (deadline) {
+          clearTimeout(deadline);
+          deadline = null;
+          if (!msg.keptEpoch) reset();
+          setStreamMuted(source.stream, state.muted);
+          patch({
+            status: current ? 'Connected' : 'Reconnecting',
+            changing: !current,
+            suspended: false,
+          });
+          if (msg.keptEpoch && !current)
+            send({ type: 'lost', epoch: msg.keptEpoch });
+        }
+        return;
+      }
+      if (msg.type === 'invited')
+        patch({ id: msg.id, owner: msg.owner, status: 'Ready' });
+      if (msg.type === 'notice') patch({ status: msg.text, changing: false });
+      if (msg.type === 'clear') {
+        reset();
+        patch({ status: 'Reconnecting', changing: false });
+      }
+      if (
+        current &&
+        (msg.type === 'clearActive' ||
+          (msg.type === 'lost' && current.host === msg.host))
+      ) {
+        current.controller.abort();
+        current = null;
+        draw();
+        patch({ status: 'Reconnecting' });
+      }
+      if (msg.type === 'prepare' && source) void prepare(msg);
+      if (!pending || pending.epoch !== msg.epoch) return;
+      if (msg.type === 'signal') pending.link?.receive?.(msg.from, msg.sdp);
+      if (msg.type === 'abort') {
+        pending.controller.abort();
+        pending = null;
+        patch({ changing: false });
+      }
+      if (msg.type === 'commit') {
+        const old = current;
+        current = pending;
+        pending = null;
+        draw();
+        patch({ status: 'Connected', changing: false, backup: msg.backup });
+        old?.controller.abort();
+      }
+    };
+  }
+  connect();
   return {
     join(capture, policy) {
       if (ended || source || !state.id) return;
       source = capture(state.id);
       const video = source.stream.getVideoTracks().length > 0;
+      watchControl();
       patch({ stream: source.stream, status: 'Joining', changing: true });
       send({ type: 'join', video, policy });
     },
     mute() {
       const muted = !state.muted;
-      setStreamMuted(source.stream, muted);
+      setStreamMuted(source.stream, muted, !!deadline);
       patch({ muted });
     },
     leave,

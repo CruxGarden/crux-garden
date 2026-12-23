@@ -474,6 +474,24 @@ def install(key, *, numbered=False):
         return True
 
 
+def confirm_source():
+    # This system-wide change persists even if the later app review is cancelled.
+    columns, height = shutil.get_terminal_size()
+    width = min(columns - 1, 96)
+    controls = ['Approve with ADD FLATHUB', 'Anything else cancels.']
+    require(width >= max(map(len, controls)), 'Widen the console before reviewing Flathub.')
+    warning = ('Flathub is a third-party app source. This adds its signing key and '
+               'repository for all users. It stays configured if you cancel the app.')
+    lines = textwrap.wrap(warning, width) + textwrap.wrap(FLATHUB_REPO, width) + controls
+    require(len(lines) + 1 <= height, 'Enlarge the console before reviewing Flathub.')
+    discard_typeahead()
+    print(*lines, sep='\n')
+    require(input('> ') == 'ADD FLATHUB', 'Source setup cancelled.')
+    current = shutil.get_terminal_size()
+    require(current.columns > width and current.lines >= len(lines) + 1,
+            'The console shrank. Run setup again to review Flathub.')
+
+
 def setup_source():
     """Only the owner console may opt in to the fixed system source."""
     tool = '/usr/bin/flatpak'
@@ -482,12 +500,7 @@ def setup_source():
                                check=True, stdout=subprocess.PIPE, timeout=15).stdout
         if b'flathub' in names.splitlines():
             return  # install() still validates the actual URL, keys and verification settings.
-        discard_typeahead()
-        print('Flathub is a third-party app source. This adds its signing key and')
-        print('repository for all users. It stays configured if you cancel the app.')
-        print(FLATHUB_REPO)
-        require(input('Type ADD FLATHUB to trust this source, anything else cancels > ')
-                == 'ADD FLATHUB', 'Source setup cancelled.')
+        confirm_source()
         subprocess.run([tool, 'remote-add', '--system', '--if-not-exists', '--from', 'flathub', FLATHUB_REPO],
                        check=True, stdin=subprocess.DEVNULL, timeout=120)
     except (OSError, subprocess.SubprocessError):

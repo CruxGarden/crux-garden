@@ -586,6 +586,39 @@ class ApprovalTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0], ['/usr/bin/flatpak', 'remote-add', '--system',
                                  '--if-not-exists', '--from', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'])
 
+    def test_source_consent_requires_visible_warning(self):
+        full = os.terminal_size((80, 24))
+        small = os.terminal_size((32, 6))
+        for initial, final in ((small, small), (full, os.terminal_size((80, 4))),
+                               (full, os.terminal_size((32, 24)))):
+            with self.subTest(initial=initial, final=final), patch.object(approval.subprocess, 'run') as run, \
+                    patch.object(approval.shutil, 'get_terminal_size', side_effect=[initial, final]), \
+                    redirect_stdout(io.StringIO()), patch('builtins.input', return_value='ADD FLATHUB') as ask:
+                run.return_value.stdout = b'other\n'
+                with self.assertRaisesRegex(approval.Refused, 'console'):
+                    approval.setup_source()
+                self.assertEqual(ask.call_count, int(initial == full))
+                run.assert_called_once()
+
+    def test_source_warning_and_typed_consent_fit_large_text_console(self):
+        def answer(prompt):
+            rows = (screen.getvalue() + prompt + 'ADD FLATHUB').splitlines()
+            self.assertTrue(all(len(row) < 40 for row in rows))
+            self.assertLessEqual(len(rows), 12)
+            self.assertIn(approval.FLATHUB_REPO, ''.join(rows))
+            warning = ' '.join(rows)
+            self.assertIn('signing key', warning)
+            self.assertIn('all users', warning)
+            self.assertIn('stays configured', warning)
+            return 'ADD FLATHUB'
+
+        with patch.object(approval.subprocess, 'run') as run, redirect_stdout(io.StringIO()) as screen, \
+                patch.object(approval.shutil, 'get_terminal_size', return_value=os.terminal_size((40, 12))), \
+                patch('builtins.input', side_effect=answer):
+            run.return_value.stdout = b'other\n'
+            approval.setup_source()
+            self.assertEqual(run.call_count, 2)
+
     def test_setup_failures_stop_before_installation(self):
         with patch.object(approval.subprocess, 'run', side_effect=OSError()), self.assertRaises(approval.Refused):
             approval.setup_source()
