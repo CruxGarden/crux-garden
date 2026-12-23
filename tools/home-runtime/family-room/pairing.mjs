@@ -208,7 +208,7 @@ export async function introduce(
     });
     return page.exposeBinding(
       'contactTrial',
-      async ({ frame }, action, code) => {
+      async ({ frame }, action, value) => {
         if (
           frame !== page.mainFrame() ||
           new URL(frame.url()).origin !== server.origin ||
@@ -226,10 +226,20 @@ export async function introduce(
           await stop();
           return null;
         }
+        if (
+          action === 'withdraw' &&
+          phase === 'ready' &&
+          id === ids[0] &&
+          value !== id &&
+          homes.has(value) &&
+          !retired.has(value)
+        ) {
+          return homes.get(id).ask('withdraw', value);
+        }
         if (action === 'forget' && phase === 'ready') {
           return forget(id, true);
         }
-        if (action === 'confirm') return decide(id, code);
+        if (action === 'confirm') return decide(id, value);
         if (action === 'wait' && (await result.promise) && phase === 'ready')
           return {
             invitation: invite(),

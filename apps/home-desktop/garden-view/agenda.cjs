@@ -489,7 +489,9 @@ function createAgenda({ db, profile, now = Date.now }) {
         item.kind !== 'reminder' ||
         item.at <= since ||
         (item.due && item.at > current) ||
-        (item.due && played.has(item.at))
+        // After a clock rollback, a later save for an already played
+        // instant may still be pending. Deduplicate before rounding to UTC seconds.
+        played.has(item.at)
       )
         continue;
       seconds.add(Math.ceil(item.at / 1000));

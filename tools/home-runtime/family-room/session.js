@@ -17,10 +17,11 @@ export function session(invitation, update, control) {
     clearTimeout(silence);
     silence = setTimeout(() => leave('Connection closed'), 6500);
   }
-  let removing, removalTimeout, retryRemoval, withdrawal;
+  let removing, removalTimeout, retryRemoval, contactRetry, withdrawal;
   function clearRemoval() {
     clearTimeout(removalTimeout);
     clearTimeout(retryRemoval);
+    clearTimeout(contactRetry);
     withdrawal?.close();
     withdrawal = removing = null;
   }
@@ -336,6 +337,13 @@ export function session(invitation, update, control) {
       const epoch = current.epoch;
       removing = id;
       retryRemoval = setTimeout(() => retryDismiss(id, epoch), 800);
+      // The reviewed contact link can close that guest's local session
+      // even if the entire gateway stalls. Only a roster commit can resume us.
+      if (control)
+        contactRetry = setTimeout(() => {
+          if (!ended && removing === id && !pending)
+            void window.contactTrial('withdraw', id);
+        }, 1700);
       standby(null);
       reset();
       patch({ status: 'Removing guest', changing: true });

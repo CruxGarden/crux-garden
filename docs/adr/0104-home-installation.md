@@ -50,6 +50,8 @@ The [Mac adapter](../../apps/home-desktop/garden-view/MacAlerts.mm) explicitly b
 
 ### Fedora Calendar handoff on quit
 
+**December 23 · Moving the clock back.** Filter both pending and due items against already played instants before rounding the [exit schedule](../../apps/home-desktop/garden-view/agenda.cjs) to whole seconds. A reminder saved after a clock correction may appear to be in the future even though Home already chimed at that instant. Preserve a different reminder [one millisecond later](../../apps/home-desktop/garden-view/agenda.test.cjs). This affects both Fedora and macOS exports.
+
 **December 23 · Timer waking during registration.** The detached helper can wake while Home still holds the plan lock during timer registration. Allow the helper the registration budget plus 300 ms, then recheck the plan generation and time under lock. A newer plan wins. The UI wait stays unchanged. The [lock contention test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) covers delivery and replacement during the wait.
 
 **December 23 · Clock changes while saving.** Sample the time again after saving a claim. Drop a delivery that expired during the write or moved back into the future. Keep checking for another due reminder in the same schedule even after a silent claim. The [clock tests](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) cover the 15-second boundary and a second reminder becoming due while an old one is being removed.

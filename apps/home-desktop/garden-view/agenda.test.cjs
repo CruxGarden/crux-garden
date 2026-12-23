@@ -376,6 +376,22 @@ test('a due reminder keeps its chime claim when the clock moves back', async () 
   assert.deepEqual(await quitDeadlines(friday - 1), []);
 });
 
+test('quit omits a pending save for an instant already played before a clock rollback', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  await run(reminder);
+  at(friday);
+  const { due: [{ id }] } = await run(tick);
+  const claim = { op: 'chime', deadlines: [{ id, at: friday }] };
+  assert.deepEqual(await run(claim), { play: true });
+
+  // The first reminder is still due, but a new save at the same instant
+  // now looks pending. A different instant still needs its own OS alert.
+  at(friday - minute);
+  await run({ ...reminder, title: 'Saved after clock change' });
+  await run({ ...reminder, at: friday + 1 });
+  assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000 + 1]);
+});
+
 test('quit does not replay a delivery at the cutoff or after a clock reversal', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);

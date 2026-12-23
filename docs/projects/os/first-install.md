@@ -12,6 +12,8 @@ Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a T
 
 ## First power-on of a new build
 
+**Install the CPU cooler before powering on, even for a quick test outside the case.** Unplug the power supply. Remove the cooler's protective cover, check for pre-applied thermal paste and [apply paste only if needed](https://www.amd.com/en/resources/support-articles/faqs/cpu-7.html). Follow the cooler's mounting instructions and connect its fan to CPU_FAN. For the [Noctua NH-L12S on AMD AM5](https://cdn.noctua.at/media/noctua_nh_l12s_manual_en_web.pdf?download=true#page=2), use the supplied paste as shown on page 2.
+
 **Keyboard.** Use a USB keyboard or a wireless keyboard with its own paired USB receiver. For a [Logitech K400](https://www.logitech.com/assets/42364/2/k400-quick-start-guide.pdf#page=1), plug the receiver into a rear USB port and switch the keyboard on before starting the PC. Leave it plugged in alongside the installer. If the top row controls media, hold **Fn** with the boot key. Make sure the keyboard works in firmware before proceeding. Bluetooth pairing inside Home comes later.
 
 **Testing without a case.** With power disconnected, support the board on a dry, nonconductive surface. Use a momentary PC power switch connected to the two power-button pins in your board's manual. For a brief bench test without a switch, see [Intel's procedure](https://www.intel.com/content/www/us/en/gaming/resources/how-to-build-a-gaming-pc.html). The [ASRock B650I Lightning WiFi diagram](https://download.asrock.com/Manual/B650I%20Lightning%20WiFi.pdf#page=43) identifies the PWRBTN# and GND pair on PANEL1. If unsure, stop. Never leave a jumper across them.

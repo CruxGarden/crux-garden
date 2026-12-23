@@ -192,6 +192,40 @@ class OfferTests(unittest.TestCase):
                 owner.path.unlink.assert_called_once_with()
                 owner.close.assert_called_once_with(42)
 
+    def test_short_console_keeps_the_app_and_return_keys_visible_until_confirmation(self):
+        for key, (number, label) in approval.MENU.items():
+            for columns, height in ((25, 13), (29, 12), (40, 10)):
+                size = os.terminal_size((columns, height))
+                with self.subTest(key=key, size=size), self.owner_listener() as owner, \
+                        patch.object(approval.shutil, 'get_terminal_size', return_value=size), \
+                        patch('builtins.input', side_effect=lambda prompt:
+                              'INSTALL ' + number if 'INSTALL' in prompt else ''), ExitStack() as lifetime:
+                    self.assertTrue(approval.review(key, ['permission'], numbered=True))
+                    owner.screen.seek(0)
+                    owner.screen.truncate()
+                    install = Peer(INSTALL.replace(b'jellyfin', key.encode()))
+                    owner.listener.accept.side_effect = [(install, None)]
+                    self.assertIs(approval.offer(key, Mock(), lifetime), install)
+                    text = owner.screen.getvalue()
+                    # The cursor occupies one more row while the listener waits.
+                    rows = sum(1 + len(line) // columns for line in text.splitlines())
+                    self.assertLessEqual(rows + 1, height)
+                    for instruction in (label, 'Ctrl+Alt+F1', 'Check approval', 'Install', 'Ctrl+C',
+                                        'Ctrl+Alt+F2', 'exit'):
+                        self.assertIn(instruction, text)
+
+    def test_shrinking_during_handoff_withdraws_before_any_tv_request(self):
+        for sizes in ([(40, 5)], [(40, 10), (40, 5)], [(40, 10), (24, 10)]):
+            with self.subTest(sizes=sizes), self.owner_listener() as owner, \
+                    patch.object(approval.shutil, 'get_terminal_size',
+                                 side_effect=[os.terminal_size(size) for size in sizes]):
+                owner.listener.accept.side_effect = [(Peer(INSTALL), None)]
+                with self.assertRaisesRegex(approval.Refused, 'console'), ExitStack() as lifetime:
+                    approval.offer('jellyfin', Mock(), lifetime)
+                owner.listener.accept.assert_not_called()
+                owner.path.unlink.assert_called_once_with()
+                owner.close.assert_called_once_with(42)
+
     def test_listener_removed_while_stream_and_lock_stay_until_result(self):
         peer = Peer(INSTALL)
         with self.owner_listener() as owner:

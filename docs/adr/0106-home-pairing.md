@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 23 · Hidden iPhone badge.** Hiding Files clears its [due count](../../apps/home-ios/trial/CalendarDueCount.swift) immediately. Allow a request already sent to finish reporting a refusal. Discard its count. Wait for that reply before another read and check that the view is still visible. A refusal ends that opt-in even if access has since returned. [Tests](../../apps/home-ios/tests/CalendarDueCountCheck.swift) interrupt a queued read twice. Explicit opt-out still cancels the pending task.
+
 **December 23 · Returning near a deadline.** On Android, compare the pending item's deadline with the start of the request. If the reply crossed it, [check again](../../apps/home-android/trial/AgendaMonth.kt) after one second even if the reply was several seconds late. One fresh read covers multiple elapsed deadlines. The owner determines what is due. A stale response cannot trigger a notification or a write. The [timing tests](../../apps/home-android/tests/AgendaMonthCheck.kt) include a clock difference and a second timer.
 
 **December 23 · Deadline refresh.** If the foreground Calendar loses the list response when a timer comes due, retry that read once after a second, within 15 seconds of the deadline. Leave the decision about what is due to Home. Cancel the retry on loss of focus or a superseding request. Refusals, invalid responses and writes never take this path. This is a foreground recovery check only. See [phone checks](../../tools/parity/README.md).

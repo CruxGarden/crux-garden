@@ -108,6 +108,27 @@ def serve(listener, uid, key, recheck, deadline):
     return None
 
 
+def show_handoff(key):
+    # Keep the app, return keys and withdrawal instructions together while
+    # waiting for Home. Leave a row for the cursor after the last newline.
+    steps = [
+        f'{MENU[key][1]} approval',
+        'Keep setup running. Ctrl+Alt+F1 opens Home.',
+        'Check approval or Check again. Install and confirm before expiry.',
+        'Ctrl+C cancels only before TV confirmation.',
+        'Then press Ctrl+Alt+F2. Type exit if still signed in.',
+    ]
+    columns, height = shutil.get_terminal_size()
+    width = min(columns - 1, 96)
+    message = 'Enlarge the console and run setup again. No approval offered.'
+    require(width >= max(len(MENU[key][1]), len('Check approval')), message)
+    lines = [line for step in steps for line in textwrap.wrap(step, width)]
+    require(len(lines) < height, message)
+    print(*lines, sep='\n', flush=True)
+    current = shutil.get_terminal_size()
+    require(current.columns > max(map(len, lines)) and current.lines > len(lines), message)
+
+
 def offer(key, recheck, lifetime):
     # Start the owner's clock before account lookup, socket setup or console
     # output. A slow handoff or a suspend must count against the same offer.
@@ -142,11 +163,7 @@ def offer(key, recheck, lifetime):
             listener.listen(4)
             if boottime() >= deadline:
                 return None
-            print(f'Confirm {MENU[key][1]} in Home before the approval expires.')
-            print('Leave this command running. Press Ctrl+Alt+F1 to return to Home.')
-            print('Choose Check approval or Check again, then Install and confirm.')
-            print('Ctrl+C cancels only before TV confirmation.')
-            print('Afterwards, check Ctrl+Alt+F2. Sign out if a shell remains.', flush=True)
+            show_handoff(key)
             peer = serve(listener, tv.pw_uid, key, recheck, deadline)
             if peer is not None:
                 return lifetime.enter_context(peer)

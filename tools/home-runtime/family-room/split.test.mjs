@@ -146,3 +146,94 @@ test(
     assert.deepEqual(trial.errors, []);
   },
 );
+
+test(
+  'the reviewed Home can stop a guest during a total gateway freeze without activating standby',
+  { timeout: 30000 },
+  async (t) => {
+    const {
+      trial,
+      pages: [a, b, c],
+      stream,
+    } = await group(t);
+    assert.equal(
+      await b.evaluate(() => window.contactTrial('withdraw', 'Ash')),
+      null,
+    );
+    await click(a, 'Manage people');
+    assert.ok(trial.freezePrimary());
+    await click(a, 'Remove Ash');
+    // The primary cannot accept the second control socket either. The
+    // removed Home must stop before the normal silence timeout.
+    await c.getByText('Invitation closed').waitFor({ timeout: 4100 });
+    assert.ok(
+      await stream.evaluate(
+        (s) =>
+          s.getTracks().length === 2 &&
+          s.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    assert.equal(await b.locator('main').getAttribute('data-host'), 'Direct');
+    for (const p of [a, b]) {
+      await p.getByText('Connection closed').waitFor({ timeout: 6800 });
+      assert.equal(await p.locator('video').count(), 0);
+    }
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
+  'lost direct withdrawal and primary exit cannot revive a stale three-person standby roster',
+  { timeout: 30000 },
+  async (t) => {
+    const {
+      trial,
+      pages: [a, b, c],
+      stream,
+    } = await group(t);
+    // Drop just the direct withdrawal. Ash can still present a standby
+    // ticket and the backup still knows the old roster.
+    await a.evaluate(() => {
+      const contact = window.contactTrial;
+      window.contactTrial = async (action, value) => {
+        if (action !== 'withdraw') return contact(action, value);
+        window.lostWithdrawal = value;
+        return false;
+      };
+    });
+    await click(a, 'Manage people');
+    assert.ok(trial.freezePrimary());
+    await click(a, 'Remove Ash');
+    await a.waitForFunction(() => window.lostWithdrawal === 'Ash', null, {
+      timeout: 3600,
+    });
+    assert.ok(
+      await stream.evaluate((s) => s.getTracks().every((t) => t.enabled)),
+    );
+    await trial.crash();
+    await a.getByText('Connection closed').waitFor();
+    await c.getByText(/Reconnecting · Media paused/).waitFor({ timeout: 2400 });
+    await stream.evaluate((s) => {
+      window.unpaused = false;
+      const check = () => {
+        if (s.getTracks().some((t) => t.enabled && t.readyState === 'live'))
+          window.unpaused = true;
+        if (s.active) requestAnimationFrame(check);
+      };
+      check();
+    });
+    for (const p of [b, c]) {
+      await p
+        .getByText(/Connection closed|Invitation closed/)
+        .waitFor({ timeout: 7100 });
+      assert.equal(await p.locator('video').count(), 0);
+    }
+    assert.equal(await c.evaluate(() => window.unpaused), false);
+    assert.ok(
+      await stream.evaluate((s) =>
+        s.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    assert.deepEqual(trial.errors, []);
+  },
+);

@@ -84,6 +84,9 @@ export async function startGateways(contacts, secure = false) {
         if (child.connected) child.send({ revoke: id }, () => {});
       },
       close,
+      freezePrimary() {
+        return child.kill('SIGSTOP');
+      },
       async crash() {
         child.kill('SIGKILL');
         await exited;

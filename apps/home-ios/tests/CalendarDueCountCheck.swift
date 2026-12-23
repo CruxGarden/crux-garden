@@ -66,6 +66,30 @@ struct CalendarDueCountCheck {
     badge.enabled = false
     precondition(badge.count == nil)
 
+    // URLSession responds to task cancellation. If Files hides before a
+    // denial arrives, a quick regrant must not restore the old choice.
+    badge.enabled = true
+    await receive(2)
+    var finishRead: CheckedContinuation<Void, Never>?
+    badge.refresh {
+      await withCheckedContinuation { finishRead = $0 }
+      try Task.checkCancellation()
+      return nil
+    }
+    while finishRead == nil { await Task.yield() }
+    badge.hide()
+    precondition(badge.count == nil)
+    badge.refresh { preconditionFailure("Interrupted queued read was sent") }
+    badge.hide()
+    var resumedReads = 0
+    badge.refresh {
+      resumedReads += 1
+      return Reply(count: 2)
+    }
+    finishRead!.resume()
+    await badge.pending?.value
+    precondition(!badge.enabled && badge.count == nil && resumedReads == 0)
+
     // The Calendar sheet can disappear before a list or review refusal
     // arrives. Files may already have a fresh count after reapproval.
     for (initial, replace, denied) in [

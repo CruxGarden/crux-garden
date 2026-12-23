@@ -14,6 +14,7 @@ import Foundation
   }
   @Published private(set) var count: Int?
   private var choice = 0
+  private var visibleRead: UUID?
   private(set) var pending: Task<Void, Never>?
   private var expiry: Task<Void, Never>?
   private let lifetime: Duration
@@ -23,7 +24,10 @@ import Foundation
   }
 
   func hide() {
-    pending?.cancel()
+    // Let a sent read report a refusal after focus loss. Cancelling its
+    // URLSession task here could lose the refusal before a quick regrant.
+    visibleRead = nil
+    if !enabled { pending?.cancel() }
     clearCount()
   }
 
@@ -43,18 +47,25 @@ import Foundation
   }
 
   func refresh(_ request: @escaping () async throws -> Reply?) {
-    guard enabled else { return }
-    if let pending, !pending.isCancelled { return }
+    guard enabled, visibleRead == nil else { return }
+    let read = UUID()
+    visibleRead = read
     let previous = pending
     pending = Task { @MainActor in
-      defer { if !Task.isCancelled { pending = nil } }
-      // A fast hide and return can outpace cancellation of a network read.
+      defer {
+        if visibleRead == read {
+          visibleRead = nil
+          pending = nil
+        }
+      }
+      // On return, wait for any earlier read. Never start a queued read
+      // after another interruption or a refusal from that earlier read.
       await previous?.value
-      guard !Task.isCancelled else { return }
+      guard visibleRead == read else { return }
       // A stalled request cannot extend the life of a remote observation.
       let deadline = ContinuousClock.now.advanced(by: lifetime)
       do {
-        guard let reply = try await observingGrant(request), !Task.isCancelled else { return }
+        guard let reply = try await observingGrant(request), visibleRead == read else { return }
         clearCount()
         guard ContinuousClock.now < deadline, (1...256).contains(reply.count) else { return }
         count = reply.count
@@ -63,7 +74,7 @@ import Foundation
           if !Task.isCancelled { clearCount() }
         }
       } catch {
-        if !Task.isCancelled { clearCount() }
+        if visibleRead == read { clearCount() }
       }
     }
   }

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 23 · [Family calls](#peer-to-peer-garden-connections).** Exercised a frozen gateway with three synthetic callers. Fixed the [owner setup instructions](docs/adr/0112-tv-clients.md) on small TV consoles, [repeat reminders after clock rollback](docs/adr/0104-home-installation.md#fedora-calendar-handoff-on-quit) and [iPhone Calendar permission loss](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone). The [USB guide](docs/projects/os/first-install.md) now checks CPU cooling before first power.
+
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** A lost removal can be retried without choosing another host in the local trial. The [USB guide](docs/projects/os/first-install.md) covers bare boards, USB keyboard receivers and shutdown. TV setup keeps focus across a window change. Android rechecks a pending reminder when the resume request spans its deadline.
 
 **December 23 · [Family calls](#peer-to-peer-garden-connections).** The paired local trial checks the identity of the call gateway on each connection. [TV installation](docs/adr/0112-tv-clients.md) counts setup time against owner approval, the [Fedora helper](docs/adr/0104-home-installation.md) can wait out a busy registration, and [both phones](docs/adr/0106-home-pairing.md) identify which lights will retry. Physical devices and independent networks remain untested.
@@ -1672,6 +1674,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Frozen primary](tools/home-runtime/family-room/split.test.mjs).** A paired organizer can reach a consenting guest's Home directly to end that visit while the whole gateway is frozen. Everyone else closes on the normal timeout. When the direct request was also lost and the gateway then died, the old standby roster failed to reopen the room. Next test full recovery with separate Home processes after restarting the organizer, without retaining media permissions. Continue to require a confirmed roster before resuming any media. Process death detection and directory setup still belong to the loopback harness.
 
 **December 23 · [One-way control failure](tools/home-runtime/family-room/split.test.mjs).** The three-person loopback trial now recovers a lost removal through a separate connection to the same gateway. A missing reply to control checks ends capture even while media flows. Next exercise isolation of the entire gateway and independent revocation between Homes. The harness still observes process exit. A timeout cannot authorize takeover.
 

@@ -76,6 +76,8 @@ test('fresh services remember an explicitly saved identity but no approvals or g
   await Promise.all([a.seal(), b.seal()]);
   a.remember();
   b.remember();
+  assert.ok(await a.withdraw('Fern'));
+  assert.equal(b.prove(url, token(), { invitation: token() }), null);
   await Promise.all([a.close(), b.close()]);
   const earlier = a.address;
   a = await home(t, 'Rowan', one);
@@ -126,4 +128,26 @@ test('a smaller visit cannot silently erase trust in a missing household', async
   a = await home(t, 'Rowan', dir);
   const impostor = await home(t, 'Fern');
   assert.throws(() => a.configure([a.address, impostor.address]));
+});
+
+test('only the reviewed organizer can withdraw a guest, once, for this visit', async (t) => {
+  const a = await home(t, 'Rowan'),
+    b = await home(t, 'Fern'),
+    c = await home(t, 'Ash');
+  const [review] = await compare(a, b, c);
+  for (const h of [a, b, c]) h.confirm(review.code);
+  assert.equal(await a.withdraw('Ash'), false);
+  for (const h of [a, b, c]) await h.seal();
+  assert.equal(await b.withdraw('Ash'), false);
+  assert.equal(await a.withdraw('Rowan'), false);
+  assert.equal(await a.withdraw('Willow'), false);
+  const proof = (h) => h.prove(url, token(), { invitation: token() });
+  assert.ok(proof(c));
+  assert.ok(await a.withdraw('Ash'));
+  assert.equal(proof(c), null);
+  assert.equal(c.confirm(review.code), false);
+  await assert.rejects(c.seal());
+  assert.equal(await a.withdraw('Ash'), false);
+  assert.ok(proof(a));
+  assert.ok(proof(b));
 });

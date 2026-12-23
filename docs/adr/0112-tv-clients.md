@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Staying on the right app.** The [owner console](../../os/poc/approve-client) must keep the app name, return keys and cancellation instructions visible together while waiting for the TV. Reserve the cursor row, check again after printing and withdraw the offer if the console shrinks too far during printing. The [size tests](../../os/poc/test_approve_client.py) cover each client and a resize before confirmation. A later resize during the wait is still untested.
+
 **December 23 · Returning to setup.** If the viewer changes windows while focused on Owner setup or View installation, keep OK on that action while it remains visible. The [remote checks](../../apps/home-desktop/tests/tst_heroic.qml) cover expired approvals and a pending installation on another shelf. Returning must neither launch a game nor run an installer.
 
 **December 23 · Owner approval expiry.** Start the three-minute clock as soon as the owner finishes review. Account lookup, creating the listener, printing instructions and time asleep all count. [Setup delay tests](../../os/poc/test_approve_client.py) advance the clock before and during the printed instructions. An expired offer closes without running an installer and releases the socket and lock.
