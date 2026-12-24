@@ -381,17 +381,24 @@ function createAgenda({ db, profile, now = Date.now }) {
     const observed = poll ? now() : started;
     check(time(observed), 'Invalid clock.');
     const stamp = Math.max(started, observed);
-    // The OS can alert without updating Calendar. On the first ordinary
-    // read, cover the delivery ID (including coalesced repeats) and the
-    // exact instant, just as for a chime claimed while Home was running.
-    // A shutdown-only read must still recover deadlines during the drain.
-    if (!dueOnOpen) {
+    // The prior OS plan can remain armed until the first snapshot is
+    // returned. Remember its original deadlines before evaluate or an edit
+    // mutates them. A new timer or snooze cannot be in that plan.
+    const opening = dueOnOpen
+      ? null
+      : state.items
+          .filter((item) => item.kind === 'reminder')
+          .map(({ id, at, due }) => ({ id, at, due }));
+    function coverOpening(current) {
+      if (!opening) return;
+      const through = Math.max(stamp, current ?? now());
+      check(time(through), 'Invalid clock.');
       dueOnOpen = new Set();
-      for (const item of state.items) {
-        if (item.kind !== 'reminder') continue;
-        if (!item.due && (closing || item.at > stamp)) continue;
-        dueOnOpen.add(item.id);
-        played.add(item.at);
+      for (const { id, at, due } of opening) {
+        // A shutdown-only read still recovers deadlines crossed in the drain.
+        if (!due && (closing || at > through)) continue;
+        dueOnOpen.add(id);
+        played.add(at);
       }
     }
     if (input.op === 'chime') {
@@ -408,6 +415,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       // Never advance a schedule to satisfy a sound request. Only an
       // already committed delivery still due on this owner qualifies.
       const current = now();
+      coverOpening(current);
       const due = new Map();
       const active = new Set();
       for (const item of state.items) {
@@ -470,8 +478,11 @@ function createAgenda({ db, profile, now = Date.now }) {
         changed = true;
       }
     } else if (!poll) changed = change(state, input, stamp) || changed;
+    if (changed) await db.putSetting(key, JSON.stringify(state));
+    // A first read can itself write due receipts and stall across another
+    // deadline. A failed write never produced a usable opening snapshot.
+    coverOpening();
     if (changed) {
-      await db.putSetting(key, JSON.stringify(state));
       // A snooze or reschedule keeps the ID but starts a new delivery.
       for (const item of state.items) if (!item.due) dueOnOpen.delete(item.id);
       // Wake the local console after storage commits. Polls can advance

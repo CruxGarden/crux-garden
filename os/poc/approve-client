@@ -549,15 +549,21 @@ def confirm_source():
             'The console shrank. Run setup again to review Flathub.')
 
 
-def setup_source():
+def setup_source(key=None):
     """Only the owner console may opt in to the fixed system source."""
     tool = '/usr/bin/flatpak'
     try:
         names = subprocess.run([tool, 'remotes', '--system', '--columns=name'],
                                check=True, stdout=subprocess.PIPE, timeout=15).stdout
+        # A previous install may complete while we list sources or while the
+        # owner reads the warning. Avoid adding a persistent source on retry.
+        if key is not None:
+            require_fresh_client(key)
         if b'flathub' in names.splitlines():
             return  # install() still validates the actual URL, keys and verification settings.
         confirm_source()
+        if key is not None:
+            require_fresh_client(key)
         subprocess.run([tool, 'remote-add', '--system', '--if-not-exists', '--from', 'flathub', FLATHUB_REPO],
                        check=True, stdin=subprocess.DEVNULL, timeout=120)
     except (OSError, subprocess.SubprocessError):
@@ -581,7 +587,7 @@ def main():
         # Check the local entry before offering a persistent source change.
         require_fresh_client(key)
         if numbered or sys.argv[2:]:
-            setup_source()
+            setup_source(key)
         install(key, numbered=numbered)
     except Refused as error:
         sys.exit(str(error))

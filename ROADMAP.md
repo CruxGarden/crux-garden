@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Save progress and stop](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two people in a group can stop a private transfer, keep completed blocks and continue after a fresh offer. Tested in three isolated Homes. Desktop startup also handles a reminder becoming due during a slow first save. TV setup rechecks for an existing installation before adding Flathub. Feature branch only.
+
 **December 24 · [Continue an interrupted transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** In the personal Home browser choose Save with recovery for a large file. After a disconnect, reconnect and re-offer the original. Choose Continue from disk. Home checks the saved bytes and sends only the rest. Supported file pickers and a fresh approval are required. No automatic restart or public release.
 
 **December 24 · [Connection health](apps/home-desktop/README.md#check-a-connection).** In personal Home choose Apps → Visit family → Connection health. Check the browser, try a direct-only visit or test an approved family relay. A working local test cannot establish internet reachability. No new public service. Outside-household verification and guided hosting remain open.
@@ -1780,6 +1782,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Group file recovery](tools/home-runtime/peer-contacts.test.cjs).** The personal browser now supports a deliberate stop during a recoverable disk save. Three-Home tests over direct and loopback TURN connections verified the original bytes after closing and reopening only the two-person file channel. Group chat stayed available and the third person received no file offer. Next try real disk pickers, sleep and different home networks. The large group test skips the separate container network fixture. Keep automatic background resume and native pickers separate from these results.
 
 **December 24 · [Disk recovery](docs/adr/0114-garden-visits.md#decision).** The first recovery path works in the shared browser file component for streams over 16 MiB. Direct and relay-only trials recovered an interrupted synthetic video, preserved earlier progress on cancellation and refused a changed prefix. Next verify OS pickers, actual home networks, device sleep and a grouped private transfer. A crash-safe transfer queue, synchronized folders and unattended delivery remain separate work.
 

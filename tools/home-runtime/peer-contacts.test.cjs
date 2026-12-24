@@ -3094,6 +3094,58 @@ test(
     await click(a, 'Close files');
     assert.equal(await downloadLink.count(), 0);
     assert.deepEqual(savedBy, [0]);
+    if (!split) {
+      // Keep the group open while two people break and re-establish only
+      // the file channel. The third browser must never see the offer.
+      const size = 17 * 1024 * 1024 + 91;
+      const pickVideo = async () => {
+        await requestSharing(a, 'Tree');
+        await click(b, 'Allow sharing');
+        const input = a.getByLabel('Send file', { exact: true });
+        await input.waitFor({ timeout: 6000 });
+        await input.evaluate((el, n) => {
+          const data = new Uint8Array(n);
+          for (let i = 0; i < n; i++) data[i] = i % 251;
+          const selection = new DataTransfer();
+          selection.items.add(new File([data], 'private-family.mov'));
+          el.files = selection.files;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, size);
+        await privateBox(b).getByText('Keep progress if disconnected').click({timeout:6000});
+        assert.ok(!(await privateBox(c).innerText()).includes('private-family'));
+        assert.equal(await c.evaluate(() => window.privateChannels), 0);
+      };
+      await b.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        window.progressFile = await root.getFileHandle('private-family.mov', { create: true });
+        window.showSaveFilePicker = async () => progressFile;
+        window.showOpenFilePicker = async () => [progressFile];
+      });
+      await pickVideo();
+      await click(b, 'Save with recovery');
+      await click(b, 'Save progress and stop');
+      await privateBox(b).getByText(/Ask for the same file again/).waitFor({timeout:6000});
+      await privateBox(a).getByText(/Offer the file again to continue/).waitFor({timeout:6000});
+      const prefix = await b.evaluate(async () => (await progressFile.getFile()).size);
+      assert.ok(prefix > 0 && prefix < size && prefix % 262144 === 0);
+      await click(b, 'Stop sharing');
+      await click(a, 'Close files');
+      await pickVideo();
+      assert.equal(await b.evaluate(async () => (await progressFile.getFile()).size), prefix);
+      await click(b, 'Continue from disk');
+      await privateBox(a).getByText('File delivered.').waitFor({timeout:35000});
+      assert.ok(await b.evaluate(async n => {
+        const saved = await progressFile.getFile();
+        if (saved.size !== n) return false;
+        return new Uint8Array(await saved.arrayBuffer()).every((v, i) => v === i % 251);
+      }, size));
+      await click(a, 'Stop sharing');
+      await click(b, 'Close files');
+      assert.equal(await c.evaluate(() => window.privateChannels), 0);
+      for (const p of pages)
+        assert.ok(!(await chatLog(p).innerText()).includes('private-family'));
+      assert.deepEqual(savedBy, [0]);
+    }
     await field(a, 'Message everyone').fill('Still in chat');
     await click(a, 'Send to group');
     for (const p of pages)

@@ -730,3 +730,46 @@ test('a second pause cannot extend the deadline or revive an expired receipt', a
   assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'stop');
   assert.equal(await page.getByText('Pause receipt').count(), 0);
 });
+
+test('stop with progress only keeps confirmed writes, even during a pause and a competing offer', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.id = 'da'.repeat(18);
+    window.offer = (id) => channel.receive({
+      type: 'offer', name: 'Reunion.mov', size: 17000000, id, stream: 1, pause: 1, recovery: 1,
+    });
+    window.showOpenFilePicker = async () => { throw Error(); };
+    window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'Reunion.mov', { lastModified: 100 }),
+      createWritable: async () => ({
+        write: () => new Promise((r) => { window.finishWrite = r; }),
+        truncate: async (n) => { window.savedBytes = n; },
+        close: () => new Promise((r) => { window.finishSave = r; }),
+      }),
+    });
+    offer(id);
+  });
+  await page.getByText('Keep progress if disconnected').click();
+  await page.getByText('Save with recovery').click();
+  await page.getByText('Pause receipt').click();
+  await page.evaluate(() => {
+    for (let n = 0; n < 17; n++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.waitForFunction(() => !!window.finishWrite);
+  const stop = page.getByText('Save progress and stop');
+  assert.equal(await stop.count(), 0);
+  await page.evaluate(() => finishWrite());
+  await stop.click();
+  await page.waitForFunction(() => !!window.finishSave);
+  await page.evaluate(() => offer('aa'.repeat(18)));
+  assert.equal(await page.evaluate(() => savedBytes), 262144);
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)),
+    ['accept', 'pause-receipt', 'stop', 'decline']);
+  assert.equal(await page.evaluate(() => channel.packets[2].interrupted), true);
+  await page.getByText(/Saving progress/).waitFor();
+  await page.evaluate(() => finishSave());
+  await page.getByText(/Ask for the same file again/).waitFor();
+  await page.evaluate(() => offer('fa'.repeat(18)));
+  await page.getByText('Decline file').waitFor();
+  assert.equal(await page.getByText(/Ask for the same file again/).count(), 0);
+});

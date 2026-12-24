@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Save progress and stop](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two people in a group can stop a private transfer, keep completed blocks and continue after a fresh offer. Tested in three isolated Homes. Desktop startup also handles a reminder becoming due during a slow first save. TV setup rechecks for an existing installation before adding Flathub. Feature branch only.
+
 **December 24 · [Continue an interrupted transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** In the personal Home browser choose Save with recovery for a large file. After a disconnect, reconnect and re-offer the original. Choose Continue from disk. Home checks the saved bytes and sends only the rest. Supported file pickers and a fresh approval are required. No automatic restart or public release.
 
 **December 24 · [Connection health](apps/home-desktop/README.md#check-a-connection).** In personal Home choose Apps → Visit family → Connection health. Check the browser, try a direct-only visit or test an approved family relay. A working local test cannot establish internet reachability. No new public service. Outside-household verification and guided hosting remain open.
@@ -1974,6 +1976,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · [Private transfers](apps/home-web/src/PeerFiles.tsx).** Stop is available after new blocks have been written and before the final window, including during pause. Block competing offers while closing the file. A stop gives no delivery receipt. [Three Homes](tools/home-runtime/peer-contacts.test.cjs) used a synthetic 17 MiB plus 91 byte file, Chromium private storage and simulated picker choices. Both direct and loopback TURN trials passed. Both people approved sharing again. The third had no private channel and no filename appeared in group chat. Clean npm verification, 829 Home service and desktop checks, 15 file checks, the private family relay suite and 13 strict web Visit criteria passed. The group test ran again over both direct and loopback TURN connections after extending its coverage. Repeat with actual pickers and separate households before claiming device coverage.
+
+[TV approval](os/poc/approve-client) checks the requested client after listing sources and after owner confirmation. Another installer could still finish between the last check and the command. [Calendar](apps/home-desktop/garden-view/agenda.cjs) covers reminders from the old OS schedule through the first successful save, excluding newly created timers. 51 approval tests, Calendar tests across three time zones and two isolated SQLite restarts passed. Physical TV input and native alert delivery remain to verify.
 
 **December 24 · [Recovery test](tools/home-runtime/peer-disk.test.cjs).** Added explicit disk recovery to [PeerFiles](apps/home-web/src/PeerFiles.tsx). The receiving browser needs both disk pickers. Latest direct and loopback-only UDP TURN rehearsals each used five fresh connections, a 17 MiB plus 19 byte synthetic file, two dropped visits, one changed byte in a rejected source and a cancelled retry. Verified the actual remaining byte count and a full final SHA-256 match. The direct rehearsal is in desktop CI. The TURN rehearsal used a scratch fixture. The 14 file checks, family relay suite, TV isolation and consent test, 38 desktop Python tests and clean npm verification passed. No real user files, cross-household proof or native permission prompts. Check a real disk picker and available copy space before recommending this for irreplaceable files.
 

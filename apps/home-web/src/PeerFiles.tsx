@@ -90,6 +90,7 @@ type Row = {
   accept?: (direct: boolean) => void;
   disk?: boolean;
   recover?: (mode: Recovery) => void;
+  saveProgress?: () => void;
   confirming?: boolean;
   paused?: boolean;
   toggle?: () => void;
@@ -240,6 +241,7 @@ export function PeerFiles({
   useLayoutEffect(() => {
     void sweepTransfers();
     let mounted = true;
+    let savingProgress = false;
     reportCheckpoint('');
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
@@ -290,6 +292,7 @@ export function PeerFiles({
       incoming = undefined;
       // Freeze credit immediately. Queued writes now stop, and only fully
       // committed batches before the interruption count toward recovery.
+      savingProgress = true;
       if (mounted) reportCheckpoint('Saving progress… Keep this window open.');
       void keepPrefix(
         item.sink,
@@ -297,6 +300,7 @@ export function PeerFiles({
         item.written,
         item.initial ?? 0,
       ).then((n) => {
+        savingProgress = false;
         if (mounted)
           reportCheckpoint(
             n
@@ -306,9 +310,7 @@ export function PeerFiles({
               : 'No new progress saved. Check the file on disk before trying again.',
           );
       });
-      showIn({
-        text: 'Transfer interrupted. Check the file on disk before continuing.',
-      });
+      showIn(undefined);
     }
     function closed() {
       pick(false);
@@ -543,6 +545,21 @@ export function PeerFiles({
             ? () => changePause(item, true, !local)
             : undefined,
         paused: local,
+        saveProgress:
+          item.recovery &&
+          item.written > (item.initial ?? 0) &&
+          item.size - item.credited > windowBytes
+            ? () => {
+                if (
+                  incoming !== item ||
+                  item.finishing ||
+                  item.size - item.credited <= windowBytes
+                )
+                  return;
+                interruptReceipt();
+                control('stop', item.id, { interrupted: true });
+              }
+            : undefined,
         cancel: () => cancelReceipt(item),
       });
     }
@@ -672,13 +689,15 @@ export function PeerFiles({
           if (incoming !== item) return;
           await sink.writer.write(bytes);
           if (incoming !== item) return;
+          const firstProgress =
+            item.recovery && item.written === (item.initial ?? 0);
           item.written += bytes.size;
           const couldPause = item.size - item.credited > windowBytes;
           credit(item);
           if (
             incoming === item &&
-            couldPause &&
-            item.size - item.credited <= windowBytes
+            (firstProgress ||
+              (couldPause && item.size - item.credited <= windowBytes))
           )
             showReceipt(item);
         })
@@ -791,6 +810,7 @@ export function PeerFiles({
       if (type === 'offer') {
         if (
           incoming ||
+          savingProgress ||
           completed?.id === id ||
           size === undefined ||
           (size > memoryThreshold && packet.stream !== 1) ||
@@ -811,6 +831,7 @@ export function PeerFiles({
               ? { local: false, remote: false }
               : undefined,
         };
+        reportCheckpoint('');
         incoming = offer;
         // Replace both buttons even if a cancellation and a new offer render
         // together. A held press belongs only to the offer the person saw.
@@ -893,7 +914,12 @@ export function PeerFiles({
           ['waiting', 'checking', 'checked'].includes(send.phase)
         )
           endSend('File declined.');
-        else if (type === 'stop') endSend('Recipient cancelled.');
+        else if (type === 'stop')
+          endSend(
+            packet.interrupted === true
+              ? 'Recipient stopped. Offer the file again to continue.'
+              : 'Recipient cancelled.',
+          );
         else if (type === 'received' && send.phase === 'sent')
           endSend('File delivered.');
       }
@@ -1039,6 +1065,11 @@ export function PeerFiles({
           {received.toggle && (
             <button type="button" onClick={received.toggle}>
               {received.paused ? 'Resume receipt' : 'Pause receipt'}
+            </button>
+          )}
+          {received.saveProgress && (
+            <button type="button" onClick={received.saveProgress}>
+              Save progress and stop
             </button>
           )}
           {received.cancel && (

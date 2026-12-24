@@ -687,7 +687,7 @@ else:
 
 
 class ApprovalTests(unittest.TestCase):
-    def menu(self, choice, *, account=101, trust=True, existing=False, named=False):
+    def menu(self, choice, *, account=101, trust=True, existing=False, named=False, source_run=None):
         with ExitStack() as stack:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'flatpak'
             stack.enter_context(patch.object(approval, 'SYSTEM', root))
@@ -706,7 +706,10 @@ class ApprovalTests(unittest.TestCase):
             stack.enter_context(patch.object(os, 'chdir'))
             stack.enter_context(redirect_stdout(io.StringIO()))
             self.ask = stack.enter_context(patch.object(approval, 'pick_number', return_value=choice))
-            self.setup = stack.enter_context(patch.object(approval, 'setup_source'))
+            if source_run is not None:
+                stack.enter_context(patch.object(approval.subprocess, 'run', source_run))
+            self.setup = stack.enter_context(patch.object(
+                approval, 'setup_source', wraps=approval.setup_source if source_run is not None else None))
             if not trust:
                 self.setup.side_effect = approval.Refused('Source setup cancelled.')
             self.install = stack.enter_context(patch.object(approval, 'install'))
@@ -715,7 +718,7 @@ class ApprovalTests(unittest.TestCase):
     def test_console_menu_fixed_choices_and_separate_approval(self):
         for number, key in enumerate(('heroic', 'steam', 'retroarch', 'jellyfin'), 1):
             self.menu(str(number))
-            self.setup.assert_called_once_with()
+            self.setup.assert_called_once_with(key)
             self.install.assert_called_once_with(key, numbered=True)
             for answer in ('', str(number), f'INSTALL {number % 4 + 1}', 'INSTALL ' + key, f'INSTALL {number}'):
                 with patch('builtins.input', return_value=answer), redirect_stdout(io.StringIO()) as screen:
@@ -731,9 +734,36 @@ class ApprovalTests(unittest.TestCase):
                 self.setup.assert_not_called()
                 self.install.assert_not_called()
 
+    def test_deployment_appearing_during_source_setup_stops_before_remote_add(self):
+        def deploy():
+            app = approval.SYSTEM / 'app' / APP
+            (app / 'x86_64' / 'stable').mkdir(parents=True)
+            (app / 'current').symlink_to('x86_64/stable')
+
+        for named in (False, True):
+            for step in ('listing', 'approval'):
+                with self.subTest(named=named, step=step):
+                    def command(argv, **kwargs):
+                        if step == 'listing' and argv[1] == 'remotes':
+                            deploy()
+                        return SimpleNamespace(stdout=b'')
+
+                    run = Mock(side_effect=command)
+                    action = deploy if step == 'approval' else None
+                    with patch.object(approval, 'confirm_source', side_effect=action) as confirm:
+                        with self.assertRaisesRegex(SystemExit, 'Jellyfin Desktop.*Check again'):
+                            self.menu('4', named=named, source_run=run)
+                    self.assertEqual(confirm.call_count, int(step == 'approval'))
+                    self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes'])
+                    self.install.assert_not_called()
+
     def test_another_existing_client_does_not_block_fresh_setup(self):
-        self.menu('2', existing=True)
-        self.setup.assert_called_once_with()
+        run = Mock(return_value=SimpleNamespace(stdout=b''))
+        with patch.object(approval, 'confirm_source') as confirm:
+            self.menu('2', existing=True, source_run=run)
+        confirm.assert_called_once_with()
+        self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes', 'remote-add'])
+        self.setup.assert_called_once_with('steam')
         self.install.assert_called_once_with('steam', numbered=True)
 
     def test_console_menu_cannot_bypass_owner_or_source(self):
@@ -749,7 +779,7 @@ class ApprovalTests(unittest.TestCase):
         self.install.assert_not_called()
         with self.assertRaises(SystemExit):
             self.menu('1', trust=False)
-        self.setup.assert_called_once_with()
+        self.setup.assert_called_once_with('heroic')
         self.install.assert_not_called()
 
     def test_configured_source_is_never_replaced(self):

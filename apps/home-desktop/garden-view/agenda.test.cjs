@@ -16,7 +16,7 @@ const reminder = {
 const list = { op: 'list' },
   tick = { op: 'tick' };
 
-function fixture(afterRead) {
+function fixture(afterRead, afterWrite) {
   const rows = new Map();
   let stamp = friday - minute,
     writes = 0,
@@ -31,6 +31,7 @@ function fixture(afterRead) {
       if (fail) throw Error('Disk full');
       writes++;
       rows.set(key, value);
+      afterWrite?.();
     },
   };
   const owner = (profile = 'home') =>
@@ -478,6 +479,65 @@ test('a reminder saved after restart cannot replay the instant of a closed-app a
   assert.deepEqual(await claim(same), { play: false });
   assert.deepEqual(await claim(later), { play: true });
   assert.deepEqual(await claim(later), { play: false });
+});
+
+test('the old OS plan covers deadlines crossed while committing the first snapshot', async () => {
+  for (const operation of ['chime', 'quit']) {
+    let pause = false;
+    const { run, at, quitDeadlines, reopen } = fixture(undefined, () => {
+      if (pause) at(friday + 1000);
+    });
+    const later = friday + 1001;
+    await run({ ...reminder, kind: 'task', at: friday - 1000 });
+    await run(reminder);
+    await run({ ...reminder, at: later });
+    assert.deepEqual(await quitDeadlines(friday - minute), [
+      friday / 1000,
+      friday / 1000 + 2,
+    ]);
+
+    // Marking the task due stalls the first write. Home has not received
+    // a snapshot to retire the OS plan when the first reminder fires.
+    at(friday - 100);
+    const next = reopen();
+    pause = true;
+    await next.run(tick);
+    pause = false;
+    if (operation === 'quit') {
+      at(friday - 500);
+      assert.deepEqual(await next.quitDeadlines(friday - 500), [friday / 1000 + 2]);
+    } else {
+      at(later);
+      const { due } = await next.run(tick);
+      assert.equal(due.length, 3);
+      const claim = ({ id, at }) =>
+        next.run({ op: 'chime', deadlines: [{ id, at }] });
+      assert.deepEqual(await claim(due[1]), { play: false });
+      assert.deepEqual(await claim(due[2]), { play: true });
+      assert.deepEqual(await claim(due[2]), { play: false });
+    }
+  }
+});
+
+test('a new timer started on reopen does not belong to the old OS plan', async () => {
+  let pause = false;
+  const { run, at, quitDeadlines, reopen } = fixture(undefined, () => {
+    if (pause) at(friday + 1000);
+  });
+  await run(reminder);
+  assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000]);
+  at(friday - 1000);
+  const next = reopen();
+  pause = true;
+  await next.run({ op: 'timer', seconds: 2, nonce: '1234-1' });
+  pause = false;
+  const { due: [old, timer] } = await next.run(tick);
+  const claim = ({ id, at }) =>
+    next.run({ op: 'chime', deadlines: [{ id, at }] });
+  assert.equal(timer.at, friday + 1000);
+  assert.deepEqual(await claim(old), { play: false });
+  assert.deepEqual(await claim(timer), { play: true });
+  assert.deepEqual(await claim(timer), { play: false });
 });
 
 test('an intervening timer cannot erase a dismissed chime after a clock correction', async () => {

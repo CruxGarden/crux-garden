@@ -132,6 +132,8 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 
 ### Continue an interrupted video or other large file
 
+To finish later, choose **Save with recovery** when you accept the file. Once some data is on disk, choose **Save progress and stop**. Wait for Home to show how many bytes it saved before closing the window. You can stay in the group chat. When you’re ready, follow steps 2 and 3 below. If the last part is already on its way, let the transfer finish.
+
 For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
 
 1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. Leave Home open while it saves progress if the connection drops.
