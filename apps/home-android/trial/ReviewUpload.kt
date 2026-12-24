@@ -49,9 +49,15 @@ internal sealed class PendingGrant(val path: String, val op: String) {
         val allowed = when {
             status == 401 || status == 403 -> false
             field == null -> null // A transport error tells us nothing about permission.
-            this is Devices -> field("connected") == true && field("until") == until &&
-                // A submitted change can advance the revision. An unsent one cannot.
-                (field("revision") == reviewed || (writing && upload?.claimed == true))
+            this is Devices -> {
+                val revision = field("revision")
+                // A refresh can discover a changed light. A review or an
+                // unsent command still requires its exact device revision.
+                val refreshing = upload == null && !writing
+                field("connected") == true && field("until") == until &&
+                    revision is String && revision.isNotEmpty() &&
+                    (refreshing || revision == reviewed || (writing && upload?.claimed == true))
+            }
             else -> true
         }
         if (allowed == false) upload?.cancel()
@@ -59,7 +65,12 @@ internal sealed class PendingGrant(val path: String, val op: String) {
     }
 }
 
-/** Main-thread timer for one pending review or write. Complete reads on the same thread. */
+// A manual refresh pauses the ordinary poll while private rows remain
+// visible. Do not overlap background polls or the first, empty read.
+internal fun needsAccessCheck(upload: ReviewUpload?, background: Boolean, hasSnapshot: Boolean) =
+    upload != null || (!background && hasSnapshot)
+
+/** Main-thread timer for one pending refresh, review or write. */
 internal class PendingAccessCheck(
     private val schedule: (Runnable, Long) -> Unit,
     private val remove: (Runnable) -> Unit

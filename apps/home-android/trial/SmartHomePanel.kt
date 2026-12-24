@@ -95,7 +95,7 @@ internal class SmartHomePanel(
         }
         val denied = (if (write) "Change unconfirmed. " else "") +
             "Share devices with this phone in Devices on Home."
-        if (upload != null) {
+        if (needsAccessCheck(upload, background, revision.isNotEmpty())) {
             val grant = PendingGrant.Devices(until, revision, write)
             watchAccess(grant, upload = upload) { erase(denied) }
         }

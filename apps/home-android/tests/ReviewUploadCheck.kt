@@ -48,7 +48,43 @@ fun main() {
     cancelled { fresh.send(payload) { error("Submitted a review twice") } }
     check(sink.toByteArray().contentEquals(payload))
     pendingAccess()
+    manualRefresh()
     calendarUploads()
+}
+
+private fun manualRefresh() {
+    val until = 1_800_000_000_000L
+    val changed = mapOf("connected" to true, "until" to until, "revision" to "new")
+    val devices = PendingGrant.Devices(until, "shown", writing = false)
+    check(!needsAccessCheck(null, background = true, hasSnapshot = true))
+    check(!needsAccessCheck(null, background = false, hasSnapshot = false))
+    for (grant in listOf(PendingGrant.Calendar, devices)) {
+        val timers = mutableListOf<Runnable>()
+        val access = PendingAccessCheck({ task, delay ->
+            check(delay == 15_000L && timers.isEmpty())
+            timers.add(task)
+        }, { timers.remove(it) })
+        var visible = true
+        var denied = false
+        if (needsAccessCheck(null, background = false, hasSnapshot = visible)) {
+            access.watch({ complete ->
+                complete(if (denied) grant.observe(403, null, null)
+                         else grant.observe(null, changed::get, null))
+            }) { visible = false }
+        }
+        // A manual refresh with a snapshot still on screen needs its
+        // own permission check even though there is no upload to cancel.
+        check(timers.size == 1) { "No permission check during ${grant.path} refresh" }
+        timers.removeAt(0).run()
+        check(visible) { "A state change under the same grant ended a refresh" }
+        denied = true
+        timers.removeAt(0).run()
+        check(!visible && timers.isEmpty())
+    }
+    check(devices.observe(null, (changed + ("until" to until + 1))::get, null) == false)
+    check(devices.observe(null, (changed + ("connected" to false))::get, null) == false)
+    check(devices.observe(null, (changed - "revision")::get, null) == false)
+    check(devices.observe(null, (changed + ("revision" to ""))::get, null) == false)
 }
 
 private fun calendarUploads() {

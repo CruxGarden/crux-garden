@@ -773,3 +773,98 @@ test('stop with progress only keeps confirmed writes, even during a pause and a 
   await page.getByText('Decline file').waitFor();
   assert.equal(await page.getByText(/Ask for the same file again/).count(), 0);
 });
+
+test('family selections stay local until review, then need individual receipts and consent', async (t) => {
+  const page = await client(t);
+  const pick = page.getByLabel('Send file', { exact: true });
+  const packet = () => page.evaluate(() => channel.packets.at(-1));
+  const click = (name) => page.getByRole('button', { name, exact: true }).click();
+  const files = ['Family.jpg', 'private.txt', 'Trip.mov', 'Notes.pdf'].map((name, i) => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(3 + i, i),
+  }));
+  await pick.setInputFiles(files);
+  await click('Remove private.txt');
+  await click('Cancel selection');
+  await pick.setInputFiles(files);
+  await click('Remove private.txt');
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  await click('Offer 3 files');
+  const first = await packet();
+  assert.equal(first.name, 'Family.jpg');
+  await page.evaluate(({ id }) => {
+    channel.receive({ type: 'received', id });
+    channel.receive({ type: 'accept', id });
+  }, first);
+  await page.waitForFunction(() => channel.packets.at(-1).type === 'finish');
+  assert.equal(await page.evaluate(() => channel.bytes), 3);
+  await page.evaluate(({ id }) => {
+    channel.receive({ type: 'received', id });
+    channel.receive({ type: 'received', id });
+    channel.receive({ type: 'accept', id });
+  }, first);
+  const second = await packet();
+  assert.equal(second.name, 'Trip.mov');
+  assert.notEqual(first.id, second.id);
+  assert.equal(await page.evaluate(() => channel.bytes), 3);
+  await page.evaluate(({ id }) => channel.receive({ type: 'decline', id }), second);
+  await page.getByText(/1 of 3 delivered.*File declined/).waitFor();
+  await pick.setInputFiles(files[0]);
+  assert.deepEqual(await page.evaluate(() => channel.packets.filter(p => p.type === 'offer').map(p => p.name)),
+    ['Family.jpg', 'Trip.mov', 'Family.jpg']);
+});
+
+test('cancel, invalid names and a closed visit never release the rest of a selection', async (t) => {
+  const page = await client(t);
+  const pick = page.getByLabel('Send file', { exact: true });
+  const files = ['Family.jpg', 'Notes.pdf', 'bad:name'].map(name => ({
+    name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(1),
+  }));
+  await pick.setInputFiles(files);
+  assert.ok(await page.getByRole('button', { name: 'Offer 3 files' }).isDisabled());
+  await page.getByRole('button', { name: 'Remove bad:name' }).click();
+  await page.getByRole('button', { name: 'Offer 2 files' }).click();
+  await page.getByText('Cancel send', { exact: true }).click();
+  await page.evaluate(() => {
+    const { id } = channel.packets[0];
+    channel.receive({ type: 'accept', id });
+    channel.receive({ type: 'received', id });
+  });
+  await pick.setInputFiles(files.slice(0, 2));
+  await page.getByRole('button', { name: 'Offer 2 files' }).click();
+  await page.evaluate(() => {
+    const { id } = channel.packets.at(-1);
+    channel.receive({ type: 'accept', id });
+    channel.dispatchEvent(new Event('close'));
+    channel.receive({ type: 'received', id });
+  });
+  await page.getByText(/File transfer interrupted/).waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets.filter(p => p.type === 'offer').map(p => p.name)),
+    ['Family.jpg', 'Family.jpg']);
+});
+
+test('paged selections are discarded on a change of recipient', async (t) => {
+  const page = await client(t);
+  const pick = page.getByLabel('Send file', { exact: true });
+  const files = Array.from({ length: 11 }, (_, i) => ({
+    name: 'photo-' + i + '.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([i]),
+  }));
+  const click = (name) => page.getByRole('button', { name, exact: true }).click();
+  await pick.setInputFiles(files);
+  await click('More files');
+  await click('Remove photo-10.jpg');
+  await page.getByRole('button', { name: 'Remove photo-0.jpg' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'More files' }).count(), 0);
+  const submit = await page.getByRole('button', { name: 'Offer 10 files' }).elementHandle();
+  await page.evaluate(() => {
+    window.previous = channel;
+    window.channel = Object.assign(new EventTarget(), {
+      readyState: 'open', packets: [], send: previous.send,
+    });
+    render();
+  });
+  await pick.waitFor();
+  await submit.evaluate(el => el.click());
+  assert.deepEqual(await page.evaluate(() => [previous.packets, channel.packets]), [[], []]);
+  await pick.setInputFiles(files[10]);
+  assert.equal(await page.evaluate(() => channel.packets[0].name), 'photo-10.jpg');
+});

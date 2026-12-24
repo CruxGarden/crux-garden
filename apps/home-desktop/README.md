@@ -121,6 +121,16 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 **Across different networks** — If your family runs a TURN server, everyone must agree to use it. Choose **Family relay → Use only our family relay** when you first pick a route. Enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
 
+### Send several files
+
+In a personal Home browser, choose **Send file** and select several photos, videos or documents on your computer. In a group chat, [choose the person first](#share-privately-during-group-chat).
+
+1. Review the list. Choose **Remove** beside anything you want to leave out. Only you see the list.
+2. Choose **Offer** with the file count. The other person sees one name and size at a time. They choose **Accept file** or **Decline file** for each offer.
+3. If you’re receiving files, choose **Download file** or **Save to Files** to keep each one. Wait for the save to finish before choosing **Dismiss**. Then accept the next file.
+
+A decline, cancellation or lost connection stops the rest. To continue, select the remaining files again. **Choose from Files** still offers one Library original at a time.
+
 ### Send a large file
 
 Use the updated Home on both computers. Choose **Send file** for a file on this computer or **Choose from Files** for an original in Home. Home verifies a large original before offering it. The other person sees the name and size. Declining sends no file data.

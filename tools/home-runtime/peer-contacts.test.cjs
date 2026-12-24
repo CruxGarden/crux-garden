@@ -3059,6 +3059,39 @@ test(
     await shareFile(a);
     await click(b, 'Decline file');
     await a.getByText('File declined.').waitFor({ timeout: 6000 });
+    // Only the reviewed local entries reach the second Home, one at a time.
+    // Delivering the first must not replace the unsaved download.
+    const familyFiles = [
+      { name: 'trip.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('synthetic photo') },
+      { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('not offered') },
+      { name: 'itinerary.pdf', mimeType: 'application/pdf', buffer: Buffer.from('synthetic document') },
+    ];
+    await a.getByLabel('Send file', { exact: true }).setInputFiles(familyFiles);
+    await click(a, 'Remove skip.txt');
+    assert.equal(await button(b, 'Accept file').count(), 0);
+    await click(a, 'Offer 2 files');
+    const incomingLink = b.getByRole('link', { name: 'Download file' });
+    for (const file of [familyFiles[0], familyFiles[2]]) {
+      await privateBox(b).getByText(new RegExp(file.name)).waitFor({ timeout: 6000 });
+      await click(b, 'Accept file');
+      await incomingLink.waitFor({ timeout: 6000 });
+      if (file === familyFiles[0]) {
+        await privateBox(b).getByText(/itinerary.pdf/).waitFor({ timeout: 6000 });
+        assert.equal(await button(b, 'Accept file').isDisabled(), true);
+      }
+      assert.equal(await incomingLink.getAttribute('download'), file.name);
+      const saving = b.waitForEvent('download', { timeout: 7000 });
+      await incomingLink.click();
+      const saved = await saving;
+      assert.equal(saved.suggestedFilename(), file.name);
+      assert.ok(fs.readFileSync(await saved.path()).equals(file.buffer));
+      assert.doesNotMatch(await privateBox(b).innerText(), /skip\.txt/);
+      assert.doesNotMatch(await privateBox(c).innerText(), /trip\.jpg|itinerary\.pdf|skip\.txt/);
+      await click(b, 'Dismiss');
+    }
+    await privateBox(a).getByText('2 of 2 delivered.').waitFor({ timeout: 6000 });
+    for (const p of pages)
+      assert.doesNotMatch(await chatLog(p).innerText(), /trip\.jpg|itinerary\.pdf|skip\.txt/);
     await shareFile(b);
     await button(a, 'Accept file').waitFor({ timeout: 6000 });
     const downloadLink = a.getByRole('link', { name: 'Download file' });

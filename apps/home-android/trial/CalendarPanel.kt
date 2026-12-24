@@ -252,7 +252,8 @@ internal class CalendarPanel(
             clearData()
             notice.text = denied
         }
-        if (upload != null) watchAccess(PendingGrant.Calendar, checkGrant, upload, ::deny)
+        if (needsAccessCheck(upload, background, agenda != null))
+            watchAccess(PendingGrant.Calendar, checkGrant, upload, ::deny)
         val requestStartedAt = System.currentTimeMillis()
         Thread {
             val result = runCatching {

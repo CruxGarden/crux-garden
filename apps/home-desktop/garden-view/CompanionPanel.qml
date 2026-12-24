@@ -69,7 +69,7 @@ C.Popup {
     onActiveFocusChanged:{
         if (activeFocus && deferredFocus) {
             deferredFocus=false
-            followTVState(canResume)
+            followTVState()
         }
         // Another dialog can take focus without deactivating Home. Cancel
         // this review and leave the entry action selected beneath the dialog.
@@ -263,15 +263,15 @@ C.Popup {
     }
     // Local focus survives a temporary window switch. Keep OK on Back or a
     // read-only message even if the installation or player finished meanwhile.
-    function followTVState(resumeAvailable=false) {
+    function followTVState() {
         if (!opened || !host.active) return
         // A client exit or lost Resume must not take focus from another
         // Home dialog. Recheck the latest state once this panel is active.
         if (!activeFocus) { deferredFocus=true; return }
         // A short screen also focuses the waiting text automatically.
         // Keep a deliberate reading stop distinct from that waiting state.
-        const readingInstructions=runningStatus.focus && resumeFocus===runningStatus
-        const readingResume=readingInstructions || resumeNotice.focus || (runningStatus.focus && resumeFocus===resumeNotice)
+        const readingResume=(runningStatus.focus || resumeNotice.focus) &&
+            (resumeFocus===runningStatus || resumeFocus===resumeNotice)
         const onResume=resumeFocus===resumeButton
         if (!running) resumeFocus=null
         if (onResume && !running) {
@@ -290,7 +290,7 @@ C.Popup {
                 const target=games ? options.itemAt(current) : closeButton
                 target?.forceActiveFocus(Qt.TabFocusReason)
             }
-        } else if (readingInstructions || (readingResume && !resumeAvailable)) {
+        } else if (readingResume) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
         } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus &&
@@ -329,7 +329,7 @@ C.Popup {
     }
     onClientChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
     onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
-    onCanResumeChanged:if (running) followTVState(canResume)
+    onCanResumeChanged:if (running) followTVState()
     onStatusChanged:if (television && opened) {
         if (restoreSetupAfterMiss()) return
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
@@ -840,7 +840,7 @@ C.Popup {
                     id:resumeNotice; objectName:"resumeProblem"; visible:!!text
                     quiet:true; padding:0
                     text:panel.running ? appHandoff.resumeProblem : ""
-                    onActiveFocusChanged:if (activeFocus) panel.resumeFocus=resumeNotice
+                    onActiveFocusChanged:if (activeFocus && panel.canResume) panel.resumeFocus=resumeNotice
                     onVisibleChanged:if (!visible && focus && panel.running) panel.followTVState()
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeButton

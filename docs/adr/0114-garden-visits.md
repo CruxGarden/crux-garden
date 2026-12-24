@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Multiple local files](../../apps/home-desktop/README.md#send-several-files).** Keep the reviewed selection on the sender. Use the existing single-file protocol and a new ID for each offer. Advance only on the current delivery receipt after finish. Discard the remaining selection on any other terminal event or channel replacement. A recipient can see the next offer while saving the preceding download. Block acceptance until dismissal and never infer consent from an earlier file.
+
 **December 24 · [Continue from disk](../../apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Offer disk recovery separately for streams over 16 MiB. Keep ordinary saves atomic. Never retain a file handle, extend a grant or auto-accept a re-offer. On transport interruption, freeze credit and try to close only completed 256 KiB batches, always below the unconfirmed total. An explicit cancellation aborts the writer. On retry both people approve a new transfer and the receiver explicitly selects the saved file.
 
 The [comparison](../../apps/home-web/src/visitRecovery.ts) binds the new offer to the existing bytes. The receiver sends the aligned length. The sender returns the SHA-256 chain over that prefix in 1 MiB groups, with a short last group and an initial 32 zero bytes. The receiver compares locally, then acknowledges the exact offset to unlock the rest. Never send local partial contents or their hash back. No old file ID crosses the connection. Limit the progress check to 15 minutes. Preserve the original credit window, pause and end-of-stream checks. An unchanged prefix only verifies the part already on disk. The sender controls the remaining bytes.

@@ -1641,6 +1641,8 @@ Item {
                 {tag:"warning remains",focus:"resumeProblem"},
                 {tag:"warning cleared",clear:true,focus:"companionRunningStatus"},
                 {tag:"warning cleared here",clear:true,here:true,focus:"companionRunningStatus"},
+                {tag:"window lost while reading",clear:true,lost:true,here:true,focus:"companionRunningStatus"},
+                {tag:"window lost while away",clear:true,lost:true,focus:"companionRunningStatus"},
                 {tag:"player exited while away",exit:true,focus:"companionBack"},
                 {tag:"player exited here",exit:true,here:true,focus:"companionBack"}
             ]
@@ -1661,8 +1663,13 @@ Item {
                 focused("resumeProblem")
                 if (!data.here) root.active=false
                 if (data.exit) session.exitClient()
+                if (data.lost) session.canResume=false
                 if (data.clear) session.resumeProblem=""
                 root.active=true
+                if (data.lost) {
+                    focused("companionRunningStatus")
+                    session.canResume=true
+                }
                 focused(data.focus)
                 fullyVisible(data.focus)
                 keyClick(Qt.Key_Select)
@@ -2777,7 +2784,9 @@ Item {
             compare(control("tvGames").currentIndex,0)
             compare(session.launches,0)
         }
-        function test_tvShortGameReturn_data() { return test_tvInstalledGames_data() }
+        function test_tvShortGameReturn_data() {
+            return test_tvInstalledGames_data().concat([{tag:"Steam without Guide",moves:3,noGuide:true}])
+        }
         function test_tvShortGameReturn(data) {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height
@@ -2845,8 +2854,20 @@ Item {
                 keyClick(Qt.Key_PageUp)
                 highlighted(3)
                 compare(session.launches,0)
+                if (data.noGuide) session.resumeProblem="Guide is unavailable. Quit the app to return to Home."
                 keyClick(Qt.Key_Select)
                 compare(root.played,"4")
+                if (data.noGuide) {
+                    // The short display automatically shows the fallback while launching.
+                    focused("resumeProblem")
+                    root.active=false
+                    session.exitClient()
+                    root.active=true
+                    focused("tvGames")
+                    highlighted(3)
+                    compare(session.launches,1)
+                    return
+                }
                 root.active=false
                 session.guideAvailable=true
                 session.canResume=true
