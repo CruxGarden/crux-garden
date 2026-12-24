@@ -468,6 +468,8 @@ test(
       const nextDownload = b.waitForEvent('download');
       await b.getByRole('link', { name: 'Download file' }).click();
       assert(fs.readFileSync(await (await nextDownload).path()).equals(followUp.buffer));
+      await button(b, 'Save to Files').click();
+      await saveReceived(b);
       await button(b, 'Dismiss').click();
       // The receiving Home can now offer the saved original back without
       // exporting a copy or sharing a folder. Browsing is local to that Home.
@@ -499,6 +501,36 @@ test(
       assert(returnCopy.equals(payload));
       await button(a, 'Dismiss').click();
       await b.getByText('File delivered.').waitFor();
+      assert.deepEqual(await Promise.all([copies(a), copies(b)]), localCopies);
+      // Review two originals across searches. Only the current file may
+      // be read, and the next upload must wait for a fresh acceptance.
+      const libraryBatch = [];
+      originalReads.length = 0;
+      await button(b, 'Choose from Files').click();
+      await button(b, 'Select several').click();
+      for (const item of [followUp, file]) {
+        await b.getByLabel('Find a file').fill(item.name);
+        await button(b, 'Find').click();
+        await button(b, item.name).click();
+      }
+      await button(b, 'Review 2 files').click();
+      assert.deepEqual(originalReads, []);
+      await button(b, 'Offer 2 files').click();
+      for (const [i, item] of [followUp, file].entries()) {
+        await button(a, 'Accept file').waitFor();
+        assert.equal(originalReads.length, i + 1);
+        await button(a, 'Accept file').click();
+        const saving = a.waitForEvent('download');
+        await a.getByRole('link', { name: 'Download file' }).click();
+        const saved = await saving;
+        assert.equal(saved.suggestedFilename(), item.name);
+        const bytes = fs.readFileSync(await saved.path());
+        assert.ok(bytes.equals(item.buffer));
+        libraryBatch.push(bytes.length);
+        await button(a, 'Dismiss').click();
+      }
+      await b.getByText('2 of 2 delivered.').waitFor();
+      assert.equal(new Set(originalReads).size, 2);
       assert.deepEqual(await Promise.all([copies(a), copies(b)]), localCopies);
       let camerasBeforeConsent = 0;
       const afterSwitch = [];
@@ -676,6 +708,7 @@ test(
             bytes: payload.length,
             localCopies,
             offeredFromFiles: returnCopy.length,
+            libraryBatch,
             route: relay ? 'relay' : 'direct',
             receipts,
             camerasBeforeConsent,

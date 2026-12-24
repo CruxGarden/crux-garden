@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Share a selection from the Library](apps/home-desktop/README.md#send-several-files).** In a personal Home visit, use **Choose from Files → Select several** to gather photos, videos or documents across folders and searches. Review the list locally. Home checks each original in turn and offers it privately. TV approval replies now preserve browsing focus. The web Calendar and Smart Home panels clear private details if access is refused. Feature branch only.
+
 **December 24 · [Send several files](apps/home-desktop/README.md#send-several-files).** In a personal Home browser, choose several photos, videos or documents from your computer and review them before sharing. Each file needs its own acceptance. TV Home preserves the selected game after an automatic warning. Android rechecks Calendar and Smart Home permissions during a stalled refresh. Feature branch only.
 
 **December 24 · [Save progress and stop](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two people in a group can stop a private transfer, keep completed blocks and continue after a fresh offer. Tested in three isolated Homes. Desktop startup also handles a reminder becoming due during a slow first save. TV setup rechecks for an existing installation before adding Flathub. Feature branch only.
@@ -1784,6 +1786,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Library selection](apps/home-web/src/VisitPicker.tsx).** Both personal visits and private group channels can now send several imported originals without exporting files or sharing the surrounding folders. The [direct visit check](parity/features/garden-visits.json) measures two separately approved files selected across searches. The local sender stops on a changed Library snapshot, decline, cancellation or disconnect. Native phone sharing, automated delivery and testing on independent household networks remain open.
 
 **December 24 · [Family file selection](apps/home-web/src/PeerFiles.tsx).** The sender can review a local selection ten rows at a time and remove individual files before offering them. Personal two-Home visits and private two-person channels within a group use the same controls. No shared manifest, background resend or extra permissions. Keep the recipient in control of each file and destination. Choosing multiple originals inside Home Files, native phone pickers and tests in different households remain open.
 

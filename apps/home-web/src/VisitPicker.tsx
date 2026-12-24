@@ -23,38 +23,96 @@ type Page = {
 type Location = { folder: string; start: number; query: string };
 const root = { folder: '', start: 0, query: '' };
 
+export type Original = Pick<Choice, 'id' | 'name' | 'size' | 'path'> & {
+  revision: string;
+};
+
+function request(token: string, body: object, signal: AbortSignal) {
+  return fetch('/api/visit-file', {
+    method: 'POST',
+    signal,
+    redirect: 'error',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+// Resolve only the original whose turn it is. The owner checks identity,
+// visibility and the revision of the listing the sender actually reviewed.
+export async function prepareOriginal(
+  token: string,
+  original: Original,
+  signal: AbortSignal,
+): Promise<Source> {
+  const { id, name, size } = original;
+  const selection = { id, name, size, revision: original.revision };
+  if (size > memoryThreshold) {
+    const checked = await request(
+      token,
+      { op: 'prepare', ...selection },
+      signal,
+    );
+    if (checked.status !== 200) throw Error();
+    const { ticket } = await checked.json();
+    if (signal.aborted || !ticket) throw Error();
+    return {
+      name,
+      size,
+      async read(transfer) {
+        const res = await request(
+          token,
+          { op: 'stream', ...selection, ticket },
+          transfer,
+        );
+        if (
+          res.status !== 200 ||
+          !res.body ||
+          res.headers.get('content-type') !== 'application/octet-stream'
+        )
+          throw Error();
+        return res.body;
+      },
+    };
+  }
+  const response = await request(token, { op: 'read', ...selection }, signal);
+  if (
+    response.status !== 200 ||
+    response.headers.get('content-type') !== 'application/octet-stream'
+  )
+    throw Error();
+  const blob = await response.blob();
+  if (blob.size !== size) throw Error();
+  signal.throwIfAborted();
+  return new File([blob], name);
+}
+
 // All browsing and review happen on this Home. Deliver only the reviewed
 // original to the existing offer protocol. No peer chooses a local ID.
 export function VisitPicker({
   token,
   offer,
+  reviewList,
   close,
   valid,
 }: {
   token: string;
   offer: (file: Source) => void;
+  reviewList: (files: Original[]) => void;
   close: () => void;
   valid: (name: string, size: number) => boolean;
 }) {
   const [location, go] = useState<Location>(root);
   const [page, show] = useState<Page>();
   const [selected, review] = useState<Choice>();
+  const [choices, collect] = useState<Original[]>();
+  const [changed, warn] = useState(false);
   const [query, search] = useState('');
   const [reading, read] = useState(false);
   const [error, fail] = useState('');
   const pending = useRef<AbortController | undefined>(undefined);
-  function request(body: object, signal: AbortSignal) {
-    return fetch('/api/visit-file', {
-      method: 'POST',
-      signal,
-      redirect: 'error',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
-  }
   useLayoutEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -65,7 +123,11 @@ export function VisitPicker({
     search(location.query);
     async function list() {
       try {
-        const response = await request({ op: 'list', ...location }, signal);
+        const response = await request(
+          token,
+          { op: 'list', ...location },
+          signal,
+        );
         if (signal.aborted) return;
         if (response.status === 202) {
           retry = window.setTimeout(list, 250);
@@ -73,7 +135,12 @@ export function VisitPicker({
         }
         if (response.status !== 200) throw Error();
         const result: Page = await response.json();
-        if (!signal.aborted) show(result);
+        if (signal.aborted) return;
+        if (choices?.[0] && choices[0].revision !== result.revision) {
+          collect([]);
+          warn(true);
+        }
+        show(result);
       } catch {
         if (!signal.aborted)
           fail('Couldn’t open Files. Try again on your personal Home.');
@@ -93,44 +160,14 @@ export function VisitPicker({
     pending.current = controller;
     read(true);
     const { signal } = controller;
-    const { id, name, size } = selected;
     try {
-      const selection = { id, name, size, revision: page.revision };
-      if (size > memoryThreshold) {
-        const checked = await request({ op: 'prepare', ...selection }, signal);
-        if (checked.status !== 200) throw Error();
-        const { ticket } = await checked.json();
-        if (signal.aborted || !ticket) throw Error();
-        offer({
-          name,
-          size,
-          async read(transfer) {
-            const res = await request(
-              { op: 'stream', ...selection, ticket },
-              transfer,
-            );
-            if (
-              res.status !== 200 ||
-              !res.body ||
-              res.headers.get('content-type') !== 'application/octet-stream'
-            )
-              throw Error();
-            return res.body;
-          },
-        });
-        close();
-        return;
-      }
-      const response = await request({ op: 'read', ...selection }, signal);
-      if (
-        response.status !== 200 ||
-        response.headers.get('content-type') !== 'application/octet-stream'
-      )
-        throw Error();
-      const blob = await response.blob();
-      if (blob.size !== size) throw Error();
+      const file = await prepareOriginal(
+        token,
+        { ...selected, revision: page.revision },
+        signal,
+      );
       if (signal.aborted) return;
-      offer(new File([blob], name));
+      offer(file);
       close();
     } catch {
       if (!signal.aborted) {
@@ -144,7 +181,18 @@ export function VisitPicker({
       if (pending.current === controller) pending.current = undefined;
     }
   }
+  function choose(item: Choice, revision: string) {
+    if (!choices) return review(item);
+    warn(false);
+    const { id, name, size, path } = item;
+    collect(
+      choices.some((entry) => entry.id === id)
+        ? choices.filter((entry) => entry.id !== id)
+        : [...choices, { id, name, size, path, revision }],
+    );
+  }
   function browse(folder: string, query = '', start = 0) {
+    show(undefined);
     go({ folder, query, start });
   }
   return (
@@ -182,6 +230,34 @@ export function VisitPicker({
         </>
       ) : (
         <>
+          {choices ? (
+            <>
+              {changed && (
+                <p role="alert">Files changed. Select your files again.</p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  collect(undefined);
+                  warn(false);
+                }}
+              >
+                Cancel selection
+              </button>
+              <button
+                type="button"
+                disabled={!choices.length}
+                onClick={() => reviewList(choices)}
+              >
+                Review {choices.length}{' '}
+                {choices.length === 1 ? 'file' : 'files'}
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => collect([])}>
+              Select several
+            </button>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -218,17 +294,23 @@ export function VisitPicker({
           ) : (
             <div className="visit-choices">
               {page.items.map((item) => {
+                const checked =
+                  !item.folder &&
+                  choices?.some((entry) => entry.id === item.id);
                 const usable = item.folder || valid(item.name, item.size);
                 return (
                   <button
                     type="button"
                     key={item.id}
                     disabled={!usable}
+                    aria-pressed={item.folder ? undefined : checked}
                     aria-label={
                       item.folder ? 'Open folder ' + item.name : item.name
                     }
                     onClick={() =>
-                      item.folder ? browse(item.id) : review(item)
+                      item.folder
+                        ? browse(item.id)
+                        : choose(item, page.revision)
                     }
                   >
                     <bdi>{item.name}</bdi>
@@ -238,7 +320,10 @@ export function VisitPicker({
                       ) : !usable ? (
                         'Can’t send'
                       ) : (
-                        <bdi>{item.path}</bdi>
+                        <>
+                          {checked && 'Selected · '}
+                          <bdi>{item.path}</bdi>
+                        </>
                       )}
                     </small>
                   </button>

@@ -7,7 +7,7 @@ import {
   recoveryFile,
   keepPrefix,
 } from './visitRecovery';
-import { VisitPicker } from './VisitPicker';
+import { VisitPicker, prepareOriginal, type Original } from './VisitPicker';
 
 import {
   memoryThreshold,
@@ -217,16 +217,18 @@ function ReceivedFile({
   );
 }
 
-// Only the sender sees this list. Keep references to browser Files, never
-// load their contents for review or send a manifest to the other Home.
+type SelectedFile = File | Original;
+
+// Only the sender sees this list. Keep local references and Home metadata.
+// No file contents are read during review or shared as a manifest.
 function ReviewFiles({
   files,
   close,
   offer,
 }: {
-  files: File[];
+  files: SelectedFile[];
   close: () => void;
-  offer: (files: File[]) => void;
+  offer: (files: SelectedFile[]) => void;
 }) {
   const [selected, select] = useState(files);
   const [start, page] = useState(0);
@@ -260,6 +262,11 @@ function ReviewFiles({
             onClick={() => remove(start + index)}
           >
             <bdi>{file.name}</bdi>
+            {'revision' in file && (
+              <small>
+                <bdi>{file.path}</bdi>
+              </small>
+            )}
             <small>{file.size.toLocaleString()} bytes · Remove</small>
           </button>
         ))}
@@ -301,8 +308,8 @@ export function PeerFiles({
   destination?: FileDestination;
   ended?: boolean;
 }) {
-  const choose = useRef<(file: Source | File[]) => void>(() => {});
-  const [selection, review] = useState<File[]>();
+  const choose = useRef<(file: Source | SelectedFile[]) => void>(() => {});
+  const [selection, review] = useState<SelectedFile[]>();
   const [owner, bind] = useState(channel);
   const closeSession = useRef<() => void>(() => {});
   const [open, setOpen] = useState(false);
@@ -318,7 +325,8 @@ export function PeerFiles({
     let savingProgress = false;
     reportCheckpoint('');
     let live = true;
-    let batch: { files: File[]; index: number } | undefined;
+    let preparing: AbortController | undefined;
+    let batch: { files: SelectedFile[]; index: number } | undefined;
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
     // A completed download can coexist with one offer's metadata. Until
@@ -345,7 +353,7 @@ export function PeerFiles({
         if (delivered) batch.index++;
         const next = batch.files[batch.index];
         if (delivered && next && live && channel.readyState === 'open') {
-          begin(next);
+          resolveFile(next);
           return;
         }
         text =
@@ -361,6 +369,8 @@ export function PeerFiles({
       showOut({ text });
     }
     function stopSource() {
+      preparing?.abort();
+      preparing = undefined;
       outgoing?.controller.abort();
       void outgoing?.blocks.return(undefined).catch(() => {});
     }
@@ -413,7 +423,7 @@ export function PeerFiles({
       review(undefined);
       pick(false);
       setOpen(false);
-      if (outgoing) endSend('File transfer interrupted.');
+      if (outgoing || preparing) endSend('File transfer interrupted.');
       interruptReceipt();
     }
     function control(
@@ -552,15 +562,54 @@ export function PeerFiles({
       });
     }
     choose.current = (source) => {
-      if (!mounted || !live || outgoing || channel.readyState !== 'open')
+      if (
+        !mounted ||
+        !live ||
+        outgoing ||
+        preparing ||
+        channel.readyState !== 'open'
+      )
         return;
       if (Array.isArray(source)) {
         if (!source[0]) return;
         review(undefined);
         batch = { files: source, index: 0 };
-        begin(source[0]);
+        resolveFile(source[0]);
       } else begin(source);
     };
+    function resolveFile(file: SelectedFile) {
+      if (!('revision' in file)) return begin(file);
+      if (!token || !batch) return endSend('Choose the files again.');
+      const controller = new AbortController();
+      preparing = controller;
+      showOut({
+        text:
+          'Checking file ' +
+          (batch.index + 1) +
+          ' of ' +
+          batch.files.length +
+          ' · ' +
+          file.name,
+        cancel: () => {
+          if (controller === preparing) endSend('Send cancelled.');
+        },
+      });
+      void prepareOriginal(token, file, controller.signal).then(
+        (ready) => {
+          if (controller !== preparing) return;
+          preparing = undefined;
+          if (!live || !mounted || channel.readyState !== 'open')
+            return endSend('Sharing ended.');
+          begin(ready);
+        },
+        () => {
+          if (controller === preparing)
+            endSend(
+              'Couldn’t verify the next file. Review Files and choose again.',
+            );
+        },
+      );
+    }
     function begin(file: Source) {
       if (!valid(file.name, file.size)) {
         endSend('Rename the file before sending.');
@@ -1062,11 +1111,11 @@ export function PeerFiles({
         control('cancel', outgoing.id, { interrupted: true });
       outgoing = incoming = undefined;
     };
-  }, [channel]);
+  }, [channel, token]);
 
   useLayoutEffect(() => {
     if (ended) closeSession.current();
-  }, [channel, ended]);
+  }, [channel, token, ended]);
 
   // Unmount even an open native chooser before switching to another peer.
   if (channel !== owner || (ended && !download && !checkpoint)) return null;
@@ -1108,7 +1157,11 @@ export function PeerFiles({
             token={token}
             valid={valid}
             close={() => pick(false)}
-            offer={(file) => choose.current(file)}
+            offer={choose.current}
+            reviewList={(files) => {
+              pick(false);
+              review(files);
+            }}
           />
         ) : (
           <button type="button" onClick={() => pick(true)}>

@@ -1,6 +1,7 @@
 import { useTimerBell, watchCalendar } from './TimerBell';
 import { CalendarMonth, sameDay } from './CalendarMonth';
 import { GyroRequest } from './GyroRequest';
+import { expiredMessage } from './useHomeRead';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 type Entry = {
@@ -275,6 +276,7 @@ export function Household({ token }: { token: string }) {
   const [notice, notify] = useState<Receipt>();
   const [pending, wait] = useState(false);
   const [error, report] = useState('');
+  const [refused, setRefused] = useState<Partial<Record<Area, string>>>({});
   const bell = useTimerBell(token);
   const soundAvailable =
     typeof AudioContext !== 'undefined' && !!navigator.locks;
@@ -307,6 +309,9 @@ export function Household({ token }: { token: string }) {
       ? serial.current[target]
       : ++serial.current[target];
     const snapshot = target === 'agenda' ? ++snapshots.current.sent : 0;
+    const current = () =>
+      stamp === serial.current[target] &&
+      (!alongsideSave || pendingRequest.current === 'agenda');
     if (alongsideSave) refreshAfterSave.current = true;
     if (!quiet) {
       writingItem.current = data.id;
@@ -329,17 +334,43 @@ export function Household({ token }: { token: string }) {
         // Leave room for one retry within the 15-second chime window.
         signal: AbortSignal.timeout(quiet ? 5000 : 20000),
       });
+      // Owner refusals can have an empty body. Retire only this panel's
+      // current snapshot, including any draft and late replies for it.
+      if (res.status === 401 || res.status === 403) {
+        if (!current() || (snapshot && snapshot < snapshots.current.observed))
+          return;
+        serial.current[target]++;
+        const message =
+          res.status === 401
+            ? expiredMessage
+            : 'Access ended. Reopen this panel to check again.';
+        setRefused((old) => ({ ...old, [target]: message }));
+        if (target === 'agenda') {
+          refreshAfterSave.current = false;
+          lastAdd.current = '';
+          edit(undefined);
+          setAgenda(undefined);
+          setView('agenda');
+          badge(0);
+          bell.observe([], checkDeadline);
+        } else {
+          setLights(undefined);
+          select([]);
+          notify(undefined);
+        }
+        return;
+      }
       if (quiet && !res.ok) return;
       const result = await res.json();
-      if (
-        stamp !== serial.current[target] ||
-        (alongsideSave && pendingRequest.current !== 'agenda')
-      )
-        return;
+      if (!current()) return;
       if (!res.ok) {
         if (!quiet) report(result.error || 'Check your entry and try again.');
         return;
       }
+      if (data.op !== 'tick')
+        setRefused((old) =>
+          old[target] ? { ...old, [target]: undefined } : old,
+        );
       if (target === 'agenda') {
         if (snapshot > snapshots.current.observed) {
           snapshots.current.observed = snapshot;
@@ -578,7 +609,7 @@ export function Household({ token }: { token: string }) {
           </h2>
           <button onClick={() => panel.current?.close()}>Back</button>
         </div>
-        {error && <p role="alert">{error}</p>}
+        {(refused[area] || error) && <p role="alert">{refused[area] || error}</p>}
         {pending && <p role="status">Checking…</p>}
         <fieldset disabled={pending}>
           {area === 'agenda' ? (
@@ -674,7 +705,7 @@ export function Household({ token }: { token: string }) {
                   items={agenda?.items ?? []}
                 />
               )}
-              {visible && !pending && view === 'agenda' && !editing && (
+              {visible && !pending && agenda && view === 'agenda' && !editing && (
                 <GyroRequest
                   startTimer={(seconds) =>
                     void run('agenda', {
@@ -688,7 +719,7 @@ export function Household({ token }: { token: string }) {
                   }
                 />
               )}
-              {!history && (
+              {!history && agenda && (
                 <details
                   key={editing?.id ?? 'new'}
                   open={editing ? true : undefined}
@@ -935,7 +966,7 @@ export function Household({ token }: { token: string }) {
                   </section>
                 ))}
             </>
-          ) : lights?.connected ? (
+          ) : refused.lights ? null : lights?.connected ? (
             <>
               <div className="actions">
                 <button onClick={() => void run('lights', { op: 'refresh' })}>

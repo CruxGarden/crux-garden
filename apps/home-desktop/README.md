@@ -38,7 +38,7 @@ In the personal desktop preview choose **Apps → Visit family**. This opens the
 
 **Using a controller.** In the focused Visit window, use the D-pad to move, the bottom face button to choose a button and the right face button to leave the visit. Release the buttons after switching windows. An incoming video call starts on **Decline**. Move to **Audio only** to answer with both cameras off. You still need a keyboard or paste for codes and messages, and your computer’s file picker to browse local files. Use the personal window only on a private screen.
 
-To share something already in your Library, use **Choose from Files** during the visit. Open folders or search by name or tag. Choose one imported file, check its folder, name and size, then choose **Offer file**. The other person sees the name and size and can accept a copy. Your folder stays private. If Files changed, choose the file again. For a file elsewhere on your computer, use the regular file chooser.
+To share something already in your Library, use **Choose from Files** during the visit. Open folders or search by name or tag. Choose one imported file, check its folder, name and size, then choose **Offer file**. You can also [select several originals](#send-several-files). The other person sees the name and size and can accept a copy. Your folder stays private. If Files changed, choose the file again. For a file elsewhere on your computer, use the regular file chooser.
 
 To keep an incoming file on your Home, open a writable folder in **Files** before starting **Visit**. Choose **Accept file**, then **Save to Files**. Home checks that the folder is still available. Check the name and folder and choose **Save file**. If you’re unsure whether it saved, check Files before importing another copy. Anyone with access to that folder may see the copy. For a browser download instead, choose **Download file**. If the other person disconnects, a completed file stays available until you dismiss it, start over or close the visit. A partial transfer needs a new offer.
 
@@ -123,13 +123,16 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 ### Send several files
 
-In a personal Home browser, choose **Send file** and select several photos, videos or documents on your computer. In a group chat, [choose the person first](#share-privately-during-group-chat).
+In a personal Home browser, open a visit. In a group chat, [choose the person first](#share-privately-during-group-chat).
+
+- **From your Library** — Open **Choose from Files → Select several**. Pick files across folders or searches. Select a file again to remove it. Choose **Review** with the file count.
+- **From your computer** — Choose **Send file** and select several photos, videos or documents in the file picker.
 
 1. Review the list. Choose **Remove** beside anything you want to leave out. Only you see the list.
 2. Choose **Offer** with the file count. The other person sees one name and size at a time. They choose **Accept file** or **Decline file** for each offer.
 3. If you’re receiving files, choose **Download file** or **Save to Files** to keep each one. Wait for the save to finish before choosing **Dismiss**. Then accept the next file.
 
-A decline, cancellation or lost connection stops the rest. To continue, select the remaining files again. **Choose from Files** still offers one Library original at a time.
+A decline, cancellation or lost connection stops the rest. To continue, select the remaining files again. If the Library changes during selection or delivery, Home may ask you to select the files again. Folder paths stay on your Home.
 
 ### Send a large file
 

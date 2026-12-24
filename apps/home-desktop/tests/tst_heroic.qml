@@ -1537,6 +1537,8 @@ Item {
             return [{tag:"Steam without listener",area:"games",id:"steam"},
                     {tag:"Jellyfin explicit",area:"films",id:"jellyfin",manual:true},
                     {tag:"late reply",area:"music",id:"jellyfin",late:true},
+                    {tag:"back on launcher",area:"games",id:"steam",late:true,browse:"ready"},
+                    {tag:"back on launcher while away",area:"games",id:"steam",late:true,browse:"incomplete",away:true},
                     {tag:"removed before return",area:"films",id:"jellyfin",removed:true},
                     {tag:"removed after detection",area:"games",id:"steam",replaced:true}]
         }
@@ -1556,6 +1558,25 @@ Item {
                     session.offer.pending=true
                     keyClick(Qt.Key_Select)
                     compare(session.status,"checking")
+                    if (data.browse) {
+                        keyClick(Qt.Key_Up)
+                        focused("companionBack")
+                        keyClick(Qt.Key_Down)
+                        focused("companion_steam")
+                        if (data.away) root.active=false
+                        session.status=data.browse
+                        root.active=true
+                        wait(0)
+                        // Down and OK should show RetroArch details even if
+                        // Steam became available while browsing.
+                        keyClick(Qt.Key_Down)
+                        keyClick(Qt.Key_Select)
+                        compare(session.launches,0)
+                        compare(session.installs,0)
+                        compare(panel.client,"retroarch")
+                        focused("companionOpen")
+                        return
+                    }
                     session.status="ready"
                 } else {
                     root.active=false

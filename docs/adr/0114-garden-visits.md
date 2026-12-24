@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Home originals](../../apps/home-web/src/VisitPicker.tsx).** Reuse the private selection and per-file receipt rules for Library files. Hold only the chosen metadata during review. Show paths solely to the sender. Bind choices to one Library revision and resolve the next ID only after delivery of the preceding file. Reuse the existing owner checks and single-use stream ticket for each large original. A failed check ends the list without disclosing the unchecked name.
+
 **December 24 · [Multiple local files](../../apps/home-desktop/README.md#send-several-files).** Keep the reviewed selection on the sender. Use the existing single-file protocol and a new ID for each offer. Advance only on the current delivery receipt after finish. Discard the remaining selection on any other terminal event or channel replacement. A recipient can see the next offer while saving the preceding download. Block acceptance until dismissal and never infer consent from an earlier file.
 
 **December 24 · [Continue from disk](../../apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Offer disk recovery separately for streams over 16 MiB. Keep ordinary saves atomic. Never retain a file handle, extend a grant or auto-accept a re-offer. On transport interruption, freeze credit and try to close only completed 256 KiB batches, always below the unconfirmed total. An explicit cancellation aborts the writer. On retry both people approve a new transfer and the receiver explicitly selects the saved file.

@@ -333,7 +333,9 @@ C.Popup {
     onStatusChanged:if (television && opened) {
         if (restoreSetupAfterMiss()) return
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
-        const foundDeployment=(showingSetup || checkingSetup) && setupClient===client &&
+        // A manual check can finish after the viewer returned to the launcher
+        // list. Keep Down and OK on that list if they left the waiting view.
+        const foundDeployment=(showingSetup || (checkingSetup && view.focus)) && setupClient===client &&
             (status==="ready" || status==="incomplete")
         if (status!=="checking") checkingSetup=false
         // A confirmed installation or launch has left the owner review.

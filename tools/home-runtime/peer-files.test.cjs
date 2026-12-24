@@ -868,3 +868,89 @@ test('paged selections are discarded on a change of recipient', async (t) => {
   await pick.setInputFiles(files[10]);
   assert.equal(await page.evaluate(() => channel.packets[0].name), 'photo-10.jpg');
 });
+
+test('Home selections span folders and search with no eager reads or leaked paths', async (t) => {
+  const page = await client(t);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.evaluate(() => {
+    window.reads = [];
+    window.revision = 'first';
+    const original = id => ({
+      id, name: id + '.jpg', size: 3, path: 'Private ' + id, folder: false,
+    });
+    window.fetch = async (url, init) => {
+      if (url !== '/api/visit-file' || init.headers.Authorization !== 'Bearer owner')
+        throw Error('Unexpected request');
+      const input = JSON.parse(init.body);
+      if (input.op === 'list') return Response.json({
+        title: 'Personal', folder: input.folder || 'root', revision,
+        items: input.query ? [original('A'), original('B')] : input.folder === 'inner'
+          ? [original('B')] : [original('A'), { folder: true, id: 'inner', name: 'Photos' }],
+        start: 0, total: 2, limit: 96,
+      });
+      reads.push(input);
+      if (input.id === 'B') return new Promise(resolve => {
+        window.finishRead = status => resolve(new Response(new Uint8Array(3), {
+          status, headers: { 'Content-Type': 'application/octet-stream' },
+        }));
+      });
+      return new Response(new Uint8Array(3), { headers: { 'Content-Type': 'application/octet-stream' } });
+    };
+    render(undefined, 'owner');
+  });
+
+  const select = async () => {
+    await button('Choose from Files').click();
+    await button('Select several').click();
+    await button('A.jpg').click();
+    await button('Open folder Photos').click();
+    await button('B.jpg').click();
+    await page.getByLabel('Find a file').fill('jpg');
+    await button('Find').click();
+    await button('Clear search').waitFor();
+    for (const name of ['A.jpg', 'B.jpg'])
+      assert.equal(await button(name).getAttribute('aria-pressed'), 'true');
+  };
+  await select();
+  await page.evaluate(() => { window.revision = 'newer'; });
+  await button('Clear search').click();
+  await page.getByText(/Files changed/).waitFor();
+  assert.equal(await button('Review 2 files').count(), 0);
+  await button('Close Files').click();
+
+  for (const action of ['decline', 'stale', 'cancel', 'close']) {
+    await page.evaluate(() => {
+      window.finishRead = null;
+      channel.packets = [];
+      window.reads = [];
+    });
+    await select();
+    await button('Review 2 files').click();
+    await page.getByText('Private B', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => [reads, channel.packets]), [[], []]);
+    await button('Offer 2 files').click();
+    await page.waitForFunction(() => channel.packets.length);
+    assert.deepEqual(await page.evaluate(() => reads),
+      [{ op: 'read', id: 'A', name: 'A.jpg', size: 3, revision: 'newer' }]);
+    assert.deepEqual(await page.evaluate(() => Object.keys(channel.packets[0]).sort()),
+      ['id', 'name', 'size', 'type']);
+    await page.evaluate(action => channel.receive({
+      type: action === 'decline' ? 'decline' : 'accept', id: channel.packets[0].id,
+    }), action);
+    if (action === 'decline') {
+      await page.getByText(/File declined/).waitFor();
+      assert.equal(await page.evaluate(() => reads.length), 1);
+      continue;
+    }
+    await page.waitForFunction(() => channel.packets.at(-1).type === 'finish');
+    assert.equal(await page.evaluate(() => reads.length), 1);
+    await page.evaluate(() => channel.receive({ type: 'received', id: channel.packets[0].id }));
+    await page.waitForFunction(() => !!window.finishRead);
+    if (action === 'cancel') await button('Cancel send').click();
+    if (action === 'close') await page.evaluate(() => channel.dispatchEvent(new Event('close')));
+    await page.evaluate(s => finishRead(s), action === 'stale' ? 409 : 200);
+    await page.getByText(/1 of 2 delivered/).waitFor();
+    assert.deepEqual(await page.evaluate(() => channel.packets.filter(p => p.type === 'offer').map(p => p.name)),
+      ['A.jpg']);
+  }
+});
