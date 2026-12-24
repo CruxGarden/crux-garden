@@ -1,4 +1,9 @@
-const { visitBrowser, limitRequests } = require('./visit-fixtures.cjs');
+const {
+  visitBrowser,
+  limitRequests,
+  closeVisitPage,
+  closeVisitBrowser,
+} = require('./visit-fixtures.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -161,7 +166,7 @@ test(
     const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
     if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
     const browser = await visitBrowser(t);
-    t.after(() => browser.close());
+    t.after(() => closeVisitBrowser(browser));
     const errors = [];
     async function open(id, changeNetwork) {
       const home = await start(id);
@@ -169,7 +174,7 @@ test(
       const client = network
         ? await visitBrowser(t, network, id === 'rowan' ? 'a' : 'b')
         : browser;
-      if (network) t.after(() => client.close());
+      if (network) t.after(() => closeVisitBrowser(client));
       const p = await client.newPage({
         permissions: ['local-network-access', 'camera', 'microphone'],
         reducedMotion: 'reduce',
@@ -217,6 +222,7 @@ test(
       const [a, b] = homes.map((h) => h.p);
       if (returning)
         for (const [i, p] of [a, b].entries()) {
+          if (visit === 'return' && p === b) continue;
           await button(p, 'Saved contacts').click();
           await button(p, labels[i]).click();
         }
@@ -259,22 +265,39 @@ test(
         assert.equal(await b.evaluate(() => window.applied), 0);
         assert.equal(await b.getByLabel('Your reply').count(), 0);
         for (const { p, home } of homes) {
-          await p.close();
+          await closeVisitPage(p);
           await home.close();
         }
         continue;
       }
-      await b.getByPlaceholder('Paste invitation').fill(code);
+      const wrap = (value) =>
+        visit === 'return' ? value.replace(/.{72}/g, '$&\n  ') : value;
+      const paste = b.getByPlaceholder('Paste invitation');
+      await paste.fill(wrap(code));
+      if (visit === 'return') {
+        assert.equal(await button(b, 'Join visit').isEnabled(), false);
+        await b.getByText(/Choose the sender/).waitFor();
+        assert.equal(await b.evaluate(() => !!window.pc), false);
+        await button(b, 'Saved contacts').click();
+        await button(b, labels[1]).click();
+        assert.ok((await paste.inputValue()).replace(/\s/g, '') === code);
+        if (relay)
+          assert.ok(
+            await b.getByLabel('Allow a relay for this visit').isChecked(),
+          );
+      }
       await button(b, 'Join visit').click();
       const reply = await b.getByLabel('Your reply').inputValue();
-      await a.getByPlaceholder('Paste reply').fill(reply);
+      if (visit === 'return')
+        for (const p of [a, b]) await p.getByRole('timer').waitFor();
+      await a.getByPlaceholder('Paste reply').fill(wrap(reply));
       await button(a, 'Connect').click();
       if (visit === 'invalid') {
         await b.getByText(/Could not verify the saved contact/).waitFor();
         assert.equal(await button(b, 'Numbers match').count(), 0);
         assert.equal(await b.getByRole('log').count(), 0);
         for (const { p, home } of homes) {
-          await p.close();
+          await closeVisitPage(p);
           await home.close();
         }
         continue;
@@ -371,10 +394,46 @@ test(
         });
       }
       for (const { p, home } of homes) {
-        await p.close();
+        await closeVisitPage(p);
         await home.close();
       }
     }
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  'closing a visit drains an in-flight split-network owner response',
+  { timeout: 15000 },
+  async (t) => {
+    const http = require('node:http');
+    const pending = Promise.withResolvers();
+    const server = http.createServer((req, res) => {
+      if (req.url === '/pending') pending.resolve(res);
+      else res.end('fixture');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    const browser = await visitBrowser(t);
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    await limitRequests(page, origin, true, errors);
+    await page.goto(origin);
+    await page.evaluate(() => {
+      void fetch('/pending').catch(() => {});
+    });
+    const response = await pending.promise;
+    const closing = closeVisitBrowser(browser);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const open = !page.isClosed();
+    response.end('complete');
+    await closing;
+    assert.ok(open);
     assert.deepEqual(errors, []);
   },
 );

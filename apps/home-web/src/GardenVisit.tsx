@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   GardenPeer,
   codeLimit,
+  visitCode,
+  requiresContact,
+  isFirstVisit,
   relayUrls,
   messageLimit,
   type VisitEvent,
@@ -45,6 +48,21 @@ export function GardenVisit({
     </>
   );
 }
+function VisitCountdown({ until }: { until: number }) {
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((until - now) / 1000));
+  return (
+    <p role="timer">
+      Time to confirm · {Math.floor(seconds / 60)}:
+      {String(seconds % 60).padStart(2, '0')}
+    </p>
+  );
+}
+
 export function Visit({
   leave,
   token,
@@ -164,6 +182,15 @@ export function Visit({
     (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
     !!token;
   const first = event.state === 'choose';
+  const code = visitCode(input);
+  const hint =
+    code.length > codeLimit
+      ? 'Code too long. Paste only the invitation or reply.'
+      : first && token && !selected && requiresContact(code)
+        ? 'Choose the sender in Saved contacts above. Your invitation will stay here.'
+        : first && selected && isFirstVisit(code)
+          ? 'Ask for a new invitation sent from Saved contacts.'
+          : '';
   const ready = event.state === 'connected' && active;
   useEffect(() => {
     if (!ready || !active) return;
@@ -296,8 +323,7 @@ export function Visit({
           <p>
             {event.state === 'invite'
               ? 'Send this invitation privately. Ask the other person to join and send you their reply.'
-              : 'Send this reply back privately. Keep this window open.'}{' '}
-            Finish connecting within five minutes.
+              : 'Send this reply back privately. Keep this window open.'}
           </p>
           <label>
             {event.state === 'invite' ? 'Your invitation' : 'Your reply'}
@@ -340,9 +366,10 @@ export function Visit({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (first) start(input.trim());
+            if (!code || hint) return;
+            if (first) start(code);
             else {
-              void active?.finish(input.trim());
+              void active?.finish(code);
               change('');
             }
           }}
@@ -353,13 +380,19 @@ export function Visit({
               rows={2}
               spellCheck={false}
               autoComplete="off"
-              maxLength={codeLimit}
+              maxLength={codeLimit * 2}
+              aria-describedby={hint ? 'visit-code-hint' : undefined}
               placeholder={first ? 'Paste invitation' : 'Paste reply'}
               value={input}
               onChange={(e) => change(e.target.value)}
             />
           </label>
-          <button disabled={!input.trim()}>
+          {hint && (
+            <p id="visit-code-hint" role="status">
+              {hint}
+            </p>
+          )}
+          <button disabled={!code || !!hint}>
             {first ? 'Join visit' : 'Connect'}
           </button>
         </form>
@@ -399,6 +432,13 @@ export function Visit({
           )}
         </>
       )}
+      {active &&
+        (outgoing ||
+          event.state === 'connecting' ||
+          event.state === 'compare' ||
+          event.state === 'waiting') && (
+          <VisitCountdown until={active.deadlineAt} />
+        )}
       {event.state === 'error' && (
         <>
           <p role="alert">{event.value}</p>

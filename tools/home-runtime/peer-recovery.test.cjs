@@ -159,6 +159,25 @@ test('a silent family relay does not prevent a direct visit', async (t) => {
   assert.equal(await page.evaluate(() => b.peer.route()), 'Direct');
 });
 
+test('a late reply shares the original deadline and cannot extend the invitation', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(async () => {
+    window.a = makePeer();
+    await a.peer.start();
+  });
+  await page.clock.fastForward(270000);
+  const commonDeadline = await page.evaluate(async () => {
+    window.b = makePeer();
+    const code = a.events[0].value;
+    await b.peer.start(code);
+    const deadline = value=>JSON.parse(atob(value.split('.')[1])).until;
+    return deadline(code) === deadline(b.events[0].value);
+  });
+  assert.equal(commonDeadline,true);
+  await page.clock.fastForward(31000);
+  assert.deepEqual(await page.evaluate(()=>[a,b].map(({events,pc})=>[events.at(-1).state,pc.signalingState])),[['error','closed'],['error','closed']]);
+});
+
 test('a stalled reply frees the caller without contacting any fallback', async (t) => {
   const page = await setup(t);
   await page.evaluate(async () => {

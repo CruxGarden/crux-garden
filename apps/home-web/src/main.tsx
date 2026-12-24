@@ -437,14 +437,48 @@ function App() {
                     id: folder.id,
                     path: path.map((entry) => entry.title).join(' › '),
                     revision: garden.revision,
-                    async save(file) {
+                    async prepare() {
+                      // Polling pauses when hidden. Check the exact breadcrumb
+                      // again before offering to save a received file.
+                      const params = new URLSearchParams({
+                        id: folder.id,
+                        start: '0',
+                        query: '',
+                      });
+                      const next = await files(
+                        undefined,
+                        garden.revision,
+                        '?' + params,
+                      );
+                      if (!next) return garden.revision;
+                      const fresh = new Map(
+                        next.items?.map((item) => [item.id, item]),
+                      );
+                      if (
+                        next.progress ||
+                        !fresh.get(folder.id)?.canCreate ||
+                        !path.every((entry) => {
+                          const item = fresh.get(entry.id);
+                          return (
+                            item?.garden &&
+                            item.parent === entry.parent &&
+                            item.title === entry.title
+                          );
+                        })
+                      ) {
+                        bump((n) => n + 1);
+                        throw Error('Folder changed');
+                      }
+                      return next.revision;
+                    },
+                    async save(file, revision) {
                       setUploading(true);
                       try {
                         await upload(
                           key,
                           folder.id,
                           folder.title,
-                          garden.revision,
+                          revision,
                           [{ file, path: file.name }],
                           'confirmedVisit',
                         );

@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Visits in personal Home](apps/home-desktop/README.md#visit-family).** A signed invitation can arrive before the recipient picks a contact. Pasting a wrapped code keeps the relay settings and waits for the named sender. Both screens show the time remaining on the original invitation. A second received file could fail to save after the other person left because Files polling had paused. Home now checks the writable folder and its path again before asking for confirmation. The owner still checks the reviewed revision on write. A missing confirmation never triggers a second upload.
+
+**TV and Android.** A Steam or Jellyfin exit leaves the approval dialog in control. If the RetroArch setup action disappears, OK on the visible status does nothing and Down reaches Check again. Android cancels unsent Calendar changes and Gyro timer reviews when leaving Calendar or observing permission loss. Restoring permission cannot restart a cancelled request. Already transmitted requests and unobserved permission changes remain outside this guard.
+
 **December 23 · [Signed return visits](apps/home-desktop/README.md#save-a-contact).** Personal Home now checks a saved contact's signature before using the network addresses in their invitation or reply. Each reply belongs to one invitation. Both Homes still need fresh private codes, verification on the live connection and a number comparison. Two isolated owners met directly, restarted and exchanged a message via a private UDP relay. Restoring a backup preserves the profile without copying the ability to act as the original contact. Public downloads are unchanged.
 
 **TV and Calendar.** Play, Stop and rewind can hide Start over. The TV now moves focus to playback so Up reaches Back. Desktop and web join the phones in opening the current delivery or next recurrence from Calendar history, including a snooze after midnight. Physical remotes and screen readers remain untested.
@@ -1716,6 +1720,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Personal visits](apps/home-desktop/README.md#visit-family).** Choosing the contact after pasting a signed code, checking the remaining time and saving after a disconnect now work with two isolated Homes. Preserve the exact destination and require final confirmation after refreshing Files. Keep AC-garden-visits-3 open for real network checks and installed return visits without a manual code exchange. Group calling remains a separate trial.
 
 **December 23 · [Signed return invitations](docs/adr/0114-garden-visits.md#decision).** Direct to private UDP relay passed with test profiles. The Docker check now repeats a return on separate networks with TCP. Watch the result in CI. AC-garden-visits-3 still needs real households with changed addresses and the installed TV needs authenticated permission to ring. Keep first visits available without saving.
 

@@ -43,4 +43,28 @@ async function limitRequests(page, origin, split, errors) {
     return route.abort();
   });
 }
-module.exports = { visitBrowser, limitRequests };
+// Closing a context during route.fetch can destroy its cookie store before
+// the loopback response returns. Keep a deny rule while waiting for handlers.
+async function closeVisitPage(page) {
+  if (page.isClosed()) return;
+  await page.context().route('**/*', (route) => route.abort());
+  await page.unrouteAll({ behavior: 'wait' });
+  await page.close();
+}
+async function closeVisitBrowser(browser) {
+  try {
+    await Promise.all(
+      browser
+        .contexts()
+        .flatMap((context) => context.pages().map(closeVisitPage)),
+    );
+  } finally {
+    await browser.close();
+  }
+}
+module.exports = {
+  visitBrowser,
+  limitRequests,
+  closeVisitPage,
+  closeVisitBrowser,
+};

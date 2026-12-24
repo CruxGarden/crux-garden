@@ -48,6 +48,52 @@ fun main() {
     cancelled { fresh.send(payload) { error("Submitted a review twice") } }
     check(sink.toByteArray().contentEquals(payload))
     pendingAccess()
+    calendarUploads()
+}
+
+private fun calendarUploads() {
+    val calendar = PendingGrant.Calendar
+    val access = PendingAccessCheck({ _, _ -> }, {})
+    check(calendar.uploadFor("list") { error("Review on a read") } == null)
+    for (op in listOf("timer", "add", "edit", "snooze", "complete", "dismiss", "cancel", "reviewTimer")) {
+        val bytes = op.toByteArray()
+        val sink = ByteArrayOutputStream()
+        fun begin(): ReviewUpload {
+            val review = ReviewUpload()
+            val upload = checkNotNull(calendar.uploadFor(op) { review })
+            check((upload === review) == (op == "reviewTimer"))
+            access.watch({}, upload) { error("The refusal callback is still queued") }
+            return upload
+        }
+
+        // Return the stream after the panel closed or the permission
+        // worker observed withdrawal. A quick regrant cannot revive it.
+        for (status in listOf(null, 401, 403)) {
+            val pending = begin()
+            val result = runCatching {
+                pending.send(bytes) {
+                    if (status == null) access.cancel()
+                    else {
+                        check(calendar.observe(status, null, pending) == false)
+                        check(calendar.observe(null, { true }, pending) == true)
+                    }
+                    sink
+                }
+            }
+            check(result.exceptionOrNull() is CancellationException)
+            check(pending.cancelled && sink.size() == 0)
+        }
+
+        val fresh = begin()
+        fresh.send(bytes) {
+            check(calendar.observe(500, null, fresh) == null)
+            sink
+        }
+        access.cancel()
+        check(fresh.claimed && !fresh.cancelled)
+        check(runCatching { fresh.send(bytes) { sink } }.exceptionOrNull() is CancellationException)
+        check(sink.toByteArray().contentEquals(bytes))
+    }
 }
 
 private fun pendingAccess() {

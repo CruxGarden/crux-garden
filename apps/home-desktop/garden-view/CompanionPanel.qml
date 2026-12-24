@@ -50,6 +50,7 @@ C.Popup {
     // The compositor can withdraw Resume just before the client exits.
     // Remember the D-pad target through that intermediate focus change.
     property Item resumeFocus:null
+    property bool deferredFocus:false
     readonly property bool expired:television && status==="approvalExpired"
     readonly property bool approvalLost:television && status==="approvalLost"
     readonly property string approvalClock:{
@@ -63,6 +64,10 @@ C.Popup {
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
     onActiveFocusChanged:{
+        if (activeFocus && deferredFocus) {
+            deferredFocus=false
+            followTVState(canResume)
+        }
         // Another dialog can take focus without deactivating Home. Cancel
         // this review and leave the entry action selected beneath the dialog.
         if (!activeFocus && reviewingInstall) {
@@ -246,6 +251,9 @@ C.Popup {
     // read-only message even if the installation or player finished meanwhile.
     function followTVState(resumeAvailable=false) {
         if (!opened || !host.active) return
+        // A client exit or lost Resume must not take focus from another
+        // Home dialog. Recheck the latest state once this panel is active.
+        if (!activeFocus) { deferredFocus=true; return }
         // A short screen also focuses the waiting text automatically.
         // Keep a deliberate reading stop distinct from that waiting state.
         const readingInstructions=runningStatus.focus && resumeFocus===runningStatus
@@ -463,6 +471,7 @@ C.Popup {
         }
     }
     onAboutToHide:{
+        deferredFocus=false
         if (games && installing) returnInstallClient=client
         resumeFocus=null
         setupClient=""
@@ -921,6 +930,10 @@ C.Popup {
                         Choice {
                             id:setupButton; objectName:"companionSetup"
                             visible:panel.canSetup || panel.pendingRow>=0
+                            // The pending launcher's catalog row can disappear.
+                            // Leave OK on the status without displacing a dialog.
+                            onVisibleChanged:if (!visible && focus && panel.otherInstall && panel.pendingRow<0)
+                                clientStatus.focus=true
                             width:parent.width; centered:true
                             wrapLabel:panel.pendingRow>=0
                             text:panel.pendingRow>=0 ? "View "+panel.labels[panel.otherInstall]+" installation" : "Owner setup"

@@ -1790,6 +1790,47 @@ Item {
             compare(session.installs,0)
             compare(session.launches,0)
         }
+        function test_tvPendingRowDisappears_data() {
+            return [{tag:"Steam"}, {tag:"Steam under dialog",covered:true}]
+        }
+        function test_tvPendingRowDisappears(data) {
+            const session=root.appHandoff
+            session.installingClient="retroarch"
+            session.held="steam"
+            const original=root.gardenNavPartners
+            try {
+                tv()
+                panel.choose(3)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                compare(control("companionSetup").text,"View RetroArch installation")
+                if (data.covered) {
+                    notice.open()
+                    tryCompare(notice,"activeFocus",true)
+                }
+                root.gardenNavPartners={games:original.games.filter(id=>id!=="retroarch")}
+                verify(!control("companionSetup").visible)
+                if (data.covered) {
+                    verify(notice.activeFocus)
+                    notice.close()
+                }
+                tryCompare(control("companionStatus"),"activeFocus",true,500)
+                fullyVisible("companionStatus")
+                verify(panel.helper.includes("Another app") && !panel.helper.includes("RetroArch"))
+                keyClick(Qt.Key_Select)
+                compare(session.client,"steam")
+                compare(session.status,"missing")
+                compare(session.installs,0)
+                compare(session.launches,0)
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                compare(control("companionOpen").text,"Check again")
+            } finally {
+                notice.close()
+                root.gardenNavPartners=original
+            }
+        }
         function test_tvPendingRemovedClient() {
             const session=root.appHandoff
             session.installingClient="retroarch"
@@ -2538,6 +2579,8 @@ Item {
                 {tag:"Heroic after focus loss",id:"heroic",area:"games",moves:2,inactive:true},
                 {tag:"Jellyfin window lost",id:"jellyfin",area:"music",lost:true},
                 {tag:"Steam crash",id:"steam",area:"games",moves:3,crash:true},
+                {tag:"Jellyfin under dialog",id:"jellyfin",area:"films",covered:true},
+                {tag:"Steam title under dialog",id:"steam",area:"games",moves:3,title:true,covered:true,lost:true},
                 {tag:"Resume accepted",id:"jellyfin",area:"films",resume:true}
             ])
         }
@@ -2583,8 +2626,14 @@ Item {
             }
             // The client can exit while OK intended for Resume is in flight.
             if (data.inactive) root.active=false
-            if (data.lost) { session.canResume=false; wait(0) }
-            session.exitClient(!data.crash)
+            if (data.covered) notice.open()
+            try {
+                if (data.covered) tryCompare(notice,"activeFocus",true)
+                if (data.lost) { session.canResume=false; wait(0) }
+                if (data.covered) verify(notice.activeFocus)
+                session.exitClient(!data.crash)
+                if (data.covered) verify(notice.activeFocus)
+            } finally { if (data.covered) notice.close() }
             root.active=true
             wait(0)
             keyClick(Qt.Key_Select)

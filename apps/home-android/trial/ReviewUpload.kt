@@ -15,6 +15,7 @@ internal class ReviewUpload(
     fun cancel() { state.compareAndSet(State.WAITING, State.CANCELLED) }
 
     val claimed get() = state.get() == State.CLAIMED
+    val cancelled get() = state.get() == State.CANCELLED
 
     fun send(bytes: ByteArray, connect: () -> OutputStream) {
         if (state.get() != State.WAITING || now() >= until) throw CancellationException()
@@ -30,7 +31,15 @@ internal class ReviewUpload(
 
 /** These reads inspect permission only. Never repeat a pending change or publish a second snapshot. */
 internal sealed class PendingGrant(val path: String, val op: String) {
-    object Calendar : PendingGrant("/api/agenda", "list")
+    object Calendar : PendingGrant("/api/agenda", "list") {
+        // Reads can still report a late refusal. Reviews and changes belong
+        // to this visit until their bytes have reached the output stream.
+        fun uploadFor(operation: String, review: () -> ReviewUpload): ReviewUpload? = when (operation) {
+            "list" -> null
+            "reviewTimer" -> review()
+            else -> ReviewUpload()
+        }
+    }
 
     class Devices(val until: Long, val reviewed: String, val writing: Boolean) : PendingGrant("/api/lights", "status")
 

@@ -1,4 +1,4 @@
-const { visitBrowser, limitRequests } = require('./visit-fixtures.cjs');
+const { visitBrowser, limitRequests, closeVisitBrowser } = require('./visit-fixtures.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -73,6 +73,22 @@ test(
       );
     const button = (page, name) =>
       page.getByRole('dialog').getByRole('button', { name, exact: true });
+    async function saveReceived(page) {
+      // Report only a status code on failure. Never retry a possibly completed import.
+      let status = 'no-response';
+      const record = response => {
+        if (new URL(response.url()).pathname === '/api/drop') status = response.status();
+      };
+      page.on('response', record);
+      try {
+        await button(page, 'Save file').click();
+        await page.getByText('Saved to Files.').waitFor();
+      } catch {
+        throw Error('Visit file save was not confirmed (' + status + ')');
+      } finally {
+        page.off('response', record);
+      }
+    }
     async function open(width) {
       const dir = fs.mkdtempSync(join(tmpdir(), 'garden-visit-'));
       fs.mkdirSync(join(dir, 'home'), { mode: 0o700 });
@@ -339,8 +355,12 @@ test(
       assert.equal(await copies(b), 0);
       await button(b, 'Save to Files').click();
       await b.getByRole('dialog').getByText('Library', { exact: true }).waitFor();
-      await button(b, 'Save file').click();
-      await b.getByText('Saved to Files.').waitFor();
+      // Simulate paused background polling across the first import. The
+      // second review must refresh the folder even after the visitor leaves.
+      await b.evaluate(() =>
+        Object.defineProperty(document, 'hidden', { value: true, configurable: true }),
+      );
+      await saveReceived(b);
       const localCopies = await Promise.all([copies(a), copies(b)]);
       assert.deepEqual(localCopies, [0, 1]);
       const { home, dir } = homes.get(b);
@@ -511,8 +531,8 @@ test(
       assert.equal(await unsent.isEditable(), false);
       assert.equal(await button(b, 'Send').count(), 0);
       await button(b, 'Save to Files').click();
-      await button(b, 'Save file').click();
-      await b.getByText('Saved to Files.').waitFor();
+      await saveReceived(b);
+      await b.evaluate(() => { delete document.hidden; });
       // Save on the sender's own Home after the interruption. Neither the
       // draft nor the private title may cross into the other Home's history.
       await b.getByText('Save conversation', { exact: true }).click();
@@ -567,7 +587,7 @@ test(
       );
       assert.deepEqual(errors, []);
     } finally {
-      await Promise.all(browsers.map((b) => b.close()));
+      await Promise.all(browsers.map(closeVisitBrowser));
     }
   },
 );

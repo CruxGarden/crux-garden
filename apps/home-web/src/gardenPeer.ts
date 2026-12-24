@@ -4,6 +4,17 @@ import type { ContactSession } from './VisitContacts';
 // grant belongs in an invitation. Exchange descriptions outside Home.
 const prefix = 'crux-visit-1.';
 const returning = 'crux-return-1.';
+// Private messaging clients may wrap pasted codes. Only remove ASCII
+// transport whitespace, leaving every signed byte for the owner to check.
+export function visitCode(input: string) {
+  return input.replace(/[\t\n\f\r ]/g, '');
+}
+export function isFirstVisit(code: string) {
+  return code.startsWith(prefix);
+}
+export function requiresContact(code: string) {
+  return code.startsWith(returning);
+}
 const lifetime = 5 * 60_000;
 export const codeLimit = 64 * 1024;
 export const messageLimit = 2000;
@@ -20,6 +31,7 @@ function description(
   code: string,
   type: RTCSdpType,
 ): {
+  until: number;
   description: RTCSessionDescriptionInit;
   voiceOnly: boolean;
   receipts: boolean;
@@ -42,6 +54,7 @@ function description(
   )
     throw Error();
   return {
+    until: data.until,
     description: { type, sdp: data.sdp },
     voiceOnly: data.voiceOnly === true,
     receipts: data.receipts === true,
@@ -135,7 +148,21 @@ export class GardenPeer {
   private comparing = false;
   private digits?: string;
   private expires = Date.now() + lifetime;
-  private deadline: number;
+  private deadline?: number;
+  get deadlineAt() {
+    return this.expires;
+  }
+  private expire() {
+    this.fail('The invitation expired. Start a new visit.');
+  }
+  private setDeadline(until: number) {
+    this.expires = Math.min(until, this.expires);
+    window.clearTimeout(this.deadline);
+    this.deadline = window.setTimeout(
+      () => this.expire(),
+      Math.max(0, this.expires - Date.now()),
+    );
+  }
   private connectingTimer?: number;
   private disconnectTimer?: number;
   private emit: (event: VisitEvent) => void;
@@ -166,10 +193,7 @@ export class GardenPeer {
       negotiated: true,
       id: 2,
     });
-    this.deadline = window.setTimeout(
-      () => this.fail('The invitation expired. Start a new visit.'),
-      lifetime,
-    );
+    this.setDeadline(this.expires);
     for (const c of [this.text, this.calls, this.files]) {
       c.onopen = () => void this.opened();
       c.onclose = c.onerror = () => this.fail();
@@ -293,6 +317,8 @@ export class GardenPeer {
       this.fail(contactError);
       throw Error();
     }
+    // A late answer must not restart the invitation's five-minute clock.
+    if (remote.until < this.expires) this.setDeadline(remote.until);
     this.contactEnabled = !!this.contacts && !!remote.contact;
     this.voiceOnly = remote.voiceOnly;
     this.receipts = remote.receipts;
@@ -381,6 +407,7 @@ export class GardenPeer {
           return this.fail(contactError);
         }
       }
+      if (Date.now() >= this.expires) return this.expire();
       if (value.length > codeLimit) throw Error();
       this.emit({
         state: invitation === undefined ? 'invite' : 'reply',
@@ -410,6 +437,7 @@ export class GardenPeer {
   }
   confirm() {
     if (this.closed || this.local || !this.digits) return;
+    if (Date.now() >= this.expires) return this.expire();
     try {
       this.text.send(confirmation);
       this.local = true;
@@ -420,6 +448,7 @@ export class GardenPeer {
     }
   }
   private connected() {
+    if (Date.now() >= this.expires) return this.expire();
     clearTimeout(this.deadline);
     this.emit({ state: 'connected' });
   }

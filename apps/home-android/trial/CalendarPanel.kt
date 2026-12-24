@@ -226,9 +226,10 @@ internal class CalendarPanel(
         val ticket = ++serial
         fun current() = active && serial == ticket && !host.isFinishing && !host.isDestroyed
         val op = input.getString("op")
+        val upload = PendingGrant.Calendar.uploadFor(op) { gyro.beginReview() }
         val preview = op == "reviewTimer"
-        val mutation = !preview && op != "list"
-        writing = preview || mutation
+        val mutation = upload != null && !preview
+        writing = upload != null
         if (mutation) {
             unconfirmed = null
             showRecovery()
@@ -237,14 +238,14 @@ internal class CalendarPanel(
         if (preview) notice.text = "Reviewing with Home…"
         else if (writing) notice.text = "Saving…"
         else if (agenda == null) notice.text = "Checking Calendar…"
-        val upload = if (preview) gyro.beginReview() else null
         val checkGrant = filesDue.watchCalendar(owner)
         val denied = (if (mutation) "Change unconfirmed. " else "") +
             "Allow Calendar for this phone in Devices on Home."
-        if (writing) watchAccess(PendingGrant.Calendar, checkGrant) {
+        fun deny() {
             clearData()
             notice.text = denied
         }
+        if (upload != null) watchAccess(PendingGrant.Calendar, checkGrant, upload, ::deny)
         val requestStartedAt = System.currentTimeMillis()
         Thread {
             val result = runCatching {
@@ -259,6 +260,9 @@ internal class CalendarPanel(
             host.runOnUiThread {
                 checkGrant((result.exceptionOrNull() as? HomeLink.Failure)?.status)
                 if (!current()) return@runOnUiThread
+                // The permission worker can cancel an unsent upload before
+                // its refusal reaches the UI. Never offer Retry for it.
+                if (upload?.cancelled == true) return@runOnUiThread deny()
                 accessCheck.cancel()
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {

@@ -215,6 +215,46 @@ test('file sends wait for acceptance, pause for backpressure and stop on cancell
   assert(await picker.isDisabled());
 });
 
+test('a received file checks its folder before review and saves only the approved revision', async (t) => {
+  const page = await client(t);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.evaluate(() => {
+    window.saves = [];
+    window.offerId = 'ef'.repeat(18);
+    window.pick = (id, revision) => render({
+      path: 'Library',
+      id,
+      revision,
+      prepare: () => new Promise((resolve, reject) => {
+        window.release = resolve;
+        window.fail = reject;
+      }),
+      async save(file, approved) { saves.push([id, approved, file.name]); },
+    });
+    pick('first', '1');
+    channel.receive({ type: 'offer', id: offerId, name: 'photo.txt', size: 0 });
+  });
+  await button('Accept file').click();
+  await page.evaluate(() => channel.receive({ type: 'finish', id: offerId }));
+  await button('Save to Files').click();
+  await button('Checking folder…').waitFor();
+  await page.evaluate(() => pick('other', '2'));
+  await button('Save to Files').waitFor();
+  await page.evaluate(() => release('3'));
+  await button('Save to Files').click();
+  await page.evaluate(() => fail(Error('private details')));
+  await page.getByText(/Check the folder in Files/).waitFor();
+  assert.equal(await button('Save file').count(), 0);
+  await button('Save to Files').click();
+  await page.evaluate(() => release('4'));
+  await button('Save file').waitFor();
+  await page.evaluate(() => pick('other', '4'));
+  assert.deepEqual(await page.evaluate(() => saves), []);
+  await button('Save file').click();
+  await page.getByText('Saved to Files.').waitFor();
+  assert.deepEqual(await page.evaluate(() => saves), [['other', '4', 'photo.txt']]);
+});
+
 test('a received file cannot follow a stale folder review or retry an uncertain save', async (t) => {
   const page = await client(t);
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -226,8 +266,9 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
         path: 'Private folder',
         id,
         revision,
-        async save(file) {
-          saves.push([id, revision, file.name, file.size]);
+        async prepare() { return revision; },
+        async save(file, approved) {
+          saves.push([id, approved, file.name, file.size]);
           await new Promise((done) => {
             window.release = done;
           });

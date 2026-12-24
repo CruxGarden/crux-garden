@@ -49,7 +49,8 @@ export type FileDestination = {
   id: string;
   path: string;
   revision: string;
-  save: (file: File) => Promise<void>;
+  prepare: () => Promise<string>;
+  save: (file: File, revision: string) => Promise<void>;
 };
 
 function ReceivedFile({
@@ -64,18 +65,46 @@ function ReceivedFile({
     'ready',
   );
   const pending = useRef(false);
+  const generation = useRef(0);
+  const [check, setCheck] = useState<'idle' | 'checking' | 'changed'>('idle');
   // A refresh can change both the folder and its access during a visit.
   // Drop the old approval surface instead of silently retargeting a press.
   useLayoutEffect(() => {
-    setReview(undefined);
+    setReview((old) =>
+      old &&
+      destination &&
+      old.id === destination.id &&
+      old.path === destination.path &&
+      old.revision === destination.revision
+        ? old
+        : undefined,
+    );
+    setCheck('idle');
+    return () => {
+      generation.current++;
+    };
   }, [destination?.id, destination?.path, destination?.revision]);
+
+  async function prepare() {
+    if (!destination || check === 'checking') return;
+    const request = ++generation.current;
+    setCheck('checking');
+    try {
+      const revision = await destination.prepare();
+      if (generation.current !== request) return;
+      setReview({ ...destination, revision });
+      setCheck('idle');
+    } catch {
+      if (generation.current === request) setCheck('changed');
+    }
+  }
 
   async function save() {
     if (!review || pending.current || status !== 'ready') return;
     pending.current = true;
     setStatus('saving');
     try {
-      await review.save(download.file);
+      await review.save(download.file, review.revision);
       setStatus('saved');
     } catch {
       setStatus('failed');
@@ -103,9 +132,20 @@ function ReceivedFile({
             </button>
           </>
         ) : (
-          <button type="button" onClick={() => setReview(destination)}>
-            Save to Files
-          </button>
+          <>
+            {check === 'changed' && (
+              <span role="alert">
+                Check the folder in Files before trying again.
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={check === 'checking'}
+              onClick={prepare}
+            >
+              {check === 'checking' ? 'Checking folder…' : 'Save to Files'}
+            </button>
+          </>
         ))}
       {status === 'saving' && <span role="status">Saving…</span>}
       {status === 'saved' && <span role="status">Saved to Files.</span>}
