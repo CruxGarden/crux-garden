@@ -2966,6 +2966,75 @@ Item {
             compare(control("tvGames").currentIndex,1)
             verify(!resume.visible)
         }
+        function test_tvReopenGame_data() {
+            return [{tag:"Steam",index:3},
+                    {tag:"Heroic after browsing Films",index:2,detour:true},
+                    {tag:"Steam game removed",index:3,removed:true},
+                    {tag:"Steam to Heroic",index:3,switchClient:true},
+                    {tag:"Heroic installing",index:3,pending:true},
+                    {tag:"Heroic crash",index:2,crash:true}]
+        }
+        function test_tvReopenGame(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Oak",installed:true},{id:"8",title:"Fir",installed:true}]
+            tv()
+            if (data.pending) { session.installingClient="heroic"; panel.choose(2) }
+            panel.choose(data.index)
+            const client=panel.client
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(root.played,"8")
+            root.active=false
+            session.guideAvailable=true
+            session.canResume=true
+            root.active=true
+            focused("companionResume")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(panel.titles.length,0)
+            if (data.detour) {
+                tv("films")
+                focused("companionResume")
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+            }
+            tv()
+            focused("companionResume")
+            keyClick(Qt.Key_Select)
+            compare(session.resumptions,1)
+            root.active=false
+            if (data.pending) session.finishInstall(true)
+            session.exitClient(!data.crash)
+            root.active=true
+            focused("companion_"+(data.pending ? "heroic" : client))
+            compare(panel.runningGameId,"")
+            compare(root.requests,1)
+            compare(session.launches,1)
+            if (data.switchClient) {
+                keyClick(Qt.Key_Up)
+                focused("companion_heroic")
+            }
+            root.installed=[{id:"2",title:"Fir",installed:true},{id:"1",title:"Oak",installed:true},
+                            {id:"8",title:"Fir",installed:!data.removed}]
+            keyClick(Qt.Key_Right)
+            if (data.crash) compare(control("companionOpen").text,"Try again")
+            else keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(root.requests,2)
+            tryCompare(session,"status","ready")
+            wait(0)
+            const games=control("tvGames")
+            compare(games.currentIndex,data.removed ? -1 : data.switchClient || data.pending ? 0 : 2)
+            if (data.removed) {
+                focused("companionStatus")
+                keyClick(Qt.Key_Select)
+            } else focused("tvGames")
+            compare(session.launches,1)
+        }
         function test_tvResumeAcrossShelves() {
             const session=root.appHandoff
             session.guideAvailable=true

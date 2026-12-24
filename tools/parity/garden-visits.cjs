@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -62,9 +62,14 @@ if (result.status !== 0) {
       'm',
     ),
   )?.[1];
+  const closed = tap.match(
+    /^# VISIT_CLOSE ((?:Enter|Escape) (?:closed|open) (?:timeout|input))$/m,
+  )?.[1];
   throw Error(
     result.error?.message ||
-      [test, reason, site, state, contact].filter(Boolean).join(' ') ||
+      [test, reason, site, state, contact, closed]
+        .filter(Boolean)
+        .join(' ') ||
       'Visit runner exited ' + result.status,
   );
 }
@@ -74,10 +79,13 @@ const screen = [...result.stdout.matchAll(/^# VISIT_SCREEN (.+)$/gm)];
 if (screen.length !== 1) throw Error('Missing saved visit display result');
 const link = [...result.stdout.matchAll(/^# VISIT_LINK (.+)$/gm)];
 if (link.length !== 1) throw Error('Missing one-time TV link result');
+const groups = [...result.stdout.matchAll(/^# VISIT_GROUPS (.+)$/gm)];
+if (groups.length !== 1) throw Error('Missing private group result');
 process.stdout.write(
   JSON.stringify({
     direct: JSON.parse(samples[0][1]),
     'saved-display': JSON.parse(screen[0][1]),
     'tv-link': JSON.parse(link[0][1]),
+    groups: JSON.parse(groups[0][1]),
   }),
 );

@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const { join } = require('node:path');
 const { firstMarker, finishLink } = require('./first-start.cjs');
 const { createMeeting } = require('./visit-meeting.cjs');
+const { visitGroups } = require('./visit-groups.cjs');
 const { syncDirectory } = require('./object-store.cjs');
 const {
   check,
@@ -74,14 +75,15 @@ function visitContacts(directory, profile, meeting, displays) {
     check(hex(profile));
     const base = folder(directory);
     const root = join(base, 'visit-contacts');
-    if (!stat(root)) {
-      if (op === 'list') return [200, { items: [] }];
-      if (op !== 'offer') return [404];
-      fs.mkdirSync(root, { mode: 0o700 });
-      syncDirectory(base);
+    const exists = stat(root);
+    if (exists || op === 'offer') {
+      if (!exists) {
+        fs.mkdirSync(root, { mode: 0o700 });
+        syncDirectory(base);
+      }
+      folder(root);
+      privatePath(root);
     }
-    folder(root);
-    privatePath(root);
     function read(key, suffix = '') {
       const file = join(root, key + suffix);
       if (!stat(file)) return;
@@ -94,13 +96,18 @@ function visitContacts(directory, profile, meeting, displays) {
           if (entry.profile !== profile) return;
           check(
             entry.id === key &&
-              (suffix ? idOk(entry.setup) : nameOk(entry.name)),
+              (suffix === '.meeting' ? idOk(entry.setup) : nameOk(entry.name)),
           );
           return entry;
         },
         4096,
       );
     }
+    const groups = visitGroups({ root, profile, read, idOk, nameOk });
+    if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup')
+      return groups.command(input);
+    if (!exists && op !== 'offer')
+      return op === 'list' ? [200, { items: [] }] : [404];
     function connection(key) {
       if (meeting) return; // A launcher-managed Home uses its fixed server.
       if (configured.has(key)) return configured.get(key);
@@ -218,6 +225,7 @@ function visitContacts(directory, profile, meeting, displays) {
       removeConnection(id);
       fs.unlinkSync(join(root, id));
       syncDirectory(root);
+      groups.forget(id);
       return [200, { ok: true }];
     }
     const { local, remote, proof } = input;

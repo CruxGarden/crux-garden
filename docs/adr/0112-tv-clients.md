@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Resume after browsing Home.** On TV, keep the running Steam or Heroic game ID when leaving the launcher panel and opening it again. After Resume and exit, restore that game on the next manual scan of the same launcher. If the game is gone, leave OK inactive until the viewer chooses a game. [Controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover identical titles, a changed library and switching launchers.
+
 **December 24 · Retry after a client failure.** If a selected Steam or Heroic game exits with an error, **Try again** refreshes the same library and locates that game by ID. If the game has disappeared, wait for a new selection. A direct launcher failure keeps the launcher retry. See the [controller checks](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 24 · Catalog changes during entry.** Reconcile the selected client as soon as the [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) becomes visible, including before the opening transition finishes. If a client moves, follow its identity. If the client disappears, close the panel and return focus to its tile. An already accepted installation continues. [Qt cases](../../apps/home-desktop/tests/tst_heroic.qml) cover both outcomes.

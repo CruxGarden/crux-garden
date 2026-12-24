@@ -893,6 +893,64 @@ Item {
                 "remote-timer-during-cancel":[pendingAtChime,root.changes.length,root.claims,bell.count]
             }))
         }
+        function test_minimizeDuringExternalTimerDiscovery_data() {
+            return [{tag:"stalled"},{tag:"closed",close:true},{tag:"error",error:true},
+                {tag:"answered",answered:true},{tag:"muted",muted:true},
+                {tag:"ordinary",ordinary:true},{tag:"disconnected",disconnected:true}]
+        }
+        function test_minimizeDuringExternalTimerDiscovery(row) {
+            panel.present("calendar")
+            ready()
+            root.holdList=true
+            root.holdPoll=true
+            // A phone save starts a full list while Calendar has focus.
+            // No prior deadline can wake Home if this reply is lost.
+            if (row.ordinary) panel.send({op:"list"})
+            else root.calendarChanged()
+            tryVerify(()=>panel.request!=="")
+            const list=panel.request
+            const sent=Date.now()-11000
+            const at=sent+10000
+            panel.alertCutoff=sent-1000
+            panel.lastPollAt=sent
+            root.visible=false
+            if (row.close) { panel.close(); tryCompare(panel,"visible",false) }
+            if (row.muted) root.muted=true
+            if (row.disconnected) root.linked=false
+            const stale={items:[],due:[],history:[]}
+            if (row.answered) root.householdReply(list,stale)
+            if (row.error) root.householdReply(list,{error:"Unavailable"})
+            panel.calendarPulse(sent+4999)
+            compare(root.polls,0)
+            panel.calendarPulse(sent+5000)
+            if (row.muted || row.answered || row.ordinary || row.disconnected) {
+                root.householdReply(list,stale)
+                compare(root.polls,0)
+                compare(root.claims,0)
+                return
+            }
+            compare(root.polls,1)
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==list)
+            panel.lastPollAt=sent+5000
+            panel.calendarPulse(sent+9999)
+            compare(root.polls,1)
+            // The pending tick can arrive late. The stale list cannot
+            // disarm it, authorize a chime or replay a change.
+            root.householdReply(retry,{count:0,timers:[timer("phone",at)]})
+            root.householdReply(list,stale)
+            compare(panel.armedTimers.phone,at)
+            compare(root.claims,0)
+            panel.calendarPulse(at)
+            compare(root.polls,2)
+            root.householdReply(panel.pollId,{count:1,timers:[timer("phone",at,true)]})
+            root.householdReply(list,stale)
+            compare(panel.dueCount,1)
+            compare(root.claimed,[{id:"phone",at}])
+            compare(root.claims,1)
+            compare(bell.count,1)
+            compare(root.changes,[])
+        }
         function test_externalTimerReadLost_data() {
             return [{tag:"minimized"},{tag:"saving",save:true},{tag:"error",save:true,error:true}]
         }

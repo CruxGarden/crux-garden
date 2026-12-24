@@ -94,6 +94,7 @@ test(
       await page.getByText('Create invitation', { exact: true }).waitFor();
       assert.equal(await page.locator('input[type=file]').count(), 0);
       assert.equal(await page.getByText('Saved conversations').count(), 0);
+      assert.equal(await page.getByText('Groups', { exact: true }).count(), 0);
       return page;
     }
     async function select(page, name) {

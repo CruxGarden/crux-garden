@@ -898,6 +898,12 @@ dialog.visit {
   margin-top: 1rem;
 }
 .visit bdi { overflow-wrap: anywhere; }
+.visit-groups .visit-picker > *, .visit-groups .visit-choices > * {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.visit-groups input[type="checkbox"] { flex: none; }
 .visit textarea {height: auto;}
 .visit textarea,
 .visit input {

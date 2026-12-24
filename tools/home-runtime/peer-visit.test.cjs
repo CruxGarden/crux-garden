@@ -26,6 +26,8 @@ test('Parity preserves the visit failure category and omits private data', (t) =
       t.diagnostic('${diagnostic}');
       t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable secret');
       t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable');
+      t.diagnostic('VISIT_CLOSE Enter closed input secret');
+      t.diagnostic('VISIT_CLOSE Enter open timeout');
       throw Error('replysecret 1234 5678');
     });`,
   );
@@ -41,13 +43,15 @@ test('Parity preserves the visit failure category and omits private data', (t) =
         feature: 'garden-visits',
         level: 'ui',
         target: 'web',
-        tests: ['direct', 'saved-display', 'tv-link'],
+        tests: ['direct', 'saved-display', 'tv-link', 'groups'],
       }),
     },
   );
   assert.equal(result.status, 1);
   assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
   assert.ok(result.stderr.includes('meet 7 route/1/stable/failed/failed unavailable'));
+  assert.ok(result.stderr.includes('Enter open timeout'));
+  assert.ok(!result.stderr.includes('Enter closed input'));
   assert.doesNotMatch(result.stderr, /secret|1234 5678/);
 });
 

@@ -74,6 +74,14 @@ To exchange codes again, choose the person under **Saved contacts** before creat
 
 **Forget** removes this Home's copy. Saved conversations stay separate. Anyone using the unlocked personal Home session can use its contacts. Contact identities stay on this computer outside Home backups. Saving does not allow someone to ring your TV or access your microphone, camera, files or household devices.
 
+### Groups
+
+On your personal Home, open **Visit → Groups → New group** before selecting a person, pasting a code or setting up a relay. Enter a name, choose two to seven saved contacts and select **Save group**.
+
+Choose **Visit** beside one person to prepare a private visit. You still decide how to connect. Saving a group sends no invitations. Group calls are still in testing.
+
+**Remove** deletes just the group. Forgetting a contact removes every group that includes them. Groups stay on this computer and are excluded from backups.
+
 ### Meet now
 
 After a first visit, two saved contacts can skip copying codes if both personal Homes use the same private [family meeting server](../../tools/parity/README.md#family-meeting-server). You can always exchange codes manually instead.

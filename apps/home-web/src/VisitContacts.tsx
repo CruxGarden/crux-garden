@@ -11,6 +11,7 @@ type Card = { id: string; card: string };
 export type ContactState =
   'offered' | 'pending' | 'saved' | 'duplicate' | 'failed' | 'expired';
 
+export { request as contactRequest };
 async function request<T>(
   token: string,
   input: object,
@@ -741,6 +742,16 @@ export function MeetingSetup({
   );
 }
 
+export async function loadContacts(token: string) {
+  const data = await request<{ items: Contact[]; meeting?: string }>(token, {
+    op: 'list',
+  });
+  return data.items.map((item) => ({
+    ...item,
+    meeting: data.meeting ?? item.meeting,
+  }));
+}
+
 export function VisitContacts({
   token,
   select,
@@ -758,7 +769,7 @@ export function VisitContacts({
       !window.confirm(
         'Forget ' +
           forget.name +
-          ' on this Home? Saved conversations stay here.',
+          ' on this Home? This removes groups that include this person. Saved conversations stay here.',
       )
     )
       return;
@@ -766,16 +777,7 @@ export function VisitContacts({
     report(false);
     try {
       if (forget) await request(token, { op: 'forget', id: forget.id });
-      const data = await request<{ items: Contact[]; meeting?: string }>(
-        token,
-        { op: 'list' },
-      );
-      setItems(
-        data.items.map((item) => ({
-          ...item,
-          meeting: data.meeting ?? item.meeting,
-        })),
-      );
+      setItems(await loadContacts(token));
     } catch {
       report(true);
     } finally {

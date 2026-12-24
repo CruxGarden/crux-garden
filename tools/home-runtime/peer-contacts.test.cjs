@@ -12,6 +12,66 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 
+// The target can disappear before Chromium acknowledges the trusted key.
+// Accept only that protocol error, require the actual popup to close, and
+// keep checking the resulting call state in both surviving Homes.
+async function closeWithKey(tv, key, t) {
+  try {
+    await sendClosingKey(tv, key);
+  } catch (error) {
+    const result = tv.isClosed() ? 'closed' : 'open';
+    const cause = error.name === 'TimeoutError' ? 'timeout' : 'input';
+    t?.diagnostic('VISIT_CLOSE ' + [key, result, cause].join(' '));
+    throw error;
+  }
+}
+
+async function sendClosingKey(tv, key) {
+  if (tv.isClosed()) throw Error('TV closed before the remote action');
+  try {
+    await tv.keyboard.down(key);
+  } catch (error) {
+    if (
+      !/Target page, context or browser has been closed|Target closed/.test(
+        error.message,
+      )
+    )
+      throw error;
+  }
+  if (!tv.isClosed()) await tv.waitForEvent('close', { timeout: 5000 });
+}
+
+test('a closing TV must disappear even if its final key is not acknowledged', async () => {
+  let closed = false;
+  const popup = {
+    isClosed: () => closed,
+    keyboard: {
+      down: async () => {
+        throw Error(
+          'keyboard.down: Target page, context or browser has been closed',
+        );
+      },
+    },
+    waitForEvent: async (name) => {
+      assert.equal(name, 'close');
+      throw Error('still open');
+    },
+  };
+  await assert.rejects(closeWithKey(popup, 'Enter'), /still open/);
+  popup.waitForEvent = async () => {
+    closed = true;
+  };
+  await closeWithKey(popup, 'Enter');
+  assert.ok(closed);
+  await assert.rejects(closeWithKey(popup, 'Enter'), /before the remote/);
+  closed = false;
+  popup.keyboard.down = async () => {
+    closed = true;
+    throw Error('unexpected input error');
+  };
+  await assert.rejects(closeWithKey(popup, 'Escape'), /unexpected input error/);
+});
+
 async function family(t, timeout) {
   const { meetingServer } = require('./visit-meeting.cjs');
   const token = require('node:crypto').randomBytes(32).toString('base64url');
@@ -108,6 +168,156 @@ test('a controller operates only the focused personal Visit', async (t) => {
   assert.deepEqual(errors, []);
 });
 
+test(
+  'personal groups survive restart, select one person and disappear on forget',
+  { timeout: 60000 },
+  async (t) => {
+    const start = setup(t);
+    let home = await start('personal');
+    const others = [await start('fern'), await start('birch')];
+    for (const [i, peer] of others.entries()) {
+      const own = await home.api({ op: 'offer', name: ['Fern', 'Birch'][i] });
+      const other = await peer.api({ op: 'offer', name: 'Rowan' });
+      await home.api({ op: 'save', id: own.id, card: other.card });
+      await peer.api({ op: 'save', id: other.id, card: own.card });
+    }
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const errors = [];
+    const actions = [];
+    const open = async () => {
+      const p = await browser.newPage({
+        viewport: { width: 375, height: 650 },
+        reducedMotion: 'reduce',
+        deviceScaleFactor: 0.35,
+      });
+      await limitRequests(p, new URL(home.url).origin, false, errors);
+      p.on('pageerror', (e) => errors.push(e.name));
+      p.on('request', (r) => {
+        if (new URL(r.url()).pathname === '/api/visit-contacts')
+          actions.push(r.postDataJSON().op);
+      });
+      await p.addInitScript(() => {
+        window.connections = 0;
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(...args) {
+            super(...args);
+            window.connections++;
+          }
+        };
+      });
+      await p.goto(home.url.replace('#', '#visit:'));
+      await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
+      return p;
+    };
+    let p = await open();
+    const click = (name) =>
+      p.getByRole('button', { name, exact: true }).click({ timeout: 5000 });
+    const create = async () => {
+      await click('New group');
+      await p.getByLabel('Group name').fill('Family');
+      await p.getByLabel('Fern', { exact: true }).check();
+      assert.ok(
+        await p.getByRole('button', { name: 'Save group' }).isDisabled(),
+      );
+      await p.getByLabel('Birch', { exact: true }).check();
+      await click('Save group');
+    };
+    await click('Groups');
+    await create();
+    await p.getByText('Family', { exact: true }).waitFor();
+    assert.ok(
+      await p.evaluate(
+        () =>
+          document.querySelector('dialog').scrollWidth <=
+          document.querySelector('dialog').clientWidth,
+      ),
+    );
+    await create();
+    await p
+      .getByRole('alert')
+      .getByText(/already/)
+      .waitFor({ timeout: 5000 });
+    await click('Cancel');
+    assert.equal(await p.evaluate(() => window.connections), 0);
+    await closeVisitPage(p);
+    await home.close();
+    home = await start('personal');
+    p = await open();
+    await click('Groups');
+    await p.getByText('Family', { exact: true }).waitFor();
+    // A group removed from another owner tab must not select anyone.
+    const saved = (await home.api({ op: 'listGroups' })).items[0];
+    await home.api({ op: 'removeGroup', id: saved.id });
+    await click('Visit Fern');
+    await p
+      .getByRole('alert')
+      .getByText(/contacts changed/)
+      .waitFor();
+    assert.equal(await p.getByText(/Visiting Fern/).count(), 0);
+    await create();
+    // A held controller button cannot select the next person or start
+    // their meeting. Move from New group, past Remove, to the first member.
+    await p.getByRole('button', { name: 'Visit Fern' }).waitFor();
+    await p.getByRole('button', { name: 'New group' }).focus();
+    await p.evaluate(standardPad);
+    await p.evaluate(async () => {
+      await window.hold(-1);
+      await window.hold(13);
+      await window.hold(-1);
+      await window.hold(13);
+    });
+    assert.equal(await p.locator('dialog :focus').innerText(), 'Visit Fern');
+    await p.evaluate(async () => {
+      await window.hold(-1);
+      await window.hold(0);
+    });
+    await p.getByText(/Visiting Fern/).waitFor();
+    assert.equal(await p.getByText('Birch', { exact: true }).count(), 0);
+    const connections = await p.evaluate(() => window.connections);
+    assert.equal(connections, 0);
+    await click('Clear selection');
+    await click('Groups');
+    await click('Remove Family');
+    await click('Keep group');
+    await click('Remove Family');
+    await click('Remove group');
+    await p.getByText('No groups yet.').waitFor();
+    assert.equal((await home.api({ op: 'list' })).items.length, 2);
+    await create();
+    await p.getByText('Family', { exact: true }).waitFor();
+    await click('Back to Visit');
+    await click('Saved contacts');
+    p.once('dialog', (dialog) => dialog.accept());
+    await click('Forget Fern');
+    await p
+      .getByRole('button', { name: 'Forget Fern' })
+      .waitFor({ state: 'detached' });
+    await click('Groups');
+    await p.getByText('No groups yet.').waitFor();
+    const remaining = (await home.api({ op: 'listGroups' })).items.length;
+    assert.equal(remaining, 0);
+    const remoteGroups = (
+      await Promise.all(others.map((o) => o.api({ op: 'listGroups' })))
+    ).flatMap((r) => r.items).length;
+    assert.equal(remoteGroups, 0);
+    const attempts = actions.filter((op) => op === 'createGroup').length;
+    assert.equal(attempts, 4);
+    assert.ok(
+      actions.every((op) =>
+        ['list', 'listGroups', 'createGroup', 'removeGroup', 'forget'].includes(
+          op,
+        ),
+      ),
+    );
+    assert.deepEqual(errors, []);
+    t.diagnostic(
+      'VISIT_GROUPS ' +
+        JSON.stringify({ connections, remaining, remoteGroups, attempts }),
+    );
+  },
+);
+
 test('a contact is private to one Home and proofs apply to exactly one visit', async (t) => {
   const start = setup(t);
   const a = await start('a'),
@@ -117,6 +327,8 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
   for (const mode of ['device', 'demo']) {
     const blocked = await start(mode, { [mode]: true });
     assert.equal((await blocked.request(list)).status, 403);
+    for (const op of ['createGroup', 'removeGroup', 'listGroups'])
+      assert.equal((await blocked.request({ op })).status, 403);
   }
   const x = await a.api({ op: 'offer', name: 'At home' });
   const y = await b.api({ op: 'offer', name: 'Away' });
@@ -347,7 +559,7 @@ test(
               'Decline visit',
             ].includes(label)
           )
-            await tv.keyboard.down('Enter');
+            await closeWithKey(tv, 'Enter', t);
           else await tv.keyboard.press('Enter');
           return;
         }
@@ -1001,7 +1213,7 @@ test(
                   ),
                 );
                 await control('End call').waitFor();
-                await screen.keyboard.down('Escape');
+                await closeWithKey(screen, 'Escape', t);
               } else {
                 assert.equal(await screen.locator('video').count(), 0);
                 await screen.close();
@@ -1115,7 +1327,6 @@ test(
             if (!split) {
               const dismissed = await showTV();
               await press(dismissed, 'Close TV window');
-              if (!dismissed.isClosed()) await dismissed.waitForEvent('close');
               await button(b, 'Cancel request').waitFor();
             }
             if (!relay) {
@@ -1258,8 +1469,6 @@ test(
               await firstScreen.getByText('Incoming visit request').waitFor();
               await privateDetails(firstScreen);
               await press(firstScreen, 'Decline visit');
-              if (!firstScreen.isClosed())
-                await firstScreen.waitForEvent('close');
             } else await button(b, 'Decline visit').click();
             await a.getByText('Visit declined.').waitFor();
             await b.waitForFunction(() => window.alerts[0].closed);
@@ -1354,7 +1563,6 @@ test(
               };
               assert.deepEqual(observations.tracks, [['audio', false]]);
               await press(screen, 'End call');
-              if (!screen.isClosed()) await screen.waitForEvent('close');
               for (const p of [a, b]) await button(p, 'Audio call').waitFor();
               t.diagnostic(
                 'VISIT_SCREEN ' +

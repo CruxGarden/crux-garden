@@ -225,8 +225,15 @@ C.Popup {
         // A change signal carries no deadline. Retry its read once while
         // there is no known due time to trigger the usual deadline check.
         if (retryChangeRead && allowTimerSounds && !latestAlert(now) &&
-            (!lastPollAt || (pollId && age>=5000))) {
-            readDeadlines()
+            (!lastPollAt || age>=5000)) {
+            // The change may have started a visible list just before Home
+            // lost focus. Retire only that stalled list. A tick running
+            // alongside an unrelated request must leave the request intact.
+            if (calendar && busy && action==="list" && !calendarDirty && !pollId) {
+                deadline.stop()
+                request=""
+                refreshDue()
+            } else readDeadlines()
             return
         }
         if (calendar && busy) {
@@ -300,14 +307,14 @@ C.Popup {
         return item.adjustable && Number.isFinite(t) && t>=item.min && t<=item.max &&
             Math.abs((t-item.min)/item.step-Math.round((t-item.min)/item.step))<.0001
     }
-    function send(value) {
+    function send(value,changed=false) {
         if (busy) return
         // A review belongs to one owner inventory. Discard it before a
         // change or refresh, including a failed or interrupted operation.
         if (value.op!=="status") lightReview=null
         if (calendar) {
             pollId=""
-            retryChangeRead=false
+            retryChangeRead=changed
             newerDeadlines=false
             writeItem=value.id || ""
             writePollAt=0
@@ -422,7 +429,7 @@ C.Popup {
         // A slow device request must not consume a reminder’s chime window.
         if (!linked || !session || (calendar && busy)) return
         if (visible && calendar && !adding && host.visible && host.active!==false) {
-            send({op:"list"})
+            send({op:"list"},changed)
             return
         }
         readDeadlines(changed)
@@ -484,6 +491,7 @@ C.Popup {
                 return
             }
             if (panel.calendar) {
+                panel.retryChangeRead=false
                 // A tick sent after this request may have armed another
                 // device's timer. Keep it through the queued refresh.
                 if (!panel.newerDeadlines) {

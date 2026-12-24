@@ -129,7 +129,9 @@ C.Popup {
     readonly property bool canResume:running && !!appHandoff?.canResume
     // The running client belongs to the TV session, even if the viewer has
     // closed this panel and returned through a different shelf.
-    readonly property string runningClient:running ? appHandoff.runningClient : ""
+    readonly property string runningClient:television ? appHandoff?.runningClient || "" : ""
+    property string runningGameId:""
+    onRunningClientChanged:runningGameId=""
     readonly property string runningName:labels[runningClient] || "App"
     readonly property bool tvReady:status==="ready" || status==="returned"
     readonly property bool listing:television && checkedGames && hasLibrary
@@ -328,8 +330,8 @@ C.Popup {
         reviewingInstall=false
         // A failed Play or an unexpected client exit must recheck the same
         // game. During the scan, retry can still reflect the prior failure.
-        if (status==="changed" || (status==="failed" && fromTitle))
-            forgetGames(titles[tvGames.currentIndex]?.id)
+        if (status==="changed" || (status==="failed" && (fromTitle || retryGameId)))
+            forgetGames(retryGameId || titles[tvGames.currentIndex]?.id)
         else if (status!=="checking" && (retry || approved || installing)) forgetGames()
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
@@ -392,13 +394,16 @@ C.Popup {
         role=area
         // Select the row the native exit watcher should recheck. A visit
         // that ends while Resume is still showing keeps the return for later.
-        const playing=television ? appHandoff.runningClient : ""
+        const playing=runningClient
         const target=choices.includes(returnInstallClient) ? returnInstallClient : playing
         current=television && games ? Math.max(0,choices.indexOf(target)) : 0
         if (games && !playing) returnInstallClient=""
         tvSelection=television ? choices[current] : ""
         appHandoff.select(role,client)
         resumeVisit=running
+        // Resume can open on another shelf or a pending installation.
+        // Only the same launcher can restore the ID on its next manual scan.
+        if (resumeVisit && games && client===playing) retryGameId=runningGameId
         open()
     }
     function choose(i) {
@@ -488,6 +493,8 @@ C.Popup {
     onAboutToHide:{
         deferredFocus=false
         if (games && installing) returnInstallClient=client
+        if (running && fromTitle && client===runningClient && choices.includes(client))
+            runningGameId=titles[tvGames.currentIndex]?.id || ""
         resumeFocus=null
         setupClient=""
         showingSetup=false
@@ -949,7 +956,11 @@ C.Popup {
                                     // Check again becomes disabled. Keep Back and Escape
                                     // inside the panel while waiting for a reply.
                                     if (television && panel.status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
-                                } else { panel.fromTitle=false; appHandoff.openSelected() }
+                                } else {
+                                    panel.fromTitle=false
+                                    panel.retryGameId=""
+                                    appHandoff.openSelected()
+                                }
                             }
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.up:clientStatus.separate ? clientStatus : clientInstructions.separate ? clientInstructions : KeyNavigation.left

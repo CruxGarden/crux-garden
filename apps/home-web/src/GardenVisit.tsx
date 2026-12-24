@@ -23,6 +23,7 @@ import {
 } from './VisitContacts';
 import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { watchController } from './visitController';
+import { VisitGroups } from './VisitGroups';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -94,7 +95,9 @@ export function Visit({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const peer = useRef<GardenPeer | null>(null);
-  const [event, set] = useState<VisitEvent | { state: 'choose' | 'history' }>({
+  const [event, set] = useState<
+    VisitEvent | { state: 'choose' | 'history' | 'groups' }
+  >({
     state: 'choose',
   });
   const [display, setDisplay] = useState<Display>();
@@ -329,7 +332,14 @@ export function Visit({
                   />
                 </>
               ) : (
-                <VisitContacts token={token} select={select} />
+                <>
+                  <VisitContacts token={token} select={select} />
+                  {!useRelay && !code && (
+                    <button onClick={() => set({ state: 'groups' })}>
+                      Groups
+                    </button>
+                  )}
+                </>
               ))}
             <details>
               <summary>Family relay</summary>
@@ -419,6 +429,17 @@ export function Visit({
         token &&
         event.state === 'history' && (
           <VisitHistory token={token} back={() => set({ state: 'choose' })} />
+        )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        event.state === 'groups' && (
+          <VisitGroups
+            token={token}
+            back={(person) => {
+              select(person);
+              set({ state: 'choose' });
+            }}
+          />
         )}
       {outgoing && (
         <>
