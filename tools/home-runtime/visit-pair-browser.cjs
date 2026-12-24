@@ -67,6 +67,38 @@ async function tracks(home, kind, muted = false) {
   );
 }
 
+async function suggestCall(home, other, video) {
+  const { page } = home;
+  const allow = button(page, 'Allow one call request');
+  if (!(await allow.isVisible())) await text(page, 'Call from Home').click();
+  await allow.click();
+  await text(
+    page,
+    'Open Apps → Visit family in Home to choose audio or video.',
+  ).waitFor();
+  await home.remote('open', 'chooseCall');
+  await home.remote(video ? 'requestVideo' : 'requestAudio', 'chooseCall');
+  await home.remote('state', video ? 'reviewVideo' : 'reviewAudio');
+  const approve = button(page, video ? 'Start video call' : 'Start audio call');
+  await approve.waitFor();
+  // Until the private owner consents, the other side must still be idle.
+  await button(other.page, 'Audio call').waitFor();
+  await Promise.all([tracks(home), tracks(other)]);
+  return approve;
+}
+
+async function incoming(home, stage) {
+  const { page } = home;
+  const allow = button(page, 'Allow Home to review');
+  if (!(await allow.isVisible())) await text(page, 'Review in Home').click();
+  await allow.click();
+  await text(
+    page,
+    'Open Apps → Visit family in Home to review the call.',
+  ).waitFor();
+  await home.remote('open', stage);
+}
+
 async function callReady(home, video) {
   const { page } = home;
   await text(
@@ -126,6 +158,9 @@ async function grant(home, stage) {
 async function ended(home) {
   await button(home.page, 'Audio call').waitFor();
   await tracks(home);
+  await home.page.waitForFunction(() =>
+    window.tracks.every((track) => track.readyState === 'ended'),
+  );
   await home.page.getByLabel('Visit message', { exact: true }).waitFor();
 }
 
@@ -241,10 +276,42 @@ async function visitPair(a, b) {
   let calls = 0;
   await chat(a, b, 'Ready for a video call');
 
-  await button(a.page, 'Video call').click();
+  const cancelled = await suggestCall(a, b, true);
+  await a.remote('back', 'reviewVideo');
+  await text(a.page, 'Request closed. No call was placed.').waitFor();
+  assert.equal(await cancelled.count(), 0);
+  await suggestCall(a, b, false);
+  await button(a.page, 'Cancel request').click();
+  await closePanel(a);
+  await button(b.page, 'Audio call').waitFor();
+  // Withdrawing the controls leaves the caller waiting. Decline ends
+  // this attempt without capture and grants nothing on the next call.
+  await button(a.page, 'Audio call').click();
+  await incoming(b, 'incomingAudio');
+  await b.remote('back', 'incomingAudio');
+  await text(
+    b.page,
+    'Home controls disconnected. You can still answer here.',
+  ).waitFor();
+  await button(b.page, 'Accept').waitFor();
+  await incoming(b, 'incomingAudio');
+  await b.remote('declineCall', 'incomingAudio');
+  await closePanel(b);
+  await Promise.all(homes.map(ended));
+
+  const videoChoice = await suggestCall(a, b, true);
+  await videoChoice.click();
+  await closePanel(a);
   await button(b.page, 'Answer with video').waitFor();
   for (const home of homes) await tracks(home);
-  await button(b.page, 'Answer with video').click();
+  await incoming(b, 'incomingBoth');
+  await b.remote('requestVideo', 'incomingBoth');
+  await button(b.page, 'Approve video answer').waitFor();
+  await Promise.all(homes.map((home) => tracks(home)));
+  for (const home of homes)
+    assert.deepEqual(await home.page.evaluate(() => window.captures), []);
+  await button(b.page, 'Approve video answer').click();
+  await closePanel(b);
   await Promise.all(homes.map((home) => callReady(home, true)));
   for (const home of homes) await grant(home, 'liveVideo');
 
@@ -280,12 +347,40 @@ async function visitPair(a, b) {
   await chat(b, a, 'Still here after the call');
 
   // Stay in the same visit. The next call needs fresh consent on both Homes.
-  await button(b.page, 'Audio call').click();
-  await button(a.page, 'Accept').click();
-  await Promise.all(homes.map((home) => callReady(home, false)));
-  await button(a.page, 'End call').click();
-  await Promise.all(homes.map(ended));
-  calls++;
+  // Ask for audio on its own, then answer a video invitation with
+  // audio only. Neither computer should request its camera a second time.
+  for (const askVideo of [false, true]) {
+    const choice = await suggestCall(b, a, askVideo);
+    await choice.click();
+    await closePanel(b);
+    const stage = askVideo ? 'incomingBoth' : 'incomingAudio';
+    await incoming(a, stage);
+    await a.remote('requestAudio', stage);
+    await button(a.page, 'Approve audio answer').waitFor();
+    await Promise.all(homes.map((home) => tracks(home)));
+    for (const home of homes)
+      assert.equal(
+        await home.page.evaluate(() => window.captures.length),
+        calls,
+      );
+    await button(a.page, 'Approve audio answer').click();
+    await closePanel(a);
+    await Promise.all(homes.map((home) => callReady(home, false)));
+    await button(a.page, 'End call').click();
+    await Promise.all(homes.map(ended));
+    calls++;
+  }
+  const cameraRequests = await Promise.all(
+    homes.map(async ({ page }) => {
+      const captures = await page.evaluate(() => window.captures);
+      assert.deepEqual(captures, [
+        [true, true],
+        [true, false],
+        [true, false],
+      ]);
+      return captures.filter(([, video]) => video).length;
+    }),
+  );
   const fileBytes = await shareDocument(a.page, b.page);
   const title = 'Garden call notes';
   await text(a.page, 'Save conversation').click();
@@ -308,7 +403,7 @@ async function visitPair(a, b) {
     'Ready for a video call',
     'Still here after the call',
   ]);
-  return { calls, fileBytes, savedHistories };
+  return { calls, cameraRequests, fileBytes, savedHistories };
 }
 
 module.exports = { visitPair };

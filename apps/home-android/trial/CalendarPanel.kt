@@ -337,17 +337,18 @@ internal class CalendarPanel(
                         }
                     }
                     fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
-                    if (mayRetry()) {
-                        scheduledRead = null
-                        // A new request or focus loss cancels this ticket. The
-                        // retry sends a fresh list with no second retry budget.
+                    if (scheduled != null && mayRetry()) {
+                        // Keep the deadline if Gyro or Refresh interrupts this
+                        // retry, without granting the replacement another retry.
+                        val retryPoll = scheduled.retry()
+                        scheduledRead = retryPoll
                         poll = Runnable {
                             if (!current()) return@Runnable
                             poll = null
                             if (mayRetry())
-                                request(background = background)
+                                request(background = background, scheduled = retryPoll)
                             else failed()
-                        }.also { postDelayed(it, 1000) }
+                        }.also { postDelayed(it, retryPoll.delay) }
                     } else failed()
                 }
             }

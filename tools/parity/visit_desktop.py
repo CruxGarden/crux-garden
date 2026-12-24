@@ -20,9 +20,16 @@ def visit(work):
         run('apps/home-desktop/source-kit', work / 'kit', '--home-service')
         kit = work / 'kit/src'
     build = work / 'qt'
+    options = []
+    if sys.platform == 'darwin':
+        # An Intel CMake under Rosetta can otherwise produce a translated UI
+        # controlling an arm64 service. Match the actual package target.
+        cpu = run('node', '-p', 'process.arch').strip()
+        arch = {'arm64': 'arm64', 'x64': 'x86_64'}[cpu]
+        options.append(f'-DCMAKE_OSX_ARCHITECTURES={arch}')
     run('cmake', '-G', 'Ninja', '-S', 'apps/home-desktop', '-B', build,
         f'-DKIT={kit}', f'-DCMAKE_PREFIX_PATH={qt}', '-DHOME_VISIT_PAIR_CHECK=ON',
-        '-DCMAKE_BUILD_TYPE=Release')
+        '-DCMAKE_BUILD_TYPE=Release', *options)
     run('cmake', '--build', build, '--target', 'crux-home', '--parallel', '3')
     install = subprocess.run(['cmake', '--install', build, '--prefix', work / 'blocked'],
                              capture_output=True, text=True, timeout=15)
@@ -38,6 +45,9 @@ def visit(work):
     shutil.copytree(kit / 'runtime', files)
     if sys.platform == 'darwin':
         (files / 'node').symlink_to(shutil.which('node'))
+        for item in [binary, build / 'plasma/qml/Crux/Plasma/libplasmanative.dylib',
+                     files / f'node_modules/better-sqlite3/prebuilds/darwin-{cpu}.node']:
+            run('lipo', item, '-verify_arch', arch)
     guard = subprocess.run([binary, '--check-home-navigation', '--check-companions',
                             '--ai-off', '--silent'], env={'QT_QPA_PLATFORM': 'offscreen'},
                            capture_output=True, timeout=15)

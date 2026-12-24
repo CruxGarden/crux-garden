@@ -16,6 +16,10 @@ function callDisplay(offer, requestActive, lifetime) {
   // with the owner, who can continue or end it in the browser.
   function active() {
     if (!current) return false;
+    if (current.started && remaining() <= 0) {
+      close();
+      return false;
+    }
     for (const seen of [current.owner, current.remote]) {
       if (
         Date.now() - seen.wall >= lifetime ||
@@ -30,6 +34,14 @@ function callDisplay(offer, requestActive, lifetime) {
   function seen() {
     return { wall: Date.now(), time: performance.now() };
   }
+  // Polling and sleep must never extend a request beyond one minute.
+  function remaining() {
+    const start = current.started;
+    return start
+      ? 60000 -
+          Math.max(Date.now() - start.wall, performance.now() - start.time)
+      : Infinity;
+  }
   function watch() {
     clearTimeout(current.timer);
     const delay =
@@ -40,11 +52,16 @@ function callDisplay(offer, requestActive, lifetime) {
       () => {
         if (active()) watch();
       },
-      Math.max(1, Math.ceil(delay)),
+      Math.max(1, Math.ceil(Math.min(remaining(), delay))),
     );
     current.timer.unref?.();
   }
   function stage() {
+    if (current.started) {
+      if (!current.pending) return current.mode;
+      if (current.pending === 'declineCall') return 'decliningCall';
+      return current.pending === 'requestAudio' ? 'reviewAudio' : 'reviewVideo';
+    }
     if (current.pending === 'end') return 'ending';
     if (current.pending === 'audio') return 'switching';
     const mic =
@@ -54,26 +71,61 @@ function callDisplay(offer, requestActive, lifetime) {
   function owner(input) {
     if (!offer) return [403];
     const { id, action, muted, video } = input;
-    if (
-      Object.keys(input).length !== 5 ||
-      typeof video !== 'boolean' ||
-      typeof id !== 'string' ||
-      !/^[0-9a-f]{32}$/.test(id) ||
-      typeof muted !== 'boolean' ||
-      !['start', 'stop', 'sync'].includes(action)
-    )
+    const request = input.op === 'callRequest';
+    const incoming =
+      request &&
+      ['incomingAudio', 'incomingVideo', 'incomingBoth'].includes(action);
+    const shape = request
+      ? Object.keys(input).length === 3 &&
+        (incoming ||
+          ['start', 'stop', 'sync', 'confirmAudio', 'confirmVideo'].includes(
+            action,
+          ))
+      : input.op === 'callDisplay' &&
+        Object.keys(input).length === 5 &&
+        typeof muted === 'boolean' &&
+        typeof video === 'boolean' &&
+        ['start', 'stop', 'sync'].includes(action);
+    if (!shape || typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id))
       return [400];
-    if (action === 'start') {
+    if (action === 'start' || incoming) {
       if (active() || requestActive()) return [409];
       const key = randomBytes(16).toString('hex');
-      current = { id, key, muted, video, owner: seen(), remote: seen() };
+      current = {
+        id,
+        key,
+        muted,
+        video,
+        owner: seen(),
+        remote: seen(),
+        started: request ? seen() : undefined,
+        mode: incoming ? action : 'chooseCall',
+      };
       watch();
       offer({ key, stage: stage(), offer: true });
     } else {
-      if (!active() || id !== current.id) return [410];
+      if (!active() || id !== current.id || request !== !!current.started)
+        return [410];
       if (action === 'stop') {
         close();
         return [200, { state: 'closed' }];
+      }
+      if (request) {
+        if (action === 'sync') {
+          if (current.pending === 'declineCall') {
+            close();
+            return [200, { state: 'declined' }];
+          }
+          current.owner = seen();
+          return [200, { state: current.pending || 'linked' }];
+        }
+        // Only the private owner can consume the exact reviewed choice.
+        // This signal grants neither capture nor controls over a live call.
+        const expected =
+          action === 'confirmAudio' ? 'requestAudio' : 'requestVideo';
+        if (current.pending !== expected) return [409];
+        close();
+        return [200, { state: 'confirmed' }];
       }
       // A downgrade is permanent. Never let stale state enable another route.
       if (!current.video && video) {
@@ -97,6 +149,21 @@ function callDisplay(offer, requestActive, lifetime) {
     if (action === 'leave') {
       close(false);
       return { key, stage: 'closed' };
+    }
+    if (current.started) {
+      if (
+        !current.pending &&
+        ((action === 'requestAudio' && current.mode !== 'incomingVideo') ||
+          (action === 'requestVideo' && current.mode !== 'incomingAudio') ||
+          (action === 'declineCall' && current.mode !== 'chooseCall'))
+      ) {
+        current.pending = action;
+      } else if (action !== 'poll') {
+        close();
+        return { key, stage: 'closed' };
+      }
+      current.remote = seen();
+      return { key, stage: stage() };
     }
     // A concurrent browser action may have satisfied the request already.
     if (!current.pending && ['mute', 'audio', 'end'].includes(action)) {

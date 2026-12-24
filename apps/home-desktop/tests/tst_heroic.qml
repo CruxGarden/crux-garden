@@ -2427,6 +2427,65 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvBackDuringEntry() {
+            const session=root.appHandoff
+            try {
+                session.held="jellyfin"
+                root.television=true
+                root.systemStill=false
+                sourceTile.forceActiveFocus()
+                panel.present("films",sourceTile)
+                verify(panel.visible && !panel.opened)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false,1000)
+                tryCompare(sourceTile,"activeFocus",true)
+                compare(session.client,"")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { root.systemStill=true }
+        }
+        function test_tvCoveredTransition_data() {
+            return [{tag:"enter",enter:true},{tag:"leave"},{tag:"removed during review",removed:true}]
+        }
+        function test_tvCoveredTransition(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                session.held="jellyfin"
+                root.television=true
+                root.systemStill=false
+                sourceTile.forceActiveFocus()
+                panel.present("films",sourceTile)
+                if (!data.enter) {
+                    tryCompare(panel,"opened",true)
+                    if (data.removed) {
+                        keyClick(Qt.Key_Select)
+                        keyClick(Qt.Key_Down)
+                        focused("companionInstallConfirm")
+                    } else keyClick(Qt.Key_Back)
+                }
+                notice.open()
+                tryCompare(notice,"activeFocus",true)
+                if (data.removed) root.gardenNavPartners={games:original.games}
+                if (data.enter) tryCompare(panel,"opened",true)
+                else tryCompare(panel,"visible",false,1000)
+                verify(notice.activeFocus)
+                keyClick(Qt.Key_Select)
+                verify(!panel.reviewingInstall)
+                compare(session.installs,0)
+                compare(session.launches,0)
+                notice.close()
+                if (data.enter) {
+                    focused("companionOpen")
+                    keyClick(Qt.Key_Back)
+                    tryCompare(panel,"visible",false,1000)
+                    tryCompare(sourceTile,"activeFocus",true)
+                }
+            } finally {
+                notice.close()
+                root.gardenNavPartners=original
+                root.systemStill=true
+            }
+        }
         function test_tvCatalogDuringOpen_data() {
             return [{tag:"Steam moves after installation",moved:true},
                     {tag:"Steam disappears while installing",pending:true},

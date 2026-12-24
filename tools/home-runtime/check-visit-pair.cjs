@@ -99,6 +99,9 @@ function native(binary) {
     const name = {
       ring: 'Ring',
       ask: 'Ask',
+      declineCall: 'DeclineCall',
+      requestAudio: 'RequestAudio',
+      requestVideo: 'RequestVideo',
       mute: 'Mute',
       audio: 'Audio',
       end: 'End',
@@ -138,6 +141,18 @@ function native(binary) {
     page.on('pageerror', () => errors.push('page'));
     await limitRequests(page, url.origin, false, errors);
     await page.addInitScript(() => {
+      // Count even a camera requested and immediately detached on an
+      // audio-only answer. The sender list alone could miss that.
+      const devices = navigator.mediaDevices;
+      const capture = devices.getUserMedia.bind(devices);
+      window.captures = [];
+      window.tracks = [];
+      devices.getUserMedia = async (constraints) => {
+        window.captures.push([!!constraints.audio, !!constraints.video]);
+        const stream = await capture(constraints);
+        window.tracks.push(...stream.getTracks());
+        return stream;
+      };
       window.RTCPeerConnection = class extends RTCPeerConnection {
         constructor(config) {
           super(config);
@@ -199,7 +214,7 @@ async function run(binary) {
     );
     check(a.origin !== b.origin);
     result = await visitPair(a, b);
-    check(result.calls === 2 && !errors.length);
+    check(result.calls === 3 && !errors.length);
   } finally {
     server.closeAllConnections();
     server.close();

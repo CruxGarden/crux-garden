@@ -14,7 +14,8 @@ C.Popup {
     readonly property bool videoControls: stage==="liveVideo" || stage==="mutedVideo"
     readonly property bool callControls: videoControls ||
         ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
-    readonly property var buttons: [ring,decline,ask,mute,audioOnly,endCall,cancel]
+    readonly property bool incoming: ["incomingAudio","incomingVideo","incomingBoth"].includes(stage)
+    readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,audioOnly,endCall,cancel]
     property Item returnTo: null
     property bool wasCall: false
     property int inputRevision: 0
@@ -193,6 +194,13 @@ C.Popup {
                         case "waiting": return "Waiting for a visit"
                         case "request": return "Incoming visit request"
                         case "review": return "Waiting for approval"
+                        case "chooseCall": return "Request a call"
+                        case "incomingAudio": return "Incoming audio call"
+                        case "incomingBoth":
+                        case "incomingVideo": return "Incoming video call"
+                        case "decliningCall": return "Declining call…"
+                        case "reviewAudio": return "Audio call requested"
+                        case "reviewVideo": return "Video call requested"
                         case "live": return "Call in progress"
                         case "liveVideo": return "Video call in progress"
                         case "mutedVideo": return "Video call · Microphone muted"
@@ -214,12 +222,17 @@ C.Popup {
                         if (panel.callControls) return "The call stays in the browser. Back closes only these controls."+
                             (panel.videoControls ? " "+audioOnly.Accessible.description : "")
                         if (panel.busy) return "Checking the request…"
+                        if (panel.incoming) return "The owner must approve on the computer. Back closes controls without declining."
                         switch (panel.stage) {
                         case "prepared": return "Ring the person chosen on the computer."
                         case "asking": return "Press Back to cancel the request."
                         case "waiting": return "Requests will appear here."
                         case "request": return "Only the owner can approve on the computer."
                         case "review": return "The owner can review this request on the computer."
+                        case "chooseCall": return "Choose audio or video. The owner must approve on the computer."
+                        case "decliningCall": return "Waiting for the computer to confirm."
+                        case "reviewAudio":
+                        case "reviewVideo": return "Waiting for the owner to approve on the computer. Press Back to withdraw."
                         case "closed": return panel.wasCall ?
                             "The call may still be active. Check the browser on the computer." :
                             "Continue in Home on the computer."
@@ -244,6 +257,21 @@ C.Popup {
                 choice:"ask"; text:"Ask owner"
             }
             Choice {
+                id:requestAudio; objectName:"visitRequestAudio"
+                visible:panel.stage==="chooseCall" || (panel.incoming && panel.stage!=="incomingVideo")
+                choice:"requestAudio"; text:"Request audio"
+            }
+            Choice {
+                id:requestVideo; objectName:"visitRequestVideo"
+                visible:panel.stage==="chooseCall" || (panel.incoming && panel.stage!=="incomingAudio")
+                choice:"requestVideo"; text:"Request video"
+            }
+            Choice {
+                id:declineCall; objectName:"visitDeclineCall"
+                visible:panel.incoming
+                choice:"declineCall"; text:"Decline call"
+            }
+            Choice {
                 id:mute; objectName:"visitMute"
                 visible:panel.stage==="live" || panel.stage==="liveVideo"
                 choice:"mute"; text:"Mute"
@@ -261,7 +289,8 @@ C.Popup {
             }
             Choice {
                 id:cancel; objectName:"visitClose"
-                text:panel.callControls ? "Close controls" :
+                text:panel.callControls || panel.incoming ? "Close controls" :
+                     panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }

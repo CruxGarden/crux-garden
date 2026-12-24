@@ -61,6 +61,8 @@ Item {
         }
         function test_close_data() {
             return ["idle","prepared","asking","waiting","request","review","live","muting","muted",
+                    "chooseCall","reviewAudio","reviewVideo",
+                    "incomingAudio","incomingVideo","incomingBoth","decliningCall",
                     "liveVideo","mutingVideo","mutedVideo","switching","ending","closed","unknown"]
                 .map(stage=>({tag:stage}))
         }
@@ -69,6 +71,9 @@ Item {
             compare(item("Ring").visible,data.tag==="prepared")
             compare(item("Decline").visible,data.tag==="request")
             compare(item("Ask").visible,data.tag==="request")
+            compare(item("RequestAudio").visible,["chooseCall","incomingAudio","incomingBoth"].includes(data.tag))
+            compare(item("RequestVideo").visible,["chooseCall","incomingVideo","incomingBoth"].includes(data.tag))
+            compare(item("DeclineCall").visible,["incomingAudio","incomingVideo","incomingBoth"].includes(data.tag))
             const video=data.tag==="liveVideo" || data.tag==="mutedVideo"
             compare(item("Mute").visible,data.tag==="live" || data.tag==="liveVideo")
             compare(item("Audio").visible,video)
@@ -98,6 +103,107 @@ Item {
             keyClick(Qt.Key_Back)
             exited()
             compare(service.actions,[])
+        }
+        function test_callRequest_data() {
+            return [{tag:"Audio"},{tag:"Video"}]
+        }
+        function test_callRequest(data) {
+            show("chooseCall")
+            verify(item("Status").Accessible.name.includes("owner must approve"))
+            keyClick(Qt.Key_Down)
+            focused("RequestAudio")
+            compare(item("RequestAudio").text,"Request audio")
+            if (data.tag==="Video") {
+                keyClick(Qt.Key_Down)
+                focused("RequestVideo")
+                compare(item("RequestVideo").text,"Request video")
+            }
+            keyPress(Qt.Key_Return)
+            compare(service.actions,["request"+data.tag])
+            verify(!item("RequestAudio").enabled && !item("RequestVideo").enabled)
+            service.stage="review"+data.tag
+            service.busy=false
+            keyRelease(Qt.Key_Return)
+            focused("Status")
+            verify(item("Status").Accessible.name.includes(data.tag+" call requested"))
+            verify(item("Status").Accessible.name.includes("Back to withdraw"))
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            compare(item("Close").text,"Withdraw request")
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,["request"+data.tag])
+        }
+        function test_incomingCall_data() {
+            const rows=[]
+            for (const stage of ["incomingAudio","incomingVideo","incomingBoth"]) {
+                const buttons=stage==="incomingAudio" ? ["RequestAudio"] :
+                              stage==="incomingVideo" ? ["RequestVideo"] : ["RequestAudio","RequestVideo"]
+                buttons.push("DeclineCall")
+                for (const button of buttons) rows.push({tag:stage+button,stage,buttons,button})
+            }
+            return rows
+        }
+        function test_incomingCall(data) {
+            show(data.stage)
+            verify(item("Status").Accessible.name.includes("Back closes controls without declining"))
+            compare(item("Close").text,"Close controls")
+            compare(item("DeclineCall").text,"Decline call")
+            for (const button of data.buttons) {
+                keyClick(Qt.Key_Down)
+                focused(button)
+                if (button===data.button) break
+            }
+            const decline=data.button==="DeclineCall"
+            const action=decline ? "declineCall" : data.button==="RequestAudio" ? "requestAudio" : "requestVideo"
+            keyPress(Qt.Key_Return)
+            verify(!item("DeclineCall").enabled)
+            service.stage=decline ? "decliningCall" : action==="requestAudio" ? "reviewAudio" : "reviewVideo"
+            service.busy=false
+            keyRelease(Qt.Key_Return)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            verify(item("Status").Accessible.name.includes(decline ? "Declining call" : "owner to approve"))
+            if (decline) {
+                service.stage="closed"
+                focused("Status")
+            }
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,[action])
+        }
+        function test_backFromIncoming() {
+            show("incomingBoth")
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            focused("DeclineCall")
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,[])
+        }
+        function test_replacedCallRequest_data() {
+            return [{tag:"chooseCall",button:"RequestVideo",action:"requestVideo"},
+                    {tag:"incomingBoth",button:"DeclineCall",action:"declineCall"}]
+        }
+        function test_replacedCallRequest(data) {
+            show(data.tag)
+            const button=item(data.button)
+            waitForRendering(button)
+            mousePress(button)
+            verify(button.pressed)
+            service.stage="closed"
+            service.stage=data.tag
+            mouseRelease(button)
+            focused("Status")
+            keyClick(Qt.Key_Return)
+            compare(service.actions,[])
+            mouseClick(button)
+            compare(service.actions,[data.action])
+            keyClick(Qt.Key_Back)
+            exited()
         }
         function test_switchToAudio_data() {
             return [{tag:"live",mute:false},{tag:"muted",mute:true}]
@@ -365,6 +471,8 @@ Item {
         }
         function test_shortScreen_data() {
             return [{tag:"request",first:"Decline",second:"Ask"},{tag:"live",first:"Mute",second:"End"},
+                    {tag:"chooseCall",first:"RequestAudio",second:"RequestVideo"},
+                    {tag:"incomingBoth",first:"RequestAudio",second:"RequestVideo",third:"DeclineCall"},
                     {tag:"mutedVideo",first:"Audio",second:"End"}]
         }
         function test_shortScreen(data) {
@@ -388,9 +496,11 @@ Item {
                 visible(data.first)
                 keyClick(Qt.Key_Down)
                 visible(data.second)
+                if (data.third) { keyClick(Qt.Key_Down); visible(data.third) }
                 keyClick(Qt.Key_Down)
                 visible("Close")
                 keyClick(Qt.Key_Up)
+                if (data.third) { visible(data.third); keyClick(Qt.Key_Up) }
                 visible(data.second)
                 service.stage="closed"
                 focused("Status")

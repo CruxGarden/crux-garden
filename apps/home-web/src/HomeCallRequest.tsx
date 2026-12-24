@@ -1,0 +1,183 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import { contactRequest } from './VisitContacts';
+
+type Kind = 'audio' | 'video';
+type Incoming = 'incomingAudio' | 'incomingVideo' | 'incomingBoth';
+type Phase = 'idle' | 'starting' | 'linked' | Kind | 'confirming' | 'lost';
+
+// The app may suggest a call on this saved visit. Only a fresh choice on
+// the private screen may ring or answer. No media is acquired here.
+export function HomeCallRequest({
+  token,
+  approve,
+  incoming,
+  decline,
+}: {
+  token: string;
+  approve: (kind: Kind) => void;
+  incoming?: Incoming;
+  decline: () => void;
+}) {
+  const [phase, setPhase] = useState<Phase>('idle');
+  const lease = useRef<{
+    stop: () => void;
+    confirm: (kind: Kind) => void;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const leave = () => lease.current?.stop();
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [token]);
+
+  function start() {
+    if (lease.current) return;
+    const id = crypto.randomUUID().replaceAll('-', '');
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    const startTime = performance.now();
+    const deadline = Date.now() + 60000;
+    const expired = () =>
+      Date.now() >= deadline || performance.now() - startTime >= 60000;
+    const packet = (action: string) => ({ op: 'callRequest', id, action });
+    function stop(next: Phase = 'idle') {
+      if (signal.aborted) return;
+      controller.abort();
+      window.clearTimeout(timer);
+      lease.current = null;
+      setPhase(next);
+      void contactRequest(
+        token,
+        packet('stop'),
+        AbortSignal.timeout(3000),
+      ).catch(() => {});
+    }
+    let choice: Kind | undefined;
+    let confirming = false;
+    async function step(
+      action: 'start' | Incoming | 'sync' | 'confirmAudio' | 'confirmVideo',
+    ) {
+      const approval = action === 'confirmAudio' || action === 'confirmVideo';
+      if (signal.aborted) return;
+      if (expired()) return stop('lost');
+      const sent = performance.now();
+      try {
+        const { state } = await contactRequest<{ state: string }>(
+          token,
+          packet(action),
+          AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+        );
+        // A poll can finish while the owner consumes the grant.
+        if (signal.aborted || confirming !== approval) return;
+        if (expired() || performance.now() - sent >= 4000) throw Error();
+        if (approval) {
+          if (!choice || state !== 'confirmed') throw Error();
+          stop();
+          approve(choice);
+          return;
+        }
+        if (incoming && state === 'declined' && !choice) {
+          stop();
+          decline();
+          return;
+        }
+        const kind =
+          state === 'requestAudio'
+            ? 'audio'
+            : state === 'requestVideo'
+              ? 'video'
+              : undefined;
+        if ((!kind && state !== 'linked') || (choice && choice !== kind))
+          throw Error();
+        choice = kind;
+        setPhase(kind ?? 'linked');
+        timer = window.setTimeout(() => void step('sync'), 400);
+      } catch {
+        if (confirming === approval) stop('lost');
+      }
+    }
+    lease.current = {
+      stop,
+      confirm(kind) {
+        if (signal.aborted || confirming || kind !== choice) return;
+        confirming = true;
+        window.clearTimeout(timer);
+        setPhase('confirming');
+        void step(kind === 'audio' ? 'confirmAudio' : 'confirmVideo');
+      },
+    };
+    setPhase('starting');
+    void step(incoming ?? 'start');
+  }
+
+  const kind = phase === 'audio' || phase === 'video' ? phase : undefined;
+  return (
+    <details
+      onToggle={(event) => {
+        if (!event.currentTarget.open) lease.current?.stop();
+      }}
+    >
+      <summary>{incoming ? 'Review in Home' : 'Call from Home'}</summary>
+      {phase === 'idle' || phase === 'lost' ? (
+        <>
+          {phase === 'lost' && (
+            <p role="status">
+              {incoming
+                ? 'Home controls disconnected. You can still answer here.'
+                : 'Request closed. No call was placed.'}
+            </p>
+          )}
+          <p>
+            {incoming
+              ? 'Let the Home app on this computer decline this call or ask you to answer. Only you can start the microphone or camera.'
+              : 'Choose audio or video in the Home app on this computer. You have one minute to approve the call here.'}
+          </p>
+          <button type="button" onClick={start}>
+            {incoming ? 'Allow Home to review' : 'Allow one call request'}
+          </button>
+        </>
+      ) : (
+        <>
+          <p role="status">
+            {kind
+              ? incoming
+                ? kind === 'audio'
+                  ? 'Home asks you to answer with your microphone only.'
+                  : 'Home asks you to answer with your microphone and camera.'
+                : kind === 'audio'
+                  ? 'Home requests an audio call. If they answer, you’ll use your microphone.'
+                  : 'Home requests a video call. If they answer, you’ll use your microphone and camera.'
+              : phase === 'starting'
+                ? 'Connecting to Home…'
+                : phase === 'confirming'
+                  ? 'Checking the request…'
+                  : incoming
+                    ? 'Open Apps → Visit family in Home to review the call.'
+                    : 'Open Apps → Visit family in Home to choose audio or video.'}
+          </p>
+          <button type="button" onClick={() => lease.current?.stop()}>
+            {incoming ? 'Stop review' : 'Cancel request'}
+          </button>
+          {kind && (
+            <button
+              type="button"
+              key={kind}
+              onClick={() => lease.current?.confirm(kind)}
+            >
+              {incoming
+                ? kind === 'audio'
+                  ? 'Approve audio answer'
+                  : 'Approve video answer'
+                : kind === 'audio'
+                  ? 'Start audio call'
+                  : 'Start video call'}
+            </button>
+          )}
+        </>
+      )}
+    </details>
+  );
+}

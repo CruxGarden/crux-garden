@@ -408,6 +408,7 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
     ['/api/visit-contacts', { op: 'ring', action: 'ask', id: 'a'.repeat(32) }],
     ['/api/visit-contacts', { op: 'display', action: 'link', waitId: 'b'.repeat(32) }],
     ['/api/visit-contacts', { op: 'display', action: 'home', waitId: 'b'.repeat(32) }],
+    ['/api/visit-contacts', { op: 'callRequest', action: 'start', id: 'c'.repeat(32) }],
     ['/api/visit-contacts', { op: 'callDisplay', action: 'start', id: 'c'.repeat(32), muted: false, video: true }],
     ['/api/visits', { op: 'list' }],
     ['/api/visit-file', { op: 'offer' }],
@@ -2569,7 +2570,7 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
 
 async function phoneSession(
   t,
-  { manage = false, driveClient, devicesChanged } = {},
+  { manage = false, driveClient, devicesChanged, offerDisplay } = {},
 ) {
   const https = require('node:https');
   const { createHash } = require('node:crypto');
@@ -2582,6 +2583,7 @@ async function phoneSession(
   const launch = async () => {
     home = await startHome(runtime, dir, {
       loopbackPairing: true,
+      offerDisplay,
       devicesChanged,
       driveClient,
     });
@@ -2917,6 +2919,22 @@ async function revokeDuringRead(t, folder) {
   if (folder)
     assert.deepEqual((await call(address, reader.token)).shelf.ids, [focus]);
 }
+
+test('a Files manager on a paired phone cannot control even one call invitation', async (t) => {
+  const offers = [];
+  const { call, code } = await phoneSession(t, {
+    manage: true, offerDisplay: packet => offers.push(packet),
+  });
+  const { token } = await call('/api/pair', code, {});
+  assert.ok(token);
+  for (const action of ['start', 'incomingBoth', 'confirmVideo']) {
+    const response = await call('/api/visit-contacts', token, {
+      op: 'callRequest', id: 'a'.repeat(32), action,
+    });
+    assert.equal(response.status, 403);
+  }
+  assert.deepEqual(offers, []);
+});
 
 test('phone grants are scoped, one-use and revocable across restarts', async (t) => {
   const { devices, call, host, code, restart } = await phoneSession(t);

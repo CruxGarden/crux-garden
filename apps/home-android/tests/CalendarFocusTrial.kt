@@ -25,6 +25,7 @@ class GardenTrial : Activity() {
 class HomeLink(private val host: GardenTrial) {
     class Failure(val status: Int) : Exception()
     private val recovery = host.intent.getStringExtra("recovery")
+    private val heldRead = if (recovery?.startsWith("review-retry") == true) 3 else 2
     private val seconds = if (recovery == null) 3600 else 3
     private val deadline = System.currentTimeMillis() + seconds * 1000
     private val reads = java.util.concurrent.atomic.AtomicInteger()
@@ -39,7 +40,7 @@ class HomeLink(private val host: GardenTrial) {
         check(path == "/api/agenda")
         if (!allowed) throw Failure(403)
         if (op == "reviewTimer" && recovery?.startsWith("review") == true) {
-            check(read == 3 && System.currentTimeMillis() > deadline + 1000)
+            check(read == heldRead + 1 && System.currentTimeMillis() > deadline + 1000)
             checkNotNull(upload).send(byteArrayOf(1)) { java.io.ByteArrayOutputStream() }
             return JSONObject().put("seconds", 3600)
         }
@@ -47,16 +48,19 @@ class HomeLink(private val host: GardenTrial) {
         if (recovery != null) {
             // Hold the automatic read until a fresh list follows a failed
             // manual refresh or a timer proposal. Never create a timer.
+            // In retry cases, let the first deadline read time out before
+            // Gyro interrupts its one permitted recovery read.
+            if (read in 2 until heldRead) throw java.net.SocketTimeoutException()
             when (read) {
-                2 -> release.await(15, java.util.concurrent.TimeUnit.SECONDS)
-                3 -> {
+                heldRead -> release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                heldRead + 1 -> {
                     check(System.currentTimeMillis() > deadline + 1000)
                     throw java.net.SocketTimeoutException()
                 }
-                4 -> {
+                heldRead + 2 -> {
                     release.countDown()
-                    if (recovery == "denied" || recovery == "review-denied") throw Failure(403)
-                    if (recovery == "timeout") throw java.net.SocketTimeoutException()
+                    if (recovery.endsWith("denied")) throw Failure(403)
+                    if (recovery.endsWith("timeout")) throw java.net.SocketTimeoutException()
                 }
             }
         }
@@ -66,7 +70,7 @@ class HomeLink(private val host: GardenTrial) {
             .put("revision", 0).put("due", false)
         if (recovery != null) {
             val due = JSONArray()
-            if (read == 4) due.put(item.put("due", true))
+            if (read == heldRead + 2) due.put(item.put("due", true))
             return JSONObject().put("items", JSONArray().put(item))
                 .put("history", JSONArray()).put("due", due)
         }

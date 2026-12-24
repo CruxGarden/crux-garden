@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Call requests from Home](apps/home-desktop/README.md#request-a-call-from-the-home-app).** During a verified personal visit, a remote can now request audio or video, review an incoming call and decline it. The private browser approves each start or answer and handles media. Two personal Homes completed three calls on one Mac. Answering a video invitation with audio kept both cameras off. The internal Apple silicon disk image passed mounted checks. Shared OS calling and tests between households remain open. Also fixed TV installer focus and Android foreground timer recovery.
+
 **December 24 · [Two personal Homes in one visit](tools/parity/README.md#check-garden-visits).** Two Qt apps with separate services and private browser profiles rang, verified, exchanged messages, made video and audio calls, shared a file and kept one local transcript. Both sides received fresh synthetic audio and video. We fixed a held click that could affect a replacement call. This is a local Mac check on the feature branch. Browser approval and playback remain necessary. Shared TV and separate networks are still open.
 
 **December 24 · [Call controls in personal Home](apps/home-desktop/README.md#control-a-call-from-the-home-app).** Choose Home directly for a request. During a connected one-to-one call, grant fresh permission to mute, stop both cameras or hang up from the desktop app. Back leaves the call running. Two isolated browsers and a separate Qt Release journey passed. The browser still handles identity, capture and playback. Shared OS TV and independent internet checks remain open. Branch only.
@@ -1821,6 +1823,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Request one call](docs/adr/0114-garden-visits.md).** Personal Home now covers choosing audio or video with a remote before a call, declining an incoming invitation, requesting an audio answer to video and withdrawing a choice. One minute of permission covers just the selected visit. The browser owner confirms the exact choice before any start or answer. No camera permission carries forward. The [two-Home check](tools/parity/README.md#check-garden-visits) passed locally with synthetic media. Next let a private owner authorize one saved visit on a shared OS television without exposing the household API. Verify revocation, Back, device loss, separate networks and the group path before counting those as usable from the couch.
 
 **December 24 · Integrated desktop visit.** [AC-home-visits-1](parity/features/home-visits.json) covers personal Qt controls with live browser acknowledgements and direct synthetic media on one Mac. It uses two local services, saved test contacts and an isolated family meeting service. Return to chat after hang-up and require fresh owner consent for a second call. Compare the bytes of an accepted document after a refusal, save it separately to Files, and keep the conversation on just one Home. The [personal controls](apps/home-desktop/README.md#control-a-call-from-the-home-app) also discard a held press after replacement or focus loss and accept Back while opening.
 

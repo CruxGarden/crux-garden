@@ -77,6 +77,87 @@ int main(int argc,char **argv) {
     session.leave();
     CHECK(take(a,"leave") && state("closed"));
 
+    // A request alone can never operate a call, even after a review.
+    for (const bool video:{false,true}) {
+        const QString id=video ? a.left(31)+"1" : a.left(31)+"2";
+        const QString action=video ? "requestVideo" : "requestAudio";
+        const QString review=video ? "reviewVideo" : "reviewAudio";
+        offer(id,review);
+        CHECK(state("closed"));
+        offer(id,"chooseCall");
+        CHECK(state("chooseCall"));
+        for (const auto *invalid:{"ring","ask","audio","video","mute","end","accept","declineCall"}) session.act(invalid);
+        CHECK(sent.isEmpty() && take(id,"poll",2500));
+        session.act(action);
+        session.act(video ? "requestAudio" : "requestVideo");
+        reply(id,review);
+        reply(id,"liveVideo");
+        CHECK(sent.isEmpty() && state("chooseCall",true));
+        reply(id,"chooseCall");
+        CHECK(take(id,action));
+        reply(id,video ? "reviewAudio" : "reviewVideo");
+        reply(id,"live");
+        CHECK(state("chooseCall",true));
+        reply(id,review);
+        CHECK(state(review));
+        session.act(action);
+        session.act("end");
+        CHECK(sent.isEmpty() && take(id,"poll",2500));
+        reply(id,"liveVideo");
+        reply(id,"chooseCall");
+        offer(id,"live");
+        CHECK(state(review));
+        reply(id,review);
+        if (video) reply(id,"closed");
+        else {
+            session.leave();
+            CHECK(take(id,"leave"));
+        }
+        offer(id,"liveVideo");
+        CHECK(state("closed") && sent.isEmpty());
+    }
+
+    // A private invitation controls the exact offered media. Only an
+    // explicit decline can refuse the call. Leaving releases the display.
+    int incomingId=0;
+    for (const QString stage:{"incomingAudio","incomingVideo","incomingBoth"}) {
+        for (const QString action:{"requestAudio","requestVideo","declineCall"}) {
+            const auto id=QString::number(++incomingId,16).rightJustified(32,'0');
+            offer(id,"decliningCall");
+            CHECK(state("closed"));
+            offer(id,stage);
+            CHECK(state(stage));
+            session.act("accept");
+            session.act("decline");
+            session.act(action);
+            if ((stage=="incomingVideo" && action=="requestAudio") ||
+                (stage=="incomingAudio" && action=="requestVideo")) {
+                CHECK(state(stage) && sent.isEmpty());
+                session.leave();
+                CHECK(take(id,"leave"));
+                continue;
+            }
+            CHECK(take(id,action) && state(stage,true));
+            const QString next=action=="requestAudio" ? "reviewAudio" :
+                               action=="requestVideo" ? "reviewVideo" : "decliningCall";
+            reply(id,action=="declineCall" ? "reviewAudio" : "decliningCall");
+            CHECK(state(stage,true));
+            reply(id,next);
+            session.act("declineCall");
+            session.act("requestVideo");
+            CHECK(state(next) && sent.isEmpty());
+            if (stage=="incomingBoth" && action=="declineCall") {
+                CHECK(take(id,"poll",2500));
+                reply(id,"live");
+                reply(id,"incomingBoth");
+                CHECK(state("decliningCall"));
+                reply(id,"decliningCall");
+            }
+            reply(id,"closed");
+            CHECK(state("closed") && sent.isEmpty());
+        }
+    }
+
     offer(b,"waiting");
     session.act("ask");
     session.act("ring");

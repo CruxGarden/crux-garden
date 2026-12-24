@@ -59,7 +59,8 @@ public:
         static const QRegularExpression format("^[a-f0-9]{32}$");
         if (id.size()!=32 || !format.match(id).hasMatch()) return;
         if (packet.value("offer").toBool()) {
-            if (packet.size()!=3 || (next!="prepared" && next!="waiting" && !callStage(next))) return;
+            if (packet.size()!=3 || (next!="prepared" && next!="waiting" &&
+                                     next!="chooseCall" && !incoming(next) && !callStage(next))) return;
             if (id==key || retired.contains(fingerprint(id))) return;
             if (available()) {
                 retire(id);
@@ -133,10 +134,18 @@ private:
     static bool audioStage(const QString &value) { return value=="live" || value=="muted"; }
     static bool videoStage(const QString &value) { return value=="liveVideo" || value=="mutedVideo"; }
     static bool callStage(const QString &value) { return audioStage(value) || videoStage(value); }
+    static bool incoming(const QString &value) {
+        return value=="incomingAudio" || value=="incomingVideo" || value=="incomingBoth";
+    }
 
     bool canAct(const QString &action) const {
+        if (incoming(phase))
+            return action=="declineCall" ||
+                   (action=="requestAudio" && phase!="incomingVideo") ||
+                   (action=="requestVideo" && phase!="incomingAudio");
         return (phase=="prepared" && action=="ring") ||
                (phase=="request" && (action=="ask" || action=="decline")) ||
+               (phase=="chooseCall" && (action=="requestAudio" || action=="requestVideo")) ||
                ((phase=="live" || phase=="liveVideo") && action=="mute") ||
                (videoStage(phase) && action=="audio") ||
                (callStage(phase) && action=="end");
@@ -159,6 +168,9 @@ private:
                    (phase=="liveVideo" && (next=="mutingVideo" || next=="mutedVideo"));
         return (pending=="ring" && next=="asking") ||
                (pending=="ask" && next=="review") ||
+               (pending=="requestAudio" && next=="reviewAudio") ||
+               (pending=="requestVideo" && next=="reviewVideo") ||
+               (pending=="declineCall" && next=="decliningCall") ||
                (pending=="audio" && (next=="switching" || audioStage(next))) ||
                (pending=="end" && next=="ending");
     }

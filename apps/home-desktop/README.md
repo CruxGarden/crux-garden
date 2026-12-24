@@ -260,6 +260,16 @@ On a personal computer with Home running, you can use the remote to ring someone
 
 Home shows the request without names or messages. The remote loses access when the visit decision is made.
 
+### Request a call from the Home app
+
+Once you and a saved person have verified your visit, you can use a remote or the arrow keys to choose a call on your personal computer. Sound and video stay in the browser.
+
+1. In your private browser, choose **Call from Home → Allow one call request**.
+2. In **Apps → Visit family**, choose **Request audio** or **Request video**. Press **Back** to withdraw.
+3. Check the choice in your browser and select **Start audio call** or **Start video call** within one minute. Only then will the other person receive an invitation.
+
+When someone calls you, choose **Review in Home → Allow Home to review** in the browser. The app can then decline this invitation or ask you to answer. To keep both cameras off when someone requests video, choose **Request audio** if offered and **Approve audio answer** in your browser. **Back** closes the controls and leaves you free to answer in the browser.
+
 ### Control a call from the Home app
 
 For a one-to-one call with a saved person on a personal computer, keep the call open in the browser. Sound and video stay there. Use a [connected TV window](#show-a-call-on-a-connected-tv) to see the picture on an extended display.

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { HomeCallControls } from './HomeCallControls';
+import { HomeCallRequest } from './HomeCallRequest';
 import { CallScreen, openScreen, isOpen, type Display } from './CallScreen';
 declare const __TV_PROBE__: boolean;
 
@@ -480,6 +481,48 @@ export function PeerCall({
               }}
             />
           )}
+          {controlToken &&
+            saved &&
+            (!call || call.phase === 'incoming') &&
+            !prepared && (
+              <HomeCallRequest
+                key={
+                  call ? 'incoming-' + call.attempt : 'idle-' + attempts.current
+                }
+                token={controlToken}
+                incoming={
+                  !call
+                    ? undefined
+                    : call.kind === 'audio'
+                      ? 'incomingAudio'
+                      : supportsVoiceOnly
+                        ? 'incomingBoth'
+                        : 'incomingVideo'
+                }
+                decline={() => {
+                  if (
+                    call &&
+                    current.current === call &&
+                    call.phase === 'incoming'
+                  )
+                    finish('Call declined.', 'decline');
+                }}
+                approve={(kind) => {
+                  if (current.current !== call || channel.readyState !== 'open')
+                    return;
+                  if (!call) ring(kind);
+                  else if (
+                    call.phase === 'incoming' &&
+                    (kind === call.kind ||
+                      (kind === 'audio' && supportsVoiceOnly))
+                  )
+                    void answer(
+                      call,
+                      kind === 'audio' && call.kind === 'video',
+                    );
+                }}
+              />
+            )}
           {saved && !call && !prepared && (
             <details>
               <summary>Call on a TV</summary>

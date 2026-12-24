@@ -83,11 +83,13 @@ internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision
 
 // Deadlines only advance a foreground read. If a response crossed a deadline,
 // check once more soon. A phone clock ahead of Home must not cause a tight loop.
-internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
+internal data class CalendarPoll(val delay: Long, val deadline: Long? = null, private val isRetry: Boolean = false) {
+    fun retry() = copy(delay = 1_000, isRetry = true)
+
     // Permission, certificate and malformed-response failures must surface
     // immediately. Never retry a write or a poll before the deadline.
     fun mayRetry(op: String, error: Throwable, now: Long, pending: Iterable<Long> = listOfNotNull(deadline)): Boolean {
-        if (op != "list" || deadline == null) return false
+        if (isRetry || op != "list" || deadline == null) return false
         if (error !is SocketTimeoutException && error !is SocketException && error !is EOFException) return false
         // A slow deadline check can outlast its own retry window while a
         // later reminder falls due. One fresh list checks both deliveries.

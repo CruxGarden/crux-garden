@@ -53,6 +53,7 @@ C.Popup {
     // Remember the D-pad target through that intermediate focus change.
     property Item resumeFocus:null
     property bool deferredFocus:false
+    property bool deferredOpen:false
     readonly property bool expired:television && status==="approvalExpired"
     readonly property bool approvalLost:television && status==="approvalLost"
     readonly property string approvalClock:{
@@ -68,7 +69,11 @@ C.Popup {
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
     onActiveFocusChanged:{
-        if (activeFocus && deferredFocus) {
+        if (activeFocus && deferredOpen) {
+            deferredOpen=false
+            deferredFocus=false
+            focusOnOpen()
+        } else if (activeFocus && deferredFocus) {
             deferredFocus=false
             followTVState()
         }
@@ -498,7 +503,18 @@ C.Popup {
     height:Math.min(viewportLimit,body.implicitHeight)+2*padding
     padding:width<450 ? 16 : 24
     modal:true; focus:true; clip:true
+    onAboutToShow:if (television) {
+        // Park focus on Back's key handler until the controls are usable.
+        // Leaving a previously focused row here is not a browsing decision.
+        view.focus=true
+        if (installing) progressClient=client
+    }
     onOpened:{
+        // Another Home dialog can take the remote during the entry animation.
+        if (television && !activeFocus) deferredOpen=true
+        else focusOnOpen()
+    }
+    function focusOnOpen() {
         view.contentY=0
         if (running) focusTV()
         else if (resumeVisit) followTVState()
@@ -547,6 +563,7 @@ C.Popup {
         }
     }
     onAboutToHide:{
+        deferredOpen=false
         deferredFocus=false
         if (games && installing) returnInstallClient=client
         if (running && fromTitle && client===runningClient && choices.includes(client))
@@ -573,7 +590,11 @@ C.Popup {
             Qt.callLater(panel.host.backUpGog)
         }
         appHandoff?.clear()
-        if (returnTo?.visible && returnTo.enabled)
+        // A catalog withdrawal can close a review under a newer dialog.
+        // Leave the remote there, including during an animated exit.
+        const window=parent.Window.window
+        if (returnTo?.visible && returnTo.enabled &&
+                (!television || !window?.activeFocusItem || window.activeFocusItem===window.contentItem))
             returnTo.forceActiveFocus(Qt.BacktabFocusReason)
         returnTo=null
     }
@@ -634,7 +655,8 @@ C.Popup {
     }
     contentItem:Flickable {
         id:view
-        enabled:!television || (panel.opened && panel.host.active)
+        // Accept Back during entry while keeping the actions disabled.
+        enabled:!television || panel.host.active
         clip:true; contentWidth:width; contentHeight:body.implicitHeight
         boundsBehavior:Flickable.StopAtBounds
         readonly property Item waitingStep:contentHeight<=panel.viewportLimit ? null :
@@ -667,6 +689,7 @@ C.Popup {
         Keys.onEscapePressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Column {
             id:body
+            enabled:!television || panel.opened
             width:view.width; spacing:16
             Item {
                 width:body.width; height:44

@@ -39,7 +39,7 @@ def check_deadline(mode):
         call("shell", "input", "text", "Set%sa%sone%shour%stimer")
         call("shell", "input", "keyevent", "BACK")
         tap("Review")
-        if mode == "review":
+        if mode in ("review", "review-retry"):
             assert any(n["text"].lower() == "start timer" for n in tree())
             tap("Cancel")
     else:
@@ -47,7 +47,7 @@ def check_deadline(mode):
     time.sleep(2)
     labels = [n["text"] for n in tree()]
     assert "start timer" not in [label.lower() for label in labels], labels
-    if mode in ("due", "review"):
+    if mode in ("due", "review", "review-retry"):
         assert "Show due (1)" in labels and "Private timer" in labels, labels
     else:
         expected = "Allow Calendar" if mode.endswith("denied") else "Home unavailable"
@@ -55,6 +55,8 @@ def check_deadline(mode):
     log = call("logcat", "-d", "-s", "DeadlineProbe:I")
     reads = [s.split("DeadlineProbe: ")[-1] for s in log.splitlines() if f"DeadlineProbe: {mode} " in s]
     ops = ["list", "list", "reviewTimer" if review else "list", "list"]
+    if mode.startswith("review-retry"):
+        ops.insert(2, "list")
     assert reads == [f"{mode} {n} {op}" for n, op in enumerate(ops, 1)], reads
     print("Calendar interruption during a pending deadline read passed:", mode, flush=True)
 
@@ -62,7 +64,7 @@ def check_deadline(mode):
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
-    for mode in ("review", "review-denied", "due", "denied", "timeout"):
+    for mode in ("review-retry", "review-retry-timeout", "review", "review-denied", "due", "denied", "timeout"):
         check_deadline(mode)
     for mode in ("edit", "start", "menu", "stop", "still shared"):
         call("shell", "am", "force-stop", app)

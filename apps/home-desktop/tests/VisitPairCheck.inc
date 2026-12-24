@@ -96,7 +96,8 @@
         if (const auto *item=window->activeFocusItem()) {
             const auto name=item->objectName();
             for (const auto *button:{"visitStatus","visitMute","visitEnd","visitAudio",
-                                     "visitClose","visitRing","visitDecline","visitAsk"})
+                                     "visitClose","visitRing","visitDecline","visitAsk",
+                                     "visitRequestAudio","visitRequestVideo","visitDeclineCall"})
                 if (name==button) focus=name;
         }
         const QJsonObject reply{{"stage",controls->property("stage").toString()},

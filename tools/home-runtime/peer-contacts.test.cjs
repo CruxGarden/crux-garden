@@ -327,12 +327,16 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
   const callControls = {
     op: 'callDisplay', action: 'start', id: 'c'.repeat(32), muted: false, video: true,
   };
+  const requestCall = { op: 'callRequest', action: 'start', id: 'd'.repeat(32) };
+  assert.equal((await a.request(requestCall, 'wrong')).status, 401);
+  assert.equal((await a.request(requestCall)).status, 403);
   assert.equal((await a.request(callControls, 'wrong')).status, 401);
   assert.equal((await a.request(callControls)).status, 403); // no private desktop pipe
   for (const mode of ['device', 'demo']) {
     const blocked = await start(mode, { [mode]: true });
     assert.equal((await blocked.request(list)).status, 403);
     assert.equal((await blocked.request(callControls)).status, 403);
+    assert.equal((await blocked.request(requestCall)).status, 403);
     for (const op of [
       'createGroup',
       'removeGroup',
