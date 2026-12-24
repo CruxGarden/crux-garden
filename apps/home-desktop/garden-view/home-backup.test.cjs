@@ -892,3 +892,79 @@ test('worker cleanup removes only its own empty recovery folder', async (t) => {
     }
   }
 });
+
+test('a damaged snapshot record cannot hide the remaining recoverable drive copies', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const options = { directory, store, passphrase };
+  const original = await backup(options);
+  const later = await backup(options);
+  const receipts = join(drive, 'Crux Garden Backups', 'snapshots');
+  const torn = join(receipts, later.id);
+  fs.writeFileSync(torn, '2026-12-');
+  // Neither a broken timestamp nor a link into another location is a receipt.
+  const other = join(root, 'other');
+  fs.writeFileSync(other, original.createdAt);
+  fs.linkSync(other, join(receipts, digest('alias')));
+  fs.writeFileSync(
+    join(receipts, digest('invalid date')),
+    '2026-33-01T12:00:00.000Z',
+  );
+  fs.writeFileSync(join(receipts, '.pending-interrupted'), '');
+  const reconnected = await driveStore(drive);
+  const listed = await reconnected.list();
+  assert.deepEqual(listed, {
+    snapshots: [{ id: original.id, createdAt: original.createdAt }],
+    unreadableSnapshots: 3,
+  });
+  const dest = join(root, 'recovered');
+  fs.rmSync(directory, { recursive: true });
+  await restore({
+    directory: dest,
+    store: reconnected,
+    passphrase,
+    id: listed.snapshots[0].id,
+  });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+  assert.equal(fs.readFileSync(torn, 'utf8'), '2026-12-');
+  assert.equal(fs.readFileSync(other, 'utf8'), original.createdAt);
+});
+
+test('a drive with only unreadable records must not initialize a fresh archive over them', async (t) => {
+  const { directory, drive } = fixture(t);
+  const archive = join(drive, 'Crux Garden Backups');
+  const receipts = join(archive, 'snapshots');
+  fs.mkdirSync(receipts, { recursive: true });
+  fs.writeFileSync(join(receipts, digest('orphan')), '');
+  const store = await driveStore(drive);
+  assert.deepEqual(await store.list(), {
+    snapshots: [],
+    unreadableSnapshots: 1,
+  });
+  await assert.rejects(backup({ directory, store, passphrase }), /passphrase/);
+  assert.deepEqual(fs.readdirSync(archive), ['snapshots']);
+});
+
+test('listing fails if the snapshot folder is replaced during discovery', async (t) => {
+  const { drive } = scratch(t);
+  const snapshots = join(
+    fs.realpathSync.native(drive),
+    'Crux Garden Backups',
+    'snapshots',
+  );
+  fs.mkdirSync(snapshots, { recursive: true });
+  const name = digest('unreadable');
+  fs.writeFileSync(join(snapshots, name), '');
+  const store = await driveStore(drive);
+  const list = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (dir, ...args) => {
+    const names = list(dir, ...args);
+    if (dir === snapshots) {
+      fs.renameSync(dir, dir + '.original');
+      fs.mkdirSync(dir);
+      fs.writeFileSync(join(dir, name), new Date().toISOString());
+    }
+    return names;
+  });
+  await assert.rejects(store.list(), /Reconnect the original backup drive/);
+});

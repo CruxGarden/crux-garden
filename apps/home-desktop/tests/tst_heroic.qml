@@ -1870,6 +1870,14 @@ Item {
         function test_tvInstallationLabels(data) {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height
+            function readable(name,text) {
+                focused(name)
+                fullyVisible(name)
+                const button=control(name)
+                compare(button.text,text)
+                verify(!button.contentItem.truncated,text)
+                verify(button.contentItem.contentHeight<=button.availableHeight)
+            }
             try {
                 window.width=224
                 window.height=160
@@ -1878,19 +1886,25 @@ Item {
                 tv()
                 panel.choose(panel.choices.indexOf(session.held))
                 keyClick(Qt.Key_Right)
-                if (data.pending) keyClick(Qt.Key_Down)
-                const name=data.pending ? "companionSetup" : "companionOpen"
-                focused(name)
-                fullyVisible(name)
-                const button=control(name)
-                verify(button.text.includes("RetroArch"))
-                verify(!button.contentItem.truncated,button.text)
-                verify(button.contentItem.contentHeight<=button.availableHeight)
+                if (data.pending) {
+                    keyClick(Qt.Key_Down)
+                    readable("companionSetup","View RetroArch installation")
+                } else readable("companionOpen","Install RetroArch")
                 keyClick(Qt.Key_Select)
-                if (data.pending) focused("companion_retroarch")
-                else focused("companionInstallCancel")
                 compare(session.installs,0)
                 compare(session.launches,0)
+                if (!data.pending) {
+                    focused("companionInstallCancel")
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                }
+                readable("companion_retroarch","RetroArch · Installing")
+                session.finishInstall(true)
+                readable("companionOpen","Open RetroArch")
+                compare(session.installs,data.pending ? 0 : 1)
+                compare(session.launches,0)
+                keyClick(Qt.Key_Select)
+                compare(root.launched,"retroarch")
             } finally { window.width=w; window.height=h }
         }
         function test_tvPendingLauncher_data() {

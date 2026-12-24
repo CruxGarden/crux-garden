@@ -1082,7 +1082,7 @@ struct LinkedHome: View {
       .task(id: showingCount) {
         guard showingCount, let link else { return }
         while !Task.isCancelled {
-          due.refresh {
+          await due.refreshWhenReady {
             do {
               let reply: CalendarDueCount.Reply = try await link.call("/api/agenda", body: ["op": "dueCount"])
               return reply

@@ -100,7 +100,7 @@ export function gather(pc: RTCPeerConnection) {
 
 // Compare the fingerprints of these two sessions out of band before exposing
 // any messaging, media or file controls. This does not create a saved contact.
-function fingerprintsOf(pc: RTCPeerConnection) {
+export function fingerprintsOf(pc: RTCPeerConnection) {
   const ids = [pc.localDescription, pc.remoteDescription].map((desc) => {
     const fingerprints = new Set(
       Array.from(

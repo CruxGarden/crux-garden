@@ -879,8 +879,10 @@ C.Popup {
                             required property string modelData
                             required property int index
                             objectName:"companion_"+modelData
-                            text:(panel.labels[modelData] || "")+
-                                (television && panel.narrow && modelData===appHandoff?.installingClient ? " · Installing" : "")
+                            // The details can be offscreen while this row is focused.
+                            readonly property bool showProgress:television && panel.narrow && modelData===appHandoff?.installingClient
+                            text:(panel.labels[modelData] || "")+(showProgress ? " · Installing" : "")
+                            wrapLabel:showProgress
                             mark:modelData==="gogLibrary" ? "gog" : modelData
                             width:list.width
                             chosen:index===panel.current
@@ -961,7 +963,7 @@ C.Popup {
                             onActiveFocusChanged:if (activeFocus) panel.resumeVisit=false
                             visible:!television || (!panel.store && !panel.installing)
                             width:parent.width; centered:true; chosen:true
-                            wrapLabel:panel.approved
+                            wrapLabel:television
                             text:panel.approved ? "Install "+panel.labels[panel.client] :
                                 panel.checkInstall || (television && panel.status==="missing") ? "Check again" : panel.running ? "Running…" :
                                 panel.retry || panel.status==="changed" ? "Try again" : panel.status==="checking" ? "Checking…" :

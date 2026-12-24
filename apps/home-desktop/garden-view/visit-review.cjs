@@ -208,7 +208,13 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
 
   function collect(input, groups) {
     const { review, reply } = input;
-    if (!idOk(review) || Object.keys(input).length !== 3) return [400];
+    const linked = input.op === 'collectLinkedReview';
+    if (
+      !idOk(review) ||
+      (linked && !idOk(input.id)) ||
+      Object.keys(input).length !== (linked ? 4 : 3)
+    )
+      return [400];
     const entry = outgoing.get(review);
     if (!entry || entry.approved === entry.members.length) return [410];
     const parts = decode(reply);
@@ -222,7 +228,10 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       !validProof(proof)
     )
       return [400];
-    if (!idOk(approval)) return [403];
+    // A reply on a private link must match that link before recording
+    // any vote. Manual pastes still resolve their recipient by signature.
+    if (!idOk(approval) || (linked && entry.members[seat - 1].id !== input.id))
+      return [403];
     const members = currentRoster(groups, review, entry);
     if (!members) return [410];
     const item = members[seat - 1];
@@ -459,11 +468,29 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
   function command(input, groups, read) {
     prune();
     switch (input.op) {
+      case 'deliverReview': {
+        // A guest may have been forgotten while the private link was opening.
+        // Release only the invitation for this exact saved relationship.
+        const { review, id } = input;
+        if (!idOk(review) || !idOk(id) || Object.keys(input).length !== 3)
+          return [400];
+        const entry = outgoing.get(review);
+        if (
+          !entry ||
+          !currentRoster(groups, review, entry) ||
+          expire(outgoing, review, entry)
+        )
+          return [410];
+        const index = entry.members.findIndex((m) => m.id === id);
+        if (index < 0 || entry.members[index].approval) return [403];
+        return [200, { code: entry.invitations[index] }];
+      }
       case 'beginReview':
         return begin(input, groups);
       case 'inspectReview':
       case 'answerReview':
         return receive(input, read);
+      case 'collectLinkedReview':
       case 'collectReview':
         return collect(input, groups);
       case 'offerRoom':

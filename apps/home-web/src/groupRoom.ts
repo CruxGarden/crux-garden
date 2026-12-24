@@ -24,7 +24,7 @@ type Update = {
   ended: (reason: string) => void;
 };
 
-async function digest(value: string) {
+export async function digest(value: string) {
   const hash = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(value),
@@ -36,7 +36,7 @@ async function digest(value: string) {
 
 // Only one data section and candidates for the chosen route. The room does not negotiate
 // media or import a relay. Signaling is separate from the selected route.
-function routeSdp(sdp: string, relay: boolean) {
+export function routeSdp(sdp: string, relay: boolean) {
   const candidates = sdp.match(/^a=candidate:.*$/gm);
   if (
     !sdp.startsWith('v=0\r\n') ||

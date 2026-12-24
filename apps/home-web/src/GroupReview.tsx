@@ -1,3 +1,5 @@
+import { ReviewLink } from './reviewLink';
+import { useFamilyRelay } from './FamilyRelay';
 import { GroupChat, PrivateCode } from './GroupChat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Contact, contactRequest as request } from './VisitContacts';
@@ -46,6 +48,17 @@ export function GroupReview({
   const heading = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const pending = useRef<string | undefined>(undefined);
+  const family = useFamilyRelay(true);
+  const peers = group
+    ? group.members.map((m) => contacts.find((c) => c.id === m.id))
+    : [organizer];
+  const server = peers[0]?.meeting;
+  const [automatic, useServer] = useState(false);
+  const [connecting, connect] = useState(false);
+  const [sent, markSent] = useState(false);
+  const [failed, lost] = useState(false);
+  const links = useRef<ReviewLink[]>([]);
+  const approved = useRef('');
   const current = issued ?? checked;
   const names = aliases.map((a) => a.trim());
   const valid =
@@ -63,7 +76,17 @@ export function GroupReview({
     button.closest('dialog')?.scrollTo(0, 0);
   }, [organizer, current, result, reply, expired]);
 
+  function closeLinks() {
+    for (const link of links.current) link.close();
+    links.current = [];
+  }
+  function aborted() {
+    if (!active.current || !links.current.length) return;
+    cancel();
+    lost(true);
+  }
   function cancel() {
+    closeLinks();
     const review = pending.current;
     pending.current = undefined;
     if (review)
@@ -79,7 +102,7 @@ export function GroupReview({
     };
   }, []);
   useEffect(() => {
-    if (!current || result === 'declined' || chat) return;
+    if (!current || result === 'declined' || chat || failed) return;
     const check = () => {
       if (Date.now() >= current.expires) {
         expire(true);
@@ -89,7 +112,7 @@ export function GroupReview({
     check();
     const timer = window.setInterval(check, 1000);
     return () => window.clearInterval(timer);
-  }, [current, result, chat]);
+  }, [current, result, chat, failed]);
 
   async function act(run: () => Promise<void>) {
     if (busy || expired) return;
@@ -118,8 +141,92 @@ export function GroupReview({
       wait(false);
     }
   }
+  // No aliases go into the meeting request. Each invitation and reply
+  // travels on a temporary authenticated connection to its intended owner.
+  async function invite(
+    offer: Issued,
+    peer: Contact,
+    index: number,
+    link: ReviewLink,
+    relay?: RTCIceServer,
+  ) {
+    await link.open(relay);
+    link.expireAt(offer.expires);
+    const { code } = await request<{ code: string }>(token, {
+      op: 'deliverReview',
+      review: offer.review,
+      id: peer.id,
+    });
+    link.send(code);
+    const reply = await link.read();
+    const vote = await request<Result>(token, {
+      op: 'collectLinkedReview',
+      id: peer.id,
+      review: offer.review,
+      reply,
+    });
+    if (!links.current.includes(link)) return;
+    if (vote.seat !== index + 1) throw Error();
+    if (vote.state === 'waiting') {
+      record((previous) => [...previous, vote.seat]);
+      return;
+    }
+    if (vote.state === 'declined') pending.current = undefined;
+    for (const other of links.current) {
+      if (vote.state === 'ready') other.finish('ready');
+      else {
+        try {
+          other.finish('declined');
+        } catch {
+          other.close();
+        }
+      }
+    }
+    links.current = [];
+    finish(vote.state);
+  }
+
+  async function listen() {
+    if (!organizer || !automatic || connecting || links.current.length) return;
+    const relay = family.read();
+    if (relay === null)
+      return report('Enter your family relay address, user and password.');
+    report('');
+    connect(true);
+    const link = new ReviewLink(token, organizer, false, aborted);
+    links.current = [link];
+    try {
+      await link.open(relay);
+      const code = await link.read();
+      const review = await request<Checked>(token, {
+        op: 'inspectReview',
+        id: organizer.id,
+        code,
+      });
+      link.expireAt(review.expires);
+      change(code);
+      inspect(review);
+      const outcome = await link.read();
+      if (outcome === 'declined') finish('declined');
+      else if (outcome === 'ready' && approved.current)
+        answer(approved.current);
+      else throw Error();
+      closeLinks();
+    } catch {
+      aborted();
+    }
+  }
+
   async function start() {
     if (!group || !valid || !sharing) return;
+    const recipients = peers.filter(
+      (peer): peer is Contact => !!peer?.meeting && peer.meeting === server,
+    );
+    if (automatic && recipients.length !== peers.length)
+      return report('A contact changed. Reopen Groups.');
+    const relay = automatic ? family.read() : undefined;
+    if (relay === null)
+      return report('Enter your family relay address, user and password.');
     const offer = await request<Issued>(token, {
       op: 'beginReview',
       id: group.id,
@@ -128,6 +235,15 @@ export function GroupReview({
     pending.current = offer.review;
     if (!active.current) return cancel();
     issue(offer);
+    if (automatic) {
+      links.current = recipients.map(
+        (peer) => new ReviewLink(token, peer, true, aborted),
+      );
+      links.current.forEach(
+        (link, i) =>
+          void invite(offer, recipients[i]!, i, link, relay).catch(aborted),
+      );
+    }
   }
   async function collect() {
     if (!issued || !text.trim()) return;
@@ -153,8 +269,44 @@ export function GroupReview({
     change('');
     if (accept) remember(text.trim());
     confirm(accept);
-    answer(data.reply);
+    if (automatic) {
+      try {
+        if (accept) approved.current = data.reply;
+        links.current[0]!.send(data.reply);
+        markSent(true);
+      } catch {
+        aborted();
+      }
+    } else answer(data.reply);
   }
+  const options = server && peers.every((p) => p?.meeting === server) && (
+    <>
+      <label>
+        <input
+          type="checkbox"
+          checked={automatic}
+          disabled={busy}
+          onChange={(e) => {
+            useServer(e.target.checked);
+            report('');
+            change('');
+          }}
+        />
+        Review without copying codes
+      </label>
+      {automatic && (
+        <>
+          <p>
+            Connect within 45 seconds. Your family server at <bdi>{server}</bdi>{' '}
+            can see network addresses. Direct connections also show your address
+            to the other Home. Only saved contacts receive aliases. Chat and
+            calls need separate approval.
+          </p>
+          {family.fields}
+        </>
+      )}
+    </>
+  );
   const paste = (label: string, action: string, run: () => Promise<void>) => (
     <>
       <label>
@@ -182,13 +334,18 @@ export function GroupReview({
       <button ref={heading} onClick={back}>
         {chat ? 'Leave group chat' : 'Back to Groups'}
       </button>
-      {!current && (
+      {!current && !failed && (
         <p>
           Check the group together. This won’t start a call or give anyone
           access to your Home.
         </p>
       )}
-      {expired ? (
+      {failed ? (
+        <p role="alert">
+          Private review stopped. Check the server, contacts and route. Go back
+          to Groups to try again.
+        </p>
+      ) : expired ? (
         <p role="alert">Review ended. Ask for new invitations.</p>
       ) : result !== 'waiting' ? (
         <>
@@ -217,7 +374,7 @@ export function GroupReview({
         </>
       ) : reply ? (
         <>
-          {!chat && (
+          {!chat && !automatic && (
             <>
               <p>
                 Send this {confirmed ? 'approval' : 'decline'} privately to the
@@ -241,6 +398,8 @@ export function GroupReview({
             />
           )}
         </>
+      ) : sent ? (
+        <p role="status">Waiting for everyone to finish the review…</p>
       ) : current ? (
         <>
           <p>
@@ -253,13 +412,21 @@ export function GroupReview({
           <p>Expires at {new Date(current.expires).toLocaleTimeString()}.</p>
           {issued && group ? (
             <>
-              <p>Send each code privately. Stay here to check replies.</p>
+              <p>
+                {automatic
+                  ? 'Waiting for each saved contact to review the group.'
+                  : 'Send each code privately. Stay here to check replies.'}
+              </p>
               <p>You · {names[0]}</p>
               {group.members.map((m, i) => (
                 <div key={m.id}>
                   {approvals.includes(i + 1) ? (
                     <p>
                       <bdi>{m.name}</bdi> · {names[i + 1]} · Approved
+                    </p>
+                  ) : automatic ? (
+                    <p>
+                      {m.name} · {names[i + 1]} · Waiting
                     </p>
                   ) : (
                     <PrivateCode
@@ -272,7 +439,7 @@ export function GroupReview({
               <p role="status">
                 {approvals.length} of {group.members.length} approved
               </p>
-              {paste('Group reply', 'Check reply', collect)}
+              {!automatic && paste('Group reply', 'Check reply', collect)}
             </>
           ) : checked && organizer ? (
             <>
@@ -358,27 +525,39 @@ export function GroupReview({
             />
             I approve sharing these aliases
           </label>
-          <p>
-            Anyone with an invitation code can read the aliases. Send each code
-            privately. They expire in five minutes.
-          </p>
+          {options}
+          {!automatic && (
+            <p>
+              Anyone with an invitation code can read the aliases. Send each
+              code privately. They expire in five minutes.
+            </p>
+          )}
           <button type="submit" disabled={busy || !valid || !sharing}>
-            Create invitations
+            {automatic ? 'Start private review' : 'Create invitations'}
           </button>
         </form>
+      ) : connecting ? (
+        <p role="status">Waiting for the organizer…</p>
       ) : organizer ? (
         <>
           <p>
             Invitation from <bdi>{organizer.name}</bdi>
           </p>
-          {paste('Group invitation', 'Check invitation', async () =>
-            inspect(
-              await request<Checked>(token, {
-                op: 'inspectReview',
-                id: organizer.id,
-                code: text.trim(),
-              }),
-            ),
+          {options}
+          {automatic ? (
+            <button disabled={busy} onClick={() => void listen()}>
+              Receive private invitation
+            </button>
+          ) : (
+            paste('Group invitation', 'Check invitation', async () =>
+              inspect(
+                await request<Checked>(token, {
+                  op: 'inspectReview',
+                  id: organizer.id,
+                  code: text.trim(),
+                }),
+              ),
+            )
           )}
         </>
       ) : (
@@ -391,7 +570,7 @@ export function GroupReview({
           ))}
         </>
       )}
-      {!expired && error && <p role="alert">{error}</p>}
+      {!expired && !failed && error && <p role="alert">{error}</p>}
     </section>
   );
 }

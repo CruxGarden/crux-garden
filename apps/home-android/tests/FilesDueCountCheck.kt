@@ -2,6 +2,19 @@ package garden.crux.home
 
 // Compile with trial/FilesDueCount.kt. No clock, profile, or network access.
 fun main() {
+    // A slow count after returning to Files crosses the next 15-second
+    // poll. Check again as soon as it finishes, without overlapping reads.
+    val visit = Any()
+    val returning = FilesDueCount<Any>()
+    returning.choose(visit, true)
+    returning.hide()
+    val waiting = checkNotNull(returning.poll(visit, 0))
+    check(returning.poll(visit, 15_000) == null)
+    returning.finish(waiting, 16_500, 0)
+    val followup = checkNotNull(returning.poll(visit, 16_500))
+    returning.finish(followup, 16_600, 3)
+    check(returning.count == 3 && returning.delay(16_600) == 14_900L)
+
     val first = Any()
     val other = Any()
     val state = FilesDueCount<Any>()

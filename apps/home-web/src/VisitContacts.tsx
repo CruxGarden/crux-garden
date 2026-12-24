@@ -43,6 +43,7 @@ export class ContactSession {
     readonly selected: Contact | undefined,
     private change: (s: ContactState) => void,
     private arrival?: Arrival,
+    private forReview = false,
   ) {}
   private invitation: string | null = null;
   private exchangeAbort = new AbortController();
@@ -55,7 +56,8 @@ export class ContactSession {
     return request<{ side: 0 | 1; data: string }>(
       this.token,
       {
-        op: 'exchange',
+        op: this.forReview ? 'reviewExchange' : 'exchange',
+        ...(this.forReview && { origin: this.selected.meeting }),
         id: this.selected.id,
         setup: this.selected.setup,
         phase,

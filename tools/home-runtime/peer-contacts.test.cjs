@@ -2110,6 +2110,7 @@ test(
     const button = (p, name) => p.getByRole('button', { name, exact: true });
     const click = (p, name) => button(p, name).click({ timeout: 7000 });
     let active;
+    let reviewing = false;
     const pages = await Promise.all(
       homes.map(async (home, i) => {
         const browser = browsers[split ? i : 0];
@@ -2125,7 +2126,16 @@ test(
           if (new URL(r.url()).pathname !== '/api/visit-contacts') return;
           const body = r.postDataJSON();
           if (body.op === 'collectReview') active = body.review;
-          if (['ring', 'exchange', 'attachMeeting', 'seal'].includes(body.op))
+          if (
+            reviewing &&
+            body.op === 'seal' &&
+            JSON.parse(atob(body.code))[0] === 'private review'
+          )
+            return;
+          if (
+            ['ring', 'exchange', 'attachMeeting', 'seal'].includes(body.op) ||
+            (!reviewing && body.op === 'reviewExchange')
+          )
             errors.push('unexpected connection');
         });
         await p.addInitScript(() => {
@@ -3004,6 +3014,134 @@ test(
           media: false,
         }),
     );
+    assert.equal(await attemptCount(), 10);
+    // A fresh group every time. Contact labels and aliases must not go to
+    // the operator even if both Homes have selected the family server.
+    async function privateReview(decline, interrupt = false) {
+      const before = requests.length;
+      await click(a, 'Review group');
+      await a.getByLabel('Your alias', { exact: true }).fill('Pebble');
+      await a.getByLabel('Alias for Private Oak').fill('Branch');
+      await a.getByLabel('Alias for Private Elm').fill('Lichen');
+      await a.getByLabel('I approve sharing these aliases').check();
+      for (const p of [b, c]) {
+        await click(p, 'I have an invitation');
+        await click(p, 'My host');
+      }
+      for (const p of pages) {
+        const use = p.getByLabel('Review without copying codes');
+        assert.equal(await use.isChecked(), false);
+        await use.check();
+        if (relay) await chooseRelay(p);
+      }
+      assert.equal(requests.length, before);
+      reviewing = true;
+      await click(b, 'Receive private invitation');
+      await click(a, 'Start private review');
+      await click(c, 'Receive private invitation');
+      for (const p of pages) {
+        await p.getByLabel('Group comparison').waitFor({ timeout: 16000 });
+        assert.equal(await digits(p), await digits(a));
+        assert.equal(await p.locator('dialog.visit textarea').count(), 0);
+      }
+      reviewing = false;
+      const packets = requests.slice(before);
+      assert.equal(packets.length, 12);
+      const descriptions = packets.filter((r) =>
+        r.data.startsWith('crux-review-1.'),
+      );
+      assert.equal(descriptions.length, 4);
+      for (const packet of descriptions) {
+        const decoded = atob(packet.data.split('.')[1]);
+        assert.equal(JSON.parse(decoded)[0], 'private review');
+        assert.ok(
+          !/Private Oak|Private Elm|My host|Pebble|Branch|Lichen/.test(decoded),
+        );
+      }
+      for (const p of [b, c]) {
+        assert.ok(await button(p, 'Approve group').isDisabled());
+        assert.ok(
+          (await p.locator('dialog.visit').innerText()).includes('Lichen'),
+        );
+        await p.getByLabel('I checked everyone and all nine digits').check();
+      }
+      await click(c, 'Approve group');
+      await a
+        .getByText('1 of 2 approved', { exact: true })
+        .waitFor({ timeout: 6000 });
+      assert.equal(
+        await c.getByLabel('Exchange chat codes automatically').count(),
+        0,
+      );
+      if (interrupt) {
+        await click(a, 'Back to Groups');
+        for (const p of [b, c]) {
+          await p
+            .getByText(/Private review stopped/)
+            .waitFor({ timeout: 6000 });
+          assert.equal(await p.getByLabel('Group comparison').count(), 0);
+          assert.equal(
+            await p.getByLabel('Exchange chat codes automatically').count(),
+            0,
+          );
+          await click(p, 'Back to Groups');
+        }
+        return;
+      }
+      await click(b, decline ? 'Decline group' : 'Approve group');
+      for (const p of pages) {
+        if (decline)
+          await p
+            .getByText('Group declined.', { exact: true })
+            .waitFor({ timeout: 6000 });
+        else
+          await p
+            .getByLabel('Exchange chat codes automatically')
+            .waitFor({ timeout: 6000 });
+        await p.waitForFunction(
+          () => window.links.every((pc) => pc.connectionState === 'closed'),
+          null,
+          { timeout: 6000 },
+        );
+        assert.equal(await chatLog(p).count(), 0);
+      }
+      assert.equal(requests.length, before + 12);
+      if (decline) for (const p of pages) await click(p, 'Back to Groups');
+    }
+    await privateReview(false, true);
+    await privateReview(true);
+    await privateReview(false);
+    for (const p of pages) {
+      const setup = p.getByLabel('Exchange chat codes automatically');
+      assert.equal(await setup.isChecked(), false);
+      await setup.check();
+      if (relay) await chooseRelay(p);
+    }
+    await click(a, relay ? 'Host via relay' : 'Host direct chat');
+    for (const p of [b, c])
+      await click(p, relay ? 'Join via relay' : 'Join direct chat');
+    for (const p of pages) await chatLog(p).waitFor({ timeout: 12000 });
+    await field(b, 'Message everyone').fill('A private introduction');
+    await click(b, 'Send to group');
+    for (const p of pages)
+      await chatLog(p)
+        .getByText('A private introduction')
+        .waitFor({ timeout: 6000 });
+    assert.deepEqual(await counts(), calls);
+    await click(a, 'Leave group chat');
+    for (const p of [b, c]) {
+      await p.getByText(/Someone left or lost/).waitFor({ timeout: 6000 });
+      await click(p, 'Leave group chat');
+    }
+    t.diagnostic(
+      'VISIT_PRIVATE_REVIEW ' +
+        JSON.stringify({
+          homes: pages.length,
+          declined: true,
+          delivered: true,
+          copied: 0,
+        }),
+    );
     const [newOak] = await open();
     await click(b, 'I have an invitation');
     await click(b, 'My host');
@@ -3045,8 +3183,8 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    assert.equal(await attemptCount(), 10);
-    assert.equal(requests.length, 8);
+    assert.equal(await attemptCount(), 26);
+    assert.equal(requests.length, 52);
     assert.deepEqual(await counts(), calls);
     assert.deepEqual(errors, []);
     t.diagnostic(

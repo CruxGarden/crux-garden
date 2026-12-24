@@ -25,6 +25,7 @@ type BackupState = {
     external?: boolean;
   } & Size;
   snapshots?: Snapshot[];
+  unreadableSnapshots?: number;
   nextCursor?: string;
   usage?: {
     cloud?: { storageBytes: number; usedBytes: number; limitBytes: number };
@@ -222,6 +223,8 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
     form.reset();
   }
   const result = state?.result;
+  const unreadable =
+    restore && destination === 'drive' ? (state?.unreadableSnapshots ?? 0) : 0;
   const available = destination === 'cloud' ? !!state?.email : state?.drive;
   function switchTo(dest: Destination) {
     choose(dest);
@@ -426,8 +429,22 @@ function AccountPanel({ token, close }: { token: string; close: () => void }) {
                           Restore
                         </button>
                       </div>
+                      {unreadable > 0 && (
+                        <p role="alert">
+                          Home couldn’t read {unreadable}{' '}
+                          {unreadable === 1
+                            ? 'backup record'
+                            : 'backup records'}{' '}
+                          on this drive.{' '}
+                          {state.snapshots?.length
+                            ? 'You can still try restoring a copy from the list below.'
+                            : 'Keep the backup folder intact and check the drive before trying again.'}
+                        </p>
+                      )}
                       {restore && !state.snapshots?.length ? (
-                        <p>No saved copies found. Check the destination.</p>
+                        !unreadable && (
+                          <p>No saved copies found. Check the destination.</p>
+                        )
                       ) : (
                         <form onSubmit={submit} key={destination + restore}>
                           {restore ? (

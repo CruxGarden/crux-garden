@@ -845,3 +845,78 @@ test('a declined or unreviewed guest cannot ask the family server for a group of
   assert.equal(await ask(), 403);
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+test('temporary review links only receive their own pending invitation on a current roster', (t) => {
+  const {
+    owner,
+    guests: [a, b],
+    begin,
+  } = fixture(t);
+  const offer = begin();
+  const deliver = (id) =>
+    owner.run({ op: 'deliverReview', id, review: offer.review });
+  assert.deepEqual(ok(deliver(a.contact)), { code: offer.invitations[0] });
+  assert.deepEqual(ok(deliver(b.contact)), { code: offer.invitations[1] });
+  assert.equal(deliver(b.id)[0], 403);
+  ok(inspect(a, offer.invitations[0]));
+  const reply = ok(answer(a, offer.invitations[0])).reply;
+  const collectLinked = (id) =>
+    owner.run({ op: 'collectLinkedReview', id, review: offer.review, reply });
+  assert.equal(collectLinked(b.contact)[0], 403);
+  assert.equal(ok(collectLinked(a.contact)).approved, 1);
+  assert.equal(deliver(a.contact)[0], 403);
+  ok(owner.run({ op: 'forget', id: a.contact }));
+  assert.equal(deliver(b.contact)[0], 410);
+});
+
+test('review meetings cannot pair with ordinary visits or follow a changed server', async (t) => {
+  const {
+    owner,
+    guests: [a],
+  } = fixture(t);
+  const id = a.contact,
+    origin = 'http://127.0.0.1:8579';
+  const server = {
+    op: 'attachMeeting',
+    id,
+    origin,
+    token: randomBytes(32).toString('base64url'),
+  };
+  const { setup } = ok(owner.run(server));
+  const posts = [];
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+    assert.equal(url, origin + '/v1/meet');
+    posts.push(JSON.parse(body));
+    return Response.json({ data: '2'.repeat(32) });
+  });
+  const packet = {
+    id,
+    setup,
+    phase: 'ready',
+    attempt: '',
+    data: '1'.repeat(32),
+  };
+  const run = (input) => owner.run(input, new AbortController().signal);
+  const review = { ...packet, op: 'reviewExchange', origin };
+  assert.equal((await run({ ...review, origin: origin + '0' }))[0], 409);
+  assert.equal((await run({ ...review, data: 'not a nonce' }))[0], 400);
+  assert.equal(posts.length, 0);
+  const { side } = ok(await run(review));
+  ok(await run({ ...packet, op: 'exchange' }));
+  assert.notEqual(posts[0].room, posts[1].room);
+  assert.equal(posts[0].side, posts[1].side);
+  const send = {
+    ...review,
+    phase: side === 0 ? 'offer' : 'answer',
+    attempt: 'a'.repeat(64),
+  };
+  for (const prefix of ['crux-return-1', 'crux-chat-2'])
+    assert.equal(
+      (await run({ ...send, data: prefix + '.YWJj.' + 'a'.repeat(86) }))[0],
+      400,
+    );
+  ok(owner.run({ op: 'removeMeeting', id, setup }));
+  ok(owner.run(server));
+  assert.equal((await run(review))[0], 409);
+  assert.equal(posts.length, 2);
+});

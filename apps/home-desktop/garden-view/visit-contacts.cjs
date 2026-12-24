@@ -234,7 +234,10 @@ function visitContacts(directory, profile, meeting, displays) {
       return [200, { ok: true }];
     }
     if (
-      (op === 'exchange' || op === 'exchangeRoom' || op === 'ring') &&
+      (op === 'exchange' ||
+        op === 'reviewExchange' ||
+        op === 'exchangeRoom' ||
+        op === 'ring') &&
       disconnected
     ) {
       // A stale tab may never redirect codes to a newly chosen server.
@@ -243,6 +246,11 @@ function visitContacts(directory, profile, meeting, displays) {
       if (local?.setup !== setup) return [409];
       const target = meeting ?? local?.server;
       if (!target) return [400];
+      if (op === 'reviewExchange') {
+        const { origin, ...packet } = request;
+        if (origin !== target.origin) return [409];
+        return target.exchange(item, packet, disconnected);
+      }
       if (op === 'exchangeRoom')
         return reviews.exchange(input, groups, item, target, disconnected);
       if (op === 'ring')

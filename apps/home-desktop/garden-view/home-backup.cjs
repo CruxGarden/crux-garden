@@ -194,16 +194,27 @@ async function driveStore(directory) {
     },
     async list() {
       const dir = location(['snapshots']);
-      const snapshots = dir
-        ? fs
-            .readdirSync(dir)
-            .filter(hex)
-            .map((id) => record(path.join(dir, id), id))
-        : [];
+      if (!dir) return { snapshots: [] };
+      const snapshots = [];
+      let unreadableSnapshots = 0;
+      const ids = fs.readdirSync(dir).filter(hex);
+      location(['snapshots']);
+      for (const id of ids) {
+        try {
+          snapshots.push(record(path.join(dir, id), id));
+        } catch {
+          // A torn date record must not hide independent, older copies.
+          // Never repair or follow an unreadable entry during discovery.
+          unreadableSnapshots++;
+        }
+      }
+      // Losing the selected archive invalidates the entire listing.
+      location(['snapshots']);
       return {
         snapshots: snapshots.sort((a, b) =>
           b.createdAt.localeCompare(a.createdAt),
         ),
+        ...(unreadableSnapshots && { unreadableSnapshots }),
       };
     },
   };
@@ -239,7 +250,9 @@ async function vault(store, passphrase, initialize) {
       .digest();
   let generated, key;
   if (initialize && (await missing(store, [saltName])).size) {
-    check((await store.list()).snapshots.length === 0, wrongKey);
+    const { snapshots, unreadableSnapshots = 0 } = await store.list();
+    // Even a damaged record is evidence of an existing archive.
+    check(snapshots.length === 0 && unreadableSnapshots === 0, wrongKey);
     const salt = randomBytes(32);
     key = await derive(salt);
     generated = Buffer.concat([publicHeader, salt, verifier(key)]);

@@ -83,7 +83,8 @@ function createMeeting(origin, token) {
       const keys = [item.own.x, item.peer].sort();
       const group = groupSide !== undefined;
       const side = group ? groupSide : keys[0] === item.own.x ? 0 : 1;
-      const valid = group ? validChat : validCode;
+      const reviewing = input.op === 'reviewExchange';
+      const valid = group ? validChat : reviewing ? validReview : validCode;
       const start = phase === 'ready';
       const sending = (phase === 'offer' ? 0 : 1) === side;
       if (
@@ -110,7 +111,15 @@ function createMeeting(origin, token) {
         // Every round after readiness uses both Homes' fresh random values.
         const room = createHash('sha256')
           .update(
-            JSON.stringify([group ? 'reviewed chat' : keys, phase, attempt]),
+            JSON.stringify([
+              group
+                ? 'reviewed chat'
+                : reviewing
+                  ? ['private review', ...keys]
+                  : keys,
+              phase,
+              attempt,
+            ]),
           )
           .digest('hex');
         const other = await post(room, side, data, signal);
@@ -135,6 +144,12 @@ function createMeeting(origin, token) {
   } catch {
     return;
   }
+}
+function validReview(data) {
+  return (
+    data.length <= 65536 &&
+    /^crux-review-1\.[A-Za-z0-9+/]+={0,2}\.[A-Za-z0-9_-]{86}$/.test(data)
+  );
 }
 function validChat(data) {
   return (

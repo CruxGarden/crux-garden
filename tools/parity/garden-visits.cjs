@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -87,6 +87,8 @@ const chat = [...result.stdout.matchAll(/^# VISIT_CHAT (.+)$/gm)];
 if (chat.length !== 1) throw Error('Missing group chat result');
 const calls = [...result.stdout.matchAll(/^# VISIT_CALLS (.+)$/gm)];
 if (calls.length !== 1) throw Error('Missing group call result');
+const privateReview = [...result.stdout.matchAll(/^# VISIT_PRIVATE_REVIEW (.+)$/gm)];
+if (privateReview.length !== 1) throw Error('Missing private group introduction');
 const groupFiles = [...result.stdout.matchAll(/^# VISIT_GROUP_FILES (.+)$/gm)];
 if (groupFiles.length !== 1) throw Error('Missing group files result');
 const groupMeeting = [...result.stdout.matchAll(/^# VISIT_GROUP_MEETING (.+)$/gm)];
@@ -105,5 +107,6 @@ process.stdout.write(
     'group-tv': JSON.parse(groupTV[0][1]),
     'group-meeting': JSON.parse(groupMeeting[0][1]),
     'group-files': JSON.parse(groupFiles[0][1]),
+    'private-review': JSON.parse(privateReview[0][1]),
   }),
 );

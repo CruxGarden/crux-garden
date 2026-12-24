@@ -3611,7 +3611,46 @@ test('Home vault browser backs up and restores to a separate drive, then shows u
   await click('Back up to drive');
   await dialog.getByText(/Next backup to/).waitFor();
   await click('Stop daily backups');
+
+  // An empty drive, unreadable records and a still-recoverable copy must
+  // lead to distinct choices, including at phone width.
+  const receipts = join(drive, 'Crux Garden Backups', 'snapshots');
+  const [id] = fs.readdirSync(receipts);
+  const warning = dialog.getByRole('alert');
+  const empty = dialog.getByText(/No saved copies found/);
+  const copies = dialog.getByLabel('Saved copy');
+  fs.renameSync(join(receipts, id), join(dir, id));
   await click('Restore');
+  await empty.waitFor();
+  assert.equal(await warning.count(), 0);
+
+  const torn = join(receipts, '1'.repeat(64));
+  fs.writeFileSync(torn, '2026-12');
+  fs.writeFileSync(join(receipts, '2'.repeat(64)), '');
+  await click('Restore');
+  await warning.filter({ hasText: /2 backup records on this drive/ }).waitFor();
+  assert.match(await warning.innerText(), /Keep the backup folder intact/);
+  assert.equal(await empty.count(), 0);
+  assert.equal(await copies.count(), 0);
+  assert.equal(
+    await dialog.getByRole('button', { name: 'Restore a copy' }).count(),
+    0,
+  );
+
+  await click('Back up');
+  assert.equal(await warning.count(), 0);
+  fs.renameSync(join(dir, id), join(receipts, id));
+  fs.unlinkSync(torn);
+  await click('Restore');
+  await copies.waitFor();
+  assert.equal(await copies.inputValue(), id);
+  assert.equal(await copies.locator('option').count(), 1);
+  assert.match(
+    await warning.innerText(),
+    /1 backup record on this drive.*still try restoring/,
+  );
+  assert.equal(await empty.count(), 0);
+  assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
   await dialog.getByLabel(/Recover into a new folder/).waitFor();
   await secret();
   await click('Restore a copy');

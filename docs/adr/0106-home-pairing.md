@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 24 · [Slow Calendar replies](../../apps/home-ios/trial/CalendarDueCount.swift).** When the next count refresh arrives during a pending read, wait for that read and refresh only if the same Files or Atlas view is still visible and allowed. Test slow replies and a change of visibility on both phone platforms. A visible count grants no alert delivery or additional permissions.
+
 **December 24 · Manual refresh across a deadline.** Tapping Refresh replaces the scheduled read in a foreground Calendar. Keep its deadline for the same single recovery read on [Android](../../apps/home-android/trial/CalendarPanel.kt) and [iOS](../../apps/home-ios/trial/PairedCalendar.swift). Preserve the manual refresh UI, require current access and let Home decide what is due. A refusal or second failure stops recovery. No retry of writes and no new notification permission.
 
 **December 24 · Slow foreground refresh.** A periodic list started at 15 seconds may fail just after an 18-second timer comes due. [Android](../../apps/home-android/trial/AgendaMonth.kt) and [iOS](../../apps/home-ios/trial/PairedCalendar.swift) keep the pending deadline through that read. Retry once after one second only when a transient failure crosses a still-eligible deadline. Preserve the foreground and access checks. Never retry a write, turn a phone clock into a due event, or keep a timer visible on refusal.

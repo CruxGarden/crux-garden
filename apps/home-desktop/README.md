@@ -84,7 +84,16 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 
 ### Review a group together
 
-Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. Check the same list together before choosing whether to [chat as a group](#chat-as-a-group). Approval alone won’t start a connection, ring a TV or turn on a microphone or camera.
+Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. Check the same list together before choosing whether to [chat as a group](#chat-as-a-group). Chat, calls and sharing files each need a separate choice.
+
+**To review without copying codes**, first set up the same [family meeting server](#meet-now) between the organizer and each guest. It can see connection addresses and timing. Home sends the names and replies privately between the participants.
+
+1. The organizer chooses **Visit → Groups → Review group**, gives everyone a different alias and approves sharing the names. Each guest chooses **Visit → Groups → I have an invitation** and picks the organizer.
+2. Everyone checks **Review without copying codes**, verifies the server address and chooses the same route. For a relay, open **Family relay** and choose **Use only our family relay** on every Home.
+3. Within 45 seconds, guests choose **Receive private invitation** and the organizer chooses **Start private review**. Keep all windows open.
+4. Compare all names, places and the nine digits together over a separate trusted channel. Decline if anything differs. Otherwise each guest confirms the comparison and selects **Approve group**. Home sends the replies automatically. If the review stops, return to Groups and start again.
+
+**To review manually**, leave **Review without copying codes** off. No meeting server is needed.
 
 1. **Organizer** — Choose **Visit → Groups → Review group**. Give everyone a different alias, including yourself. Approve sharing these names and choose **Create invitations**. Send each person only their own code through a private channel. **Anyone who sees a code can read the aliases.**
 2. **Guests** — Under **Visit → Groups**, choose **I have an invitation**. Pick the organizer, paste your code and select **Check invitation**.
@@ -97,9 +106,9 @@ Keep everyone’s window open. You have five minutes from creating invitations t
 
 Use the personal browser on each Home. Start with three people on the same network. The organizer reads and forwards the messages. Each person can keep their own copy.
 
-**Skip the second round of copying** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using the private codes. After approval, everyone checks **Exchange chat codes automatically**, confirms the server address and chooses the same route. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
+**Exchange chat codes automatically** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using either method. After approval, everyone checks **Exchange chat codes automatically**, confirms the server address and chooses the same route. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
 
-**To exchange both rounds manually**, leave that box unchecked.
+**To exchange chat codes manually**, leave that box unchecked.
 
 1. [Review the group together](#review-a-group-together). After approval, the organizer chooses **Host direct chat**. If you need a relay, use the option below instead.
 2. The organizer sends each person their own **Chat invitation** privately. These new codes can reveal network addresses.
@@ -355,6 +364,8 @@ The rest of the Home tour still uses examples. The personal profile lives in the
 ## Back up and restore Home
 
 Personal desktop preview only. Keep an independent copy during testing. Use a drive you control and save the recovery phrase somewhere separate. A lost phrase cannot be reset by signing in.
+
+If Home can’t read some backup dates, it shows how many it skipped. Try an available date and keep the original drive intact. If no dates are readable, keep the drive for recovery and use a different drive for new backups.
 
 1. Plug in a drive and wait for it to mount. In **Files → More actions → Choose backup folder**, pick the drive or use **Browse folders…**. Use **Refresh drives** if you just plugged it in. Home creates a **Crux Garden Backups** folder inside the location you select.
 2. The local Account panel opens. Choose **Drive**, enter and repeat a long, unique phrase and select **Back up to drive**. Optional **Repeat daily** runs while Home stays open. **Sync now** adds another snapshot. Deleted files stay in earlier copies. Closing the panel lets the transfer continue. Quitting Home ends the schedule and forgets the phrase.

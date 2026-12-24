@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Compact TV controls](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Wrap install status and launch text even at 224 × 160. [Regression tests](../../apps/home-desktop/tests/tst_heroic.qml) cover a new install and one already pending. Preserve owner approval and a deliberate launch after installation.
+
 **December 24 · Distinguishing game editions.** Wrap the selected Steam or Heroic title. When it exceeds the viewport, Up and Down read the remaining lines before changing games. Keep the selected row in view after a shoulder jump, including when the next title changes row height. The [Qt test](../../apps/home-desktop/tests/tst_heroic.qml) covers the return from a game.
 
 **December 24 · Leaving a game scan.** A pending Steam or Heroic scan can finish after someone moves to Back, the launcher list or details. Wait for the status and library replies and move to the results only if the waiting view still has focus. Otherwise retain the current destination. Avoid directing the next OK to a game or another scan. See [controller coverage](../../apps/home-desktop/tests/tst_heroic.qml).

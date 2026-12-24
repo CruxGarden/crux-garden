@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Private group review](apps/home-desktop/README.md#review-a-group-together).** Three isolated personal Homes reviewed names, checked nine digits and joined text chat without copying invitation or reply codes. Saved contacts need the same family meeting server and must opt in for each step. Manual review remains available. Also fixed clipped TV install labels, late Calendar counts on iPhone and drive recovery when one backup date is damaged. Branch tests only. Separate households and physical devices remain unverified.
+
 **December 24 · [Private group files](apps/home-desktop/README.md#share-privately-during-group-chat).** A guest and the organizer can now send each other files while everyone stays in group chat. A family meeting server can exchange the second set of chat codes when everyone opts in. First review still uses private codes. Verified with three isolated personal Homes. Fixed TV game titles, duplicate reminder alerts after a clock change and late media approvals in the separate recovery trial. No release.
 
 **December 24 · [Group calls on a connected TV](apps/home-desktop/README.md#group-calls-on-a-connected-tv).** The personal browser can open a call window on an extended display. A TV can request audio or video. Only the private computer can approve the devices for this call. Simulated displays passed. Also fixed delayed Steam and Heroic results moving focus, and both phones missing a deadline after a manual Calendar refresh timed out. Physical TV, closed-phone notifications and independent household networks remain open.
@@ -1764,6 +1766,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-13.** [Private review](docs/adr/0114-garden-visits.md#decision) replaces the first manual exchange for willing saved contacts. Confirmed on three personal Homes with direct and local family relay connections. Both review and chat still require explicit choices. There is no public discovery or unattended incoming call. A new contact still needs a first visit. [TV install controls](docs/adr/0112-tv-clients.md#decision), [phone counts](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone) and [drive recovery](docs/adr/0113-home-backups.md#destinations-and-recovery) have regression coverage.
+
+Next, make the chosen route easier to confirm again for chat without retaining relay credentials or silently switching paths. Exercise an independent control connection during organizer loss and handoff before bringing recovery into the installed room. Test native TV entry, phone visits, user-approved file delivery and group media across separate household networks. Check both OS architectures and desktop package jobs before any release.
 
 **December 24 · AC-garden-visits-11 and 12.** After manual roster comparison, personal Homes can choose their configured [family meeting server](apps/home-desktop/README.md#chat-as-a-group) for signed chat codes. Three synthetic Homes exchanged text and [two transferred a file privately](apps/home-desktop/README.md#share-privately-during-group-chat). Guests can share with the organizer. Files between two guests still need their own visit. Device consent and network route remain independent. The separate recovery trial now checks elapsed time before restoring tracks or accepting a return.
 

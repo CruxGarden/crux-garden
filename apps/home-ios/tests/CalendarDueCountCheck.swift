@@ -154,6 +154,40 @@ struct CalendarDueCountCheck {
       badge.enabled = false
     }
 
+    // Files returns to focus and the first count is still in flight at
+    // the next poll. Queue exactly one read, only in this visible visit.
+    for outcome in ["due", "hidden", "denied", "cancelled", "replaced"] {
+      let slow = CalendarDueCount()
+      slow.enabled = true
+      var reply: CheckedContinuation<Reply?, Never>?
+      slow.refresh { await withCheckedContinuation { reply = $0 } }
+      while reply == nil { await Task.yield() }
+      var waiting = false
+      var followups = 0
+      let poll = Task { @MainActor in
+        waiting = true
+        await slow.refreshWhenReady {
+          followups += 1
+          return Reply(count: 3)
+        }
+      }
+      while !waiting { await Task.yield() }
+      precondition(followups == 0)
+      if outcome == "hidden" { slow.hide() }
+      if outcome == "cancelled" { poll.cancel() }
+      if outcome == "replaced" {
+        slow.enabled = false
+        slow.enabled = true
+      }
+      reply!.resume(returning: outcome == "denied" ? nil : Reply(count: 0))
+      await poll.value
+      await slow.pending?.value
+      precondition(followups == (outcome == "due" ? 1 : 0))
+      precondition(slow.count == (outcome == "due" ? 3 : nil))
+      precondition(slow.enabled == (outcome != "denied"))
+      slow.enabled = false
+    }
+
     let expiring = CalendarDueCount(lifetime: .milliseconds(20))
     expiring.enabled = true
     expiring.refresh { Reply(count: 2) }

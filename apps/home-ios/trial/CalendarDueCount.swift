@@ -14,6 +14,7 @@ import Foundation
   }
   @Published private(set) var count: Int?
   private var choice = 0
+  private var visibility = 0
   private var visibleRead: UUID?
   private(set) var pending: Task<Void, Never>?
   private var expiry: Task<Void, Never>?
@@ -26,6 +27,7 @@ import Foundation
   func hide() {
     // Let a sent read report a refusal after focus loss. Cancelling its
     // URLSession task here could lose the refusal before a quick regrant.
+    visibility &+= 1
     visibleRead = nil
     if !enabled { pending?.cancel() }
     clearCount()
@@ -59,6 +61,15 @@ import Foundation
     }
     try Task.checkCancellation()
     return reply
+  }
+
+  // A slow response can outlast the 15-second interval. Wait for that
+  // read instead of missing the next poll and leaving the count expired.
+  func refreshWhenReady(_ request: @escaping () async throws -> Reply?) async {
+    let visit = visibility
+    await pending?.value
+    guard !Task.isCancelled, visibility == visit else { return }
+    refresh(request)
   }
 
   func refresh(_ request: @escaping () async throws -> Reply?) {
