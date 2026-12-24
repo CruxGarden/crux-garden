@@ -157,11 +157,32 @@ function Visit() {
       let invitation = secret,
         control;
       if (window.contactTrial) {
-        const group = await window.contactTrial('review');
+        let group = await window.contactTrial('review');
+        if (group?.dial || group?.waiting) {
+          if (done) return;
+          setReview(group);
+          set({
+            status: group.dial ? 'Saved group' : 'Ready for a call',
+            peers: [],
+          });
+          group = await window.contactTrial('incoming');
+        }
         if (!group || done) return cancel();
         setReview(group);
-        set({ status: 'Compare codes', peers: [] });
+        set({
+          status: group.caller
+            ? group.caller === group.id
+              ? 'Ringing'
+              : group.caller + ' is calling'
+            : 'Compare codes',
+          peers: [],
+        });
         control = await window.contactTrial('wait');
+        if (control?.saved && !done) {
+          setReview(null);
+          set({ status: 'Group saved', peers: [], ended: true });
+          return;
+        }
         invitation = control?.invitation;
         if (!invitation || done) return cancel();
         setReview(null);
@@ -326,8 +347,34 @@ function Visit() {
           </button>
         </div>
       )}
-      {review && (
-        <div className="invite">
+      {review && (review.dial || review.waiting) && (
+        <div className="invite" key="waiting">
+          <h2>{review.dial ? review.others.join(', ') : review.id}</h2>
+          <p>
+            {review.dial
+              ? 'Ring this group? Each person can decline.'
+              : 'Microphone and camera off.'}
+          </p>
+          <div className="buttons">
+            <button
+              id="decline"
+              onClick={() => void window.contactTrial('cancel')}
+            >
+              {review.dial ? 'Cancel' : 'Back'}
+            </button>
+            {review.dial && (
+              <button
+                className="primary"
+                onClick={() => void window.contactTrial('ring')}
+              >
+                Ring group
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {review?.code && (
+        <div className="invite" key="review">
           <h2>
             Connect {review.id} with {review.others.join(', ')}?
           </h2>
@@ -337,15 +384,20 @@ function Visit() {
           </p>
           <output>{review.code}</output>
           <p>
-            For this trial only. Everyone chooses audio and video separately. No
-            access to your files or home controls.
+            {review.saveOnly
+              ? 'If the codes match, save this group and allow ' +
+                review.callerName +
+                ' to ring it during this trial. This won’t start a call.'
+              : 'Everyone chooses audio and video separately. No access to files or home controls.'}
           </p>
           <div className="buttons">
             <button
               id="decline"
               onClick={() => void window.contactTrial('cancel')}
             >
-              Cancel
+              {review.caller && review.caller !== review.id
+                ? 'Decline'
+                : 'Cancel'}
             </button>
             <button
               className="primary"
@@ -356,7 +408,7 @@ function Visit() {
                 void window.contactTrial('confirm', review.code);
               }}
             >
-              Codes match
+              {review.saveOnly ? 'Save group' : 'Codes match'}
             </button>
           </div>
         </div>

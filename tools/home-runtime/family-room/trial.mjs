@@ -2,12 +2,16 @@ import { introduce } from './pairing.mjs';
 import { createContact } from './contacts.mjs';
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startTrial, names } from './server.mjs';
 
 export async function openTrial(
   headless = true,
-  { standby = false, pair, profiles } = {},
+  { standby = false, pair, profiles, mode, ringLifetime } = {},
 ) {
+  if (mode && !pair) throw Error('Select a group before ringing');
   if (
     pair &&
     (pair.length < 2 ||
@@ -31,7 +35,12 @@ export async function openTrial(
   const primary = server.origin.replace('http:', 'ws:') + '/room';
   let browser, introduction;
   try {
-    if (pair) introduction = await introduce(pair, server, { profiles });
+    if (pair)
+      introduction = await introduce(pair, server, {
+        profiles,
+        mode,
+        ringLifetime,
+      });
     browser = await chromium.launch({
       headless,
       args: [
@@ -93,6 +102,7 @@ export async function openTrial(
     errors,
     close,
     browser,
+    saved: introduction?.saved,
     crashOrganizer: introduction?.crashOrganizer,
   };
 }
@@ -102,43 +112,83 @@ if (
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
   const standby = process.argv.includes('--standby');
-  const pair = process.argv.includes('--pair');
+  const ring = process.argv.includes('--ring');
+  const pair = ring || process.argv.includes('--pair');
   const size = Number(
     process.argv.slice(2).find((arg) => !arg.startsWith('--')) ||
       (pair ? 2 : 4),
   );
   if (!Number.isInteger(size) || size < 2 || size > 8)
     throw Error('Choose 2 through 8 homes.');
-  const trial = await openTrial(false, {
-    standby,
-    pair: pair ? names.slice(0, size) : undefined,
-  });
-  try {
-    for (const id of names.slice(0, size)) await trial.participant(id);
-    console.log(
-      'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',
-    );
-    if (standby) {
-      console.log(
-        'After everyone sees Willow ready, press Enter here to stop Birch.',
-      );
-      process.stdin.once('data', () => {
-        process.stdin.pause();
-        void trial.crash();
+  const ids = names.slice(0, size);
+  const directory = ring && mkdtempSync(join(tmpdir(), 'cg-ring-'));
+  const stop = Promise.withResolvers();
+  process.once('SIGINT', () => stop.resolve(false));
+  process.once('SIGTERM', () => stop.resolve(false));
+  async function run() {
+    let profiles;
+    if (ring) {
+      profiles = {};
+      for (const id of ids) {
+        profiles[id] = join(directory, id);
+        mkdirSync(profiles[id], { mode: 0o700 });
+      }
+      const setup = await openTrial(false, {
+        pair: ids,
+        profiles,
+        mode: 'save',
       });
+      try {
+        console.log(
+          'Compare the codes and choose Save group on every screen. The test Homes will reopen.',
+        );
+        await Promise.all(ids.map((id) => setup.participant(id)));
+        if (!(await Promise.race([setup.saved, stop.promise]))) return;
+      } finally {
+        await setup.close();
+      }
+      console.log(
+        'Choose Ring group on Rowan. Compare the new codes on all screens.',
+      );
     }
-    await new Promise((resolve) => {
-      const pages = trial.browser.contexts().flatMap((c) => c.pages());
-      let open = pages.length;
-      for (const p of pages)
-        p.once('close', () => {
-          if (!--open) resolve();
-        });
-      process.once('SIGINT', resolve);
-      trial.browser.once('disconnected', resolve);
+    const trial = await openTrial(false, {
+      standby,
+      profiles,
+      mode: ring ? 'ring' : undefined,
+      pair: pair ? ids : undefined,
     });
+    try {
+      for (const id of ids) await trial.participant(id);
+      console.log(
+        'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',
+      );
+      if (standby) {
+        console.log(
+          'After everyone sees Willow ready, press Enter here to stop Birch.',
+        );
+        process.stdin.once('data', () => {
+          process.stdin.pause();
+          void trial.crash();
+        });
+      }
+      await new Promise((resolve) => {
+        const pages = trial.browser.contexts().flatMap((c) => c.pages());
+        let open = pages.length;
+        for (const p of pages)
+          p.once('close', () => {
+            if (!--open) resolve();
+          });
+        stop.promise.then(resolve);
+        trial.browser.once('disconnected', resolve);
+      });
+    } finally {
+      if (standby) process.stdin.pause();
+      await trial.close();
+    }
+  }
+  try {
+    await run();
   } finally {
-    if (standby) process.stdin.pause();
-    await trial.close();
+    if (directory) rmSync(directory, { recursive: true, force: true });
   }
 }

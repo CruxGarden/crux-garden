@@ -18,6 +18,7 @@ async function handle(action, data) {
         gateways,
         data.directory,
         disconnect,
+        data.mode,
       );
       return service.address;
     case 'configure':
@@ -25,10 +26,15 @@ async function handle(action, data) {
       return true;
     case 'review':
       return service.review();
+    case 'ring':
+      return service.ring();
+    case 'receiveRing':
+      return service.receiveRing();
     case 'confirm':
       return service.confirm(data);
     case 'seal':
       await service.seal();
+      if (data?.saveOnly) return true;
       link = await gatewayLink(origin, gateways);
       return link.urls;
     case 'withdraw':

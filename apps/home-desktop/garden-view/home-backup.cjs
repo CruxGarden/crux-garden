@@ -444,9 +444,12 @@ function contents(dir) {
   return [...names];
 }
 
-function restoredFolder(dir, selected) {
+function restoredFolder(dir, selected, checkDestination) {
   const parent = folder(path.dirname(dir));
   function checkParent() {
+    // The worker creates Recovered-* beneath the owner's chosen folder.
+    // Both must still match before writing, finalizing or cleaning up.
+    checkDestination?.();
     check(
       same(selected, stat(parent)),
       'Reconnect the original restore folder.',
@@ -558,7 +561,14 @@ function restoredFolder(dir, selected) {
   };
 }
 
-async function restore({ directory, store, passphrase, id, progress }) {
+async function restore({
+  directory,
+  store,
+  passphrase,
+  id,
+  progress,
+  checkDestination,
+}) {
   identifier(id);
   const dir = cleanPath(directory);
   // A slow key or snapshot read can outlast a removable drive connection.
@@ -584,7 +594,7 @@ async function restore({ directory, store, passphrase, id, progress }) {
         root.pages.every(hex),
       corrupt,
     );
-    target = restoredFolder(dir, selected);
+    target = restoredFolder(dir, selected, checkDestination);
     const totals = { files: 1, bytes: 1 };
     let last = '',
       offset = 0,

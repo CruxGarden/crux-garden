@@ -54,8 +54,15 @@ function startHome(lost) {
 export async function introduce(
   ids,
   server,
-  { lifetime = 120000, profiles } = {},
+  { lifetime = 120000, profiles, mode, ringLifetime = 30000 } = {},
 ) {
+  if (
+    mode !== undefined &&
+    (!['save', 'ring'].includes(mode) || !ids.every((id) => profiles?.[id]))
+  )
+    throw Error('Missing private trial profiles');
+  const saveOnly = mode === 'save';
+  const needsRing = mode === 'ring';
   if (!server.gateway) throw Error('Missing secure invitation gateway');
   const gateways = [server.gateway, server.backupGateway].filter(Boolean);
   const links = new Map();
@@ -66,6 +73,11 @@ export async function introduce(
   const codes = new Map();
   const deadline = performance.now() + lifetime;
   const result = Promise.withResolvers();
+  const incoming = Promise.withResolvers();
+  let dialing = false,
+    ringing = false,
+    ringTimeout,
+    ringDeadline = Infinity;
   let phase = 'pending',
     closing;
   function stop() {
@@ -73,6 +85,8 @@ export async function introduce(
     const graceful = phase === 'ready';
     phase = 'closed';
     clearTimeout(timer);
+    clearTimeout(ringTimeout);
+    incoming.resolve(false);
     result.resolve(false);
     for (const id of ids) server.revoke(id);
     closing = Promise.all(
@@ -106,14 +120,13 @@ export async function introduce(
     // from its peers, including those of the organizer and later guests.
     const addresses = await Promise.all(
       ids.map((id) =>
-        homes
-          .get(id)
-          .ask('init', {
-            id,
-            gateways,
-            origin: server.origin,
-            directory: profiles?.[id],
-          }),
+        homes.get(id).ask('init', {
+          id,
+          gateways,
+          origin: server.origin,
+          directory: profiles?.[id],
+          mode,
+        }),
       ),
     );
     if (addresses.some((entry, i) => entry?.id !== ids[i]))
@@ -143,17 +156,46 @@ export async function introduce(
     throw error;
   }
 
+  async function ring(id) {
+    if (!needsRing || id !== ids[0] || dialing || phase !== 'pending')
+      return false;
+    dialing = true;
+    const started = await homes.get(id).ask('ring');
+    const checked =
+      started &&
+      (await Promise.all(
+        ids.slice(1).map((peer) => homes.get(peer).ask('receiveRing')),
+      ));
+    if (
+      !checked ||
+      !checked.every(Boolean) ||
+      phase !== 'pending' ||
+      performance.now() >= deadline
+    ) {
+      await stop();
+      return false;
+    }
+    ringing = true;
+    ringDeadline = performance.now() + ringLifetime;
+    ringTimeout = setTimeout(stop, ringLifetime);
+    incoming.resolve(true);
+    return true;
+  }
   async function decide(id, code) {
+    if (needsRing && !ringing) return false;
     if (phase !== 'pending' || confirming.has(id) || !homes.has(id))
       return false;
-    if (code !== codes.get(id) || performance.now() >= deadline) {
+    if (
+      code !== codes.get(id) ||
+      performance.now() >= Math.min(deadline, ringDeadline)
+    ) {
       await stop();
       return false;
     }
     confirming.add(id);
     const ok = await homes.get(id).ask('confirm', code);
     if (phase !== 'pending') return false;
-    if (!ok || performance.now() >= deadline) {
+    if (!ok || performance.now() >= Math.min(deadline, ringDeadline)) {
       await stop();
       return false;
     }
@@ -162,8 +204,9 @@ export async function introduce(
       try {
         // Every Home needs direct evidence of all the other approvals.
         // A matching code or an organizer's assertion alone is insufficient.
+        clearTimeout(ringTimeout);
         const approvals = await Promise.all(
-          ids.map((name) => homes.get(name).ask('seal')),
+          ids.map((name) => homes.get(name).ask('seal', { saveOnly })),
         );
         if (
           phase !== 'pending' ||
@@ -172,15 +215,15 @@ export async function introduce(
         )
           throw Error('Missing approval');
         for (const [i, name] of ids.entries()) links.set(name, approvals[i]);
-        await server.authorize(roster);
+        if (!saveOnly) await server.authorize(roster);
         if (phase !== 'pending' || performance.now() >= deadline) {
           for (const name of ids) server.revoke(name);
           await stop();
           return false;
         }
-        // The separate process restart fixture can remember identity after
-        // gateway registration. Interactive visits remain memory-only.
-        if (profiles) {
+        // Test profiles are temporary. Saving a group never registers
+        // invitations, signs a join or opens a forwarding connection.
+        if (profiles && !needsRing) {
           const saved = await Promise.all(
             ids.map((name) => homes.get(name).ask('remember')),
           );
@@ -216,12 +259,35 @@ export async function introduce(
           retired.has(id)
         )
           return null;
-        if (action === 'review')
+        if (action === 'ring') return ring(id);
+        if (action === 'incoming') {
+          if (
+            !needsRing ||
+            !(await incoming.promise) ||
+            phase !== 'pending' ||
+            performance.now() >= Math.min(deadline, ringDeadline)
+          )
+            return null;
           return {
             id,
             code: codes.get(id),
+            caller: ids[0],
+            others: ids.filter((peer) => peer !== id),
+          };
+        }
+        if (action === 'review') {
+          if (needsRing)
+            return id === ids[0]
+              ? { id, dial: true, others: ids.slice(1) }
+              : { id, waiting: true };
+          return {
+            id,
+            saveOnly,
+            callerName: ids[0],
+            code: codes.get(id),
             others: ids.filter((peer) => id !== peer),
           };
+        }
         if (action === 'cancel' && phase === 'pending') {
           await stop();
           return null;
@@ -240,18 +306,21 @@ export async function introduce(
           return forget(id, true);
         }
         if (action === 'confirm') return decide(id, value);
-        if (action === 'wait' && (await result.promise) && phase === 'ready')
+        if (action === 'wait' && (await result.promise) && phase === 'ready') {
+          if (saveOnly) return { saved: true };
           return {
             invitation: invite(),
             urls: links.get(id),
             backup: server.backupGateway?.url,
           };
+        }
         return null;
       },
     );
   }
   return {
     attach,
+    saved: saveOnly ? result.promise : undefined,
     // Test harness only. No browser binding can stop a Home process.
     crashOrganizer() {
       return homes.get(ids[0]).close();

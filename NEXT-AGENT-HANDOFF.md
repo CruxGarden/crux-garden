@@ -2,6 +2,18 @@
 
 ## TL;DR
 
+**December 23 · [Ring a saved group](tools/home-runtime/family-room/README.md#ring-a-saved-group).** Three simulated TVs saved the same group, restarted and verified a new call directly with the organizer. An unanswered ring or a decline stopped the whole attempt. On the next call one person chose video and two chose audio only. Two opened chat. The third received no earlier messages. Forgetting the group prevented another ring after restart. The group trial stays on one computer with synthetic media and temporary contacts.
+
+**TV, backups and iOS.** Interrupting a Steam or Jellyfin installation review with a second Home dialog now clears the approval. Returning requires a fresh review. Recovery stops when the selected folder is replaced, even if the partial recovery moves with it. The iOS test now checks interrupted timer and light requests, including enabled confirmations.
+
+**Verification.** Node 22.23.4 and LiveKit 1.14.1 passed 72 family-room tests. Both [ring tests](tools/home-runtime/family-room/ring.test.mjs) passed again with standby offered but unselected, private chat opt-in and withdrawal after joining. A separate headless CLI run with `3 --ring --standby` joined three audio-only seats and removed the temporary profiles on exit. The fresh Home kit passed 88 owner checks, 18 peer checks, one two-TV check, published Parity strict web visits and three private relay checks. Clean Node 22.19 export passed `npm ci`, `npm run verify` and 38 desktop Python checks.
+
+Qt 6.9.3 passed 321 offscreen tests. All 17 backup and scheduling checks and a bundled external recovery test passed. Strict iOS-to-desktop AC-household-controls-4 passed with no timer, history or appliance writes and Files still available. A simulator variant deliberately retaining the confirmation failed the new check. Also passed 19 pairing tests and Swift GyroReview and Appliance checks.
+
+**Builds at 01:44 UTC December 24.** For ede0053 the [five desktop packages, Windows graphics, group suite and both Fedora TV tests](https://github.com/CruxGarden/crux-garden/actions/runs/51480844049) passed. Both [OS builds](https://github.com/CruxGarden/crux-garden/actions/runs/51480844010) were building installers. The [previous ARM build](https://github.com/CruxGarden/crux-garden/actions/runs/51476305805) passed and x86-64 was still running. Check the new push as well. No publication.
+
+**Next.** Connect a separate, local owner approval to the TV invitation. Demonstrate that owner withdrawal prevents further rings without placing a Home token or history on the TV. Keep local chat and file sharing between two Homes working independently. Group calls in installed Home, two physical TVs, separate networks, real media and removable-drive tests remain open.
+
 **December 23 · [Send from Files during a visit](apps/home-desktop/README.md#visit-family).** The personal Home browser now lets you choose an imported file from a folder or find it by name or tag. Review the original, then offer it. The other person must accept before receiving bytes. A direct visit and a private loopback relay both returned the exact saved file to the sender without another import. Up to 16 MiB per file. No general browsing permission, group attachments or shared TV file access.
 
 **TV, Calendar and Android.** The launcher keeps focus on the selected app when the catalog reloads in the background. Returning to Home after Back no longer replays the selected title in the regression tests. An intervening timer no longer causes duplicate playback or a duplicate shutdown notification after a clock correction. The Android withdrawal check also interrupts enabled timer and light confirmations. It requires fresh approval before sending anything.

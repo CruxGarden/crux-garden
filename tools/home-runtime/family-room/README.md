@@ -27,6 +27,17 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Ring a saved group
+
+Run `npm start -- 3 --ring` in this directory. Add `--standby` to offer an optional backup. Keep the whole trial on this machine.
+
+1. Compare the names and all nine digits on every screen. Choose **Save group** on each within two minutes. This lets Rowan ring this exact group during the trial. It grants no media access. The test Homes and their browser windows restart.
+2. On Rowan choose **Ring group**. Other screens initially show only their own name. Each Home verifies the caller directly before displaying **Rowan is calling**. The first selected action is **Decline**.
+3. Compare the new code on every screen. The invitation gateways and call keys have changed. Choose **Codes match** everywhere within 30 seconds of ringing and before the two-minute introduction expires. A decline or missed ring ends this attempt for everyone.
+4. Choose a route and whether to join on each screen. The microphone starts off. Allowing a backup, joining with video and opening chat each require a separate choice. Try **Forget group** to withdraw this Home's permission.
+
+The [ring checks](ring.test.mjs) use disposable identities and exercise a restart, timeout, decline, an accepted call and withdrawal. A private directory per simulated Home retains its test identity, contact fingerprints and approved group between restarts. Normal CLI exit removes the directories. A forced shutdown may leave temporary files. There is no background listener on a real TV.
+
 ### Chat during a paired call
 
 Run `npm start -- 3 --pair --standby` with the setup above. Match the codes, approve Willow as standby on all three screens and join with **Audio only**. Use test text only. The family gateway can read the messages, even when the audio goes directly between Homes.
@@ -55,13 +66,13 @@ Run `npm start -- 3 --pair --standby` from this directory. In each window check 
 
 Follow the standby exercise below. After recovery, choose **Forget group** in one window. **Keep** has initial focus. **Forget and leave** withdraws this Home's invitations and stops its signing process. The other two stay connected. In a pair, both leave. Start a fresh run to reconnect.
 
-Each [test Home](contact-home.mjs) creates its own temporary keys in a separate process. The harness supplies a directory of certificates and loopback ports. Each Home reads every other Home's public call key over a [mutually authenticated TLS connection](contact-link.mjs). After confirmation each Home asks the others again and checks that everyone approved the same full group and gateway details. The nine digits are for people to compare. The contacts check the full digest. Without `--pair`, contacts are prearranged.
+Each [test Home](contact-home.mjs) creates its own temporary keys in a separate process. The harness supplies a directory of certificates and loopback ports. Each Home reads every other Home's public call key over a [mutually authenticated TLS connection](contact-link.mjs). After confirmation each Home asks the others again and checks that everyone approved the same full group and gateway details. The nine digits are for people to compare. The contacts check the full digest. With neither `--pair` nor `--ring`, contacts are prearranged.
 
 [Restart tests](contact-link.test.mjs) give each service a temporary private directory for a test identity and known certificate fingerprints. Even a known contact must confirm again. The [process restart exercise](introduction.test.mjs) replaces a contact's service and checks that a changed identity stops the next visit until the local owner forgets the group. Forgetting on one Home leaves everyone else's contacts alone. Cancellation while the gateway registers the group invalidates a late approval.
 
 With `--pair`, the comparison covers both the address and certificate of each invitation gateway. Each browser talks to [its own Home](gateway-link.mjs) over a private loopback WebSocket. Its Home verifies the gateway certificate over TLS 1.3 before opening that socket. The gateway checks a fresh signed challenge for each connection. [Connection checks](gateway-link.test.mjs) cover a different certificate, wrong browser origin, plaintext access through the page server and reconnect.
 
-The interactive trial keeps everything in memory. Keep the entire trial on loopback. The harness still controls the directory, browser and crash detection. The browser link, LiveKit signaling and prearranged trial still use local plaintext WebSockets. Room control TLS alone provides no end-to-end media protection.
+Only `--ring` saves temporary contact profiles during an interactive run. Keep the entire trial on loopback. The harness still controls the directory, browser and crash detection. The browser link, LiveKit signaling and prearranged trial still use local plaintext WebSockets. Room control TLS alone provides no end-to-end media protection.
 
 ### Rehearse a whole gateway failure
 
@@ -83,4 +94,4 @@ The [reconnection tests](reconnect.test.mjs) interrupt one of three control sock
 
 The paired trial also freezes the whole primary gateway. If removal is still pending after 1.7 seconds with no replacement roster in preparation, the organizer's Home contacts the guest's Home directly over the reviewed mutual TLS channel. The guest accepts only the organizer for that exact visit and closes its local connections to both gateways. This preserves saved contacts. The remaining participants stop on the normal timeout without activating standby. An unreachable or uncooperative guest may never receive or honor the request. No participant should treat this signal as proof of a new roster. The last split test drops that request as well and kills the primary. Even with their previous tickets, the other guests cannot resume the stale group without the organizer.
 
-Real deployments need authenticated household contacts, independent recovery of membership and control, encrypted signaling, end-to-end media encryption with membership changes, network failure detection, NAT traversal and bandwidth tests. State is in memory. No credentials or SDKs ship in Home from this directory. The existing [two-Home visit](../../../docs/adr/0114-garden-visits.md) remains separate. Do not claim TV, real speech, mobile or internet support on these results.
+Real deployments need authenticated household contacts, independent recovery of membership and control, encrypted signaling, end-to-end media encryption with membership changes, network failure detection, NAT traversal and bandwidth tests. Call state is in memory. No credentials or SDKs ship in Home from this directory. The existing [two-Home visit](../../../docs/adr/0114-garden-visits.md) remains separate. Do not claim TV, real speech, mobile or internet support on these results.

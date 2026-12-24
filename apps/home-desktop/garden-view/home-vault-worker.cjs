@@ -106,6 +106,7 @@ async function run() {
       const result = await restore({
         ...options,
         directory: join(path, 'Home-v1'),
+        checkDestination: () => checkFolder(job.outputIdentity),
         id: job.id,
       });
       return { ...result, folder: name };

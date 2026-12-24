@@ -459,12 +459,12 @@ final class NavigationTests: XCTestCase {
         NSPredicate(format: "label CONTAINS %@", "allow " + title)).firstMatch
       let forbidden = timer
         ? ["New timer", "New schedule", "Ask Gyro", "Confirm timer", "Review", "Speak", "Month"]
-        : ["Ask Gyro", "Turn on Study", "Confirm Study On", "Review", "Speak"]
+        : ["Ask Gyro", "Turn on Study", "Confirm Study On", "Confirm Study Off", "Review", "Speak"]
       func count() throws -> Int {
         guard denial.waitForExistence(timeout: 12) else { throw NSError(domain: "Missing denial " + name, code: 1) }
         let buttons = app.buttons.matching(NSPredicate(format: "label IN %@", forbidden)).count
         let details = app.staticTexts.matching(NSPredicate(
-          format: "label IN %@", ["Study", "Turn Study on?", "Start a timer for 1 hour?"])).count
+          format: "label IN %@", ["Study", "Turn Study on?", "Turn Study off?", "Start a timer for 1 hour?", "Start a timer for 2 hours?"])).count
         return buttons + details + app.textFields.count
       }
       let initial = try count()
@@ -474,11 +474,40 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["Hall"].exists)
       }
-      try tap("Ask Gyro")
       let words = app.textFields[timer ? "Timer request" : "Smart Home request"]
-      XCTAssertTrue(words.waitForExistence(timeout: 8))
-      words.tap()
-      words.typeText(timer ? "Set a one-hour timer\n" : "Turn on the Study light\n")
+      let question = app.staticTexts[timer ? "Start a timer for 2 hours?" : "Turn Study off?"]
+      let confirm = app.buttons[timer ? "Confirm timer" : "Confirm Study Off"]
+      func enter(_ request: String) throws {
+        try tap("Ask Gyro")
+        XCTAssertTrue(words.waitForExistence(timeout: 8))
+        words.tap()
+        words.typeText(request + "\n")
+        XCTAssertEqual(words.value as? String, request)
+      }
+      func interrupt() throws {
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        guard app.buttons["Ask Gyro"].waitForExistence(timeout: 12) else {
+          throw NSError(domain: "Gyro did not reset after interruption " + name, code: 1)
+        }
+        XCTAssertFalse(words.exists)
+        XCTAssertFalse(app.buttons["Review"].exists)
+        XCTAssertFalse(question.exists)
+        XCTAssertFalse(confirm.exists)
+      }
+      try enter("Fern")
+      try interrupt()
+
+      // These requests return immediately. Interrupt a usable confirmation before
+      // exercising the separately held response during withdrawal below.
+      try enter(timer ? "Set a two-hour timer" : "Turn off the Study light")
+      try tap("Review")
+      XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+      XCTAssertTrue(question.exists)
+      XCTAssertTrue(confirm.isEnabled && confirm.isHittable)
+      try interrupt()
+
+      try enter(timer ? "Set a one-hour timer" : "Turn on the Study light")
       try tap("Review")
       _ = try await step(name + "-held")
       XCUIDevice.shared.press(.home)

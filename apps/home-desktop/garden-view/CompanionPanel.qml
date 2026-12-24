@@ -61,7 +61,15 @@ C.Popup {
     readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
-    readonly property bool canConfirm:reviewingInstall && approved && appHandoff.reviewReady
+    readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
+    onActiveFocusChanged:{
+        // Another dialog can take focus without deactivating Home. Cancel
+        // this review and leave the entry action selected beneath the dialog.
+        if (!activeFocus && reviewingInstall) {
+            reviewingInstall=false
+            if (!closeButton.focus) action.focus=true
+        }
+    }
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
     property bool checkingSetup:false
@@ -177,7 +185,7 @@ C.Popup {
     // finish before Home is active again, or after focus has already returned.
     property bool fromTitle:false
     function reviewInstall() {
-        if (!opened || !host.active || !approved) return
+        if (!opened || !activeFocus || !host.active || !approved) return
         if (!appHandoff.approvedFor(role,client)) { appHandoff.select(role,client); return }
         appHandoff.checkHeldOffer(true,true)
         if (!approved) return

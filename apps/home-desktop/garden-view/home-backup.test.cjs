@@ -747,6 +747,57 @@ test('recovery stops if an intact partial Home moves to a replacement parent', a
   assert.deepEqual(fs.readdirSync(join(destination, 'objects')), []);
 });
 
+test('worker refuses a replacement drive even when the recovery folder survives', async (t) => {
+  const { Worker } = require('node:worker_threads');
+  const { on } = require('node:events');
+  const { directory, drive, root } = fixture(t);
+  const store = remote();
+  const { id } = await backup({ store, directory, passphrase });
+  const { dev, ino } = fs.lstatSync(drive, { bigint: true });
+  const worker = new Worker(join(__dirname, 'home-vault-worker.cjs'), {
+    workerData: {
+      op: 'restore',
+      directory,
+      output: drive,
+      outputIdentity: { target: drive, dev, ino },
+      passphrase,
+      id,
+    },
+  });
+  try {
+    let partial;
+    for await (const [msg] of on(worker, 'message', { close: ['exit'] })) {
+      if (msg.progress) continue;
+      if (msg.done) {
+        assert.ok(partial);
+        assert.deepEqual(fs.readdirSync(partial), ['objects']);
+        assert.deepEqual(fs.readdirSync(join(partial, 'objects')), []);
+        assert.equal(msg.failed, true);
+        return;
+      }
+      assert.equal(msg.method, 'get');
+      const [name] = fs.readdirSync(drive);
+      assert.match(name, /^Recovered-/);
+      const wrapper = join(drive, name);
+      const home = join(wrapper, 'Home-v1');
+      if (!partial && fs.existsSync(home)) {
+        // Swap only the owner's destination during the inventory download.
+        // Leave the partial recovery intact so neither writes nor cleanup
+        // can rely on the identities of the generated folders alone.
+        partial = home;
+        const detached = join(root, 'disconnected');
+        fs.renameSync(drive, detached);
+        fs.mkdirSync(drive);
+        fs.renameSync(join(detached, name), wrapper);
+      }
+      worker.postMessage({ seq: msg.seq, value: await store.get(...msg.args) });
+    }
+    assert.fail('Recovery exited without a result');
+  } finally {
+    await worker.terminate();
+  }
+});
+
 test('worker cleanup removes only its own empty recovery folder', async (t) => {
   const { Worker } = require('node:worker_threads');
   const { once } = require('node:events');

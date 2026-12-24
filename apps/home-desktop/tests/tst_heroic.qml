@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as C
 import QtTest
 import "Palettes.js" as Palette
 
@@ -159,6 +160,12 @@ Item {
         }
     }
     CompanionPanel { id:panel;host:root }
+    C.Popup {
+        id:notice
+        parent:C.Overlay.overlay
+        modal:true; focus:true
+        width:200; height:90
+    }
     TestCase {
         name:"Heroic"
         when:windowShown
@@ -766,6 +773,53 @@ Item {
             focused("companionInstallCancel")
             compare(session.installs,0)
             compare(session.launches,0)
+        }
+        function test_tvReviewCovered_data() {
+            return [{tag:"Jellyfin ready",area:"films",id:"jellyfin"},
+                    {tag:"Steam pending",area:"games",id:"steam",pending:true},
+                    {tag:"Jellyfin Back",area:"music",id:"jellyfin",back:true}]
+        }
+        function test_tvReviewCovered(data) {
+            const session=root.appHandoff
+            session.held=data.id
+            session.deferReview=!!data.pending
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            if (data.back) {
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+            } else if (!data.pending) {
+                keyClick(Qt.Key_Down)
+                focused("companionInstallConfirm")
+            }
+            // An interruption inside Home leaves the window active.
+            notice.open()
+            try {
+                tryCompare(notice,"activeFocus",true)
+                verify(root.active && panel.opened && !panel.activeFocus)
+                session.replyToHeld(true)
+                verify(!panel.reviewingInstall && !session.reviewReady && !session.checkingHeld)
+                panel.reviewInstall()
+                verify(notice.activeFocus && !panel.reviewingInstall)
+            } finally { notice.close() }
+            tryCompare(panel,"activeFocus",true)
+            const checks=session.heldProbes
+            keyClick(Qt.Key_Select)
+            compare(session.installs,0)
+            if (data.back) {
+                tryCompare(panel,"visible",false)
+                return
+            }
+            focused("companionInstallCancel")
+            compare(session.heldProbes,checks+1)
+            if (data.pending) session.replyToHeld(true)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(session.installs,1)
+            compare(session.launches,0)
+            session.finishInstall(true)
         }
         function test_tvHeldCheckInterrupted() {
             const session=root.appHandoff

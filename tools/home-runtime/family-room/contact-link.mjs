@@ -50,7 +50,7 @@ function pin(cert) {
   return new X509Certificate(cert).fingerprint256;
 }
 
-// Only the restart fixture supplies a disposable private directory. Never
+// Only the ring and restart fixtures supply private trial directories. Never
 // store a call key, contact code, session credential or media permission.
 function profile(id, directory) {
   const path = directory && join(directory, 'trial.json');
@@ -59,13 +59,13 @@ function profile(id, directory) {
       ? JSON.parse(readFileSync(path, 'utf8'))
       : { id, tls: identity(id), known: {} };
   if (data.id !== id) throw Error('Unexpected test Home');
-  function save(known) {
+  function save(known, ringGroup = data.ringGroup) {
     if (path) {
       // An interrupted write must never block a new visit or a local
       // Forget. Only trial.json is authoritative after a restart.
       const pending = path + '.' + randomBytes(16).toString('hex') + '.new';
       try {
-        writeFileSync(pending, JSON.stringify({ ...data, known }), {
+        writeFileSync(pending, JSON.stringify({ ...data, known, ringGroup }), {
           mode: 0o600,
           flag: 'wx',
           flush: true,
@@ -77,6 +77,7 @@ function profile(id, directory) {
       }
     }
     data.known = known;
+    data.ringGroup = ringGroup;
   }
   if (path && !existsSync(path)) save({});
   return { data, save };
@@ -135,11 +136,13 @@ export async function contactLink(
   gateways,
   directory,
   onWithdraw = () => {},
+  mode,
 ) {
   const { data, save } = profile(id, directory);
   const home = createContact(id);
   let peers,
     reviewed,
+    rang = false,
     withdrawn = false,
     confirmed = false,
     ready = false,
@@ -204,7 +207,13 @@ export async function contactLink(
   await once(server, 'listening');
   const address = { id, cert: data.tls.cert, port: server.address().port };
   function card() {
-    return { id, key: home.pin, approval: confirmed ? reviewed.digest : null };
+    return {
+      id,
+      key: home.pin,
+      approval: confirmed ? reviewed.digest : null,
+      // Only the saved organizer can announce this specific fresh review.
+      calling: rang && id === peers[0].id ? reviewed.digest : undefined,
+    };
   }
   function configure(contacts) {
     if (closed || peers || contacts.length < 2 || contacts.length > 8)
@@ -233,6 +242,19 @@ export async function contactLink(
       )
     )
       throw Error('Contact changed');
+    // A remembered identity alone grants no permission to interrupt a TV.
+    // The whole group including organizer order must have been saved here.
+    if (
+      mode === 'ring' &&
+      (!Array.isArray(data.ringGroup) ||
+        data.ringGroup.length !== entries.length ||
+        entries.some(
+          (p, i) =>
+            data.ringGroup[i] !== p.id ||
+            (p.id !== id && data.known[p.id] !== p.fingerprint),
+        ))
+    )
+      throw Error('Contact group unavailable');
     server.setSecureContext({
       ...tlsOptions,
       ...data.tls,
@@ -252,6 +274,7 @@ export async function contactLink(
       .update(
         JSON.stringify([
           'Visit family v2',
+          mode ?? 'visit',
           gateways,
           peers.map((p) => p.fingerprint),
           roster,
@@ -273,7 +296,37 @@ export async function contactLink(
     reviewed = await collect();
     return { roster: reviewed.roster, code: reviewed.code };
   }
+  function mayRing() {
+    return (
+      mode === 'ring' &&
+      reviewed &&
+      !closed &&
+      !withdrawn &&
+      !confirmed &&
+      !rang
+    );
+  }
+  function ring() {
+    if (!mayRing() || id !== peers[0].id) return false;
+    rang = true;
+    return true;
+  }
+  async function receiveRing() {
+    if (!mayRing() || id === peers[0].id) return false;
+    // The coordinator only wakes this process. Fetch the request from the
+    // caller via the pinned mutual TLS connection, independently on each Home.
+    const caller = await exchange(data.tls, peers[0]).catch(() => null);
+    if (
+      !mayRing() ||
+      caller?.calling !== reviewed.digest ||
+      caller.key !== reviewed.roster[0][1]
+    )
+      return false;
+    rang = true;
+    return true;
+  }
   function confirm(code) {
+    if (mode === 'ring' && !rang) return false;
     if (closed || withdrawn || !reviewed || confirmed || code !== reviewed.code)
       return false;
     confirmed = true;
@@ -305,11 +358,14 @@ export async function contactLink(
     const known = { ...data.known };
     for (const peer of peers)
       if (peer.id !== id) known[peer.id] = peer.fingerprint;
-    save(known);
+    save(known, mode === 'save' ? peers.map((p) => p.id) : data.ringGroup);
     return true;
   }
   function prove(url, nonce, request) {
-    return ready && !closed && gateways.some((g) => (g.url ?? g) === url)
+    return mode !== 'save' &&
+      ready &&
+      !closed &&
+      gateways.some((g) => (g.url ?? g) === url)
       ? home.prove(url, nonce, request)
       : null;
   }
@@ -323,13 +379,16 @@ export async function contactLink(
     confirmed = ready = false;
     const known = { ...data.known };
     for (const peer of peers ?? []) delete known[peer.id];
-    save(known);
+    // Forget also removes the permission for this group to ring.
+    save(known, null);
     return close();
   }
   return {
     address,
     configure,
     review,
+    ring,
+    receiveRing,
     confirm,
     seal,
     remember,
