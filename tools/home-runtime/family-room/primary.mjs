@@ -6,7 +6,13 @@ process.once('message', async ({ contacts, url, host, secure }) => {
   const primary = await startTrial({
     contacts,
     secure,
-    backup: { url, checkpoint: (snapshot) => process.send({ snapshot }) },
+    backup: {
+      url,
+      checkpoint: (snapshot) => process.send({ snapshot }),
+      retire: () => {
+        void primary.close({ transfer: true }).then(() => process.exit(0));
+      },
+    },
     launch: async () => ({
       ...host,
       closed: new Promise(() => {}),

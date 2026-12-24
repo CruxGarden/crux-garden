@@ -130,3 +130,83 @@ test('waiting through a move never extends the return vote deadline', (t) => {
   assert.deepEqual(f.decisions, [null]);
   assert.equal(f.notices.at(-1).type, 'returnClosed');
 });
+
+function transferFixture(t) {
+  const f = fixture(t);
+  const { participants, room, controller, notices } = f;
+  room.running = true;
+  room.current.epoch = 7;
+  participants[0].owner = true;
+  for (const seat of participants) seat.approvedBackup = true;
+  const retired = [];
+  t.after(() => controller.changed());
+  return {
+    ...f,
+    retired,
+    request: (i = 0, epoch = 7) =>
+      controller.transfer(participants[i], epoch, () => retired.push(true)),
+    answer: (i, key = notices.at(-1).key, allow = true) =>
+      controller.vote(participants[i], { type: 'transferVote', key, allow }),
+  };
+}
+
+test('a planned switch needs the organizer, unanimous standby permission and a new vote from everyone', (t) => {
+  const f = transferFixture(t);
+  assert.equal(f.request(1), false);
+  assert.equal(f.request(0, 6), false);
+  f.participants[1].approvedBackup = false;
+  assert.equal(f.request(), false);
+  f.participants[1].approvedBackup = true;
+  assert.equal(f.request(), true);
+  const first = f.notices[0].key;
+  assert.equal(f.notices[0].type, 'transferRequest');
+  assert.equal(f.ask(), false);
+  f.answer(0);
+  f.answer(0);
+  f.vote(1, first); // Return votes are a different permission.
+  f.answer(0, first, false); // Withdrawal after voting yes.
+  f.answer(1, first);
+  assert.equal(f.request(), true);
+  f.answer(0, first);
+  f.answer(1);
+  assert.deepEqual(f.retired, []);
+  const second = f.notices.at(-1).key;
+  f.answer(0, second);
+  f.answer(1, second);
+  assert.deepEqual(f.retired, [true]);
+});
+
+test('a pending gateway switch expires or stops on any change of approval, route or control link', (t) => {
+  for (const change of [
+    (f) => f.advance(30000),
+    (f) => f.controller.changing(),
+    (f) => f.controller.changed(),
+    (f) => {
+      f.participants[0].ws = { readyState: 1 };
+    },
+    (f) => {
+      f.participants[1].approvedBackup = false;
+    },
+    (f) => {
+      f.room.running = false;
+    },
+    (f) => {
+      f.room.current = { ...f.room.current };
+    },
+  ]) {
+    const f = transferFixture(t);
+    assert.equal(f.request(), true);
+    f.answer(0);
+    change(f);
+    f.answer(1);
+    assert.deepEqual(f.retired, []);
+    assert.equal(f.notices.at(-1).type, 'transferClosed');
+  }
+  const f = transferFixture(t);
+  assert.equal(f.request(), true);
+  f.answer(0);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 30001);
+  f.answer(1);
+  assert.deepEqual(f.retired, []);
+});

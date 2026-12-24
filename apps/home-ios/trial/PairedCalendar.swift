@@ -682,7 +682,9 @@ struct PairedCalendar: View {
       while !Task.isCancelled {
         do { try await Task.sleep(for: .seconds(15)) } catch { return }
         guard !Task.isCancelled, agenda != nil else { return }
-        if let pending, writing || gyroReview.pending != nil {
+        // A stalled manual refresh can still leave private rows visible.
+        // Keep the access check alive without overlapping ordinary polls.
+        if let pending, !polling {
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             try await calendarRequest(["op": "list"]) != nil
           }) {

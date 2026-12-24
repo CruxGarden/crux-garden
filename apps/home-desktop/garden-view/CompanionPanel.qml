@@ -61,7 +61,8 @@ C.Popup {
         return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")
     }
     readonly property string approvalTime:approvalClock ? "Owner approval expires in "+approvalClock+"." : ""
-    readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" || (status==="approved" && !approved))
+    readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" ||
+        status==="incomplete" || (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
@@ -166,6 +167,8 @@ C.Popup {
         if (installing) return games ?
             "Installation will continue if you browse other launchers or press Back. Reopen this panel to return to "+labels[client]+"." :
             "Press Back to leave. "+labels[client]+" will continue installing. Return here to check progress."
+        if (television && status==="incomplete") return "Home found a record for "+labels[client]+
+            " but couldn’t verify its files. Ask the owner to check with flatpak list --system --app on Ctrl+Alt+F2, then sign out. After repair, choose Check again."
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -321,7 +324,7 @@ C.Popup {
         progressClient=installing ? client : ""
         if (!opened || !television || !host.active) return
         if (installing || resumeVisit) followTVState()
-        else if (games && sameClient && (status==="ready" || status==="installFailed"))
+        else if (games && sameClient && (status==="ready" || status==="installFailed" || status==="incomplete"))
             focusAfterCheck(options.itemAt(current))
     }
     onClientChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
@@ -330,7 +333,8 @@ C.Popup {
     onStatusChanged:if (television && opened) {
         if (restoreSetupAfterMiss()) return
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
-        const foundDeployment=(showingSetup || checkingSetup) && setupClient===client && status==="ready"
+        const foundDeployment=(showingSetup || checkingSetup) && setupClient===client &&
+            (status==="ready" || status==="incomplete")
         if (status!=="checking") checkingSetup=false
         // A confirmed installation or launch has left the owner review.
         if (status==="installing" || status==="starting" || status==="running") setupClient=""

@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 24 · Stalled refresh on iOS.** While a user-initiated read waits, keep the existing 15-second permission checks active in Calendar and Smart Home. Clear the affected view if the grant is lost. A lamp changing under a valid grant should refresh its state. A pending Gyro proposal still depends on the original device revision. Keep automatic polls serialized.
+
 **December 24 · [Android reminder editor](../../apps/home-android/trial/CalendarPanel.kt).** An interruption can leave the editor on screen while the activity stays resumed. Clear the editor and recheck access before returning to Calendar. A picker opened by the editor keeps its draft. The [emulator fixture](../../apps/home-android/tests/CalendarFocusCheck.py) selects Weekly and confirms the time before withdrawing Calendar access while the notification shade has focus.
 
 **December 24 · [Android Calendar prompts](../../apps/home-android/trial/CalendarPanel.kt).** Opening the notification shade can leave Home resumed. Dismiss manual and Gyro timer prompts, the schedule menu and cancellation confirmations when their window loses focus. Check Calendar access again on return. Keep date and time pickers usable in editors. With the Android Parity SDK environment run `python3 -B apps/home-android/tests/CalendarFocusCheck.py` from the repository root. The [test](../../apps/home-android/tests/CalendarFocusCheck.py) builds a disposable APK with a synthetic owner and no microphone or network permission.

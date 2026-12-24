@@ -18,32 +18,45 @@ inline QString appId(const QString &client) {
     return {};
 }
 
-inline bool available(const QString &client,const QString &root={}) {
+enum class Deployment { Missing, Incomplete, Ready };
+inline Deployment deployment(const QString &client,const QString &root={}) {
     const auto id=appId(client);
-    if (id.isEmpty()) return false;
+    if (id.isEmpty()) return Deployment::Missing;
     // The optional fixture root never contributes to the launch command.
     if (!root.isEmpty() && (!QDir::isAbsolutePath(root) || root.startsWith("//") ||
-        QDir::cleanPath(root)!=root || root.contains(QChar::Null))) return false;
+        QDir::cleanPath(root)!=root || root.contains(QChar::Null))) return Deployment::Missing;
+    const QString app=root+"/var/lib/flatpak/app/"+id+"/";
+    // Like the owner helper, count even a dangling current link as a record.
+    // A fresh installation cannot replace it.
+    const QFileInfo current(app+"current");
+    if (!current.exists() && !current.isSymLink()) return Deployment::Missing;
     const QFileInfo launcher(root+"/usr/bin/flatpak");
     if (!launcher.isFile() || !launcher.isExecutable() ||
-        launcher.canonicalFilePath()!=launcher.filePath()) return false;
-    const QString app=root+"/var/lib/flatpak/app/"+id+"/";
+        launcher.canonicalFilePath()!=launcher.filePath()) return Deployment::Incomplete;
     const QFileInfo metadata(app+"current/active/metadata");
     // Flatpak's current and active are symlinks. Resolve them, but never
     // accept a redirect into a sibling deployment or a per-user installation.
-    if (!metadata.isFile() || !metadata.isReadable() || metadata.isSymLink() ||
-        !metadata.canonicalFilePath().startsWith(app)) return false;
+    if (!metadata.isFile() || !metadata.isReadable() || metadata.size()==0 || metadata.isSymLink() ||
+        !metadata.canonicalFilePath().startsWith(app)) return Deployment::Incomplete;
+    // A surviving metadata file alone does not mean there is an app to run.
+    const QFileInfo files(metadata.canonicalPath()+"/files");
+    if (!files.isDir() || !files.isReadable() || files.isSymLink() ||
+        QDir(files.filePath()).isEmpty()) return Deployment::Incomplete;
 #ifdef Q_OS_LINUX
     if (root.isEmpty()) {
         const auto trusted=[](const QFileInfo &file) {
             return file.ownerId()==0 && !(file.permissions() & (QFile::WriteGroup|QFile::WriteOther));
         };
-        return trusted(launcher) && trusted(metadata);
+        if (!trusted(launcher) || !trusted(metadata) || !trusted(files)) return Deployment::Incomplete;
     }
 #else
-    if (root.isEmpty()) return false;
+    if (root.isEmpty()) return Deployment::Incomplete;
 #endif
-    return true;
+    return Deployment::Ready;
+}
+
+inline bool available(const QString &client,const QString &root={}) {
+    return deployment(client,root)==Deployment::Ready;
 }
 
 // Caller checks availability and current installed-game membership, then

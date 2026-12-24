@@ -361,6 +361,7 @@ export function session(invitation, update, control, requestReturn) {
           controlUrl = backupUrl;
           approvedBackup = false;
           standby(null);
+          patch({ transferred: true });
         }
         if (state.suspended) {
           if (!msg.keptEpoch) reset();
@@ -398,8 +399,28 @@ export function session(invitation, update, control, requestReturn) {
             ? 'Waiting for the call to reconnect'
             : 'Waiting for everyone',
         });
+      if (msg.type === 'transferUnavailable' && current && !pending)
+        patch({ status: 'Connected · Cannot switch control now' });
+      if (msg.type === 'transferRequest') {
+        if (
+          !standbyTicket ||
+          removing ||
+          pending ||
+          !current ||
+          current.epoch !== msg.epoch
+        )
+          return send({ type: 'transferVote', key: msg.key, allow: false });
+        patch({ question: { transfer: true, key: msg.key } });
+      }
       if (msg.type === 'returnRequest' && !removing)
         patch({ question: { id: msg.id, key: msg.key } });
+      if (msg.type === 'transferClosed' && state.question?.key === msg.key)
+        patch({
+          question: null,
+          status: msg.approved
+            ? 'Switching control'
+            : 'Connected · Control stays with Birch',
+        });
       if (msg.type === 'returnClosed' && state.question?.key === msg.key)
         patch({ question: null });
       if (msg.type === 'invited') {
@@ -559,10 +580,29 @@ export function session(invitation, update, control, requestReturn) {
       returnPass = null;
       return session(null, update, control, request);
     },
+    transfer(epoch) {
+      if (
+        !state.owner ||
+        !standbyTicket ||
+        removing ||
+        pending ||
+        state.question ||
+        !current ||
+        epoch !== current.epoch
+      )
+        return;
+      send({ type: 'transfer', epoch });
+    },
     vote(key, allow) {
       if (ended || state.suspended || state.question?.key !== key) return;
-      send({ type: 'returnVote', key, allow });
-      patch({ question: null });
+      const transfer = state.question.transfer;
+      if (transfer && (!standbyTicket || removing || pending || !current))
+        allow = false;
+      if (!send({ type: transfer ? 'transferVote' : 'returnVote', key, allow }))
+        return;
+      patch({
+        question: transfer && allow ? { ...state.question, voted: true } : null,
+      });
     },
     move: (host) => send({ type: 'move', host }),
     remove(id) {

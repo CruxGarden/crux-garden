@@ -43,6 +43,7 @@ Item {
         property int approvalSeconds:180
         property string installingClient:""
         property string unseenFailure:""
+        property string incompleteClient:""
         property var offer:({valid:true})
         property int setupProbes:0
         property string manualDeployment:""
@@ -89,6 +90,10 @@ Item {
             client=id
             if (runningClient) status="running"
             else if (installingClient===id) status="installing"
+            else if (incompleteClient===id) {
+                if (unseenFailure===id) unseenFailure=""
+                status="incomplete"
+            }
             else if (unseenFailure===id) { unseenFailure=""; status="installFailed" }
             else if (offer.missing) status="missing"
             else if (held!==id) status="ready"
@@ -107,7 +112,7 @@ Item {
             const watching=client===installingClient && status==="installing"
             if (!watching && !success) unseenFailure=installingClient
             installingClient=""
-            if (watching) status=success ? "ready" : "installFailed"
+            if (watching) status=incompleteClient===client ? "incomplete" : success ? "ready" : "installFailed"
         }
         function openSelected() {
             if (deferLaunch) { status="starting"; return }
@@ -182,6 +187,7 @@ Item {
             root.appHandoff.approvalSeconds=180
             root.appHandoff.installingClient=""
             root.appHandoff.unseenFailure=""
+            root.appHandoff.incompleteClient=""
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
             root.appHandoff.setupProbes=0
@@ -407,6 +413,7 @@ Item {
         function test_tvSetupReplyCovered_data() {
             return [{tag:"missing",target:"companionCheckApproval"},
                     {tag:"approved",target:"companionOpen"},
+                    {tag:"incomplete",target:"companionStatus"},
                     {tag:"ready",target:"companionStatus"}]
         }
         function test_tvSetupReplyCovered(data) {
@@ -429,6 +436,18 @@ Item {
                 keyClick(Qt.Key_Select)
                 focused("companionInstallCancel")
                 compare(session.installs,0)
+            } else if (data.tag==="incomplete") {
+                keyClick(Qt.Key_Select)
+                compare(session.status,"incomplete")
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                // Removing the damaged record restores the ordinary setup path.
+                session.offer.missing=true
+                keyClick(Qt.Key_Select)
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                compare(session.installs,0)
+                compare(session.launches,0)
             }
         }
         function test_tvManualCheckAfterLimit() {
@@ -1013,6 +1032,49 @@ Item {
             compare(session.installs,1)
             compare(session.launches,0)
             compare(session.status,"ready")
+        }
+        function test_tvIncompleteInstall_data() {
+            return test_tvInstall_data().concat([{tag:"Steam while browsing Films",area:"games",id:"steam",moves:3,away:true}])
+        }
+        function test_tvIncompleteInstall(data) {
+            const session=root.appHandoff
+            session.installingClient=data.id
+            tv(data.area)
+            if (data.moves) panel.choose(data.moves)
+            if (data.away) {
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv("films")
+            }
+            session.incompleteClient=data.id
+            session.finishInstall(false)
+            if (data.away) {
+                compare(session.status,"ready")
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv()
+                focused("companion_steam")
+                keyClick(Qt.Key_Right)
+            }
+            compare(control("companionOpen").text,"Check again")
+            focused("companionOpen")
+            verify(panel.helper.includes(panel.labels[data.id]) && panel.helper.includes("owner"))
+            verify(panel.helper.includes("flatpak list --system --app"))
+            verify(!control("companionSetup").visible)
+            keyClick(Qt.Key_Down)
+            focused("companionOpen")
+            keyClick(Qt.Key_Select)
+            compare(session.status,"incomplete")
+            // Once the owner repairs the deployment, require a separate Open.
+            session.incompleteClient=""
+            keyClick(Qt.Key_Select)
+            compare(session.status,"ready")
+            compare(session.installs,0)
+            compare(session.launches,0)
+            compare(session.setupProbes,0)
+            compare(control("companionOpen").text,"Open "+panel.labels[data.id])
+            keyClick(Qt.Key_Select)
+            compare(root.launched,data.id)
         }
         function test_tvInstallRevalidate() {
             const session=root.appHandoff

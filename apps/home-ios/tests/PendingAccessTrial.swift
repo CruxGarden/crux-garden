@@ -75,6 +75,18 @@ private actor FakeOwner {
     return HomeAgenda(items: items, history: [])
   }
 
+  // The first read opens the panel. Hold the manual refresh until a
+  // separate permission check can observe withdrawal of this grant.
+  var opened = false
+  var updated = false
+  func holdRefresh(_ op: String?, expected: String) async {
+    if CommandLine.arguments.contains("--held-refresh") {
+      precondition(op == expected)
+      if opened { await delayed() }
+      opened = true
+    }
+  }
+
   var revoked = false
   var attempts = 0
   func delayed() async {
@@ -96,6 +108,7 @@ private actor FakeOwner {
       precondition(packet["op"] as? String == "list")
       return nil
     }
+    await holdRefresh(packet["op"] as? String, expected: "list")
     if packet["op"] as? String != "list" {
       precondition(packet["op"] as? String == "complete")
       await delayed()
@@ -116,10 +129,24 @@ private actor FakeOwner {
       precondition(packet["op"] as? String == "status")
       return nil
     }
+    if CommandLine.arguments.contains("--changed-refresh") {
+      if packet["op"] as? String == "status" {
+        precondition(opened)
+        updated = true
+      } else {
+        precondition(packet["op"] as? String == "refresh")
+        if opened {
+          try await Task.sleep(for: .seconds(17))
+          precondition(updated)
+        }
+        opened = true
+      }
+    }
+    await holdRefresh(packet["op"] as? String, expected: "refresh")
     if packet["op"] as? String == "setLight" { await delayed() }
     return SharedDevices(
-      revision: "1", until: until, connected: true,
-      lights: [SharedDevices.Lamp(id: "1", name: "Study", state: "off", failed: false)],
+      revision: updated ? "2" : "1", until: until, connected: true,
+      lights: [SharedDevices.Lamp(id: "1", name: "Study", state: updated ? "on" : "off", failed: false)],
       thermostats: [], failedIds: [], applied: 0)
   }
   func reviewTimer() async -> TimerReview? {

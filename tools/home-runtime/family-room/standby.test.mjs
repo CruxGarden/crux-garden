@@ -4,12 +4,20 @@ import { openTrial } from './trial.mjs';
 
 const click = (page, name) =>
   page.getByRole('button', { name, exact: true }).click();
-async function family(t, choices, policy = 'Hosted') {
-  const trial = await openTrial(true, { standby: true });
+async function family(t, choices, policy = 'Hosted', paired = false) {
+  const ids = ['Rowan', 'Fern', 'Ash'].slice(0, choices.length);
+  const trial = await openTrial(true, {
+    standby: true,
+    pair: paired ? ids : undefined,
+  });
   t.after(() => trial.close());
   const pages = [];
+  const reviewed = paired
+    ? await Promise.all(ids.map((id) => trial.participant(id)))
+    : [];
+  for (const page of reviewed) await click(page, 'Codes match');
   for (const [i, approve] of choices.entries()) {
-    const page = await trial.participant(['Rowan', 'Fern', 'Ash'][i]);
+    const page = reviewed[i] ?? (await trial.participant(ids[i]));
     if (i === 2) await click(page, 'Test mic off');
     await click(page, policy);
     if (approve) await click(page, 'Allow Willow to take over');
@@ -185,3 +193,64 @@ test(
     assert.deepEqual(trial.errors, []);
   },
 );
+
+for (const policy of ['Hosted', 'Direct']) {
+  test(
+    policy +
+      ' callers can decline a planned gateway switch, then unanimously move control once',
+    { timeout: 45000 },
+    async (t) => {
+      const trial = await family(t, [true, true, true], policy, true);
+      const [owner, video, guest] = trial.pages;
+      const ask = 'Ask to switch control to Willow';
+      const yes = 'Switch control';
+      const no = 'Keep Birch';
+      const button = (p, name) => p.getByRole('button', { name, exact: true });
+      for (const p of trial.pages) await p.getByText(/Willow ready/).waitFor();
+      assert.equal(await button(owner, ask).count(), 1);
+      assert.equal(await button(guest, ask).count(), 0);
+      await click(video, 'Pause video');
+      await click(guest, 'Mute');
+      const epoch = Number(
+        await owner.locator('main').getAttribute('data-epoch'),
+      );
+      await click(owner, ask);
+      await owner.locator('#keep-control:focus').waitFor();
+      await click(owner, yes);
+      await click(guest, yes);
+      await click(video, no);
+      for (const p of trial.pages) {
+        await button(p, no).waitFor({ state: 'detached' });
+        assert.equal(
+          Number(await p.locator('main').getAttribute('data-epoch')),
+          epoch,
+        );
+        await connected(p, policy === 'Direct' ? 'Direct' : 'Birch', 3);
+      }
+      await click(owner, ask);
+      for (const p of trial.pages) await click(p, yes);
+      for (const p of trial.pages) {
+        await p.waitForFunction(
+          (epoch) =>
+            Number(document.querySelector('main').dataset.epoch) > epoch,
+          epoch,
+        );
+        await connected(p, policy === 'Direct' ? 'Direct' : 'Willow', 3);
+        await p.getByText(/Control by Willow/).waitFor();
+        assert.equal(await button(p, ask).count(), 0);
+        assert.equal(await button(p, no).count(), 0);
+      }
+      await click(video, 'Open chat');
+      await click(guest, 'Open chat');
+      await video.getByText('To Ash', { exact: true }).waitFor();
+      await video
+        .getByRole('textbox', { name: 'Message' })
+        .fill('After switching');
+      await click(video, 'Send');
+      await guest.getByRole('log').getByText('After switching').waitFor();
+      assert.equal(await button(video, 'Resume video').count(), 1);
+      assert.equal(await button(guest, 'Unmute').count(), 1);
+      assert.deepEqual(trial.errors, []);
+    },
+  );
+}

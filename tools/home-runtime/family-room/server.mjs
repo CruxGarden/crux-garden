@@ -175,12 +175,17 @@ export async function startTrial({
   }
   let address;
   let closed = false;
-  async function close() {
+  async function close({ transfer = false } = {}) {
     if (closed) return;
     closed = true;
     returns.changed();
     const stopping = room.close();
-    for (const seat of sessions.values()) end(seat, 1001);
+    for (const seat of sessions.values()) {
+      // Retire the controller before breaking any links. A normal close
+      // would revoke the browsers' one-use standby tickets.
+      if (transfer) seat.ws?.terminate();
+      end(seat, 1001);
+    }
     for (const sock of sockets.clients) sock.terminate();
     sockets.close();
     server.close();
@@ -435,7 +440,13 @@ export async function startTrial({
           if (seat.ws !== ws || sessions.get(id) !== seat) return reject();
           if (['chatOpen', 'chatClose', 'chatSend'].includes(msg.type)) {
             chat?.receive(seat, msg);
-          } else if (msg.type === 'returnVote') {
+          } else if (msg.type === 'transfer') {
+            if (
+              !backup?.retire ||
+              !returns.transfer(seat, msg.epoch, backup.retire)
+            )
+              seat.send({ type: 'transferUnavailable' });
+          } else if (msg.type === 'returnVote' || msg.type === 'transferVote') {
             returns.vote(seat, msg);
           } else if (msg.type === 'pong') {
             if (!outstanding || msg.check !== outstanding) return;

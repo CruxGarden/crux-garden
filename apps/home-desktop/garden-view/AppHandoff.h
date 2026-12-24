@@ -67,8 +67,14 @@ class AppHandoff final : public QObject {
         return !isolated && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
             TvApproval::supported(role,client);
     }
-    bool tvAvailable() const {
-        return tvChoice() && TvClients::available(client);
+    // Only a missing system record can proceed to fresh owner setup.
+    bool detectDeployment() {
+        if (!tvChoice()) return false;
+        const auto result=TvClients::deployment(client);
+        if (result==TvClients::Deployment::Missing) return false;
+        probe.cancel();
+        update(result==TvClients::Deployment::Ready ? "ready" : "incomplete");
+        return true;
     }
     bool canInstall() const {
 #ifdef Q_OS_LINUX
@@ -100,7 +106,7 @@ class AppHandoff final : public QObject {
         if (!probe.request("STATUS\n",[this,request=generation](const QByteArray &reply) {
             if (request!=generation || state!="checking") return;
             if (!canInstall()) return update("unavailable");
-            if (tvAvailable()) return update("ready");
+            if (detectDeployment()) return;
             if (!approval.accept(role,client,generation,reply)) return update("missing");
             tickApproval();
         })) return update("missing");
@@ -110,8 +116,11 @@ class AppHandoff final : public QObject {
     // Guide preparation. Offer owner setup only on a still-authorized route.
     bool verifyTvClient() {
         if (!allowed() || !tvChoice()) update("unavailable");
-        else if (!TvClients::available(client)) update("missing");
-        else return true;
+        else {
+            const auto result=TvClients::deployment(client);
+            if (result==TvClients::Deployment::Ready) return true;
+            update(result==TvClients::Deployment::Missing ? "missing" : "incomplete");
+        }
         return false;
     }
     void openTv(const QString &game={}) {
@@ -340,9 +349,13 @@ public:
         });
 #else
         if (tvChoice() && client==pendingInstall) return update("installing");
-        if (tvChoice() && unseenFailures.remove(client)) return update("installFailed");
-        if (tvAvailable()) return update("ready");
-        checkOffer();
+        if (tvChoice() && unseenFailures.remove(client)) {
+            // A lost reply still needs a manual recheck. Avoid sending the
+            // owner back to fresh setup over a damaged system record.
+            return update(TvClients::deployment(client)==TvClients::Deployment::Incomplete ?
+                          "incomplete" : "installFailed");
+        }
+        if (!detectDeployment()) checkOffer();
 #endif
     }
     Q_INVOKABLE void checkSetupOffer(bool active) {
@@ -353,14 +366,11 @@ public:
         if (!active) return probe.cancel();
         if (!canInstall()) return;
         // The owner may have completed the system installation directly,
-        // without leaving an approval listener. This reads metadata only.
-        if (tvAvailable()) {
-            probe.cancel();
-            return update("ready");
-        }
+        // without leaving an approval listener. Inspect the deployment first.
+        if (detectDeployment()) return;
         probe.request("STATUS\n",[this,request=generation,prior=state](const QByteArray &reply) {
             if (request!=generation || state!=prior || !canInstall()) return;
-            if (tvAvailable()) return update("ready");
+            if (detectDeployment()) return;
             if (approval.accept(role,client,generation,reply)) tickApproval();
         });
 #else
@@ -413,20 +423,22 @@ public:
         reviewDeadline.stop();
         if (!approvedFor(role,client)) { approval={}; return update("installFailed"); }
         const auto command=approval.take(role,client,generation);
-        if (tvAvailable()) return update("ready");
+        if (detectDeployment()) return;
         // The owner replies once, after deployment. Never infer success
         // from an early metadata file or apply this reply to another view.
         ++generation;
         if (command.isEmpty() || !installation.request(command,[this,key=client](const QByteArray &reply) {
             if (pendingInstall!=key) return;
             pendingInstall.clear();
-            const bool installed=reply=="INSTALLED\n" && TvClients::available(key);
+            const auto result=TvClients::deployment(key);
+            const bool installed=reply=="INSTALLED\n" && result==TvClients::Deployment::Ready;
             if (client!=key || state!="installing" || !tvChoice()) {
                 if (!installed) unseenFailures.insert(key);
                 // Unlock setup on another panel without changing its selection.
                 emit changed();
                 return;
             }
+            if (result==TvClients::Deployment::Incomplete) return update("incomplete");
             if (!installed) return update("installFailed");
             update(canInstall() ? "ready" : "unavailable");
         })) return update("installFailed");

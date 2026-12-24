@@ -31,7 +31,8 @@ export async function startGateways(contacts, secure = false) {
     exited = new Promise((resolve) =>
       child.once('close', () => {
         registered.resolve(null);
-        resolve();
+        // A planned retirement also releases the old media host.
+        resolve(birch.stop());
       }),
     );
     const first = once(child, 'message', {
@@ -93,7 +94,6 @@ export async function startGateways(contacts, secure = false) {
       async crash() {
         child.kill('SIGKILL');
         await exited;
-        await birch.stop();
       },
     };
   } catch (e) {

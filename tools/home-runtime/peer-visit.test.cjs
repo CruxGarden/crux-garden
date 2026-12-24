@@ -351,7 +351,30 @@ test(
       await button(b, 'Decline file').click();
       await a.getByText('File declined.').waitFor();
       await a.getByLabel('Send file', { exact: true }).setInputFiles(file);
+      if (!relay) {
+        // Stall one disk write so the credit window fills even on loopback.
+        await b.evaluate(() => {
+          const proto = FileSystemWritableFileStream.prototype;
+          const write = proto.write;
+          proto.write = async function (bytes) {
+            proto.write = write;
+            await new Promise(resolve => { window.resumeDisk = resolve; });
+            return write.call(this, bytes);
+          };
+        });
+      }
       await button(b, 'Accept file').click();
+      if (!relay) {
+        await b.waitForFunction(() => !!window.resumeDisk);
+        await button(a, 'Pause send').click();
+        await b.getByText(/Paused by sender/).waitFor();
+        await button(b, 'Pause receipt').click();
+        await a.getByText(/Paused by both/).waitFor();
+        await b.evaluate(() => window.resumeDisk());
+        await button(a, 'Resume send').click();
+        await a.getByText(/Paused by recipient/).waitFor();
+        await button(b, 'Resume receipt').click();
+      }
       const download = b.waitForEvent('download');
       await b.getByRole('link', { name: 'Download file' }).click();
       assert(fs.readFileSync(await (await download).path()).equals(payload));

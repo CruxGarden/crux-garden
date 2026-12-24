@@ -515,11 +515,14 @@ struct PairedSmartHome: View {
         do { try await Task.sleep(for: .seconds(min(15, remaining))) } catch { return }
         guard !Task.isCancelled, devices?.expiry == expiry else { return }
         guard expiry > Date() else { continue }
-        if let pending, writing || gyroReview.pending != nil {
+        // A manual refresh can stall with the last device names on screen.
+        if let pending, !polling {
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             guard let status = try await request(["op": "status"], nil) else { return false }
+            // Only a proposal depends on the previous device revision.
+            // Refreshing may itself discover a light has changed.
             return status.connected && status.expiry == expiry &&
-              (writing || status.revision == devices?.revision)
+              (gyroReview.pending == nil || status.revision == devices?.revision)
           }) {
             clear(writing ? "Change unconfirmed. " + denied : denied)
           }

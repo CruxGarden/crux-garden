@@ -468,6 +468,8 @@ function Visit() {
       // Unmute is disabled while reconnecting. Require a new arrow press
       // before focusing Leave so an interrupted press cannot hang up.
       document.querySelector('[role="status"]').focus();
+    } else if (view.question?.transfer && !forget) {
+      document.querySelector('#keep-control')?.focus();
     } else if (view.id) {
       const fallback = removing.current ? '#manage' : '#mute';
       document.querySelector(view.stream ? fallback : '#decline')?.focus();
@@ -504,6 +506,7 @@ function Visit() {
       <div role="status" tabIndex={-1}>
         {view.status}
         {view.standbyReady && ' · Willow ready'}
+        {view.host && view.transferred && ' · Control by Willow'}
         {view.host &&
           ' · ' +
             (view.host === 'Direct' ? 'Direct' : 'Hosted by ' + view.host)}
@@ -641,7 +644,8 @@ function Visit() {
             <>
               <p>
                 With everyone's permission, Willow can keep the guest list and
-                connection choices in case Birch stops.
+                connection choices in case Birch stops. A planned switch needs
+                another vote.
               </p>
               <div className="buttons">
                 <button
@@ -689,7 +693,30 @@ function Visit() {
       )}
       {view.stream && !forget && (
         <>
-          {view.question && (
+          {view.question?.transfer && (
+            <div className="buttons" key={view.question.key}>
+              <span>
+                Switch control to Willow? Everyone must agree within 30 seconds.
+                Chat and sharing will close. If the switch fails the call ends.
+                No one can return after leaving.
+              </span>
+              <button
+                id="keep-control"
+                onClick={() => call.vote(view.question.key, false)}
+              >
+                Keep Birch
+              </button>
+              <button
+                disabled={view.question.voted}
+                onClick={() => call.vote(view.question.key, true)}
+              >
+                {view.question.voted
+                  ? 'Waiting for everyone'
+                  : 'Switch control'}
+              </button>
+            </div>
+          )}
+          {view.question && !view.question.transfer && (
             <div key={view.question.key} className="buttons">
               <span>{view.question.id} wants to return</span>
               <button onClick={() => call.vote(view.question.key, false)}>
@@ -778,6 +805,15 @@ function Visit() {
                   {host}
                 </button>
               ))}
+              {view.host &&
+                view.standbyReady &&
+                !view.changing &&
+                !view.suspended &&
+                !view.question && (
+                  <button onClick={() => call.transfer(view.epoch)}>
+                    Ask to switch control to Willow
+                  </button>
+                )}
             </div>
           )}
         </>

@@ -127,6 +127,7 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 
 - For a large video, choose **Save directly to disk** when available. Pick a destination with enough free space. This saves one copy there without importing it into Home. The drive's maximum file size still applies.
 - To review the download before importing, choose **Accept file**. Large files use temporary browser storage. You can **Download file** or use **Save to Files** and confirm the folder. Allow space for temporary and saved copies. Private browsing can run out of storage even when the disk has room.
+- During a large transfer, choose **Pause send** or **Pause receipt**. A little data already on its way can still arrive. Choose **Resume send** or **Resume receipt** within 15 minutes. If both of you paused, you each need to resume. The receipt control disappears once the last part can already be on its way.
 - Keep both visits open until delivery finishes. If disconnected during a transfer, offer the file again. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
 
 ### Share privately during group chat

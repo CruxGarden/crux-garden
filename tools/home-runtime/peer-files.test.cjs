@@ -614,3 +614,119 @@ test('disk sender waits for written bytes before reading beyond one window and i
   );
   assert.equal(await page.evaluate(() => reads), 80);
 });
+
+test('pause preserves a pending source block and stops the clock on network inactivity', async (t) => {
+  const page = await client(t);
+  await page.clock.install();
+  await page.evaluate(() => {
+    const picker = document.querySelector('input[type=file]');
+    const source = {
+      name: 'clip.mov',
+      size: 5 * 1024 ** 3,
+      stream: () =>
+        new ReadableStream({
+          start(c) {
+            window.releaseBlock = () => c.enqueue(new Uint8Array(16384));
+          },
+        }),
+    };
+    Object.defineProperty(picker, 'files', { value: [source] });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    window.id = channel.packets[0].id;
+    channel.receive({ type: 'accept', id, pause: 1 });
+  });
+  await page.getByText('Pause send').click();
+  await page.evaluate(() => {
+    releaseBlock();
+    channel.receive({ type: 'resume-receipt', id });
+    channel.receive({ type: 'pause-receipt', id: 'af'.repeat(18) });
+  });
+  await page.clock.fastForward(65000);
+  assert.equal(await page.evaluate(() => channel.bytes), 0);
+  await page.getByText('Resume send').click();
+  await page.waitForFunction(() => channel.bytes === 16384);
+  await page.clock.fastForward(65000);
+  await page.getByText('Send timed out.').waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => channel.packets.map((p) => p.type)),
+    ['offer', 'pause-send', 'resume-send', 'cancel'],
+  );
+});
+
+test('a paused receipt drains at most one window and cancellation never commits a partial file', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.id = 'ad'.repeat(18);
+    window.writes = 0;
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async () => {
+          window.writes++;
+        },
+        close: async () => {
+          window.committed = true;
+        },
+        abort: async () => {
+          window.aborted = true;
+        },
+      }),
+    });
+    channel.receive({
+      type: 'offer',
+      name: 'film.mov',
+      size: 4294967303,
+      id,
+      stream: 1,
+      pause: 1,
+    });
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.getByText('Pause receipt').click();
+  await page.evaluate(() => {
+    for (let n = 0; n < 64; n++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.waitForFunction(() => window.writes === 4);
+  assert.deepEqual(
+    await page.evaluate(() => channel.packets.map((p) => p.type)),
+    ['accept', 'pause-receipt'],
+  );
+  await page.evaluate(() => channel.receive(new ArrayBuffer(16384)));
+  await page.getByText('File arrived too quickly.').waitFor();
+  await page.waitForFunction(() => window.aborted);
+  assert.equal(await page.evaluate(() => !!window.committed), false);
+});
+
+test('a second pause cannot extend the deadline or revive an expired receipt', async (t) => {
+  const page = await client(t);
+  await page.clock.install();
+  await page.evaluate(() => {
+    window.id = 'ae'.repeat(18);
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        abort: async () => {
+          window.aborted = true;
+        },
+      }),
+    });
+    channel.receive({
+      type: 'offer',
+      id,
+      name: 'Trip.mov',
+      size: 2 ** 34,
+      stream: 1,
+      pause: 1,
+    });
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.getByText('Pause receipt').click();
+  await page.clock.fastForward(14 * 60000);
+  await page.evaluate(() => channel.receive({ type: 'pause-send', id }));
+  await page.getByText(/Paused by both/).waitFor();
+  await page.getByText('Resume receipt').click();
+  await page.clock.fastForward(61000);
+  await page.getByText('Receipt timed out.').waitFor();
+  await page.evaluate(() => channel.receive({ type: 'resume-send', id }));
+  await page.waitForFunction(() => window.aborted);
+  assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'stop');
+  assert.equal(await page.getByText('Pause receipt').count(), 0);
+});

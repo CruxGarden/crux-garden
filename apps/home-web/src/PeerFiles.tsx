@@ -32,7 +32,19 @@ function valid(name: unknown, size: number): name is string {
 }
 
 type Offer = { id: string; name: string; size: number };
+const pauseTimeout = 15 * 60_000;
+type Pause = { local: boolean; remote: boolean };
+function held(pause?: Pause) {
+  return !!(pause?.local || pause?.remote);
+}
+function pauseLabel(pause: Pause | undefined, peer: string) {
+  if (pause?.remote)
+    return pause.local ? 'Paused by both' : 'Paused by ' + peer;
+  return 'Paused by you';
+}
 type Incoming = Offer & {
+  pause?: Pause;
+  credited: number;
   chunks?: ArrayBuffer[];
   preparing?: boolean;
   finishing?: boolean;
@@ -49,6 +61,8 @@ type Download = {
   discard?: () => void;
 };
 type Outgoing = {
+  pause?: Pause;
+  pending?: ArrayBuffer;
   id: string;
   file: Source;
   controller: AbortController;
@@ -65,6 +79,8 @@ type Row = {
   accept?: (direct: boolean) => void;
   disk?: boolean;
   confirming?: boolean;
+  paused?: boolean;
+  toggle?: () => void;
 };
 
 export type FileDestination = {
@@ -259,6 +275,7 @@ export function PeerFiles({
       id: string,
       file?: Source,
       written?: number,
+      pause?: number,
     ) {
       try {
         if (channel.readyState !== 'open') throw Error();
@@ -269,6 +286,7 @@ export function PeerFiles({
             name: file?.name,
             size: file?.size,
             written,
+            pause: file && file.size > memoryThreshold ? 1 : pause,
             stream: file && file.size > memoryThreshold ? 1 : undefined,
           }),
         );
@@ -291,9 +309,75 @@ export function PeerFiles({
       endReceipt(text);
       control(item.chunks ? 'stop' : 'decline', item.id);
     }
-    function sending(item: Outgoing, text: string) {
+    // Both peers must resume their own hold. A pause is scoped to this
+    // direction of this live channel. It never grants a new transfer.
+    function changePause(
+      item: Incoming | Outgoing,
+      local: boolean,
+      value: boolean,
+    ) {
+      const pause = item.pause;
+      const key = local ? 'local' : 'remote';
+      if (!pause || pause[key] === value) return;
+      const wasHeld = held(pause);
+      const sendingFile = 'file' in item;
+      if (sendingFile) {
+        if (
+          item !== outgoing ||
+          item.phase !== 'sending' ||
+          item.offset === item.file.size
+        )
+          return;
+      } else if (
+        item !== incoming ||
+        !item.chunks ||
+        item.finishing ||
+        (local && value && item.size - item.credited <= windowBytes)
+      )
+        return;
+      pause[key] = value;
+      if (local)
+        control(
+          (value ? 'pause-' : 'resume-') + (sendingFile ? 'send' : 'receipt'),
+          item.id,
+        );
+      // Start a single bounded pause interval. Duplicate or crossed
+      // requests must not extend the lifetime of a partial download.
+      if (sendingFile) {
+        if (item !== outgoing) return;
+        if (!wasHeld || !held(pause)) armSend(item);
+        sending(item);
+        if (!held(pause)) void pump();
+      } else {
+        if (item !== incoming) return;
+        if (!wasHeld || !held(pause)) armReceipt(item);
+        if (!held(pause)) credit(item);
+        if (item === incoming) showReceipt(item);
+      }
+    }
+    function armSend(item: Outgoing) {
+      clearTimeout(sendTimer);
+      sendTimer = window.setTimeout(
+        () => cancelSend(item, 'Send timed out.'),
+        held(item.pause) ? pauseTimeout : 60_000,
+      );
+    }
+    function sending(item: Outgoing, text?: string) {
+      const { pause } = item;
+      const local = !!pause?.local;
       showOut({
-        text,
+        text:
+          text ??
+          (held(pause) ? pauseLabel(pause, 'recipient') : 'Sending') +
+            ' ' +
+            Math.floor((item.offset / Math.max(item.file.size, 1)) * 100) +
+            '% · ' +
+            item.file.name,
+        paused: local,
+        toggle:
+          pause && item.phase === 'sending' && item.offset < item.file.size
+            ? () => changePause(item, true, !local)
+            : undefined,
         confirming: item.phase === 'sent',
         cancel: () => cancelSend(item),
       });
@@ -323,7 +407,8 @@ export function PeerFiles({
 
     async function pump() {
       const item = outgoing;
-      if (!item || item.phase !== 'sending' || item.reading) return;
+      if (!item || item.phase !== 'sending' || item.reading || held(item.pause))
+        return;
       item.reading = true;
       const { file } = item;
       try {
@@ -335,24 +420,19 @@ export function PeerFiles({
           )
             return;
           const end = Math.min(file.size, item.offset + chunk);
-          const { value: bytes } = await item.blocks.next();
+          const bytes = item.pending ?? (await item.blocks.next()).value;
           if (item !== outgoing) return;
           if (!bytes || bytes.byteLength !== end - item.offset) throw Error();
+          // A pause may have arrived during the asynchronous read.
+          if (held(item.pause)) {
+            item.pending = bytes;
+            return;
+          }
+          item.pending = undefined;
           channel.send(bytes);
           item.offset = end;
-          if (end % highWater === 0)
-            sending(
-              item,
-              'Sending ' +
-                Math.floor((end / file.size) * 100) +
-                '% · ' +
-                file.name,
-            );
-          clearTimeout(sendTimer);
-          sendTimer = window.setTimeout(
-            () => cancelSend(item, 'Send timed out.'),
-            60000,
-          );
+          if (end % highWater === 0 || end === file.size) sending(item);
+          armSend(item);
         }
         // Check EOF too. A failed final local verification must never
         // become a completed download even for an exact block multiple.
@@ -368,21 +448,42 @@ export function PeerFiles({
       }
     }
 
-    function receiving(item: Incoming) {
+    function armReceipt(item: Incoming) {
       clearTimeout(receiveTimer);
       receiveTimer = window.setTimeout(
         () => cancelReceipt(item, 'Receipt timed out.'),
-        60000,
+        held(item.pause) ? pauseTimeout : 60_000,
       );
-      if (item.offset % highWater === 0)
-        showIn({
-          text:
-            'Receiving ' +
-            Math.floor((item.offset / Math.max(1, item.size)) * 100) +
-            '% · ' +
-            item.name,
-          cancel: () => cancelReceipt(item),
-        });
+    }
+    function showReceipt(item: Incoming) {
+      const { pause } = item;
+      const local = !!pause?.local;
+      showIn({
+        text:
+          (held(pause) ? pauseLabel(pause, 'sender') : 'Receiving') +
+          ' ' +
+          Math.floor((item.offset / Math.max(1, item.size)) * 100) +
+          '% · ' +
+          item.name,
+        // Already credited bytes may arrive after the click. Do not
+        // offer to pause a final window that can already be in flight.
+        toggle:
+          pause && (local || item.size - item.credited > windowBytes)
+            ? () => changePause(item, true, !local)
+            : undefined,
+        paused: local,
+        cancel: () => cancelReceipt(item),
+      });
+    }
+    function credit(item: Incoming) {
+      while (
+        incoming === item &&
+        !held(item.pause) &&
+        item.written - item.credited >= highWater
+      ) {
+        item.credited += highWater;
+        control('written', item.id, undefined, item.credited);
+      }
     }
     async function accept(offer: Incoming, direct: boolean) {
       if (completed || incoming !== offer || offer.chunks || offer.preparing)
@@ -411,8 +512,15 @@ export function PeerFiles({
         }
       }
       offer.chunks = [];
-      receiving(offer);
-      control('accept', offer.id);
+      armReceipt(offer);
+      showReceipt(offer);
+      control(
+        'accept',
+        offer.id,
+        undefined,
+        undefined,
+        offer.pause ? 1 : undefined,
+      );
     }
     function flush(item: Incoming) {
       const sink = item.sink;
@@ -425,7 +533,14 @@ export function PeerFiles({
           await sink.writer.write(bytes);
           if (incoming !== item) return;
           item.written += bytes.size;
-          control('written', item.id, undefined, item.written);
+          const couldPause = item.size - item.credited > windowBytes;
+          credit(item);
+          if (
+            incoming === item &&
+            couldPause &&
+            item.size - item.credited <= windowBytes
+          )
+            showReceipt(item);
         })
         .catch(() =>
           cancelReceipt(item, 'Couldn’t write file. Check free space.'),
@@ -497,7 +612,8 @@ export function PeerFiles({
         if (!item?.chunks || item.finishing) return;
         if (
           item.sink &&
-          item.offset + data.byteLength - item.written > windowBytes
+          (item.pause?.remote ||
+            item.offset + data.byteLength - item.credited > windowBytes)
         )
           return cancelReceipt(item, 'File arrived too quickly.');
         if (
@@ -510,13 +626,15 @@ export function PeerFiles({
         item.chunks.push(data);
         item.offset += data.byteLength;
         if (item.offset % highWater === 0) flush(item);
-        receiving(item);
+        if (!held(item.pause)) armReceipt(item);
+        if (item.offset % highWater === 0) showReceipt(item);
         return;
       }
       if (typeof data !== 'string' || data.length > 1024) return;
       let packet: Partial<Offer> & {
         type?: string;
         stream?: number;
+        pause?: number;
         written?: number;
       };
       try {
@@ -538,7 +656,18 @@ export function PeerFiles({
           control('decline', id);
           return;
         }
-        const offer: Incoming = { id, name, size, offset: 0, written: 0 };
+        const offer: Incoming = {
+          id,
+          name,
+          size,
+          offset: 0,
+          written: 0,
+          credited: 0,
+          pause:
+            size > memoryThreshold && packet.pause === 1
+              ? { local: false, remote: false }
+              : undefined,
+        };
         incoming = offer;
         // Replace both buttons even if a cancellation and a new offer render
         // together. A held press belongs only to the offer the person saw.
@@ -556,6 +685,11 @@ export function PeerFiles({
           accept: (direct) => void accept(offer, direct),
           cancel: () => cancelReceipt(offer, 'File declined.'),
         });
+      } else if (
+        (type === 'pause-send' || type === 'resume-send') &&
+        item?.id === id
+      ) {
+        changePause(item, false, type === 'pause-send');
       } else if (type === 'cancel' && item?.id === id) {
         endReceipt('Sender cancelled.');
       } else if (type === 'finish' && item?.id === id && item.chunks) {
@@ -576,13 +710,14 @@ export function PeerFiles({
             return;
           send.acknowledged = n;
           void pump();
+        } else if (type === 'pause-receipt' || type === 'resume-receipt') {
+          changePause(send, false, type === 'pause-receipt');
         } else if (type === 'accept' && send.phase === 'waiting') {
           send.phase = 'sending';
+          if (send.file.size > memoryThreshold && packet.pause === 1)
+            send.pause = { local: false, remote: false };
           sending(send, 'Sending · ' + send.file.name);
-          sendTimer = window.setTimeout(
-            () => cancelSend(send, 'Send timed out.'),
-            60000,
-          );
+          armSend(send);
           void pump();
         } else if (type === 'decline' && send.phase === 'waiting')
           endSend('File declined.');
@@ -655,6 +790,11 @@ export function PeerFiles({
       {!ended && !picking && out && (
         <div>
           <span role="status">{out.text}</span>
+          {out.toggle && (
+            <button type="button" onClick={out.toggle}>
+              {out.paused ? 'Resume send' : 'Pause send'}
+            </button>
+          )}
           {out.cancel && (
             <button type="button" onClick={out.cancel}>
               {out.confirming ? 'Stop waiting' : 'Cancel send'}
@@ -692,6 +832,11 @@ export function PeerFiles({
               onClick={() => received.accept?.(false)}
             >
               Accept file
+            </button>
+          )}
+          {received.toggle && (
+            <button type="button" onClick={received.toggle}>
+              {received.paused ? 'Resume receipt' : 'Pause receipt'}
             </button>
           )}
           {received.cancel && (

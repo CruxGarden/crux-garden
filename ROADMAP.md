@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Pause a file transfer](apps/home-desktop/README.md#send-a-large-file).** During a large transfer either person can pause. If both pause, both must resume within 15 minutes. Tested direct and relay transfers locally. A dropped connection still requires a new offer. Also fixed incomplete TV installs and stale iPhone access during a stalled refresh. A three-person trial switched call control with unanimous approval. That switch is still a local experiment. No public release.
+
 **December 24 · [Large file sharing](apps/home-desktop/README.md#send-a-large-file).** Removed the 16 MiB transfer cap from personal visits and private group sharing. A direct WebRTC test delivered 4 GiB plus seven bytes between local browsers. A separate Home service test verified that size by full checksum after saving and reading back. Direct disk saves need browser picker support. Temporary browser storage has a quota. Also fixed TV game selection after returning from another shelf, cleared interrupted Android reminder editors and tested competing standby gateways locally. No public release.
 
 **December 24 · [Simultaneous sharing requests](apps/home-desktop/README.md#share-privately-during-group-chat).** If both people request a private file exchange, the guest gets one approval prompt. Fixed an intermittent failure when approval arrived before the sender’s connection was ready. TV users can leave an installation in progress without the next OK launching a game. Android rechecks Calendar access after interruptions. Four synthetic Homes tested loss of the organizer followed by the primary gateway in the separate family room trial. No release.
@@ -1772,6 +1774,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Large transfer controls](docs/adr/0114-garden-visits.md#decision).** The personal two-Home browser and private group sharing use the same per-file pause controls. They work during a live visit. Keep cancellation immediate, preserve outstanding bytes and do not resume after disconnection without consent. Next test sustained transfers between different networks, including actual file pickers and slow disks.
+
+**[Planned handoff](tools/home-runtime/family-room/README.md#rehearse-a-whole-gateway-failure).** Three test clients can move control from Birch to Willow on the same host. Standby permission and a fresh unanimous vote are separate. The test retains mute and camera choices. A failed takeover ends the call. Independent household takeover, real-router connectivity and installed group call controls remain open.
 
 **December 24 · [Large transfers](docs/adr/0114-garden-visits.md#decision).** Disk streaming and per-recipient flow control are in the personal Home browser. AC-garden-visits-1 crosses the old memory limit on its way into Home and again sending the saved original back. Tested [4 GiB boundaries](tools/home-runtime/peer-disk.test.cjs) separately. The private group and family room trial share these controls. Ordinary multi-file drops keep their batch budget. Test native disk selection on real machines, browser quotas, physical full disks and recovery from long internet interruptions. A failed transfer still needs a new offer.
 

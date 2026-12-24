@@ -181,14 +181,28 @@ int main(int argc,char **argv) {
 #ifdef Q_OS_UNIX
     if (!launcher.setPermissions(QFile::ReadOwner|QFile::ExeOwner)) return 9;
     for (const auto client:{"steam","heroic","retroarch","jellyfin"}) {
-        if (available(client,root)) return 10;
+        if (deployment(client,root)!=Deployment::Missing) return 10;
         const auto app=root+"/var/lib/flatpak/app/"+appId(client);
         const auto release=app+"/x86_64/stable";
         const auto metadata=release+"/commit/metadata";
-        if (!writeFile(metadata,"[Application]") || !QFile::link(release,app+"/current") ||
-            !QFile::link(release+"/commit",release+"/active") || !available(client,root)) return 11;
+        const auto files=release+"/commit/files";
+        const auto manifest="[Application]\nname="+appId(client).toUtf8()+"\n";
+        if (!QDir().mkpath(app) || !QFile::link(release,app+"/current") ||
+            deployment(client,root)!=Deployment::Incomplete) return 28;
+        if (!writeFile(metadata,manifest) ||
+            !QFile::link(release+"/commit",release+"/active")) return 11;
+        // A partial deployment can have a current record and metadata before
+        // the application files are usable. Recheck after the owner repairs it.
+        if (deployment(client,root)!=Deployment::Incomplete) return 23;
+        if (!QDir().mkdir(files) || available(client,root)) return 24;
+        if (!writeFile(files+"/share/fixture","app") || !available(client,root)) return 25;
+        if (!writeFile(metadata,{}) || available(client,root) || !writeFile(metadata,manifest)) return 26;
+        if (!QDir().rename(files,files+".other") || !QFile::link(files+".other",files) ||
+            available(client,root) || !QFile::remove(files) || !QDir().rename(files+".other",files) ||
+            !available(client,root)) return 27;
         const auto redirected=app+"-other/release";
-        if (!writeFile(redirected+"/metadata","sibling") || !QFile::remove(release+"/active") ||
+        if (!writeFile(redirected+"/metadata","sibling") || !writeFile(redirected+"/files/share/fixture","other") ||
+            !QFile::remove(release+"/active") ||
             !QFile::link(redirected,release+"/active") || available(client,root)) return 12;
         if (!QFile::remove(release+"/active") || !QFile::link(release+"/commit",release+"/active"))
             return 13;

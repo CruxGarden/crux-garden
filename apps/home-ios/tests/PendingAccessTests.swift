@@ -112,6 +112,44 @@ final class NavigationTests: XCTestCase {
     XCTAssertNotEqual(day.label, priorDate)
   }
 
+  @MainActor func testHeldCalendarRefresh() { checkHeldRefresh(smart: false) }
+
+  @MainActor func testHeldSmartHomeRefresh() { checkHeldRefresh(smart: true) }
+
+  // A light changing state while the manual refresh is in progress
+  // changes the revision, even though the same grant remains valid.
+  @MainActor func testChangedLightDuringRefresh() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--changed-refresh", "--smart"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.buttons["Turn on Study"].waitForExistence(timeout: 8))
+    app.buttons["Refresh Smart Home"].tap()
+    let updated = app.buttons["Turn off Study"]
+    XCTAssertTrue(updated.waitForExistence(timeout: 22))
+    XCTAssertTrue(updated.isEnabled)
+    XCTAssertFalse(app.staticTexts["applianceNotice"].exists)
+  }
+
+  @MainActor private func checkHeldRefresh(smart: Bool) {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = smart ? ["--held-refresh", "--smart"] : ["--held-refresh"]
+    app.launch()
+    defer { app.terminate() }
+    let title = app.staticTexts[smart ? "Study" : "Calendar secret"]
+    XCTAssertTrue(title.waitForExistence(timeout: 8))
+    app.buttons[smart ? "Refresh Smart Home" : "Refresh Calendar"].tap()
+    let denied = app.staticTexts[smart ? "applianceNotice" : "calendarNotice"]
+    XCTAssertTrue(denied.waitForExistence(timeout: 21))
+    XCTAssertTrue(denied.label.contains("allow "))
+    XCTAssertFalse(denied.label.contains("unconfirmed"))
+    XCTAssertFalse(title.exists)
+    XCTAssertFalse(app.buttons["Ask Gyro"].exists)
+    XCTAssertFalse(app.buttons[smart ? "Turn on Study" : "Complete"].exists)
+  }
+
   @MainActor func testHome() throws {
     continueAfterFailure = false
     for smart in [false, true] {

@@ -1,4 +1,4 @@
-// A paired Home may ask once to come back to a continuing group call.
+// One vote at a time for a return or a planned transfer of control.
 // A pass is permission to ask, never to listen. Only one question can be
 // on screen at once. Any roster change or lost control path voids the votes.
 import { randomBytes } from 'node:crypto';
@@ -14,7 +14,12 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     const old = question;
     question = null;
     clearTimeout(old.timer);
-    if (old.snapshot) room.broadcast({ type: 'returnClosed', key: old.key });
+    if (old.snapshot)
+      room.broadcast(
+        old.transfer
+          ? { type: 'transferClosed', key: old.key, approved }
+          : { type: 'returnClosed', key: old.key },
+      );
     old.finish(approved ? { ...old.snapshot, deadline: now() + 30000 } : null);
   }
 
@@ -63,6 +68,43 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     return true;
   }
 
+  // Permission for crash recovery alone cannot trigger a planned move.
+  // Even the organizer must answer the fresh question for this exact route.
+  function transferable() {
+    return (
+      room.running &&
+      room.members.size >= 2 &&
+      sessions.size === room.members.size &&
+      [...room.members.values()].every((m) => m.approvedBackup === true)
+    );
+  }
+
+  function transfer(seat, epoch, retire) {
+    if (
+      question ||
+      !room.current ||
+      room.pending ||
+      epoch !== room.current.epoch ||
+      !transferable() ||
+      sessions.get(seat.id) !== seat ||
+      !room.members.get(seat.id)?.owner
+    )
+      return false;
+    question = {
+      key: randomBytes(16).toString('hex'),
+      transfer: true,
+      finish: (approved) => {
+        if (approved) retire();
+      },
+      votes: new Set(),
+      deadline: now() + 30000,
+      wall: Date.now() + 30000,
+      timer: setTimeout(clear, 30000),
+    };
+    settled();
+    return !!question;
+  }
+
   function settled() {
     if (!question) return;
     if (question.snapshot) return clear();
@@ -76,27 +118,35 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     if (!valid(question.snapshot)) return clear();
     question.progress?.(false);
     room.broadcast({
-      type: 'returnRequest',
+      type: question.transfer ? 'transferRequest' : 'returnRequest',
+      epoch: question.transfer ? room.current.epoch : undefined,
       id: question.id,
       key: question.key,
     });
   }
 
-  function vote(seat, { key, allow }) {
+  function vote(seat, { key, allow, type }) {
     if (
       !question?.snapshot ||
       key !== question.key ||
       !question.snapshot.people.includes(seat) ||
-      question.votes.has(seat)
+      !!question.transfer !== (type === 'transferVote') ||
+      (!question.transfer && question.votes.has(seat))
     )
       return;
-    if (!valid(question.snapshot) || allow !== true) return clear();
+    if (
+      !valid(question.snapshot) ||
+      allow !== true ||
+      (question.transfer && (!transferable() || Date.now() >= question.wall))
+    )
+      return clear();
     question.votes.add(seat);
     if (question.votes.size === question.snapshot.people.length) clear(true);
   }
 
   return {
     ask,
+    transfer,
     settled,
     vote,
     valid,
