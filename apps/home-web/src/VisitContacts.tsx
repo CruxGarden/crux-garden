@@ -1,3 +1,4 @@
+import { VisitScreen, openScreen, type Display } from './CallScreen';
 import { useState, useEffect, useRef } from 'react';
 
 export type Contact = {
@@ -193,18 +194,23 @@ export function VisitRequest({
   token,
   contact,
   busy,
+  display,
+  setDisplay,
   connect,
   canStart,
 }: {
   token: string;
   contact: Contact;
   busy: (active: boolean) => void;
+  display?: Display;
+  setDisplay: (display?: Display) => void;
   connect: (arrival: Arrival) => void;
   canStart: () => boolean;
 }) {
   const current = useRef<AbortController | null>(null);
   const [phase, change] = useState<Choice>();
   const pending = useRef<Review | undefined>(undefined);
+  const [asked, askOwner] = useState(false);
   const [notify, alerts] = useState(false);
   async function alertOnce() {
     const listening = current.current;
@@ -233,6 +239,7 @@ export function VisitRequest({
   const [seconds, tick] = useState(0);
   function stop(message: string) {
     pending.current = undefined;
+    askOwner(false);
     alerts(false);
     current.current?.abort();
     current.current = null;
@@ -308,6 +315,7 @@ export function VisitRequest({
     pending.current = undefined;
     if (review && Date.now() >= review.expires)
       return stop('Visit request expired.');
+    if (action === 'decline') closeTV();
     const controller = new AbortController();
     current.current = controller;
     busy(true);
@@ -343,9 +351,30 @@ export function VisitRequest({
         stop('No visit started. Try again or exchange codes privately.');
     }
   }
+  function closeTV() {
+    askOwner(false);
+    setDisplay(undefined);
+  }
   if (review)
     return (
       <>
+        {display && (
+          <>
+            <VisitScreen
+              view={display}
+              stage={asked ? 'review' : 'request'}
+              ask={asked ? undefined : () => askOwner(true)}
+              decline={() => void choose('decline')}
+              close={closeTV}
+            />
+            {asked && (
+              <p role="status">Someone on the TV wants to accept this visit.</p>
+            )}
+            <button type="button" onClick={closeTV}>
+              Close TV window
+            </button>
+          </>
+        )}
         <p role="alert">
           <bdi>{contact.name}</bdi> would like to visit. Accept to exchange
           connection codes through <bdi>{contact.meeting}</bdi>, then compare
@@ -369,6 +398,42 @@ export function VisitRequest({
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
+        {display ? (
+          <>
+            <VisitScreen
+              view={display}
+              stage={phase === 'wait' ? 'waiting' : 'connecting'}
+              close={closeTV}
+            />
+            <button type="button" onClick={closeTV}>
+              Close TV window
+            </button>
+          </>
+        ) : (
+          phase === 'wait' && (
+            <details>
+              <summary>Visit on a TV</summary>
+              <p>
+                Move the new window to your extended display. Viewers can
+                decline this request or ask you to approve it here. After
+                verification, they can request one call within a minute.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    setDisplay(openScreen());
+                    tell('');
+                  } catch {
+                    tell('Allow pop-ups for this Home or continue here.');
+                  }
+                }}
+              >
+                Show request on TV
+              </button>
+            </details>
+          )
+        )}
         {phase === 'wait' &&
           typeof Notification !== 'undefined' &&
           (notify ? (

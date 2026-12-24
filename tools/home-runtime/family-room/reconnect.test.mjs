@@ -97,14 +97,30 @@ test(
     // Losing the old media host during the interruption must force
     // a fresh route, even if one participant still sees the old stream.
     await holdResume(trial, guest, 'Fern');
+    // A deliberate pause during the outage survives both restoration of
+    // control and the replacement media host. Resume must stay unavailable.
+    await click(guest, 'Pause video');
+    const resumeVideo = guest.getByRole('button', { name: 'Resume video' });
+    assert.ok(await resumeVideo.isDisabled());
     const old = trial.hosts.find((h) => h.id === 'Willow');
     process.kill(old.pid, 'SIGKILL');
     await old.closed;
     await guest.evaluate(() => window.release());
     for (const p of [owner, guest, third])
       await p.locator('main[data-host=Birch]').waitFor();
+    assert.ok(await resumeVideo.isEnabled());
     assert.ok(
-      await guest.evaluate(() => !window.source.getAudioTracks()[0].enabled),
+      await guest.evaluate(() =>
+        window.source.getTracks().every((t) => !t.enabled),
+      ),
+    );
+    await resumeVideo.click();
+    assert.ok(
+      await guest.evaluate(
+        () =>
+          window.source.getVideoTracks()[0].enabled &&
+          !window.source.getAudioTracks()[0].enabled,
+      ),
     );
 
     await holdResume(trial, guest, 'Fern');

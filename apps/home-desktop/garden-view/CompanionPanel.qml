@@ -82,7 +82,9 @@ C.Popup {
     // A catalog refresh can hide a client or put a different app in its row.
     property string setupClient:""
     onChoicesChanged:{
-        if (!opened || !tvSelection) return
+        // The handoff already owns a client during the opening animation.
+        // Keep the row in sync before onOpened gives it the remote.
+        if (!visible || !tvSelection) return
         const row=choices.indexOf(tvSelection)
         if (row<0 || (setupClient && row!==current)) { close(); return }
         current=row

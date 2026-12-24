@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Check Garden visits
 
+The strict web check covers the first visit and a [saved return on an extended display](../../apps/home-desktop/README.md#receive-a-visit-request-on-a-connected-tv). AC-garden-visits-4 observes the secondary window’s session isolation, one opted-in alert, a muted audio-only answer and closure. A browser popup on the same computer does not complete the independent TV or different-network checks. Set `HOME_RUNTIME` to the built kit’s `src/runtime` before running locally. The Parity workflow now builds that runtime before collecting the dashboard.
+
 [Ask to visit](../../apps/home-desktop/README.md#ask-to-visit) uses the same server and credentials as Meet now. Test a full wait across a normal server timeout, then decline, approve, dismiss, remove setup and forget. Verify a late or reused decision fails, only the opted-in browser receives a generic alert and WebRTC starts only after approval. The two-Home fixture simulates the notification center and checks text after the second visit, including the selected TURN transport on relay runs.
 
 The two personal Homes test now reopens the same profiles with [Meet now](../../apps/home-desktop/README.md#meet-now). A temporary family meeting server matches the two owners. Check that it receives nothing before a click, drops cancelled waits, matches just the two sides and sees no further requests during text, synthetic audio and video calls or a byte-checked file transfer. Continue to check the selected media route. For the split test, the two browsers use separate networks while the owner services and test signaling server share loopback. This does not test a remote public endpoint.

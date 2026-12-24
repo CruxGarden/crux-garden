@@ -8,14 +8,19 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct'],
+  tests: ['direct', 'saved-display'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
 delete env.CG_SPLIT_VISIT;
 const result = spawnSync(
   process.execPath,
-  ['--test', '--test-reporter=tap', 'tools/home-runtime/peer-visit.test.cjs'],
+  [
+    '--test',
+    '--test-reporter=tap',
+    'tools/home-runtime/peer-visit.test.cjs',
+    'tools/home-runtime/peer-contacts.test.cjs',
+  ],
   { env, encoding: 'utf8' },
 );
 if (result.status !== 0) {
@@ -25,7 +30,9 @@ if (result.status !== 0) {
   const start = tap.search(/^not ok /m);
   const failed = start < 0 ? '' : tap.slice(start).split('\n  ...\n')[0];
   const test = failed.split('\n')[0];
-  const site = failed.match(/peer-visit\.test\.cjs:\d+:\d+(?=\))/)?.[0];
+  const site = failed.match(
+    /peer-(?:visit|contacts)\.test\.cjs:\d+:\d+(?=\))/,
+  )?.[0];
   const reason = failed.match(/^ +(?:name|code): '([A-Za-z0-9_]+)'/m)?.[1];
   // Only forward WebRTC state names and the browser's fixed failure categories.
   const peer = [
@@ -49,4 +56,11 @@ if (result.status !== 0) {
 }
 const samples = [...result.stdout.matchAll(/^# VISIT_RESULT (.+)$/gm)];
 if (samples.length !== 1) throw Error('Missing visit result');
-process.stdout.write(JSON.stringify({ direct: JSON.parse(samples[0][1]) }));
+const screen = [...result.stdout.matchAll(/^# VISIT_SCREEN (.+)$/gm)];
+if (screen.length !== 1) throw Error('Missing saved visit display result');
+process.stdout.write(
+  JSON.stringify({
+    direct: JSON.parse(samples[0][1]),
+    'saved-display': JSON.parse(screen[0][1]),
+  }),
+);

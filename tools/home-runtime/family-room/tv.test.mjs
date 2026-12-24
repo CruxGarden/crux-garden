@@ -91,7 +91,7 @@ test('remote focus survives a route change, arrival and removal without targetin
   await press(owner, 'Enter');
   await owner.locator('main[data-host="Birch"]').waitFor();
   await focused(owner, 'Unmute');
-  await press(owner, 'ArrowRight', 'Enter', 'ArrowUp');
+  await press(owner, 'ArrowRight', 'ArrowRight', 'Enter', 'ArrowUp');
   await focused(owner, 'Remove Birch');
   const third = await join('Willow', 3);
   await connected(owner, 3);
@@ -165,4 +165,114 @@ test('video consent alone never starts the test mic, even on a later route', asy
   await remote(page, 'Select');
   await focused(page, 'Unmute');
   assert.deepEqual(await audio(), [1, false]);
+});
+
+test('a video pause covers current and pending routes until an explicit resume', async (t) => {
+  const trial = await openTrial();
+  t.after(() => trial.close());
+  const owner = await trial.participant('Rowan');
+  const guest = await trial.participant('Fern');
+  const third = await trial.participant('Ash');
+  const button = (page, name) =>
+    page.getByRole('button', { name, exact: true });
+  await button(owner, 'Audio only').click();
+  await connected(owner, 1);
+  await button(guest, 'Test mic off').click();
+  await button(guest, 'Join with video').click();
+  await connected(guest, 2);
+  assert.equal(await button(owner, 'Pause video').count(), 0);
+  assert.equal(await button(guest, 'Pause video').count(), 1);
+
+  await button(guest, 'Mute').click();
+
+  // Hold the replacement room before commit so both routes are live.
+  await guest.evaluate(() => {
+    // An unpublished copy must not start a disabled source during setup.
+    window.unexpected = [];
+    const clone = MediaStream.prototype.clone;
+    const enabled = Object.getOwnPropertyDescriptor(
+      MediaStreamTrack.prototype,
+      'enabled',
+    );
+    MediaStream.prototype.clone = function () {
+      const copy = clone.call(this);
+      for (const track of copy.getTracks()) {
+        const source = this.getTracks().find((t) => t.kind === track.kind);
+        Object.defineProperty(track, 'enabled', {
+          get: enabled.get,
+          set(value) {
+            if (value && !source.enabled) unexpected.push(track.kind);
+            enabled.set.call(this, value);
+          },
+        });
+      }
+      return copy;
+    };
+    window.published = [];
+    for (const method of ['addTransceiver', 'addTrack']) {
+      const original = RTCPeerConnection.prototype[method];
+      RTCPeerConnection.prototype[method] = function (track, ...args) {
+        if (track instanceof MediaStreamTrack)
+          published.push({ track, initial: track.enabled });
+        return original.call(this, track, ...args);
+      };
+    }
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (this.url.endsWith('/room') && JSON.parse(data).type === 'ready') {
+        window.release = () => send.call(this, data);
+        WebSocket.prototype.send = send;
+      } else send.call(this, data);
+    };
+  });
+  const active = () =>
+    guest.evaluate(() => [
+      document.querySelector('video').srcObject.getVideoTracks()[0].enabled,
+      ...published
+        .filter(
+          ({ track }) => track.kind === 'video' && track.readyState === 'live',
+        )
+        .map(({ track }) => track.enabled),
+    ]);
+  const attached = () =>
+    guest.evaluate(() =>
+      published
+        .filter(({ track }) => track.readyState === 'live')
+        .map(({ track, initial }) => [track.kind, initial])
+        .sort(),
+    );
+  await button(third, 'Audio only').click();
+  await guest.waitForFunction(() => !!window.release);
+  assert.deepEqual(await active(), [true, true]);
+  assert.deepEqual(await attached(), [
+    ['audio', false],
+    ['video', true],
+  ]);
+  await press(guest, 'ArrowRight');
+  await focused(guest, 'Pause video');
+  await remote(guest, 'Select');
+  await focused(guest, 'Resume video');
+  assert.deepEqual(await active(), [false, false]);
+  await remote(guest, 'Select', true);
+  await guest.evaluate(() => window.release());
+  await connected(guest, 3);
+  await button(guest, 'Unmute').click();
+  assert.deepEqual(await active(), [false, false]);
+  await button(owner, 'Willow').click();
+  await guest.locator('main[data-host="Willow"]').waitFor();
+  await connected(guest, 3);
+  assert.deepEqual(await active(), [false, false]);
+  assert.deepEqual(await attached(), [
+    ['audio', true],
+    ['video', false],
+  ]);
+  assert.deepEqual(await guest.evaluate(() => unexpected), []);
+  await button(guest, 'Resume video').click();
+  assert.deepEqual(await active(), [true, true]);
+  assert.ok(
+    await guest
+      .locator('video[aria-label="You"]')
+      .evaluate((v) => v.srcObject.getAudioTracks()[0].enabled),
+  );
+  assert.deepEqual(trial.errors, []);
 });

@@ -16,6 +16,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const dir = join(cwd, 'tools/home-runtime');
   fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(join(dir, 'peer-contacts.test.cjs'), '');
   const states = ['have-local-offer/complete/new/new/none', 'unavailable'];
   const diagnostic = visitDiagnostic(states, 'invalid');
   fs.writeFileSync(
@@ -38,7 +39,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
         feature: 'garden-visits',
         level: 'ui',
         target: 'web',
-        tests: ['direct'],
+        tests: ['direct', 'saved-display'],
       }),
     },
   );

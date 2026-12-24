@@ -290,19 +290,27 @@ function watchController(
   };
 }
 
-export function CallScreen({
-  initial,
-  waiting,
-  picture,
-  muted,
-  cameraOn,
-  mute,
-  audioOnly,
-  end,
-}: Controls) {
-  const [view, setView] = useState(initial);
-  const [blocked, report] = useState(false);
-  const status = useRef<HTMLParagraphElement>(null);
+export type Display = ReturnType<typeof openScreen>;
+
+export function isOpen(view: Display) {
+  try {
+    return (
+      !view.screen.closed &&
+      view.screen.document === view.surface.ownerDocument &&
+      view.surface.isConnected
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function closeScreen(view?: Display) {
+  if (view && isOpen(view)) view.screen.close();
+}
+
+// Listening, verification and the live call can use the same window.
+// Release input listeners between stages without closing the display.
+function useScreenControls(view: Display | undefined, end: () => void) {
   const endRef = useRef(end);
   useLayoutEffect(() => {
     endRef.current = end;
@@ -310,6 +318,10 @@ export function CallScreen({
 
   useLayoutEffect(() => {
     if (!view) return;
+    if (!isOpen(view)) {
+      endRef.current();
+      return;
+    }
     const { screen, surface } = view;
     const finish = () => endRef.current();
     const doc = surface.ownerDocument;
@@ -350,7 +362,7 @@ export function CallScreen({
     screen.addEventListener('pagehide', finish);
     // A browser may close the window without delivering pagehide.
     const timer = window.setInterval(() => {
-      if (screen.closed) finish();
+      if (!isOpen(view)) finish();
     }, 500);
     return () => {
       clearInterval(timer);
@@ -359,12 +371,81 @@ export function CallScreen({
         stopController();
         screen.removeEventListener('keydown', keys);
         screen.removeEventListener('pagehide', finish);
-        if (screen.document === doc) screen.close();
       } catch {
         /* The window left the call document. */
       }
     };
   }, [view]);
+}
+
+// Only generic states cross to the secondary screen. Names, digits, codes
+// and acceptance controls belong exclusively to the signed-in browser.
+export function VisitScreen({
+  view,
+  stage,
+  ask,
+  decline,
+  close,
+}: {
+  view: Display;
+  stage:
+    'waiting' | 'request' | 'review' | 'connecting' | 'compare' | 'confirming';
+  ask?: () => void;
+  decline?: () => void;
+  close: () => void;
+}) {
+  const message = {
+    waiting: 'Waiting for a visit',
+    request: 'Incoming visit request',
+    review: 'Waiting for approval on the computer',
+    connecting: 'Connecting…',
+    compare: 'Compare numbers on the computer',
+    confirming: 'Waiting for the other person…',
+  }[stage];
+  const status = useRef<HTMLParagraphElement>(null);
+  useScreenControls(view, close);
+  useLayoutEffect(() => {
+    status.current?.focus();
+  }, [view, stage]);
+  return createPortal(
+    <div>
+      <p tabIndex={-1} ref={status} role="status">
+        {message}
+      </p>
+      <FullScreen surface={view.surface} />
+      {decline && (
+        <button key="decline" onClick={decline}>
+          Decline visit
+        </button>
+      )}
+      {ask && (
+        <button key="ask" onClick={ask}>
+          Ask owner
+        </button>
+      )}
+      <button key="close" onClick={close}>
+        Close TV window
+      </button>
+    </div>,
+    view.surface,
+  );
+}
+
+export function CallScreen({
+  initial,
+  waiting,
+  picture,
+  muted,
+  cameraOn,
+  mute,
+  audioOnly,
+  end,
+}: Controls) {
+  const [view, setView] = useState(initial);
+  const [blocked, report] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
+  useScreenControls(view, end);
+  useLayoutEffect(() => () => closeScreen(view), [view]);
   useLayoutEffect(() => {
     if (
       view &&

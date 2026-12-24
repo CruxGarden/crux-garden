@@ -285,6 +285,31 @@ test(
       });
       assert.deepEqual(actual, ['relay', split ? 'tcp' : 'udp']);
     }
+    const press = async (tv, label) => {
+      const target = tv.getByRole('button', {
+        name: label,
+        exact: true,
+      });
+      await target.waitFor();
+      for (let i = 0; i < 7; i++) {
+        if (await target.evaluate((el) => el === document.activeElement)) {
+          // Actions that close the target window cannot receive keyup.
+          if (
+            [
+              'Decline',
+              'End call',
+              'Close TV window',
+              'Decline visit',
+            ].includes(label)
+          )
+            await tv.keyboard.down('Enter');
+          else await tv.keyboard.press('Enter');
+          return;
+        }
+        await tv.keyboard.press('ArrowRight');
+      }
+      throw Error('Missing TV action ' + label);
+    };
     const labels = ['Fern away', 'Rowan at home'];
     const attempts = relay
       ? ['first', 'return', 'meet']
@@ -617,25 +642,6 @@ test(
                 assert.ok(!text.includes(value));
               return tv;
             };
-            const press = async (tv, label) => {
-              const target = tv.getByRole('button', {
-                name: label,
-                exact: true,
-              });
-              await target.waitFor();
-              for (let i = 0; i < 7; i++) {
-                if (
-                  await target.evaluate((el) => el === document.activeElement)
-                ) {
-                  if (label === 'Decline' || label === 'End call')
-                    await tv.keyboard.down('Enter');
-                  else await tv.keyboard.press('Enter');
-                  return;
-                }
-                await tv.keyboard.press('ArrowRight');
-              }
-              throw Error('Missing TV action ' + label);
-            };
             const idle = async () => {
               for (const p of [a, b]) {
                 // stop() must be immediate. Chromium can briefly retain the
@@ -732,6 +738,30 @@ test(
             await button(b, 'Audio call').waitFor();
             await captures([]);
 
+            // A private handoff or an expired TV window must not decline
+            // an incoming invitation that still has time left on its own clock.
+            for (const expired of [false, true]) {
+              tv = await prepare();
+              await button(b, 'Video call').click();
+              await press(tv, 'Request audio only');
+              await button(a, 'Answer with audio on TV').waitFor();
+              if (expired) {
+                await a.evaluate(() => {
+                  Date.now = () => window.realNow() + 61000;
+                });
+                await button(a, 'Answer with audio on TV').click();
+                await a.evaluate(() => {
+                  Date.now = window.realNow;
+                });
+              } else await button(a, 'Continue on computer').click();
+              if (!tv.isClosed()) await tv.waitForEvent('close');
+              await button(a, 'Answer with video').waitFor();
+              await button(b, 'Cancel call').waitFor();
+              await captures([]);
+              await idle();
+              await button(a, 'Decline').click();
+              await b.getByText('Call declined.').waitFor();
+            }
             tv = await prepare();
             await press(tv, 'Full screen');
             await tv
@@ -1018,6 +1048,47 @@ test(
             await button(b, 'Allow one request').click();
             await button(b, 'Alert me in the background').click();
             await button(b, 'Turn off alert').waitFor();
+            const showTV = async () => {
+              await b.getByText('Visit on a TV', { exact: true }).click();
+              const [screen] = await Promise.all([
+                b.waitForEvent('popup', { timeout: 5000 }),
+                button(b, 'Show request on TV').click(),
+              ]);
+              screen.setDefaultTimeout(5000);
+              await screen.getByText('Waiting for a visit').waitFor();
+              assert.ok(
+                await screen.evaluate(
+                  () => !window.opener && !sessionStorage.getItem('home'),
+                ),
+              );
+              return screen;
+            };
+            const privateDetails = async (screen, ...secrets) => {
+              const body = await screen.locator('body').innerText();
+              for (const value of [
+                ...labels,
+                origin,
+                token,
+                'Accept visit',
+                'Numbers match',
+                'Hello again',
+                ...secrets,
+              ])
+                assert.ok(!body.includes(value));
+              assert.equal(
+                await screen
+                  .locator('input,textarea,video,audio,script')
+                  .count(),
+                0,
+              );
+            };
+            if (!split) {
+              const dismissed = await showTV();
+              await press(dismissed, 'Close TV window');
+              if (!dismissed.isClosed()) await dismissed.waitForEvent('close');
+              await button(b, 'Cancel request').waitFor();
+            }
+            const firstScreen = split ? undefined : await showTV();
             await button(a, 'Ask to visit').click();
             await button(b, 'Decline visit').waitFor();
             await b.waitForFunction(() => window.alerts.length === 1);
@@ -1037,13 +1108,29 @@ test(
                 (el) => document.activeElement === el,
               ),
             );
-            await button(b, 'Decline visit').click();
+            if (firstScreen) {
+              await firstScreen.getByText('Incoming visit request').waitFor();
+              await privateDetails(firstScreen);
+              await press(firstScreen, 'Decline visit');
+              if (!firstScreen.isClosed())
+                await firstScreen.waitForEvent('close');
+            } else await button(b, 'Decline visit').click();
             await a.getByText('Visit declined.').waitFor();
             await b.waitForFunction(() => window.alerts[0].closed);
             for (const p of [a, b])
               assert.equal(await p.evaluate(() => !!window.pc), false);
             await button(b, 'Allow one request').click();
+            const screen = split ? undefined : await showTV();
             await button(a, 'Ask to visit').click();
+            if (screen) {
+              await press(screen, 'Ask owner');
+              await b
+                .getByText('Someone on the TV wants to accept this visit.')
+                .waitFor();
+              await privateDetails(screen);
+              for (const p of [a, b])
+                assert.equal(await p.evaluate(() => !!window.pc), false);
+            }
             await button(b, 'Accept visit').click();
             assert.deepEqual(
               await b.evaluate(() => [window.alerts.length, window.prompts]),
@@ -1055,9 +1142,22 @@ test(
               await a.locator('.visit-number').innerText(),
               await b.locator('.visit-number').innerText(),
             );
+            if (screen) {
+              await screen
+                .getByText('Compare numbers on the computer')
+                .waitFor();
+              await privateDetails(
+                screen,
+                await b.locator('.visit-number').innerText(),
+              );
+            }
             for (const p of [a, b]) await button(p, 'Numbers match').click();
+            if (screen) await screen.getByText('Choose a call').waitFor();
             for (const p of [a, b]) {
-              await button(p, 'Video call').waitFor();
+              await button(
+                p,
+                p === b && screen ? 'Close TV window' : 'Video call',
+              ).waitFor();
               assert.equal(
                 await p.evaluate(() =>
                   window.pc.getSenders().some((s) => s.track),
@@ -1074,6 +1174,50 @@ test(
               .getByRole('log')
               .getByText('Thank you for visiting')
               .waitFor();
+            if (screen) {
+              await privateDetails(screen, 'Thank you for visiting');
+              await button(a, 'Video call').click();
+              await screen.getByText('Incoming video call').waitFor();
+              await press(screen, 'Request audio only');
+              await button(b, 'Answer with audio on TV').waitFor();
+              for (const p of [a, b])
+                assert.equal(
+                  await p.evaluate(() =>
+                    window.pc.getSenders().some((s) => s.track),
+                  ),
+                  false,
+                );
+              await button(b, 'Answer with audio on TV').click();
+              await screen.getByText(/Audio call · Mic on/).waitFor();
+              await press(screen, 'Mute');
+              await screen.getByText(/Audio call · Muted/).waitFor();
+              const observations = {
+                windowsWithSession: Number(
+                  await screen.evaluate(
+                    () => !!(window.opener || sessionStorage.getItem('home')),
+                  ),
+                ),
+                alerts: await b.evaluate(() => window.alerts.length),
+                tracks: await b.evaluate(() =>
+                  window.pc
+                    .getSenders()
+                    .flatMap(({ track }) =>
+                      track ? [[track.kind, track.enabled]] : [],
+                    ),
+                ),
+              };
+              assert.deepEqual(observations.tracks, [['audio', false]]);
+              await press(screen, 'End call');
+              if (!screen.isClosed()) await screen.waitForEvent('close');
+              for (const p of [a, b]) await button(p, 'Audio call').waitFor();
+              t.diagnostic(
+                'VISIT_SCREEN ' +
+                  JSON.stringify({
+                    ...observations,
+                    closed: screen.isClosed(),
+                  }),
+              );
+            }
             await button(a, 'Leave visit').click();
           }
           await a.getByRole('button', { name: 'Visit', exact: true }).click();

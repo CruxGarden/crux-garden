@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { CallScreen, openScreen } from './CallScreen';
+import { CallScreen, openScreen, isOpen, type Display } from './CallScreen';
 declare const __TV_PROBE__: boolean;
 
 type Link = {
   saved?: boolean;
+  display?: Display;
   tv?: boolean;
   supportsVoiceOnly?: boolean;
   channel: RTCDataChannel;
@@ -75,11 +76,16 @@ export function PeerCall({
   video,
   tv,
   saved,
+  display,
   supportsVoiceOnly,
 }: Link) {
   const [prepared, setPrepared] = useState<
-    ReturnType<typeof openScreen> & { deadline: number }
-  >();
+    (Display & { deadline: number }) | undefined
+  >(() =>
+    display && saved && isOpen(display)
+      ? { ...display, deadline: Date.now() + 60000 }
+      : undefined,
+  );
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
@@ -319,16 +325,18 @@ export function PeerCall({
       finish('Call ended.', active.phase === 'incoming' ? 'decline' : 'end');
   }
 
+  // The display has a shorter lifetime than a call arriving late in
+  // that window. Give the invitation back to the owner on its own clock.
+  function detachDisplay(message: string) {
+    if (current.current && current.current.phase !== 'incoming') return;
+    setPrepared(undefined);
+    setNotice(message);
+  }
+
   useEffect(() => {
     if (!prepared) return;
     const timer = window.setTimeout(
-      () => {
-        const active = current.current;
-        if (!active || active.phase === 'incoming') {
-          closeDisplay();
-          setNotice('TV request expired.');
-        }
-      },
+      () => detachDisplay('TV request expired.'),
       Math.max(0, prepared.deadline - Date.now()),
     );
     return () => clearTimeout(timer);
@@ -448,6 +456,14 @@ export function PeerCall({
               </button>
             </details>
           )}
+          {prepared && call?.phase === 'incoming' && (
+            <button
+              type="button"
+              onClick={() => detachDisplay('TV window closed.')}
+            >
+              Continue on computer
+            </button>
+          )}
           {(prepared || (remote && mic && call?.phase === 'connected')) && (
             <CallScreen
               initial={prepared}
@@ -463,10 +479,9 @@ export function PeerCall({
                         if (!prepared || current.current !== call) return;
                         if (
                           Date.now() >= prepared.deadline ||
-                          prepared.screen.closed
+                          !isOpen(prepared)
                         ) {
-                          closeDisplay();
-                          setNotice('TV request expired.');
+                          detachDisplay('TV request expired.');
                           return;
                         }
                         if (!call) ring(kind);

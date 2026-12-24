@@ -2068,6 +2068,52 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvCatalogDuringOpen_data() {
+            return [{tag:"Steam moves after installation",moved:true},
+                    {tag:"Steam disappears while installing",pending:true},
+                    {tag:"Jellyfin removed while entering approval",approved:true}]
+        }
+        function test_tvCatalogDuringOpen(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                if (data.approved) session.held="jellyfin"
+                else {
+                    session.installingClient="steam"
+                    tv()
+                    panel.choose(3)
+                    keyClick(Qt.Key_Back)
+                    tryCompare(panel,"visible",false)
+                    if (!data.pending) session.finishInstall(true)
+                }
+                root.television=true
+                root.systemStill=false
+                sourceTile.forceActiveFocus()
+                panel.present(data.approved ? "films" : "games",sourceTile)
+                verify(panel.visible && !panel.opened)
+                compare(panel.client,data.approved ? "jellyfin" : "steam")
+                compare(panel.status,data.approved ? "approved" : data.pending ? "installing" : "ready")
+                root.gardenNavPartners={games:data.moved ? ["gog","gogLibrary","steam","retroarch"] :
+                                                            ["gog","gogLibrary","heroic","retroarch"]}
+                if (data.moved) {
+                    tryCompare(panel,"opened",true)
+                    compare(panel.current,2)
+                    focused("companion_steam")
+                    keyClick(Qt.Key_Right)
+                    focused("companionOpen")
+                    compare(control("companionOpen").text,"Open Steam")
+                } else {
+                    tryCompare(panel,"visible",false,1000)
+                    tryCompare(sourceTile,"activeFocus",true)
+                    compare(session.client,"")
+                    if (data.pending) compare(session.installingClient,"steam")
+                }
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally {
+                root.systemStill=true
+                root.gardenNavPartners=original
+            }
+        }
         function test_tvMovingLauncher_data() {
             return [{tag:"Open",focus:"companionOpen"},
                     {tag:"launcher row",focus:"companion_steam",row:true},

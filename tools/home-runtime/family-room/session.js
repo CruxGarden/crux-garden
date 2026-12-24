@@ -1,4 +1,4 @@
-import { connectMedia, setStreamMuted } from './media.js';
+import { connectMedia, setStreamMuted, setVideoPaused } from './media.js';
 import { connectDirect } from './mesh.js';
 
 // One participant, one capture lifetime, at most one audible route.
@@ -212,7 +212,8 @@ export function session(invitation, update, control, requestReturn) {
         deadline = setTimeout(() => leave('Connection closed'), 5000);
         pending?.controller.abort();
         pending = null;
-        setStreamMuted(source.stream, state.muted, true);
+        setStreamMuted(source.stream, true);
+        setVideoPaused(source.stream, true);
         patch({
           status: 'Reconnecting · Media paused',
           changing: true,
@@ -266,6 +267,7 @@ export function session(invitation, update, control, requestReturn) {
           deadline = null;
           if (!msg.keptEpoch) reset();
           setStreamMuted(source.stream, state.muted);
+          setVideoPaused(source.stream, state.videoPaused);
           patch({
             status: current ? 'Connected' : 'Reconnecting',
             changing: !current,
@@ -352,7 +354,8 @@ export function session(invitation, update, control, requestReturn) {
     join(capture, policy, allowBackup = false, microphone = false) {
       if (ended || source || !state.id) return;
       source = capture(state.id);
-      const video = source.stream.getVideoTracks().length > 0;
+      const camera = source.stream.getVideoTracks()[0];
+      const video = !!camera;
       watchControl();
       const muted = microphone !== true;
       setStreamMuted(source.stream, muted);
@@ -360,6 +363,7 @@ export function session(invitation, update, control, requestReturn) {
       patch({
         stream: source.stream,
         muted,
+        videoPaused: video && !camera.enabled,
         status: 'Joining',
         changing: true,
       });
@@ -411,8 +415,21 @@ export function session(invitation, update, control, requestReturn) {
       if (ended || !source || (deadline && state.muted)) return;
       const muted = !state.muted;
       if (!muted) source.enableAudio();
-      setStreamMuted(source.stream, muted, !!deadline);
+      setStreamMuted(source.stream, muted);
       patch({ muted });
+    },
+    toggleVideo() {
+      // During an interruption the person may opt out of automatic
+      // resumption. They cannot turn the video back on until control returns.
+      if (
+        ended ||
+        !source?.stream.getVideoTracks().length ||
+        (deadline && state.videoPaused)
+      )
+        return;
+      const videoPaused = !state.videoPaused;
+      setVideoPaused(source.stream, videoPaused);
+      patch({ videoPaused });
     },
     leave,
     ask() {

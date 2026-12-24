@@ -56,7 +56,7 @@ In your computer’s display settings, extend the desktop to the TV. Mirroring w
 
 1. In your personal Home browser, [reconnect with the person](#save-a-contact) and compare the digits. Choose **Call on a TV → Prepare TV call**. Move the new window onto the TV.
 2. With that window focused, request audio or video. You can also decline an incoming call or ask for audio only if both Homes support it.
-3. On the computer, check the person and the microphone or camera request. Approve within one minute of opening the window. Otherwise choose **Close TV window** or **Decline call**. Closing the window or letting the minute expire also declines a pending incoming call. The TV cannot start capture by itself. Prepare a fresh window for each call.
+3. On the computer, check the person and the microphone or camera request. Approve within one minute or choose **Continue on computer** to answer privately. If the minute runs out, you can still answer a pending invitation on your computer until that call expires. **Decline call** or closing the TV window during an incoming call turns it down. The TV cannot start capture by itself. Prepare a fresh window for each call.
 
 **During any call** you can also choose **Second screen → Open call window** on the computer. Move the window onto the TV. Choose **Full screen** if available. Select the TV as your computer’s sound output for TV speakers.
 
@@ -95,6 +95,16 @@ If you’ve [set up Meet now](#meet-now) together, you can take turns instead of
 4. Compare the eight digits on both screens and choose **Numbers match** to start chatting. Accepting a visit leaves the microphone and camera off. Each file or call needs another choice.
 
 Both buttons contact the family server. Its operator can see network addresses and timing. Home only sends connection codes for this request after acceptance. There’s no always-on listener. If the request expires or either browser sleeps, start again.
+
+### Receive a visit request on a connected TV
+
+Use a TV as an extended display. Keep the personal Home window on your private screen.
+
+1. After choosing **Allow one request**, open **Visit on a TV → Show request on TV**. Move the new window onto your TV. Closing this window while waiting leaves the private request open.
+2. When **Incoming visit request** appears, use the arrows and OK to **Decline visit** or **Ask owner**. Only the computer shows who is asking. Accept and compare numbers there.
+3. After both people confirm, the same TV window lets you request [one audio or video call](#show-a-call-on-a-connected-tv). The owner has one minute from confirmation to authorize it. Contacts, chat and files stay on the private screen.
+
+This uses the computer’s browser and devices. A standalone Crux Garden OS TV cannot yet receive these requests.
 
 ### Try two different networks
 

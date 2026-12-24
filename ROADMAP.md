@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 24 · [Receive a request on a connected TV](apps/home-desktop/README.md#receive-a-visit-request-on-a-connected-tv).** In a personal Home browser choose **Allow one request → Visit on a TV → Show request on TV**. A viewer can decline or ask the owner. Only the private window can accept, compare numbers and approve a call. Keep the same display through verification, ask for an audio-only answer, mute and hang up. **Continue on computer** and TV timeout leave a still-current invitation available privately. This requires a second display on the same computer.
+
+**Reliability.** The [group trial](tools/home-runtime/family-room/README.md) keeps microphone mute and camera pause independent through control loss and host changes. In Home, the TV launcher follows a selected client if its row moves during the opening animation. Fedora’s opt-in Calendar handoff checks deadlines again after waiting for a lock and publishing the schedule.
+
 **December 24 · [Ask to visit](apps/home-desktop/README.md#ask-to-visit).** In the personal Home browser, a saved contact can now allow one request for up to five minutes. The other person asks, the recipient decides and both compare digits. The receiving panel stays open. A silent, optional browser alert omits names and messages. Both Homes need the same private family meeting server. A second file offer can wait while the recipient saves the first. Each file still needs approval.
 
 **TV and reminders.** Holding Return no longer scrolls the owner’s cancellation instructions off screen during a TV installation request. When registering Mac Calendar alerts on quit, Home rechecks each deadline after a pause and skips old or overlapping alerts.
@@ -1740,6 +1744,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-4 verified for the personal web client.** The [published Parity check](tools/parity/README.md#check-garden-visits) measures a return visit with a controller on an extended display. The test restarts both local Homes, verifies private approval, moves from a visit request to one call and checks the actual sender at mute. The separate three-person trial kept audio quiet and video black at both receivers through a change of host. AC-garden-visits-2 and AC-garden-visits-3 remain open. A standalone OS TV, independent internet connections and installed group calling need their own evidence.
 
 **December 24 · [One request per wait](docs/adr/0114-garden-visits.md#decision).** A saved person can ask to visit while the receiving owner waits. Tested the personal browser flow with separate local services and temporary profiles. It preserves private confirmation, chat, separate call permission and approved relay choice. No incoming requests while closed. AC-garden-visits-2 and AC-garden-visits-3 remain open for independent household and living-room use. Group calling remains an isolated trial.
 

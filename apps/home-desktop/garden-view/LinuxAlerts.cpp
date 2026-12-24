@@ -48,34 +48,35 @@ QuitAlerts::~QuitAlerts() {
     if (ownerReady && !reclaimed && retries>0) cancelPending(300);
 }
 
+static bool startCalendarTimer(const QString &token,const QList<qint64> &wakeups) {
+    QStringList args={"--user","--quiet","--no-block","--collect","--unit="+unit(token),
+        "--timer-property=AccuracySec=1s","--timer-property=RemainAfterElapse=no"};
+    for (const auto stamp:wakeups) {
+        args << "--on-calendar="+QDateTime::fromSecsSinceEpoch(stamp,QTimeZone::UTC)
+            .toString("yyyy-MM-dd HH:mm:ss 'UTC'");
+    }
+    args << helper << token;
+    QProcess runner;
+    runner.start("/usr/bin/systemd-run",args);
+    if (!runner.waitForFinished(registrationTimeoutMs) ||
+        runner.exitStatus()!=QProcess::NormalExit || runner.exitCode()!=0) {
+        if (runner.state()!=QProcess::NotRunning) runner.kill();
+        return false;
+    }
+    return true;
+}
+
 void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
     if (!ownerReady) return;
     // The event loop has stopped. Finish any outstanding cancellation now,
     // including an explicit replacement with an empty plan.
     retry.stop();
     retries=0; // The destructor must leave a replacement plan alone.
+    const bool alreadyReclaimed=reclaimed;
     if (!reclaimed) reclaimed=cancelPending(300);
     const auto path=marker();
     if (path.isEmpty() || schedule.wakeups.isEmpty()) return;
-    Plan plan{QUuid::createUuid().toString(QUuid::Id128),sound,schedule.deadlines};
-    QStringList args={"--user","--quiet","--no-block","--collect","--unit="+unit(plan.token),
-        "--timer-property=AccuracySec=1s","--timer-property=RemainAfterElapse=no"};
-    for (const auto stamp:schedule.wakeups) {
-        args << "--on-calendar="+QDateTime::fromSecsSinceEpoch(stamp,QTimeZone::UTC)
-            .toString("yyyy-MM-dd HH:mm:ss 'UTC'");
-    }
-    args << helper << plan.token;
-    QLockFile lock(path+".lock");
-    if (!lock.tryLock(300) || !plan.save(path)) {
-        qWarning("Could not reserve Calendar alerts");
-        return;
-    }
-    QProcess runner;
-    runner.start("/usr/bin/systemd-run",args);
-    if (!runner.waitForFinished(registrationTimeoutMs) ||
-        runner.exitStatus()!=QProcess::NormalExit || runner.exitCode()!=0) {
-        if (runner.state()!=QProcess::NotRunning) runner.kill();
-        QFile::remove(path);
+    if (!registerTimer(path,schedule.deadlines,sound,alreadyReclaimed,
+                       QDateTime::currentSecsSinceEpoch,startCalendarTimer))
         qWarning("Could not schedule Calendar alerts");
-    }
 }

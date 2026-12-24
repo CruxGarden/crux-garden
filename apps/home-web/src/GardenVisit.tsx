@@ -1,5 +1,5 @@
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   GardenPeer,
   codeLimit,
@@ -21,6 +21,7 @@ import {
   type Contact,
   type ContactState,
 } from './VisitContacts';
+import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -80,6 +81,8 @@ export function Visit({
   const [event, set] = useState<VisitEvent | { state: 'choose' | 'history' }>({
     state: 'choose',
   });
+  const [display, setDisplay] = useState<Display>();
+  useLayoutEffect(() => () => closeScreen(display), [display]);
   const [removing, setRemoving] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [input, change] = useState('');
@@ -121,6 +124,7 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    setDisplay(undefined);
     peer.current?.close();
     peer.current = null;
     select(undefined);
@@ -204,6 +208,10 @@ export function Visit({
           ? 'Ask for a new invitation sent from Saved contacts.'
           : '';
   const ready = event.state === 'connected' && active;
+  useLayoutEffect(() => {
+    if (display && ((first && !requesting) || event.state === 'error'))
+      setDisplay(undefined);
+  }, [display, first, requesting, event.state]);
   useEffect(() => {
     if (!ready || !active) return;
     let current = true;
@@ -354,6 +362,8 @@ export function Visit({
                 token={token}
                 contact={selected}
                 busy={setRequesting}
+                display={display}
+                setDisplay={setDisplay}
                 canStart={() => relaySelection() !== null}
                 connect={(arrival) => start(undefined, true, arrival)}
               />
@@ -457,6 +467,29 @@ export function Visit({
             Saved conversations
           </button>
         )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        display &&
+        !first &&
+        !ready &&
+        event.state !== 'error' && (
+          <>
+            <VisitScreen
+              view={display}
+              stage={
+                event.state === 'compare'
+                  ? 'compare'
+                  : event.state === 'waiting'
+                    ? 'confirming'
+                    : 'connecting'
+              }
+              close={() => setDisplay(undefined)}
+            />
+            <button type="button" onClick={() => setDisplay(undefined)}>
+              Close TV window
+            </button>
+          </>
+        )}
       {event.state === 'meeting' && (
         <>
           <p role="status">
@@ -520,6 +553,7 @@ export function Visit({
       {ready && (
         <PeerCall
           saved={!!selected && !!token}
+          display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
           supportsVoiceOnly={active.supportsVoiceOnly}
           channel={active.calls}

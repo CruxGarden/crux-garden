@@ -1,5 +1,7 @@
 import {
   ConnectionState,
+  LocalAudioTrack,
+  LocalVideoTrack,
   LogLevel,
   Room,
   RoomEvent,
@@ -11,27 +13,19 @@ import {
 // (including any credentials in signaling errors) out of its console.
 setLogLevel(LogLevel.silent);
 
-// A replacement room may still be connecting when the person presses Mute.
-// Publish clones so disconnecting either room can never stop the other's
-// devices. Apply mic changes synchronously to all copies including pending ones.
+// The source feeds direct peers. Each hosted route has its own clone,
+// including any replacement being negotiated. Apply each choice to all
+// of them synchronously without changing the other choice.
 const copies = new WeakMap();
-const pausedCameras = new WeakSet();
 
-export function setStreamMuted(stream, muted, suspended = false) {
-  // Pause the source and every published copy together during control loss.
-  // Only the tracks the participant already chose can be resumed.
-  for (const source of [stream, ...(copies.get(stream) ?? [])]) {
-    for (const track of source.getAudioTracks())
-      track.enabled = !muted && !suspended;
-    for (const track of source.getVideoTracks()) {
-      if (suspended && track.enabled) {
-        pausedCameras.add(track);
-        track.enabled = false;
-      } else if (!suspended && pausedCameras.delete(track)) {
-        track.enabled = true;
-      }
-    }
-  }
+export function setStreamMuted(stream, muted) {
+  for (const source of [stream, ...(copies.get(stream) ?? [])])
+    for (const track of source.getAudioTracks()) track.enabled = !muted;
+}
+
+export function setVideoPaused(stream, paused) {
+  for (const source of [stream, ...(copies.get(stream) ?? [])])
+    for (const track of source.getVideoTracks()) track.enabled = !paused;
 }
 
 export async function receivingRtp(receiver) {
@@ -160,6 +154,17 @@ export async function connectMedia({
   signal?.addEventListener('abort', close, { once: true });
 
   try {
+    // LiveKit initializes enabled from isMuted asynchronously. Seed the
+    // wrapper before initialization so a disabled clone stays disabled
+    // throughout the handshake, even before it has a sender.
+    const tracks = local.getTracks().map((track) => {
+      const wrapper =
+        track.kind === 'audio'
+          ? new LocalAudioTrack(track)
+          : new LocalVideoTrack(track);
+      wrapper.isMuted = !track.enabled;
+      return wrapper;
+    });
     await room.connect(url, token, {
       rtcConfig: { iceServers: [] },
       autoSubscribe: true,
@@ -168,8 +173,15 @@ export async function connectMedia({
       peerConnectionTimeout: 8000,
     });
     if (!connected()) throw new Error();
+    // Publish the usual continuous tracks (silence or black frames when
+    // disabled). Account for any new choices made during the handshake.
+    for (const track of tracks) {
+      track.isMuted = false;
+      track.mediaStreamTrack.enabled =
+        track.kind === 'audio' ? mic.enabled : camera.enabled;
+    }
     await Promise.all(
-      local.getTracks().map((track) =>
+      tracks.map((track) =>
         room.localParticipant.publishTrack(track, {
           source:
             track.kind === 'audio'

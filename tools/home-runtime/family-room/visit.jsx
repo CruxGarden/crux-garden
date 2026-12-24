@@ -14,7 +14,9 @@ function moveFocus(key) {
   ];
   const active = document.activeElement;
   if (!buttons.includes(active)) {
-    document.querySelector('#decline, #mute:enabled, #return, #leave')?.focus();
+    document
+      .querySelector('#decline, #mute:enabled, #video:enabled, #return, #leave')
+      ?.focus();
     return;
   }
   const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -39,7 +41,7 @@ function moveFocus(key) {
   targets[0]?.button.focus();
 }
 
-function Tile({ id, stream, remove }) {
+function Tile({ id, stream, remove, paused }) {
   const ref = useRef(null);
   const video = stream.getVideoTracks().length > 0;
   useLayoutEffect(() => {
@@ -54,6 +56,7 @@ function Tile({ id, stream, remove }) {
     <div className="tile">
       <video aria-label={id} ref={ref} playsInline autoPlay muted />
       {!video && <span>Audio only</span>}
+      {paused && <span>Video paused</span>}
       <div>
         {id}
         {remove && (
@@ -615,7 +618,7 @@ function Visit() {
             </div>
           )}
           <div className="tiles">
-            <Tile id="You" stream={view.stream} />
+            <Tile id="You" stream={view.stream} paused={view.videoPaused} />
             {view.peers.map(([id, stream]) => (
               <Tile
                 key={id}
@@ -638,6 +641,16 @@ function Visit() {
             >
               {view.muted ? 'Unmute' : 'Mute'}
             </button>
+            {view.stream.getVideoTracks().length > 0 && (
+              <button
+                id="video"
+                disabled={view.suspended && view.videoPaused}
+                aria-pressed={view.videoPaused}
+                onClick={() => call.toggleVideo()}
+              >
+                {view.videoPaused ? 'Resume video' : 'Pause video'}
+              </button>
+            )}
             {view.owner && (
               <button
                 id="manage"

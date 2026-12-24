@@ -60,6 +60,59 @@ int main(int argc,char **argv) {
     if (next.claim(path,99) || next.claim(path,116)!=100 || next.times.size()!=3) return 6;
     if (next.claim(path,202)!=201 || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    // Waiting for the marker lock can cross two planned wakes. If the old
+    // generation was still live, it owns everything up through takeover.
+    const auto prepared=prepareQuitSchedule({101,102,108,115},99,100);
+    for (bool retired:{true,false}) {
+        const Plan prior{plan.token,true,prepared.deadlines};
+        if (!retired && !prior.save(path)) return 59;
+        qint64 wall=110;
+        int starts=0,deliveries=0;
+        bool rang=false;
+        QString generation;
+        const auto wallClock=[&]{ return wall; };
+        const auto capture=[&](const QString &token,const QList<qint64> &wakes) {
+            ++starts;
+            generation=token;
+            const auto saved=Plan::read(path);
+            const auto expected=retired ? QList<qint64>{112,115} : QList<qint64>{115};
+            QLockFile competingWake(path+".lock");
+            return !competingWake.tryLock() && validToken(token) && token!=prior.token &&
+                saved.token==token && !saved.sound && wakes==expected &&
+                saved.times==(retired ? prepared.deadlines : QJsonArray{115});
+        };
+        if (!registerTimer(path,prepared.deadlines,false,retired,wallClock,capture) || starts!=1) return 53;
+        const auto notify=[&](bool sound){ ++deliveries; rang|=sound; };
+        for (const auto wake:{112,115}) {
+            wall=wake;
+            const auto before=deliveries;
+            deliverDue(path,prior.token,wallClock,notify);
+            if (deliveries!=before) return 61;
+            deliverDue(path,generation,wallClock,notify);
+            deliverDue(path,generation,wallClock,notify);
+            if (deliveries!=int(retired)+int(wake==115) || rang) return 54;
+        }
+        if (QFile::exists(path)) return 60;
+    }
+    // Sleep while publishing the marker. At +15 seconds the original
+    // deadline is still eligible. Later than that, leave no orphan timer.
+    for (const qint64 resume:{114,115}) {
+        int starts=0;
+        const auto suspended=[&]{ return QFile::exists(path) ? resume : qint64(100); };
+        const auto capture=[&](const QString &token,const QList<qint64> &wakes) {
+            ++starts;
+            const auto saved=Plan::read(path);
+            return saved.token==token && saved.sound && saved.times==QJsonArray{101} &&
+                   wakes==QList<qint64>{116};
+        };
+        if (!registerTimer(path,{101},true,true,suspended,capture)) return 55;
+        if (starts!=(resume==114 ? 1 : 0) || QFile::exists(path)!=(starts==1)) return 56;
+        if (starts && !QFile::remove(path)) return 57;
+    }
+    // Failed registration must not authorize a late helper.
+    if (registerTimer(path,{101},false,true,[]{ return qint64(100); },
+                      [](const QString &,const QList<qint64> &){ return false; }) ||
+        QFile::exists(path)) return 58;
     // systemd does not launch another instance while this one is
     // submitting a notification. Two crossed slots need one follow-up.
     Plan adjacent{plan.token,false,{100,101,102,300}};

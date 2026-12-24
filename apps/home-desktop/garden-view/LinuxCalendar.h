@@ -1,5 +1,6 @@
 #pragma once
 
+#include "QuitPlan.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -96,6 +97,27 @@ struct Plan {
         return latest && save(path) ? latest : 0;
     }
 };
+
+template<class Clock,class Start>
+bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
+                   bool alreadyReclaimed,Clock now,Start start) {
+    QLockFile lock(path+".lock");
+    if (!lock.tryLock(300)) return false;
+    // On a quick restart, the previous generation could still deliver
+    // while Home was waiting for the lock. Only take over future slots.
+    const auto acquired=now();
+    const auto pending=prepareQuitSchedule(deadlines,alreadyReclaimed ? 0 : acquired,acquired);
+    if (pending.deadlines.isEmpty()) return !QFile::exists(path) || QFile::remove(path);
+    Plan plan{QUuid::createUuid().toString(QUuid::Id128),sound,pending.deadlines};
+    if (!plan.save(path)) return false;
+    // Publishing the marker can span sleep. Register future wakeups against
+    // the new clock, keeping the original seconds for the helper's age check.
+    const auto wakeups=prepareQuitSchedule(plan.times,0,now()).wakeups;
+    if (wakeups.isEmpty()) return QFile::remove(path);
+    if (start(plan.token,wakeups)) return true;
+    QFile::remove(path);
+    return false;
+}
 
 template<class Clock,class Notify>
 void deliverDue(const QString &path,const QString &token,Clock now,Notify notify) {
