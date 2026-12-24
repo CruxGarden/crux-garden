@@ -1,6 +1,8 @@
+import { ConnectionHealth } from './ConnectionHealth';
 import { SaveVisit, VisitHistory, type Line } from './VisitHistory';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  discoveryServer,
   GardenPeer,
   codeLimit,
   visitCode,
@@ -11,7 +13,6 @@ import {
 } from './gardenPeer';
 import { PeerFiles, type FileDestination } from './PeerFiles';
 import {
-  contactRequest,
   ContactSession,
   VisitRequest,
   type Arrival,
@@ -26,11 +27,7 @@ import { watchController } from './visitController';
 import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
-import {
-  FamilyConnection,
-  connection,
-  type RelayPass,
-} from './FamilyConnection';
+import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -121,6 +118,13 @@ export function Visit({
   const [contactState, setContactState] = useState<ContactState>();
   const [pass, choosePass] = useState<RelayPass>();
   const setupRequest = useRef<AbortController | undefined>(undefined);
+  const [directOnly, setDirectOnly] = useState(false);
+  const [helper, setHelper] = useState('');
+  function changeDirect(enabled: boolean) {
+    setDirectOnly(enabled);
+    setHelper('');
+    enableRelay(false);
+  }
   const family = useFamilyRelay(false);
   const { useRelay, enableRelay } = family;
   const [interruption, announce] = useState('');
@@ -177,13 +181,13 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    changeDirect(false);
     setupRequest.current?.abort();
     choosePass(undefined);
     setDisplay(undefined);
     peer.current?.close();
     peer.current = null;
     select(undefined);
-    enableRelay(false);
     setContactState(undefined);
     change('');
     copy('');
@@ -194,7 +198,19 @@ export function Visit({
     set({ state: 'choose' });
   }
   function relaySelection() {
-    if (selected?.relay || pass) return undefined;
+    if (directOnly && helper.trim()) {
+      try {
+        discoveryServer(helper.trim());
+      } catch {
+        set({
+          state: 'error',
+          value:
+            'Use one STUN address with a host and port, or leave the address helper blank.',
+        });
+        return null;
+      }
+    }
+    if (directOnly || selected?.relay || pass) return undefined;
     const relay = family.read();
     if (relay === null) {
       set({
@@ -224,24 +240,12 @@ export function Visit({
     if (
       (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
       token &&
+      !directOnly &&
       (selected?.relay || pass)
     ) {
       try {
-        const saved = selected?.relay;
-        const config =
-          pass ??
-          (await contactRequest<RelayPass>(
-            token,
-            { op: 'useRelay', id: selected!.id, setup: saved!.setup },
-            AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
-          ));
+        relay = await loadPass(token, selected, pass, request.signal);
         if (request.signal.aborted) return;
-        if (
-          saved &&
-          (config.address !== saved.address || config.expires !== saved.expires)
-        )
-          throw Error();
-        relay = connection(config);
       } catch {
         if (!request.signal.aborted)
           set({
@@ -265,6 +269,8 @@ export function Visit({
         (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
           ? new ContactSession(token, selected, setContactState, arrival)
           : undefined,
+        directOnly,
+        directOnly ? helper.trim() : '',
       );
       peer.current = active;
       if (meeting) void active.meet();
@@ -389,7 +395,7 @@ export function Visit({
                       select(person);
                     }}
                   />
-                  {!useRelay && !pass && !code && (
+                  {!directOnly && !useRelay && !pass && !code && (
                     <button onClick={() => set({ state: 'groups' })}>
                       Groups
                     </button>
@@ -398,6 +404,7 @@ export function Visit({
               ))}
             {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
               token &&
+              !directOnly &&
               !useRelay && (
                 <FamilyConnection
                   key={selected?.id ?? 'new'}
@@ -408,7 +415,49 @@ export function Visit({
                   choose={choosePass}
                 />
               )}
-            {!selected?.relay && !pass && family.fields}
+            {!directOnly && !selected?.relay && !pass && family.fields}
+            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+              token &&
+              !requesting && (
+                <>
+                  <ConnectionHealth
+                    key={JSON.stringify([
+                      selected?.id,
+                      selected?.relay?.setup,
+                      pass?.user,
+                    ])}
+                    relay={
+                      !directOnly && (selected?.relay || pass)
+                        ? (signal) => loadPass(token, selected, pass, signal)
+                        : undefined
+                    }
+                    address={
+                      !directOnly
+                        ? (selected?.relay?.address ?? pass?.address)
+                        : undefined
+                    }
+                    directOnly={directOnly}
+                    changeDirect={changeDirect}
+                    helper={helper}
+                    setHelper={setHelper}
+                  />
+                  {directOnly && (
+                    <p role="status">
+                      Direct only for this visit. Both Homes must skip their
+                      relays.{' '}
+                      {helper.trim() && (
+                        <>
+                          Address helper for this visit ·{' '}
+                          <bdi>{helper.trim()}</bdi>{' '}
+                        </>
+                      )}
+                      <button onClick={() => changeDirect(false)}>
+                        Use normal settings
+                      </button>
+                    </p>
+                  )}
+                </>
+              )}
             {selected?.meeting && !removing && !code && (
               <>
                 <p>
@@ -498,6 +547,9 @@ export function Visit({
             </button>
           )}
           <span role="status">{copied}</span>
+          {active?.discoveryResult && (
+            <p role="status">{active.discoveryResult}</p>
+          )}
           {(event.state === 'invite' || event.state === 'reply') &&
             event.relayUnavailable && (
               <>
@@ -630,6 +682,20 @@ export function Visit({
           )}
           <button onClick={startOver}>Start over</button>
         </>
+      )}
+      {ready && !interruption && route && (
+        <details>
+          <summary>Connection health</summary>
+          <p>
+            {route === 'Direct'
+              ? 'These two Homes are connected directly. No relay is needed for this visit.'
+              : 'This visit uses a relay. To find out if you can skip it, choose Direct only on both Homes for a new visit.'}
+          </p>
+          <p>
+            This result applies to this connection. It can change on another
+            network.
+          </p>
+        </details>
       )}
       {ready && selected && (
         <p>

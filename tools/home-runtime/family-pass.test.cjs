@@ -30,6 +30,19 @@ function cli(...args) {
   );
 }
 
+test('a short family pass lasts ten minutes and can be revoked early', (t) => {
+  const { grants, output } = fixture(t);
+  const now = Math.floor(Date.now() / 1000);
+  const id = familyPass(['issue-short', grants, loopback, output]);
+  const expires = read(output).expires;
+  assert.ok(
+    expires >= now + 600 && expires <= Math.floor(Date.now() / 1000) + 600,
+  );
+  assert.equal(read(path.join(grants, id + '.json')).expires, expires);
+  familyPass(['revoke', grants, id]);
+  assert.deepEqual(fs.readdirSync(grants), []);
+});
+
 test('issue separate private passes and revoke just one Home by public ID', (t) => {
   const { grants, output } = fixture(t);
   const ids = [];

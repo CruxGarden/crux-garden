@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Family relay trial
 
+**Check access from another network.** After configuring the TLS service below, use `issue-short` in place of `issue-family` to give a trusted tester a ten-minute pass. It grants normal relay access for that time. Keep the revocation ID. Have them follow [Check a connection](../../apps/home-desktop/README.md#check-a-connection) from a different network. Revoke the pass when done. A successful test verifies a return trip between two relay allocations from the tester’s browser. It cannot certify available bandwidth, all provider combinations or future availability.
+
 This is an operator tool in the source tree. Home does not install a public service. It covers a two-Home visit. [Meet now](#family-meeting-server) handles introductions separately. The [room trial](../home-runtime/family-room/README.md) forwards group media in a different process.
 
 **Isolated verification.** On macOS or Linux, use Node 22, Go, the freshly built Home runtime and Chromium from the Visit checks below. Set `HOME_RUNTIME` to the kit’s runtime folder. Run `tools/home-runtime/check-family-relay` from the repository root. It builds a private loopback server, issues different grants to two Homes, suppresses direct candidates in the test browser, exercises a visit, then verifies a saved connection after restart. It deletes the temporary grants and stops the server on exit.

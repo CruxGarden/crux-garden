@@ -83,7 +83,7 @@ function familyPass(args) {
     return;
   }
   check(
-    (action === 'issue' || action === 'issue-family') &&
+    ['issue', 'issue-family', 'issue-short'].includes(action) &&
       args.length === 4 &&
       validRelay(value),
   );
@@ -96,11 +96,14 @@ function familyPass(args) {
   }
   privateFolder(grants);
 
-  const days = action === 'issue-family' ? 90 : 1;
+  const seconds =
+    action === 'issue-short'
+      ? 600
+      : (action === 'issue-family' ? 90 : 1) * 86400;
   const grant = {
     user: randomBytes(16).toString('hex'),
     credential: randomBytes(32).toString('hex'),
-    expires: Math.floor(Date.now() / 1000) + days * 86400,
+    expires: Math.floor(Date.now() / 1000) + seconds,
   };
   const created = [];
   try {
@@ -131,6 +134,7 @@ if (require.main === module) {
     // Never echo an argument, private path, grant contents or filesystem error.
     console.error(
       'Could not change the family relay pass. Use absolute paths and private folders (0700).\n' +
+        '  issue-short <grant folder> turns:hostname:port <new pass file>   (10 minutes)\n' +
         '  issue <grant folder> turns:hostname:port <new pass file>         (24 hours)\n' +
         '  issue-family <grant folder> turns:hostname:port <new pass file>  (90 days)\n' +
         '  revoke <grant folder> <grant ID>\n' +

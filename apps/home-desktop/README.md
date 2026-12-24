@@ -206,7 +206,20 @@ For a TV running a **different browser profile on this same computer**, you can 
 3. The TV shows only that someone is asking. Use the arrows and OK to choose **Decline visit** or **Ask owner**. Only the private window can accept, compare numbers and authorize media.
 4. **Revoke TV link** disconnects just the display. While still waiting you can issue a new link. **Cancel request** stops the whole wait. An expired link, a reload or the owner’s decision ends TV access.
 
+### Check a connection
+
+Open **Apps → Visit family → Connection health** on a personal Home. In the local browser choose **Visit → Connection health**.
+
+- **Check this device** sends test data between two connections in this browser. It uses no outside server, files, microphone or camera. It cannot check another household.
+- **Direct only for this visit** skips even a remembered relay. Choose it on both Homes. On the same local network, leave the address helper blank and exchange codes privately. An internet connection is unnecessary if the devices can communicate locally and you can exchange the codes offline. Guest Wi-Fi may isolate devices.
+- On different networks you can enter a trusted STUN server such as `stun:family.example.org:3478` in **Address helper**. Replace the example with a working address. That server learns your internet address when you start the visit. It suggests an address for the other person to try. It carries no call, chat or files. Leave it blank to skip this step. Both Homes still need to exchange codes and compare the digits.
+- **Connected · Direct** confirms those two Homes have a direct path right now. **Via relay** tells you which path the visit is using. To compare, try a fresh direct-only visit. **Use normal settings** restores the usual options. Switching modes keeps any saved pass.
+
+**Can my home host a relay?** If you already run one, give a trusted person on a different network a [short pass](../../tools/parity/README.md#family-relay-trial). Have them choose **Use a family pass → Use for this visit → Connection health → Test family relay**. The test sends a small message through your server and checks for a reply. A pass on their network shows they can use your relay from there. A pass on your Wi-Fi alone leaves outside access unknown. A failure could mean an expired pass, server trouble or a network restriction. Home never opens a router port or starts a relay during a check.
+
 ### Use a family pass
+
+You can [check the connection](#check-a-connection) with a pass before you call.
 
 If your family has set up a relay, you can use it for a visit between two personal Homes without typing a server address, username or password. A relay is a computer that forwards encrypted traffic if the two Homes cannot talk directly. Each person needs a different private pass from the [same family relay](../../tools/parity/README.md#family-relay-trial).
 
@@ -223,7 +236,7 @@ This is a two-person preview. Starting a visit still requires two active Homes. 
 
 Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. A saved person must allow a request in advance. A closed Home or standalone TV cannot receive it.
 
-1. Try the steps above with **Family relay** off. If both screens show **Connected · Direct**, check messages, a small file and a call. This can fail when routers block a direct path.
+1. Choose **Direct only for this visit** on both Homes. Use the [connection check](#check-a-connection) first if needed. If both screens show **Connected · Direct**, check messages, a small file and a call. This can fail when routers block a direct path.
 2. If you have a reachable TURN server that your family runs or trusts, open **Family relay** on each computer before creating or joining a fresh invitation. Enable it for this visit. Each person enters their own server address, user and password locally. Never send a Home address bar, relay password or screenshot of a code to a public channel.
 3. A plain `turn:` address without a transport tries UDP and TCP on the same server. An explicit `?transport=udp` or `?transport=tcp` limits that choice. Home uses a `turns:` address as entered. If the server supplies no route, the code may still work directly. **Start over** closes this attempt and clears the relay fields.
 4. Allow up to 30 seconds after **Connect**. Compare the digits again. Check **Direct** or **Via relay** on both screens. Send a message each way, decline one file, accept another and try both audio and video. End the call and leave the visit.

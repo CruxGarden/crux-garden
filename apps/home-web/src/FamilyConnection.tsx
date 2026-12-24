@@ -46,6 +46,27 @@ export function connection(pass: RelayPass): RTCIceServer {
   };
 }
 
+export async function loadPass(
+  token: string,
+  selected: Contact | undefined,
+  pass: RelayPass | undefined,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  if (pass && !selected?.relay) return connection(pass);
+  const saved = selected?.relay;
+  if (!selected || !saved || pass) throw Error();
+  const config = await contactRequest<RelayPass>(
+    token,
+    { op: 'useRelay', id: selected.id, setup: saved.setup },
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  );
+  signal.throwIfAborted();
+  if (config.address !== saved.address || config.expires !== saved.expires)
+    throw Error();
+  return connection(config);
+}
+
 export function FamilyConnection({
   token,
   contact,

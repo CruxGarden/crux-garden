@@ -48,7 +48,7 @@ async function setup(t, prepare) {
         super.close();
       }
     };
-    window.makePeer = (relay, contacts) => {
+    window.makePeer = (relay, contacts, directOnly, helper) => {
       const events = [],
         notices = [];
       const peer = new visit.GardenPeer(
@@ -56,6 +56,8 @@ async function setup(t, prepare) {
         relay,
         (notice) => notices.push(notice),
         contacts,
+        directOnly,
+        helper,
       );
       return { peer, events, notices, pc };
     };
@@ -119,6 +121,102 @@ test('only an unrestricted TURN address adds both paths to the same relay', asyn
     'turn:user@example.test',
     'stun:example.test',
   ]) assert.deepEqual(await urls(invalid), []);
+});
+
+test('connection checks release both transports on cancel, timeout and a failed second constructor', async t=>{
+  const page=await setup(t);
+  const code=buildSync({
+    entryPoints: [join(__dirname, '../../apps/home-web/src/connectionCheck.ts')],
+    bundle:true,globalName:'health',write:false,
+  }).outputFiles[0].text;
+  await page.addScriptTag({content:code});
+  await page.evaluate(()=>{
+    window.openCount=0;
+    window.RTCPeerConnection=class {
+      constructor(){
+        if(openCount===1 && window.failSecond) throw Error();
+        openCount++;
+      }
+      createDataChannel(){return {}}
+      setLocalDescription(){return new Promise(()=>{})}
+      close(){openCount--}
+    };
+    window.tryCheck=()=>{
+      window.cancel=new AbortController();
+      window.outcome=health.checkConnection(cancel.signal).then(()=>false,()=>true);
+    };
+    tryCheck();
+    cancel.abort();
+  });
+  assert.deepEqual(await page.evaluate(async()=>[await outcome,openCount]),[true,0]);
+  await page.evaluate(()=>tryCheck());
+  await page.clock.fastForward(8100);
+  assert.deepEqual(await page.evaluate(async()=>[await outcome,openCount]),[true,0]);
+  await page.evaluate(()=>{window.failSecond=true;tryCheck()});
+  assert.deepEqual(await page.evaluate(async()=>[await outcome,openCount]),[true,0]);
+});
+
+test('optional discovery gives a direct visit a mapped address without a forwarding service', async t => {
+  const socket = createSocket('udp4');
+  await new Promise(resolve=>socket.bind(0,'127.0.0.1',resolve));
+  t.after(()=>socket.close());
+  let count=0;
+  // A loopback-only fixture reports a documentation address. The two peers
+  // still use the working local path. No Internet reachability is inferred.
+  socket.on('message',(packet,remote)=>{
+    if (packet.length < 20 || packet.readUInt16BE() !== 1 || remote.address!=='127.0.0.1') return;
+    count++;
+    const reply=Buffer.alloc(32);
+    packet.copy(reply,0,0,20);
+    reply.writeUInt16BE(0x0101);
+    reply.writeUInt16BE(12,2);
+    reply.writeUInt16BE(0x0020,20);
+    reply.writeUInt16BE(8,22);
+    reply[25]=1;
+    reply.writeUInt16BE(remote.port ^ 0x2112,26);
+    reply.writeUInt32BE((0xc0000201 ^ 0x2112a442) >>> 0,28);
+    socket.send(reply,remote.port,'127.0.0.1');
+  });
+  const page=await setup(t);
+  const helper='stun:127.0.0.1:'+socket.address().port;
+  await page.evaluate(async address=>{
+    window.a=makePeer(undefined,undefined,true,address);
+    await a.peer.start();
+  },helper);
+  assert.ok(count>0);
+  assert.match(await page.evaluate(()=>a.peer.discoveryResult),/found a route to try/);
+  assert.ok(await page.evaluate(s=>!atob(a.events[0].value.split('.')[1]).includes(s),helper));
+  await page.evaluate(async ()=>{
+    window.b=makePeer(undefined,undefined,true);
+    // Keep connectivity checks inside this fixture. Withhold the synthetic
+    // mapped address and let this visit use only the working local path.
+    const [prefix,raw]=a.events[0].value.split('.');
+    const offer=JSON.parse(atob(raw));
+    offer.sdp=offer.sdp.split('\r\n').filter(line=>!line.includes(' typ srflx')).join('\r\n');
+    await b.peer.start(prefix+'.'+btoa(JSON.stringify(offer)));
+  });
+  await finishPair(page);
+  assert.deepEqual(await page.evaluate(()=>b.pc.getConfiguration().iceServers),[]);
+  assert.equal(await page.evaluate(()=>a.peer.route()),'Direct');
+});
+
+test('direct-only refuses an offered relay and malformed address helpers', async t=>{
+  const page=await setup(t);
+  const result=await page.evaluate(async ()=>{
+    const bad=['turn:localhost:1','stun:a:0','stun:foo:65536','stun:user@a:1','stun:foo:1?transport=udp','stun:a:1,stun:b:2'];
+    for (const item of bad){
+      try { visit.discoveryServer(item);return false; }catch {}
+    }
+    const source=makePeer();
+    await source.peer.start();
+    const [prefix,body]=source.events[0].value.split('.');
+    const data=JSON.parse(atob(body));
+    data.sdp=data.sdp.replace(' typ host',' typ relay');
+    const other=makePeer(undefined,undefined,true);
+    await other.peer.start(prefix+'.'+btoa(JSON.stringify(data)));
+    return other.events.at(-1).value.includes('offered a relay') && other.pc.signalingState==='closed' && !other.pc.remoteDescription;
+  });
+  assert.equal(result,true);
 });
 
 test('a silent family relay does not prevent a direct visit', async (t) => {

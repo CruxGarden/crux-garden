@@ -450,6 +450,10 @@ test(
   'two personal Homes save names privately and recognize a fresh visit after restart',
   { timeout: 150000 },
   async (t) => {
+    const clients = new Map();
+    t.after(async () => {
+      await Promise.all([...clients.values()].map(closeVisitBrowser));
+    });
     const start = setup(t);
     const split = process.env.CG_SPLIT_VISIT;
     if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
@@ -466,7 +470,6 @@ test(
     // Each isolated bridge owns exactly one named browser container. A new
     // page below creates an empty context for every restarted Home. Trying to
     // launch a second container on the same side collides with the first.
-    const clients = new Map();
     async function open(id, changeNetwork) {
       const home = await start(id);
       const network = changeNetwork && split;
@@ -477,7 +480,6 @@ test(
           id === 'rowan' ? 'a' : 'b',
         );
         clients.set(id, isolated);
-        t.after(() => closeVisitBrowser(isolated));
       }
       const client = network ? clients.get(id) : browser;
       if (network) assert.equal(client.contexts().length, 0);
@@ -2100,6 +2102,12 @@ test(
   'three personal Homes review one group and separately consent to chat and calls',
   { timeout: 150000 },
   async (t) => {
+    // Node runs after hooks in registration order. Stop browser polling and
+    // drain the split-network bridge before closing any Home or its storage.
+    const browsers = [];
+    t.after(async () => {
+      await Promise.all(browsers.map(closeVisitBrowser));
+    });
     const start = setup(t);
     const homes = await Promise.all(
       ['ash', 'oak', 'elm'].map((id) => start(id)),
@@ -2121,10 +2129,8 @@ test(
     if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
     // Register cleanup before starting the next container. If one launch
     // fails, there must be no browser still starting after the test ends.
-    const browsers = [];
     for (const side of split ? ['a', 'b', 'c'] : [undefined]) {
       const client = await visitBrowser(t, split, side);
-      t.after(() => closeVisitBrowser(client));
       browsers.push(client);
     }
     const errors = [];
@@ -3498,6 +3504,18 @@ test(
     ]);
     assert(!list.items.find((x) => x.id === second.id).relay);
     assert(!JSON.stringify(list).includes(pass.credential));
+    const direct = await pick(b);
+    await direct.getByText('Connection health', { exact:true }).click();
+    await direct.getByLabel('Direct only for this visit').check();
+    assert.equal(await direct.getByRole('button',{name:'Test family relay'}).count(),0);
+    let fetched = false;
+    direct.on('request', req => {
+      if(req.postData()?.includes('useRelay')) fetched = true;
+    });
+    await direct.getByRole('button',{name:'Create invitation'}).click();
+    await direct.getByLabel('Your invitation').waitFor({timeout:10000});
+    assert.equal(fetched,false);
+    await direct.close();
     const q = await pick(b);
     await q.getByText(/Family connection ready/).waitFor();
     const use = { op: 'useRelay', id, setup: config.setup };
@@ -3512,6 +3530,10 @@ test(
     await b.api(attach);
     assert.equal((await b.request(use)).status, 409);
     assert.equal((await b.request({ ...use, op: 'removeRelay' })).status, 409);
+    await q.getByText('Connection health', { exact:true }).click();
+    await q.getByRole('button',{name:'Test family relay'}).click();
+    await q.getByText(/Relay test failed/).waitFor();
+    assert(!(await q.locator('body').innerText()).includes(pass.credential));
     await q
       .getByRole('button', { name: 'Create invitation', exact: true })
       .click();

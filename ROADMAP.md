@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Connection health](apps/home-desktop/README.md#check-a-connection).** In personal Home choose Apps → Visit family → Connection health. Check the browser, try a direct-only visit or test an approved family relay. A working local test cannot establish internet reachability. No new public service. Outside-household verification and guided hosting remain open.
+
 **December 24 · [Family passes](apps/home-desktop/README.md#use-a-family-pass).** A personal Home can now remember a private relay pass for one saved contact. Tested two isolated Homes exchanging messages, files and calls over the [family relay](tools/parity/README.md#family-relay-trial). No typed TURN credentials after setup. The operator still has to run a reachable service. This is not yet a one-button installation or a public release.
 
 **December 24 · [Pause a file transfer](apps/home-desktop/README.md#send-a-large-file).** During a large transfer either person can pause. If both pause, both must resume within 15 minutes. Tested direct and relay transfers locally. A dropped connection still requires a new offer. Also fixed incomplete TV installs and stale iPhone access during a stalled refresh. A three-person trial switched call control with unanimous approval. That switch is still a local experiment. No public release.
@@ -1776,6 +1778,12 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Network checks](docs/adr/0114-garden-visits.md#decision).** Personal two-Home visits offer a local data echo, a direct-only mode that skips saved passes, an optional address helper for that visit, and a relay-only round trip with an approved family pass. Keep manual codes usable entirely on a LAN. Show the actual selected route. Never infer that a router is incompatible from one failure.
+
+**Product direction from Daniel.** Direct peer-to-peer chat, calls and [file transfers](apps/home-desktop/README.md#send-a-large-file) should work without payment or a required central network. A family can operate its own relay. Plan a separately authorized **crux.garden relay** with subscription accounting for families without a reachable host. No hosted service is enabled. Keep optional address discovery distinct from forwarding. Explain who can see network addresses and timing. Explore a preconfigured router only after measuring different household networks, including guest Wi-Fi, IPv6 and shared ISP addresses. The router cannot control a provider’s upstream network.
+
+**Next checks.** Exchange private invitations on a LAN without internet and across two independent providers. Test a trusted STUN helper separately, then a short pass for a family relay from a different network. Record outcomes without codes, addresses or names. Prioritize one-action return visits for a saved person, an owner-guided relay setup with consent and capacity controls, and recovery after an interrupted transfer. Keep new file acceptance explicit and verify the same source before resuming.
 
 **December 24 · [Family-operated relay](docs/adr/0114-garden-visits.md#decision).** Each Home can import an individual pass once or remember it by contact. First proof with two active Homes, a real TURN process and no usable direct candidates. Existing group approval and manual relay inputs remain separate. A relay is software. It can run on a family-controlled computer that both parties can reach, including a relative’s machine with its owner’s approval. Contacts are never volunteered.
 

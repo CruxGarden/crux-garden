@@ -145,7 +145,9 @@ test(
           // Withhold unreachable direct candidates at the test boundary.
           // Both browsers still gather and choose paths with production policy.
           setRemoteDescription(description) {
-            if (!relayOnly) return super.setRemoteDescription(description);
+            // The health probe trickles its candidates and has no media.
+            if (!relayOnly || !description.sdp.includes('m=audio'))
+              return super.setRemoteDescription(description);
             const sdp = description.sdp
               .split('\r\n')
               .filter(
@@ -182,6 +184,19 @@ test(
       const a = await open(1180),
         b = await open(390);
       assert.equal(origins.size, 2);
+      const health = (page) => page.getByText('Connection health',{exact:true});
+      if (!relay) {
+        for (const page of [a,b]) {
+          await health(page).click();
+          assert.equal(await page.evaluate(() => window.probe.peers.length),0);
+          await button(page,'Check this device').click();
+          await page.getByText(/exchanged test data locally/).waitFor();
+          assert.deepEqual(await page.evaluate(() => window.probe.peers.map(p =>
+            [p.signalingState,p.getConfiguration().iceServers.length,p.getTransceivers().length])),[['closed',0,0],['closed',0,0]]);
+          assert.equal(await page.evaluate(() => window.probe.tracks.length),0);
+          await health(page).click();
+        }
+      }
       await b.getByPlaceholder('Paste invitation').fill('bad invite');
       await button(b, 'Join visit').click();
       await b.getByText(/invalid or expired/).waitFor();
@@ -200,6 +215,13 @@ test(
         assert.equal(await a.getByLabel('Relay password').count(), 0);
         assert.equal(await a.evaluate(() => window.probe.peers[0].signalingState), 'closed');
       }
+      if (!relay) {
+        for(const page of [a,b]) {
+          await health(page).click();
+          await page.getByLabel('Direct only for this visit').check();
+          await health(page).click();
+        }
+      }
       const passes = process.env.CG_PASS_FIXTURE;
       if (passes) {
         assert(relay && !split);
@@ -208,6 +230,15 @@ test(
           await page.getByLabel('Family connection pass').setInputFiles(join(passes,side+'.family-relay'));
           await button(page,'Use for this visit').click();
           await page.getByText(/Family connection ready/).waitFor();
+          await health(page).click();
+          const count = await page.evaluate(() => window.probe.peers.length);
+          await button(page,'Test family relay').click();
+          await page.getByText(/Local relay passed/).waitFor({timeout:17000});
+          assert.deepEqual(await page.evaluate(i => window.probe.peers.slice(i).map(p =>
+            [p.signalingState,p.getConfiguration().iceTransportPolicy,p.getTransceivers().length]),count),
+            [['closed','relay',0],['closed','relay',0]]);
+          assert.equal(await page.evaluate(() => window.probe.tracks.length),0);
+          await health(page).click();
           assert.equal(await page.getByLabel('Relay password').count(),0);
         }
       } else if (relay)
@@ -310,6 +341,9 @@ test(
         await page
           .getByText(relay ? 'Connected · Via relay' : 'Connected · Direct')
           .waitFor();
+        await health(page).click();
+        await page.getByText(relay ? /This visit uses a relay/ : /No relay is needed/).waitFor();
+        await health(page).click();
         if (split) {
           // A route label alone cannot prove that both browsers used TCP.
           const actual = await page.evaluate(async () => {

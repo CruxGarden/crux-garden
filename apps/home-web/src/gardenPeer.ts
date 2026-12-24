@@ -1,3 +1,4 @@
+import { selectedRoute } from './connectionCheck';
 import type { ContactSession } from './VisitContacts';
 
 // This is a single visit. Neither a Home credential nor a personal device
@@ -65,6 +66,21 @@ function description(
         ? data.contact
         : undefined,
   };
+}
+
+// Address discovery is a per-visit choice, separate from forwarding.
+// Only accept a single STUN endpoint entered here by the owner.
+export function discoveryServer(address: string): RTCIceServer {
+  const parts = /^stun:([a-zA-Z0-9.-]{1,253}):([1-9]\d{0,4})$/.exec(address);
+  if (
+    !parts ||
+    Number(parts[2]) > 65535 ||
+    !parts[1]!
+      .split('.')
+      .every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))
+  )
+    throw Error();
+  return { urls: [address] };
 }
 
 // Bare TURN addresses allow both transports at this exact endpoint.
@@ -176,13 +192,20 @@ export class GardenPeer {
     relay?: RTCIceServer,
     private status?: (notice: string) => void,
     private contacts?: ContactSession,
+    private directOnly = false,
+    private discovery = '',
   ) {
     this.emit = emit;
+    if ((directOnly && relay) || (!directOnly && discovery)) throw Error();
     this.requestedRelay = !!relay;
     // ICE checks direct paths and, only when opted in locally, a family relay.
     // Never import relay addresses or credentials from someone else's code.
     this.pc = new RTCPeerConnection({
-      iceServers: relay ? [relay] : [],
+      iceServers: discovery
+        ? [discoveryServer(discovery)]
+        : relay
+          ? [relay]
+          : [],
       bundlePolicy: 'max-bundle',
     });
     this.text = this.pc.createDataChannel('messages', {
@@ -249,17 +272,16 @@ export class GardenPeer {
     this.disconnectTimer = undefined;
     this.status?.('');
   }
+  get discoveryResult() {
+    if (!this.discovery) return '';
+    return /^a=candidate:.* typ srflx\b/m.test(
+      this.pc.localDescription?.sdp ?? '',
+    )
+      ? 'The address helper found a route to try. Only a connected visit confirms it works.'
+      : 'The address helper found no additional route. You can still try the code.';
+  }
   async route() {
-    const stats = await this.pc.getStats();
-    for (const row of stats.values()) {
-      if (row.type !== 'transport' || !row.selectedCandidatePairId) continue;
-      const pair = stats.get(row.selectedCandidatePairId);
-      const local = stats.get(pair?.localCandidateId)?.candidateType;
-      const remote = stats.get(pair?.remoteCandidateId)?.candidateType;
-      if (local && remote)
-        return local === 'relay' || remote === 'relay' ? 'Via relay' : 'Direct';
-    }
-    return '';
+    return selectedRoute(await this.pc.getStats());
   }
   // Offer audio-only answers and camera release only when both Homes
   // understand them. The flag never grants access to any device.
@@ -319,6 +341,15 @@ export class GardenPeer {
     const remote = description(code, type, this.contacts?.meeting);
     if (!!this.contacts?.selected !== (remote.contact === 'return')) {
       this.fail(contactError);
+      throw Error();
+    }
+    if (
+      this.directOnly &&
+      /^a=candidate:.*\btyp\s+relay\b/im.test(remote.description.sdp!)
+    ) {
+      this.fail(
+        'The other Home offered a relay. Choose Direct only on both Homes and exchange new codes.',
+      );
       throw Error();
     }
     // A late answer must not restart the invitation's five-minute clock.
@@ -552,6 +583,9 @@ export class GardenPeer {
   private fail(value = 'The other Garden left or the connection was lost.') {
     if (this.closed) return;
     this.close();
+    if (this.directOnly && value === noRoute)
+      value =
+        'No direct connection this time. Check both Homes are online, then try a new visit with a family relay.';
     this.emit({ state: 'error', value });
   }
   close() {
