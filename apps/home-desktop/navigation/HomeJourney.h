@@ -14,6 +14,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
 #include <QNetworkReply>
+#include <QTcpServer>
 #include <QPointer>
 #include <QQmlIncubator>
 #include <QQuickItem>

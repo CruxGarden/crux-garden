@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Personal Home visit requests](apps/home-desktop/README.md#use-the-home-app-for-a-visit-request).** After private setup, use Apps → Visit family to ring, cancel, decline or ask the owner. Fixed a crash on the first saved-person meeting request in the installed Home runtime. The Release desktop check rang and cancelled against an isolated server. Acceptance and live media still use the browser. Shared OS TV calls remain open. Android now rechecks elapsed reminders when a timer review closes. Feature branch only.
+
 **December 24 · [Ring from a separate TV browser](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** On the same computer, a second browser can ring one person chosen privately by the owner. The TV link ends at the decision. Shared OS calling remains open. TV setup now distinguishes refusal from an unknown result. iPhone Calendar recovers a deadline interrupted by a Gyro timer review. Feature branch only.
 
 **December 24 · [Ring now](apps/home-desktop/README.md#ask-to-visit).** Choose a saved person privately and let the caller press Ring now on an extended TV within one minute. Back stops a pending request. Losing the TV during a reply no longer starts a peer. Both Homes still require personal browsers and owner approval. Also fixed Jellyfin approval progress on short TVs and Android Calendar refresh during a timer deadline. Branch only.
@@ -1815,6 +1817,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · Personal desktop request controls.** [One private handoff](apps/home-desktop/README.md#use-the-home-app-for-a-visit-request) works in both directions. Opening the panel sends nothing. Only the selected action can ring one preselected person. The owner's browser retains acceptance and capture permission. The previous separate browser path remains available. See [ADR 0114](docs/adr/0114-garden-visits.md).
+
+**Next for the living room.** Give the owner a direct way to choose the Home app before making a link. Connect mute and hang-up to an already approved call, with no way for a stale display to activate capture. Prove return to Home, remote loss and recovery. Require a separate authenticated owner path on the shared OS before enabling it there. Keep AC-garden-visits-2 open until the shared TV flow works.
 
 **December 24 · [TV request in either direction](docs/adr/0114-garden-visits.md).** The owner may link one separate browser profile on the same Home for one outgoing request, or for incoming review. After the decision, continue privately. [AC-garden-visits-5](parity/features/garden-visits.json) covers both directions. The [controller-only journey](#home-mvp-completion-plan) still requires an owner-approved display in the installed Qt session and a separately authorized call.
 

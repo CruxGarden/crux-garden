@@ -233,6 +233,7 @@ export function VisitRequest({
   const [waitId, identify] = useState<string>();
   const [link, setLink] = useState('');
   const [linked, setLinked] = useState(false);
+  const [native, setNative] = useState<'available' | 'selected'>();
   const [ringing, setRinging] = useState(false);
   const [linkBusy, working] = useState(false);
   const operation = useRef<AbortController | null>(null);
@@ -241,26 +242,32 @@ export function VisitRequest({
     operation.current = null;
     setLink('');
     setLinked(false);
+    setNative(undefined);
     setRinging(false);
     working(false);
     askOwner(false);
   }
-  async function linkTV(action: 'link' | 'stop') {
+  async function linkTV(action: 'link' | 'stop' | 'home') {
     if (!waitId || linkBusy) return;
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     working(true);
     try {
-      const result = await request<{ link?: string }>(
+      const result = await request<{ link?: string; native?: boolean }>(
         token,
         { op: 'display', waitId, action },
         controller.signal,
       );
       if (controller.signal.aborted) return;
       if (action === 'stop') clearLink();
-      else if (result.link)
+      else if (action === 'home') {
+        setNative('selected');
+        setLinked(true);
+      } else if (result.link) {
+        setNative(result.native ? 'available' : undefined);
         setLink(location.origin + '/visit-display#' + result.link);
+      }
       tell('');
     } catch {
       if (!controller.signal.aborted)
@@ -276,13 +283,14 @@ export function VisitRequest({
     // order. Only retry an unknown wait. Never replay the ring itself.
     for (let attempt = 0; !signal.aborted; attempt++) {
       try {
-        const { link } = await request<{ link: string }>(
-          token,
-          { op: 'display', waitId, action: 'link' },
-          signal,
-        );
-        if (!signal.aborted)
+        const { link, native } = await request<{
+          link: string;
+          native?: boolean;
+        }>(token, { op: 'display', waitId, action: 'link' }, signal);
+        if (!signal.aborted) {
+          setNative(native ? 'available' : undefined);
           setLink(location.origin + '/visit-display#' + link);
+        }
         return;
       } catch (error) {
         if (signal.aborted) return;
@@ -534,7 +542,9 @@ export function VisitRequest({
             ? 'Waiting for a reply.'
             : asked
               ? 'Someone on the TV wants to accept this visit.'
-              : 'TV browser connected.'}
+              : native === 'selected'
+                ? 'Open Apps → Visit family in Home.'
+                : 'TV browser connected.'}
         </p>
       ) : (
         <label>
@@ -545,6 +555,15 @@ export function VisitRequest({
             onFocus={(e) => e.currentTarget.select()}
           />
         </label>
+      )}
+      {native === 'available' && !linked && !review && (
+        <button
+          type="button"
+          disabled={linkBusy}
+          onClick={() => void linkTV('home')}
+        >
+          Use Home app
+        </button>
       )}
       {phase !== 'ask' && (
         <button
@@ -645,7 +664,9 @@ export function VisitRequest({
         {phase === 'ask' && waitId && !ringing && (
           <p>
             {!linked &&
-              'Open this link in a separate private browser on this computer. '}
+              (native === 'available'
+                ? 'Choose the Home app or open the link in a private browser on this computer. '
+                : 'Open this link in a separate private browser on this computer. ')}
             Choose Ring now on the TV within one minute. Keep both windows open.
           </p>
         )}
@@ -730,7 +751,7 @@ export function VisitRequest({
       <button onClick={() => void choose('ask')}>Ask to visit</button>
       <button onClick={prepareTV}>Ask to visit on TV</button>
       <details>
-        <summary>Use a separate TV browser</summary>
+        <summary>Use another screen</summary>
         <p>
           On this computer, let the TV ring <bdi>{contact.name}</bdi> once
           within a minute. Only this window can verify the visit or share media.

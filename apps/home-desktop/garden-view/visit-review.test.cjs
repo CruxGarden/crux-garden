@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const test = require('node:test');
+const transport = require('./visit-transport.cjs');
 const { visitContacts } = require('./visit-contacts.cjs');
 
 const decode = (code) =>
@@ -766,7 +767,7 @@ test('group introductions require the saved server and the precise signed seat, 
     setup,
   };
   const requests = [];
-  t.mock.method(globalThis, 'fetch', async (url, { signal, body }) => {
+  t.mock.method(transport, 'post', async (url, { signal, body }) => {
     requests.push({ url, signal, body });
     return new Promise((_, reject) => {
       signal.addEventListener('abort', () => reject(Error()), { once: true });
@@ -820,7 +821,7 @@ test('a declined or unreviewed guest cannot ask the family server for a group of
     }),
   );
   const code = begin().invitations[0];
-  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+  const post = t.mock.method(transport, 'post', async () => {
     throw Error();
   });
   const ask = async () =>
@@ -843,7 +844,7 @@ test('a declined or unreviewed guest cannot ask the family server for a group of
   assert.equal(await ask(), 403);
   ok(answer(guest, code, false));
   assert.equal(await ask(), 403);
-  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(post.mock.callCount(), 0);
 });
 
 test('temporary review links only receive their own pending invitation on a current roster', (t) => {
@@ -884,10 +885,14 @@ test('review meetings cannot pair with ordinary visits or follow a changed serve
   };
   const { setup } = ok(owner.run(server));
   const posts = [];
-  t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+  t.mock.method(transport, 'post', async (url, { body }) => {
     assert.equal(url, origin + '/v1/meet');
     posts.push(JSON.parse(body));
-    return Response.json({ data: '2'.repeat(32) });
+    const response = require('node:stream').Readable.from([
+      Buffer.from(JSON.stringify({ data: '2'.repeat(32) })),
+    ]);
+    response.statusCode = 200;
+    return response;
   });
   const packet = {
     id,

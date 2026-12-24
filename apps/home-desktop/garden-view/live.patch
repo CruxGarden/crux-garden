@@ -143,10 +143,15 @@
 +    readonly property var shelfCatalog: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
          {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
          {role:"music",title:"Music"}, {role:"films",title:"Films"},
-@@ -286,4 +337,20 @@
+@@ -286,4 +337,25 @@
          {role:"books",title:"Books"}, {role:"smartHome",title:"Smart Home"}
      ]
-+    // Visit opens the local browser, so it has no Garden identity or history entry.
++    // The private browser can authorise one request without exposing its owner session.
++    VisitDisplay {
++        id: visitRemote
++        host: win
++        session: win.canVisit ? fileSession.visitControls : null
++    }
 +    readonly property bool canVisit: linked && !television && !!fileSession?.visitAvailable
 +    readonly property var apps: canVisit ? Array.from(shelfCatalog).concat([{role:"visit",title:"Visit family"}]) : shelfCatalog
 +    onAppsChanged: if (appIndex>=apps.length) appIndex=-1
@@ -164,7 +169,7 @@
 +    }
      property int appIndex: appTour ? 1 : -1
      readonly property bool browsing: headerEnabled && activeTab===2
-@@ -305,5 +372,14 @@
+@@ -305,5 +372,15 @@
      ]
      function openExample(index) {
 -        if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
@@ -173,7 +178,8 @@
 +            const role=apps[index-4].role
 +            if(role==="visit") {
 +                appIndex=index-4
-+                if(!fileSession.openVisit()) visitError.open()
++                if(visitRemote.session?.available) visitRemote.open()
++                else if(!fileSession.openVisit()) visitError.open()
 +            } else visitView(role)
 +            return
 +        }
@@ -331,7 +337,7 @@
 +            font.family:outfitFamily; font.pixelSize:Math.max(16,win.height/34) }
 +    }
 +    CompanionPanel { id: companions; host: win }
-+    readonly property bool inCompanions: companions.visible || localChat.shelfReading
++    readonly property bool inCompanions: companions.visible || localChat.shelfReading || visitRemote.visible
 +    readonly property var gardenNavPartners: linked ? gardenNav.destinations.companions || ({}) : ({})
 +    function showCompanion(role,source) { if (television && role==="books") localChat.readFromShelf(source); else companions.present(role,source) }
 +    function backUpGog() {
@@ -357,7 +363,7 @@
      function backHome() {
 +        if(guide.visible) { guide.close(); return }
 +        if(household.visible) { household.close(); return }
-+        if(inCompanions) { localChat.shelfReading ? localChat.closeReader() : companions.close(); return }
++        if(inCompanions) { visitRemote.visible ? visitRemote.close() : localChat.shelfReading ? localChat.closeReader() : companions.close(); return }
 +        if(trail.menuVisible) { trail.closeMenu(); return }
          if(naming.visible) { naming.close(); return }
          if(menuOpen) { deviceOverlay.item.cancel(); return }
@@ -372,7 +378,7 @@
 -        if(naming.visible) naming.close()
 +        if(guide.visible) guide.close()
 +        else if(household.visible) household.close()
-+        else if(inCompanions) localChat.shelfReading ? localChat.closeReader() : companions.close()
++        else if(inCompanions) visitRemote.visible ? visitRemote.close() : localChat.shelfReading ? localChat.closeReader() : companions.close()
 +        else if(trail.menuVisible) trail.closeMenu()
 +        else if(naming.visible) naming.close()
          else if(menuOpen) deviceOverlay.item.cancel()

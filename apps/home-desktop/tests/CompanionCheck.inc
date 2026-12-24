@@ -134,6 +134,62 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
     if (browser.count!=1 || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
         view.property("preview").toInt()!=-1) return 130;
     qInfo()<<"Visit family keyboard navigation and local browser handoff passed";
+
+    // Exercise the actual personal Home child and the rendered Apps panel.
+    // Hold the first outbound request on loopback, without any real peer.
+    QTcpServer meeting;
+    meeting.setProxy(QNetworkProxy::NoProxy);
+    if (!meeting.listen(QHostAddress::LocalHost,0)) return 131;
+    QNetworkAccessManager localOwner;
+    localOwner.setProxy(QNetworkProxy::NoProxy);
+    const auto url=files.localUrl();
+    QNetworkRequest endpoint(url.resolved(QUrl("/api/visit-contacts")));
+    endpoint.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    endpoint.setRawHeader("Authorization","Bearer "+url.fragment().toLatin1());
+    endpoint.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+    const auto post=[&](const QJsonObject &packet) {
+        return localOwner.post(endpoint,QJsonDocument(packet).toJson(QJsonDocument::Compact));
+    };
+    const auto owner=[&](const QJsonObject &packet) {
+        auto *reply=post(packet);
+        if (!wait([&]{return reply->isFinished();},"visit owner") || reply->error()!=QNetworkReply::NoError)
+            return QJsonObject{};
+        return QJsonDocument::fromJson(reply->readAll()).object();
+    };
+    const auto first=owner({{"op","offer"},{"name","Private caller"}});
+    const auto other=owner({{"op","offer"},{"name","Private peer"}});
+    const auto id=first.value("id").toString();
+    if (id.isEmpty() || !owner({{"op","save"},{"id",id},{"card",other.value("card")}}).value("ok").toBool())
+        return 132;
+    const auto setup=owner({{"op","attachMeeting"},{"id",id},{"token",QString(48,'t')},
+        {"origin",QString("http://127.0.0.1:%1").arg(meeting.serverPort())}}).value("setup").toString();
+    if (setup.isEmpty()) return 133;
+    const auto waitId=QUuid::createUuid().toString(QUuid::Id128);
+    auto *held=post({{"op","ring"},{"action","ask"},{"id",id},{"setup",setup},{"waitId",waitId}});
+    const auto displayOp=[&](const QString &action) {
+        return owner({{"op","display"},{"action",action},{"waitId",waitId}});
+    };
+    // The two HTTP connections can arrive in either order.
+    if (!wait([&]{return held->isFinished() || displayOp("link").value("native").toBool();},"visit link")
+        || held->isFinished() || displayOp("home").value("state").toString()!="linked") return 134;
+    auto *controls=files.visitControls();
+    const auto stage=[&]{return controls->property("stage").toString();};
+    if (!wait([&]{return stage()=="prepared";},"visit prepared") || !closed()) return 135;
+    window->requestActivate();
+    key(Qt::Key_Return);
+    auto *remote=window->findChild<QObject *>("visitDisplay");
+    if (!remote || !wait([&]{return remote->property("opened").toBool();},"visit panel")) return 136;
+    key(Qt::Key_Return); // no selection yet
+    if (browser.count!=1 || meeting.hasPendingConnections() || stage()!="prepared") return 137;
+    key(Qt::Key_Down);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="visitRing") return 138;
+    key(Qt::Key_Return);
+    if (!wait([&]{return stage()=="asking" && meeting.hasPendingConnections();},"visit ring")) return 139;
+    key(Qt::Key_Escape);
+    if (!wait([&]{return closed() && held->isFinished() && stage()=="closed";},"visit cancel") ||
+        held->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=502 ||
+        view.property("appIndex").toInt()!=count-1 || browser.count!=1) return 140;
+    qInfo()<<"Personal Home remote request and cancellation passed";
 #endif
 }
 if (!call("visitView",{"games"}) || !wait(opened) || panel->property("client").toString()!="gog") return 71;

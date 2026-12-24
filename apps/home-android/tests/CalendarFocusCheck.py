@@ -32,24 +32,37 @@ def check_deadline(mode):
     call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "recovery", mode)
     # Wait for the three-second timer and the automatic read to be in flight.
     time.sleep(5)
-    tap("Refresh")
+    review = mode.startswith("review")
+    if review:
+        tap("Ask Gyro")
+        tap("Timer request")
+        call("shell", "input", "text", "Set%sa%sone%shour%stimer")
+        call("shell", "input", "keyevent", "BACK")
+        tap("Review")
+        if mode == "review":
+            assert any(n["text"].lower() == "start timer" for n in tree())
+            tap("Cancel")
+    else:
+        tap("Refresh")
     time.sleep(2)
     labels = [n["text"] for n in tree()]
-    if mode == "due":
+    assert "start timer" not in [label.lower() for label in labels], labels
+    if mode in ("due", "review"):
         assert "Show due (1)" in labels and "Private timer" in labels, labels
     else:
-        expected = "Allow Calendar" if mode == "denied" else "Home unavailable"
+        expected = "Allow Calendar" if mode.endswith("denied") else "Home unavailable"
         assert "Private timer" not in labels and any(expected in label for label in labels), labels
     log = call("logcat", "-d", "-s", "DeadlineProbe:I")
     reads = [s.split("DeadlineProbe: ")[-1] for s in log.splitlines() if f"DeadlineProbe: {mode} " in s]
-    assert reads == [f"{mode} {n}" for n in range(1, 5)], reads
-    print("Calendar refresh during a pending deadline read passed:", mode, flush=True)
+    ops = ["list", "list", "reviewTimer" if review else "list", "list"]
+    assert reads == [f"{mode} {n} {op}" for n, op in enumerate(ops, 1)], reads
+    print("Calendar interruption during a pending deadline read passed:", mode, flush=True)
 
 
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
-    for mode in ("due", "denied", "timeout"):
+    for mode in ("review", "review-denied", "due", "denied", "timeout"):
         check_deadline(mode)
     for mode in ("edit", "start", "menu", "stop", "still shared"):
         call("shell", "am", "force-stop", app)

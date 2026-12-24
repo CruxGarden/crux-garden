@@ -3531,6 +3531,13 @@ async function serve(owner) {
   try {
     for await (const line of lines) {
       const msg = JSON.parse(line);
+      // Display commands exist only on the private pipe. Keep them out
+      // of the Files queue, including during a long migration.
+      if (msg.visitDisplay) {
+        const visitDisplay = owner.visitDisplay?.(msg.visitDisplay);
+        if (visitDisplay) process.stdout.write(JSON.stringify({ visitDisplay }) + '\n');
+        continue;
+      }
       // Only FileSession can request the final snapshot over its private pipe.
       // Do not act until EOF, after all in-flight work finishes.
       if (msg.op === 'quitAlerts') {

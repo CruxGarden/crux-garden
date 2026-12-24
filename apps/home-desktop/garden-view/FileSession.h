@@ -22,6 +22,7 @@
 #include <QUuid>
 #include "ExportVolumes.h"
 #include "BackupVolumes.h"
+#include "VisitDisplaySession.h"
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
@@ -32,6 +33,8 @@ class FileSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool visitAvailable READ personalBrowserAvailable NOTIFY browserChanged)
+    Q_PROPERTY(QObject* visitControls READ visitControls CONSTANT)
+    VisitDisplaySession display;
     Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
     Q_PROPERTY(int draftCount READ draftCount NOTIFY draftsChanged)
@@ -208,6 +211,11 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        connect(&display,&VisitDisplaySession::command,this,[this](const QJsonObject &packet) {
+            if (!personalBrowserAvailable() || child.state()!=QProcess::Running) return display.reset();
+            const auto line=QJsonDocument(QJsonObject{{"visitDisplay",packet}}).toJson(QJsonDocument::Compact)+'\n';
+            if (child.write(line)!=line.size()) display.reset();
+        });
         playbackTimer.setSingleShot(true);
         connect(&playbackTimer,&QTimer::timeout,this,[this]{ flushPlayback(); });
         pageWorkers.setMaxThreadCount(1);
@@ -218,6 +226,11 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("visitDisplay")) {
+                    if (personalBrowserAvailable() && reply.object().size()==1)
+                        display.receive(reply.object().value("visitDisplay").toObject());
+                    continue;
+                }
                 if (reply.object().contains("chat")) {
                     const auto packet=reply.object()["chat"].toObject();
                     if (packet.contains("authorizeOpenAI")) {
@@ -366,7 +379,7 @@ public:
             releaseMedia();
         });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
-        connect(&child,&QProcess::finished,this,[this]{ folderRequest.clear(); browserUrl.clear(); emit browserChanged(); emit failed(); });
+        connect(&child,&QProcess::finished,this,[this]{ folderRequest.clear(); browserUrl.clear(); display.reset(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
 #ifdef HOME_QUIT_ALERTS
@@ -509,6 +522,7 @@ public:
     Q_INVOKABLE bool chooseRestoreFolder(const QUrl &url) {
         return submitFolder(url,true);
     }
+    QObject *visitControls() { return display.controls(); }
     Q_INVOKABLE bool openVisit() const {
         return personalBrowserAvailable() && openOwnerPage("visit");
     }
@@ -575,6 +589,8 @@ public:
         env.remove("NODE_DEBUG"); env.remove("NODE_TLS_REJECT_UNAUTHORIZED");
         // An inherited environment must never select a Home.
         env.remove("CRUX_HOME_EXPECTED_PROFILE");
+        if (QCoreApplication::arguments().contains("--check-home-navigation"))
+            env.remove("CRUX_FAMILY_MEETING_FILE");
         if (!expectedProfile.isEmpty()) env.insert("CRUX_HOME_EXPECTED_PROFILE",expectedProfile);
         child.setProcessEnvironment(env);
         // Home has one local owner. Launch policy limits

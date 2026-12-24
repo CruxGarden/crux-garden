@@ -219,9 +219,14 @@ internal class CalendarPanel(
         }
     }
 
-    private fun schedulePoll(requestStartedAt: Long) {
+    private fun schedulePoll(requestStartedAt: Long, interrupted: CalendarPoll? = null) {
         if (!active || agenda == null) return
-        val next = calendarPoll(System.currentTimeMillis(), pendingDeadlines(), requestStartedAt)
+        val now = System.currentTimeMillis()
+        // A Gyro review leaves the agenda unchanged. Restore any elapsed
+        // deadline check even if the user cancels the timer proposal.
+        val next = if (interrupted?.deadline != null && interrupted.deadline <= now)
+            interrupted.copy(delay = 0)
+        else calendarPoll(now, pendingDeadlines(), requestStartedAt)
         scheduledRead = next
         poll = Runnable { request(background = true, scheduled = next) }.also { postDelayed(it, next.delay) }
     }
@@ -278,7 +283,7 @@ internal class CalendarPanel(
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {
                     controls()
-                    schedulePoll(requestStartedAt)
+                    schedulePoll(requestStartedAt, interrupted = scheduledRead)
                     val seconds = reviewedSeconds(result.getOrNull()?.opt("seconds"))
                     if (seconds == null) notice.text = "Try a timer from 1 second to 24 hours, or use Timer."
                     else confirmTimer(seconds)

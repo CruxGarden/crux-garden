@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 24 · [Personal desktop requests](../../apps/home-desktop/README.md#use-the-home-app-for-a-visit-request).** The owner can exchange an unused display link for one native session on the same personal Home. Invalidate the browser link immediately. Pass the replacement key only through owner process I/O and keep it in [C++](../../apps/home-desktop/garden-view/VisitDisplaySession.h). Expose only the display state and limited actions to QML. Serialize polls and actions, reject late replies and release the session on revocation. Require a fresh selection and press to ring. The owner browser still handles identity, acceptance and media permissions. Keep the shared appliance excluded pending independent owner authentication.
+
+Use the [Node HTTP clients](../../apps/home-desktop/garden-view/visit-transport.cjs) for meeting requests. The installed owner runs with JIT disabled and its first fetch can crash while loading the WebAssembly parser. Keep the configured HTTPS origin or loopback test origin, reject redirects, bound responses to 66,000 bytes and honor cancellation and idle timeouts.
+
 **December 24 · [Family passes for groups](../../apps/home-desktop/README.md#family-passes-for-groups).** Accept a locally selected pass as an alternative to manual TURN credentials in personal browsers. Apply the existing relay-only group policy. A saved contact’s pass never authorizes a group. Keep only the reviewed address between review and chat and check the address and expiry again before use. Clearing a pass leaves relay-only selected. The [TV probe](../../tools/home-runtime/build-visit.mjs) must still exclude personal provisioning.
 
 **December 24 · [Home originals](../../apps/home-web/src/VisitPicker.tsx).** Reuse the private selection and per-file receipt rules for Library files. Hold only the chosen metadata during review. Show paths solely to the sender. Bind choices to one Library revision and resolve the next ID only after delivery of the preceding file. Reuse the existing owner checks and single-use stream ticket for each large original. A failed check ends the list without disclosing the unchecked name.

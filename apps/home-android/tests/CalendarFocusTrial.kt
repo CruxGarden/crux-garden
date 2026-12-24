@@ -32,14 +32,21 @@ class HomeLink(private val host: GardenTrial) {
 
     internal fun call(path: String, body: JSONObject, upload: ReviewUpload? = null): JSONObject {
         val allowed = !java.io.File(host.filesDir, "denied").exists()
-        android.util.Log.i("CalendarProbe", body.getString("op") + " allowed=" + allowed)
-        check(path == "/api/agenda" && upload == null && body.getString("op") == "list")
-        if (!allowed) throw Failure(403)
+        val op = body.getString("op")
         val read = reads.incrementAndGet()
+        if (recovery != null) android.util.Log.i("DeadlineProbe", "$recovery $read $op")
+        else android.util.Log.i("CalendarProbe", "$op allowed=$allowed")
+        check(path == "/api/agenda")
+        if (!allowed) throw Failure(403)
+        if (op == "reviewTimer" && recovery?.startsWith("review") == true) {
+            check(read == 3 && System.currentTimeMillis() > deadline + 1000)
+            checkNotNull(upload).send(byteArrayOf(1)) { java.io.ByteArrayOutputStream() }
+            return JSONObject().put("seconds", 3600)
+        }
+        check(upload == null && op == "list")
         if (recovery != null) {
-            // The automatic read has started. The user asks for a fresh
-            // list while that reply is held. Only that manual read fails.
-            android.util.Log.i("DeadlineProbe", "$recovery $read")
+            // Hold the automatic read until a fresh list follows a failed
+            // manual refresh or a timer proposal. Never create a timer.
             when (read) {
                 2 -> release.await(15, java.util.concurrent.TimeUnit.SECONDS)
                 3 -> {
@@ -48,7 +55,7 @@ class HomeLink(private val host: GardenTrial) {
                 }
                 4 -> {
                     release.countDown()
-                    if (recovery == "denied") throw Failure(403)
+                    if (recovery == "denied" || recovery == "review-denied") throw Failure(403)
                     if (recovery == "timeout") throw java.net.SocketTimeoutException()
                 }
             }

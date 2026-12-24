@@ -121,7 +121,7 @@ function setup(t) {
       }
     };
     t.after(close);
-    return { close, url: home.url, api, request, dir };
+    return { close, url: home.url, api, request, dir, control: home.visitDisplay };
   };
 }
 test('a controller operates only the focused personal Visit', async (t) => {
@@ -470,8 +470,10 @@ test(
     // Each isolated bridge owns exactly one named browser container. A new
     // page below creates an empty context for every restarted Home. Trying to
     // launch a second container on the same side collides with the first.
+    const native = new Map();
     async function open(id, changeNetwork) {
-      const home = await start(id);
+      const offers = [];
+      const home = await start(id, { offerDisplay: packet => offers.push(packet) });
       const network = changeNetwork && split;
       if (network && !clients.has(id)) {
         const isolated = await visitBrowser(
@@ -544,6 +546,7 @@ test(
       await p.goto(home.url.replace('#', '#visit:'));
       // The dialog mounts after the first shelf read, independently of document load.
       await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
+      native.set(p, {offers, home});
       return { p, home, trace };
     }
     async function checkRelay(p) {
@@ -1476,7 +1479,7 @@ test(
               // Even the initial meeting request waits for a deliberate press.
               async function callerDisplay() {
                 await a
-                  .getByText('Use a separate TV browser', { exact: true })
+                  .getByText('Use another screen', { exact: true })
                   .click();
                 await button(a, 'Create outgoing TV link').click();
                 const url = await a.getByLabel('One-time TV link').inputValue();
@@ -1520,6 +1523,46 @@ test(
               await button(b, 'Decline visit').click();
               await outgoing.getByText(closed).waitFor();
               await a.getByText('Visit declined.').waitFor();
+              // Switch two unclaimed links to each Home's private Qt channel.
+              // The old URLs and even the native keys fail over browser HTTP.
+              async function inHome(page, stage) {
+                const {offers, home} = native.get(page);
+                const url = await page.getByLabel('One-time TV link').inputValue();
+                await button(page, 'Use Home app').click();
+                await page.getByText('Open Apps → Visit family in Home.').waitFor();
+                assert.equal(offers.length, 1);
+                const packet = offers.shift();
+                assert.deepEqual(Object.keys(packet).sort(), ['key','offer','stage']);
+                assert.equal(packet.offer, true);
+                assert.equal(packet.stage, stage);
+                assert.match(packet.key, /^[a-f0-9]{32}$/);
+                const origin = new URL(url).origin;
+                for(const [action,key] of [['claim',new URL(url).hash.slice(1)], ['ring',packet.key], ['poll',packet.key]]) {
+                  const result = await fetch(origin+'/visit-control/'+action, {
+                    method:'POST', headers:{Origin:origin,Authorization:'Display '+key},
+                  });
+                  assert.equal(result.status,403);
+                }
+                return action => home.control({key:packet.key,action}).stage;
+              }
+              const standby = requests;
+              await a.getByText('Use another screen', {exact:true}).click();
+              await button(a, 'Create outgoing TV link').click();
+              const remote = await inHome(a, 'prepared');
+              assert.equal(requests, standby);
+              await button(b,'Allow one request').click();
+              await b.getByText('Visit on a TV', {exact:true}).click();
+              await button(b,'Create TV link').click();
+              const receiverRemote = await inHome(b,'waiting');
+              assert.equal(remote('ring'), 'asking');
+              await button(b,'Decline visit').waitFor();
+              assert.equal(receiverRemote('poll'), 'request');
+              assert.equal(receiverRemote('ask'), 'review');
+              await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
+              await button(b,'Decline visit').click();
+              await a.getByText('Visit declined.').waitFor();
+              assert.equal(remote('poll'),'closed');
+              assert.equal(receiverRemote('poll'),'closed');
               assert.deepEqual(claims, [200, 403, 200, 200, 200]);
               t.diagnostic(
                 'VISIT_LINK ' +

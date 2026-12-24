@@ -28,7 +28,7 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 
 ## Visit family
 
-In the personal desktop preview choose **Apps → Visit family**. This opens the local browser. In an already open Home browser choose **Visit**. Start with two Homes on the same network.
+In the personal desktop preview choose **Apps → Visit family**. This opens the local browser unless you’ve [sent one request to the Home app](#use-the-home-app-for-a-visit-request). In an already open Home browser choose **Visit**. Start with two Homes on the same network.
 
 1. Choose **Create invitation**. Share only that code privately with the other person. Never send the address from the browser bar. Codes can include network addresses.
 2. The other person pastes the invitation and chooses **Join visit**. They send back **Your reply**. Paste it and choose **Connect**. Both screens count down from the original invitation. Line breaks added by a messaging app are fine.
@@ -247,13 +247,26 @@ Use a TV as an extended display. Keep the personal Home window on your private s
 
 This uses the computer’s browser and devices. A standalone Crux Garden OS TV cannot yet receive these requests.
 
+### Use the Home app for a visit request
+
+On a personal computer with Home running, you can use the remote to ring someone or respond to a request. Start in your private Home browser with a saved person and a configured family meeting server.
+
+1. To call, choose **Use another screen → Create outgoing TV link**. To receive, choose **Allow one request → Visit on a TV → Create TV link** before the other person rings.
+2. Choose **Use Home app** while the link is unused. Leave the browser open. Home takes over the link on this computer. You don’t need to copy it.
+3. In the desktop app open **Apps → Visit family**. Use the arrows to choose an action and press OK.
+   - To call, choose **Ring now** within a minute. Back cancels while you wait for a reply.
+   - To receive, choose **Decline visit** or **Ask owner**. Back hides the panel and leaves the decision with the owner.
+4. Return to the private browser to accept, compare numbers and choose whether to share your microphone or camera. You can also revoke the link there.
+
+The app shows the request without names or messages. This preview ends at the visit decision. For live calls on an extended display use the [connected TV window](#receive-a-visit-request-on-a-connected-tv). Shared Crux Garden OS screens still need an owner approval flow.
+
 ### Let a separate browser review one request
 
 For a TV running a **different browser profile on this same computer**, you can keep the personal browser entirely off the TV. This option ends at the visit decision. Use the [connected TV window](#receive-a-visit-request-on-a-connected-tv) for calls.
 
 **To ring someone**
 
-1. Choose a saved person privately. Select **Use a separate TV browser → Create outgoing TV link**.
+1. Choose a saved person privately. Select **Use another screen → Create outgoing TV link**.
 2. Paste the **One-time TV link** into a private window in a different browser profile on this computer. Keep both windows open. Do not send the link to anyone else.
 3. On the TV, choose **Ring now** within a minute. Nothing goes to the family meeting server until that press. The TV shows **Waiting for a reply** without the person’s name.
 4. **Cancel request** on either screen stops the pending request. If the TV loses contact, Home cancels after eight seconds. The other person may have already seen the request. Once they reply, continue privately on the computer.

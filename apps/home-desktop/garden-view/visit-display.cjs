@@ -4,8 +4,15 @@
 const { randomBytes } = require('node:crypto');
 const presenceMs = 8000;
 const nonce = () => randomBytes(16).toString('hex');
-function visitDisplays() {
+function visitDisplays(offerDisplay) {
   const waits = new Map();
+  // Release the old key before delivering a replacement, even when the
+  // owner revokes and relinks between two polls on the private pipe.
+  function release(entry) {
+    const prior = entry.display;
+    entry.display = undefined;
+    if (prior?.native) offerDisplay({ key: prior.ticket, stage: 'closed' });
+  }
   function begin(waitId, expires, caller) {
     if (waits.has(waitId)) return;
     const entry = {
@@ -37,6 +44,7 @@ function visitDisplays() {
       },
       declined: () => entry.declined === true,
       close() {
+        release(entry);
         clearTimeout(entry.lease);
         if (waits.get(waitId) === entry) waits.delete(waitId);
       },
@@ -61,11 +69,31 @@ function visitDisplays() {
     if (action === 'link' && !entry.ready && !entry.display) {
       const link = nonce();
       entry.display = { link };
-      return [200, { link }];
+      return [200, offerDisplay ? { link, native: true } : { link }];
+    }
+    if (
+      action === 'home' &&
+      offerDisplay &&
+      !entry.ready &&
+      entry.display?.link
+    ) {
+      // Move an unused link onto the private child pipe. No URL or owner
+      // token crosses to QML. Never replace a grant already claimed there.
+      for (const other of waits.values())
+        if (live(other) && other.display?.native) return [409];
+      const key = nonce();
+      entry.display = { native: true, ticket: key };
+      const result = viewer('poll', 'Display ' + key, true);
+      if (!result) {
+        entry.display = undefined;
+        return [410];
+      }
+      offerDisplay({ key, stage: result.stage, offer: true });
+      return [200, { state: 'linked' }];
     }
     if (action === 'stop') {
       entry.caller?.abort();
-      entry.display = undefined;
+      release(entry);
       return [200, { state: 'closed' }];
     }
     if (action !== 'check') return [400];
@@ -80,12 +108,13 @@ function visitDisplays() {
       },
     ];
   }
-  function viewer(action, credential) {
+  function viewer(action, credential, native = false) {
     if (!/^Display [a-f0-9]{32}$/.test(credential)) return;
     const key = credential.slice(8);
     for (const entry of waits.values()) {
       const display = entry.display;
-      if (!display || !live(entry)) continue;
+      if (!display || Boolean(display.native) !== native || !live(entry))
+        continue;
       if (action === 'claim' && display.link === key) {
         display.link = undefined;
         display.ticket = nonce();
@@ -130,6 +159,20 @@ function visitDisplays() {
       };
     }
   }
-  return { begin, owner, viewer };
+  function control(packet) {
+    if (
+      !offerDisplay ||
+      !packet ||
+      Object.keys(packet).length !== 2 ||
+      typeof packet.key !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(packet.key) ||
+      !['poll', 'ring', 'ask', 'decline', 'leave'].includes(packet.action)
+    )
+      return;
+    const { key, action } = packet;
+    const result = viewer(action, 'Display ' + key, true);
+    return { key, stage: result?.stage ?? 'closed' };
+  }
+  return { begin, owner, viewer, control };
 }
 module.exports = { visitDisplays };

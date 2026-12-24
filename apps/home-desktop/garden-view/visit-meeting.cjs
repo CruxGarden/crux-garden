@@ -4,6 +4,7 @@
 const { createHash } = require('node:crypto');
 const { isAbsolute } = require('node:path');
 const fs = require('node:fs');
+const transport = require('./visit-transport.cjs');
 const { withInput, readAt } = require('./home-backup-profile.cjs');
 
 function familyMeeting(file) {
@@ -48,24 +49,20 @@ function createMeeting(origin, token) {
     const active = new Map();
     const idle = Symbol('idle');
     async function post(room, side, data, signal, allowIdle = false) {
-      const response = await fetch(origin + '/v1/meet', {
-        method: 'POST',
-        redirect: 'error',
+      const response = await transport.post(origin + '/v1/meet', {
+        token,
         signal,
-        headers: {
-          Authorization: 'Bearer ' + token,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ room, side, data }),
       });
-      if (allowIdle && response.status === 408) {
-        await response.body?.cancel();
-        return idle;
+      if (response.statusCode !== 200) {
+        response.destroy();
+        signal.throwIfAborted();
+        if (allowIdle && response.statusCode === 408) return idle;
+        throw Error();
       }
-      if (!response.ok || !response.body) throw Error();
       const chunks = [];
       let bytes = 0;
-      for await (const chunk of response.body) {
+      for await (const chunk of response) {
         if ((bytes += chunk.length) > 66000) throw Error();
         chunks.push(chunk);
       }

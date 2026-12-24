@@ -1,0 +1,231 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtTest
+import "Palettes.js" as Palette
+
+Item {
+    id:root
+    width:720; height:540
+    property bool systemStill:true
+    property bool active:true
+    property string outfitFamily:"Helvetica"
+    readonly property var sky:Palette.daylight
+    readonly property var finishColors:Palette.surfaces(Palette.solar(12.5),0,0,0)
+    readonly property color ink:finishColors.nightSelectedInk
+    readonly property color quietInk:finishColors.nightAccent
+    Item { id:source; width:40; height:40 }
+    QtObject {
+        id:service
+        property string stage:"idle"
+        property bool busy:false
+        property var actions:[]
+        property int exits:0
+        function act(action) { actions=actions.concat([action]); busy=true }
+        function leave() { ++exits; stage="closed"; busy=false }
+    }
+    VisitDisplay { id:display; host:root; session:service }
+    C.Popup { id:notice; modal:true; focus:true; width:150; height:80 }
+    TestCase {
+        name:"VisitDisplay"
+        when:windowShown
+        function init() {
+            root.active=true
+            service.stage="idle"
+            service.busy=false
+            service.actions=[]
+            service.exits=0
+            source.forceActiveFocus()
+        }
+        function cleanup() {
+            notice.close()
+            display.close()
+            tryCompare(display,"visible",false)
+            root.systemStill=true
+        }
+        function item(name) { return findChild(display.contentItem,"visit"+name) }
+        function focused(name) { tryCompare(item(name),"activeFocus",true,500) }
+        function show(stage) {
+            service.stage=stage
+            verify(!display.visible)
+            display.open()
+            tryCompare(display,"opened",true)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.actions.length,0)
+            compare(service.exits,0)
+        }
+        function exited() {
+            tryCompare(display,"visible",false,1500)
+            compare(service.exits,1)
+            tryCompare(source,"activeFocus",true,500)
+        }
+        function test_close_data() {
+            return ["idle","prepared","asking","waiting","request","review","closed","unknown"]
+                .map(stage=>({tag:stage}))
+        }
+        function test_close(data) {
+            show(data.tag)
+            compare(item("Ring").visible,data.tag==="prepared")
+            compare(item("Decline").visible,data.tag==="request")
+            compare(item("Ask").visible,data.tag==="request")
+            keyClick(Qt.Key_Left)
+            focused("Close")
+            keyClick(Qt.Key_Return)
+            exited()
+            compare(service.actions.length,0)
+        }
+        function test_ring() {
+            show("prepared")
+            keyClick(Qt.Key_Right)
+            focused("Ring")
+            keyClick(Qt.Key_Return)
+            compare(service.actions,["ring"])
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.actions.length,1)
+            service.stage="asking"
+            service.busy=false
+            focused("Status")
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            compare(item("Close").text,"Cancel request")
+            keyClick(Qt.Key_Escape)
+            exited()
+        }
+        function test_request_data() {
+            return [{tag:"decline",next:"closed"},{tag:"ask",next:"review"}]
+        }
+        function test_request(data) {
+            show("waiting")
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            service.stage="request"
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            verify(display.opened)
+            keyClick(Qt.Key_Down)
+            focused("Decline")
+            if (data.tag==="ask") {
+                keyClick(Qt.Key_Down)
+                focused("Ask")
+            }
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[data.tag])
+            service.stage=data.next
+            service.busy=false
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            compare(service.actions,[data.tag])
+            verify(!item("Ask").visible && !item("Decline").visible)
+            keyClick(Qt.Key_Back)
+            exited()
+        }
+        function test_interruption_data() {
+            return ["busy","stage","window","dialog"].map(tag=>({tag}))
+        }
+        function test_interruption(data) {
+            show("prepared")
+            keyClick(Qt.Key_Down)
+            focused("Ring")
+            if (data.tag==="busy") {
+                service.busy=true
+                verify(!item("Ring").enabled)
+                service.busy=false
+            } else if (data.tag==="stage") service.stage="request"
+            else if (data.tag==="window") {
+                root.active=false
+                root.active=true
+            } else {
+                notice.open()
+                tryCompare(notice,"activeFocus",true)
+                service.stage="request"
+                wait(0)
+                verify(notice.activeFocus)
+                notice.close()
+            }
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            compare(service.actions.length,0)
+            compare(service.exits,0)
+        }
+        function test_leaveWhileBusy() {
+            show("prepared")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            verify(service.busy)
+            keyClick(Qt.Key_Back)
+            exited()
+            service.stage="request"
+            wait(0)
+            verify(!display.visible)
+            compare(service.actions,["ring"])
+        }
+        function test_leaveBeforeExitAnimation() {
+            root.systemStill=false
+            show("asking")
+            keyClick(Qt.Key_Backspace)
+            compare(service.exits,1)
+            service.stage="request"
+            exited()
+            compare(service.actions.length,0)
+        }
+        function test_closeUnderDialog() {
+            show("waiting")
+            notice.open()
+            tryCompare(notice,"activeFocus",true)
+            display.close()
+            tryCompare(display,"visible",false)
+            compare(service.exits,1)
+            verify(notice.activeFocus)
+        }
+        function test_heldOK() {
+            show("prepared")
+            keyClick(Qt.Key_Down)
+            focused("Ring")
+            keyPress(Qt.Key_Return)
+            service.stage="request"
+            service.busy=false
+            keyRelease(Qt.Key_Return)
+            focused("Status")
+            compare(service.actions,["ring"])
+            keyClick(Qt.Key_Return)
+            compare(service.actions.length,1)
+            keyClick(Qt.Key_Back)
+            exited()
+        }
+        function test_shortScreen() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                show("request")
+                const view=display.contentItem
+                function visible(name) {
+                    const button=item(name)
+                    focused(name)
+                    tryVerify(()=>{
+                        const top=button.mapToItem(view,0,0).y
+                        return top>=-1 && top+button.height<=view.height+1
+                    },500,name)
+                    verify(!button.contentItem.truncated)
+                    compare(button.background.color,root.finishColors.controlActive)
+                }
+                for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
+                visible("Decline")
+                keyClick(Qt.Key_Down)
+                visible("Ask")
+                keyClick(Qt.Key_Down)
+                visible("Close")
+                keyClick(Qt.Key_Up)
+                visible("Ask")
+                service.stage="closed"
+                focused("Status")
+                tryCompare(view,"contentY",0)
+                keyClick(Qt.Key_Select)
+                compare(service.actions.length,0)
+                keyClick(Qt.Key_Back)
+                exited()
+            } finally { window.width=w;window.height=h }
+        }
+    }
+}
