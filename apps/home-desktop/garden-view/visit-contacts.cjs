@@ -117,6 +117,7 @@ function visitContacts(directory, profile, meeting, displays) {
   return function command(input, disconnected) {
     const { op, id } = input;
     if (op === 'display' && displays) return displays.owner(input);
+    if (op === 'callDisplay' && displays) return displays.call(input);
     const fields = Object.keys(input).length;
     check(hex(profile));
     const base = folder(directory);
@@ -160,7 +161,7 @@ function visitContacts(directory, profile, meeting, displays) {
     const review = reviews.command(input, groups, read);
     if (review) return review;
     if (!exists && op !== 'offer')
-      return op === 'list' ? [200, { items: [] }] : [404];
+      return op === 'list' ? [200, { items: [], ...(displays?.native && { nativeDisplay: true }) }] : [404];
     function connection(key) {
       if (meeting) return; // A launcher-managed Home uses its fixed server.
       if (configured.has(key)) return configured.get(key);
@@ -210,7 +211,11 @@ function visitContacts(directory, profile, meeting, displays) {
     if (op === 'list' && fields === 1)
       return [
         200,
-        { items: list(), ...(meeting && { meeting: meeting.origin }) },
+        {
+          items: list(),
+          ...(meeting && { meeting: meeting.origin }),
+          ...(displays?.native && { nativeDisplay: true }),
+        },
       ];
     if (op === 'offer' && fields === 2 && nameOk(input.name)) {
       if (pending.size >= 16) return [429];

@@ -60,7 +60,8 @@ Item {
             tryCompare(source,"activeFocus",true,500)
         }
         function test_close_data() {
-            return ["idle","prepared","asking","waiting","request","review","closed","unknown"]
+            return ["idle","prepared","asking","waiting","request","review","live","muting","muted",
+                    "liveVideo","mutingVideo","mutedVideo","switching","ending","closed","unknown"]
                 .map(stage=>({tag:stage}))
         }
         function test_close(data) {
@@ -68,11 +69,145 @@ Item {
             compare(item("Ring").visible,data.tag==="prepared")
             compare(item("Decline").visible,data.tag==="request")
             compare(item("Ask").visible,data.tag==="request")
+            const video=data.tag==="liveVideo" || data.tag==="mutedVideo"
+            compare(item("Mute").visible,data.tag==="live" || data.tag==="liveVideo")
+            compare(item("Audio").visible,video)
+            compare(item("End").visible,video || data.tag==="live" || data.tag==="muted")
             keyClick(Qt.Key_Left)
             focused("Close")
             keyClick(Qt.Key_Return)
             exited()
             compare(service.actions.length,0)
+        }
+        function test_closeCallControls_data() {
+            return [{tag:"live",message:"Call in progress",first:"Mute"},
+                    {tag:"muted",message:"Microphone muted",first:"End"},
+                    {tag:"liveVideo",message:"Video call",first:"Mute"},
+                    {tag:"mutedVideo",message:"Microphone muted",first:"Audio"},
+                    {tag:"mutingVideo",message:"Muting"},{tag:"switching",message:"Switching to audio"},
+                    {tag:"muting",message:"Muting"},{tag:"ending",message:"Ending"}]
+        }
+        function test_closeCallControls(data) {
+            show(data.tag)
+            const text=item("Status").Accessible.name
+            verify(text.includes(data.message) && text.includes("browser"))
+            verify(text.includes("Back closes only"))
+            compare(item("Close").text,"Close controls")
+            keyClick(Qt.Key_Down)
+            focused(data.first || "Close")
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,[])
+        }
+        function test_switchToAudio_data() {
+            return [{tag:"live",mute:false},{tag:"muted",mute:true}]
+        }
+        function test_switchToAudio(data) {
+            show("liveVideo")
+            verify(item("Status").Accessible.name.includes("both cameras"))
+            keyClick(Qt.Key_Down)
+            focused("Mute")
+            if (data.mute) {
+                keyClick(Qt.Key_Select)
+                service.stage="mutingVideo"
+                service.busy=false
+                keyClick(Qt.Key_Down)
+                focused("Close")
+                service.stage="mutedVideo"
+                focused("Status")
+            }
+            keyClick(Qt.Key_Down)
+            focused("Audio")
+            compare(item("Audio").text,"Switch to audio")
+            keyClick(Qt.Key_Down)
+            focused("End")
+            keyClick(Qt.Key_Up)
+            focused("Audio")
+            keyPress(Qt.Key_Return)
+            const actions=data.mute ? ["mute","audio"] : ["audio"]
+            compare(service.actions,actions)
+            service.stage="switching"
+            service.busy=false
+            keyRelease(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            service.stage=data.tag
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            compare(service.actions,actions)
+            verify(!item("Audio").visible)
+            keyClick(Qt.Key_Down)
+            if (!data.mute) { focused("Mute"); keyClick(Qt.Key_Down) }
+            focused("End")
+            keyClick(Qt.Key_Select)
+            compare(service.actions,actions.concat(["end"]))
+        }
+        function test_muteAndEnd() {
+            show("live")
+            keyClick(Qt.Key_Down)
+            focused("Mute")
+            compare(item("Mute").text,"Mute")
+            keyPress(Qt.Key_Return)
+            compare(service.actions,["mute"])
+            verify(!item("End").enabled)
+            service.stage="muting"
+            service.busy=false
+            keyRelease(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            service.stage="muted"
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            verify(!item("Mute").visible)
+            compare(service.actions,["mute"])
+            keyClick(Qt.Key_Right)
+            focused("End")
+            compare(item("End").text,"End call")
+            keyClick(Qt.Key_Select)
+            service.stage="ending"
+            service.busy=false
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            keyClick(Qt.Key_Right)
+            focused("Close")
+            compare(service.actions,["mute","end"])
+            keyClick(Qt.Key_Escape)
+            exited()
+        }
+        function test_loseControls() {
+            show("liveVideo")
+            service.stage="closed"
+            verify(item("Status").Accessible.name.includes("may still be active"))
+            verify(!item("End").visible && !item("Audio").visible)
+            keyClick(Qt.Key_Back)
+            exited()
+            service.exits=0
+            show("waiting")
+            service.stage="closed"
+            verify(!item("Status").Accessible.name.includes("may still be active"))
+        }
+        function test_liveRequestChanges() {
+            show("request")
+            keyClick(Qt.Key_Down)
+            focused("Decline")
+            service.stage="live"
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            focused("End")
+            service.stage="muted"
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            compare(service.actions.length,0)
+            service.stage="live"
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            focused("End")
+            keyClick(Qt.Key_Return)
+            compare(service.actions,["end"])
+            keyClick(Qt.Key_Back)
+            exited()
         }
         function test_ring() {
             show("prepared")
@@ -193,12 +328,16 @@ Item {
             keyClick(Qt.Key_Back)
             exited()
         }
-        function test_shortScreen() {
+        function test_shortScreen_data() {
+            return [{tag:"request",first:"Decline",second:"Ask"},{tag:"live",first:"Mute",second:"End"},
+                    {tag:"mutedVideo",first:"Audio",second:"End"}]
+        }
+        function test_shortScreen(data) {
             const window=root.Window.window,w=window.width,h=window.height
             try {
                 window.width=224
                 window.height=160
-                show("request")
+                show(data.tag)
                 const view=display.contentItem
                 function visible(name) {
                     const button=item(name)
@@ -211,13 +350,13 @@ Item {
                     compare(button.background.color,root.finishColors.controlActive)
                 }
                 for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
-                visible("Decline")
+                visible(data.first)
                 keyClick(Qt.Key_Down)
-                visible("Ask")
+                visible(data.second)
                 keyClick(Qt.Key_Down)
                 visible("Close")
                 keyClick(Qt.Key_Up)
-                visible("Ask")
+                visible(data.second)
                 service.stage="closed"
                 focused("Status")
                 tryCompare(view,"contentY",0)

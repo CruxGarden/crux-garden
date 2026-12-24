@@ -324,9 +324,15 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
     b = await start('b');
   const list = { op: 'list' };
   assert.equal((await a.request(list, 'wrong')).status, 401);
+  const callControls = {
+    op: 'callDisplay', action: 'start', id: 'c'.repeat(32), muted: false, video: true,
+  };
+  assert.equal((await a.request(callControls, 'wrong')).status, 401);
+  assert.equal((await a.request(callControls)).status, 403); // no private desktop pipe
   for (const mode of ['device', 'demo']) {
     const blocked = await start(mode, { [mode]: true });
     assert.equal((await blocked.request(list)).status, 403);
+    assert.equal((await blocked.request(callControls)).status, 403);
     for (const op of [
       'createGroup',
       'removeGroup',
@@ -817,7 +823,7 @@ test(
           if (i === 1) {
             await p.getByText(/would like to save you/).waitFor();
             for (const { home } of homes)
-              assert.deepEqual(await home.api({ op: 'list' }), { items: [] });
+              assert.deepEqual(await home.api({ op: 'list' }), { items: [], nativeDisplay: true });
           }
           await p.getByText('Save contact', { exact: true }).click();
           await p.getByLabel('Contact name').fill(labels[i]);
@@ -1523,46 +1529,71 @@ test(
               await button(b, 'Decline visit').click();
               await outgoing.getByText(closed).waitFor();
               await a.getByText('Visit declined.').waitFor();
-              // Switch two unclaimed links to each Home's private Qt channel.
-              // The old URLs and even the native keys fail over browser HTTP.
-              async function inHome(page, stage) {
-                const {offers, home} = native.get(page);
-                const url = await page.getByLabel('One-time TV link').inputValue();
-                await button(page, 'Use Home app').click();
-                await page.getByText('Open Apps → Visit family in Home.').waitFor();
+              // Exercise both the unused-link handoff and direct Home app
+              // setup. Neither native key can operate over browser HTTP.
+              async function inHome(page, stage, direct) {
+                const { offers, home } = native.get(page);
+                const actions = [];
+                function observeDisplay(request) {
+                  if (new URL(request.url()).pathname !== '/api/visit-contacts') return;
+                  const body = request.postDataJSON();
+                  if (body.op === 'display') actions.push(body.action);
+                }
+                page.on('request', observeDisplay);
+                let url;
+                try {
+                  if (!direct) {
+                    const label = stage === 'prepared' ? 'Create outgoing TV link' : 'Create TV link';
+                    await button(page, label).click();
+                    url = await page.getByLabel('One-time TV link').inputValue();
+                  }
+                  await button(page, 'Use Home app').click();
+                  await page.getByText('Open Apps → Visit family in Home.').waitFor();
+                  assert.equal(await page.getByLabel('One-time TV link').count(), 0);
+                  assert.ok(actions.includes('home'));
+                  assert.equal(actions.includes('link'), !direct);
+                } finally {
+                  page.off('request', observeDisplay);
+                }
                 assert.equal(offers.length, 1);
                 const packet = offers.shift();
-                assert.deepEqual(Object.keys(packet).sort(), ['key','offer','stage']);
+                assert.deepEqual(Object.keys(packet).sort(), ['key', 'offer', 'stage']);
                 assert.equal(packet.offer, true);
                 assert.equal(packet.stage, stage);
                 assert.match(packet.key, /^[a-f0-9]{32}$/);
-                const origin = new URL(url).origin;
-                for(const [action,key] of [['claim',new URL(url).hash.slice(1)], ['ring',packet.key], ['poll',packet.key]]) {
-                  const result = await fetch(origin+'/visit-control/'+action, {
-                    method:'POST', headers:{Origin:origin,Authorization:'Display '+key},
+                const origin = new URL(page.url()).origin;
+                const attempts = [['ring', packet.key], ['poll', packet.key]];
+                if (url) attempts.unshift(['claim', new URL(url).hash.slice(1)]);
+                for (const [action, key] of attempts) {
+                  const result = await fetch(origin + '/visit-control/' + action, {
+                    method: 'POST', headers: { Origin: origin, Authorization: 'Display ' + key },
                   });
-                  assert.equal(result.status,403);
+                  assert.equal(result.status, 403);
                 }
-                return action => home.control({key:packet.key,action}).stage;
+                return action => home.control({ key: packet.key, action }).stage;
               }
-              const standby = requests;
-              await a.getByText('Use another screen', {exact:true}).click();
-              await button(a, 'Create outgoing TV link').click();
-              const remote = await inHome(a, 'prepared');
-              assert.equal(requests, standby);
-              await button(b,'Allow one request').click();
-              await b.getByText('Visit on a TV', {exact:true}).click();
-              await button(b,'Create TV link').click();
-              const receiverRemote = await inHome(b,'waiting');
-              assert.equal(remote('ring'), 'asking');
-              await button(b,'Decline visit').waitFor();
-              assert.equal(receiverRemote('poll'), 'request');
-              assert.equal(receiverRemote('ask'), 'review');
-              await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
-              await button(b,'Decline visit').click();
-              await a.getByText('Visit declined.').waitFor();
-              assert.equal(remote('poll'),'closed');
-              assert.equal(receiverRemote('poll'),'closed');
+              for (const direct of [false, true]) {
+                const standby = requests;
+                await a.getByText('Use another screen', { exact: true }).click();
+                const remote = await inHome(a, 'prepared', direct);
+                assert.equal(requests, standby);
+                await button(b, 'Allow one request').click();
+                await b.getByText('Visit on a TV', { exact: true }).click();
+                const receiverRemote = await inHome(b, 'waiting', direct);
+                assert.equal(remote('ring'), 'asking');
+                await button(b, 'Decline visit').waitFor();
+                assert.equal(receiverRemote('poll'), 'request');
+                assert.equal(receiverRemote('ask'), 'review');
+                await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
+                await button(b, 'Decline visit').click();
+                await a.getByText('Visit declined.').waitFor();
+                assert.equal(remote('poll'), 'closed');
+                assert.equal(receiverRemote('poll'), 'closed');
+                for (const page of [a, b]) {
+                  assert.equal(native.get(page).offers.shift()?.stage, 'closed');
+                  assert.equal(await page.evaluate(() => !!window.pc), false);
+                }
+              }
               assert.deepEqual(claims, [200, 403, 200, 200, 200]);
               t.diagnostic(
                 'VISIT_LINK ' +
@@ -1801,6 +1832,73 @@ test(
               await press(screen, 'End call');
               if (!caller.isClosed()) await caller.waitForEvent('close');
               for (const p of [a, b]) await button(p, 'Audio call').waitFor();
+              // Grant the native app control of just one live call. Keep
+              // capture and unmute in the personal browser.
+              if (!relay) {
+                const { offers, home } = native.get(a);
+                assert.deepEqual(offers, []);
+                await button(a, 'Video call').click();
+                await button(b, 'Answer with video').waitFor();
+                assert.equal(await a.getByText('Home app controls').count(), 0);
+                await button(b, 'Answer with video').click();
+                await a.getByText('Video call connected').waitFor();
+                await a.getByText('Home app controls', { exact: true }).click();
+                assert.deepEqual(offers, []);
+                const enable = async (stage) => {
+                  await button(a, 'Allow Home controls').click();
+                  await a.getByText('Open Apps → Visit family in Home. Your call stays here.').waitFor();
+                  const packet = offers.shift();
+                  assert.deepEqual(packet, { key: packet.key, offer: true, stage });
+                  return action => home.control({ key: packet.key, action })?.stage;
+                };
+                const checkStage = async (remote, stage) => {
+                  for (let i = 0; i < 60; i++) {
+                    if (remote('poll') === stage) return;
+                    await new Promise(resolve => setTimeout(resolve, 50));
+                  }
+                  assert.equal(remote('poll'), stage);
+                };
+                const first = await enable('liveVideo');
+                assert.equal(first('unmute'), undefined);
+                assert.equal(first('mute'), 'mutingVideo');
+                await button(a, 'Unmute').waitFor();
+                await checkStage(first, 'mutedVideo');
+                assert.deepEqual(await a.evaluate(() => window.pc.getSenders()
+                  .flatMap(s => s.track ? [[s.track.kind, s.track.enabled]] : []).sort()),
+                  [['audio', false], ['video', true]]);
+                await button(a, 'Disconnect Home controls').click();
+                await checkStage(first, 'closed');
+                assert.equal(offers.shift()?.stage, 'closed');
+                const second = await enable('mutedVideo');
+                assert.equal(first('end'), 'closed');
+                assert.equal(second('audio'), 'switching');
+                await checkStage(second, 'muted');
+                for (const page of [a, b]) {
+                  await page.getByText('Audio call connected').waitFor();
+                  await page.waitForFunction(() =>
+                    !window.pc.getSenders().some(s => s.track?.kind === 'video'));
+                }
+                observations.homeAudio = await a.evaluate(() =>
+                  window.pc.getSenders().flatMap(({ track }) =>
+                    track ? [[track.kind, track.enabled]] : [],
+                  ),
+                );
+                assert.deepEqual(observations.homeAudio, [['audio', false]]);
+                await button(a, 'Unmute').click();
+                await checkStage(second, 'live');
+                assert.equal(second('leave'), 'closed');
+                await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
+                await button(b, 'End call').waitFor();
+                const last = await enable('live');
+                assert.equal(last('end'), 'ending');
+                for (const page of [a, b]) {
+                  await button(page, 'Audio call').waitFor();
+                  await page.waitForFunction(() => !window.pc.getSenders().some(s => s.track));
+                  await page.getByLabel('Visit message', { exact: true }).waitFor();
+                }
+                await checkStage(last, 'closed');
+                assert.equal(offers.shift()?.stage, 'closed');
+              }
               t.diagnostic(
                 'VISIT_SCREEN ' +
                   JSON.stringify({

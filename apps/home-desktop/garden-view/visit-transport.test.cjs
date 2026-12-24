@@ -126,3 +126,115 @@ test('relinking on the same Home retires the first Qt grant before the next poll
   screen.close();
   assert.equal(packets[3].stage, 'closed');
 });
+
+test('a personal Home grants only mute and end for one live audio call', () => {
+  const packets = [];
+  const { visitDisplays } = require('./visit-display.cjs');
+  const sessions = visitDisplays((packet) => packets.push(packet));
+  const id = randomBytes(16).toString('hex');
+  const grant = {
+    op: 'callDisplay',
+    id,
+    action: 'start',
+    muted: false,
+    video: false,
+  };
+  const owner = (action, muted = false) =>
+    sessions.call({ ...grant, action, muted });
+  assert.equal(visitDisplays().call(grant)[0], 403);
+  assert.equal(sessions.call({ ...grant, contact: 'private' })[0], 400);
+  assert.equal(sessions.call({ ...grant, muted: 1 })[0], 400);
+  assert.equal(sessions.call(grant)[0], 200);
+  const [{ key }] = packets;
+  assert.deepEqual(packets, [{ key, stage: 'live', offer: true }]);
+  assert.equal(sessions.call({ ...grant, id: '0'.repeat(32) })[0], 409);
+  assert.equal(
+    sessions.call({ ...grant, action: 'stop', id: '0'.repeat(32) })[0],
+    410,
+  );
+  const remote = (action) => sessions.control({ key, action })?.stage;
+  assert.equal(sessions.viewer('poll', 'Display ' + key), undefined);
+  assert.equal(sessions.viewer('end', 'Display ' + key), undefined);
+  for (const action of ['unmute', 'start', 'camera', 'approve'])
+    assert.equal(remote(action), undefined);
+  assert.equal(remote('poll'), 'live');
+  assert.equal(remote('mute'), 'muting');
+  assert.equal(remote('poll'), 'muting');
+  assert.equal(owner('sync')[1].state, 'mute');
+  assert.equal(owner('sync', true)[1].state, 'linked');
+  assert.equal(remote('poll'), 'muted');
+  assert.equal(owner('sync')[1].state, 'linked');
+  assert.equal(remote('poll'), 'live');
+  assert.equal(remote('end'), 'ending');
+  assert.equal(owner('sync')[1].state, 'end');
+  assert.equal(owner('stop')[0], 200);
+  assert.deepEqual(packets[1], { key, stage: 'closed' });
+  const second = { ...grant, id: '1'.repeat(32), muted: true };
+  assert.equal(sessions.call(second)[0], 200);
+  assert.equal(remote('end'), 'closed');
+  assert.equal(owner('stop')[0], 410);
+  assert.equal(packets[2].stage, 'muted');
+  assert.equal(
+    sessions.control({ key: packets[2].key, action: 'leave' }).stage,
+    'closed',
+  );
+  assert.equal(sessions.call({ ...second, action: 'sync' })[0], 410);
+});
+
+test('visits and calls share one native screen and a lost owner cannot forward remote presses', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const packets = [];
+  const sessions = require('./visit-display.cjs').visitDisplays((packet) =>
+    packets.push(packet),
+  );
+  const waitId = randomBytes(16).toString('hex');
+  const screen = sessions.begin(waitId, Date.now() + 60000);
+  const home = () =>
+    sessions.owner({ op: 'display', waitId, action: 'home' })[0];
+  assert.equal(home(), 200);
+  assert.equal(home(), 400);
+  const grant = {
+    op: 'callDisplay',
+    id: '1'.repeat(32),
+    video: false,
+    action: 'start',
+    muted: true,
+  };
+  assert.equal(sessions.call(grant)[0], 409);
+  sessions.owner({ op: 'display', waitId, action: 'stop' });
+  assert.equal(sessions.call(grant)[0], 200);
+  assert.equal(home(), 409);
+  const { key } = packets[2];
+  t.mock.timers.tick(8001);
+  assert.equal(sessions.control({ key, action: 'end' }).stage, 'closed');
+  assert.equal(sessions.call({ ...grant, action: 'sync' })[0], 410);
+  assert.deepEqual(packets.at(-1), { key, stage: 'closed' });
+  assert.equal(home(), 200);
+  screen.close();
+});
+
+test('video controls cannot enable a microphone or restore video after switching to audio', () => {
+  const offers = [];
+  const sessions = require('./visit-display.cjs').visitDisplays((packet) =>
+    offers.push(packet),
+  );
+  const id = randomBytes(16).toString('hex');
+  const update = (video, muted, action = 'sync') =>
+    sessions.call({ op: 'callDisplay', id, action, video, muted });
+  assert.equal(update(true, false, 'start')[0], 200);
+  const [{ key, stage }] = offers;
+  assert.equal(stage, 'liveVideo');
+  const remote = (action) => sessions.control({ key, action })?.stage;
+  assert.equal(remote('mute'), 'mutingVideo');
+  assert.equal(update(true, false)[1].state, 'mute');
+  assert.equal(update(true, true)[1].state, 'linked');
+  assert.equal(remote('poll'), 'mutedVideo');
+  assert.equal(remote('audio'), 'switching');
+  assert.equal(update(true, true)[1].state, 'audio');
+  assert.equal(remote('poll'), 'switching');
+  assert.equal(update(false, true)[1].state, 'linked');
+  assert.equal(remote('poll'), 'muted');
+  assert.equal(remote('audio'), 'muted');
+  assert.equal(update(true, true)[0], 409);
+  assert.equal(remote('poll'), 'closed');
+});

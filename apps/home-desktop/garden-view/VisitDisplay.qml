@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as C
 
 // The owner chooses the person and handles approval on the private screen.
-// Only the stage and the three remote actions belong on this panel.
+// Capture and unmuting stay in the browser. Leaving releases the remote.
 C.Popup {
     id: panel
     objectName: "visitDisplay"
@@ -11,7 +11,12 @@ C.Popup {
     required property var session
     readonly property string stage: session?.stage || "idle"
     readonly property bool busy: !!session?.busy
+    readonly property bool videoControls: stage==="liveVideo" || stage==="mutedVideo"
+    readonly property bool callControls: videoControls ||
+        ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
+    readonly property var buttons: [ring,decline,ask,mute,audioOnly,endCall,cancel]
     property Item returnTo: null
+    property bool wasCall: false
 
     parent: C.Overlay.overlay
     modal: true
@@ -36,12 +41,16 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
+        wasCall=callControls
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
     onOpened: reset()
     onSessionChanged: if (visible) reset()
-    onStageChanged: if (visible) reset()
+    onStageChanged: if (visible) {
+        if (stage!=="closed") wasCall=callControls
+        reset()
+    }
     onBusyChanged: if (visible && busy && !cancel.focus) reset()
     onActiveFocusChanged: if (opened && !activeFocus) reset()
     onAboutToHide: {
@@ -84,7 +93,7 @@ C.Popup {
                 view.contentY+direction*Math.max(1,view.height-host.sky.chatText)))
             if (Math.abs(next-view.contentY)>1) { view.contentY=next; return }
         }
-        const stops=[status,ring,decline,ask,cancel].filter(item=>item.visible && item.enabled)
+        const stops=[status,...buttons].filter(item=>item.visible && item.enabled)
         const index=stops.findIndex(item=>item.activeFocus)
         const next=index<0 ? 0 : (index+direction+stops.length)%stops.length
         stops[next].forceActiveFocus(Qt.TabFocusReason)
@@ -99,7 +108,7 @@ C.Popup {
         else if (key===Qt.Key_Up || key===Qt.Key_Left) move(-1)
         else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
             if (event.isAutoRepeat) return
-            for (const button of [ring,decline,ask,cancel])
+            for (const button of buttons)
                 if (button.activeFocus) { choose(button); return }
         } else event.accepted=false
     }
@@ -171,7 +180,15 @@ C.Popup {
                         case "waiting": return "Waiting for a visit"
                         case "request": return "Incoming visit request"
                         case "review": return "Waiting for approval"
-                        case "closed": return "TV link closed"
+                        case "live": return "Call in progress"
+                        case "liveVideo": return "Video call in progress"
+                        case "mutedVideo": return "Video call · Microphone muted"
+                        case "mutingVideo":
+                        case "muting": return "Muting microphone…"
+                        case "muted": return "Microphone muted"
+                        case "switching": return "Switching to audio…"
+                        case "ending": return "Ending call…"
+                        case "closed": return panel.wasCall ? "Controls closed" : "TV link closed"
                         default: return "Visit on this TV"
                         }
                     }
@@ -181,6 +198,8 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:{
+                        if (panel.callControls) return "The call stays in the browser. Back closes only these controls."+
+                            (panel.videoControls ? " "+audioOnly.Accessible.description : "")
                         if (panel.busy) return "Checking the request…"
                         switch (panel.stage) {
                         case "prepared": return "Ring the person chosen on the computer."
@@ -188,7 +207,9 @@ C.Popup {
                         case "waiting": return "Requests will appear here."
                         case "request": return "Only the owner can approve on the computer."
                         case "review": return "The owner can review this request on the computer."
-                        case "closed": return "Continue in Home on the computer."
+                        case "closed": return panel.wasCall ?
+                            "The call may still be active. Check the browser on the computer." :
+                            "Continue in Home on the computer."
                         default: return "Prepare a TV request in Home on the computer."
                         }
                     }
@@ -210,8 +231,25 @@ C.Popup {
                 choice:"ask"; text:"Ask owner"
             }
             Choice {
+                id:mute; objectName:"visitMute"
+                visible:panel.stage==="live" || panel.stage==="liveVideo"
+                choice:"mute"; text:"Mute"
+            }
+            Choice {
+                id:audioOnly; objectName:"visitAudio"
+                visible:panel.videoControls
+                choice:"audio"; text:"Switch to audio"
+                Accessible.description:"Switching to audio stops both cameras for the rest of this call."
+            }
+            Choice {
+                id:endCall; objectName:"visitEnd"
+                visible:panel.stage==="live" || panel.stage==="muted" || panel.videoControls
+                choice:"end"; text:"End call"
+            }
+            Choice {
                 id:cancel; objectName:"visitClose"
-                text:panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
+                text:panel.callControls ? "Close controls" :
+                     panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }
     }

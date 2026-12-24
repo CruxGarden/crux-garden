@@ -251,14 +251,24 @@ This uses the computer’s browser and devices. A standalone Crux Garden OS TV c
 
 On a personal computer with Home running, you can use the remote to ring someone or respond to a request. Start in your private Home browser with a saved person and a configured family meeting server.
 
-1. To call, choose **Use another screen → Create outgoing TV link**. To receive, choose **Allow one request → Visit on a TV → Create TV link** before the other person rings.
-2. Choose **Use Home app** while the link is unused. Leave the browser open. Home takes over the link on this computer. You don’t need to copy it.
+1. To call, choose **Use another screen → Use Home app**. To receive, choose **Allow one request → Visit on a TV → Use Home app** before the other person rings.
+2. Leave the browser open. You don’t need a TV link. If you already made one, choosing **Use Home app** replaces the unused link.
 3. In the desktop app open **Apps → Visit family**. Use the arrows to choose an action and press OK.
    - To call, choose **Ring now** within a minute. Back cancels while you wait for a reply.
    - To receive, choose **Decline visit** or **Ask owner**. Back hides the panel and leaves the decision with the owner.
-4. Return to the private browser to accept, compare numbers and choose whether to share your microphone or camera. You can also revoke the link there.
+4. Return to the private browser to accept, compare numbers and choose whether to share your microphone or camera. **Stop using Home app** revokes the remote while you wait.
 
-The app shows the request without names or messages. This preview ends at the visit decision. For live calls on an extended display use the [connected TV window](#receive-a-visit-request-on-a-connected-tv). Shared Crux Garden OS screens still need an owner approval flow.
+Home shows the request without names or messages. The remote loses access when the visit decision is made.
+
+### Control a call from the Home app
+
+For a one-to-one call with a saved person on a personal computer, keep the call open in the browser. Sound and video stay there. Use a [connected TV window](#show-a-call-on-a-connected-tv) to see the picture on an extended display.
+
+1. After the call connects, choose **Home app controls → Allow Home controls** in your browser. If you’re in Focus call, choose **Show visit** first.
+2. In the desktop app, open **Apps → Visit family**. Use the arrows and OK to **Mute**, **Switch to audio** if available, or **End call**. Switching to audio stops both cameras for this call. Only the private browser can unmute you.
+3. **Back** and **Close controls** leave the call running. You can also choose **Disconnect Home controls** in your browser. If the remote loses contact, check the browser to see whether the call is still active.
+
+Give permission again for each call. These controls are for personal Home. The shared Crux Garden OS screen still needs a way to verify the owner privately.
 
 ### Let a separate browser review one request
 

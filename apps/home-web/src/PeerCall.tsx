@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { HomeCallControls } from './HomeCallControls';
 import { CallScreen, openScreen, isOpen, type Display } from './CallScreen';
 declare const __TV_PROBE__: boolean;
 
 type Link = {
   saved?: boolean;
+  controlToken?: string;
   display?: Display;
   tv?: boolean;
   interruption?: string;
@@ -78,6 +80,7 @@ export function PeerCall({
   tv,
   interruption,
   saved,
+  controlToken,
   display,
   supportsVoiceOnly,
 }: Link) {
@@ -452,6 +455,31 @@ export function PeerCall({
       )}
       {!tv && (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && (
         <>
+          {controlToken && mic && call?.phase === 'connected' && (
+            <HomeCallControls
+              key={call.attempt}
+              token={controlToken}
+              mic={mic}
+              video={() =>
+                !!supportsVoiceOnly && current.current?.kind === 'video'
+              }
+              apply={(action) => {
+                const active = current.current;
+                if (
+                  active?.phase !== 'connected' ||
+                  active.attempt !== call.attempt ||
+                  active.local?.getAudioTracks()[0] !== mic
+                )
+                  return;
+                if (action === 'end') finish('Call ended.');
+                else if (action === 'audio') switchToAudio(true);
+                else if (mic.enabled) {
+                  mic.enabled = false;
+                  setCall({ ...active });
+                }
+              }}
+            />
+          )}
           {saved && !call && !prepared && (
             <details>
               <summary>Call on a TV</summary>

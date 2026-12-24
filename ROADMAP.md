@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Call controls in personal Home](apps/home-desktop/README.md#control-a-call-from-the-home-app).** Choose Home directly for a request. During a connected one-to-one call, grant fresh permission to mute, stop both cameras or hang up from the desktop app. Back leaves the call running. Two isolated browsers and a separate Qt Release journey passed. The browser still handles identity, capture and playback. Shared OS TV and independent internet checks remain open. Branch only.
+
 **December 24 · [Personal Home visit requests](apps/home-desktop/README.md#use-the-home-app-for-a-visit-request).** After private setup, use Apps → Visit family to ring, cancel, decline or ask the owner. Fixed a crash on the first saved-person meeting request in the installed Home runtime. The Release desktop check rang and cancelled against an isolated server. Acceptance and live media still use the browser. Shared OS TV calls remain open. Android now rechecks elapsed reminders when a timer review closes. Feature branch only.
 
 **December 24 · [Ring from a separate TV browser](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** On the same computer, a second browser can ring one person chosen privately by the owner. The TV link ends at the decision. Shared OS calling remains open. TV setup now distinguishes refusal from an unknown result. iPhone Calendar recovers a deadline interrupted by a Gyro timer review. Feature branch only.
@@ -1817,6 +1819,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · Personal call controls.** [Requesting a visit](apps/home-desktop/README.md#use-the-home-app-for-a-visit-request) can skip browser links in both directions. Each saved one-to-one call needs a new explicit grant. The web client exercised mute, camera release, private unmute, lost controls and hang-up on two synthetic peers. The Qt Release journey separately verified the remote path from Apps to acknowledgement and back. Details in [ADR 0114](docs/adr/0114-garden-visits.md).
+
+**Next for the living room.** Close the remaining gap between those checks by driving a real desktop process and its own bundled browser against an independent synthetic Home in one test. Prove owner revocation, returning to chat, loss of a remote and rejoining without inherited controls. Then introduce a separately verified private owner path for a shared OS display. Keep the shared profile and ordinary phone grants unable to read contacts or authorize capture. AC-garden-visits-2 still needs controller-only participation on two TVs, including acceptance and playback. AC-garden-visits-3 still needs independent networks.
 
 **December 24 · Personal desktop request controls.** [One private handoff](apps/home-desktop/README.md#use-the-home-app-for-a-visit-request) works in both directions. Opening the panel sends nothing. Only the selected action can ring one preselected person. The owner's browser retains acceptance and capture permission. The previous separate browser path remains available. See [ADR 0114](docs/adr/0114-garden-visits.md).
 

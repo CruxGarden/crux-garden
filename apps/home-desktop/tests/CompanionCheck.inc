@@ -170,8 +170,8 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
         return owner({{"op","display"},{"action",action},{"waitId",waitId}});
     };
     // The two HTTP connections can arrive in either order.
-    if (!wait([&]{return held->isFinished() || displayOp("link").value("native").toBool();},"visit link")
-        || held->isFinished() || displayOp("home").value("state").toString()!="linked") return 134;
+    if (!wait([&]{return held->isFinished() || displayOp("home").value("state").toString()=="linked";},"visit in Home")
+        || held->isFinished()) return 134;
     auto *controls=files.visitControls();
     const auto stage=[&]{return controls->property("stage").toString();};
     if (!wait([&]{return stage()=="prepared";},"visit prepared") || !closed()) return 135;
@@ -190,6 +190,40 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
         held->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=502 ||
         view.property("appIndex").toInt()!=count-1 || browser.count!=1) return 140;
     qInfo()<<"Personal Home remote request and cancellation passed";
+
+    // Simulate the private browser's side of one already approved call.
+    // Real synthetic media is exercised separately between two web clients.
+    const auto callId=QUuid::createUuid().toString(QUuid::Id128);
+    bool videoCall=true;
+    const auto callState=[&](const QString &action,bool muted) {
+        return owner({{"op","callDisplay"},{"action",action},{"id",callId},{"muted",muted},{"video",videoCall}})
+            .value("state").toString();
+    };
+    if (callState("start",false)!="linked" || !wait([&]{return stage()=="liveVideo";},"visit live")) return 141;
+    key(Qt::Key_Return);
+    if (!wait([&]{return remote->property("opened").toBool();},"call controls")) return 142;
+    key(Qt::Key_Return);
+    if (callState("sync",false)!="linked") return 143;
+    key(Qt::Key_Down);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="visitMute") return 144;
+    key(Qt::Key_Return);
+    if (!wait([&]{return stage()=="mutingVideo";},"call mute") || callState("sync",false)!="mute" ||
+        callState("sync",true)!="linked" || !wait([&]{return stage()=="mutedVideo";},"call muted")) return 145;
+    key(Qt::Key_Down);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="visitAudio") return 149;
+    key(Qt::Key_Return);
+    if (!wait([&]{return stage()=="switching";},"call audio") || callState("sync",true)!="audio") return 150;
+    videoCall=false;
+    if (callState("sync",true)!="linked" || !wait([&]{return stage()=="muted";},"audio muted")) return 151;
+    key(Qt::Key_Down);
+    if (!window->activeFocusItem() || window->activeFocusItem()->objectName()!="visitEnd") return 146;
+    key(Qt::Key_Return);
+    if (!wait([&]{return stage()=="ending";},"call ending") || callState("sync",true)!="end" ||
+        callState("stop",true)!="closed" || !wait([&]{return stage()=="closed";},"call ended")) return 147;
+    key(Qt::Key_Escape);
+    if (!wait(closed,"leave call controls") || view.property("appIndex").toInt()!=count-1 ||
+        browser.count!=1) return 148;
+    qInfo()<<"Personal Home mute, switch to audio, owner acknowledgement, hang-up and return passed";
 #endif
 }
 if (!call("visitView",{"games"}) || !wait(opened) || panel->property("client").toString()!="gog") return 71;

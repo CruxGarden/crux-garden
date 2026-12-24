@@ -1,8 +1,10 @@
 #pragma once
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QRegularExpression>
 #include <QTimer>
@@ -57,9 +59,11 @@ public:
         static const QRegularExpression format("^[a-f0-9]{32}$");
         if (id.size()!=32 || !format.match(id).hasMatch()) return;
         if (packet.value("offer").toBool()) {
-            if (packet.size()!=3 || (next!="prepared" && next!="waiting")) return;
+            if (packet.size()!=3 || (next!="prepared" && next!="waiting" && !callStage(next))) return;
+            if (id==key || retired.contains(fingerprint(id))) return;
             if (available()) {
-                if (id!=key) emit command({{"key",id},{"action","leave"}});
+                retire(id);
+                emit command({{"key",id},{"action","leave"}});
                 return;
             }
             key=id;
@@ -72,29 +76,30 @@ public:
         if (next=="closed") return reset();
         if (pending.isEmpty()) return;
         if (expired()) return leave();
-        if (!(pending=="poll" && (next==phase || (phase=="waiting" && next=="request"))) &&
-            !(pending=="ring" && next=="asking") &&
-            !(pending=="ask" && next=="review")) return;
+        if (!validReply(next)) return;
 
-        const bool notify=busy() || phase!=next;
+        const bool stageChanged=phase!=next;
+        const bool notify=busy() || stageChanged;
         phase=next;
         pending.clear();
         if (!queued.isEmpty()) {
             const auto action=queued;
             queued.clear();
-            send(action);
-            return;
+            if (canAct(action)) {
+                send(action);
+                if (stageChanged && busy()) emit changed();
+                return;
+            }
         }
         schedulePoll();
         if (notify) emit changed();
     }
 
     Q_INVOKABLE void act(const QString &action) {
-        if (busy() || !((phase=="prepared" && action=="ring") ||
-                       (phase=="request" && (action=="ask" || action=="decline")))) return;
+        if (busy() || !canAct(action)) return;
         if (expired()) return leave();
         // A background poll must never eat the first press or let a second
-        // press race it. Only send after the poll confirms the same stage.
+        // press race it. Recheck the action against the returned stage.
         if (pending=="poll") queued=action;
         else send(action);
         if (busy()) emit changed();
@@ -114,6 +119,49 @@ private:
     QElapsedTimer elapsed;
     qint64 until=0;
     QString key,phase="closed",pending,queued;
+    QList<QByteArray> retired;
+
+    // Ignore delayed duplicate offers without keeping old grant credentials.
+    static QByteArray fingerprint(const QString &id) {
+        return QCryptographicHash::hash(id.toLatin1(),QCryptographicHash::Sha256);
+    }
+    void retire(const QString &id) {
+        if (retired.size()>=32) retired.removeFirst();
+        retired.append(fingerprint(id));
+    }
+
+    static bool audioStage(const QString &value) { return value=="live" || value=="muted"; }
+    static bool videoStage(const QString &value) { return value=="liveVideo" || value=="mutedVideo"; }
+    static bool callStage(const QString &value) { return audioStage(value) || videoStage(value); }
+
+    bool canAct(const QString &action) const {
+        return (phase=="prepared" && action=="ring") ||
+               (phase=="request" && (action=="ask" || action=="decline")) ||
+               ((phase=="live" || phase=="liveVideo") && action=="mute") ||
+               (videoStage(phase) && action=="audio") ||
+               (callStage(phase) && action=="end");
+    }
+
+    bool validReply(const QString &next) const {
+        if (pending=="poll") {
+            if (next==phase) return true;
+            // The owner may toggle mute while switching to audio. Once the
+            // switch is acknowledged, this grant can never return to video.
+            if (videoStage(phase)) return callStage(next);
+            // A private unmute may follow an acknowledged mute before the
+            // next poll. Show the actual mic state without replaying a press.
+            if (audioStage(phase) || phase=="switching" || phase=="muting") return audioStage(next);
+            if (phase=="mutingVideo") return next=="muting" || callStage(next);
+            return phase=="waiting" && next=="request";
+        }
+        if (pending=="mute")
+            return next=="muting" || next=="muted" ||
+                   (phase=="liveVideo" && (next=="mutingVideo" || next=="mutedVideo"));
+        return (pending=="ring" && next=="asking") ||
+               (pending=="ask" && next=="review") ||
+               (pending=="audio" && (next=="switching" || audioStage(next))) ||
+               (pending=="end" && next=="ending");
+    }
 
     // Reject a late reply even if it arrives before the timeout event on wake.
     bool expired() const {
@@ -138,6 +186,7 @@ private:
     void finish(bool release) {
         if (!available()) return;
         const auto id=key;
+        retire(id);
         timer.stop();
         phase="closed";
         key.clear();

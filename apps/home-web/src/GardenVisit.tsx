@@ -730,6 +730,7 @@ export function Visit({
         <PeerCall
           interruption={interruption}
           saved={!!selected && !!token}
+          controlToken={selected?.nativeDisplay ? token : undefined}
           display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
           supportsVoiceOnly={active.supportsVoiceOnly}

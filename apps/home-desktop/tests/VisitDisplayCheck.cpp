@@ -140,6 +140,171 @@ int main(int argc,char **argv) {
     reply(g,"prepared");
     CHECK(state("closed") && sent.isEmpty());
 
+    // A live call is a separate owner grant. Audio controls can only silence
+    // the microphone or end the call. No grant can start capture or unmute.
+    const QString live(32,'3'),quiet(32,'4'),direct(32,'5'),other(32,'6');
+    offer(live,"muting");
+    offer(live,"ending");
+    reply(live,"live");
+    CHECK(state("closed") && sent.isEmpty());
+    offer(live,"live");
+    CHECK(state("live"));
+    offer(live,"muted");
+    offer(other,"live");
+    CHECK(take(other,"leave") && state("live"));
+    for (const auto *action:{"ring","ask","decline","camera","unmute","capture","audio"}) session.act(action);
+    CHECK(sent.isEmpty());
+    CHECK(QMetaObject::invokeMethod(controls,"act",Q_ARG(QString,QString("mute"))));
+    CHECK(take(live,"mute") && state("live",true));
+    session.act("mute");
+    reply(other,"muted");
+    reply(live,"ending");
+    reply(live,"live");
+    CHECK(state("live",true) && sent.isEmpty());
+    reply(live,"muting");
+    session.act("mute");
+    session.act("end");
+    CHECK(state("muting") && sent.isEmpty());
+    CHECK(take(live,"poll",2500));
+    // The owner muted and unmuted again between two polls. Never leave
+    // the remote stuck showing a pending mute or imply the mic is off.
+    reply(live,"live");
+    CHECK(state("live") && take(live,"poll",2500));
+    reply(live,"muted");
+    CHECK(state("muted"));
+    session.act("mute");
+    session.act("unmute");
+    CHECK(sent.isEmpty());
+    session.act("end");
+    CHECK(take(live,"end") && state("muted",true));
+    reply(live,"ending");
+    session.act("end");
+    CHECK(state("ending") && sent.isEmpty());
+    CHECK(take(live,"poll",2500));
+    reply(live,"muted");
+    CHECK(state("ending"));
+    reply(live,"closed");
+    offer(live,"live");
+    offer(other,"muted");
+    CHECK(state("closed") && sent.isEmpty());
+
+    // Recheck a queued press after a poll. The owner may already have
+    // muted, or unmuted while End was queued.
+    offer(quiet,"muted");
+    CHECK(state("muted") && take(quiet,"poll",2500));
+    reply(quiet,"live");
+    CHECK(state("live") && take(quiet,"poll",2500));
+    session.act("mute");
+    CHECK(state("live",true) && sent.isEmpty());
+    const int previous=updates;
+    reply(quiet,"muted");
+    CHECK(state("muted") && updates>previous && sent.isEmpty());
+    CHECK(take(quiet,"poll",2500));
+    session.act("end");
+    CHECK(state("muted",true) && sent.isEmpty());
+    reply(quiet,"live");
+    CHECK(state("live",true) && take(quiet,"end"));
+    reply(quiet,"closed");
+    CHECK(state("closed") && sent.isEmpty());
+
+    offer(direct,"live");
+    session.act("mute");
+    CHECK(take(direct,"mute"));
+    reply(direct,"muted");
+    CHECK(state("muted"));
+    session.leave();
+    reply(direct,"live");
+    CHECK(state("closed") && take(direct,"leave"));
+
+    // A video grant permits one-way downgrade. Preserve Switch to audio
+    // across a mute change, but drop it when the owner already switched.
+    const QString video(32,'7'),silent(32,'8'),race(32,'9');
+    offer(video,"mutingVideo");
+    offer(video,"switching");
+    CHECK(state("closed"));
+    offer(video,"liveVideo");
+    CHECK(state("liveVideo") && take(video,"poll",2500));
+    session.act("audio");
+    CHECK(state("liveVideo",true) && sent.isEmpty());
+    reply(video,"mutedVideo");
+    CHECK(state("mutedVideo",true) && take(video,"audio"));
+    reply(video,"liveVideo");
+    CHECK(state("mutedVideo",true));
+    reply(video,"switching");
+    session.act("audio");
+    session.act("video");
+    CHECK(state("switching") && sent.isEmpty() && take(video,"poll",2500));
+    reply(video,"mutedVideo");
+    CHECK(state("switching"));
+    reply(video,"live");
+    CHECK(state("live") && take(video,"poll",2500));
+    reply(video,"liveVideo");
+    reply(video,"mutedVideo");
+    CHECK(state("live"));
+    reply(video,"muted");
+    session.act("audio");
+    session.act("video");
+    CHECK(state("muted") && sent.isEmpty());
+    reply(video,"closed");
+
+    offer(silent,"mutedVideo");
+    session.act("mute");
+    session.act("unmute");
+    CHECK(state("mutedVideo") && sent.isEmpty() && take(silent,"poll",2500));
+    session.act("audio");
+    reply(silent,"live");
+    CHECK(state("live") && sent.isEmpty());
+    reply(silent,"closed");
+
+    // A local mute can finish after the owner switches to audio.
+    offer(race,"liveVideo");
+    session.act("mute");
+    CHECK(take(race,"mute"));
+    reply(race,"mutingVideo");
+    CHECK(state("mutingVideo") && take(race,"poll",2500));
+    reply(race,"muting");
+    CHECK(state("muting") && take(race,"poll",2500));
+    reply(race,"mutedVideo");
+    CHECK(state("muting"));
+    reply(race,"muted");
+    CHECK(state("muted"));
+    reply(race,"closed");
+
+    const QString ack=video.left(31)+"a", end=video.left(31)+"b";
+    offer(ack,"liveVideo");
+    session.act("mute");
+    CHECK(take(ack,"mute"));
+    reply(ack,"mutedVideo");
+    CHECK(state("mutedVideo"));
+    session.act("audio");
+    CHECK(take(ack,"audio"));
+    reply(ack,"muted");
+    CHECK(state("muted"));
+    reply(ack,"closed");
+    offer(end,"liveVideo");
+    session.act("end");
+    CHECK(take(end,"end"));
+    reply(end,"ending");
+    CHECK(state("ending"));
+    reply(end,"closed");
+    const QString pending=video.left(31)+"c", alreadyAudio=video.left(31)+"d";
+    offer(pending,"liveVideo");
+    session.act("mute");
+    CHECK(take(pending,"mute"));
+    reply(pending,"mutingVideo");
+    CHECK(take(pending,"poll",2500));
+    reply(pending,"mutedVideo");
+    CHECK(state("mutedVideo"));
+    session.act("end");
+    CHECK(take(pending,"end"));
+    reply(pending,"closed");
+    offer(alreadyAudio,"liveVideo");
+    session.act("mute");
+    CHECK(take(alreadyAudio,"mute"));
+    reply(alreadyAudio,"muted");
+    CHECK(state("muted"));
+    reply(alreadyAudio,"closed");
+
     // A synchronous write failure in the native adapter resets the session
     // inside command(). No pending action or timer may be restored on return.
     QObject::connect(&session,&VisitDisplaySession::command,[&](const QJsonObject &) { session.reset(); });

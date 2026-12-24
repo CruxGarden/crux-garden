@@ -6,6 +6,16 @@ const presenceMs = 8000;
 const nonce = () => randomBytes(16).toString('hex');
 function visitDisplays(offerDisplay) {
   const waits = new Map();
+  function requestActive() {
+    for (const entry of waits.values())
+      if (live(entry) && entry.display?.native) return true;
+    return false;
+  }
+  const calls = require('./visit-call-display.cjs').callDisplay(
+    offerDisplay,
+    requestActive,
+    presenceMs,
+  );
   // Release the old key before delivering a replacement, even when the
   // owner revokes and relinks between two polls on the private pipe.
   function release(entry) {
@@ -75,12 +85,11 @@ function visitDisplays(offerDisplay) {
       action === 'home' &&
       offerDisplay &&
       !entry.ready &&
-      entry.display?.link
+      (!entry.display || entry.display.link)
     ) {
       // Move an unused link onto the private child pipe. No URL or owner
       // token crosses to QML. Never replace a grant already claimed there.
-      for (const other of waits.values())
-        if (live(other) && other.display?.native) return [409];
+      if (requestActive() || calls.active()) return [409];
       const key = nonce();
       entry.display = { native: true, ticket: key };
       const result = viewer('poll', 'Display ' + key, true);
@@ -166,13 +175,31 @@ function visitDisplays(offerDisplay) {
       Object.keys(packet).length !== 2 ||
       typeof packet.key !== 'string' ||
       !/^[a-f0-9]{32}$/.test(packet.key) ||
-      !['poll', 'ring', 'ask', 'decline', 'leave'].includes(packet.action)
+      ![
+        'poll',
+        'ring',
+        'ask',
+        'decline',
+        'leave',
+        'mute',
+        'audio',
+        'end',
+      ].includes(packet.action)
     )
       return;
     const { key, action } = packet;
+    const call = calls.control(key, action);
+    if (call) return call;
     const result = viewer(action, 'Display ' + key, true);
     return { key, stage: result?.stage ?? 'closed' };
   }
-  return { begin, owner, viewer, control };
+  return {
+    begin,
+    owner,
+    viewer,
+    control,
+    call: calls.owner,
+    native: !!offerDisplay,
+  };
 }
 module.exports = { visitDisplays };

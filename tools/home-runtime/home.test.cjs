@@ -393,7 +393,8 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
   fs.mkdirSync(dir, { recursive: true });
-  const home = await startHome(runtime, dir, { tvHome: root });
+  const offers = [];
+  const home = await startHome(runtime, dir, { tvHome: root, offerDisplay: p => offers.push(p) });
   t.after(() => home.close());
   const url = new URL(home.url);
   const headers = {
@@ -406,6 +407,8 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
     ['/api/visit-contacts', { op: 'list' }],
     ['/api/visit-contacts', { op: 'ring', action: 'ask', id: 'a'.repeat(32) }],
     ['/api/visit-contacts', { op: 'display', action: 'link', waitId: 'b'.repeat(32) }],
+    ['/api/visit-contacts', { op: 'display', action: 'home', waitId: 'b'.repeat(32) }],
+    ['/api/visit-contacts', { op: 'callDisplay', action: 'start', id: 'c'.repeat(32), muted: false, video: true }],
     ['/api/visits', { op: 'list' }],
     ['/api/visit-file', { op: 'offer' }],
   ]) {
@@ -416,6 +419,7 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
   }
   for (const path of ['/visit-display', '/display.js', '/visit-control/claim'])
     assert.equal((await fetch(url.origin + path, { headers })).status, 404, path);
+  assert.deepEqual(offers, []);
   assert.equal(fs.existsSync(join(dir, 'visit-contacts')), false);
 });
 

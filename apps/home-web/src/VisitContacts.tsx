@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 export type Contact = {
   id: string;
   name: string;
+  nativeDisplay?: boolean;
   meeting?: string;
   setup?: string;
   relay?: { setup: string; address: string; expires: number };
@@ -247,59 +248,65 @@ export function VisitRequest({
     working(false);
     askOwner(false);
   }
-  async function linkTV(action: 'link' | 'stop' | 'home') {
-    if (!waitId || linkBusy) return;
-    operation.current?.abort();
+  async function linkTV(action: 'link' | 'stop' | 'home', outgoingId?: string) {
+    const id = outgoingId ?? waitId;
+    if (!id || linkBusy || operation.current) return;
     const controller = new AbortController();
     operation.current = controller;
+    const { signal } = controller;
     working(true);
     try {
-      const result = await request<{ link?: string; native?: boolean }>(
-        token,
-        { op: 'display', waitId, action },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      if (action === 'stop') clearLink();
-      else if (action === 'home') {
-        setNative('selected');
-        setLinked(true);
-      } else if (result.link) {
-        setNative(result.native ? 'available' : undefined);
-        setLink(location.origin + '/visit-display#' + result.link);
-      }
-      tell('');
-    } catch {
-      if (!controller.signal.aborted)
-        tell(
-          'Could not update the TV link. Cancel this request to end TV access.',
-        );
-    } finally {
-      if (!controller.signal.aborted) working(false);
-    }
-  }
-  async function outgoingLink(waitId: string, signal: AbortSignal) {
-    // The signed owner request and link request may reach Home in either
-    // order. Only retry an unknown wait. Never replay the ring itself.
-    for (let attempt = 0; !signal.aborted; attempt++) {
-      try {
-        const { link, native } = await request<{
-          link: string;
-          native?: boolean;
-        }>(token, { op: 'display', waitId, action: 'link' }, signal);
-        if (!signal.aborted) {
-          setNative(native ? 'available' : undefined);
-          setLink(location.origin + '/visit-display#' + link);
+      // The display and signed owner request can arrive in either order.
+      // Retry only a new display's unknown wait, never the ring or a handoff.
+      for (let attempt = 0; !signal.aborted; attempt++) {
+        try {
+          const result = await request<{
+            link?: string;
+            native?: boolean;
+            state?: string;
+          }>(token, { op: 'display', waitId: id, action }, signal);
+          if (signal.aborted) return;
+          if (action === 'stop') clearLink();
+          else if (action === 'home' && result.state === 'linked') {
+            setLink('');
+            setNative('selected');
+            setLinked(true);
+          } else if (action === 'link' && result.link) {
+            setNative(result.native ? 'available' : undefined);
+            setLink(location.origin + '/visit-display#' + result.link);
+          } else throw Error();
+          tell('');
+          return;
+        } catch (error) {
+          if (
+            signal.aborted ||
+            action === 'stop' ||
+            link ||
+            pending.current ||
+            !(error instanceof Error && error.message === '410') ||
+            attempt >= 10
+          )
+            throw error;
+          await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        return;
-      } catch (error) {
-        if (signal.aborted) return;
-        if (
-          !(error instanceof Error && error.message === '410') ||
-          attempt >= 10
-        )
-          return stop('TV link unavailable. No request sent.');
-        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    } catch {
+      if (signal.aborted) return;
+      if (outgoingId)
+        return stop(
+          action === 'home'
+            ? 'Home app unavailable. No request sent.'
+            : 'TV link unavailable. No request sent.',
+        );
+      tell(
+        action === 'home'
+          ? 'Could not use the Home app. Cancel this request to end TV access.'
+          : 'Could not update the TV link. Cancel this request to end TV access.',
+      );
+    } finally {
+      if (operation.current === controller) {
+        operation.current = null;
+        working(false);
       }
     }
   }
@@ -443,7 +450,7 @@ export function VisitRequest({
     void choose('ask');
   }
 
-  async function choose(action: Choice, separateTV = false) {
+  async function choose(action: Choice, separateTV?: 'link' | 'home') {
     if (
       current.current ||
       pending.current !== review ||
@@ -479,7 +486,7 @@ export function VisitRequest({
         },
         controller.signal,
       );
-      if (separateTV && id) void outgoingLink(id, controller.signal);
+      if (separateTV && id) void linkTV(separateTV, id);
       const result = await response;
       if (controller.signal.aborted) return;
       // The TV can disappear without pagehide just before the signed reply.
@@ -504,8 +511,9 @@ export function VisitRequest({
   }
   // Read only the current display state. Outgoing polls are informational.
   // Home enforces the choice, presence and one-minute window independently.
+  const hasDisplay = !!link || native === 'selected';
   useEffect(() => {
-    if (!waitId || !link || linkBusy) return;
+    if (!waitId || !hasDisplay || linkBusy) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer = 0;
@@ -516,7 +524,8 @@ export function VisitRequest({
           { op: 'display', waitId, action: 'check' },
           signal,
         );
-        if (signal.aborted || pending.current !== review) return;
+        if (signal.aborted || operation.current || pending.current !== review)
+          return;
         if (state === 'closed') return clearLink();
         setLinked(state !== 'waiting');
         setRinging(state === 'ring');
@@ -533,8 +542,8 @@ export function VisitRequest({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [token, waitId, link, linkBusy, review]);
-  const linkControls = link && (
+  }, [token, waitId, hasDisplay, linkBusy, review]);
+  const linkControls = hasDisplay && (
     <>
       {linked ? (
         <p role="status">
@@ -571,7 +580,7 @@ export function VisitRequest({
           disabled={linkBusy}
           onClick={() => void linkTV('stop')}
         >
-          Revoke TV link
+          {native === 'selected' ? 'Stop using Home app' : 'Revoke TV link'}
         </button>
       )}
     </>
@@ -661,7 +670,7 @@ export function VisitRequest({
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
-        {phase === 'ask' && waitId && !ringing && (
+        {phase === 'ask' && waitId && !ringing && hasDisplay && (
           <p>
             {!linked &&
               (native === 'available'
@@ -705,6 +714,15 @@ export function VisitRequest({
                 >
                   Show request on TV
                 </button>
+                {contact.nativeDisplay && (
+                  <button
+                    type="button"
+                    disabled={linkBusy}
+                    onClick={() => void linkTV('home')}
+                  >
+                    Use Home app
+                  </button>
+                )}
                 <p>
                   For a separate browser on this computer, paste a one-time link
                   there. It can only decline or ask you about this request. The
@@ -756,7 +774,12 @@ export function VisitRequest({
           On this computer, let the TV ring <bdi>{contact.name}</bdi> once
           within a minute. Only this window can verify the visit or share media.
         </p>
-        <button onClick={() => void choose('ask', true)}>
+        {contact.nativeDisplay && (
+          <button onClick={() => void choose('ask', 'home')}>
+            Use Home app
+          </button>
+        )}
+        <button onClick={() => void choose('ask', 'link')}>
           Create outgoing TV link
         </button>
       </details>
@@ -914,11 +937,14 @@ export function MeetingSetup({
 }
 
 export async function loadContacts(token: string) {
-  const data = await request<{ items: Contact[]; meeting?: string }>(token, {
-    op: 'list',
-  });
+  const data = await request<{
+    items: Contact[];
+    meeting?: string;
+    nativeDisplay?: boolean;
+  }>(token, { op: 'list' });
   return data.items.map((item) => ({
     ...item,
+    nativeDisplay: data.nativeDisplay === true,
     meeting: data.meeting ?? item.meeting,
   }));
 }
