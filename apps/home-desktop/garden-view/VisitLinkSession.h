@@ -26,8 +26,10 @@ class VisitLinkSession final : public QObject {
     Q_PROPERTY(bool receiving READ receiving NOTIFY changed)
 public:
     explicit VisitLinkSession(std::unique_ptr<VisitMicrophone> source=std::make_unique<VisitMicrophone>(),
-                              std::unique_ptr<VisitCamera> lens=std::make_unique<VisitCamera>())
-        : mic(std::move(source)), camera(std::move(lens)) {
+                              std::unique_ptr<VisitCamera> lens=std::make_unique<VisitCamera>(),
+                              std::unique_ptr<VisitPlayback::Audio> audio=nullptr)
+        : mic(std::move(source)), output(audio ? VisitPlayback(std::move(audio)) : VisitPlayback()),
+          camera(std::move(lens)) {
         cameraExpiry.setSingleShot(true);
         cameraHeartbeat.setSingleShot(true);
         connect(&cameraExpiry,&QTimer::timeout,this,&VisitLinkSession::cancel);
@@ -59,6 +61,10 @@ public:
     // request can become a call once. Audio cannot upgrade on this link.
     void displayChanged(const QString &stage) {
         if (!linked()) return;
+        // Group playback carries the other households. Turning off this
+        // household's camera never changes what the TV can receive.
+        if ((controls==Group)!=groupStage(stage)) return cancel();
+        if (controls==Group) return;
         if (controls==Pending && stage=="waitingControls") controls=Waiting;
         else if (controls==Waiting) controls=controlsFor(stage);
         else if (controls==Video && stage!="mutingVideo" && controlsFor(stage)!=Video) {
@@ -119,7 +125,7 @@ public:
     QString micState() const { return micPhase; }
     QString micDigits() const { return comparison; }
     Q_INVOKABLE void requestMic() {
-        if (!linked() || !watching || !started || !micPhase.isEmpty() ||
+        if (!linked() || !watching || !started || !personalCall() || !micPhase.isEmpty() ||
             (!cameraPhase.isEmpty() && cameraPhase!="live") || !post) return;
         if (!recent() || !post({{"id",id},{"action","requestMic"}})) return cancel();
         micPhase="waiting";
@@ -130,7 +136,7 @@ public:
     // Only an explicit local action after comparing both screens can
     // start capture. Neither a network reply nor a poll can open a device.
     Q_INVOKABLE void confirmMic() {
-        if (!linked() || micPhase!="compare" || comparison.isEmpty()) return;
+        if (!linked() || !personalCall() || micPhase!="compare" || comparison.isEmpty()) return;
         if (!validChoice() || !recent()) return cancel();
         if (!mic->start()) return failMic();
         if (!validChoice() || !recent()) return cancel();
@@ -153,7 +159,7 @@ public:
     bool requested() const { return watching; }
     bool receiving() const { return started; }
     Q_INVOKABLE void watch() {
-        if (!linked() || (controls!=Audio && controls!=Video) || watching || !post) return;
+        if (!linked() || (!personalCall() && controls!=Group) || watching || !post) return;
         if (!post({{"id",id},{"action","watch"}})) return cancel();
         watching=true;
         emit changed();
@@ -191,6 +197,7 @@ public:
     }
     void receive(const QJsonObject &packet,bool display,const QString &stage={}) {
         if (id.isEmpty() || packet.value("id").toString()!=id) return;
+        if (linked() && !stage.isEmpty() && (controls==Group)!=groupStage(stage)) return cancel();
         const auto next=packet.value("state").toString();
         if (next=="compareCamera") {
             const auto value=packet.value("code").toString();
@@ -206,7 +213,7 @@ public:
         if (next=="compareMic") {
             const auto value=packet.value("code").toString();
             static const QRegularExpression digitsOnly("^[0-9]{8}$");
-            if (!linked() || !watching || !display || micPhase!="waiting" || !validChoice() ||
+            if (!linked() || !watching || !display || !personalCall() || micPhase!="waiting" || !validChoice() ||
                 packet.size()!=3 || value.size()!=8 || !digitsOnly.match(value).hasMatch()) return cancel();
             comparison=value;
             micPhase="compare";
@@ -249,8 +256,15 @@ public:
 signals:
     void changed();
 private:
-    enum Controls { Pending, Waiting, Audio, Video };
+    enum Controls { Pending, Waiting, Audio, Video, Group };
+    bool personalCall() const { return controls==Audio || controls==Video; }
+    static bool groupStage(const QString &stage) {
+        return controlsFor(stage)==Group || stage=="groupMuting" ||
+               stage=="groupMutingVideo" || stage=="groupSwitching";
+    }
     static Controls controlsFor(const QString &stage) {
+        if (stage=="groupLive" || stage=="groupMuted" || stage=="groupLiveVideo" || stage=="groupMutedVideo")
+            return Group;
         if (stage=="liveVideo" || stage=="mutedVideo") return Video;
         if (stage=="live" || stage=="muted") return Audio;
         if (stage=="waitingControls") return Waiting;

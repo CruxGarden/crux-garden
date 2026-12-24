@@ -277,3 +277,96 @@ test('each group media link requires one complete description on the agreed rout
   });
   assert.deepEqual(errors, []);
 });
+
+test(
+  'group TV playback clears a withdrawn camera before expanding the other tile',
+  { timeout: 20000 },
+  async (t) => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    // WebCodecs needs a secure context. Fulfill the whole page in memory.
+    await page.route('**/*', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+    );
+    await page.goto('http://127.0.0.1/');
+    const { text } = buildSync({
+      entryPoints: [
+        join(__dirname, '../../apps/home-web/src/groupPlayback.ts'),
+      ],
+      bundle: true,
+      globalName: 'gallery',
+      write: false,
+    }).outputFiles[0];
+    await page.addScriptTag({ content: text });
+    await page.evaluate(() => {
+      const context = new AudioContext();
+      function source(color) {
+        const stream = context.createMediaStreamDestination().stream;
+        const canvas = document.createElement('canvas');
+        const paint = canvas.getContext('2d');
+        paint.fillStyle = color;
+        setInterval(
+          () => paint.fillRect(0, 0, canvas.width, canvas.height),
+          50,
+        );
+        stream.addTrack(canvas.captureStream(15).getVideoTracks()[0]);
+        return stream;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const ctx = canvas.getContext('2d');
+      function tile(x) {
+        const [red, , blue] = ctx.getImageData(x, 180, 1, 1).data;
+        return red > 200 && blue < 30
+          ? 'red'
+          : blue > 200 && red < 30
+            ? 'blue'
+            : 'empty';
+      }
+      window.samples = [];
+      let audio = false;
+      const player = gallery.sendGroupPlayback(
+        new Map([
+          [2, source('blue')],
+          [1, source('red')],
+        ]),
+        new Set(),
+        async (frame) => {
+          if ('audio' in frame) {
+            audio = atob(frame.audio).length === 2400;
+            return;
+          }
+          if ('clear' in frame) {
+            if (samples.length) samples.push('clear');
+            return;
+          }
+          const image = new Image();
+          image.src = 'data:image/jpeg;base64,' + frame.video;
+          await image.decode();
+          ctx.drawImage(image, 0, 0);
+          const colors = tile(160) + '/' + tile(480);
+          if (!samples.length && audio && colors === 'red/blue') {
+            samples.push(colors);
+            player.update(new Set([2]));
+          } else if (samples.length) {
+            samples.push(colors);
+            player.stop();
+          }
+        },
+        () => samples.push('failed'),
+      );
+    });
+    await page.waitForFunction(
+      () => samples.length >= 3 || samples.includes('failed'),
+      null,
+      { timeout: 10000 },
+    );
+    assert.deepEqual(await page.evaluate(() => samples), [
+      'red/blue',
+      'clear',
+      'red/red',
+    ]);
+  },
+);

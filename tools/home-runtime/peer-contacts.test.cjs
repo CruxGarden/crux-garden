@@ -91,6 +91,19 @@ async function family(t, timeout) {
   return { server, origin, token, meetingFile };
 }
 
+// Tracks stop immediately. Allow Chromium to finish the separate async
+// replaceTrack(null) before requiring the sender to be fully detached.
+async function releasedSenders(page) {
+  assert.ok(await page.evaluate(() =>
+    window.pc.getSenders().every(s => !s.track || s.track.readyState === 'ended'),
+  ));
+  await page.waitForFunction(
+    () => window.pc.getSenders().every(s => !s.track),
+    undefined,
+    { timeout: 2000 },
+  );
+}
+
 function setup(t) {
   const root = fs.mkdtempSync(join(tmpdir(), 'contact-pair-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -971,20 +984,7 @@ test(
             };
             const idle = async () => {
               for (const p of [a, b]) {
-                // stop() must be immediate. Chromium can briefly retain the
-                // ended track until replaceTrack(null) completes.
-                assert.ok(
-                  await p.evaluate(() =>
-                    window.pc
-                      .getSenders()
-                      .every((s) => !s.track || s.track.readyState === 'ended'),
-                  ),
-                );
-                await p.waitForFunction(
-                  () => window.pc.getSenders().every((s) => !s.track),
-                  undefined,
-                  { timeout: 2000 },
-                );
+                await releasedSenders(p);
               }
             };
             let tv = await prepare();
@@ -2227,11 +2227,21 @@ test(
                 assert.equal(await ring('poll'),'muted');
                 assert.equal(await ring('leave'),'closed');
                 await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
+                // Chromium can complete detachment after rendering the idle UI.
+                await a.evaluate(() => {
+                  for (const sender of window.pc.getSenders()) {
+                    const replace = sender.replaceTrack.bind(sender);
+                    sender.replaceTrack = async (track) => {
+                      if (!track) await new Promise((done) => setTimeout(done, 350));
+                      return replace(track);
+                    };
+                  }
+                });
                 await button(b,'End call').click();
                 for(const page of [a,b]){
                   await button(page,'Audio call').waitFor();
                   await page.getByLabel('Visit message',{exact:true}).waitFor();
-                  assert.equal(await page.evaluate(()=>window.pc.getSenders().some(s=>s.track)),false);
+                  await releasedSenders(page);
                 }
               }
               t.diagnostic(
@@ -3559,14 +3569,53 @@ test(
       const act = await tv.offer(stage);
       remoteStages.push(act.stage);
       await button(c, 'Disconnect TV').waitFor({ timeout: 5000 });
-      return { tv, act };
+      return { tv, act, watch: () => tv.tv.visitLink({ id: setup.id, action: 'watch' }) };
     }
+    const remoteSound = (muted) => c.waitForFunction((quiet) => {
+      const players = [...document.querySelectorAll('.group-tile [aria-label="Other Garden"]')];
+      return players.length === 2 && players.every(p => p.muted === quiet && !p.paused);
+    }, muted, { timeout: 5000 });
+    async function approvePlayback({ tv, watch }) {
+      await remoteSound(false);
+      const play = 'Play group call on TV';
+      assert.equal(await button(c, play).count(), 0);
+      watch();
+      await button(c, play).waitFor({ timeout: 5000 });
+      assert.deepEqual(tv.status, []);
+      await click(c, play);
+      await c.getByText('Group call playing on TV.', { exact: true }).waitFor({ timeout: 5000 });
+      await remoteSound(true);
+    }
+    async function frames(tv, picture) {
+      const until = Date.now() + 4500;
+      let audio = 0, video = 0;
+      while (Date.now() < until) {
+        for (const packet of tv.status.splice(0)) {
+          assert.equal(packet.state, 'media');
+          if (packet.audio) {
+            assert.equal(Buffer.from(packet.audio, 'base64').length, 2400);
+            audio++;
+          } else if (packet.video) {
+            assert.ok(picture);
+            assert.equal(Buffer.from(packet.video, 'base64').readUInt16BE(), 0xffd8);
+            video++;
+          } else assert.ok(packet.clear);
+        }
+        if (audio >= 3 && (!picture || video >= 2)) return;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+      assert.fail('Missing group playback frames');
+    }
+    let screen;
     if (split) await selectControl('Turn camera off');
     else {
-      // A separate OS TV gets one guest's privacy controls. No gallery,
-      // no capture and no ability to hang up on the rest of the group.
+      // This guest approves playback on the separate OS TV. It cannot
+      // capture or hang up on the rest of the group.
       await selectControl('Unmute microphone');
-      const { tv, act } = await linkGroupTV('groupLiveVideo');
+      screen = await linkGroupTV('groupLiveVideo');
+      const { tv, act } = screen;
+      await approvePlayback(screen);
+      await frames(tv, true);
       async function acknowledge(action, pending, done) {
         const first = await act(action);
         assert.equal(first, pending);
@@ -3584,12 +3633,9 @@ test(
       await acknowledge('audio', 'groupSwitching', 'groupMuted');
       assert.equal(await button(c, 'Turn camera off').count(), 0);
       assert.equal(await a.evaluate(() => window.captures.at(-1).getAudioTracks()[0].enabled), true);
-      assert.deepEqual(tv.status, []);
-      const closed = await act('leave');
-      assert.equal(closed, 'closed');
-      remoteStages.push(closed);
-      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
-      await connected();
+      // Stopping our own camera cannot hide another person's picture.
+      tv.status.length = 0;
+      await frames(tv, true);
     }
     for (const p of pages)
       await p.waitForFunction(
@@ -3627,6 +3673,25 @@ test(
         ),
         'ended',
       );
+    } else if (screen) await click(a, 'Turn camera off');
+    if (screen) {
+      const { tv, act } = screen;
+      await remoteSound(true);
+      // The last remote picture must clear, and sound must keep playing.
+      for (let i = 0; i < 80 && !tv.status.some(p => p.clear); i++)
+        await new Promise(resolve => setTimeout(resolve, 30));
+      const clear = tv.status.findLastIndex(p => p.clear);
+      assert.ok(clear >= 0);
+      tv.status.splice(0, clear + 1);
+      await frames(tv, false);
+      const closed = await act('leave');
+      assert.equal(closed, 'closed');
+      remoteStages.push(closed);
+      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await remoteSound(false);
+      await connected();
+    }
+    if (hostTV && guestTV) {
       await guestTV.evaluate(() => {
         void window.hold(1);
       });
@@ -3669,6 +3734,10 @@ test(
 
     // A new call needs a fresh comparison. Leaving also releases the TV.
     const lastTV = !split && await linkGroupTV('groupLive');
+    if (lastTV) {
+      await approvePlayback(lastTV);
+      await frames(lastTV.tv, false);
+    }
     await click(c, 'Leave group chat');
     if (lastTV) await lastTV.tv.closed();
     for (const p of [a, b]) {

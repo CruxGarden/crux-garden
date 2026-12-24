@@ -1,4 +1,4 @@
-type Frame = { audio: string } | { video: string } | { clear: true };
+export type Frame = { audio: string } | { video: string } | { clear: true };
 
 // The window version of this API is available in Chromium. Home's CSP
 // disallows blob worklets. Never fall back to capturing a tab or device.
@@ -28,6 +28,10 @@ function picture(canvas: HTMLCanvasElement, frame: VideoFrame) {
     h = frame.displayHeight * scale;
   ctx.clearRect(0, 0, 640, 360);
   ctx.drawImage(frame, (640 - w) / 2, (360 - h) / 2, w, h);
+  return jpeg(canvas);
+}
+
+function jpeg(canvas: HTMLCanvasElement) {
   const prefix = 'data:image/jpeg;base64,';
   for (const quality of [0.68, 0.35, 0.12]) {
     const url = canvas.toDataURL('image/jpeg', quality);
@@ -43,8 +47,29 @@ export function sendPlayback(
   send: (frame: Frame) => Promise<void>,
   fail: () => void,
 ): () => void {
-  const [audio, extraAudio] = remote.getAudioTracks();
-  const [video, extraVideo] = remote.getVideoTracks();
+  return streamPlayback([remote], send, fail);
+}
+
+type Gallery = (options: {
+  signal: AbortSignal;
+  read: (
+    track: MediaStreamTrack,
+    accept: (frame: VideoFrame) => void,
+  ) => Promise<void>;
+  show: (canvas?: HTMLCanvasElement) => void;
+  failed: () => void;
+}) => void;
+
+// Both kinds of call use the same bounded sender and receiver-only audio
+// graph. The group compositor supplies a single picture at the same size.
+export function streamPlayback(
+  sources: MediaStream[],
+  send: (frame: Frame) => Promise<void>,
+  fail: () => void,
+  gallery?: Gallery,
+): () => void {
+  const audio = sources.flatMap((s) => s.getAudioTracks());
+  const video = gallery ? undefined : sources[0]?.getVideoTracks()[0];
   const controller = new AbortController();
   const { signal } = controller;
   let context: AudioContext | undefined;
@@ -70,7 +95,7 @@ export function sendPlayback(
     return (
       track.enabled &&
       track.readyState === 'live' &&
-      remote.getTrackById(track.id) === track
+      sources.some((s) => s.getTrackById(track.id) === track)
     );
   }
 
@@ -82,9 +107,13 @@ export function sendPlayback(
     try {
       while (pending.length && !signal.aborted) {
         const { frame, at } = pending.shift()!;
-        if (!audio || !live(audio)) throw Error();
+        if (!audio.every(live)) throw Error();
         if (!('clear' in frame) && performance.now() - at > 150) continue;
-        if ('video' in frame && (!video || !live(video) || video.muted))
+        if (
+          'video' in frame &&
+          !gallery &&
+          (!video || !live(video) || video.muted)
+        )
           continue;
         await send(frame);
       }
@@ -139,13 +168,18 @@ export function sendPlayback(
   try {
     if (
       !canSendPlayback() ||
-      !audio ||
-      !live(audio) ||
-      extraAudio ||
-      extraVideo
+      !sources.length ||
+      sources.length > 7 ||
+      (!gallery && sources.length !== 1) ||
+      sources.some(
+        (s) => s.getAudioTracks().length !== 1 || s.getVideoTracks().length > 1,
+      ) ||
+      new Set(audio).size !== audio.length ||
+      !audio.every(live)
     )
       throw Error();
-    audio.addEventListener('ended', failed, { signal });
+    for (const track of audio)
+      track.addEventListener('ended', failed, { signal });
     window.addEventListener('pagehide', failed, { signal });
 
     // Downmix and resample only this call's receiver. The destination is
@@ -154,7 +188,13 @@ export function sendPlayback(
     void context.resume().catch(failed);
     const mono = context.createMediaStreamDestination();
     mono.channelCount = 1;
-    context.createMediaStreamSource(new MediaStream([audio])).connect(mono);
+    // Chromium selects just one audio track per MediaStreamSource.
+    // Mix each participant once with headroom for simultaneous speech.
+    const mix = context.createGain();
+    mix.gain.value = 1 / Math.sqrt(audio.length);
+    mix.connect(mono);
+    for (const track of audio)
+      context.createMediaStreamSource(new MediaStream([track])).connect(mix);
     output = mono.stream.getAudioTracks()[0]!;
     const bytes = new Uint8Array(2400); // 50 ms of 24 kHz mono S16LE.
     let used = 0;
@@ -166,7 +206,7 @@ export function sendPlayback(
       offer({ clear: true });
     }
     void read<AudioData>(output, (block) => {
-      if (!live(audio)) throw Error();
+      if (!audio.every(live)) throw Error();
       if (video && (!live(video) || video.muted)) clear();
       if (block.sampleRate !== 24000 || block.numberOfChannels !== 1)
         throw Error();
@@ -193,7 +233,18 @@ export function sendPlayback(
       }
     }).then(failed, failed);
 
-    if (video) {
+    if (gallery) {
+      gallery({
+        signal,
+        read: read<VideoFrame>,
+        failed,
+        show(canvas) {
+          if (!canvas) return clear();
+          cleared = false;
+          offer({ video: jpeg(canvas) });
+        },
+      });
+    } else if (video) {
       video.addEventListener('ended', clear, { signal });
       video.addEventListener('mute', clear, { signal });
       const canvas = document.createElement('canvas');

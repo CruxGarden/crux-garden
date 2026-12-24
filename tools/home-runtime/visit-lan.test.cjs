@@ -207,47 +207,106 @@ if (require.main === module) {
     await closed();
   });
 
+  async function groupPlayback({ setup, tv, send, control }) {
+    const media = { op: 'tvGroupPlayback' };
+    await send('start', media, 403);
+    tv.visitLink({ id: setup.id, action: 'watch' });
+    await next(async () => (await send('sync', control)).watch);
+    assert.deepEqual(await send('sync', control), { state: 'linked', watch: true });
+    await send('audio', { ...media, data: 'AAA=' }, 403);
+    await send('start', { op: 'tvPlayback' }, 403);
+    assert.deepEqual(await send('start', media), { state: 'ready' });
+    return media;
+  }
+
   test('group TV cannot take personal controls or playback', async (t) => {
-    const { setup, tv, send, act, control, closed } = await groupTV(
-      t,
-      true,
-      true,
-    );
+    const screen = await groupTV(t, true, true);
+    const { send, act, control, closed } = screen;
     const personal = { ...control, op: 'tvControl' };
     await send('start', control, 409);
     await send('start', personal, 409);
     await send('sync', personal, 410);
     await send('stop', personal, 410);
-    tv.visitLink({ id: setup.id, action: 'watch' });
+    const media = await groupPlayback(screen);
     assert.equal(await act('poll'), 'groupMutedVideo');
-    assert.deepEqual(await send('sync', control), { state: 'linked' });
     for (const action of ['start', 'allowMic', 'allowCamera'])
       await send(action, { op: 'tvPlayback' }, 403);
+    await send('audio', { op: 'tvPlayback', data: 'AAA=' }, 403);
+    for (const action of ['allowMic', 'allowCamera'])
+      await send(action, media, 403);
     await send('stop', control);
     await closed();
   });
 
+  for (const video of [false, true]) {
+    const camera = video ? 'switched off' : 'off from the start';
+    test('group TV playback with local camera ' + camera, async (t) => {
+      const screen = await groupTV(t, video);
+      const { status, setup, send, act, control, closed } = screen;
+      const media = await groupPlayback(screen);
+      await send('start', media, 409);
+      if (video) {
+        assert.equal(await act('audio'), 'groupSwitching');
+        assert.equal((await send('sync', control)).state, 'audio');
+        control.video = false;
+        assert.deepEqual(await send('sync', control), {
+          state: 'linked',
+          watch: true,
+        });
+        assert.equal(await act('poll'), 'groupLive');
+      }
+      for (const [action, data] of [
+        ['audio', 'AAA='],
+        ['video', '/9j/2Q=='],
+        ['clear'],
+      ]) {
+        assert.deepEqual(await send(action, { ...media, data }), {
+          state: 'sent',
+        });
+        const packet = await next(() => status.shift());
+        assert.ok(Number.isSafeInteger(packet.received));
+        assert.deepEqual(packet, {
+          id: setup.id,
+          state: 'media',
+          received: packet.received,
+          [action]: data ?? true,
+        });
+      }
+      await send('stop', control);
+      await closed();
+      await send('audio', { ...media, data: 'AAA=' }, 410);
+    });
+  }
+
   for (const action of ['end', 'requestVideo', 'requestMic', 'requestCamera'])
     test('group TV disconnects on an unauthorized ' + action, async (t) => {
-      const { setup, tv, act, closed, released } = await groupTV(t, true);
+      const screen = await groupTV(t, true);
+      const { setup, tv, act, closed, released } = screen;
       if (action === 'requestMic' || action === 'requestCamera') {
+        await groupPlayback(screen);
         tv.visitLink({ id: setup.id, action });
         await closed();
       } else assert.equal(await act(action), 'closed');
       await released();
     });
 
-  test('Back releases a muted group TV', async (t) => {
-    const { act, send, control, status, released } = await groupTV(t, false, true);
+  test('Back releases a muted group TV and stops playback', async (t) => {
+    const screen = await groupTV(t, false, true);
+    const { act, send, control, status, released } = screen;
+    const media = await groupPlayback(screen);
+    await send('audio', { ...media, data: 'AAA=' });
+    assert.equal((await next(() => status.shift())).audio, 'AAA=');
     assert.equal(await act('leave'), 'closed');
     assert.equal((await next(() => status.shift())).state, 'idle');
     await released();
+    await send('audio', { ...media, data: 'AAA=' }, 410);
     await send('start', control, 410);
   });
 
   test('revoked group TV commands cannot reach a replacement grant', async (t) => {
-    const { send, tv, control, remote, status, enter, offer, closed } =
-      await groupTV(t, false);
+    const screen = await groupTV(t, false);
+    const { send, tv, control, remote, status, enter, offer, closed } = screen;
+    const media = await groupPlayback(screen);
     await send('stop', control);
     const retired = await next(() => remote.shift());
     assert.equal(retired.stage, 'closed');
@@ -262,9 +321,12 @@ if (require.main === module) {
     const act = await offer('groupLive');
     await send('sync', control, 410);
     await send('stop', control, 410);
+    await send('audio', { ...media, data: 'AAA=' }, 410);
+    tv.visitLink({ id: screen.setup.id, action: 'watch' });
     tv.visitDisplay({ key: retired.key, action: 'mute' });
     assert.equal(await act('poll'), 'groupLive');
     assert.deepEqual(await send('sync', fresh), { state: 'linked' });
+    await send('start', { ...media, id }, 403);
     await send('stop', fresh);
     await closed();
   });
@@ -685,7 +747,9 @@ if (require.main === module) {
         await next(async () => (await send('sync', control)).watch);
         await send('audio', { ...media, data: 'AAA=' }, 403);
         await send('start', { ...media, id: nonce() }, 410);
+        await send('start', { op: 'tvGroupPlayback' }, 403);
         await send('start', media);
+        await send('audio', { op: 'tvGroupPlayback', data: 'AAA=' }, 403);
         await send('start', media, 409);
         await send('audio', { ...media, data: 'AA==' }, 400);
         await send('audio', { ...media, data: 'AAAA'.repeat(1601) }, 400);

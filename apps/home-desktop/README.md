@@ -197,12 +197,19 @@ The organizer introduces the participants and can see the connection details. Di
 
 ### Control a group call from a Crux Garden TV
 
-Use this when the TV runs Crux Garden OS on the same private network. Sound and video stay on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
+Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
 
 1. Join a group call on your computer. Once connected, choose **Use a Crux Garden TV** and select your local address. Keep that page visible.
 2. On the TV, open **Apps → Visit family** and enter the address shown on the computer. Type the TV’s eight digits on your computer and choose **Allow this TV once**.
 3. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
 4. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
+
+### Play a group call on the TV
+
+1. [Link the TV for this call](#control-a-group-call-from-a-crux-garden-tv). On the TV, choose **Play on this TV**.
+2. Check who can see and hear the TV. On your computer, choose **Play group call on TV**. Keep the call page visible. If that choice is missing, try the personal Home page in Chromium.
+3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. Keep using the computer’s microphone and camera.
+4. Press **Back** on the TV or **Stop TV playback** on the computer to disconnect the TV. You should hear the call on the computer again. A new call needs new approval.
 
 ### Group calls on a connected TV
 

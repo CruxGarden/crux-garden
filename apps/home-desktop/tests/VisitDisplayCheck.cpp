@@ -51,16 +51,30 @@ int main(int argc,char **argv) {
     CHECK(!screen.receiving());
     screen.receive({{"id",third},{"state","idle"}},false);
     CHECK(!screen.linked());
-    // Group control offers never unlock the personal call media link.
+    // Group playback must be requested and never grants TV input.
     screen.start("192.168.1.20:45678");
     const auto groupLink=last.value("id");
     screen.receive({{"id",groupLink},{"state","compare"},{"code","12345678"}},false);
     screen.receive({{"id",groupLink},{"state","ready"}},true,"groupLiveVideo");
+    CHECK(screen.linked() && !screen.requested());
     screen.watch();
+    CHECK(screen.requested() && !screen.receiving() && last.value("action")=="watch");
+    auto groupFrame=frame;
+    groupFrame.insert("id",groupLink);
+    groupFrame.insert("received",QDateTime::currentMSecsSinceEpoch());
+    screen.receive(groupFrame,true,"groupLiveVideo");
     screen.requestMic();
     screen.requestCamera();
-    CHECK(screen.linked() && !screen.requested() && last.value("action")=="start");
-    screen.cancel();
+    CHECK(screen.receiving() && screen.micState().isEmpty() && screen.cameraState().isEmpty());
+    CHECK(last.value("action")=="watch");
+    screen.displayChanged("liveVideo");
+    CHECK(!screen.linked() && !screen.receiving() && last.value("action")=="cancel");
+    screen.start("192.168.1.20:45678");
+    const auto personal=last.value("id");
+    screen.receive({{"id",personal},{"state","compare"},{"code","12345678"}},false);
+    screen.receive({{"id",personal},{"state","ready"}},true,"liveVideo");
+    screen.displayChanged("groupMuted");
+    CHECK(!screen.linked() && last.value("action")=="cancel");
     VisitDisplaySession session;
     auto *controls=session.controls();
     const auto *meta=controls->metaObject();

@@ -10,7 +10,7 @@ C.Popup {
     required property var host
     required property var session
     property var link: null
-    readonly property bool requested: !groupControls && !!link?.requested
+    readonly property bool requested: !!link?.requested
     readonly property bool watching: requested && (link?.receiving ?? false)
     readonly property string mic: groupControls ? "" : link?.micState ?? ""
     readonly property bool speaking: mic==="live"
@@ -335,6 +335,9 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:{
+                        if (panel.groupControls && panel.requested) return panel.watching ?
+                            "Playing here. The TV mic and camera stay off. Back returns playback to the computer." :
+                            "Allow playback on the computer. Back cancels."
                         if (panel.groupControls) return (panel.groupVideo ? audioOnly.Accessible.description+" " : "")+
                             "The call stays on your computer. Back disconnects the TV."
                         if (panel.link?.state==="micUnavailable") return "Check your TV microphone, then link again. Your call continues on the computer with its microphone muted."
@@ -414,7 +417,8 @@ C.Popup {
             Choice {
                 id:playHere; objectName:"visitWatch"
                 visible:!!panel.link && !panel.requested &&
-                    (panel.stage==="live" || panel.stage==="muted" || panel.videoControls)
+                    (panel.stage==="live" || panel.stage==="muted" || panel.videoControls ||
+                     panel.stage==="groupLive" || panel.stage==="groupMuted" || panel.groupVideo)
                 choice:"watch"; text:"Play on this TV"
             }
             Choice {

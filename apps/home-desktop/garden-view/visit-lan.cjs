@@ -133,7 +133,10 @@ function budget() {
   };
 }
 function playback(e, input) {
-  if (!e.watch || !e.controls) return [403];
+  // Group playback has its own permission. It carries a remote mix,
+  // independent of this household's camera, and has no return channel.
+  const group = input.op === 'tvGroupPlayback';
+  if (!e.watch || !(group ? e.group : e.controls)) return [403];
   const { action, data } = input;
   const size = Object.keys(input).length;
   if (action === 'start' && size === 3) {
@@ -141,7 +144,8 @@ function playback(e, input) {
     e.frames = budget();
     return [200, { state: 'ready' }];
   }
-  if (!e.frames) return [403];
+  if (!e.frames || (group && !['audio', 'video', 'clear'].includes(action)))
+    return [403];
   // Verify the connection in the other direction before the TV can talk.
   // The two screens derive their comparison digits independently.
   if (action === 'allowCamera') {
@@ -182,7 +186,7 @@ function playback(e, input) {
     (e.transition === 'switching' && action === 'video')
   )
     return [200, { state: 'skipped' }];
-  if (action === 'video' && !e.video) return [403];
+  if (action === 'video' && !group && !e.video) return [403];
   if (e.socket.writableLength > 98304 || !e.frames(data?.length || 0))
     return [429];
   e.socket.write(action + ':' + (data || '') + '\n');
@@ -273,12 +277,17 @@ function privateScreen(test = false, otherBusy = () => false) {
                 entry.handoff = undefined;
               }
               if (!entry.key) return stop();
-              if (word === 'watch' && entry.controls && !entry.watch) {
+              if (
+                word === 'watch' &&
+                (entry.controls || entry.group) &&
+                !entry.watch
+              ) {
                 entry.watch = true;
                 return;
               }
               if (
                 word === 'requestMic' &&
+                !entry.group &&
                 entry.frames &&
                 !entry.requestedMic &&
                 !entry.transition
@@ -426,7 +435,8 @@ function privateScreen(test = false, otherBusy = () => false) {
       prepareCalls(e);
       return [200, { state: 'approved' }];
     }
-    if (op === 'tvPlayback') return playback(e, input);
+    if (op === 'tvPlayback' || op === 'tvGroupPlayback')
+      return playback(e, input);
     if (!e.approved || !['tvRequest', 'tvControl', 'tvGroup'].includes(op))
       return [403];
     if (
@@ -474,6 +484,10 @@ function privateScreen(test = false, otherBusy = () => false) {
             ? 'groupDisplay'
             : 'callDisplay',
     });
+    if (op === 'tvGroup' && result[0] === 200 && action !== 'stop') {
+      if (action === 'start') e.group = true;
+      if (e.watch) result[1].watch = true;
+    }
     if (op === 'tvControl' && result[0] === 200 && action !== 'stop') {
       if (action === 'start') {
         e.controls = true;
@@ -555,7 +569,7 @@ function television(notify, display, test = false) {
     if (
       action === 'watch' &&
       id === session?.id &&
-      session.controls &&
+      (session.controls || session.group) &&
       !session.frames
     ) {
       if (session.until()) return close();
@@ -589,7 +603,7 @@ function television(notify, display, test = false) {
     }
     if (id === session?.id && (action === 'requestMic' || action === 'voice')) {
       const e = session;
-      if (!e.frames || e.until() || e.socket.writableLength > 9600)
+      if (e.group || !e.frames || e.until() || e.socket.writableLength > 9600)
         return close(e);
       if (action === 'requestMic' && !e.requestedMic) {
         e.requestedMic = deadline(45000);
@@ -689,7 +703,7 @@ function television(notify, display, test = false) {
               data = stage.slice(cut + 1);
             if (
               !validFrame(kind, kind === 'clear' && !data ? undefined : data) ||
-              (kind === 'video' && !e.video)
+              (kind === 'video' && !e.group && !e.video)
             )
               return stop();
             notify({

@@ -154,7 +154,7 @@ export function VisitLink({
       <p>
         {purpose}{' '}
         {groupCall
-          ? 'Sound and video stay on this computer.'
+          ? 'Sound and video stay on this computer unless you approve group playback separately.'
           : 'Sound and video stay here unless you approve playback separately.'}
       </p>
       {phase === 'network' && (

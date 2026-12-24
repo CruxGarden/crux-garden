@@ -220,8 +220,10 @@ int main(int argc,char **argv) {
     auto *capture=input.get();
     auto device=std::make_unique<MemoryCamera>();
     auto *lens=device.get();
+    auto output=std::make_unique<MemoryOutput>();
+    auto *tvSpeaker=output.get();
     VisitLinkSession link(std::make_unique<VisitMicrophone>(std::move(input)),
-                          std::make_unique<VisitCamera>(std::move(device)));
+                          std::make_unique<VisitCamera>(std::move(device)),std::move(output));
     link.requestMic();
     link.confirmMic();
     CHECK(capture->opens==0);
@@ -382,5 +384,51 @@ int main(int argc,char **argv) {
     link.previewCamera();
     CHECK(lens->opens==2 && !lens->running && link.state()=="cameraUnavailable");
     CHECK(link.cameraDigits().isEmpty() && last.value("action")=="cancel");
+
+    // A group can play the other households on the TV. No input moves
+    // here, and losing our own video must not stop their picture or sound.
+    link.start("192.168.1.10:45678");
+    const auto group=last.value("id");
+    link.receive({{"id",group},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",group},{"state","ready"}},true,"groupLiveVideo");
+    auto *scene=view.rootObject();
+    CHECK(scene->setProperty("stage","groupLiveVideo"));
+    CHECK(QMetaObject::invokeMethod(scene,"openPanel"));
+    CHECK(waitFor([&]{return scene->property("ready").toBool();}));
+    press(Qt::Key_Down);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(link.requested() && !link.receiving() && last.value("action")=="watch");
+    CHECK(!hasPicture() && tvSpeaker->opens==0);
+    const auto media=[&](const QString &kind,QJsonValue data) {
+        link.receive({{"id",group},{"state","media"},{kind,data},{"received",QDateTime::currentMSecsSinceEpoch()}},
+                     true,scene->property("stage").toString());
+    };
+    media("video",encoded(jpeg));
+    CHECK(waitFor(hasPicture));
+    media("audio",encoded(packet));
+    CHECK(tvSpeaker->running && tvSpeaker->queued==packet);
+    for (const QString stage:{"groupMutingVideo","groupMutedVideo","groupSwitching","groupMuted"}) {
+        link.displayChanged(stage);
+        CHECK(scene->setProperty("stage",stage));
+        link.requestMic();
+        link.confirmMic();
+        link.requestCamera();
+        link.previewCamera();
+        CHECK(link.receiving() && link.player()->property("active").toBool());
+        CHECK(link.micState().isEmpty() && link.cameraState().isEmpty() && last.value("action")=="watch");
+    }
+    CHECK(lens->opens==2 && capture->opens==2);
+    media("audio",encoded(packet));
+    CHECK(tvSpeaker->writes==2 && tvSpeaker->opens==1);
+    media("clear",true);
+    CHECK(waitFor([&]{return !hasPicture();}));
+    media("video",encoded(jpeg));
+    CHECK(waitFor(hasPicture));
+    press(Qt::Key_Back);
+    CHECK(waitFor([&]{return scene->property("closed").toBool();}));
+    CHECK(last.value("action")=="cancel" && !link.linked() && !tvSpeaker->running && !hasPicture());
+    media("audio",encoded(packet));
+    CHECK(tvSpeaker->writes==2);
     return 0;
 }

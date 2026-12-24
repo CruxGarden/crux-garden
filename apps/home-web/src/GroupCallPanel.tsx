@@ -10,11 +10,13 @@ function Tile({
   name,
   off,
   preview,
+  silent,
 }: {
   stream: MediaStream;
   name: string;
   off: boolean;
   preview: boolean;
+  silent: boolean;
 }) {
   // A stopped sender can leave its last decoded frame on screen.
   // Keep playing the incoming audio without displaying a frozen image.
@@ -25,7 +27,9 @@ function Tile({
   return (
     <div className="group-tile">
       <bdi>{name}</bdi>
-      {!preview || !off ? <Playback stream={media} preview={preview} /> : null}
+      {!preview || !off ? (
+        <Playback stream={media} preview={preview} silent={silent} />
+      ) : null}
     </div>
   );
 }
@@ -48,6 +52,7 @@ export function GroupCallPanel({
   relay: boolean;
 }) {
   const [lease, setLease] = useState<{ display: Display; expires: number }>();
+  const [onTV, setOnTV] = useState<symbol>();
   const [blocked, report] = useState(false);
   function open() {
     try {
@@ -170,6 +175,11 @@ export function GroupCallPanel({
               calls={calls}
               round={view.round}
               local={view.local}
+              seat={seat}
+              size={names.length}
+              remote={view.remote}
+              cameraOff={view.cameraOff}
+              setOnTV={setOnTV}
             />
           )}
           <div className="group-tiles">
@@ -188,6 +198,7 @@ export function GroupCallPanel({
                   name={name + (i === seat ? ' (you)' : '')}
                   off={view.cameraOff.has(i)}
                   preview={i === seat}
+                  silent={onTV === view.round}
                 />
               );
             })}

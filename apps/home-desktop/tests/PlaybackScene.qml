@@ -16,6 +16,8 @@ Item {
     readonly property color quietInk: finishColors.nightAccent
     readonly property bool ready: panel.opened && panel.activeFocus
     readonly property bool closed: !panel.visible
+    property alias stage: controls.stage
+    function openPanel() { panel.open() }
     QtObject {
         id: controls
         property string stage: "liveVideo"

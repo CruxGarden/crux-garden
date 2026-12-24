@@ -202,7 +202,14 @@ Item {
                 }
             }
             if(data.tag==="switch") {
-                mouseClick(item("Audio"))
+                // Sharing replaces the preview with a live indicator. Let
+                // the layout settle before clicking the repositioned button.
+                const button=item("Audio")
+                waitForRendering(button)
+                button.forceActiveFocus()
+                focused("Audio")
+                waitForRendering(button)
+                mouseClick(button)
                 compare(service.actions,["audio"])
                 compare(link.cameraState,"stopped")
                 return
@@ -271,8 +278,8 @@ Item {
             compare(service.actions,[])
         }
         function test_groupRemote_data() {
-            return [{tag:"groupLive",buttons:["Mute"]},{tag:"groupMuted",buttons:[]},
-                    {tag:"groupLiveVideo",buttons:["Mute","Audio"]},{tag:"groupMutedVideo",buttons:["Audio"]},
+            return [{tag:"groupLive",buttons:["Mute","Watch"]},{tag:"groupMuted",buttons:["Watch"]},
+                    {tag:"groupLiveVideo",buttons:["Mute","Watch","Audio"]},{tag:"groupMutedVideo",buttons:["Watch","Audio"]},
                     {tag:"groupMuting",buttons:[]},{tag:"groupMutingVideo",buttons:[]},
                     {tag:"groupSwitching",buttons:[]}]
         }
@@ -289,12 +296,13 @@ Item {
                 keyClick(Qt.Key_Down)
                 focused(name)
             }
-            if (data.buttons.length) {
+            const action=data.buttons.find(name=>name!=="Watch")
+            if (action) {
                 keyClick(Qt.Key_Down)
                 focused("Status")
-                keyClick(Qt.Key_Down)
-                const mute=data.buttons[0]==="Mute"
-                compare(item(data.buttons[0]).text,mute ? "Mute my mic" : "Turn my camera off")
+                for (let i=0;i<=data.buttons.indexOf(action);i++) keyClick(Qt.Key_Down)
+                const mute=action==="Mute"
+                compare(item(action).text,mute ? "Mute my mic" : "Turn my camera off")
                 keyPress(Qt.Key_Return)
                 service.stage=mute ? "groupMuting" : "groupSwitching"
                 service.busy=false
@@ -306,7 +314,39 @@ Item {
             } else keyClick(Qt.Key_Select)
             exited()
             verify(!link.requested && !link.micState && !link.cameraState)
-            compare(service.actions.length,data.buttons.length ? 1 : 0)
+            compare(service.actions.length,action ? 1 : 0)
+        }
+        function test_groupPlayback_data() {
+            return [{tag:"groupMuted"},{tag:"groupMutedVideo"},{tag:"groupLiveVideo"}]
+        }
+        function test_groupPlayback(data) {
+            display.link=link
+            show(data.tag)
+            keyClick(Qt.Key_Down)
+            if (data.tag==="groupLiveVideo") keyClick(Qt.Key_Down)
+            focused("Watch")
+            keyClick(Qt.Key_Return)
+            focused("Status")
+            verify(link.requested && !display.watching && !display.picture)
+            verify(item("Status").Accessible.name.includes("computer"))
+            verify(!item("Watch").visible)
+            link.receiving=true
+            link.player.active=true
+            tryCompare(display,"picture",true)
+            if (data.tag!=="groupMuted") {
+                service.stage="groupSwitching"
+                verify(display.picture)
+                service.stage="groupMuted"
+            }
+            verify(display.picture && item("Status").Accessible.name.includes("Playing here"))
+            compare(display.buttons.filter(button=>button.visible).map(button=>button.objectName),["visitClose"])
+            compare(item("Close").text,"Return to computer")
+            if (data.tag==="groupMuted") root.active=false
+            else keyClick(Qt.Key_Back)
+            tryCompare(display,"visible",false)
+            compare(service.exits,1)
+            compare(service.actions,[])
+            verify(!link.requested && !display.picture && !link.micState && !link.cameraState)
         }
         function test_groupHeldInput() {
             display.link=link
@@ -319,6 +359,8 @@ Item {
             mouseRelease(camera)
             focused("Status")
             compare(service.actions,[])
+            keyClick(Qt.Key_Down)
+            focused("Watch")
             keyClick(Qt.Key_Down)
             focused("Audio")
             service.stage="groupLive"
