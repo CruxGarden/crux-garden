@@ -195,6 +195,15 @@ Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the s
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
 
+### Control a group call from a Crux Garden TV
+
+Use this when the TV runs Crux Garden OS on the same private network. Sound and video stay on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
+
+1. Join a group call on your computer. Once connected, choose **Use a Crux Garden TV** and select your local address. Keep that page visible.
+2. On the TV, open **Apps → Visit family** and enter the address shown on the computer. Type the TV’s eight digits on your computer and choose **Allow this TV once**.
+3. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
+4. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
+
 ### Group calls on a connected TV
 
 Use **Extend** in your computer’s display settings. Mirroring would show the private chat on the TV. Keep the personal Home window visible on your computer while connecting.
@@ -284,7 +293,7 @@ Give permission again for each call.
 
 ### Link a Crux Garden TV on your network
 
-**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. Sound and video start on the computer. You can [play the call on the TV](#play-a-call-on-the-tv) after a second approval. You can [use the TV microphone](#talk-from-the-tv) or [share a TV camera](#share-the-tv-camera). Each needs separate permission. To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
+**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. For a [group call](#control-a-group-call-from-a-crux-garden-tv), use the separate group instructions. Keep both devices on the same private network. Sound and video start on the computer. You can [play the call on the TV](#play-a-call-on-the-tv) after a second approval. You can [use the TV microphone](#talk-from-the-tv) or [share a TV camera](#share-the-tv-camera). Each needs separate permission. To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
 
 1. In your personal Home browser, choose a saved person and the action you want.
    - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).

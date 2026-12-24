@@ -40,6 +40,11 @@ export class GroupCalls {
   matches(round: symbol | undefined) {
     return !this.closed && this.current?.round === round;
   }
+  // Delayed remote commands only apply to the original live capture.
+  ownsCapture(round: symbol, local: MediaStream) {
+    const s = this.current;
+    return this.matches(round) && s?.phase === 'live' && s.local === local;
+  }
   private show(s: Session) {
     if (this.current === s)
       this.update(

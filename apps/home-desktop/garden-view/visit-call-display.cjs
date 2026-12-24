@@ -57,6 +57,12 @@ function callDisplay(offer, requestActive, lifetime) {
     current.timer.unref?.();
   }
   function stage() {
+    const name = personalStage();
+    return current.group
+      ? 'group' + name[0].toUpperCase() + name.slice(1)
+      : name;
+  }
+  function personalStage() {
     if (current.started) {
       if (!current.pending) return current.mode;
       if (current.pending === 'declineCall') return 'decliningCall';
@@ -71,6 +77,7 @@ function callDisplay(offer, requestActive, lifetime) {
   function owner(input, retainSocket = false) {
     if (!offer) return [403];
     const { id, action, muted, video } = input;
+    const group = input.op === 'groupDisplay';
     const request = input.op === 'callRequest';
     const incoming =
       request &&
@@ -81,7 +88,7 @@ function callDisplay(offer, requestActive, lifetime) {
           ['start', 'stop', 'sync', 'confirmAudio', 'confirmVideo'].includes(
             action,
           ))
-      : input.op === 'callDisplay' &&
+      : (group || input.op === 'callDisplay') &&
         Object.keys(input).length === 5 &&
         typeof muted === 'boolean' &&
         typeof video === 'boolean' &&
@@ -94,6 +101,7 @@ function callDisplay(offer, requestActive, lifetime) {
       current = {
         id,
         key,
+        group,
         muted,
         video,
         owner: seen(),
@@ -104,7 +112,12 @@ function callDisplay(offer, requestActive, lifetime) {
       watch();
       offer({ key, stage: stage(), offer: true });
     } else {
-      if (!active() || id !== current.id || request !== !!current.started)
+      if (
+        !active() ||
+        id !== current.id ||
+        group !== current.group ||
+        request !== !!current.started
+      )
         return [410];
       if (action === 'stop') {
         close();
@@ -165,6 +178,12 @@ function callDisplay(offer, requestActive, lifetime) {
       }
       current.remote = seen();
       return { key, stage: stage() };
+    }
+    // A shared TV can reduce this household's capture only. Never forward
+    // a room-wide end command, even if a different TV sends it directly.
+    if (current.group && !['poll', 'mute', 'audio'].includes(action)) {
+      close();
+      return { key, stage: 'closed' };
     }
     // A concurrent browser action may have satisfied the request already.
     if (!current.pending && ['mute', 'audio', 'end'].includes(action)) {

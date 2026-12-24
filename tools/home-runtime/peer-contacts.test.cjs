@@ -2897,7 +2897,12 @@ test(
     });
     const start = setup(t);
     const homes = await Promise.all(
-      ['ash', 'oak', 'elm'].map((id) => start(id)),
+      ['ash', 'oak', 'elm'].map((id) =>
+        start(id, id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
+          loopbackPairing: true,
+          offerDisplay: () => assert.fail('Unexpected personal display grant'),
+        } : {}),
+      ),
     );
     const [host, ...others] = homes;
     const members = [];
@@ -3398,6 +3403,7 @@ test(
       await click(a, 'Start video on TV');
     } else await click(a, inviteVideo);
     await click(c, camera);
+    assert.equal(await button(c, 'Use a Crux Garden TV').count(), 0);
     const guestTV = relay ? null : await launchTV(b);
     if (guestTV) {
       await click(guestTV, 'Request audio');
@@ -3541,7 +3547,50 @@ test(
       assert.fail('Controller could not reach ' + name);
     }
     await selectControl('Mute microphone');
-    await selectControl('Turn camera off');
+    const remoteStages = [];
+    async function linkGroupTV(stage) {
+      const tv = await require('./visit-lan.test.cjs').sharedTV(t);
+      await click(c, 'Use a Crux Garden TV');
+      await click(c, '127.0.0.1');
+      const address = await c.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ }).innerText();
+      const setup = await tv.enter(address);
+      await c.getByLabel('Eight digits on your TV').fill(setup.code);
+      await click(c, 'Allow this TV once');
+      const act = await tv.offer(stage);
+      remoteStages.push(act.stage);
+      await button(c, 'Disconnect TV').waitFor({ timeout: 5000 });
+      return { tv, act };
+    }
+    if (split) await selectControl('Turn camera off');
+    else {
+      // A separate OS TV gets one guest's privacy controls. No gallery,
+      // no capture and no ability to hang up on the rest of the group.
+      await selectControl('Unmute microphone');
+      const { tv, act } = await linkGroupTV('groupLiveVideo');
+      async function acknowledge(action, pending, done) {
+        const first = await act(action);
+        assert.equal(first, pending);
+        remoteStages.push(first);
+        for (let i = 0; i < 60; i++) {
+          const stage = await act('poll');
+          if (stage === done) return remoteStages.push(stage);
+          assert.equal(stage, pending);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        assert.fail('Guest did not confirm ' + action);
+      }
+      await acknowledge('mute', 'groupMutingVideo', 'groupMutedVideo');
+      await button(c, 'Unmute microphone').waitFor({ timeout: 4000 });
+      await acknowledge('audio', 'groupSwitching', 'groupMuted');
+      assert.equal(await button(c, 'Turn camera off').count(), 0);
+      assert.equal(await a.evaluate(() => window.captures.at(-1).getAudioTracks()[0].enabled), true);
+      assert.deepEqual(tv.status, []);
+      const closed = await act('leave');
+      assert.equal(closed, 'closed');
+      remoteStages.push(closed);
+      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+      await connected();
+    }
     for (const p of pages)
       await p.waitForFunction(
         () => document.querySelectorAll('.group-tile video').length === 1,
@@ -3590,7 +3639,7 @@ test(
     if (hostTV && guestTV)
       t.diagnostic(
         'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true }),
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, remoteStages }),
       );
     // Even a call-shaped string is delivered as ordinary text, and
     // chat remains available on the original links after ending a call.
@@ -3618,7 +3667,10 @@ test(
       );
     }
 
+    // A new call needs a fresh comparison. Leaving also releases the TV.
+    const lastTV = !split && await linkGroupTV('groupLive');
     await click(c, 'Leave group chat');
+    if (lastTV) await lastTV.tv.closed();
     for (const p of [a, b]) {
       await p.getByText(/Sky left the group/).waitFor({ timeout: 10000 });
       assert.equal(await chatLog(p).count(), 0);

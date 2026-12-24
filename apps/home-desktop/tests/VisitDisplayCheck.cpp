@@ -51,6 +51,16 @@ int main(int argc,char **argv) {
     CHECK(!screen.receiving());
     screen.receive({{"id",third},{"state","idle"}},false);
     CHECK(!screen.linked());
+    // Group control offers never unlock the personal call media link.
+    screen.start("192.168.1.20:45678");
+    const auto groupLink=last.value("id");
+    screen.receive({{"id",groupLink},{"state","compare"},{"code","12345678"}},false);
+    screen.receive({{"id",groupLink},{"state","ready"}},true,"groupLiveVideo");
+    screen.watch();
+    screen.requestMic();
+    screen.requestCamera();
+    CHECK(screen.linked() && !screen.requested() && last.value("action")=="start");
+    screen.cancel();
     VisitDisplaySession session;
     auto *controls=session.controls();
     const auto *meta=controls->metaObject();
@@ -424,6 +434,9 @@ int main(int argc,char **argv) {
     reply(quiet,"muted");
     CHECK(state("muted") && updates>previous && sent.isEmpty());
     CHECK(take(quiet,"poll",2500));
+    reply(quiet,"groupLive");
+    reply(quiet,"groupMutedVideo");
+    CHECK(state("muted"));
     session.act("end");
     CHECK(state("muted",true) && sent.isEmpty());
     reply(quiet,"live");
@@ -528,6 +541,83 @@ int main(int argc,char **argv) {
     reply(alreadyAudio,"muted");
     CHECK(state("muted"));
     reply(alreadyAudio,"closed");
+
+    // A group remote can reduce this participant's inputs only. It cannot
+    // turn into a personal remote, even when a mute races a camera stop.
+    const QString group=a.left(30)+"10",cameraOff=a.left(30)+"11",micOff=a.left(30)+"12",bothOff=a.left(30)+"13";
+    for (const auto *stage:{"groupMuting","groupMutingVideo","groupSwitching","groupEnding"})
+        offer(group,stage);
+    CHECK(state("closed"));
+    offer(group,"groupLiveVideo");
+    CHECK(state("groupLiveVideo"));
+    for (const auto *action:{"end","watch","requestMic","requestCamera","join","unmute","requestVideo","ring"})
+        session.act(action);
+    CHECK(sent.isEmpty());
+    session.act("mute");
+    CHECK(take(group,"mute"));
+    reply(group,"mutedVideo");
+    reply(group,"groupSwitching");
+    CHECK(state("groupLiveVideo",true));
+    reply(group,"groupMutingVideo");
+    CHECK(state("groupMutingVideo") && take(group,"poll",2500));
+    reply(group,"groupMuting");
+    CHECK(state("groupMuting") && take(group,"poll",2500));
+    reply(group,"groupMutedVideo");
+    reply(group,"muted");
+    CHECK(state("groupMuting"));
+    reply(group,"groupMuted");
+    CHECK(state("groupMuted"));
+    session.leave();
+    CHECK(take(group,"leave") && state("closed"));
+    offer(group,"live");
+    CHECK(state("closed"));
+
+    offer(micOff,"groupMutedVideo");
+    session.act("mute");
+    session.act("end");
+    CHECK(sent.isEmpty() && take(micOff,"poll",2500));
+    session.act("audio");
+    reply(micOff,"groupLiveVideo");
+    CHECK(take(micOff,"audio"));
+    reply(micOff,"switching");
+    reply(micOff,"groupLiveVideo");
+    CHECK(state("groupLiveVideo",true));
+    reply(micOff,"groupSwitching");
+    CHECK(state("groupSwitching") && take(micOff,"poll",2500));
+    reply(micOff,"groupMutedVideo");
+    reply(micOff,"live");
+    CHECK(state("groupSwitching"));
+    reply(micOff,"groupLive");
+    CHECK(state("groupLive"));
+    reply(micOff,"closed");
+
+    offer(cameraOff,"groupLive");
+    session.act("audio");
+    session.act("end");
+    CHECK(sent.isEmpty());
+    session.act("mute");
+    CHECK(take(cameraOff,"mute"));
+    reply(cameraOff,"groupMutingVideo");
+    CHECK(state("groupLive",true));
+    reply(cameraOff,"groupMuted");
+    CHECK(state("groupMuted"));
+    reply(cameraOff,"closed");
+
+    offer(bothOff,"groupMuted");
+    session.act("mute");
+    session.act("unmute");
+    session.act("end");
+    CHECK(sent.isEmpty() && take(bothOff,"poll",2500));
+    reply(bothOff,"groupLiveVideo");
+    reply(bothOff,"groupMutedVideo");
+    reply(bothOff,"live");
+    CHECK(state("groupMuted"));
+    reply(bothOff,"groupLive");
+    CHECK(state("groupLive") && take(bothOff,"poll",2500));
+    session.act("mute");
+    reply(bothOff,"groupMuted");
+    CHECK(state("groupMuted") && sent.isEmpty());
+    reply(bothOff,"closed");
 
     // A synchronous write failure in the native adapter resets the session
     // inside command(). No pending action or timer may be restored on return.

@@ -9,7 +9,15 @@ const { addresses, identity } = require('./devices.cjs');
 const { callDisplay } = require('./visit-call-display.cjs');
 const protocol = 'crux-visit-control-1';
 const options = { minVersion: 'TLSv1.3', ALPNProtocols: [protocol] };
+const groupModes = [
+  'groupLive',
+  'groupMuted',
+  'groupLiveVideo',
+  'groupMutedVideo',
+];
+const groupPending = ['groupMuting', 'groupMutingVideo', 'groupSwitching'];
 const modes = [
+  ...groupModes,
   'prepared',
   'waiting',
   'chooseCall',
@@ -23,6 +31,7 @@ const modes = [
 ];
 const replies = [
   ...modes,
+  ...groupPending,
   'asking',
   'request',
   'review',
@@ -418,7 +427,8 @@ function privateScreen(test = false, otherBusy = () => false) {
       return [200, { state: 'approved' }];
     }
     if (op === 'tvPlayback') return playback(e, input);
-    if (!e.approved || !['tvRequest', 'tvControl'].includes(op)) return [403];
+    if (!e.approved || !['tvRequest', 'tvControl', 'tvGroup'].includes(op))
+      return [403];
     if (
       !e.call.owner ||
       (e.key && (action === 'start' || modes.includes(action)))
@@ -457,7 +467,12 @@ function privateScreen(test = false, otherBusy = () => false) {
     }
     const result = e.call.owner({
       ...input,
-      op: op === 'tvRequest' ? 'callRequest' : 'callDisplay',
+      op:
+        op === 'tvRequest'
+          ? 'callRequest'
+          : op === 'tvGroup'
+            ? 'groupDisplay'
+            : 'callDisplay',
     });
     if (op === 'tvControl' && result[0] === 200 && action !== 'stop') {
       if (action === 'start') {
@@ -629,11 +644,12 @@ function television(notify, display, test = false) {
           if (!modes.includes(stage)) return stop();
           clearTimeout(e.timer);
           e.key = randomBytes(16).toString('hex');
+          e.group = groupModes.includes(stage);
           e.controls = ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(
             stage,
           );
           e.stage = stage;
-          e.video = stage.endsWith('Video');
+          e.video = !e.group && stage.endsWith('Video');
           e.until = deadline(8000);
           socket.setTimeout(8000, stop);
           display({ key: e.key, stage, offer: true });
@@ -685,6 +701,13 @@ function television(notify, display, test = false) {
             return;
           }
           if (!e.pending || !replies.includes(stage)) return stop();
+          const group =
+            groupModes.includes(stage) || groupPending.includes(stage);
+          if (
+            e.group !== group ||
+            (group && stage.endsWith('Video') && !e.stage.endsWith('Video'))
+          )
+            return stop();
           if (stage === 'waitingCall') {
             if (
               e.pending !== 'poll' ||
@@ -711,7 +734,7 @@ function television(notify, display, test = false) {
             )
               return stop();
             e.controls = true;
-            e.video = stage.endsWith('Video');
+            e.video = !e.group && stage.endsWith('Video');
           } else if (
             !e.controls &&
             ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(stage)
@@ -744,6 +767,7 @@ function television(notify, display, test = false) {
       action === 'leave' ||
       e.pending ||
       e.until() ||
+      (e.group && !['poll', 'mute', 'audio'].includes(action)) ||
       !actions.includes(action)
     )
       return close(e);

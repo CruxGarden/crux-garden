@@ -8,12 +8,14 @@ export function VisitLink({
   token,
   allow,
   purpose,
+  groupCall,
   children,
 }: {
   token: string;
   allow: (id: string) => void;
   purpose: string;
-  children: React.ReactNode;
+  groupCall?: symbol;
+  children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [hosts, setHosts] = useState<string[]>([]);
@@ -36,17 +38,22 @@ export function VisitLink({
       )
         leave();
     }
+    const visibility = () => {
+      if (document.hidden) leave();
+    };
+    if (groupCall) document.addEventListener('visibilitychange', visibility);
     document.addEventListener('toggle', hide, true);
     window.addEventListener('pagehide', leave);
     return () => {
+      document.removeEventListener('visibilitychange', visibility);
       document.removeEventListener('toggle', hide, true);
       window.removeEventListener('pagehide', leave);
       leave();
     };
-  }, [token]);
+  }, [token, groupCall]);
 
   function begin(host?: string) {
-    if (active.current) return;
+    if (active.current || (groupCall && document.hidden)) return;
     const id = crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
@@ -145,8 +152,10 @@ export function VisitLink({
   return (
     <div ref={container}>
       <p>
-        {purpose} Sound and video stay here unless you approve playback
-        separately.
+        {purpose}{' '}
+        {groupCall
+          ? 'Sound and video stay on this computer.'
+          : 'Sound and video stay here unless you approve playback separately.'}
       </p>
       {phase === 'network' && (
         <>

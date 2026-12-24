@@ -116,6 +116,168 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  test('the private Home rejects group hang-up even without the Qt checks', () => {
+    const { callDisplay } = require('../../apps/home-desktop/garden-view/visit-call-display.cjs');
+    const packets = [];
+    const request = { op: 'groupDisplay', id: nonce(), muted: false, video: true };
+    const owner = callDisplay((data) => packets.push(data), () => false, 8000);
+    assert.equal(owner.owner({ ...request, action: 'start' })[0], 200);
+    const { key } = packets.shift();
+    assert.deepEqual(owner.control(key, 'end'), { key, stage: 'closed' });
+    assert.equal(owner.owner({ ...request, action: 'sync' })[0], 410);
+    assert.equal(owner.control(key, 'poll'), undefined);
+  });
+
+  test('a stale camera update cannot restore a group TV video grant', async (t) => {
+    const { send, act, control, closed } = await groupTV(t, true);
+    assert.equal(await act('audio'), 'groupSwitching');
+    await send('sync', { ...control, video: false });
+    assert.equal(await act('poll'), 'groupLive');
+    await send('sync', control, 409);
+    await closed();
+    await send('sync', control, 410);
+  });
+
+  async function groupTV(t, video, muted = false) {
+    const screen = await fixture(t);
+    const control = { op: 'tvGroup', video, muted };
+    await screen.send('start', control, 403);
+    await screen.send('approve', { code: screen.setup.code });
+    assert.deepEqual(await screen.send('start', control), { state: 'linked' });
+    const stage =
+      (muted ? 'groupMuted' : 'groupLive') + (video ? 'Video' : '');
+    const act = await screen.offer(stage);
+    // A local Back or rejected input may close the TV end of the socket
+    // before the private Home sees the disconnect.
+    const released = () =>
+      next(async () => {
+        try {
+          await screen.send('sync', control, 410);
+          return true;
+        } catch (error) {
+          if (error.actual !== 200) throw error;
+          return false;
+        }
+      });
+    return { ...screen, control, act, released };
+  }
+
+  for (const video of [false, true])
+    test('group TV waits for owner updates, video=' + video, async (t) => {
+      const { act, send, control, closed } = await groupTV(t, video);
+      const suffix = video ? 'Video' : '';
+      assert.equal(await act('mute'), 'groupMuting' + suffix);
+      assert.deepEqual(await send('sync', control), { state: 'mute' });
+      assert.equal(await act('poll'), 'groupMuting' + suffix);
+      control.muted = true;
+      assert.deepEqual(await send('sync', control), { state: 'linked' });
+      assert.equal(await act('poll'), 'groupMuted' + suffix);
+      if (video) {
+        assert.equal(await act('audio'), 'groupSwitching');
+        assert.deepEqual(await send('sync', control), { state: 'audio' });
+        assert.equal(await act('poll'), 'groupSwitching');
+        control.video = false;
+        assert.deepEqual(await send('sync', control), { state: 'linked' });
+        assert.equal(await act('poll'), 'groupMuted');
+      }
+      await send('sync', { ...control, video: true }, 409);
+      await closed();
+      await send('sync', control, 410);
+    });
+
+  test('group TV requires a separate grant with exact state fields', async (t) => {
+    const { setup, send, offer, closed } = await fixture(t);
+    const group = { op: 'tvGroup', video: true, muted: false };
+    await send('approve', { code: setup.code });
+    for (const invalid of [
+      { op: group.op, muted: false },
+      { ...group, video: 1 },
+      { ...group, muted: 'false' },
+      { ...group, name: 'Private' },
+    ])
+      await send('start', invalid, 400);
+    const personal = { ...group, op: 'tvControl' };
+    await send('start', personal);
+    const act = await offer('liveVideo');
+    await send('start', group, 409);
+    await send('sync', group, 410);
+    await send('stop', group, 410);
+    assert.equal(await act('poll'), 'liveVideo');
+    await send('stop', personal);
+    await closed();
+  });
+
+  test('group TV cannot take personal controls or playback', async (t) => {
+    const { setup, tv, send, act, control, closed } = await groupTV(
+      t,
+      true,
+      true,
+    );
+    const personal = { ...control, op: 'tvControl' };
+    await send('start', control, 409);
+    await send('start', personal, 409);
+    await send('sync', personal, 410);
+    await send('stop', personal, 410);
+    tv.visitLink({ id: setup.id, action: 'watch' });
+    assert.equal(await act('poll'), 'groupMutedVideo');
+    assert.deepEqual(await send('sync', control), { state: 'linked' });
+    for (const action of ['start', 'allowMic', 'allowCamera'])
+      await send(action, { op: 'tvPlayback' }, 403);
+    await send('stop', control);
+    await closed();
+  });
+
+  for (const action of ['end', 'requestVideo', 'requestMic', 'requestCamera'])
+    test('group TV disconnects on an unauthorized ' + action, async (t) => {
+      const { setup, tv, act, closed, released } = await groupTV(t, true);
+      if (action === 'requestMic' || action === 'requestCamera') {
+        tv.visitLink({ id: setup.id, action });
+        await closed();
+      } else assert.equal(await act(action), 'closed');
+      await released();
+    });
+
+  test('Back releases a muted group TV', async (t) => {
+    const { act, send, control, status, released } = await groupTV(t, false, true);
+    assert.equal(await act('leave'), 'closed');
+    assert.equal((await next(() => status.shift())).state, 'idle');
+    await released();
+    await send('start', control, 410);
+  });
+
+  test('revoked group TV commands cannot reach a replacement grant', async (t) => {
+    const { send, tv, control, remote, status, enter, offer, closed } =
+      await groupTV(t, false);
+    await send('stop', control);
+    const retired = await next(() => remote.shift());
+    assert.equal(retired.stage, 'closed');
+    assert.equal((await next(() => status.shift())).state, 'idle');
+    const id = nonce();
+    const { address } = await send('start', { host, id });
+    const setup = await enter(address);
+    await next(async () => (await send('sync', { id })).state === 'compare');
+    await send('approve', { id, code: setup.code });
+    const fresh = { ...control, id };
+    await send('start', fresh);
+    const act = await offer('groupLive');
+    await send('sync', control, 410);
+    await send('stop', control, 410);
+    tv.visitDisplay({ key: retired.key, action: 'mute' });
+    assert.equal(await act('poll'), 'groupLive');
+    assert.deepEqual(await send('sync', fresh), { state: 'linked' });
+    await send('stop', fresh);
+    await closed();
+  });
+
+  test('group TV expires with an unacknowledged mute', async (t) => {
+    const { send, act, control, closed } = await groupTV(t, false);
+    assert.equal(await act('mute'), 'groupMuting');
+    const ahead = Date.now() + 9000;
+    t.mock.method(Date, 'now', () => ahead);
+    await send('sync', control, 410);
+    await closed();
+  });
+
   // Drive the signed request lifecycle directly to test both clocks and
   // intentionally stale owners. The browser test exercises the real receipt.
   async function ringTV(t, incoming = false, keep = true) {
@@ -290,6 +452,7 @@ if (require.main === module) {
     assert.deepEqual(await send('sync', { id }), { state: 'waitingControls' });
     tv.visitLink({ id: setup.id, action: 'watch' });
     assert.equal(await act('poll'), 'waitingControls');
+    await send('start', { ...control, op: 'tvGroup' }, 409);
     await send('start', { ...control, video: true }, 409);
     assert.deepEqual(await send('start', control), { state: 'linked' });
     assert.equal(await act('poll'), 'live');

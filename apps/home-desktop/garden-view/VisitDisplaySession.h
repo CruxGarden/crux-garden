@@ -60,7 +60,8 @@ public:
         if (id.size()!=32 || !format.match(id).hasMatch()) return;
         if (packet.value("offer").toBool()) {
             if (packet.size()!=3 || (next!="prepared" && next!="waiting" &&
-                                     next!="chooseCall" && !incoming(next) && !callStage(next))) return;
+                                     next!="chooseCall" && !incoming(next) &&
+                                     !callStage(next) && !groupStage(next))) return;
             if (id==key || retired.contains(fingerprint(id))) return;
             if (available()) {
                 retire(id);
@@ -137,11 +138,17 @@ private:
     static bool audioStage(const QString &value) { return value=="live" || value=="muted"; }
     static bool videoStage(const QString &value) { return value=="liveVideo" || value=="mutedVideo"; }
     static bool callStage(const QString &value) { return audioStage(value) || videoStage(value); }
+    static bool groupAudio(const QString &value) { return value=="groupLive" || value=="groupMuted"; }
+    static bool groupVideo(const QString &value) { return value=="groupLiveVideo" || value=="groupMutedVideo"; }
+    static bool groupStage(const QString &value) { return groupAudio(value) || groupVideo(value); }
     static bool incoming(const QString &value) {
         return value=="incomingAudio" || value=="incomingVideo" || value=="incomingBoth";
     }
 
     bool canAct(const QString &action) const {
+        if (groupStage(phase))
+            return (action=="mute" && (phase=="groupLive" || phase=="groupLiveVideo")) ||
+                   (action=="audio" && groupVideo(phase));
         if (incoming(phase))
             return action=="declineCall" ||
                    (action=="requestAudio" && phase!="incomingVideo") ||
@@ -157,6 +164,11 @@ private:
     bool validReply(const QString &next) const {
         if (pending=="poll") {
             if (next==phase) return true;
+            // The owner can unmute privately. Turning off this participant's
+            // camera is permanent, including while a mute is in flight.
+            if (groupVideo(phase)) return groupStage(next);
+            if (phase=="groupMutingVideo") return next=="groupMuting" || groupStage(next);
+            if (groupAudio(phase) || phase=="groupMuting" || phase=="groupSwitching") return groupAudio(next);
             // Accepting a visit and allowing a call request are separate decisions.
             if (phase=="asking" || phase=="review") return next=="waitingCall";
             if (phase=="waitingCall") return next=="chooseCall";
@@ -171,6 +183,12 @@ private:
             if (audioStage(phase) || phase=="switching" || phase=="muting") return audioStage(next);
             if (phase=="mutingVideo") return next=="muting" || callStage(next);
             return phase=="waiting" && next=="request";
+        }
+        if (groupStage(phase)) {
+            if (pending=="mute")
+                return next=="groupMuting" || next=="groupMuted" ||
+                       (phase=="groupLiveVideo" && (next=="groupMutingVideo" || next=="groupMutedVideo"));
+            return pending=="audio" && (next=="groupSwitching" || groupAudio(next));
         }
         if (pending=="mute")
             return next=="muting" || next=="muted" ||

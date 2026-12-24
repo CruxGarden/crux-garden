@@ -270,6 +270,65 @@ Item {
             verify(!link.requested)
             compare(service.actions,[])
         }
+        function test_groupRemote_data() {
+            return [{tag:"groupLive",buttons:["Mute"]},{tag:"groupMuted",buttons:[]},
+                    {tag:"groupLiveVideo",buttons:["Mute","Audio"]},{tag:"groupMutedVideo",buttons:["Audio"]},
+                    {tag:"groupMuting",buttons:[]},{tag:"groupMutingVideo",buttons:[]},
+                    {tag:"groupSwitching",buttons:[]}]
+        }
+        function test_groupRemote(data) {
+            display.link=link
+            show(data.tag)
+            const status=item("Status").Accessible.name
+            verify(status.includes("Group call") && status.includes("Back disconnects the TV"))
+            compare(item("Close").text,"Disconnect TV")
+            const allowed=data.buttons.concat(["Close"])
+            compare(display.buttons.filter(button=>button.visible).map(button=>button.objectName),
+                    allowed.map(id=>"visit"+id))
+            for (const name of allowed) {
+                keyClick(Qt.Key_Down)
+                focused(name)
+            }
+            if (data.buttons.length) {
+                keyClick(Qt.Key_Down)
+                focused("Status")
+                keyClick(Qt.Key_Down)
+                const mute=data.buttons[0]==="Mute"
+                compare(item(data.buttons[0]).text,mute ? "Mute my mic" : "Turn my camera off")
+                keyPress(Qt.Key_Return)
+                service.stage=mute ? "groupMuting" : "groupSwitching"
+                service.busy=false
+                keyRelease(Qt.Key_Return)
+                focused("Status")
+                keyClick(Qt.Key_Select)
+                compare(service.actions,[mute ? "mute" : "audio"])
+                keyClick(Qt.Key_Back)
+            } else keyClick(Qt.Key_Select)
+            exited()
+            verify(!link.requested && !link.micState && !link.cameraState)
+            compare(service.actions.length,data.buttons.length ? 1 : 0)
+        }
+        function test_groupHeldInput() {
+            display.link=link
+            show("groupLiveVideo")
+            const camera=item("Audio")
+            waitForRendering(camera)
+            mousePress(camera)
+            verify(camera.pressed)
+            service.stage="groupMutedVideo"
+            mouseRelease(camera)
+            focused("Status")
+            compare(service.actions,[])
+            keyClick(Qt.Key_Down)
+            focused("Audio")
+            service.stage="groupLive"
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            service.stage="closed"
+            verify(item("Status").Accessible.name.includes("may still be active"))
+            keyClick(Qt.Key_Back)
+            exited()
+        }
         function test_closeCallControls_data() {
             return [{tag:"live",message:"Call in progress",first:"Mute"},
                     {tag:"muted",message:"Microphone muted",first:"End"},
@@ -742,6 +801,8 @@ Item {
                     {tag:"chooseCall",first:"RequestAudio",second:"RequestVideo"},
                     {tag:"incomingBoth",first:"RequestAudio",second:"RequestVideo",third:"DeclineCall"},
                     {tag:"mutedVideo",first:"Audio",second:"End"},
+                    {tag:"groupLiveVideo",first:"Mute",second:"Audio"},
+                    {tag:"groupMuted",first:"Close",next:"groupLive"},
                     {tag:"waitingCall",first:"Close",next:"chooseCall"},
                     {tag:"waitingControls",first:"Close",next:"muted"}]
         }

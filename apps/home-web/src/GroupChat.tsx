@@ -86,11 +86,13 @@ function Paste({
 
 export function GroupChat({
   token,
+  nativeDisplay,
   plan,
   reviewed,
   onEnter,
 }: {
   token: string;
+  nativeDisplay: boolean;
   plan: RoomPlan;
   reviewed?: ReviewedRoute;
   onEnter: (leave: () => void) => void;
@@ -299,6 +301,7 @@ export function GroupChat({
               {room.current?.calls && (
                 <GroupCallPanel
                   calls={room.current.calls}
+                  controlToken={nativeDisplay ? token : undefined}
                   view={call}
                   notice={notice}
                   seat={plan.seat}

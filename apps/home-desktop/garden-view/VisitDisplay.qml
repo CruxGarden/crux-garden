@@ -10,11 +10,11 @@ C.Popup {
     required property var host
     required property var session
     property var link: null
-    readonly property bool requested: link?.requested ?? false
+    readonly property bool requested: !groupControls && !!link?.requested
     readonly property bool watching: requested && (link?.receiving ?? false)
-    readonly property string mic: link?.micState ?? ""
+    readonly property string mic: groupControls ? "" : link?.micState ?? ""
     readonly property bool speaking: mic==="live"
-    readonly property string camera: link?.cameraState ?? ""
+    readonly property string camera: groupControls ? "" : link?.cameraState ?? ""
     readonly property bool previewing: camera==="preview"
     readonly property bool sharing: camera==="live"
     readonly property bool picture: watching && (previewing || (link?.player?.active ?? false))
@@ -25,6 +25,9 @@ C.Popup {
     readonly property bool videoControls: stage==="liveVideo" || stage==="mutedVideo"
     readonly property bool callControls: videoControls ||
         ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
+    readonly property bool groupVideo: stage==="groupLiveVideo" || stage==="groupMutedVideo"
+    readonly property bool groupControls: groupVideo ||
+        ["groupLive","groupMuted","groupMuting","groupMutingVideo","groupSwitching"].includes(stage)
     readonly property bool incoming: ["incomingAudio","incomingVideo","incomingBoth"].includes(stage)
     readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,playHere,askMic,confirmMic,askCamera,previewCamera,shareCamera,muteTV,stopCamera,audioOnly,endCall,cancel]
     property Item returnTo: null
@@ -103,7 +106,7 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
-        wasCall=callControls || stage==="waitingControls"
+        wasCall=callControls || groupControls || stage==="waitingControls"
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
@@ -112,7 +115,7 @@ C.Popup {
     onCameraChanged: if (visible && opened) reset()
     onMicChanged: if (visible && opened) reset()
     onStageChanged: if (visible) {
-        if (stage!=="closed") wasCall=callControls || stage==="waitingControls"
+        if (stage!=="closed") wasCall=callControls || groupControls || stage==="waitingControls"
         reset()
     }
     onBusyChanged: if (visible && busy && !cancel.focus) reset()
@@ -307,6 +310,13 @@ C.Popup {
                         case "reviewAudio": return "Audio call requested"
                         case "reviewVideo": return "Video call requested"
                         case "waitingControls": return "Waiting for TV controls"
+                        case "groupLive":
+                        case "groupLiveVideo": return "Group call · Mic on"
+                        case "groupMuted":
+                        case "groupMutedVideo": return "Group call · Mic muted"
+                        case "groupMuting":
+                        case "groupMutingVideo": return "Group call · Muting mic…"
+                        case "groupSwitching": return "Group call · Turning camera off…"
                         case "live": return "Call in progress"
                         case "liveVideo": return "Video call in progress"
                         case "mutedVideo": return "Video call · Microphone muted"
@@ -325,6 +335,8 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:{
+                        if (panel.groupControls) return (panel.groupVideo ? audioOnly.Accessible.description+" " : "")+
+                            "The call stays on your computer. Back disconnects the TV."
                         if (panel.link?.state==="micUnavailable") return "Check your TV microphone, then link again. Your call continues on the computer with its microphone muted."
                         if (panel.link?.state==="cameraUnavailable") return "Check the TV camera, then link again. Check your call on the computer."
                         if (panel.camera==="waiting") return "Allow the TV camera on the computer. Back cancels."
@@ -395,8 +407,9 @@ C.Popup {
             }
             Choice {
                 id:mute; objectName:"visitMute"
-                visible:!panel.mic && (panel.stage==="live" || panel.stage==="liveVideo")
-                choice:"mute"; text:"Mute"
+                visible:!panel.mic && (panel.stage==="live" || panel.stage==="liveVideo" ||
+                    panel.stage==="groupLive" || panel.stage==="groupLiveVideo")
+                choice:"mute"; text:panel.groupControls ? "Mute my mic" : "Mute"
             }
             Choice {
                 id:playHere; objectName:"visitWatch"
@@ -441,9 +454,10 @@ C.Popup {
             }
             Choice {
                 id:audioOnly; objectName:"visitAudio"
-                visible:panel.videoControls
-                choice:"audio"; text:"Switch to audio"
-                Accessible.description:"Switching to audio stops both cameras for the rest of this call."
+                visible:panel.videoControls || panel.groupVideo
+                choice:"audio"; text:panel.groupControls ? "Turn my camera off" : "Switch to audio"
+                Accessible.description:panel.groupControls ? "Turning off your camera stops only your video for this call." :
+                    "Switching to audio stops both cameras for the rest of this call."
             }
             Choice {
                 id:endCall; objectName:"visitEnd"
@@ -455,7 +469,7 @@ C.Popup {
                 text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
-                     panel.stage==="waitingCall" || panel.stage==="waitingControls" ? "Disconnect TV" :
+                     panel.groupControls || panel.stage==="waitingCall" || panel.stage==="waitingControls" ? "Disconnect TV" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }

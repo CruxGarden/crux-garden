@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { openScreen, type Display } from './CallScreen';
+import { GroupTVControls } from './GroupTVControls';
 import { GroupScreen } from './GroupScreen';
 import { Playback } from './PeerCall';
 import type { GroupCalls, CallView } from './groupCalls';
@@ -31,6 +32,7 @@ function Tile({
 
 export function GroupCallPanel({
   calls,
+  controlToken,
   view,
   notice,
   seat,
@@ -38,6 +40,7 @@ export function GroupCallPanel({
   relay,
 }: {
   calls: GroupCalls;
+  controlToken?: string;
   view?: CallView;
   notice: string;
   seat: number;
@@ -160,6 +163,15 @@ export function GroupCallPanel({
           !view.cameraOff.has(seat) ? (
             <button onClick={() => calls.stopCamera()}>Turn camera off</button>
           ) : null}
+          {!lease && controlToken && view.phase === 'live' && view.local && (
+            <GroupTVControls
+              key={view.local.id}
+              token={controlToken}
+              calls={calls}
+              round={view.round}
+              local={view.local}
+            />
+          )}
           <div className="group-tiles">
             {names.map((name, i) => {
               const stream = i === seat ? view.local : view.remote.get(i);

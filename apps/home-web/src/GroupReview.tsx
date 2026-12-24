@@ -28,6 +28,8 @@ export function GroupReview({
   contacts: Contact[];
   back: () => void;
 }) {
+  // loadContacts copies this Home's capability onto the local address book.
+  const nativeDisplay = contacts.some((contact) => contact.nativeDisplay);
   const [aliases, edit] = useState(() =>
     Array<string>((group?.members.length ?? 0) + 1).fill(''),
   );
@@ -375,6 +377,7 @@ export function GroupReview({
           )}
           {issued && group && result === 'ready' && (
             <GroupChat
+              nativeDisplay={nativeDisplay}
               reviewed={route}
               token={token}
               plan={{
@@ -403,6 +406,7 @@ export function GroupReview({
           )}
           {checked && confirmed && organizer && (
             <GroupChat
+              nativeDisplay={nativeDisplay}
               reviewed={route}
               token={token}
               plan={{
