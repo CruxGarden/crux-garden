@@ -247,7 +247,9 @@ C.Popup {
                 return
             }
             if (age<5000) return
-            retriedDeadline=at
+            // Replacing a read started before this deadline is the first
+            // check for that delivery. Keep its retry available.
+            if (lastPollAt>=at) retriedDeadline=at
             deadline.stop()
             calendarDirty=false
             request=""
@@ -258,7 +260,7 @@ C.Popup {
                 // Retry once, giving the replacement read its own reply ID.
                 const at=latestAlert(now)
                 if (age<5000 || !at || retriedDeadline===at) return
-                retriedDeadline=at
+                if (lastPollAt>=at) retriedDeadline=at
             }
         }
         refreshDue()

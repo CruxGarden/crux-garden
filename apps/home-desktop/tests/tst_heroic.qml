@@ -2315,14 +2315,20 @@ Item {
             tryCompare(panel,"visible",false)
         }
         function test_tvRefreshReturn_data() {
-            const rows=test_tvInstalledGames_data()
-            return rows.concat(rows.map(row=>({tag:row.tag+" removed",moves:row.moves,scan:row.scan,removed:true})))
+            const cases=[]
+            for (const client of test_tvInstalledGames_data()) {
+                for (const retry of [false,true]) {
+                    const tag=client.tag+(retry ? " retry" : "")
+                    cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
+                }
+            }
+            return cases
         }
         function test_tvRefreshReturn(data) {
             const session=root.appHandoff
             root.installed=[{id:"1",title:"Fir",installed:true},{id:"8",title:"Oak",installed:true}]
             tv()
-            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            for (let i=0;i<data.client.moves;i++) keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Right)
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Select)
@@ -2334,14 +2340,26 @@ Item {
             session.exitClient()
             root.active=true
             focused("tvGames")
-            keyClick(Qt.Key_Back)
-            keyClick(Qt.Key_Right)
-            keyClick(Qt.Key_Down)
-            focused(data.scan)
+            if (data.retry) {
+                // The native launch check rejects a changed or missing game.
+                session.deferLaunch=true
+                keyClick(Qt.Key_Select)
+                compare(session.status,"starting")
+                session.status="changed"
+                session.deferLaunch=false
+                focused("companionOpen")
+                compare(control("companionOpen").text,"Try again")
+                compare(panel.titles.length,0)
+            } else {
+                keyClick(Qt.Key_Back)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                focused(data.client.scan)
+            }
             // Duplicate titles require matching the previous selection by ID.
             root.installed=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
                             {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},
-                            {id:"8",title:"Oak",installed:!data.removed}]
+                            {id:"8",title:data.retry ? "Oak II" : "Oak",installed:!data.removed}]
             session.deferLibrary=true
             keyClick(Qt.Key_Select)
             compare(session.status,"checking")
@@ -2367,6 +2385,32 @@ Item {
             keyClick(Qt.Key_Select)
             compare(session.launches,2)
             compare(root.played,data.removed ? "3" : "8")
+        }
+        function test_tvChangedGameSwitchLauncher() {
+            const session=root.appHandoff
+            root.installed=[{id:"8",title:"Oak",installed:true}]
+            tv()
+            panel.choose(2)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            session.deferLaunch=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"starting")
+            session.status="changed"
+            focused("companionOpen")
+            // Leave Heroic instead of retrying. Steam can reuse that ID.
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Down)
+            focused("companion_steam")
+            root.installed=[{id:"1",title:"Ash",installed:true},{id:"8",title:"Pine",installed:true}]
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            compare(control("tvGames").currentIndex,0)
+            compare(session.launches,0)
         }
         function test_tvShortGameReturn_data() { return test_tvInstalledGames_data() }
         function test_tvShortGameReturn(data) {

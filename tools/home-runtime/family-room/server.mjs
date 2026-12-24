@@ -115,11 +115,17 @@ export async function startTrial({
   function dropReviews() {
     for (const seat of sessions.values()) if (seat.reviewed) end(seat, 4003);
   }
+  function cancelReturns() {
+    returns.changed();
+    dropReviews();
+  }
+  // A replacement route can stall. Dismiss votes and approved media
+  // choices as soon as the connection they reviewed is gone.
+  room.onRouteLost = cancelReturns;
   // Only a fully committed roster with unanimous permission gets a standby.
   function withdraw() {
     chat?.reset();
-    returns.changed();
-    dropReviews();
+    cancelReturns();
     if (!backup) return;
     backup.checkpoint(null);
     room.broadcast({ type: 'standby' });
@@ -293,8 +299,7 @@ export async function startTrial({
         // removal revokes the seat immediately, including during the gap.
         seat.ws = null;
         chat?.reset();
-        returns.changed();
-        dropReviews();
+        cancelReturns();
         seat.expires = performance.now() + 5000;
         seat.timer = setTimeout(() => end(seat, 4003), 5000);
       });

@@ -485,6 +485,8 @@ test(
       }
       for (const p of [a, b]) await button(p, 'Numbers match').click();
       if (!returning) {
+        await button(a, 'Audio call').waitFor();
+        assert.equal(await button(a, 'Prepare TV call').count(), 0);
         for (const [i, p] of [a, b].entries()) {
           if (i === 1) {
             await p.getByText(/would like to save you/).waitFor();
@@ -551,6 +553,219 @@ test(
           }
         }
         if (visit === 'meet') {
+          // One owner-approved window can request exactly one call. Choosing
+          // media on the shared screen never opens a device or rings a peer.
+          if (!split) {
+            for (const p of [a, b])
+              await p.evaluate(() => {
+                const devices = navigator.mediaDevices;
+                const capture = devices.getUserMedia.bind(devices);
+                window.capturedVideo = [];
+                devices.getUserMedia = (selection) => {
+                  window.capturedVideo.push(selection.video);
+                  return capture(selection);
+                };
+              });
+            const captures = async (expected) => {
+              for (const p of [a, b])
+                assert.deepEqual(
+                  await p.evaluate(() => window.capturedVideo),
+                  expected,
+                );
+            };
+            const prepare = async () => {
+              await a.getByText('Call on a TV', { exact: true }).click();
+              const [tv] = await Promise.all([
+                a.waitForEvent('popup'),
+                button(a, 'Prepare TV call').click(),
+              ]);
+
+              tv.setDefaultTimeout(5000);
+              await tv.getByText('Choose a call').waitFor();
+              assert.ok(
+                await tv.evaluate(
+                  () => !window.opener && !sessionStorage.getItem('home'),
+                ),
+              );
+              const text = await tv.locator('body').innerText();
+              for (const value of [...labels, 'Hello again', token])
+                assert.ok(!text.includes(value));
+              return tv;
+            };
+            const press = async (tv, label) => {
+              const target = tv.getByRole('button', {
+                name: label,
+                exact: true,
+              });
+              await target.waitFor();
+              for (let i = 0; i < 7; i++) {
+                if (
+                  await target.evaluate((el) => el === document.activeElement)
+                ) {
+                  if (label === 'Decline' || label === 'End call')
+                    await tv.keyboard.down('Enter');
+                  else await tv.keyboard.press('Enter');
+                  return;
+                }
+                await tv.keyboard.press('ArrowRight');
+              }
+              throw Error('Missing TV action ' + label);
+            };
+            const idle = async () => {
+              for (const p of [a, b])
+                assert.equal(
+                  await p.evaluate(() =>
+                    window.pc.getSenders().some((s) => s.track),
+                  ),
+                  false,
+                );
+            };
+            let tv = await prepare();
+            // Script a standard controller on the secondary display only.
+            // Ignore held presses on connection and while focus is elsewhere.
+            await tv.bringToFront();
+            await tv.evaluate(async () => {
+              const pad = {
+                mapping: 'standard',
+                connected: true,
+                buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
+              };
+              navigator.getGamepads = () => [pad];
+              let focused = true;
+              document.hasFocus = () => focused;
+              window.hold = async (index, active = true) => {
+                focused = active;
+                pad.buttons.forEach((button, i) => {
+                  button.pressed = i === index;
+                });
+                for (let i = 0; i < 3; i++)
+                  await new Promise((resolve) =>
+                    requestAnimationFrame(resolve),
+                  );
+              };
+              await window.hold(1);
+              await window.hold(-1);
+              await window.hold(1, false);
+              await window.hold(1);
+              await window.hold(-1);
+              await window.hold(15);
+            });
+            const focus = () =>
+              tv.evaluate(() => document.activeElement.textContent);
+            assert.equal(await focus(), 'Full screen');
+            await tv.evaluate(async () => {
+              await window.hold(-1);
+              await window.hold(13);
+            });
+            assert.equal(await focus(), 'Request audio');
+            await tv.evaluate(async () => {
+              await window.hold(-1);
+              await window.hold(15);
+            });
+            assert.equal(await focus(), 'Request video');
+            await tv.evaluate(async () => {
+              await window.hold(-1);
+              await window.hold(0);
+            });
+            await button(a, 'Start video on TV').waitFor();
+            await captures([]);
+            await button(a, 'Close TV window').click();
+            await button(a, 'Audio call').waitFor();
+            tv = await prepare();
+            await button(b, 'Video call').click();
+            await tv.getByText('Incoming video call').waitFor();
+            await press(tv, 'Request video');
+            await button(a, 'Answer with video on TV').waitFor();
+            await button(a, 'Decline call').click();
+            await b.getByText('Call declined.').waitFor();
+            await button(a, 'Audio call').waitFor();
+            await idle();
+
+            // A suspended browser might deliver the expiry timer late.
+            // The approval action must independently recheck the deadline.
+            tv = await prepare();
+            await press(tv, 'Request video');
+            await button(a, 'Start video on TV').waitFor();
+            await a.evaluate(() => {
+              window.realNow = Date.now;
+              Date.now = () => window.realNow() + 61000;
+            });
+            await button(a, 'Start video on TV').click();
+            await a.evaluate(() => {
+              Date.now = window.realNow;
+            });
+            await button(a, 'Audio call').waitFor();
+            await button(b, 'Audio call').waitFor();
+            await captures([]);
+
+            tv = await prepare();
+            await press(tv, 'Full screen');
+            await tv
+              .getByRole('button', { name: 'Exit full screen' })
+              .waitFor();
+            await press(tv, 'Request audio');
+            await button(a, 'Start audio on TV').click();
+            await button(b, 'Accept').waitFor();
+            await idle();
+            await button(b, 'Accept').click();
+            await tv.getByText(/Audio call · Mic on/).waitFor();
+            // Switching windows may exit full screen in the browser.
+            if (await tv.evaluate(() => !!document.fullscreenElement))
+              await press(tv, 'Exit full screen');
+            await press(tv, 'End call');
+            await captures([false]);
+            await button(b, 'Audio call').waitFor();
+
+            tv = await prepare();
+            await press(tv, 'Request video');
+            await button(a, 'Start video on TV').waitFor();
+            // An incoming invitation supersedes the outgoing request.
+            await button(b, 'Video call').click();
+            await tv.getByText('Incoming video call').waitFor();
+            assert.equal(await button(a, 'Start video on TV').count(), 0);
+            await press(tv, 'Request audio only');
+            await button(a, 'Answer with audio on TV').waitFor();
+            await idle();
+            await button(a, 'Answer with audio on TV').click();
+            await tv.getByText(/Audio call · Mic on/).waitFor();
+            await b.getByText('Audio call connected').waitFor();
+            for (const p of [a, b])
+              assert.deepEqual(
+                await p.evaluate(() =>
+                  window.pc
+                    .getSenders()
+                    .flatMap((s) => (s.track ? [s.track.kind] : [])),
+                ),
+                ['audio'],
+              );
+            await button(b, 'End call').click();
+            await button(a, 'Audio call').waitFor();
+            if (!tv.isClosed()) await tv.waitForEvent('close');
+            await idle();
+
+            tv = await prepare();
+            await button(b, 'Audio call').click();
+            await press(tv, 'Decline');
+            await b.getByText('Call declined.').waitFor();
+            await idle();
+            await captures([false, false]);
+
+            tv = await prepare();
+            await button(b, 'Video call').click();
+            await press(tv, 'Request video');
+            await button(a, 'Answer with video on TV').waitFor();
+            await captures([false, false]);
+            await button(a, 'Answer with video on TV').click();
+            await tv.getByText(/Video call · Mic on/).waitFor();
+            await tv.waitForFunction(
+              () => document.querySelector('video')?.videoWidth > 0,
+            );
+            await captures([false, false, true]);
+            await tv.close();
+            await button(a, 'Audio call').waitFor();
+            await button(b, 'Audio call').waitFor();
+            await idle();
+          }
           // All of these actions must still require fresh consent. The
           // meeting server is finished before even the first message.
           for (const [name, answer] of [

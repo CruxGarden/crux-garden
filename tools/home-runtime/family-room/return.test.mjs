@@ -131,3 +131,45 @@ test(
     assert.equal(await c.locator('video,button').count(), 0);
   },
 );
+
+for (const approved of [false, true]) {
+  test(
+    `loss of the reviewed route closes ${approved ? 'media choices' : 'return votes'} before recovery commits`,
+    { timeout: 40000 },
+    async (t) => {
+      const [a, b, c] = await group(t, false);
+      await button(c, 'Leave').click();
+      await Promise.all([together(a, 2), together(b, 2)]);
+      await button(c, 'Ask to return').click();
+      await button(a, 'Allow Ash').click();
+      await button(b, 'Allow Ash').waitFor();
+      if (approved) {
+        await button(b, 'Allow Ash').click();
+        await button(c, 'Direct').click();
+        assert.ok(await button(c, 'Join with video').isEnabled());
+      }
+
+      // Lose one incoming track and hold the replacement route's final
+      // acknowledgment. Neither caller has left or lost control.
+      await a.evaluate(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === 'string' && JSON.parse(data).type === 'ready') {
+            WebSocket.prototype.send = send;
+            window.finishMove = () => send.call(this, data);
+            return;
+          }
+          return send.call(this, data);
+        };
+        const remote = document.querySelector('video[aria-label="Fern"]');
+        remote.srcObject.getAudioTracks()[0].dispatchEvent(new Event('ended'));
+      });
+      await a.waitForFunction(() => !!window.finishMove);
+      await c.getByText('Invitation closed').waitFor({ timeout: 3000 });
+      assert.equal(await c.locator('video,button').count(), 0);
+      await button(b, 'Allow Ash').waitFor({ state: 'detached' });
+      await a.evaluate(() => window.finishMove());
+      await Promise.all([together(a, 2), together(b, 2)]);
+    },
+  );
+}

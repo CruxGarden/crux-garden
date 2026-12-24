@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 // A second display on the owner's computer, never a second signed-in Home.
 // Opening a normal child window copies sessionStorage, even for about:blank.
 // Withhold the owner key synchronously and restore it even if popups are blocked.
-function openScreen() {
+export function openScreen() {
   const key = sessionStorage.getItem('home');
   if (!key) throw Error();
   let screen: Window | null = null;
@@ -61,6 +61,8 @@ function openScreen() {
 }
 
 type Controls = {
+  initial?: ReturnType<typeof openScreen>;
+  waiting?: Waiting;
   picture?: MediaStreamTrack;
   muted: boolean;
   cameraOn: boolean;
@@ -98,7 +100,7 @@ function Picture({ track }: { track: MediaStreamTrack }) {
 
 function FullScreen({ surface }: { surface: HTMLElement }) {
   const doc = surface.ownerDocument;
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(doc.fullscreenElement === surface);
   const [failed, report] = useState(false);
   useLayoutEffect(() => {
     function changed() {
@@ -129,7 +131,168 @@ function FullScreen({ surface }: { surface: HTMLElement }) {
   );
 }
 
+type Kind = 'audio' | 'video';
+type Waiting = {
+  phase: 'idle' | 'incoming' | 'outgoing' | 'connecting';
+  kind?: Kind;
+  attempt: number;
+  voiceOnly: boolean;
+  approve: (kind: Kind) => void;
+};
+
+// The shared screen can ask for a call, never authorize one. Only render
+// the approval action in the original, private document. Tie it to the
+// exact offer so a new incoming call cannot reuse an outgoing choice.
+function WaitingRoom({
+  stage,
+  surface,
+  end,
+}: {
+  stage: Waiting;
+  surface: HTMLElement;
+  end: () => void;
+}) {
+  const [request, choose] = useState<Kind>();
+  const incoming = stage.phase === 'incoming';
+  const choosing = incoming || stage.phase === 'idle';
+  const status = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (!surface.contains(surface.ownerDocument.activeElement))
+      status.current?.focus();
+  }, [request, surface]);
+  const label = incoming
+    ? 'Incoming ' + stage.kind + ' call'
+    : stage.phase === 'idle'
+      ? 'Choose a call'
+      : stage.phase === 'outgoing'
+        ? 'Calling…'
+        : 'Connecting…';
+  return (
+    <>
+      {choosing && request && (
+        <>
+          <p>
+            TV requests {request}. Allow this computer’s{' '}
+            {request === 'video' ? 'microphone and camera' : 'microphone'} for
+            this call?
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                !surface.isConnected ||
+                surface.ownerDocument.defaultView?.closed
+              )
+                return end();
+              stage.approve(request);
+            }}
+          >
+            {incoming ? 'Answer with ' : 'Start '}
+            {request} on TV
+          </button>
+        </>
+      )}
+      <button type="button" onClick={end}>
+        {incoming
+          ? 'Decline call'
+          : choosing
+            ? 'Close TV window'
+            : 'Cancel call'}
+      </button>
+      {createPortal(
+        <div>
+          <p role="status" tabIndex={-1} ref={status}>
+            {choosing && request
+              ? 'Waiting for approval on the computer'
+              : label}
+          </p>
+          <FullScreen surface={surface} />
+          {choosing && !request && (
+            <>
+              {(!incoming || stage.kind === 'audio' || stage.voiceOnly) && (
+                <button onClick={() => choose('audio')}>
+                  {incoming && stage.kind === 'video'
+                    ? 'Request audio only'
+                    : 'Request audio'}
+                </button>
+              )}
+              {(!incoming || stage.kind === 'video') && (
+                <button onClick={() => choose('video')}>Request video</button>
+              )}
+            </>
+          )}
+          <button onClick={end}>
+            {incoming ? 'Decline' : choosing ? 'Close' : 'Cancel call'}
+          </button>
+        </div>,
+        surface,
+      )}
+    </>
+  );
+}
+
+// Scope controller input to the call window. Require a neutral reading
+// after focus changes or a new controller. Holding Select across a change
+// of controls must never decline a call, switch media or hang up.
+function watchController(
+  screen: Window,
+  move: (step: number) => void,
+  select: () => void,
+  back: () => void,
+) {
+  const doc = screen.document;
+  let armed = false;
+  let frame: number;
+  const reset = () => {
+    armed = false;
+  };
+  function read() {
+    frame = screen.requestAnimationFrame(read);
+    if (doc.hidden || !doc.hasFocus()) return reset();
+    let pads: (Gamepad | null)[];
+    try {
+      pads = screen.navigator.getGamepads();
+    } catch {
+      screen.cancelAnimationFrame(frame);
+      return;
+    }
+    const pad = pads.find((p) => p?.connected && p.mapping === 'standard');
+    if (!pad) return reset();
+    const pressed = [0, 1, 12, 13, 14, 15].filter(
+      (index) => pad.buttons[index]?.pressed,
+    );
+    const ready = armed;
+    armed = pressed.length === 0;
+    if (!ready || pressed.length !== 1) return;
+    switch (pressed[0]) {
+      case 0:
+        return select();
+      case 1:
+        return back();
+      case 12:
+      case 14:
+        return move(-1);
+      case 13:
+      case 15:
+        return move(1);
+    }
+  }
+  screen.addEventListener('blur', reset);
+  screen.addEventListener('gamepadconnected', reset);
+  screen.addEventListener('gamepaddisconnected', reset);
+  frame = screen.requestAnimationFrame(read);
+  return () => {
+    if (screen.closed) return;
+    screen.cancelAnimationFrame(frame);
+    screen.removeEventListener('blur', reset);
+    screen.removeEventListener('gamepadconnected', reset);
+    screen.removeEventListener('gamepaddisconnected', reset);
+  };
+}
+
 export function CallScreen({
+  initial,
+  waiting,
   picture,
   muted,
   cameraOn,
@@ -137,7 +300,7 @@ export function CallScreen({
   audioOnly,
   end,
 }: Controls) {
-  const [view, setView] = useState<ReturnType<typeof openScreen>>();
+  const [view, setView] = useState(initial);
   const [blocked, report] = useState(false);
   const status = useRef<HTMLParagraphElement>(null);
   const endRef = useRef(end);
@@ -164,13 +327,25 @@ export function CallScreen({
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key))
         return;
       e.preventDefault();
+      move(e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1);
+    };
+    const move = (step: number) => {
       const stops = Array.from(
         surface.querySelectorAll<HTMLElement>('p,button:enabled'),
       );
       const at = stops.findIndex((el) => el === doc.activeElement);
-      const step = e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1;
       stops[at < 0 ? 0 : (at + stops.length + step) % stops.length]?.focus();
     };
+    const stopController = watchController(
+      screen,
+      move,
+      () => {
+        const target = doc.activeElement;
+        if (target?.matches('button:enabled') && surface.contains(target))
+          (target as HTMLButtonElement).click();
+      },
+      finish,
+    );
     screen.addEventListener('keydown', keys);
     screen.addEventListener('pagehide', finish);
     // A browser may close the window without delivering pagehide.
@@ -181,6 +356,7 @@ export function CallScreen({
       clearInterval(timer);
       if (screen.closed) return;
       try {
+        stopController();
         screen.removeEventListener('keydown', keys);
         screen.removeEventListener('pagehide', finish);
         if (screen.document === doc) screen.close();
@@ -195,7 +371,7 @@ export function CallScreen({
       !view.surface.contains(view.surface.ownerDocument.activeElement)
     )
       status.current?.focus();
-  }, [view, muted, picture]);
+  }, [view, muted, picture, waiting?.phase]);
 
   if (!view)
     return (
@@ -223,6 +399,15 @@ export function CallScreen({
       </details>
     );
   const { surface } = view;
+  if (waiting)
+    return (
+      <WaitingRoom
+        key={waiting.attempt + waiting.phase}
+        surface={surface}
+        stage={waiting}
+        end={end}
+      />
+    );
   return (
     <>
       <p>Second screen on · Closing the call window ends this call.</p>

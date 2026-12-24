@@ -1030,4 +1030,4 @@ main.call-screen {
   border-radius: var(--pill);
   padding: .45em .7em;
 }
-.call-screen :focus-visible { outline: .14em solid var(--ink); outline-offset: .15em; }
+.call-screen button:focus, .call-screen :focus-visible { outline: .14em solid var(--ink); outline-offset: .15em; }

@@ -62,7 +62,7 @@ export class SupervisedRoom extends Membership {
         this.pending = null;
       } else if (message.type === 'abort') this.pending = null;
       else if (message.type === 'clear' || message.type === 'clearActive')
-        this.current = null;
+        this.clearCurrent();
       if (id) this.members.get(id)?.send(message);
       else this.broadcast(message);
       if (message.type === 'commit') this.onCommit?.(message.epoch);
@@ -141,8 +141,14 @@ export class SupervisedRoom extends Membership {
     this.restore();
     return true;
   }
+  clearCurrent() {
+    if (!this.current) return;
+    this.current = null;
+    this.onRouteLost?.();
+  }
   invalidate() {
-    this.current = this.pending = null;
+    this.pending = null;
+    this.clearCurrent();
     this.broadcast({ type: 'clear' });
     this.restore();
   }

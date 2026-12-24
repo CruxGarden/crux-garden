@@ -781,8 +781,8 @@ Item {
         }
         function test_slowReadAllowsLaterReminder(row) {
             const now=Date.now()
-            const first=now-17000
-            const later=now-500
+            const later=now-10000
+            const first=later-17000
             panel.updateTimers([timer("first",first),timer("later",later)],first-1000)
             root.holdList=true
             root.holdPoll=true
@@ -791,12 +791,24 @@ Item {
             const old=row.list?panel.request:panel.pollId
             verify(old!=="")
             root.visible=false
-            panel.lastPollAt=now-6000
-            panel.calendarPulse(now)
+            // The pending read began before the later timer was due.
+            // Losing its replacement still leaves one deadline retry.
+            panel.lastPollAt=later-6000
+            panel.calendarPulse(later)
+            const lost=panel.pollId
+            verify(lost!=="" && lost!==old)
+            panel.lastPollAt=later
+            panel.calendarPulse(later+4999)
+            compare(panel.pollId,lost)
+            panel.calendarPulse(later+5000)
             const retry=panel.pollId
-            verify(retry!=="" && retry!==old)
+            verify(retry!=="" && retry!==lost)
+            panel.lastPollAt=later+5000
+            panel.calendarPulse(now)
+            compare(panel.pollId,retry)
             const due=[timer("first",first,true),timer("later",later,true)]
             root.householdReply(old,{count:2,timers:due,items:due,due})
+            root.householdReply(lost,{count:0})
             compare(root.claims,0)
             root.householdReply(retry,{count:2,timers:due})
             compare(root.claimed,[{id:"later",at:later}])

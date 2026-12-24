@@ -323,7 +323,10 @@ C.Popup {
         if (status==="installing" || status==="starting" || status==="running") setupClient=""
         showingSetup=false
         reviewingInstall=false
-        if (retry || status==="changed" || approved || installing) forgetGames()
+        // If Play fails its library recheck, Try again must match the same
+        // game. Discard the stale rows and keep only the ID for that scan.
+        if (status==="changed") forgetGames(titles[tvGames.currentIndex]?.id)
+        else if (retry || approved || installing) forgetGames()
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {
@@ -341,14 +344,15 @@ C.Popup {
         target:appHandoff
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
-            const selected=television ? panel.titles[tvGames.currentIndex] : null
+            const selectedId=panel.retryGameId || panel.titles[tvGames.currentIndex]?.id
+            panel.retryGameId=""
             panel.gameIndex=0
             panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
             if (television) {
                 // A refresh may reorder installed games or remove the last
                 // selection. Never put OK on a different title as a fallback.
-                tvGames.currentIndex=selected ? panel.titles.findIndex(game=>game.id===selected.id) : 0
+                tvGames.currentIndex=selectedId ? panel.titles.findIndex(game=>game.id===selectedId) : 0
                 Qt.callLater(panel.focusGames)
             } else if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
             else Qt.callLater(()=>panel.reveal(empty))
@@ -368,7 +372,9 @@ C.Popup {
         reveal(target)
     }
     property int gameIndex:0
-    function forgetGames() {
+    property string retryGameId:""
+    function forgetGames(retryId="") {
+        retryGameId=retryId
         fromTitle=false
         checkedGames=false
         gameIndex=0

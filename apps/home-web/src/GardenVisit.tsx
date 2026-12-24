@@ -490,6 +490,7 @@ export function Visit({
       )}
       {ready && (
         <PeerCall
+          saved={!!selected && !!token}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
           supportsVoiceOnly={active.supportsVoiceOnly}
           channel={active.calls}

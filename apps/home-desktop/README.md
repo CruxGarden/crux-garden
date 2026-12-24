@@ -50,9 +50,15 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 In your computer’s display settings, extend the desktop to the TV. Mirroring would show everything on your computer. Use a clean desktop on the TV because it will be visible again when the call ends.
 
-1. Connect and answer the call in the personal Home browser.
-2. Choose **Second screen → Open call window**. Move that window onto the TV and choose **Full screen**. For TV speakers, choose the TV as the computer’s sound output.
-3. Use arrow keys and Enter to mute, switch to audio or end the call. Only the original window can turn the microphone back on. Closing the call window ends the call. Escape may leave full screen first.
+**Before calling a saved contact**
+
+1. In your personal Home browser, [reconnect with the person](#save-a-contact) and compare the digits. Choose **Call on a TV → Prepare TV call**. Move the new window onto the TV.
+2. With that window focused, request audio or video. You can also decline an incoming call or ask for audio only if both Homes support it.
+3. On the computer, check the person and the microphone or camera request. Approve within one minute of opening the window. Otherwise choose **Close TV window** or **Decline call**. Closing the window or letting the minute expire also declines a pending incoming call. The TV cannot start capture by itself. Prepare a fresh window for each call.
+
+**During any call** you can also choose **Second screen → Open call window** on the computer. Move the window onto the TV. Choose **Full screen** if available. Select the TV as your computer’s sound output for TV speakers.
+
+Use arrow keys and Enter, or a standard browser gamepad’s D-pad and lower face button. Release the buttons before making another choice. You can mute, switch to audio or end the call. Only the private window can unmute. Closing the window or pressing the right face button ends the call. Escape may leave full screen first.
 
 The second window shows the other person’s video and call controls. Your camera preview, contacts, messages and file offers stay in the original window. It’s still one computer. Keep control of the signed-in browser. The standalone TV session cannot answer a personal call yet.
 

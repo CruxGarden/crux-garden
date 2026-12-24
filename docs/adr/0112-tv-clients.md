@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Game changed during launch.** When the launcher rejects stale game details, keep the requested game ID for one recheck in the same launcher. Drop the stale list. On **Try again**, restore the matching ID or leave focus on the explanation. Switching launchers clears the ID. See the [TV retry checks](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 23 · Return to a refreshed library.** Preserve the Steam or Heroic selection by game ID on the TV. If a refresh removes that game, focus the explanation and require a new choice before OK can launch another game. [Controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover reordered lists and different games with the same title.
 
 **December 23 · Staying on the right app.** The [owner console](../../os/poc/approve-client) must keep the app name, return keys and cancellation instructions visible together while waiting for the TV. Reserve the cursor row, check again after printing and withdraw the offer if the console shrinks too far during printing. The [size tests](../../os/poc/test_approve_client.py) cover each client and a resize before confirmation. The helper also rechecks during the wait and before completing approval.

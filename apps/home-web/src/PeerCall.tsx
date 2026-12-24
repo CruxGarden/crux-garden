@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { CallScreen } from './CallScreen';
+import { CallScreen, openScreen } from './CallScreen';
 declare const __TV_PROBE__: boolean;
 
 type Link = {
+  saved?: boolean;
   tv?: boolean;
   supportsVoiceOnly?: boolean;
   channel: RTCDataChannel;
@@ -73,8 +74,12 @@ export function PeerCall({
   audio,
   video,
   tv,
+  saved,
   supportsVoiceOnly,
 }: Link) {
+  const [prepared, setPrepared] = useState<
+    ReturnType<typeof openScreen> & { deadline: number }
+  >();
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
@@ -116,6 +121,8 @@ export function PeerCall({
 
   function finish(message: string, action = 'end') {
     const active = current.current;
+    // Page hide or a lost channel also revokes an idle TV window.
+    setPrepared(undefined);
     if (!active) return;
     show(null);
     window.clearTimeout(timeout.current);
@@ -303,6 +310,30 @@ export function PeerCall({
     };
   }, [channel, audio, video, supportsVoiceOnly]);
 
+  function closeDisplay() {
+    const active = current.current;
+    if (!active) {
+      setPrepared(undefined);
+      setNotice('TV window closed.');
+    } else
+      finish('Call ended.', active.phase === 'incoming' ? 'decline' : 'end');
+  }
+
+  useEffect(() => {
+    if (!prepared) return;
+    const timer = window.setTimeout(
+      () => {
+        const active = current.current;
+        if (!active || active.phase === 'incoming') {
+          closeDisplay();
+          setNotice('TV request expired.');
+        }
+      },
+      Math.max(0, prepared.deadline - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [prepared]);
+
   function toggle(track: MediaStreamTrack) {
     track.enabled = !track.enabled;
     if (call) setCall({ ...call });
@@ -329,7 +360,7 @@ export function PeerCall({
   return (
     <section className="peer-call" aria-label="Garden call">
       <p role="status">{status()}</p>
-      {!call ? (
+      {prepared && call?.phase !== 'connected' ? null : !call ? (
         <>
           <button type="button" onClick={() => ring('audio')}>
             Audio call
@@ -388,28 +419,77 @@ export function PeerCall({
           <button type="button" onClick={() => finish('Call ended.')}>
             {call.phase === 'outgoing' ? 'Cancel call' : 'End call'}
           </button>
-          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-            !tv &&
-            remote &&
-            mic &&
-            call.phase === 'connected' && (
-              <CallScreen
-                key={call.attempt}
-                picture={remote.getVideoTracks()[0]}
-                muted={!mic.enabled}
-                cameraOn={!!camera?.enabled}
-                mute={() => {
-                  if (mic.enabled) toggle(mic);
+        </>
+      )}
+      {!tv && (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && (
+        <>
+          {saved && !call && !prepared && (
+            <details>
+              <summary>Call on a TV</summary>
+              <p>
+                Extend your desktop and move the window to your TV. You have one
+                minute to request a call there and approve it here before using
+                this computer’s microphone or camera.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (current.current) return;
+                  try {
+                    const display = openScreen();
+                    setPrepared({ ...display, deadline: Date.now() + 60000 });
+                    setNotice('');
+                  } catch {
+                    setNotice('Allow pop-ups for this Home or continue here.');
+                  }
                 }}
-                audioOnly={
-                  supportsVoiceOnly ? () => switchToAudio(true) : undefined
-                }
-                end={() => {
-                  if (current.current?.attempt === call.attempt)
-                    finish('Call ended.');
-                }}
-              />
-            )}
+              >
+                Prepare TV call
+              </button>
+            </details>
+          )}
+          {(prepared || (remote && mic && call?.phase === 'connected')) && (
+            <CallScreen
+              initial={prepared}
+              waiting={
+                call?.phase === 'connected'
+                  ? undefined
+                  : {
+                      phase: call?.phase ?? 'idle',
+                      kind: call?.kind,
+                      attempt: call?.attempt ?? 0,
+                      voiceOnly: !!supportsVoiceOnly,
+                      approve: (kind) => {
+                        if (!prepared || current.current !== call) return;
+                        if (
+                          Date.now() >= prepared.deadline ||
+                          prepared.screen.closed
+                        ) {
+                          closeDisplay();
+                          setNotice('TV request expired.');
+                          return;
+                        }
+                        if (!call) ring(kind);
+                        else if (call.phase === 'incoming')
+                          void answer(
+                            call,
+                            kind === 'audio' && call.kind === 'video',
+                          );
+                      },
+                    }
+              }
+              picture={remote?.getVideoTracks()[0]}
+              muted={!mic?.enabled}
+              cameraOn={!!camera?.enabled}
+              mute={() => {
+                if (mic?.enabled) toggle(mic);
+              }}
+              audioOnly={
+                supportsVoiceOnly ? () => switchToAudio(true) : undefined
+              }
+              end={closeDisplay}
+            />
+          )}
         </>
       )}
     </section>
