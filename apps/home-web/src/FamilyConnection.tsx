@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { contactRequest, type Contact } from './VisitContacts';
 
 export type RelayPass = {
@@ -73,13 +73,24 @@ export function FamilyConnection({
   update,
   temporary,
   choose,
+  group,
 }: {
-  token: string;
-  contact?: Contact;
-  update: (value: Contact) => void;
   temporary?: RelayPass;
   choose: (pass?: RelayPass) => void;
-}) {
+} & (
+  | {
+      token: string;
+      contact?: Contact;
+      update: (value: Contact) => void;
+      group?: never;
+    }
+  | {
+      group: { address?: string; manual: ReactNode };
+      token?: never;
+      contact?: never;
+      update?: never;
+    }
+)) {
   const [candidate, review] = useState<RelayPass>();
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
@@ -101,6 +112,12 @@ export function FamilyConnection({
       if (file.size > 2048) throw Error();
       const pass: RelayPass = JSON.parse(await file.text());
       connection(pass);
+      if (group?.address && pass.address !== group.address) {
+        report(
+          'This pass uses a different relay. Choose a pass for the address you reviewed.',
+        );
+        return;
+      }
       if (active.current) review(pass);
     } catch {
       report('This pass is invalid or expired. Ask your family for a new one.');
@@ -145,8 +162,13 @@ export function FamilyConnection({
             {current.expires * 1000 <= Date.now()
               ? 'Family pass expired. Ask for a new one.'
               : 'Family connection ready.'}{' '}
-            Starting a visit contacts your family’s relay even if you connect
-            directly.
+            {group ? (
+              <>
+                Only <bdi>{current.address}</bdi> will relay this connection.
+              </>
+            ) : (
+              'Starting a visit contacts your family’s relay even if you connect directly.'
+            )}
           </p>
           <details>
             <summary>Connection details</summary>
@@ -155,6 +177,7 @@ export function FamilyConnection({
               {new Date(current.expires * 1000).toLocaleDateString()}
             </p>
             <button
+              type="button"
               disabled={busy}
               onClick={() => (saved ? void save() : choose(undefined))}
             >
@@ -163,7 +186,12 @@ export function FamilyConnection({
           </details>
         </>
       ) : !open ? (
-        <button onClick={() => show(true)}>Use a family pass</button>
+        <>
+          <button type="button" onClick={() => show(true)}>
+            Use a family pass
+          </button>
+          {group?.manual}
+        </>
       ) : (
         <>
           <p>
@@ -185,13 +213,20 @@ export function FamilyConnection({
             <>
               <p role="status">
                 Check <bdi>{candidate.address}</bdi> with your family. This
-                relay can see network addresses and timing, even if a direct
-                connection wins. It cannot open your files or turn on your
-                camera.{' '}
+                relay can see network addresses and timing
+                {group ? '.' : ', even if a direct connection wins.'} It cannot
+                open your files or turn on your camera.{' '}
+                {group && (
+                  <>
+                    Home won’t remember this pass. Expires{' '}
+                    {new Date(candidate.expires * 1000).toLocaleString()}.
+                  </>
+                )}
                 {contact &&
                   'Remembering this pass lets Home contact the relay whenever you start a visit with this person.'}
               </p>
               <button
+                type="button"
                 disabled={busy}
                 onClick={() => {
                   choose(candidate);
@@ -202,13 +237,18 @@ export function FamilyConnection({
                 Use for this visit
               </button>
               {contact && (
-                <button disabled={busy} onClick={() => void save()}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void save()}
+                >
                   Remember for <bdi>{contact.name}</bdi>
                 </button>
               )}
             </>
           )}
           <button
+            type="button"
             disabled={busy}
             onClick={() => {
               review(undefined);

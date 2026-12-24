@@ -112,7 +112,6 @@ export function GroupChat({
   const server = plan.peers[0]?.meeting;
   const available = server && plan.peers.every((p) => p.meeting === server);
   const family = useFamilyRelay(true, reviewed);
-  const [missing, warn] = useState(false);
 
   useEffect(() => {
     // Leave no recoverable text in a page restored from the browser cache.
@@ -136,10 +135,7 @@ export function GroupChat({
   function connect(offer?: string) {
     if (room.current) return;
     const relay = family.read();
-    if (relay === null) {
-      warn(true);
-      return false as const;
-    }
+    if (relay === null) return false as const;
     begin(true);
     room.current = new GroupRoom(
       token,
@@ -225,13 +221,7 @@ export function GroupChat({
                 </div>
               )}
               {family.fields}
-              {missing && family.useRelay && (
-                <p role="alert">
-                  {reviewed
-                    ? 'Enter your family relay user and password.'
-                    : 'Enter your family relay address, user and password.'}
-                </p>
-              )}
+              {family.warning}
               {host || automatic ? (
                 <button onClick={() => connect()}>
                   {host

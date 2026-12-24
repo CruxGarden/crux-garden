@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A closed relay with two individual grants. No published ports or public DNS.
+# A closed relay with three individual grants. No published ports or public DNS.
 set -euo pipefail
 : "${HOME_RUNTIME:?Point HOME_RUNTIME at a freshly built Home service}"
 cd "$(dirname "$0")"
@@ -27,8 +27,9 @@ done
 read -r state CG_TEST_RELAY <"$work/ready"
 [[ $state == ready && $CG_TEST_RELAY =~ ^127\.0\.0\.1:[0-9]+$ ]]
 export CG_TEST_RELAY CG_PASS_FIXTURE="$work"
-for side in a b; do
+for side in a b c; do
   node family-pass.cjs issue-family "$work/grants" "turn:$CG_TEST_RELAY?transport=tcp" "$work/$side.family-relay" >"$work/$side.id"
 done
+node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
 node --test --test-name-pattern 'two Homes visit' peer-visit.test.cjs
 node --test --test-name-pattern 'private family pass|two personal Homes' peer-contacts.test.cjs

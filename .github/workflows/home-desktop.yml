@@ -133,6 +133,7 @@ jobs:
           path: ${{ runner.temp }}/visit-tv
       - name: Check TV permissions on Fedora with synthetic devices
         run: |
+          python3 -IB os/poc/visit/test_container.py
           git archive HEAD os/poc/visit apps/home-desktop/navigation/LinuxGamepad.h |
             docker build -f os/poc/visit/Containerfile.test -t visit-fixture -
           docker run --rm --network none --cap-drop ALL --shm-size=256m \

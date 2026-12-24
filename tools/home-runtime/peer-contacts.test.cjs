@@ -2304,12 +2304,58 @@ test(
     }
     const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
     if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    const passes = !split && relay && process.env.CG_PASS_FIXTURE;
+    const transport = split || passes ? 'tcp' : 'udp';
+    const passFiles = passes
+      ? ['a', 'b', 'c'].map((side) => join(passes, side + '.family-relay'))
+      : [];
+    const grants = passFiles.map((f) => JSON.parse(fs.readFileSync(f, 'utf8')));
+    if (passes) assert.equal(new Set(grants.map((g) => g.user)).size, 3);
+    async function choosePass(p, pinned = false) {
+      const file = passFiles[pages.indexOf(p)];
+      const grant = grants[pages.indexOf(p)];
+      await click(p, 'Use a family pass');
+      const picker = p.getByLabel('Family connection pass');
+      if (pinned) {
+        await picker.setInputFiles({
+          name: 'other.family-relay',
+          mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify({ ...grant, address: 'turns:other.invalid:443' })),
+        });
+        await p.getByText(/This pass uses a different relay/).waitFor({ timeout: 3000 });
+        assert.equal(await button(p, 'Use for this visit').count(), 0);
+        assert.equal(await p.getByLabel('Relay password').count(), 0);
+      }
+      await picker.setInputFiles(file);
+      await p.getByText(/Home won’t remember this pass/).waitFor({ timeout: 3000 });
+      assert.equal(await button(p, /^Remember for/).count(), 0);
+      await click(p, 'Use for this visit');
+      const text = await p.locator('dialog.visit[open]').innerText();
+      assert.ok(text.includes(grant.address));
+      assert.ok(!text.includes(grant.credential) && !text.includes(grant.user));
+      assert.equal(await p.getByLabel('Relay user').count(), 0);
+      assert.equal(await p.getByText(/Choose a pass or enter/).count(), 0);
+    }
+    let checkedWithdrawal = false;
     async function chooseRelay(p) {
       await p.getByText('Family relay', { exact: true }).click();
       await p.getByLabel('Use only our family relay').check();
+      if (passes) {
+        await choosePass(p);
+        if (p === a && !checkedWithdrawal) {
+          checkedWithdrawal = true;
+          await p.getByText('Connection details', { exact: true }).click();
+          await click(p, 'Stop using pass');
+          assert.ok(await p.getByLabel('Use only our family relay').isChecked());
+          assert.equal(await p.getByLabel('Relay user').inputValue(), '');
+          assert.equal(await p.getByLabel('Relay password').inputValue(), '');
+          await choosePass(p);
+        }
+        return;
+      }
       await p
         .getByLabel('Relay address')
-        .fill('turn:' + relay + '?transport=' + (split ? 'tcp' : 'udp'));
+        .fill('turn:' + relay + '?transport=' + transport);
       await p.getByLabel('Relay user').fill('visit');
       await p
         .getByLabel('Relay password')
@@ -2324,14 +2370,17 @@ test(
     assert.equal(attempts, 0);
     const field = (p, name) => p.getByRole('textbox', { name, exact: true });
     const chatLog = (p) => p.getByRole('log', { name: 'Group messages' });
-    const join = async (p, name) => {
+    const joinChat = async (p, name) => {
       const code = await field(a, 'Chat invitation for ' + name).inputValue({
         timeout: 10000,
       });
-      if (relay)
-        assert.ok(
-          !atob(code.split('.')[1]).includes(process.env.CG_VISIT_FIXTURE_PASS),
-        );
+      if (relay) {
+        const data = atob(code.split('.')[1]);
+        for (const secret of passes
+          ? grants.flatMap((g) => [g.user, g.credential])
+          : [process.env.CG_VISIT_FIXTURE_PASS])
+          assert.ok(!data.includes(secret));
+      }
       await field(p, 'Chat invitation').fill(code);
       await click(p, relay ? 'Join via relay' : 'Join direct chat');
       const reply = await field(p, 'Your chat reply').inputValue({
@@ -2341,12 +2390,12 @@ test(
       await click(a, 'Connect ' + name);
     };
     await click(a, relay ? 'Host via relay' : 'Host direct chat');
-    await join(b, 'Tree');
+    await joinChat(b, 'Tree');
     await b
       .getByText('Waiting for everyone to connect…')
       .waitFor({ timeout: 10000 });
     for (const p of pages) assert.equal(await chatLog(p).count(), 0);
-    await join(c, 'Sky');
+    await joinChat(c, 'Sky');
     for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
     const messages = [
       'Hello everyone',
@@ -2401,7 +2450,7 @@ test(
             'relay',
             'relay',
             'relay',
-            split ? 'tcp' : 'udp',
+            transport,
           ]);
       } else
         assert.ok(
@@ -2626,7 +2675,7 @@ test(
         assert.deepEqual(
           path,
           relay
-            ? ['relay', 'relay', split ? 'tcp' : 'udp']
+            ? ['relay', 'relay', transport]
             : ['host', 'host', 'none'],
         );
     }
@@ -3065,13 +3114,14 @@ test(
       { name: 'trip.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('synthetic photo') },
       { name: 'skip.txt', mimeType: 'text/plain', buffer: Buffer.from('not offered') },
       { name: 'itinerary.pdf', mimeType: 'application/pdf', buffer: Buffer.from('synthetic document') },
+      { name: 'walk.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(192 * 1024, 17) },
     ];
     await a.getByLabel('Send file', { exact: true }).setInputFiles(familyFiles);
     await click(a, 'Remove skip.txt');
     assert.equal(await button(b, 'Accept file').count(), 0);
-    await click(a, 'Offer 2 files');
+    await click(a, 'Offer 3 files');
     const incomingLink = b.getByRole('link', { name: 'Download file' });
-    for (const file of [familyFiles[0], familyFiles[2]]) {
+    for (const file of [familyFiles[0], familyFiles[2], familyFiles[3]]) {
       await privateBox(b).getByText(new RegExp(file.name)).waitFor({ timeout: 6000 });
       await click(b, 'Accept file');
       await incomingLink.waitFor({ timeout: 6000 });
@@ -3086,12 +3136,12 @@ test(
       assert.equal(saved.suggestedFilename(), file.name);
       assert.ok(fs.readFileSync(await saved.path()).equals(file.buffer));
       assert.doesNotMatch(await privateBox(b).innerText(), /skip\.txt/);
-      assert.doesNotMatch(await privateBox(c).innerText(), /trip\.jpg|itinerary\.pdf|skip\.txt/);
+      assert.doesNotMatch(await privateBox(c).innerText(), /trip\.jpg|itinerary\.pdf|walk\.mp4|skip\.txt/);
       await click(b, 'Dismiss');
     }
-    await privateBox(a).getByText('2 of 2 delivered.').waitFor({ timeout: 6000 });
+    await privateBox(a).getByText('3 of 3 delivered.').waitFor({ timeout: 6000 });
     for (const p of pages)
-      assert.doesNotMatch(await chatLog(p).innerText(), /trip\.jpg|itinerary\.pdf|skip\.txt/);
+      assert.doesNotMatch(await chatLog(p).innerText(), /trip\.jpg|itinerary\.pdf|walk\.mp4|skip\.txt/);
     await shareFile(b);
     await button(a, 'Accept file').waitFor({ timeout: 6000 });
     const downloadLink = a.getByRole('link', { name: 'Download file' });
@@ -3347,19 +3397,22 @@ test(
         assert.equal(await button(p, role + ' direct chat').count(), 0);
         assert.equal(
           await p.getByLabel('Relay address').inputValue(),
-          'turn:' + relay + '?transport=' + (split ? 'tcp' : 'udp'),
+          'turn:' + relay + '?transport=' + transport,
         );
         assert.ok(!(await p.getByLabel('Relay address').isEditable()));
         for (const name of ['Relay user', 'Relay password'])
           assert.ok(!(await p.getByLabel(name).inputValue()));
         await click(p, role + ' via relay');
         await p
-          .getByText('Enter your family relay user and password.')
+          .getByText('Choose a pass or enter your family relay user and password.')
           .waitFor({ timeout: 3000 });
-        await p.getByLabel('Relay user').fill('visit');
-        await p
-          .getByLabel('Relay password')
-          .fill(process.env.CG_VISIT_FIXTURE_PASS);
+        if (passes) await choosePass(p, true);
+        else {
+          await p.getByLabel('Relay user').fill('visit');
+          await p
+            .getByLabel('Relay password')
+            .fill(process.env.CG_VISIT_FIXTURE_PASS);
+        }
       } else {
         assert.equal(await button(p, role + ' via relay').count(), 0);
         await p

@@ -25,9 +25,12 @@ void QuitAlerts::toggle() {
 
 static bool cancelPending(int waitMs) {
     const auto path=marker();
-    if (path.isEmpty() || !QFile::exists(path)) return true;
+    if (path.isEmpty()) return true;
+    // A retiring session can hold the lock before publishing its marker.
+    // Only an absence observed under the lock completes the handoff.
     QLockFile lock(path+".lock");
     if (!lock.tryLock(waitMs)) return false;
+    if (!QFile::exists(path)) return true;
     const auto old=Plan::read(path);
     if (!QFile::remove(path)) return !QFile::exists(path);
     if (old.token.isEmpty()) return true;

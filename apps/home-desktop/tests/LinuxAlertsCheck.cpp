@@ -60,6 +60,35 @@ int main(int argc,char **argv) {
     if (next.claim(path,99) || next.claim(path,116)!=100 || next.times.size()!=3) return 6;
     if (next.claim(path,202)!=201 || Plan::read(path).claim(path,202)) return 7;
     if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    // The outgoing owner releases its profile before the adapter saves
+    // the quit plan. Reopen while registration holds the lock but before
+    // the first marker exists. A verified session must retire that plan.
+    for (bool silent:{false,true}) {
+        TestOwner owner;
+        QuitAlerts reopened;
+        reopened.connectOwner(owner,silent);
+        QString generation;
+        const auto opening=[&] {
+            if (!owner.ready) {
+                owner.setReady(true);
+                if (!silent) reopened.calendarReady();
+            }
+            return qint64(100);
+        };
+        const auto start=[&](const QString &token,const QList<qint64> &wakes) {
+            generation=token;
+            return wakes==QList<qint64>{110};
+        };
+        if (!registerTimer(path,{110},true,true,opening,start) ||
+            !validToken(generation) || Plan::read(path).token!=generation) return 67;
+        settle();
+        int fired=0;
+        deliverDue(path,generation,[]{ return qint64(110); },[&](bool) { ++fired; });
+        if (fired || QFile::exists(path)) {
+            qWarning("Outgoing Calendar plan survived a verified reopening");
+            return 68;
+        }
+    }
     // Waiting for the marker lock can cross two planned wakes. If the old
     // generation was still live, it owns everything up through takeover.
     const auto prepared=prepareQuitSchedule({101,102,108,115},99,100);

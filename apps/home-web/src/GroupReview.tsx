@@ -195,8 +195,7 @@ export function GroupReview({
   async function listen() {
     if (!organizer || !automatic || connecting || links.current.length) return;
     const relay = family.read();
-    if (relay === null)
-      return report('Enter your family relay address, user and password.');
+    if (relay === null) return;
     report('');
     setRoute(family.reviewedRoute());
     connect(true);
@@ -232,8 +231,7 @@ export function GroupReview({
     if (automatic && recipients.length !== peers.length)
       return report('A contact changed. Reopen Groups.');
     const relay = automatic ? family.read() : undefined;
-    if (relay === null)
-      return report('Enter your family relay address, user and password.');
+    if (relay === null) return;
     const selectedRoute = automatic ? family.reviewedRoute() : undefined;
     const offer = await request<Issued>(token, {
       op: 'beginReview',
@@ -298,6 +296,7 @@ export function GroupReview({
           checked={automatic}
           disabled={busy}
           onChange={(e) => {
+            family.enableRelay(false);
             useServer(e.target.checked);
             report('');
             change('');
@@ -314,6 +313,7 @@ export function GroupReview({
             calls need separate approval.
           </p>
           {family.fields}
+          {family.warning}
         </>
       )}
     </>

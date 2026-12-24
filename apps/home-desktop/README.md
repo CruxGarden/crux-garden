@@ -89,7 +89,7 @@ Test this with three to eight personal Homes. Each guest and the organizer must 
 **To review without copying codes**, first set up the same [family meeting server](#meet-now) between the organizer and each guest. It can see connection addresses and timing. Home sends the names and replies privately between the participants.
 
 1. The organizer chooses **Visit → Groups → Review group**, gives everyone a different alias and approves sharing the names. Each guest chooses **Visit → Groups → I have an invitation** and picks the organizer.
-2. Everyone checks **Review without copying codes**, verifies the server address and chooses the same route. For a relay, open **Family relay** and choose **Use only our family relay** on every Home.
+2. Everyone checks **Review without copying codes**, verifies the server address and chooses the same route. For a relay, open **Family relay** and choose **Use only our family relay** on every Home. Each person can [use their own pass](#family-passes-for-groups) or enter their relay details.
 3. Within 45 seconds, guests choose **Receive private invitation** and the organizer chooses **Start private review**. Keep all windows open.
 4. Compare all names, places and the nine digits together over a separate trusted channel. Decline if anything differs. Otherwise each guest confirms the comparison and selects **Approve group**. Home sends the replies automatically. If the review stops, return to Groups and start again.
 
@@ -108,7 +108,7 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 **Exchange chat codes automatically** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using either method. After approval, everyone checks **Exchange chat codes automatically** and confirms the server address. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
 
-**Check the route before joining.** If you reviewed without copying codes, Home shows the same direct route or family relay address for chat. For a relay, enter your own username and password again. To switch routes, start a new review. If you reviewed manually, everyone must pick the same route before hosting or joining.
+**Check the route before joining.** If you reviewed without copying codes, Home shows the same direct route or family relay address for chat. For a relay, choose your own pass again or enter your own username and password. To switch routes, start a new review. If you reviewed manually, everyone must pick the same route before hosting or joining.
 
 **To exchange chat codes manually**, leave that box unchecked.
 
@@ -119,7 +119,7 @@ Use the personal browser on each Home. Start with three people on the same netwo
 5. To keep the last 100 messages and aliases, choose **Save conversation**, give the copy a name and choose **Save on this Home**. Find it later in **Visit → Saved conversations**. Anyone with access to this owner session can read it.
 6. **Leave group chat** ends this session for everyone and clears your unsaved text. If someone else leaves or the connection drops, you can still choose **Save conversation** before leaving. Home discards unsent drafts. Start a fresh review to reconnect.
 
-**Across different networks** — If your family runs a TURN server, everyone must agree to use it. Choose **Family relay → Use only our family relay** when you first pick a route. Enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
+**Across different networks** — If your family runs a TURN server, everyone must agree to use it. Choose **Family relay → Use only our family relay** when you first pick a route. Use [a private pass](#family-passes-for-groups) or enter the exact same TURN address, including transport, with your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
 
 ### Send several files
 
@@ -256,7 +256,18 @@ If your family has set up a relay, you can use it for a visit between two person
 
 Enabling a pass contacts that server when you start connecting, even if the direct route works. The operator can observe network addresses and timing. Select **Connection details** to see the expiry or remove the saved setting. Forgetting a contact also removes their setting on your Home. For a lost file, ask the person running the relay to revoke your pass. Removing a local setting alone leaves the pass usable elsewhere.
 
-This is a two-person preview. Starting a visit still requires two active Homes. The relay does not ring an unattended TV. Groups still use separate route approval.
+Both Homes must be active for this to work. The relay does not ring an unattended TV.
+
+### Family passes for groups
+
+In each personal Home browser, use your own pass from the same family relay. Keep the pass out of invitations and chat. Home won’t use a saved contact’s pass for a group.
+
+1. When choosing a route for [private group review](#review-a-group-together) or [group chat](#chat-as-a-group), open **Family relay** and check **Use only our family relay**. With a private review, Home already has the address for chat.
+2. Choose **Use a family pass**, open the file and compare the address with your family. Check the expiry and choose **Use for this visit**. This step alone doesn’t connect.
+3. Start the review or join the chat as usual. After a private review, select the file again for chat. A pass for a different relay won’t work. To change the route, start a new review.
+4. To [share photos, videos or documents](#share-privately-during-group-chat), the organizer and one guest choose each other. The recipient can accept or decline each file. Other guests won’t see the filenames in chat.
+
+Group traffic stays on the chosen relay. The operator can see addresses and timing. If it stops working, Home stops the connection.
 
 ### Try two different networks
 

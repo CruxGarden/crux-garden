@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Family passes for groups](apps/home-desktop/README.md#family-passes-for-groups).** Each personal Home can choose its own private pass instead of typing relay credentials. Three isolated Homes tested group review, chat, calls and a private three-file transfer through one loopback relay. A real family network still needs a reachable relay host and TLS setup. Fedora Home now retries reminder cleanup when the previous session is still saving. No release.
+
 **December 24 · [Share a selection from the Library](apps/home-desktop/README.md#send-several-files).** In a personal Home visit, use **Choose from Files → Select several** to gather photos, videos or documents across folders and searches. Review the list locally. Home checks each original in turn and offers it privately. TV approval replies now preserve browsing focus. The web Calendar and Smart Home panels clear private details if access is refused. Feature branch only.
 
 **December 24 · [Send several files](apps/home-desktop/README.md#send-several-files).** In a personal Home browser, choose several photos, videos or documents from your computer and review them before sharing. Each file needs its own acceptance. TV Home preserves the selected game after an automatic warning. Android rechecks Calendar and Smart Home permissions during a stalled refresh. Feature branch only.
@@ -1786,6 +1788,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · Group relay setup.** [Personal browsers](apps/home-web/src/FamilyRelay.tsx) now accept an individual family pass for group review and a separate confirmation for chat. A pass for a different address is refused. Only the organizer and one guest can share privately at a time. [The operator trial](tools/parity/README.md#family-relay-trial) verifies the group over TCP. Still needed are an owner setup flow, independent reachability evidence, physical TV checks and guest-to-guest sharing without leaving a group.
 
 **December 24 · [Library selection](apps/home-web/src/VisitPicker.tsx).** Both personal visits and private group channels can now send several imported originals without exporting files or sharing the surrounding folders. The [direct visit check](parity/features/garden-visits.json) measures two separately approved files selected across searches. The local sender stops on a changed Library snapshot, decline, cancellation or disconnect. Native phone sharing, automated delivery and testing on independent household networks remain open.
 

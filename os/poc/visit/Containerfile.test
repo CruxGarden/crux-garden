@@ -1,5 +1,14 @@
 FROM fedora:44
-RUN dnf -y --setopt=install_weak_deps=False --exclude='openh264*' \
+# Fedora's updates metalink can temporarily return no mirrors. Retry only
+# repository metadata so a failed package transaction is never replayed.
+RUN set -eu; \
+  for delay in 5 15 0; do \
+    if dnf -y --setopt=updates.skip_if_unavailable=False --refresh makecache; then break; else status=$?; fi; \
+    [ "$delay" -gt 0 ] || exit "$status"; \
+    echo "Fedora metadata unavailable. Retrying in ${delay}s." >&2; \
+    sleep "$delay"; \
+  done; \
+  dnf -y --setopt=updates.skip_if_unavailable=False --setopt=install_weak_deps=False --exclude='openh264*' \
   --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' install \
   noopenh264 qt6-qtwebengine-devel qt6-qtdeclarative-devel qt6-qtwayland \
   cage mesa-dri-drivers gcc-c++ cmake ninja-build && dnf clean all

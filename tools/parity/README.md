@@ -668,15 +668,16 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 **Check access from another network.** After configuring the TLS service below, use `issue-short` in place of `issue-family` to give a trusted tester a ten-minute pass. It grants normal relay access for that time. Keep the revocation ID. Have them follow [Check a connection](../../apps/home-desktop/README.md#check-a-connection) from a different network. Revoke the pass when done. A successful test verifies a return trip between two relay allocations from the tester’s browser. It cannot certify available bandwidth, all provider combinations or future availability.
 
-This is an operator tool in the source tree. Home does not install a public service. It covers a two-Home visit. [Meet now](#family-meeting-server) handles introductions separately. The [room trial](../home-runtime/family-room/README.md) forwards group media in a different process.
+This is an operator tool in the source tree. Home does not install a public service. It covers a two-Home visit and [group connections](../../apps/home-desktop/README.md#family-passes-for-groups). [Meet now](#family-meeting-server) handles introductions separately. The [room trial](../home-runtime/family-room/README.md) forwards group media in a different process.
 
-**Isolated verification.** On macOS or Linux, use Node 22, Go, the freshly built Home runtime and Chromium from the Visit checks below. Set `HOME_RUNTIME` to the kit’s runtime folder. Run `tools/home-runtime/check-family-relay` from the repository root. It builds a private loopback server, issues different grants to two Homes, suppresses direct candidates in the test browser, exercises a visit, then verifies a saved connection after restart. It deletes the temporary grants and stops the server on exit.
+**Isolated verification.** On macOS or Linux, use Node 22, Go, the freshly built Home runtime and Chromium from the Visit checks below. Set `HOME_RUNTIME` to the kit’s runtime folder. Run `tools/home-runtime/check-family-relay` from the repository root. It builds a private loopback server, issues three individual passes and checks group review, chat, calls and private file transfers over TCP. The group must reject a different address after review. It also runs a two-Home visit with direct candidates suppressed and verifies a saved connection after restart. It deletes the temporary grants and stops the server on exit.
 
 **How the operator runs a private trial.** Start with a dedicated owner-only directory outside the checkout, Home data, shared storage and backups. Use absolute paths and mode 0700. Replace the example path and address. The example domain is not a live server.
 
 ```sh
 node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turns:relay.example.org:443 /private/family/first.family-relay
 node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turns:relay.example.org:443 /private/family/second.family-relay
+node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turns:relay.example.org:443 /private/family/third.family-relay
 (cd tools/home-runtime/visit-relay && go run -mod=readonly ./cmd/family-relay --grants /private/family/grants)
 ```
 
