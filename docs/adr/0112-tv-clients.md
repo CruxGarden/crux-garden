@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 23 · Return to a refreshed library.** Preserve the Steam or Heroic selection by game ID on the TV. If a refresh removes that game, focus the explanation and require a new choice before OK can launch another game. [Controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover reordered lists and different games with the same title.
+
 **December 23 · Staying on the right app.** The [owner console](../../os/poc/approve-client) must keep the app name, return keys and cancellation instructions visible together while waiting for the TV. Reserve the cursor row, check again after printing and withdraw the offer if the console shrinks too far during printing. The [size tests](../../os/poc/test_approve_client.py) cover each client and a resize before confirmation. The helper also rechecks during the wait and before completing approval.
 
 **December 23 · Returning to setup.** If the viewer changes windows while focused on Owner setup or View installation, keep OK on that action while it remains visible. The [remote checks](../../apps/home-desktop/tests/tst_heroic.qml) cover expired approvals and a pending installation on another shelf. Returning must neither launch a game nor run an installer.

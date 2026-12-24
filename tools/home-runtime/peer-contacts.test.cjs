@@ -192,13 +192,24 @@ test(
     server.on('request', () => {
       requests++;
     });
+    // Each isolated bridge owns exactly one named browser container. A new
+    // page below creates an empty context for every restarted Home. Trying to
+    // launch a second container on the same side collides with the first.
+    const clients = new Map();
     async function open(id, changeNetwork) {
       const home = await start(id);
       const network = changeNetwork && split;
-      const client = network
-        ? await visitBrowser(t, network, id === 'rowan' ? 'a' : 'b')
-        : browser;
-      if (network) t.after(() => closeVisitBrowser(client));
+      if (network && !clients.has(id)) {
+        const isolated = await visitBrowser(
+          t,
+          network,
+          id === 'rowan' ? 'a' : 'b',
+        );
+        clients.set(id, isolated);
+        t.after(() => closeVisitBrowser(isolated));
+      }
+      const client = network ? clients.get(id) : browser;
+      if (network) assert.equal(client.contexts().length, 0);
       const p = await client.newPage({
         permissions: ['local-network-access', 'camera', 'microphone'],
         reducedMotion: 'reduce',
@@ -579,7 +590,120 @@ test(
                 );
               }, name === 'Video');
             }
-            await button(b, 'End call').click();
+            if (!relay) {
+              await a.getByText('Second screen', { exact: true }).click();
+              const launch = button(a, 'Open call window');
+              // If popups are disabled, keep the private call and session intact.
+              await a.evaluate(() => {
+                window.savedOpen = window.open;
+                window.open = () => null;
+              });
+              await launch.click();
+              await a.getByText(/Allow pop-ups/).waitFor();
+              await a.evaluate(() => {
+                window.open = window.savedOpen;
+              });
+              const popup = a.waitForEvent('popup');
+              await launch.click();
+              const screen = await popup;
+              const control = (name) =>
+                screen.getByRole('button', { name, exact: true });
+              await control('End call').waitFor();
+              assert.ok(
+                await a.evaluate(() => !!sessionStorage.getItem('home')),
+              );
+              assert.ok(
+                await screen.evaluate(
+                  // Chromium gives about:blank its creator's bare root URL.
+                  (root) =>
+                    !window.opener &&
+                    !sessionStorage.getItem('home') &&
+                    !location.hash &&
+                    (!document.referrer || document.referrer === root),
+                  new URL('/', a.url()).href,
+                ),
+              );
+              assert.equal(
+                await screen
+                  .locator('input, textarea, [role="log"], script, audio')
+                  .count(),
+                0,
+              );
+              const text = await screen.locator('body').innerText();
+              for (const secret of [...labels, 'Hello again', token])
+                assert.ok(!text.includes(secret));
+              if (name === 'Video') {
+                await screen.waitForFunction(() => {
+                  const player = document.querySelector('video');
+                  return (
+                    player?.videoWidth &&
+                    player.currentTime > 0 &&
+                    player.muted &&
+                    player.srcObject.getAudioTracks().length === 0
+                  );
+                });
+                const navigate = async (name) => {
+                  for (let i = 0; i < 6; i++) {
+                    if (
+                      await control(name).evaluate(
+                        (el) => el === document.activeElement,
+                      )
+                    )
+                      return;
+                    await screen.keyboard.press('ArrowRight');
+                  }
+                  throw Error('Unreachable call control: ' + name);
+                };
+                await screen.setViewportSize({ width: 640, height: 360 });
+                await screen.waitForFunction(
+                  () =>
+                    getComputedStyle(document.querySelector('main')).display ===
+                    'flex',
+                );
+                assert.ok(
+                  await screen.evaluate(
+                    () =>
+                      document.documentElement.scrollWidth <= innerWidth &&
+                      document.documentElement.scrollHeight <= innerHeight,
+                  ),
+                );
+                await navigate('Full screen');
+                await screen.keyboard.press('Enter');
+                await control('Exit full screen').waitFor();
+                await screen.keyboard.press('Enter');
+                await control('Full screen').waitFor();
+                await navigate('Mute');
+                await screen.keyboard.press('Enter');
+                await button(a, 'Unmute').waitFor();
+                assert.equal(await control('Unmute').count(), 0);
+                await navigate('Switch to audio');
+                await screen.keyboard.press('Enter');
+                await b.getByText('Audio call connected').waitFor();
+                assert.equal(await screen.locator('video').count(), 0);
+                await button(a, 'Unmute').waitFor();
+                await screen.evaluate(() =>
+                  window.dispatchEvent(
+                    new KeyboardEvent('keydown', {
+                      key: 'Escape',
+                      repeat: true,
+                    }),
+                  ),
+                );
+                await control('End call').waitFor();
+                await screen.keyboard.down('Escape');
+              } else {
+                assert.equal(await screen.locator('video').count(), 0);
+                await screen.close();
+              }
+              await button(a, 'Audio call').waitFor();
+              if (!screen.isClosed())
+                await screen.waitForEvent('close', { timeout: 3000 });
+              await a.getByRole('log').getByText('Hello again').waitFor();
+              for (const page of [a, b])
+                await page.waitForFunction(() =>
+                  window.pc.getSenders().every((s) => !s.track),
+                );
+            } else await button(b, 'End call').click();
             for (const p of [a, b]) await button(p, 'Audio call').waitFor();
           }
           const bytes = Buffer.from([0, 249, 1, 98]);

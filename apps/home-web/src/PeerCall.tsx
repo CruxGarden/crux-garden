@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { CallScreen } from './CallScreen';
+declare const __TV_PROBE__: boolean;
+
 type Link = {
   tv?: boolean;
   supportsVoiceOnly?: boolean;
@@ -385,6 +388,28 @@ export function PeerCall({
           <button type="button" onClick={() => finish('Call ended.')}>
             {call.phase === 'outgoing' ? 'Cancel call' : 'End call'}
           </button>
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+            !tv &&
+            remote &&
+            mic &&
+            call.phase === 'connected' && (
+              <CallScreen
+                key={call.attempt}
+                picture={remote.getVideoTracks()[0]}
+                muted={!mic.enabled}
+                cameraOn={!!camera?.enabled}
+                mute={() => {
+                  if (mic.enabled) toggle(mic);
+                }}
+                audioOnly={
+                  supportsVoiceOnly ? () => switchToAudio(true) : undefined
+                }
+                end={() => {
+                  if (current.current?.attempt === call.attempt)
+                    finish('Call ended.');
+                }}
+              />
+            )}
         </>
       )}
     </section>

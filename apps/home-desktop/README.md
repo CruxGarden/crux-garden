@@ -40,11 +40,21 @@ To share something already in your Library, use **Choose from Files** during the
 
 To keep an incoming file on your Home, open a writable folder in **Files** before starting **Visit**. Choose **Accept file**, then **Save to Files**. Home checks that the folder is still available. Check the name and folder and choose **Save file**. If you’re unsure whether it saved, check Files before importing another copy. Anyone with access to that folder may see the copy. For a browser download instead, choose **Download file**. If the other person disconnects, a completed file stays available until you dismiss it, start over or close the visit. A partial transfer needs a new offer.
 
-When both Homes support it, choose **Audio only** on an incoming video call to talk without opening either camera. On TV the remote starts on **Decline**. Press Up once for **Audio only**, twice for **Answer with video**. During video, **Pause video** temporarily hides your picture. **Switch to audio** releases both cameras and keeps each microphone as it was. To use video again, end the call and start a new one.
+When both Homes support it, choose **Audio only** on an incoming video call to talk without opening either camera. In the isolated TV test, the remote starts on **Decline**. Press Up once for **Audio only**, twice for **Answer with video**. During video, **Pause video** temporarily hides your picture. **Switch to audio** releases both cameras and keeps each microphone as it was. To use video again, end the call and start a new one.
 
 If a camera disconnects during video and both Homes support switching to audio, the call continues with both cameras off. Muted microphones stay muted. Losing a microphone ends the call.
 
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
+
+### Show a call on a connected TV
+
+In your computer’s display settings, extend the desktop to the TV. Mirroring would show everything on your computer. Use a clean desktop on the TV because it will be visible again when the call ends.
+
+1. Connect and answer the call in the personal Home browser.
+2. Choose **Second screen → Open call window**. Move that window onto the TV and choose **Full screen**. For TV speakers, choose the TV as the computer’s sound output.
+3. Use arrow keys and Enter to mute, switch to audio or end the call. Only the original window can turn the microphone back on. Closing the call window ends the call. Escape may leave full screen first.
+
+The second window shows the other person’s video and call controls. Your camera preview, contacts, messages and file offers stay in the original window. It’s still one computer. Keep control of the signed-in browser. The standalone TV session cannot answer a personal call yet.
 
 ### Save a contact
 

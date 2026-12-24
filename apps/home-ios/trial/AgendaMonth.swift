@@ -50,6 +50,12 @@ struct HomeAgenda: Decodable {
     return next
   }
 
+  // A slow deadline check can outlast its own retry window while another
+  // item becomes due. One fresh list covers every pending item in the window.
+  func canRetryDeadline(_ deadline: Int64, now: Int64) -> Bool {
+    items.contains { !$0.due && $0.at >= deadline && (now - 15_000...now).contains($0.at) }
+  }
+
   // A snooze keeps its original occurrence, even if the delivery crosses
   // midnight. Finished occurrences can only link to a later one from Home.
   func delivery(for event: Record) -> Item? {

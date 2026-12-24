@@ -171,9 +171,9 @@ struct PairedCalendar: View {
       guard [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
         .contains(error.code) else { throw error }
       try await Task.sleep(for: .seconds(1))
-      let age = Date().timeIntervalSince1970 - Double(deadline) / 1000
+      let now = Int64(Date().timeIntervalSince1970 * 1000)
       guard !Task.isCancelled, phase == .active, nextDeadline?.at == deadline,
-        (0...15).contains(age) else { throw error }
+        agenda?.canRetryDeadline(deadline, now: now) == true else { throw error }
       return try await calendarRequest(["op": "list"])
     }
   }

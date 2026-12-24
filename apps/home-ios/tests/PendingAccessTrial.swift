@@ -30,7 +30,7 @@ private actor FakeOwner {
   // list response can replace the countdown with Home's due state.
   var deadline: Int64?
   var deadlineReads = 0
-  func deadlineRead(_ packet: [String: Any]) throws -> HomeAgenda? {
+  func deadlineRead(_ packet: [String: Any]) async throws -> HomeAgenda? {
     precondition(packet["op"] as? String == "list" && packet.count == 1)
     let now = Int64(Date().timeIntervalSince1970 * 1000)
     if deadline == nil { deadline = now + 4000 }
@@ -38,6 +38,10 @@ private actor FakeOwner {
     if now >= at {
       deadlineReads += 1
       precondition(deadlineReads <= 2)
+      if deadlineReads == 1 && CommandLine.arguments.contains("--second-reminder") {
+        try await Task.sleep(for: .seconds(15))
+        throw URLError(.timedOut)
+      }
       if (deadlineReads == 1 && !CommandLine.arguments.contains("--pending")) ||
         CommandLine.arguments.contains("--twice") {
         throw URLError(.networkConnectionLost)
@@ -51,7 +55,14 @@ private actor FakeOwner {
       id: "short", title: "Garden timer", kind: "reminder", condition: "always",
       missed: "latest", at: at, occurrence: at, revision: 0, timerSeconds: 4,
       due: deadlineReads == 2, repeat: "none")
-    return HomeAgenda(items: [item], history: [])
+    var items = [item]
+    if CommandLine.arguments.contains("--second-reminder") {
+      items.append(HomeAgenda.Item(
+        id: "later", title: "Water fern", kind: "reminder", condition: "always",
+        missed: "latest", at: at + 10_000, occurrence: at + 10_000, revision: 0, timerSeconds: nil,
+        due: deadlineReads == 2, repeat: "none"))
+    }
+    return HomeAgenda(items: items, history: [])
   }
 
   var revoked = false
@@ -64,7 +75,7 @@ private actor FakeOwner {
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
     if CommandLine.arguments.contains("--deadline") {
-      let snapshot = try deadlineRead(packet)
+      let snapshot = try await deadlineRead(packet)
       if deadlineReads == 1 && CommandLine.arguments.contains("--pending") {
         try await Task.sleep(for: .milliseconds(1100))
       }

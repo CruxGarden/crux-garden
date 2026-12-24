@@ -61,6 +61,7 @@ test(
     await click(guest, 'Mute');
     const before = trial.room.current.epoch;
     await holdResume(trial, guest, 'Fern');
+    assert.equal(await guest.locator('[role=status]:focus').count(), 1);
     assert.ok(
       await guest.evaluate(() =>
         window.source.getTracks().every((t) => !t.enabled),
@@ -68,6 +69,7 @@ test(
     );
     await guest.evaluate(() => window.release());
     await guest.getByText(/^Connected/).waitFor();
+    assert.equal(await guest.locator('#mute:enabled:focus').count(), 1);
     assert.equal(trial.room.current.epoch, before);
     await owner
       .locator('video[aria-label="Fern"]')
@@ -121,6 +123,49 @@ test(
     assert.ok(
       await guest.evaluate(() =>
         window.source.getTracks().every((t) => t.readyState === 'ended'),
+      ),
+    );
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
+  'a muted guest can reach Leave with the remote while control is interrupted',
+  { timeout: 30000 },
+  async (t) => {
+    const trial = await openTrial();
+    t.after(() => trial.close());
+    const owner = await trial.participant('Rowan');
+    const guest = await trial.participant('Fern');
+    for (const page of [owner, guest]) {
+      await page.getByRole('button', { name: 'Direct', exact: true }).click();
+      await page.getByRole('button', { name: 'Audio only' }).click();
+      await page.getByText(/^Connected/).waitFor();
+    }
+    const unmute = guest.getByRole('button', { name: 'Unmute' });
+    assert.ok(await unmute.evaluate((el) => el === document.activeElement));
+    await holdResume(trial, guest, 'Fern');
+    assert.ok(await unmute.isDisabled());
+    assert.equal(await guest.locator('[role=status]:focus').count(), 1);
+    await guest.keyboard.press('Enter');
+    assert.ok(
+      await guest.evaluate(() =>
+        window.source
+          .getTracks()
+          .every((track) => track.readyState === 'live' && !track.enabled),
+      ),
+    );
+    await guest.keyboard.press('ArrowRight');
+    const leave = guest.getByRole('button', { name: 'Leave' });
+    assert.ok(await leave.evaluate((el) => el === document.activeElement));
+    await guest.keyboard.press('Enter');
+    await guest.getByText('Visit ended').waitFor();
+    assert.equal(await guest.locator('video').count(), 0);
+    assert.ok(
+      await guest.evaluate(() =>
+        window.source
+          .getTracks()
+          .every((track) => track.readyState === 'ended'),
       ),
     );
     assert.deepEqual(trial.errors, []);

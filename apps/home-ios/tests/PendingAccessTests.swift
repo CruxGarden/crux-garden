@@ -24,6 +24,20 @@ final class NavigationTests: XCTestCase {
     }
   }
 
+  @MainActor func testDeadlineTimeoutCrossesReminder() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--deadline", "--second-reminder"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
+    // The first timer's retry window has closed, but the reminder became
+    // due during that request. A single fresh list should resolve both.
+    XCTAssertTrue(app.buttons["Show due (2)"].waitForExistence(timeout: 26))
+    XCTAssertTrue(app.staticTexts["Water fern"].exists)
+    XCTAssertFalse(app.staticTexts["timerCountdown"].exists)
+  }
+
   @MainActor func testCalendarDeadlineRecovery() {
     continueAfterFailure = false
     for outcome in ["--due", "--removed", "--denied", "--twice"] {

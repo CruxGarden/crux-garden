@@ -143,6 +143,21 @@ fun main() {
     for (op in listOf("timer", "add", "snooze", "dismiss", "cancel", "reviewTimer", "chime"))
         check(!deadline.mayRetry(op, timeout, now + 3_100))
 
+    // The first check timed out. Only the second delivery is recent enough
+    // for a retry, and the same limit still applies after the one-second wait.
+    val targets = listOf(now + 4000, now + 14_000)
+    val checking = calendarPoll(now, targets, now)
+    val lost = now + 19_200
+    check(checking.mayRetry("list", timeout, lost, targets))
+    check(checking.mayRetry("list", timeout, lost + 1000, targets))
+    check(checking.mayRetry("list", timeout, now + 29_000, targets))
+    check(!checking.mayRetry("list", timeout, now + 29_001, targets))
+    check(!checking.mayRetry("list", timeout, lost, listOf(targets.first(), lost + 1)))
+    check(!checking.mayRetry("list", timeout, lost, emptyList()))
+    check(!checking.mayRetry("timer", timeout, lost, targets))
+    check(!checking.mayRetry("list", Exception("denied"), lost, targets))
+    check(!poll().mayRetry("list", timeout, lost, targets))
+
     val reference = mapOf("id" to "fern", "occurrence" to start, "revision" to 7L)
     check(occurrenceAction("snooze", "fern", start, 7L) ==
         reference + mapOf("op" to "snooze", "seconds" to 600))

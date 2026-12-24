@@ -996,3 +996,38 @@ dialog.visit {
 .tv-visit .visit h2 {font-size:1.35em;}
 .tv-visit .visit :focus-visible {outline:.16em solid var(--ink);outline-offset:.14em;}
 .tv-visit .visit :is(input,textarea,button,summary) {scroll-margin-block:1.5em;}
+
+/* The audience sees only the active call. Keep its controls on the screen. */
+main.call-screen {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: clamp(.5rem, 3vmin, 3rem);
+  font-size: clamp(1rem, 2.65vmin, 2.6rem);
+  overflow: auto;
+}
+.call-screen video {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  object-fit: contain;
+}
+.call-screen > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .65em;
+  padding: 1em;
+  border-radius: var(--corner);
+  background: var(--panel);
+}
+.call-screen p {
+  margin: 0;
+  border-radius: var(--pill);
+  padding: .45em .7em;
+}
+.call-screen :focus-visible { outline: .14em solid var(--ink); outline-offset: .15em; }

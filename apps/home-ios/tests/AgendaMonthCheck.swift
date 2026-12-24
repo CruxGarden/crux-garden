@@ -59,13 +59,16 @@ import Foundation
 
     // Only the owner's due flag is authoritative. A phone clock ahead of
     // Home must not keep polling the same item or mask a later deadline.
-    func checkAt(_ offsets: [Int64], started: Int64 = 0, due: Bool = false) -> HomeAgenda.Deadline? {
+    func snapshot(_ offsets: [Int64], due: Bool = false) -> HomeAgenda {
       let items = offsets.map { delta in
         HomeAgenda.Item(id: String(delta), title: "Tea", kind: "reminder",
           condition: "always", missed: "latest", at: start + delta, occurrence: start + delta,
           revision: 1, timerSeconds: 30, due: due, repeat: "none")
       }
-      return HomeAgenda(items: items, history: []).nextDeadline(started: start + started, now: start)
+      return HomeAgenda(items: items, history: [])
+    }
+    func checkAt(_ offsets: [Int64], started: Int64 = 0, due: Bool = false) -> HomeAgenda.Deadline? {
+      snapshot(offsets, due: due).nextDeadline(started: start + started, now: start)
     }
     precondition(checkAt([]) == nil)
     precondition(checkAt([Int64.max - start, 300]) == .init(at: start + 300, checkAt: start + 500))
@@ -80,6 +83,14 @@ import Foundation
       == .init(at: start - 2500, checkAt: start + 1000))
     precondition(checkAt([-3000, -2500, 6000])
       == .init(at: start + 6000, checkAt: start + 6200))
+
+    let first = start - 16_200
+    precondition(snapshot([-16_200, -6200]).canRetryDeadline(first, now: start))
+    precondition(snapshot([-15_000]).canRetryDeadline(first, now: start))
+    precondition(!snapshot([-16_200, -15_001, 1]).canRetryDeadline(first, now: start))
+    precondition(!snapshot([-6200], due: true).canRetryDeadline(first, now: start))
+    precondition(!snapshot([-6200]).canRetryDeadline(start + 1, now: start))
+
     let observed = [9, 10, 11].map { entries[date(3, $0)]?.count ?? 0 }
     precondition(march.scheduleDate(now: date(1, 10, 16)) == date(3, 10, 17))
     func allowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {

@@ -2314,6 +2314,60 @@ Item {
             keyClick(data.back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvRefreshReturn_data() {
+            const rows=test_tvInstalledGames_data()
+            return rows.concat(rows.map(row=>({tag:row.tag+" removed",moves:row.moves,scan:row.scan,removed:true})))
+        }
+        function test_tvRefreshReturn(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Fir",installed:true},{id:"8",title:"Oak",installed:true}]
+            tv()
+            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(root.played,"8")
+            root.active=false
+            session.exitClient()
+            root.active=true
+            focused("tvGames")
+            keyClick(Qt.Key_Back)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused(data.scan)
+            // Duplicate titles require matching the previous selection by ID.
+            root.installed=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
+                            {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},
+                            {id:"8",title:"Oak",installed:!data.removed}]
+            session.deferLibrary=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            // Also cover a reply received while Home is inactive.
+            if (panel.steam) root.active=false
+            session.finishLibrary()
+            wait(0)
+            root.active=true
+            if (data.removed) {
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes("no longer listed"))
+                keyClick(Qt.Key_Select)
+                compare(session.launches,1)
+                keyClick(Qt.Key_Down)
+            }
+            focused("tvGames")
+            const games=control("tvGames")
+            compare(games.currentIndex,data.removed ? 0 : 4)
+            tryVerify(()=>games.currentItem?.remoteFocus && games.currentItem.y>=games.contentY &&
+                games.currentItem.y+games.currentItem.height<=games.contentY+games.height)
+            compare(session.launches,1)
+            keyClick(Qt.Key_Select)
+            compare(session.launches,2)
+            compare(root.played,data.removed ? "3" : "8")
+        }
         function test_tvShortGameReturn_data() { return test_tvInstalledGames_data() }
         function test_tvShortGameReturn(data) {
             const window=root.Window.window,session=root.appHandoff

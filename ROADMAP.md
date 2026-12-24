@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Show a call on a connected TV](apps/home-desktop/README.md#show-a-call-on-a-connected-tv).** During an accepted call in the personal Home browser, open **Second screen → Open call window** on an extended desktop. The TV window shows incoming video and call controls. Chat, files, contacts, the self-view and the Home key stay in the original browser. Closing the window ends the call. Only the owner window can unmute. Both displays use one trusted computer. Standalone TV answering, installed group calls and two real households still need work.
+
+**TV and phones.** The Steam and Heroic lists keep the selected game after a rescan. If it disappears, OK cannot launch a different game by accident. The isolated family room restores remote focus after reconnect while keeping the microphone muted. Foreground iOS and Android Calendar recheck once if a pending read times out near a second reminder. Closed-app delivery remains open.
+
 **December 23 · [Set up Meet now](apps/home-desktop/README.md#meet-now).** In the personal Home browser, each owner can now pick a private file for a saved contact, check the server address and enable return visits without changing the launcher. Saving it makes no outside request. Both people still choose Meet now and compare digits. The [family operator](tools/parity/README.md#family-meeting-server) needs a reachable HTTPS service. First visits use codes. No directory, background ringing or default relay.
 
 **TV and Android.** After seeking to the end, OK or Play replays from zero. Rewinding instead keeps the chosen position. Android checks Home again after a slow pending reply near a timer deadline. This covers foreground and resume. Closed-app alerts and physical devices remain open.
@@ -1728,6 +1732,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · AC-garden-visits-2 and AC-garden-visits-3 remain open.** The [personal call window](apps/home-desktop/README.md#show-a-call-on-a-connected-tv) works with a TV connected to the same computer. Synthetic tests cover full screen, mute, dropping video, blocked popups, disconnect and keeping the conversation available on the computer. A separately authorized TV, group membership and handoff in the installed app, and a real internet visit still need verification. See [visit permissions](docs/adr/0114-garden-visits.md#decision).
 
 **December 23 · [Owner setup](docs/adr/0114-garden-visits.md#decision).** Two isolated personal Homes configured the server in the UI, restarted, verified each other, chatted, called with synthetic audio and video, and shared an exact file. Local direct and approved UDP and TCP relay paths passed. Keep AC-garden-visits-2 and 3 open for [independent households](apps/home-desktop/README.md#try-two-different-networks), address changes, no viable route and private approval from the couch. The shared TV and multi-person rooms are still separate trials.
 

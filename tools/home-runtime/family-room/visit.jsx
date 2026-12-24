@@ -14,7 +14,7 @@ function moveFocus(key) {
   ];
   const active = document.activeElement;
   if (!buttons.includes(active)) {
-    document.querySelector('#decline, #mute, #return')?.focus();
+    document.querySelector('#decline, #mute:enabled, #return, #leave')?.focus();
     return;
   }
   const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
@@ -378,7 +378,9 @@ function Visit() {
       active.scrollIntoView({ block: 'nearest' });
     } else if (review || view.returning)
       document.querySelector('#decline')?.focus();
-    else if (view.ended) {
+    else if (view.ended || (view.suspended && view.muted)) {
+      // Unmute is disabled while reconnecting. Require a new arrow press
+      // before focusing Leave so an interrupted press cannot hang up.
       document.querySelector('[role="status"]').focus();
     } else if (view.id) {
       const fallback = removing.current ? '#manage' : '#mute';
@@ -645,7 +647,9 @@ function Visit() {
                 Manage people
               </button>
             )}
-            <button onClick={() => call.leave()}>Leave</button>
+            <button id="leave" onClick={() => call.leave()}>
+              Leave
+            </button>
           </div>
           {window.contactTrial &&
             view.host &&

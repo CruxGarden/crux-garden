@@ -341,11 +341,14 @@ C.Popup {
         target:appHandoff
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
+            const selected=television ? panel.titles[tvGames.currentIndex] : null
             panel.gameIndex=0
             panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
             if (television) {
-                tvGames.currentIndex=0
+                // A refresh may reorder installed games or remove the last
+                // selection. Never put OK on a different title as a fallback.
+                tvGames.currentIndex=selected ? panel.titles.findIndex(game=>game.id===selected.id) : 0
                 Qt.callLater(panel.focusGames)
             } else if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
             else Qt.callLater(()=>panel.reveal(empty))
@@ -359,7 +362,8 @@ C.Popup {
     }
     function focusGames() {
         if (!opened || !host.active || closeButton.focus || !listing || !tvReady) return
-        const target=tvGames.visible ? tvGames : empty.separate ? empty : scan
+        const target=tvGames.needsChoice ? clientStatus :
+            tvGames.visible ? tvGames : empty.separate ? empty : scan
         target.focus=true
         reveal(target)
     }
@@ -894,12 +898,13 @@ C.Popup {
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
                             readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
-                            text:activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
+                            text:activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
+                                activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
                                 activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. "+panel.helper+" Press Down to choose Open." : panel.helper
                             KeyNavigation.up:clientInstructions.separate ? clientInstructions : KeyNavigation.left
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.down:returnToTitle ? tvGames : action.visible && action.enabled ? action : null
+                            KeyNavigation.down:returnToTitle || tvGames.needsChoice ? tvGames : action.visible && action.enabled ? action : null
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
@@ -981,6 +986,7 @@ C.Popup {
                         }
                         ListView {
                             id:tvGames; objectName:"tvGames"
+                            readonly property bool needsChoice:visible && currentIndex<0
                             readonly property int rowHeight:48
                             // Shoulder buttons always jump three titles. A short
                             // screen may only have room for one or two full rows.
@@ -1018,7 +1024,10 @@ C.Popup {
                                 panel.reveal(tvGames)
                             }
                             onHeightChanged:if (activeFocus) Qt.callLater(showSelection)
-                            onActiveFocusChanged:if (activeFocus) showSelection()
+                            onActiveFocusChanged:if (activeFocus) {
+                                if (needsChoice) currentIndex=0
+                                showSelection()
+                            }
                             Keys.onPressed:event=>page(event)
                             Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else scan.forceActiveFocus(Qt.TabFocusReason)
                             Keys.onDownPressed:incrementCurrentIndex()

@@ -86,9 +86,13 @@ internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision
 internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
     // Permission, certificate and malformed-response failures must surface
     // immediately. Never retry an ordinary poll or any write.
-    fun mayRetry(op: String, error: Throwable, now: Long): Boolean =
-        op == "list" && deadline != null && deadline in (now - 15_000)..now &&
-            (error is SocketTimeoutException || error is SocketException || error is EOFException)
+    fun mayRetry(op: String, error: Throwable, now: Long, pending: Iterable<Long> = listOfNotNull(deadline)): Boolean {
+        if (op != "list" || deadline == null) return false
+        if (error !is SocketTimeoutException && error !is SocketException && error !is EOFException) return false
+        // A slow deadline check can outlast its own retry window while a
+        // later reminder falls due. One fresh list checks both deliveries.
+        return pending.any { it >= deadline && it in (now - 15_000)..now }
+    }
 }
 
 internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long): CalendarPoll {

@@ -205,14 +205,17 @@ internal class CalendarPanel(
         poll = null
     }
 
-    private fun schedulePoll(requestStartedAt: Long) {
-        if (!active) return
-        val items = agenda?.getJSONArray("items") ?: return
-        val pending = (0 until items.length()).mapNotNull { i ->
+    private fun pendingDeadlines(): List<Long> {
+        val items = agenda?.getJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { i ->
             val item = items.getJSONObject(i)
             if (item.optBoolean("due")) null else item.getLong("at")
         }
-        val next = calendarPoll(System.currentTimeMillis(), pending, requestStartedAt)
+    }
+
+    private fun schedulePoll(requestStartedAt: Long) {
+        if (!active || agenda == null) return
+        val next = calendarPoll(System.currentTimeMillis(), pendingDeadlines(), requestStartedAt)
         poll = Runnable { request(background = true, scheduled = next) }.also { postDelayed(it, next.delay) }
     }
 
@@ -320,13 +323,14 @@ internal class CalendarPanel(
                                     else "Home unavailable. Check your connection and refresh Calendar."
                         }
                     }
-                    if (scheduled != null && scheduled.mayRetry(op, error, System.currentTimeMillis())) {
+                    fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
+                    if (mayRetry()) {
                         // A new request or focus loss cancels this ticket. The
                         // retry sends a fresh list with no second retry budget.
                         poll = Runnable {
                             if (!current()) return@Runnable
                             poll = null
-                            if (scheduled.mayRetry(op, error, System.currentTimeMillis()))
+                            if (mayRetry())
                                 request(background = true)
                             else failed()
                         }.also { postDelayed(it, 1000) }
