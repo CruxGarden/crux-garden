@@ -1185,6 +1185,49 @@ Item {
             compare(session.launches,0)
             compare(session.resumptions,0)
         }
+        function test_tvShortMediaCheck_data() {
+            return [{tag:"Films on entry",area:"films",initial:true},
+                    {tag:"Music recheck",area:"music"},
+                    {tag:"Films owner guide",area:"films",guide:true}]
+        }
+        function test_tvShortMediaCheck(data) {
+            const session=root.appHandoff,window=root.Window.window
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                session.held="jellyfin"
+                session.offer={valid:true,pending:true,missing:!data.initial}
+                tv(data.area)
+                if (!data.initial) {
+                    if (data.guide) {
+                        keyClick(Qt.Key_Down)
+                        keyClick(Qt.Key_Select)
+                        focused("companionSetupIntro")
+                        const check=control("companionCheckApproval")
+                        for (let i=0;i<16 && !check.activeFocus;i++) keyClick(Qt.Key_Down)
+                        focused("companionCheckApproval")
+                    }
+                    session.offer.missing=false
+                    keyClick(Qt.Key_Select)
+                }
+                compare(session.status,"checking")
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes("Jellyfin"))
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                keyClick(Qt.Key_Down)
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes("Press Up"))
+                keyClick(Qt.Key_Select)
+                verify(panel.opened && !panel.reviewingInstall)
+                session.status=data.guide ? "missing" : "approved"
+                focused(data.guide ? "companionCheckApproval" : "companionOpen")
+                compare(session.launches,0)
+                compare(session.installs,0)
+                verify(!panel.reviewingInstall)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvLauncherCheck_data() {
             return [{tag:"Right then Up before deployment",id:"steam",key:Qt.Key_Right,up:true,result:"ready"},
                     {tag:"Down then Back",id:"retroarch",key:Qt.Key_Down,back:Qt.Key_Back},

@@ -387,6 +387,38 @@ test('only the local Files editor can check a draft against its live Note or fol
   );
 });
 
+test('the shared TV session cannot inherit private Visit or mint a display link', async (t) => {
+  if (process.platform === 'win32') return t.skip('Linux TV profile');
+  const root = fs.mkdtempSync(join(tmpdir(), 'tv-visit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+  fs.mkdirSync(dir, { recursive: true });
+  const home = await startHome(runtime, dir, { tvHome: root });
+  t.after(() => home.close());
+  const url = new URL(home.url);
+  const headers = {
+    Authorization: 'Bearer ' + url.hash.slice(1),
+    'Content-Type': 'application/json',
+  };
+  // Establish that the shell credential actually works on this profile.
+  assert.equal((await fetch(url.origin + '/api/files', { headers })).status, 200);
+  for (const [path, input] of [
+    ['/api/visit-contacts', { op: 'list' }],
+    ['/api/visit-contacts', { op: 'ring', action: 'ask', id: 'a'.repeat(32) }],
+    ['/api/visit-contacts', { op: 'display', action: 'link', waitId: 'b'.repeat(32) }],
+    ['/api/visits', { op: 'list' }],
+    ['/api/visit-file', { op: 'offer' }],
+  ]) {
+    const res = await fetch(url.origin + path, {
+      method: 'POST', headers, body: JSON.stringify(input),
+    });
+    assert.equal(res.status, 403, path);
+  }
+  for (const path of ['/visit-display', '/display.js', '/visit-control/claim'])
+    assert.equal((await fetch(url.origin + path, { headers })).status, 404, path);
+  assert.equal(fs.existsSync(join(dir, 'visit-contacts')), false);
+});
+
 for (const name of ['files.version', '.crux-home-profile']) {
   test('first TV setup retries after a short write to ' + name, async (t) => {
     if (process.platform === 'win32') return t.skip('Linux TV profile');

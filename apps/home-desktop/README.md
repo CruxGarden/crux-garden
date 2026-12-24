@@ -231,7 +231,9 @@ If you’ve [set up Meet now](#meet-now) together, you can take turns instead of
 
 Both buttons contact the family server. Its operator can see network addresses and timing. Home only sends connection codes for this request after acceptance. There’s no always-on listener. If the request expires or either browser sleeps, start again.
 
-**To call between two connected TVs**, both households extend their computer desktop to the TV and keep Home on a private screen. The recipient follows [Receive a visit request](#receive-a-visit-request-on-a-connected-tv). The caller chooses **Ask to visit on TV** instead of **Ask to visit** and moves the new window to their TV. A blocked pop-up stops the request. If you close the TV window while waiting, use **Cancel request** on your computer to stop asking.
+**To call between two connected TVs**, both households extend their computer desktop to the TV and keep Home on a private screen. The recipient follows [Receive a visit request](#receive-a-visit-request-on-a-connected-tv). The caller selects one person on the private computer, chooses **Ask to visit on TV** and moves the new window to their TV. The TV shows **Ready to visit** without the person’s name.
+
+Use the TV arrows and OK to choose **Ring now** within a minute. Until then, no request goes out. **Cancel request** on either screen stops the attempt. Back or closing the caller’s TV window while waiting for a reply also stops it. The other person may already have seen a request. They cannot connect to a cancelled visit.
 
 Compare numbers privately. Once you both confirm, choose **Request audio** or **Request video** on your TV and approve it on your computer within a minute. The other person can request audio only. Each computer supplies its own microphone and camera. End the call from either TV to close both call windows and keep the private chat open.
 

@@ -24,17 +24,45 @@ class GardenTrial : Activity() {
 
 class HomeLink(private val host: GardenTrial) {
     class Failure(val status: Int) : Exception()
-    private val deadline = System.currentTimeMillis() + 3_600_000
+    private val recovery = host.intent.getStringExtra("recovery")
+    private val seconds = if (recovery == null) 3600 else 3
+    private val deadline = System.currentTimeMillis() + seconds * 1000
+    private val reads = java.util.concurrent.atomic.AtomicInteger()
+    private val release = java.util.concurrent.CountDownLatch(1)
 
     internal fun call(path: String, body: JSONObject, upload: ReviewUpload? = null): JSONObject {
         val allowed = !java.io.File(host.filesDir, "denied").exists()
         android.util.Log.i("CalendarProbe", body.getString("op") + " allowed=" + allowed)
         check(path == "/api/agenda" && upload == null && body.getString("op") == "list")
         if (!allowed) throw Failure(403)
+        val read = reads.incrementAndGet()
+        if (recovery != null) {
+            // The automatic read has started. The user asks for a fresh
+            // list while that reply is held. Only that manual read fails.
+            android.util.Log.i("DeadlineProbe", "$recovery $read")
+            when (read) {
+                2 -> release.await(15, java.util.concurrent.TimeUnit.SECONDS)
+                3 -> {
+                    check(System.currentTimeMillis() > deadline + 1000)
+                    throw java.net.SocketTimeoutException()
+                }
+                4 -> {
+                    release.countDown()
+                    if (recovery == "denied") throw Failure(403)
+                    if (recovery == "timeout") throw java.net.SocketTimeoutException()
+                }
+            }
+        }
         val item = JSONObject().put("id", "timer").put("title", "Private timer").put("at", deadline)
-            .put("occurrence", deadline).put("kind", "reminder").put("timerSeconds", 3600)
+            .put("occurrence", deadline).put("kind", "reminder").put("timerSeconds", seconds)
             .put("condition", "always").put("repeat", "none").put("missed", "latest")
             .put("revision", 0).put("due", false)
+        if (recovery != null) {
+            val due = JSONArray()
+            if (read == 4) due.put(item.put("due", true))
+            return JSONObject().put("items", JSONArray().put(item))
+                .put("history", JSONArray()).put("due", due)
+        }
         val reminder = JSONObject(item.toString()).put("id", "draft").put("title", "Private reminder")
         reminder.remove("timerSeconds")
         return JSONObject().put("items", JSONArray().put(item).put(reminder))

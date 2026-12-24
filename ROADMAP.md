@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Ring now](apps/home-desktop/README.md#ask-to-visit).** Choose a saved person privately and let the caller press Ring now on an extended TV within one minute. Back stops a pending request. Losing the TV during a reply no longer starts a peer. Both Homes still require personal browsers and owner approval. Also fixed Jellyfin approval progress on short TVs and Android Calendar refresh during a timer deadline. Branch only.
+
 **December 24 · [Home MVP completion plan](ROADMAP.md#home-mvp-completion-plan).** First finish the family call from the couch. Both households can now [use an extended TV](apps/home-desktop/README.md#ask-to-visit) from a saved-contact request through hang-up. Each owner keeps approval on the private computer. The installed TV app is still open work. Branch only.
 
 **December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
@@ -1811,6 +1813,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Single TV request](docs/adr/0114-garden-visits.md).** The personal browser reserves one saved contact for one controller action. Revoke before ringing, expire across sleep or cancel during the request. A TV does not inherit the directory, a microphone decision or authority to sign an answer. Still open for AC-garden-visits-2 is a session controlled from the installed TV without an extended desktop. Keep the [shared profile](tools/home-runtime/home.test.cjs) separate while testing that journey.
 
 **December 24 · [Call controls](apps/home-web/src/PeerCall.tsx).** The personal browser and isolated TV trial now share a single-window call view. Use the D-pad to mute, pause your camera, switch to audio or hang up. The full personal visit comes back at hang-up, so keep using the [separate display](apps/home-desktop/README.md#show-a-call-on-a-connected-tv) for an audience. AC-garden-visits-2 stays open for the installed TV session. Next prove a call from a saved contact with an owner-approved invitation, a remote-only answer, safe cancellation and return to Home without exposing private data.
 

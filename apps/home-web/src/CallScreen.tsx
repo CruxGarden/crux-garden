@@ -325,6 +325,7 @@ export function useScreenControls(view: Display | undefined, end: () => void) {
 export function VisitScreen({
   view,
   stage,
+  ring,
   ask,
   decline,
   close,
@@ -332,18 +333,21 @@ export function VisitScreen({
   view: Display;
   stage:
     | 'waiting'
+    | 'prepared'
     | 'asking'
     | 'request'
     | 'review'
     | 'connecting'
     | 'compare'
     | 'confirming';
+  ring?: () => void;
   ask?: () => void;
   decline?: () => void;
   close: () => void;
 }) {
   const message = {
     waiting: 'Waiting for a visit',
+    prepared: 'Ready to visit',
     asking: 'Waiting for a reply',
     request: 'Incoming visit request',
     review: 'Waiting for approval on the computer',
@@ -362,6 +366,11 @@ export function VisitScreen({
         {message}
       </p>
       <FullScreen surface={view.surface} />
+      {stage === 'prepared' && ring && (
+        <button key="ring" onClick={ring}>
+          Ring now
+        </button>
+      )}
       {decline && (
         <button key="decline" onClick={decline}>
           Decline visit
@@ -373,7 +382,9 @@ export function VisitScreen({
         </button>
       )}
       <button key="close" onClick={close}>
-        Close TV window
+        {stage === 'prepared' || stage === 'asking'
+          ? 'Cancel request'
+          : 'Close TV window'}
       </button>
     </div>,
     view.surface,

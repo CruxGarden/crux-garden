@@ -27,9 +27,30 @@ def tap(label):
     time.sleep(.35)
 
 
+def check_deadline(mode):
+    call("shell", "am", "force-stop", app)
+    call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "recovery", mode)
+    # Wait for the three-second timer and the automatic read to be in flight.
+    time.sleep(5)
+    tap("Refresh")
+    time.sleep(2)
+    labels = [n["text"] for n in tree()]
+    if mode == "due":
+        assert "Show due (1)" in labels and "Private timer" in labels, labels
+    else:
+        expected = "Allow Calendar" if mode == "denied" else "Home unavailable"
+        assert "Private timer" not in labels and any(expected in label for label in labels), labels
+    log = call("logcat", "-d", "-s", "DeadlineProbe:I")
+    reads = [s.split("DeadlineProbe: ")[-1] for s in log.splitlines() if f"DeadlineProbe: {mode} " in s]
+    assert reads == [f"{mode} {n}" for n in range(1, 5)], reads
+    print("Calendar refresh during a pending deadline read passed:", mode, flush=True)
+
+
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
+    for mode in ("due", "denied", "timeout"):
+        check_deadline(mode)
     for mode in ("edit", "start", "menu", "stop", "still shared"):
         call("shell", "am", "force-stop", app)
         call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial")

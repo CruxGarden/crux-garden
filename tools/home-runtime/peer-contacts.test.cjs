@@ -1483,18 +1483,25 @@ test(
             }
             await button(b, 'Alert me in the background').click();
             await button(b, 'Turn off alert').waitFor();
-            async function askFromTV() {
-              if (split) {
-                await button(a, 'Ask to visit').click();
-                return;
-              }
+            async function prepareCaller() {
               const [view] = await Promise.all([
                 a.waitForEvent('popup', { timeout: 5000 }),
                 button(a, 'Ask to visit on TV').click(),
               ]);
               view.setDefaultTimeout(5000);
-              await view.getByText('Waiting for a reply').waitFor();
+              await view.getByText('Ready to visit').waitFor();
               assert.ok(await view.evaluate(() => !window.opener && !sessionStorage.getItem('home')));
+              await privateDetails(view);
+              return view;
+            }
+            async function askFromTV() {
+              if (split) {
+                await button(a, 'Ask to visit').click();
+                return;
+              }
+              const view = await prepareCaller();
+              await press(view, 'Ring now');
+              await view.getByText('Waiting for a reply').waitFor();
               await privateDetails(view);
               return view;
             }
@@ -1508,6 +1515,70 @@ test(
               await a.getByText('TV window blocked. No request sent.').waitFor();
               await a.evaluate(() => { window.open = window.savedOpen; });
               assert.equal(await button(a, 'Cancel request').count(), 0);
+            }
+            if (!split) {
+              // Hold the first ring locally so a stop never involves another
+              // household. Even a late success must not start a peer.
+              await a.evaluate(() => {
+                window.visitFetch = window.fetch;
+                window.rings = 0;
+                window.fetch = (url, options) => {
+                  if (url === '/api/visit-contacts' && options?.body &&
+                      JSON.parse(options.body).action === 'ask') {
+                    window.rings++;
+                    window.ringSignal = options.signal;
+                    return new Promise((resolve) => {
+                      window.replyLate = () => resolve(Response.json({
+                        attempt: 'a'.repeat(64), side: 0,
+                      }));
+                    });
+                  }
+                  return window.visitFetch(url, options);
+                };
+              });
+              const revoked = await prepareCaller();
+              await button(a, 'Cancel request').click();
+              if (!revoked.isClosed()) await revoked.waitForEvent('close');
+              const expired = await prepareCaller();
+              await a.evaluate(() => {
+                window.ownerTime = Date.now;
+                Date.now = () => window.ownerTime() + 61000;
+              });
+              await expired.getByRole('button', { name: 'Ring now' }).focus();
+              await closeWithKey(expired, 'Enter', t);
+              await a.getByText('TV request expired.').waitFor();
+              await a.evaluate(() => { Date.now = window.ownerTime; });
+              const held = await prepareCaller();
+              assert.equal(await a.evaluate(() => window.rings), 0);
+              await press(held, 'Ring now');
+              await held.getByText('Waiting for a reply').waitFor();
+              await closeWithKey(held, 'Backspace', t);
+              await a.getByText('Request stopped.').waitFor();
+              assert.deepEqual(await a.evaluate(() => {
+                window.replyLate();
+                return [window.rings, window.ringSignal.aborted];
+              }), [1, true]);
+              await button(a, 'Ask to visit on TV').waitFor();
+              assert.equal(await a.evaluate(() => !!window.pc), false);
+
+              // Simulate losing the TV document without pagehide, in the
+              // same turn as a reply, before the window monitor can run.
+              await a.evaluate(() => {
+                window.open = (...args) => {
+                  window.testTV = window.savedOpen(...args);
+                  return window.testTV;
+                };
+              });
+              const lost = await askFromTV();
+              await a.evaluate(() => {
+                window.open = window.savedOpen;
+                window.fetch = window.visitFetch;
+                window.testTV.document.querySelector('main').remove();
+                window.replyLate();
+              });
+              await a.getByText('Request stopped.').waitFor({ timeout: 3000 });
+              assert.equal(await a.evaluate(() => !!window.pc), false);
+              await lost.close();
             }
             const firstScreen = split ? undefined : await showTV();
             const declined = await askFromTV();

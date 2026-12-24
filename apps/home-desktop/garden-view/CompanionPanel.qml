@@ -456,8 +456,8 @@ C.Popup {
         }
         options.itemAt(i)?.forceActiveFocus(Qt.TabFocusReason)
     }
-    function reveal(item) {
-        if (!item || !item.activeFocus || !visible) return
+    function reveal(item,focusOwner=item) {
+        if (!focusOwner?.activeFocus || !visible) return
         // A game row can gain focus before its ListView finishes scrolling.
         // The outer viewport only needs to track the list itself.
         if (tvGames.activeFocus && item===tvGames.currentItem) item=tvGames
@@ -642,6 +642,12 @@ C.Popup {
         function revealFocus() {
             if (!television || !panel.activeFocus || !panel.host.active) return
             const target=view.Window.window?.activeFocusItem
+            // Keep focus on the waiting view so a late approval or a miss
+            // can return to its own control. Scroll the check into sight.
+            if (target===view && clientStatus.checkingMedia) {
+                panel.reveal(clientStatus,view)
+                return
+            }
             if (target===view && waitingStep) {
                 waitingStep.forceActiveFocus(Qt.TabFocusReason)
                 return
@@ -651,6 +657,7 @@ C.Popup {
         }
         onContentHeightChanged:Qt.callLater(revealFocus)
         onHeightChanged:Qt.callLater(revealFocus)
+        onActiveFocusChanged:if (activeFocus && clientStatus.checkingMedia) Qt.callLater(revealFocus)
         C.ScrollBar.vertical:C.ScrollBar {}
         // Leave OK inert while waiting. A D-pad can still reach Back.
         KeyNavigation.up:television && view.activeFocus ? closeButton : null
@@ -686,7 +693,8 @@ C.Popup {
                         panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
                         panel.starting ? launchStatus :
                         view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
-                        panel.games ? options.itemAt(panel.current) : panel.installing ? null : action)
+                        panel.games ? options.itemAt(panel.current) :
+                        clientStatus.checkingMedia ? view : panel.installing ? null : action)
                 }
             }
             Column {
@@ -974,10 +982,12 @@ C.Popup {
                             id:clientStatus; objectName:"companionStatus"
                             padding:0; quiet:true; font.pixelSize:15
                             readonly property bool checking:television && panel.status==="checking"
+                            readonly property bool checkingMedia:checking && !panel.games
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
                             readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
-                            text:activeFocus && checking ? "Checking "+panel.labels[panel.client]+"… Press Up for Back." :
+                            text:(activeFocus && checking) || (view.activeFocus && checkingMedia) ?
+                                "Checking "+panel.labels[panel.client]+"… Press Up for Back." :
                                 activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
                                 activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :

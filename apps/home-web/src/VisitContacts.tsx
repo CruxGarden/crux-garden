@@ -1,4 +1,4 @@
-import { VisitScreen, openScreen, type Display } from './CallScreen';
+import { VisitScreen, openScreen, isOpen, type Display } from './CallScreen';
 import { useState, useEffect, useRef } from 'react';
 
 export type Contact = {
@@ -217,7 +217,16 @@ export function VisitRequest({
   canStart: () => boolean;
 }) {
   const current = useRef<AbortController | null>(null);
-  const [phase, change] = useState<Choice>();
+  const [phase, change] = useState<Choice | 'prepare'>();
+  const approval = useRef<
+    | {
+        display: Display;
+        expires: number;
+        until: number;
+        timer: number;
+      }
+    | undefined
+  >(undefined);
   const pending = useRef<Review | undefined>(undefined);
   const [asked, askOwner] = useState(false);
   const [notify, alerts] = useState(false);
@@ -285,7 +294,12 @@ export function VisitRequest({
   const [review, show] = useState<Review>();
   const [notice, tell] = useState('');
   const [seconds, tick] = useState(0);
+  function clearApproval() {
+    window.clearTimeout(approval.current?.timer);
+    approval.current = undefined;
+  }
   function stop(message: string) {
+    clearApproval();
     pending.current = undefined;
     clearLink();
     identify(undefined);
@@ -299,6 +313,7 @@ export function VisitRequest({
   }
   useEffect(
     () => () => {
+      clearApproval();
       current.current?.abort();
       operation.current?.abort();
       busy(false);
@@ -355,7 +370,46 @@ export function VisitRequest({
       clearAlert();
     };
   }, [review, notify]);
-  async function choose(action: Choice, onTV = false) {
+  // The private owner chooses one person. Until a fresh press on this
+  // display, do not ring, contact the meeting server or gather routes.
+  function prepareTV() {
+    if (current.current || pending.current || approval.current || !canStart())
+      return;
+    let view: Display;
+    try {
+      view = openScreen();
+    } catch {
+      tell('TV window blocked. No request sent.');
+      return;
+    }
+    approval.current = {
+      display: view,
+      expires: Date.now() + 60000,
+      until: performance.now() + 60000,
+      timer: window.setTimeout(() => {
+        if (approval.current?.display === view) stop('TV request expired.');
+      }, 60000),
+    };
+    tell('');
+    setDisplay(view);
+    busy(true);
+    change('prepare');
+  }
+
+  function ringFromTV() {
+    const allowed = approval.current;
+    if (!allowed || allowed.display !== display) return;
+    clearApproval();
+    if (
+      !isOpen(allowed.display) ||
+      Date.now() >= allowed.expires ||
+      performance.now() >= allowed.until
+    )
+      return stop('TV request expired.');
+    void choose('ask');
+  }
+
+  async function choose(action: Choice) {
     if (
       current.current ||
       pending.current !== review ||
@@ -365,16 +419,6 @@ export function VisitRequest({
     pending.current = undefined;
     if (review && Date.now() >= review.expires)
       return stop('Visit request expired.');
-    if (action === 'ask' && onTV) {
-      // Open during the owner's click. Do not ring if no separate display
-      // could be prepared. GardenVisit closes it on failure or cancellation.
-      try {
-        setDisplay(openScreen());
-      } catch {
-        tell('TV window blocked. No request sent.');
-        return;
-      }
-    }
     if (action === 'decline') closeTV();
     const id =
       action === 'wait' ? crypto.randomUUID().replaceAll('-', '') : undefined;
@@ -400,6 +444,10 @@ export function VisitRequest({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      // The TV can disappear without pagehide just before the signed reply.
+      // Check now, before starting a peer, even if the monitor has not run.
+      if (action === 'ask' && display && !isOpen(display))
+        return stop('Request stopped.');
       if ('review' in result) {
         current.current = null;
         pending.current = result;
@@ -517,6 +565,35 @@ export function VisitRequest({
         <button onClick={() => void choose('accept')}>Accept visit</button>
       </>
     );
+  if (phase === 'prepare' || (phase === 'ask' && display)) {
+    const preparing = phase === 'prepare';
+    const cancel = () => stop('Request stopped.');
+    return (
+      <>
+        <p role="status">
+          {preparing ? 'Ready to visit ' : 'Asking '}
+          <bdi>{contact.name}</bdi>
+          {preparing ? '.' : '…'}
+        </p>
+        <p>
+          {preparing
+            ? 'Move the window to your extended TV. Choose Ring now there within one minute. Nothing has been sent.'
+            : 'Compare numbers and approve the microphone or camera here.'}
+        </p>
+        {display && (
+          <VisitScreen
+            view={display}
+            stage={preparing ? 'prepared' : 'asking'}
+            ring={preparing ? ringFromTV : undefined}
+            close={cancel}
+          />
+        )}
+        <button type="button" autoFocus onClick={cancel}>
+          Cancel request
+        </button>
+      </>
+    );
+  }
   if (phase)
     return (
       <>
@@ -528,24 +605,12 @@ export function VisitRequest({
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
-        {display && phase === 'ask' && (
-          <p>
-            Move the call window to your extended TV. Compare numbers and
-            approve the microphone or camera here.
-          </p>
-        )}
         {linkControls ||
           (display ? (
             <>
               <VisitScreen
                 view={display}
-                stage={
-                  phase === 'wait'
-                    ? 'waiting'
-                    : phase === 'ask'
-                      ? 'asking'
-                      : 'connecting'
-                }
+                stage={phase === 'wait' ? 'waiting' : 'connecting'}
                 close={closeTV}
               />
               <button type="button" onClick={closeTV}>
@@ -619,9 +684,7 @@ export function VisitRequest({
       </p>
       <button onClick={() => void choose('wait')}>Allow one request</button>
       <button onClick={() => void choose('ask')}>Ask to visit</button>
-      <button onClick={() => void choose('ask', true)}>
-        Ask to visit on TV
-      </button>
+      <button onClick={prepareTV}>Ask to visit on TV</button>
       {notice && <p role="status">{notice}</p>}
     </>
   );

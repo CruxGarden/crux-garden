@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Ring now](apps/home-desktop/README.md#ask-to-visit).** Choose a saved person privately and let the caller press Ring now on an extended TV within one minute. Back stops a pending request. Losing the TV during a reply no longer starts a peer. Both Homes still require personal browsers and owner approval. Also fixed Jellyfin approval progress on short TVs and Android Calendar refresh during a timer deadline. Branch only.
+
 **December 24 · [Home MVP completion plan](ROADMAP.md#home-mvp-completion-plan).** First finish the family call from the couch. Both households can now [use an extended TV](apps/home-desktop/README.md#ask-to-visit) from a saved-contact request through hang-up. Each owner keeps approval on the private computer. The installed TV app is still open work. Branch only.
 
 **December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
@@ -1990,6 +1992,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · One owner-selected person, one remote press.** In the [personal browser](apps/home-web/src/VisitContacts.tsx), Ask to visit on TV prepares the connected window without contacting the meeting server. Ring now consumes that permission, subject to a one-minute deadline on both clocks. Back or closing the caller display before a response aborts the local request. A remote that already saw a request may still see its prompt. Existing receipt verification, private number comparison and individual media approval remain. The receiving TV still has its separate wait and review behavior.
+
+**Tests.** The [two-Home check](tools/home-runtime/peer-contacts.test.cjs) first reproduced immediate sending and then a missed cancellation if the display disappeared in the same turn as a reply. Verify the exact window and document again before starting a peer. Owner cancellation, sleep, Back, stale reply and lost surface now pass. Fresh Node 22 root verify, focused strict TypeScript, 89 Home runtime tests, 38 desktop Python checks, 13/13 strict Parity web visits, five TV and media checks and five local TURN cases passed. No real devices, remote network or public release.
+
+**In parallel.** The [Jellyfin panel](apps/home-desktop/garden-view/CompanionPanel.qml) keeps the check progress visible at 224 × 160 and lets Down from Back reach it without activating OK. Three regressions reproduced. The offscreen Qt suite passed 297/297. [Android Calendar](apps/home-android/trial/CalendarPanel.kt) keeps the original deadline when Refresh replaces an automatic read. A timeout permits one fresh read in the existing recovery window. A disposable API 35 emulator passed eight scenarios including denial and a second timeout. Three Kotlin checks, strict Calendar logic and API 35 compilation passed with an existing IP_ADDRESS warning. Open Calendar only.
+
+**Next.** AC-garden-visits-2 remains open. Move beyond the connected window by testing the same one-person choice in a separate client with no opener, account or owner credential. Reuse the [one-time link](apps/home-desktop/garden-view/visit-display.cjs) boundary with a separate outgoing purpose, recheck revocation and abort a held ring. Leave personal Visit disabled on shared profiles. The [TV session check](tools/home-runtime/home.test.cjs) confirms even a valid shell credential cannot access personal contact, history or file endpoints.
 
 **December 24 · Both ends of the call.** Caller opens **Ask to visit on TV** after choosing one saved person with Meet now. Open the uncredentialed window before sending the request. If blocked, stay in the private chooser. Decline closes both TVs. Closing just the display while asking leaves the private request active. On acceptance, owners verify numbers privately, a viewer requests video, one owner approves and the other answers audio only. Ending from the receiving TV closes both windows and returns to private chat.
 

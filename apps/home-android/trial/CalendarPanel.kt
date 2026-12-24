@@ -92,6 +92,7 @@ internal class CalendarPanel(
     private var drawnDay: LocalDate? = null
     private var drawnZone: ZoneId? = null
     private var poll: Runnable? = null
+    private var scheduledRead: CalendarPoll? = null
     // Only advance visible labels locally. The owner decides when a timer is due.
     private val countdown = object : Runnable {
         override fun run() {
@@ -126,9 +127,9 @@ internal class CalendarPanel(
     }
 
     override fun refreshData() {
-        // Refresh replaces the scheduled check. Keep its deadline for
-        // one recovery read if Home times out after the deadline.
-        request(scheduled = calendarPoll(System.currentTimeMillis(), pendingDeadlines()))
+        // A manual refresh can supersede an in-flight deadline read.
+        // Recomputing from the phone's clock would drop the elapsed timer.
+        request(scheduled = scheduledRead)
     }
 
     override val hasDialog get() = dialogs.any { it.isShowing }
@@ -161,6 +162,7 @@ internal class CalendarPanel(
         dialogs.toList().forEach { it.dismiss() }
         dialogs.clear()
         agenda = null
+        scheduledRead = null
         unconfirmed = null
         showRecovery()
         timelineFilter.text = ""
@@ -220,6 +222,7 @@ internal class CalendarPanel(
     private fun schedulePoll(requestStartedAt: Long) {
         if (!active || agenda == null) return
         val next = calendarPoll(System.currentTimeMillis(), pendingDeadlines(), requestStartedAt)
+        scheduledRead = next
         poll = Runnable { request(background = true, scheduled = next) }.also { postDelayed(it, next.delay) }
     }
 
@@ -330,6 +333,7 @@ internal class CalendarPanel(
                     }
                     fun mayRetry() = scheduled?.mayRetry(op, error, System.currentTimeMillis(), pendingDeadlines()) == true
                     if (mayRetry()) {
+                        scheduledRead = null
                         // A new request or focus loss cancels this ticket. The
                         // retry sends a fresh list with no second retry budget.
                         poll = Runnable {
