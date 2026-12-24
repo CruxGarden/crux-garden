@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -83,6 +83,8 @@ const groups = [...result.stdout.matchAll(/^# VISIT_GROUPS (.+)$/gm)];
 if (groups.length !== 1) throw Error('Missing private group result');
 const review = [...result.stdout.matchAll(/^# VISIT_REVIEW (.+)$/gm)];
 if (review.length !== 1) throw Error('Missing private group review result');
+const chat = [...result.stdout.matchAll(/^# VISIT_CHAT (.+)$/gm)];
+if (chat.length !== 1) throw Error('Missing group chat result');
 process.stdout.write(
   JSON.stringify({
     direct: JSON.parse(samples[0][1]),
@@ -90,5 +92,6 @@ process.stdout.write(
     'tv-link': JSON.parse(link[0][1]),
     groups: JSON.parse(groups[0][1]),
     review: JSON.parse(review[0][1]),
+    chat: JSON.parse(chat[0][1]),
   }),
 );

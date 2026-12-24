@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Pending launcher checks.** Right, Select or Down from the last launcher can reach a read-only status while Home checks an app. Up reaches Back. A delayed reply must never turn a held OK into Open or Install. Move deliberately to the action after the result appears. See [controller regressions](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Returning during installation.** When a pending installation in another launcher takes focus on reopening Games, preserve the running game separately for its own launcher. On the next manual scan in that launcher, match by game ID. Never start a scan or game automatically. Closing the panel, opening another app or removing the launcher clears this temporary selection. See the [controller tests](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 24 · Resume after browsing Home.** On TV, keep the running Steam or Heroic game ID when leaving the launcher panel and opening it again. After Resume and exit, restore that game on the next manual scan of the same launcher. If the game is gone, leave OK inactive until the viewer chooses a game. [Controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover identical titles, a changed library and switching launchers.

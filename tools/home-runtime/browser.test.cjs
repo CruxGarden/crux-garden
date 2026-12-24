@@ -2645,8 +2645,7 @@ async function audibleCalendar(t) {
   return { first, home, calendar, sound };
 }
 
-test('Calendar sound follows a short remote timer when its pending reply arrives late', async (t) => {
-  const { first, home } = await audibleCalendar(t);
+async function hideCalendar(first) {
   const hidden = first.waitForResponse((r) =>
     r.url().endsWith('/api/agenda') && r.request().postDataJSON().op === 'tick',
   );
@@ -2655,6 +2654,71 @@ test('Calendar sound follows a short remote timer when its pending reply arrives
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await hidden;
+}
+
+test('Calendar sound recovers a lost change read before a hidden timer expires', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  await hideCalendar(first);
+
+  // No deadline is armed yet. The phone's anonymous change signal
+  // prompts a read, but its reply never reaches this tab.
+  const requests = [];
+  const snapshots = [];
+  await first.route('**/api/agenda', async (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (body.op !== 'tick') return route.continue();
+    if (requests.length === 1) return route.abort();
+    const response = await route.fetch();
+    snapshots.push(await response.json());
+    await route.fulfill({ response });
+  });
+  const { result: { items: [timer] } } = await home.navigate({
+    v: 1, op: 'household', id: 'household-502', area: 'agenda',
+    value: { op: 'timer', seconds: 3, nonce: '123-9' },
+  });
+  await first.waitForFunction(() => window.chimes === 1, null, { timeout: 6500 });
+  const delivery = { id: timer.id, at: timer.at };
+  const read = { op: 'tick', alerts: true };
+  assert.deepEqual(requests, [read, read, read, { op: 'chime', deadlines: [delivery] }]);
+  assert.deepEqual(snapshots.map((row) => row.timers), [
+    [{ ...delivery, due: false }],
+    [{ ...delivery, due: true }],
+  ]);
+  assert.equal(await first.evaluate(() => window.chimes), 1);
+});
+
+test('Calendar sound stops discovery after a second loss, refusal or mute', async (t) => {
+  const { first, home, sound } = await audibleCalendar(t);
+  await hideCalendar(first);
+  const reads = [];
+  let mode;
+  await first.route('**/api/agenda', async (route) => {
+    reads.push(route.request().postDataJSON());
+    if (mode === 'denied') return route.fulfill({ status: 403, json: {} });
+    return route.abort();
+  });
+  for (const [i, outcome] of ['lost', 'denied', 'muted'].entries()) {
+    mode = outcome;
+    reads.length = 0;
+    const received = first.waitForRequest((r) => r.url().endsWith('/api/agenda'));
+    await home.navigate({
+      v: 1, op: 'household', id: 'household-' + (510 + i), area: 'agenda',
+      value: { op: 'timer', seconds: 60, nonce: '123-' + i },
+    });
+    await received;
+    if (mode === 'muted') await sound(first).click();
+    // Leave time for an unwanted extra attempt after the last failure.
+    await first.waitForTimeout(mode === 'lost' ? 2500 : 1500);
+    const read = { op: 'tick', alerts: true };
+    assert.deepEqual(reads, mode === 'lost' ? [read, read] : [read], mode);
+  }
+  assert.equal(await first.evaluate(() => window.chimes), 0);
+});
+
+test('Calendar sound follows a short remote timer when its pending reply arrives late', async (t) => {
+  const { first, home } = await audibleCalendar(t);
+  await hideCalendar(first);
   const claims = [];
   const reads = [];
   let earlyClaims;

@@ -1,0 +1,293 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useFamilyRelay } from './FamilyRelay';
+import { codeLimit, messageLimit } from './gardenPeer';
+import { SaveVisit, type Line } from './VisitHistory';
+import { GroupRoom, type RoomPlan } from './groupRoom';
+
+export function PrivateCode({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  const [notice, show] = useState('');
+  return (
+    <div>
+      <label>
+        {label}
+        <textarea
+          readOnly
+          spellCheck={false}
+          rows={2}
+          onFocus={(e) => e.currentTarget.select()}
+          value={value}
+        />
+      </label>
+      <button
+        type="button"
+        aria-label={'Copy ' + label}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            show('Copied');
+          } catch {
+            show('Select the code to copy it manually.');
+          }
+        }}
+      >
+        Copy
+      </button>
+      <span role="status">{notice}</span>
+    </div>
+  );
+}
+
+function Paste({
+  label,
+  action,
+  submit,
+}: {
+  label: string;
+  action: string;
+  submit: (text: string) => void | false;
+}) {
+  const [value, edit] = useState('');
+  const [busy, wait] = useState(false);
+  return busy ? (
+    <p role="status">Connecting…</p>
+  ) : (
+    <>
+      <label>
+        {label}
+        <textarea
+          spellCheck={false}
+          autoComplete="off"
+          rows={2}
+          maxLength={codeLimit}
+          value={value}
+          onChange={(e) => edit(e.target.value)}
+        />
+      </label>
+      <button
+        disabled={!value.trim()}
+        onClick={() => {
+          if (submit(value) !== false) wait(true);
+        }}
+      >
+        {action}
+      </button>
+    </>
+  );
+}
+
+export function GroupChat({
+  token,
+  plan,
+  onEnter,
+}: {
+  token: string;
+  plan: RoomPlan;
+  onEnter: () => void;
+}) {
+  const [started, begin] = useState(false);
+  const [codes, setCodes] = useState<Record<number, string>>({});
+  const [connected, join] = useState<number[]>([]);
+  const [ready, start] = useState(false);
+  const [problem, fail] = useState('');
+  const [draft, edit] = useState('');
+  const [lines, record] = useState<Line[]>([]);
+  const room = useRef<GroupRoom | null>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const host = plan.seat === 0;
+  const family = useFamilyRelay(true);
+  const [missing, warn] = useState(false);
+
+  useEffect(() => () => room.current?.close(), []);
+  useLayoutEffect(() => {
+    if (started) title.current?.focus();
+  }, [started, ready, problem]);
+  useLayoutEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [lines]);
+
+  function connect(offer?: string) {
+    if (room.current) return;
+    const relay = family.read();
+    if (relay === null) {
+      warn(true);
+      return false as const;
+    }
+    begin(true);
+    onEnter();
+    room.current = new GroupRoom(
+      token,
+      plan,
+      {
+        code: (seat, value) => setCodes((prev) => ({ ...prev, [seat]: value })),
+        joined: (seat) => join((prev) => [...prev, seat]),
+        ready: () => {
+          setCodes({});
+          start(true);
+        },
+        line: ({ seat, text }) => {
+          const line = {
+            mine: seat === plan.seat,
+            alias: plan.names[seat],
+            body: text,
+            at: Date.now(),
+          };
+          record((prev) => [...prev.slice(-99), line]);
+        },
+        ended: (reason) => {
+          edit('');
+          record([]);
+          setCodes({});
+          fail(reason);
+        },
+      },
+      relay,
+    );
+    void room.current.open(offer);
+  }
+  return (
+    <>
+      <h3 tabIndex={-1} ref={title}>
+        Group chat
+      </h3>
+      {problem ? (
+        <p role="alert">{problem}</p>
+      ) : (
+        <>
+          <p>
+            {plan.names
+              .map((n, i) => (i === plan.seat ? n + ' (you)' : n))
+              .join(' · ')}
+          </p>
+          {!started ? (
+            <>
+              <p>
+                Text only.{' '}
+                {host
+                  ? 'Your Home will forward messages to everyone.'
+                  : 'The organizer reads and forwards every message.'}{' '}
+                Codes can reveal network addresses. Share them privately. No
+                microphone or camera. Anyone can save a copy on their Home.
+                Leaving ends chat for everyone.
+              </p>
+              <p>
+                Connect everyone by{' '}
+                {new Date(plan.expires).toLocaleTimeString()}.
+              </p>
+              {family.fields}
+              {missing && family.useRelay && (
+                <p role="alert">
+                  Enter your family relay address, user and password.
+                </p>
+              )}
+              {host ? (
+                <button onClick={() => connect()}>
+                  {family.useRelay ? 'Host via relay' : 'Host direct chat'}
+                </button>
+              ) : (
+                <Paste
+                  label="Chat invitation"
+                  action={
+                    family.useRelay ? 'Join via relay' : 'Join direct chat'
+                  }
+                  submit={connect}
+                />
+              )}
+            </>
+          ) : !ready ? (
+            host ? (
+              <>
+                <p>
+                  Send each chat code privately. Paste the matching reply below
+                  it. Chat opens when everyone connects.
+                </p>
+                {plan.names.slice(1).map((name, i) => (
+                  <div key={i}>
+                    {connected.includes(i + 1) ? (
+                      <p>{name} connected</p>
+                    ) : codes[i + 1] ? (
+                      <>
+                        <PrivateCode
+                          label={'Chat invitation for ' + name}
+                          value={codes[i + 1]!}
+                        />
+                        <Paste
+                          label={'Chat reply from ' + name}
+                          action={'Connect ' + name}
+                          submit={(value) =>
+                            void room.current?.admit(i + 1, value)
+                          }
+                        />
+                      </>
+                    ) : (
+                      <p>Preparing a code for {name}…</p>
+                    )}
+                  </div>
+                ))}
+              </>
+            ) : connected.includes(0) ? (
+              <p role="status">Waiting for everyone to connect…</p>
+            ) : codes[0] ? (
+              <>
+                <p>Send your chat reply privately to the organizer.</p>
+                <PrivateCode label="Your chat reply" value={codes[0]} />
+              </>
+            ) : (
+              <p role="status">Checking the invitation…</p>
+            )
+          ) : (
+            <>
+              <p role="status">
+                Everyone is connected.{' '}
+                {family.useRelay ? 'Family relay.' : 'Direct.'} Only the last
+                100 messages appear. Save a copy here before anyone leaves.
+              </p>
+              <div
+                ref={log}
+                role="log"
+                aria-label="Group messages"
+                tabIndex={0}
+              >
+                {lines.map(({ mine, alias, body }, i) => (
+                  <div key={i} className={mine ? 'mine' : ''}>
+                    <strong>{alias}</strong> <bdi>{body}</bdi>
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (draft.trim()) {
+                    room.current?.send(draft);
+                    edit('');
+                  }
+                }}
+              >
+                <label>
+                  Message everyone
+                  <textarea
+                    autoComplete="off"
+                    rows={2}
+                    maxLength={messageLimit}
+                    value={draft}
+                    onChange={(e) => edit(e.target.value)}
+                  />
+                </label>
+                <button type="submit" disabled={!draft.trim()}>
+                  Send to group
+                </button>
+              </form>
+              <SaveVisit token={token} lines={lines} />
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}

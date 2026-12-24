@@ -417,3 +417,330 @@ test('saved contact and one-to-one visit proofs still work and cannot substitute
   for (const { proof } of [contact, seal])
     assert.equal(collect(owner, review, pack([1, true, proof]))[0], 403);
 });
+
+const digest = (text) =>
+  require('node:crypto').createHash('sha256').update(text).digest('hex');
+function room(t) {
+  const base = fixture(t);
+  const { owner, guests, begin } = base;
+  function prepare(approvals = guests.length) {
+    const review = begin();
+    const votes = guests.map((guest, index) => {
+      const code = review.invitations[index];
+      ok(inspect(guest, code));
+      return ok(answer(guest, code)).reply;
+    });
+    for (const reply of votes.slice(0, approvals))
+      ok(collect(owner, review, reply));
+    function seat(number = 1) {
+      const guest = guests[number - 1];
+      const host = { review: review.review, seat: number };
+      const person = { code: review.invitations[number - 1], id: guest.id };
+      const offer = digest('group offer payload ' + number);
+      const response = digest('group answer payload ' + number);
+      return {
+        offer: (data = {}) =>
+          owner.run({ op: 'offerRoom', ...host, offer, ...data }),
+        check: (proof, data = {}) =>
+          guest.run({ op: 'checkRoom', ...person, offer, proof, ...data }),
+        reply: (proof, data = {}) =>
+          guest.run({
+            op: 'answerRoom',
+            ...person,
+            offer,
+            proof,
+            answer: response,
+            ...data,
+          }),
+        admit: (proof, data = {}) =>
+          owner.run({
+            op: 'admitRoom',
+            ...host,
+            answer: response,
+            proof,
+            ...data,
+          }),
+      };
+    }
+    return { review, seat, votes };
+  }
+  return { ...base, prepare };
+}
+
+test('group text requires a unanimous review then a single checked offer and answer for every seat', (t) => {
+  const { owner, prepare } = room(t);
+  const { review, seat, votes } = prepare(1);
+  assert.equal(seat().offer()[0], 409);
+  assert.equal(ok(collect(owner, review, votes[1])).state, 'ready');
+  for (const i of [2, 1]) {
+    const peer = seat(i);
+    const invitation = ok(peer.offer());
+    assert.match(invitation.proof, /^[a-zA-Z0-9_-]{86}$/);
+    assert.equal(peer.offer()[0], 409);
+    assert.equal(peer.reply(invitation.proof)[0], 409);
+    assert.deepEqual(ok(peer.check(invitation.proof)), { ok: true });
+    assert.equal(peer.check(invitation.proof)[0], 409);
+    const response = ok(peer.reply(invitation.proof));
+    assert.match(response.proof, /^[a-zA-Z0-9_-]{86}$/);
+    assert.equal(peer.reply(invitation.proof)[0], 409);
+    assert.deepEqual(ok(peer.admit(response.proof)), { ok: true });
+    assert.equal(peer.admit(response.proof)[0], 409);
+  }
+  ok(cancel(owner, review));
+  assert.equal(seat().offer()[0], 410);
+});
+
+test('room proofs are specific to the approved seat, both exact descriptions and one review', (t) => {
+  const { prepare } = room(t);
+  const first = prepare(),
+    second = prepare();
+  const seat = first.seat(),
+    other = first.seat(2),
+    next = second.seat();
+  const invitation = ok(seat.offer()).proof;
+  assert.equal(other.check(invitation)[0], 403);
+  assert.equal(next.check(invitation)[0], 403);
+  assert.equal(seat.check(invitation, { offer: digest('edited') })[0], 403);
+  assert.equal(seat.check(decode(first.review.invitations[0])[4])[0], 403);
+  ok(seat.check(invitation));
+  assert.notEqual(seat.reply(invitation, { offer: digest('edited') })[0], 200);
+  assert.notEqual(seat.reply(decode(first.review.invitations[0])[4])[0], 200);
+  const response = ok(seat.reply(invitation)).proof;
+  const challenge = ok(next.offer()).proof;
+  assert.notEqual(challenge, invitation);
+  ok(next.check(challenge));
+  assert.equal(next.admit(response)[0], 403);
+  ok(other.offer());
+  assert.equal(other.admit(response)[0], 403);
+  assert.equal(seat.admit(invitation)[0], 403);
+  assert.equal(seat.admit(response, { answer: digest('edited') })[0], 403);
+  ok(seat.admit(response));
+});
+
+test('room setup refuses unknown seats, raw codes, other permissions and hash substitutions', (t) => {
+  const { prepare } = room(t);
+  const { seat } = prepare();
+  const peer = seat();
+  for (const value of [0, 3, 1.5, '1', null])
+    assert.equal(peer.offer({ seat: value })[0], 400);
+  const values = [
+    'group offer payload',
+    '0'.repeat(63),
+    'A'.repeat(64),
+    null,
+    [digest('A')],
+  ];
+  for (const offer of values) assert.equal(peer.offer({ offer })[0], 400);
+  assert.equal(peer.offer({ media: true })[0], 400);
+  const { proof } = ok(peer.offer());
+  assert.equal(
+    seat(2).offer({ offer: digest('group offer payload 1') })[0],
+    409,
+  );
+  assert.equal(peer.check(proof, { files: true })[0], 400);
+  for (const offer of values)
+    assert.equal(peer.check(proof, { offer })[0], 400);
+  for (const invalid of [null, '', proof + '='])
+    assert.equal(peer.check(invalid)[0], 400);
+  ok(peer.check(proof));
+  assert.equal(peer.reply(proof, { call: true })[0], 400);
+  for (const answer of [...values, digest('group offer payload 1')])
+    assert.equal(peer.reply(proof, { answer })[0], 400);
+  const response = ok(peer.reply(proof));
+  assert.equal(peer.admit(response.proof, { ring: true })[0], 400);
+  for (const answer of values)
+    assert.equal(peer.admit(response.proof, { answer })[0], 400);
+  ok(peer.admit(response.proof));
+});
+
+test('decline and restart cannot reactivate an earlier text proof for the same invitation', (t) => {
+  const {
+    prepare,
+    owner,
+    guests: [guest],
+  } = room(t);
+  const { seat, review, votes } = prepare();
+  const peer = seat();
+  const { proof } = ok(peer.offer());
+  const code = review.invitations[0];
+  guest.run = guest.restart();
+  assert.equal(peer.check(proof)[0], 410);
+  ok(inspect(guest, code));
+  assert.equal(peer.check(proof)[0], 403);
+  ok(answer(guest, code, false));
+  assert.equal(peer.check(proof)[0], 403);
+  guest.run = guest.restart();
+  ok(inspect(guest, code));
+  const { reply } = ok(answer(guest, code));
+  assert.notEqual(reply, votes[0]);
+  assert.equal(peer.check(proof)[0], 403);
+  assert.equal(collect(owner, review, reply)[0], 410);
+  owner.run = owner.restart();
+  assert.equal(peer.admit(proof)[0], 410);
+  assert.equal(seat(2).offer()[0], 410);
+});
+
+test('a changed decision or fresh nonce cannot be spliced into a consent reply', (t) => {
+  const { prepare, owner } = room(t);
+  const { seat, review, votes } = prepare(1);
+  const [place, accept, proof, nonce] = decode(votes[1]);
+  for (const changed of [
+    [place, !accept, proof, nonce],
+    [place, accept, proof, randomBytes(16).toString('hex')],
+  ]) {
+    assert.equal(collect(owner, review, pack(changed))[0], 403);
+    assert.equal(seat().offer()[0], 409);
+  }
+  assert.equal(ok(collect(owner, review, votes[1])).state, 'ready');
+});
+
+test('pending admissions die with cancellation, group removal, or forgetting any member', (t) => {
+  for (const action of ['cancel', 'group', 'forget', 'guest']) {
+    const { prepare, owner, guests, group } = room(t);
+    const { seat, review } = prepare();
+    const peer = seat();
+    const { proof } = ok(peer.offer());
+    ok(peer.check(proof));
+    if (action === 'guest') {
+      ok(guests[0].run({ op: 'forget', id: guests[0].id }));
+      assert.equal(peer.reply(proof)[0], 410);
+      continue;
+    }
+    const response = ok(peer.reply(proof));
+    if (action === 'cancel') ok(cancel(owner, review));
+    if (action === 'group') ok(owner.run({ op: 'removeGroup', id: group.id }));
+    if (action === 'forget')
+      ok(owner.run({ op: 'forget', id: guests[1].contact }));
+    assert.equal(peer.admit(response.proof)[0], 410);
+    assert.equal(seat(2).offer()[0], 410);
+  }
+});
+
+test('changing any saved relationship during a room handshake invalidates the affected review', (t) => {
+  const { prepare, owner, guests } = room(t);
+  function replace(home, id) {
+    const file = join(home.root, 'visit-contacts', id);
+    const original = fs.readFileSync(file, 'utf8');
+    const item = JSON.parse(original);
+    item.peer = randomBytes(32).toString('base64url');
+    fs.writeFileSync(file, JSON.stringify(item));
+    return () => fs.writeFileSync(file, original);
+  }
+  const peer = prepare().seat();
+  const { proof } = ok(peer.offer());
+  ok(peer.check(proof));
+  const guest = guests[0];
+  const restoreGuest = replace(guest, guest.id);
+  assert.equal(peer.reply(proof)[0], 410);
+  restoreGuest();
+  assert.equal(peer.reply(proof)[0], 410);
+  const next = prepare().seat();
+  const invitation = ok(next.offer()).proof;
+  ok(next.check(invitation));
+  const response = ok(next.reply(invitation));
+  const restoreOwner = replace(owner, guests[1].contact);
+  assert.equal(next.admit(response.proof)[0], 410);
+  restoreOwner();
+  assert.equal(next.admit(response.proof)[0], 410);
+});
+
+test('the original review deadline bounds every setup step, including time spent reading the roster', (t) => {
+  const { prepare } = room(t);
+  t.mock.timers.enable({ apis: ['Date'], now: 1780000000000 });
+  const active = prepare().seat(),
+    checked = prepare().seat(),
+    awaiting = prepare().seat(),
+    pending = prepare().seat();
+  t.mock.timers.tick(299999);
+  const invitation = ok(active.offer()).proof;
+  ok(active.check(invitation));
+  const response = ok(active.reply(invitation));
+  const signed = ok(checked.offer()).proof;
+  ok(checked.check(signed));
+  const untouched = ok(awaiting.offer()).proof;
+  const open = fs.openSync;
+  t.mock.method(
+    fs,
+    'openSync',
+    (...args) => {
+      t.mock.timers.tick(1);
+      return open(...args);
+    },
+    { times: 1 },
+  );
+  assert.equal(active.admit(response.proof)[0], 410);
+  t.mock.timers.setTime(Date.now() - 1);
+  assert.equal(active.admit(response.proof)[0], 410);
+  t.mock.timers.tick(1);
+  assert.equal(checked.reply(signed)[0], 410);
+  assert.equal(awaiting.check(untouched)[0], 410);
+  assert.equal(pending.offer()[0], 410);
+});
+
+function admittedRoom(t) {
+  const base = room(t);
+  const { seat, review } = base.prepare();
+  const start = (data = {}) =>
+    base.owner.run({ op: 'startRoom', review: review.review, ...data });
+  function joinSeat(index) {
+    const link = seat(index);
+    const { proof } = ok(link.offer());
+    ok(link.check(proof));
+    const response = ok(link.reply(proof));
+    ok(link.admit(response.proof));
+  }
+  joinSeat(1);
+  assert.equal(start()[0], 409);
+  joinSeat(2);
+  return { ...base, start, review, seat };
+}
+
+test('after all links open, startRoom consumes the review exactly once', (t) => {
+  const { start, seat, owner, review } = admittedRoom(t);
+  assert.equal(start({ video: true })[0], 400);
+  assert.deepEqual(ok(start()), { ok: true });
+  assert.equal(start()[0], 410);
+  assert.equal(seat().offer()[0], 410);
+  assert.equal(cancel(owner, review)[0], 410);
+});
+
+test('the final start rechecks revocation, every relationship and the deadline even after all admissions', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1780000000000 });
+  for (const action of ['forget', 'remove', 'replaced', 'timeout']) {
+    const { start, group, owner, guests } = admittedRoom(t);
+    const id = guests[0].contact;
+    if (action === 'forget') ok(owner.run({ op: 'forget', id }));
+    if (action === 'remove') ok(owner.run({ op: 'removeGroup', id: group.id }));
+    if (action === 'replaced') {
+      const file = join(owner.root, 'visit-contacts', id);
+      const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+      record.peer = randomBytes(32).toString('base64url');
+      fs.writeFileSync(file, JSON.stringify(record));
+    }
+    if (action === 'timeout') t.mock.timers.tick(300000);
+    assert.equal(start()[0], 410);
+  }
+});
+
+test('changing only the route or relay selection in a payload invalidates its proof', (t) => {
+  const { prepare } = room(t);
+  const seat = prepare().seat();
+  const payload = (sdp, route = 'relay', address = 'relay-a.invalid') =>
+    digest(JSON.stringify([route, digest(address), sdp]));
+  const offer = payload('b2ZmZXI='),
+    answer = payload('YW5zd2Vy');
+  const { proof } = ok(seat.offer({ offer }));
+  for (const altered of [
+    payload('b2ZmZXI=', 'direct'),
+    payload('b2ZmZXI=', 'relay', 'relay-b.invalid'),
+  ])
+    assert.equal(seat.check(proof, { offer: altered })[0], 403);
+  ok(seat.check(proof, { offer }));
+  const response = ok(seat.reply(proof, { offer, answer }));
+  for (const altered of [
+    payload('YW5zd2Vy', 'direct'),
+    payload('YW5zd2Vy', 'relay', 'relay-b.invalid'),
+  ])
+    assert.equal(seat.admit(response.proof, { answer: altered })[0], 403);
+  ok(seat.admit(response.proof, { answer }));
+});

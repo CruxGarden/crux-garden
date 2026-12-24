@@ -84,14 +84,29 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 
 ### Review a group together
 
-Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. This checks agreement on who is in the group. It ends with a result on the organizer’s screen. It won’t ring a TV or start a call.
+Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. Check the same list together before choosing whether to [chat as a group](#chat-as-a-group). Approval alone won’t start a connection, ring a TV or turn on a microphone or camera.
 
 1. **Organizer** — Choose **Visit → Groups → Review group**. Give everyone a different alias, including yourself. Approve sharing these names and choose **Create invitations**. Send each person only their own code through a private channel. **Anyone who sees a code can read the aliases.**
 2. **Guests** — Under **Visit → Groups**, choose **I have an invitation**. Pick the organizer, paste your code and select **Check invitation**.
 3. **Everyone** — Compare all names, your assigned places and the nine digits together over a separate trusted channel. If anything differs, decline. Otherwise each guest confirms the comparison and selects **Approve group**.
 4. **Guests** — Send the reply code privately to the organizer, including when declining. **Organizer** — Paste each reply and select **Check reply**. A decline ends the review as soon as you check it.
 
-Keep the organizer’s window open. Invitations expire after five minutes. To stop early choose **Back to Groups**. Messages already sent stay with their recipients. Start again with fresh codes if needed.
+Keep everyone’s window open. You have five minutes from creating invitations to finish the review and connect all participants. Choose **Back to Groups** to stop before connecting. This cannot recall codes you’ve already shared.
+
+### Chat as a group
+
+Use the personal browser on each Home. Start with three people on the same network. The organizer reads and forwards the messages. Each person can keep their own copy.
+
+1. [Review the group together](#review-a-group-together). After approval, the organizer chooses **Host direct chat**. If you need a relay, use the option below instead.
+2. The organizer sends each person their own **Chat invitation** privately. These new codes can reveal network addresses.
+3. Guests paste that second code under **Chat invitation**, select **Join direct chat** and send **Your chat reply** privately to the organizer.
+4. The organizer pastes each reply under the matching alias and chooses **Connect** for that person. Wait for everyone to connect. Type a message and choose **Send to group**.
+5. To keep the last 100 messages and aliases, choose **Save conversation**, give the copy a name and choose **Save on this Home**. Find it later in **Visit → Saved conversations**. Anyone with access to this owner session can read it.
+6. **Leave group chat** ends this session for everyone. Losing a connection can end it too. Unsaved text clears. Begin another review to reconnect.
+
+**Across different networks** — If your family runs a TURN server, everyone must agree to use it. Before hosting or joining, open **Family relay**, choose **Use only our family relay** and enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
+
+This test covers group text. For calls or files, use [a two-person visit](#visit-family). Group calls are still a separate experiment.
 
 ### Meet now
 

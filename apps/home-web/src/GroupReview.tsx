@@ -1,3 +1,4 @@
+import { GroupChat, PrivateCode } from './GroupChat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Contact, contactRequest as request } from './VisitContacts';
 
@@ -11,39 +12,6 @@ type Result = {
   approved: number;
   state: 'waiting' | 'ready' | 'declined';
 };
-
-function PrivateCode({ label, value }: { label: string; value: string }) {
-  const [notice, show] = useState('');
-  return (
-    <div>
-      <label>
-        {label}
-        <textarea
-          readOnly
-          spellCheck={false}
-          rows={2}
-          onFocus={(e) => e.currentTarget.select()}
-          value={value}
-        />
-      </label>
-      <button
-        type="button"
-        aria-label={'Copy ' + label}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value);
-            show('Copied');
-          } catch {
-            show('Select the code to copy it manually.');
-          }
-        }}
-      >
-        Copy
-      </button>
-      <span role="status">{notice}</span>
-    </div>
-  );
-}
 
 // Each code goes to a specific saved contact. Local labels are only for the
 // owner choosing a recipient. Start every shareable alias blank.
@@ -67,6 +35,8 @@ export function GroupReview({
   const [checked, inspect] = useState<Checked>();
   const [sharing, share] = useState(false);
   const [confirmed, confirm] = useState(false);
+  const [chat, enterChat] = useState(false);
+  const [invitation, remember] = useState('');
   const [reply, answer] = useState('');
   const [approvals, record] = useState<number[]>([]);
   const [result, finish] = useState<Result['state']>('waiting');
@@ -109,7 +79,7 @@ export function GroupReview({
     };
   }, []);
   useEffect(() => {
-    if (!current || result !== 'waiting') return;
+    if (!current || result === 'declined' || chat) return;
     const check = () => {
       if (Date.now() >= current.expires) {
         expire(true);
@@ -119,7 +89,7 @@ export function GroupReview({
     check();
     const timer = window.setInterval(check, 1000);
     return () => window.clearInterval(timer);
-  }, [current, result]);
+  }, [current, result, chat]);
 
   async function act(run: () => Promise<void>) {
     if (busy || expired) return;
@@ -167,7 +137,7 @@ export function GroupReview({
       reply: text.trim(),
     });
     change('');
-    if (vote.state !== 'waiting') pending.current = undefined;
+    if (vote.state === 'declined') pending.current = undefined;
     finish(vote.state);
     if (vote.state === 'waiting')
       record((previous) => [...previous, vote.seat]);
@@ -181,6 +151,7 @@ export function GroupReview({
       accept,
     });
     change('');
+    if (accept) remember(text.trim());
     confirm(accept);
     answer(data.reply);
   }
@@ -209,7 +180,7 @@ export function GroupReview({
   return (
     <section className="visit-groups" aria-label="Group review">
       <button ref={heading} onClick={back}>
-        Back to Groups
+        {chat ? 'Leave group chat' : 'Back to Groups'}
       </button>
       {!current && (
         <p>
@@ -220,18 +191,51 @@ export function GroupReview({
       {expired ? (
         <p role="alert">Review ended. Ask for new invitations.</p>
       ) : result !== 'waiting' ? (
-        <p role="status">
-          {result === 'ready'
-            ? 'Everyone approved this list.'
-            : 'Group declined.'}
-        </p>
+        <>
+          {!chat && (
+            <p role="status">
+              {result === 'ready'
+                ? 'Everyone approved this list.'
+                : 'Group declined.'}
+            </p>
+          )}
+          {issued && result === 'ready' && (
+            <GroupChat
+              token={token}
+              plan={{
+                seat: 0,
+                review: issued.review,
+                names,
+                expires: issued.expires,
+              }}
+              onEnter={() => enterChat(true)}
+            />
+          )}
+        </>
       ) : reply ? (
         <>
-          <p>
-            Send this {confirmed ? 'approval' : 'decline'} privately to the
-            organizer before the invitation expires.
-          </p>
-          <PrivateCode label="Your group reply" value={reply} />
+          {!chat && (
+            <>
+              <p>
+                Send this {confirmed ? 'approval' : 'decline'} privately to the
+                organizer before the invitation expires.
+              </p>
+              <PrivateCode label="Your group reply" value={reply} />
+            </>
+          )}
+          {checked && confirmed && organizer && (
+            <GroupChat
+              token={token}
+              plan={{
+                seat: checked.seat,
+                id: organizer.id,
+                code: invitation,
+                names: checked.names,
+                expires: checked.expires,
+              }}
+              onEnter={() => enterChat(true)}
+            />
+          )}
         </>
       ) : current ? (
         <>

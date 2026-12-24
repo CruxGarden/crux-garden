@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Two independent browser networks with only a TCP TURN listener in common.
+# Three independent browser networks with only a TCP TURN listener in common.
 # No published ports. No device access. Only disposable Home profiles.
 set -euo pipefail
 : "${HOME_RUNTIME:?Point HOME_RUNTIME at a freshly built Home service}"
@@ -8,8 +8,8 @@ image=mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f28
 work=$(mktemp -d)
 name="cg-visit-$(node -p "require('node:crypto').randomBytes(8).toString('hex')")"
 cleanup() {
-  for id in a b turn; do docker rm -f "$name-$id" >/dev/null 2>&1 || true; done
-  for id in a b; do docker network rm "$name-$id" >/dev/null 2>&1 || true; done
+  for id in a b c turn; do docker rm -f "$name-$id" >/dev/null 2>&1 || true; done
+  for id in a b c; do docker network rm "$name-$id" >/dev/null 2>&1 || true; done
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -22,12 +22,13 @@ docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
 (cd visit-relay && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -o "$work/fixture" .)
 export CG_VISIT_FIXTURE_PASS CG_SPLIT_VISIT="$name" CG_VISIT_IMAGE="$image"
 CG_VISIT_FIXTURE_PASS=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
-for id in a b; do docker network create --internal "$name-$id" >/dev/null; done
+for id in a b c; do docker network create --internal "$name-$id" >/dev/null; done
 docker create --name "$name-turn" --read-only --cap-drop ALL \
   --network "$name-a" \
   -e CG_VISIT_FIXTURE_PASS -v "$work/fixture:/fixture:ro" \
   "$image" /fixture --isolated-tcp >/dev/null
 docker network connect "$name-b" "$name-turn"
+docker network connect "$name-c" "$name-turn"
 docker start "$name-turn" >/dev/null
 for _ in {1..100}; do
   if docker logs "$name-turn" 2>&1 | grep -q '^ready$'; then break; fi
@@ -36,3 +37,4 @@ done
 docker logs "$name-turn" 2>&1 | grep -q '^ready$' || { echo 'No test relay.' >&2; exit 1; }
 node --test --test-name-pattern 'two Homes visit' peer-visit.test.cjs
 node --test --test-name-pattern 'two personal Homes' peer-contacts.test.cjs
+node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs

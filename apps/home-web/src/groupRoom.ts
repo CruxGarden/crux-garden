@@ -1,0 +1,328 @@
+// Personal Home owns the review and signs exact descriptions. No owner
+// credential, saved label or review capability goes onto a data channel.
+import { codeLimit, gather, messageLimit, visitCode } from './gardenPeer';
+import { contactRequest } from './VisitContacts';
+
+export type RoomPlan = {
+  names: string[];
+  expires: number;
+} & ({ seat: 0; review: string } | { seat: number; id: string; code: string });
+export type RoomLine = { seat: number; text: string };
+type Link = {
+  pc: RTCPeerConnection;
+  channel: RTCDataChannel;
+  admitted: boolean;
+};
+type Update = {
+  code: (seat: number, value: string) => void;
+  joined: (seat: number) => void;
+  ready: () => void;
+  line: (line: RoomLine) => void;
+  ended: (reason: string) => void;
+};
+
+async function digest(value: string) {
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+// Only one data section and candidates for the chosen route. The room does not negotiate
+// media, import a relay or use an outside service to exchange descriptions.
+function routeSdp(sdp: string, relay: boolean) {
+  const candidates = sdp.match(/^a=candidate:.*$/gm);
+  if (
+    !sdp.startsWith('v=0\r\n') ||
+    sdp.match(/^m=\S+/gm)?.join() !== 'm=application' ||
+    !candidates?.length ||
+    candidates.some((line) => {
+      const fields = line.split(/\s+/);
+      return fields[6] !== 'typ' || fields[7] !== (relay ? 'relay' : 'host');
+    })
+  )
+    throw Error();
+  return sdp;
+}
+function unpack(raw: string) {
+  const code = visitCode(raw);
+  const [kind, payload, proof, ...extra] = code.split('.');
+  if (
+    code.length > codeLimit ||
+    kind !== 'crux-chat-1' ||
+    !payload ||
+    !proof ||
+    extra.length ||
+    !/^[A-Za-z0-9_-]{86}$/.test(proof)
+  )
+    throw Error();
+  return { payload, proof };
+}
+const valid = (text: unknown): text is string =>
+  typeof text === 'string' && text.length <= messageLimit && !!text.trim();
+
+export class GroupRoom {
+  private links = new Map<number, Link>();
+  private stopped = new AbortController();
+  private deadline: number;
+  private live = false;
+  private starting = false;
+  private route = 'direct';
+
+  constructor(
+    private token: string,
+    private plan: RoomPlan,
+    private update: Update,
+    private relay?: RTCIceServer,
+  ) {
+    this.deadline = window.setTimeout(
+      () => this.end('The group invitation expired.'),
+      Math.max(0, plan.expires - Date.now()),
+    );
+    window.addEventListener('pagehide', this.leave);
+  }
+  private leave = () => this.end();
+  close = () => {
+    if (this.stopped.signal.aborted) return;
+    this.stopped.abort();
+    window.removeEventListener('pagehide', this.leave);
+    this.relay = undefined;
+    window.clearTimeout(this.deadline);
+    for (const { pc, channel } of this.links.values()) {
+      pc.onconnectionstatechange = null;
+      channel.onclose =
+        channel.onerror =
+        channel.onopen =
+        channel.onmessage =
+          null;
+      channel.close();
+      pc.close();
+    }
+    this.links.clear();
+  };
+  private end(
+    reason = 'Someone left or lost their connection. Start a new review to chat again.',
+  ) {
+    if (this.stopped.signal.aborted) return;
+    this.close();
+    this.update.ended(reason);
+  }
+  private pending() {
+    if (
+      this.stopped.signal.aborted ||
+      this.live ||
+      Date.now() >= this.plan.expires
+    )
+      throw Error();
+  }
+  private async request<T>(body: object) {
+    this.pending();
+    const result = await contactRequest<T>(
+      this.token,
+      body,
+      this.stopped.signal,
+    );
+    this.pending();
+    return result;
+  }
+
+  // Organizer has one independent link per guest. A guest talks only to
+  // the organizer. Derive the author from that link, never guest input.
+  private link(seat: number) {
+    this.pending();
+    if (this.links.has(seat)) throw Error();
+    const pc = new RTCPeerConnection(
+      this.relay
+        ? { iceServers: [this.relay], iceTransportPolicy: 'relay' }
+        : { iceServers: [] },
+    );
+    const channel = pc.createDataChannel('group-text', {
+      negotiated: true,
+      id: 0,
+    });
+    const link = { pc, channel, admitted: false };
+    this.links.set(seat, link);
+    pc.onconnectionstatechange = () => {
+      if (['disconnected', 'failed', 'closed'].includes(pc.connectionState))
+        this.end();
+    };
+    channel.onclose = channel.onerror = () => this.end();
+    channel.onopen = () => {
+      this.update.joined(seat);
+      void this.tryStart();
+    };
+    channel.onmessage = ({ data }) => {
+      try {
+        if (typeof data !== 'string' || data.length > messageLimit * 6 + 32)
+          throw Error();
+        if (!this.live) {
+          this.pending();
+          if (seat !== 0 || data !== 'ready' || !link.admitted) throw Error();
+          this.start();
+        } else if (seat !== 0) {
+          if (!valid(data)) throw Error();
+          this.broadcast({ seat, text: data });
+        } else {
+          const line = JSON.parse(data);
+          if (
+            !Number.isInteger(line.seat) ||
+            line.seat < 0 ||
+            line.seat >= this.plan.names.length ||
+            !valid(line.text)
+          )
+            throw Error();
+          this.update.line({ seat: line.seat, text: line.text });
+        }
+      } catch {
+        this.end();
+      }
+    };
+    return link;
+  }
+  private description(payload: string) {
+    const data = JSON.parse(atob(payload));
+    if (
+      !Array.isArray(data) ||
+      data.length !== 2 ||
+      data[0] !== this.route ||
+      typeof data[1] !== 'string'
+    )
+      throw Error();
+    return routeSdp(data[1], !!this.relay);
+  }
+  private async local(pc: RTCPeerConnection) {
+    await pc.setLocalDescription();
+    await gather(pc);
+    this.pending();
+    const payload = btoa(
+      JSON.stringify([
+        this.route,
+        routeSdp(pc.localDescription!.sdp, !!this.relay),
+      ]),
+    );
+    if (payload.length > codeLimit - 128) throw Error();
+    return payload;
+  }
+  async open(code?: string) {
+    try {
+      if (this.relay)
+        this.route = await digest(JSON.stringify(this.relay.urls));
+      if ('review' in this.plan) {
+        const { review, names } = this.plan;
+        await Promise.all(
+          names.slice(1).map(async (_, i) => {
+            const seat = i + 1;
+            const payload = await this.local(this.link(seat).pc);
+            const { proof } = await this.request<{ proof: string }>({
+              op: 'offerRoom',
+              review,
+              seat,
+              offer: await digest(payload),
+            });
+            this.update.code(seat, 'crux-chat-1.' + payload + '.' + proof);
+          }),
+        );
+      } else {
+        const { payload, proof } = unpack(code ?? '');
+        const request = {
+          id: this.plan.id,
+          code: this.plan.code,
+          offer: await digest(payload),
+          proof,
+        };
+        await this.request({ op: 'checkRoom', ...request });
+        const offer = this.description(payload);
+        const link = this.link(0);
+        await link.pc.setRemoteDescription({ type: 'offer', sdp: offer });
+        const answer = await this.local(link.pc);
+        const signed = await this.request<{ proof: string }>({
+          op: 'answerRoom',
+          ...request,
+          answer: await digest(answer),
+        });
+        link.admitted = true;
+        this.update.code(0, 'crux-chat-1.' + answer + '.' + signed.proof);
+      }
+    } catch {
+      this.end(
+        'Couldn’t verify or reach the group. Check that everyone chose the same route and start a new review.',
+      );
+    }
+  }
+  async admit(seat: number, code: string) {
+    try {
+      if (!('review' in this.plan)) throw Error();
+      const link = this.links.get(seat);
+      if (!link || link.admitted) throw Error();
+      const { payload, proof } = unpack(code);
+      await this.request({
+        op: 'admitRoom',
+        review: this.plan.review,
+        seat,
+        answer: await digest(payload),
+        proof,
+      });
+      await link.pc.setRemoteDescription({
+        type: 'answer',
+        sdp: this.description(payload),
+      });
+      this.pending();
+      link.admitted = true;
+      void this.tryStart();
+    } catch {
+      this.end(
+        'Couldn’t verify this reply. Start a fresh review with everyone.',
+      );
+    }
+  }
+  private async tryStart() {
+    if (
+      !('review' in this.plan) ||
+      this.starting ||
+      this.live ||
+      this.links.size !== this.plan.names.length - 1
+    )
+      return;
+    for (const { admitted, channel } of this.links.values())
+      if (!admitted || channel.readyState !== 'open') return;
+    try {
+      this.starting = true;
+      await this.request({ op: 'startRoom', review: this.plan.review });
+      for (const { channel } of this.links.values())
+        this.write(channel, 'ready');
+      this.start();
+    } catch {
+      this.end();
+    }
+  }
+  private start() {
+    this.live = true;
+    this.relay = undefined;
+    window.clearTimeout(this.deadline);
+    this.update.ready();
+  }
+  private write(channel: RTCDataChannel, data: string) {
+    if (channel.readyState !== 'open' || channel.bufferedAmount > 65536)
+      throw Error();
+    channel.send(data);
+  }
+  private broadcast(line: RoomLine) {
+    const data = JSON.stringify(line);
+    for (const { channel } of this.links.values()) this.write(channel, data);
+    this.update.line(line);
+  }
+  send(text: string) {
+    if (!this.live || !valid(text) || this.stopped.signal.aborted) return;
+    try {
+      if (this.plan.seat === 0) this.broadcast({ seat: 0, text });
+      else this.write(this.links.get(0)!.channel, text);
+    } catch {
+      this.end(
+        'The connection ended. Your last message may not have reached everyone.',
+      );
+    }
+  }
+}

@@ -336,6 +336,11 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
       'answerReview',
       'collectReview',
       'cancelReview',
+      'offerRoom',
+      'checkRoom',
+      'answerRoom',
+      'admitRoom',
+      'startRoom',
     ])
       assert.equal((await blocked.request({ op })).status, 403);
   }
@@ -2091,20 +2096,30 @@ test(
       members.push(a.id);
     }
     await host.api({ op: 'createGroup', name: 'Private family', members });
-    const browser = await visitBrowser(t);
-    t.after(() => closeVisitBrowser(browser));
+    const split = process.env.CG_SPLIT_VISIT;
+    if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
+    // Register cleanup before starting the next container. If one launch
+    // fails, there must be no browser still starting after the test ends.
+    const browsers = [];
+    for (const side of split ? ['a', 'b', 'c'] : [undefined]) {
+      const client = await visitBrowser(t, split, side);
+      t.after(() => closeVisitBrowser(client));
+      browsers.push(client);
+    }
     const errors = [];
     const button = (p, name) => p.getByRole('button', { name, exact: true });
     const click = (p, name) => button(p, name).click({ timeout: 7000 });
     let active;
     const pages = await Promise.all(
-      homes.map(async (home) => {
+      homes.map(async (home, i) => {
+        const browser = browsers[split ? i : 0];
         const p = await browser.newPage({
+          permissions: ['local-network-access'],
           viewport: { width: 375, height: 660 },
           reducedMotion: 'reduce',
           deviceScaleFactor: 0.35,
         });
-        await limitRequests(p, new URL(home.url).origin, false, errors);
+        await limitRequests(p, new URL(home.url).origin, split, errors);
         p.on('pageerror', (e) => errors.push(e.name));
         p.on('request', (r) => {
           if (new URL(r.url()).pathname !== '/api/visit-contacts') return;
@@ -2115,10 +2130,12 @@ test(
         });
         await p.addInitScript(() => {
           window.attempts = 0;
-          window.RTCPeerConnection = class {
-            constructor() {
+          window.links = [];
+          window.RTCPeerConnection = class extends RTCPeerConnection {
+            constructor(...args) {
+              super(...args);
               window.attempts++;
-              throw Error('no call');
+              window.links.push(this);
             }
           };
           navigator.mediaDevices.getUserMedia = async () => {
@@ -2233,8 +2250,201 @@ test(
             document.querySelector('dialog').clientWidth,
         ),
       );
-      await click(p, 'Back to Groups');
     }
+    const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
+    if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    async function chooseRelay(p) {
+      await p.getByText('Family relay', { exact: true }).click();
+      await p.getByLabel('Use only our family relay').check();
+      await p
+        .getByLabel('Relay address')
+        .fill('turn:' + relay + '?transport=' + (split ? 'tcp' : 'udp'));
+      await p.getByLabel('Relay user').fill('visit');
+      await p
+        .getByLabel('Relay password')
+        .fill(process.env.CG_VISIT_FIXTURE_PASS);
+    }
+    if (relay) for (const p of pages) await chooseRelay(p);
+    const attemptCount = async () =>
+      (
+        await Promise.all(pages.map((p) => p.evaluate(() => window.attempts)))
+      ).reduce((a, b) => a + b, 0);
+    const attempts = await attemptCount();
+    assert.equal(attempts, 0);
+    const field = (p, name) => p.getByRole('textbox', { name, exact: true });
+    const chatLog = (p) => p.getByRole('log', { name: 'Group messages' });
+    const join = async (p, name) => {
+      const code = await field(a, 'Chat invitation for ' + name).inputValue({
+        timeout: 10000,
+      });
+      if (relay)
+        assert.ok(
+          !atob(code.split('.')[1]).includes(process.env.CG_VISIT_FIXTURE_PASS),
+        );
+      await field(p, 'Chat invitation').fill(code);
+      await click(p, relay ? 'Join via relay' : 'Join direct chat');
+      const reply = await field(p, 'Your chat reply').inputValue({
+        timeout: 10000,
+      });
+      await field(a, 'Chat reply from ' + name).fill(reply);
+      await click(a, 'Connect ' + name);
+    };
+    await click(a, relay ? 'Host via relay' : 'Host direct chat');
+    await join(b, 'Tree');
+    await b
+      .getByText('Waiting for everyone to connect…')
+      .waitFor({ timeout: 10000 });
+    for (const p of pages) assert.equal(await chatLog(p).count(), 0);
+    await join(c, 'Sky');
+    for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
+    const messages = [
+      'Hello everyone',
+      '{"seat":0,"text":"Hello"}',
+      'Last line\n🌿',
+    ];
+    for (const [i, p] of pages.entries()) {
+      await field(p, 'Message everyone').fill(messages[i]);
+      await click(p, 'Send to group');
+      for (const other of pages) {
+        const entry = chatLog(other).locator(':scope > div').nth(i);
+        assert.equal(
+          await entry.locator('strong').textContent({ timeout: 6000 }),
+          ['River', 'Tree', 'Sky'][i],
+        );
+        assert.equal(await entry.locator('bdi').textContent(), messages[i]);
+      }
+    }
+    await field(b, 'Message everyone').fill('unfinished draft');
+    const connections = await Promise.all(
+      pages.map((p) => p.evaluate(() => window.links.length)),
+    );
+    assert.deepEqual(connections, [2, 1, 1]);
+    for (const p of pages) {
+      assert.ok(
+        await p.evaluate(() =>
+          window.links.every((pc) => pc.getTransceivers().length === 0),
+        ),
+      );
+      if (relay) {
+        const routes = await p.evaluate(() =>
+          Promise.all(
+            window.links.map(async (pc) => {
+              const stats = await pc.getStats();
+              const t = [...stats.values()].find(
+                (s) => s.selectedCandidatePairId,
+              );
+              const pair = stats.get(t.selectedCandidatePairId);
+              const local = stats.get(pair.localCandidateId);
+              const remote = stats.get(pair.remoteCandidateId);
+              return [
+                pc.getConfiguration().iceTransportPolicy,
+                local.candidateType,
+                remote.candidateType,
+                local.relayProtocol,
+              ];
+            }),
+          ),
+        );
+        for (const route of routes)
+          assert.deepEqual(route, [
+            'relay',
+            'relay',
+            'relay',
+            split ? 'tcp' : 'udp',
+          ]);
+      } else
+        assert.ok(
+          await p.evaluate(() =>
+            window.links.every(
+              (pc) => pc.getConfiguration().iceServers.length === 0,
+            ),
+          ),
+        );
+      assert.ok(
+        !(await p.locator('dialog.visit').innerText()).includes('Private'),
+      );
+    }
+    await b.getByText('Save conversation', { exact: true }).click();
+    await field(b, 'Conversation name').fill('Evening chat');
+    await click(b, 'Save on this Home');
+    await b.getByText('Conversation saved.').waitFor({ timeout: 6000 });
+    await click(c, 'Leave group chat');
+    for (const p of [a, b]) {
+      await p.getByText(/Someone left or lost/).waitFor({ timeout: 10000 });
+      assert.equal(await chatLog(p).count(), 0);
+      assert.equal(await field(p, 'Message everyone').count(), 0);
+      await click(p, 'Leave group chat');
+    }
+    for (const p of pages)
+      await p.waitForFunction(
+        () => window.links.every((pc) => pc.connectionState === 'closed'),
+        null,
+        { timeout: 5000 },
+      );
+    const closed = await attemptCount();
+    assert.equal(closed, 4);
+    // One guest chose to save locally. No other participant inherits a copy.
+    for (const p of pages) {
+      await click(p, 'Back to Visit');
+      await click(p, 'Saved conversations');
+      await click(p, 'Show saved conversations');
+      if (p === b) {
+        await click(p, 'Evening chat');
+        const saved = p.getByRole('log', { name: 'Saved messages' });
+        await saved.waitFor({ timeout: 6000 });
+        assert.deepEqual(
+          await saved.locator('[dir=auto]').allTextContents(),
+          messages,
+        );
+        assert.deepEqual(
+          (await saved.locator('small').allTextContents()).map(
+            (s) => s.split(' · ')[0],
+          ),
+          ['River', 'Tree (you)', 'Sky'],
+        );
+        b.once('dialog', (d) => d.accept());
+        await click(b, 'Delete conversation');
+      }
+      await p.getByText('No saved conversations.').waitFor({ timeout: 6000 });
+      await click(p, 'Back to visit');
+      await click(p, 'Groups');
+    }
+    // A valid offer for the wrong seat must fail before guest ICE starts.
+    const mixed = await open();
+    for (const [i, p] of [b, c].entries()) {
+      await click(p, 'I have an invitation');
+      await click(p, 'My host');
+      await collect(await answer(p, mixed[i], true));
+    }
+    // The correct guest with direct-only consent must also reject a
+    // signed relay invitation. There must be no automatic fallback.
+    if (relay) await chooseRelay(a);
+    await click(a, relay ? 'Host via relay' : 'Host direct chat');
+    if (relay) {
+      await field(c, 'Chat invitation').fill(
+        await field(a, 'Chat invitation for Sky').inputValue({
+          timeout: 10000,
+        }),
+      );
+      await click(c, 'Join direct chat');
+      await c.getByText(/Couldn’t verify or reach/).waitFor({ timeout: 6000 });
+      assert.equal(await c.evaluate(() => window.links.length), 1);
+    }
+    await field(b, 'Chat invitation').fill(
+      await field(a, 'Chat invitation for Sky').inputValue({ timeout: 10000 }),
+    );
+    await click(b, 'Join direct chat');
+    await b.getByText(/Couldn’t verify or reach/).waitFor({ timeout: 6000 });
+    const extra = await b.evaluate(() => window.links.length - 1);
+    assert.equal(extra, 0);
+    await click(a, 'Leave group chat');
+    await click(b, 'Leave group chat');
+    await click(c, relay ? 'Leave group chat' : 'Back to Groups');
+    t.diagnostic(
+      'VISIT_CHAT ' +
+        JSON.stringify({ connections, lines: messages.length, closed, extra }),
+    );
+
     const [newOak] = await open();
     await click(b, 'I have an invitation');
     await click(b, 'My host');
@@ -2276,9 +2486,7 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    let attempts = 0;
-    for (const p of pages) attempts += await p.evaluate(() => window.attempts);
-    assert.equal(attempts, 0);
+    assert.equal(await attemptCount(), 6);
     assert.deepEqual(errors, []);
     t.diagnostic(
       'VISIT_REVIEW ' +

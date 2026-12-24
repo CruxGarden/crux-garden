@@ -329,6 +329,7 @@ export function Household({ token }: { token: string }) {
         // Leave room for one retry within the 15-second chime window.
         signal: AbortSignal.timeout(quiet ? 5000 : 20000),
       });
+      if (quiet && !res.ok) return;
       const result = await res.json();
       if (
         stamp !== serial.current[target] ||
@@ -377,7 +378,18 @@ export function Household({ token }: { token: string }) {
         );
       }
       return true;
-    } catch {
+    } catch (error) {
+      // A failed transport can be retried for discovery. A refusal or a
+      // superseded response must not trigger a new request.
+      if (
+        quiet &&
+        target === 'agenda' &&
+        stamp === serial.current.agenda &&
+        snapshot > snapshots.current.observed &&
+        (error instanceof TypeError ||
+          (error instanceof DOMException && error.name === 'TimeoutError'))
+      )
+        return false;
       if (!quiet && stamp === serial.current[target])
         report(
           'Reconnect to Home and check the latest state before trying again.',
@@ -424,12 +436,30 @@ export function Household({ token }: { token: string }) {
     };
   }, [token]);
   useEffect(() => {
-    if (bell.enabled)
-      return watchCalendar(token, () => {
-        // Another client can start a timer shorter than the save timeout.
-        void checkDeadline();
-      });
-    void poll();
+    if (!bell.enabled) {
+      void poll();
+      return;
+    }
+    let retired = false;
+    let retry: number | undefined;
+    const stop = watchCalendar(token, async () => {
+      // This signal carries no deadline. Losing the discovery read could
+      // otherwise leave a short timer unarmed until the 15-second poll.
+      window.clearTimeout(retry);
+      const read = checkDeadline();
+      const sent = snapshots.current.sent;
+      const current = () =>
+        !retired && bell.active() && snapshots.current.sent === sent;
+      if ((await read) !== false || !current()) return;
+      retry = window.setTimeout(() => {
+        if (current()) void checkDeadline();
+      }, 1000);
+    });
+    return () => {
+      retired = true;
+      window.clearTimeout(retry);
+      stop();
+    };
   }, [token, bell.enabled]);
   // Tasks and events have no bell. Refresh the foreground list when one
   // comes due before the next regular poll, without changing any alert state.

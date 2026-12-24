@@ -6,7 +6,6 @@ import {
   visitCode,
   requiresContact,
   isFirstVisit,
-  relayUrls,
   messageLimit,
   type VisitEvent,
 } from './gardenPeer';
@@ -24,6 +23,7 @@ import {
 import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { watchController } from './visitController';
 import { VisitGroups } from './VisitGroups';
+import { useFamilyRelay } from './FamilyRelay';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -112,12 +112,11 @@ export function Visit({
   const [delivered, acknowledge] = useState(0);
   const [selected, select] = useState<Contact>();
   const [contactState, setContactState] = useState<ContactState>();
-  const [useRelay, enableRelay] = useState(false);
+  const family = useFamilyRelay(false);
+  const { useRelay, enableRelay } = family;
   const [interruption, announce] = useState('');
   const [route, showRoute] = useState('');
-  const url = useRef<HTMLInputElement>(null);
-  const user = useRef<HTMLInputElement>(null);
-  const password = useRef<HTMLInputElement>(null);
+
   const [failed, fail] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   function append(mine: boolean, body: string, sequence?: number) {
@@ -182,20 +181,13 @@ export function Visit({
     set({ state: 'choose' });
   }
   function relaySelection() {
-    let relay: RTCIceServer | undefined;
-    if (useRelay) {
-      const urls = relayUrls(url.current?.value.trim() || '');
-      const username = user.current?.value.trim();
-      const credential = password.current?.value;
-      if (!urls.length || !username || !credential) {
-        set({
-          state: 'error',
-          value: 'Enter a TURN address, user and password from your own relay.',
-        });
-        enableRelay(false);
-        return null;
-      }
-      relay = { urls, username, credential };
+    const relay = family.read();
+    if (relay === null) {
+      set({
+        state: 'error',
+        value: 'Enter a TURN address, user and password from your own relay.',
+      });
+      enableRelay(false);
     }
     return relay;
   }
@@ -305,7 +297,7 @@ export function Visit({
           <div hidden={requesting}>
             <p>
               {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
-                ? 'Talk, call or send a file between two Homes. Either person can save text on their own Home.'
+                ? 'Call or send a file between two Homes. Choose Groups to chat with several people. Each person can save messages on their own Home.'
                 : 'TV test · Camera and microphone are simulated. Use test messages only.'}
             </p>
             <p>
@@ -341,51 +333,7 @@ export function Visit({
                   )}
                 </>
               ))}
-            <details>
-              <summary>Family relay</summary>
-              <p>
-                For separate households, Home can try a relay you run or trust.
-                Enabling it contacts that server even if a direct route wins.
-                The server can see network addresses. For plain TURN, Home tries
-                UDP and TCP on that server unless you specify one. Secure TURN
-                stays on TLS.
-              </p>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={useRelay}
-                  onChange={(e) => enableRelay(e.target.checked)}
-                />
-                Allow a relay for this visit
-              </label>
-              {useRelay && (
-                <>
-                  <label>
-                    Relay address
-                    <input
-                      ref={url}
-                      spellCheck={false}
-                      autoComplete="off"
-                      placeholder="turns:relay.example.org:443"
-                      maxLength={300}
-                    />
-                  </label>
-                  <label>
-                    Relay user
-                    <input ref={user} autoComplete="off" maxLength={256} />
-                  </label>
-                  <label>
-                    Relay password
-                    <input
-                      ref={password}
-                      type="password"
-                      autoComplete="off"
-                      maxLength={512}
-                    />
-                  </label>
-                </>
-              )}
-            </details>
+            {family.fields}
             {selected?.meeting && !removing && !code && (
               <>
                 <p>

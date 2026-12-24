@@ -1110,6 +1110,69 @@ Item {
             compare(session.launches,0)
             compare(session.resumptions,0)
         }
+        function test_tvLauncherCheck_data() {
+            return [{tag:"Right then Up before deployment",id:"steam",key:Qt.Key_Right,up:true,result:"ready"},
+                    {tag:"Down then Back",id:"retroarch",key:Qt.Key_Down,back:Qt.Key_Back},
+                    {tag:"Right then Escape",id:"heroic",key:Qt.Key_Right,back:Qt.Key_Escape},
+                    {tag:"Down before approval",id:"retroarch",key:Qt.Key_Down,result:"approved"},
+                    {tag:"Right before owner setup",id:"heroic",key:Qt.Key_Right,result:"missing"},
+                    {tag:"Select before deployment",id:"steam",key:Qt.Key_Return,result:"ready"},
+                    {tag:"Right then Left",id:"heroic",key:Qt.Key_Right,left:true}]
+        }
+        function test_tvLauncherCheck(data) {
+            const session=root.appHandoff,window=root.Window.window
+            const w=window.width,h=window.height
+            try {
+                window.width=260
+                window.height=182
+                session.held=data.id
+                session.offer.pending=true
+                tv()
+                for (let i=0;i<panel.choices.indexOf(data.id);i++) keyClick(Qt.Key_Down)
+                focused("companion_"+data.id)
+                compare(session.status,"checking")
+                keyClick(data.key)
+                const status=control("companionStatus")
+                verify(status.activeFocus)
+                fullyVisible("companionStatus")
+                verify(status.text.includes(panel.labels[data.id]))
+                keyClick(Qt.Key_Select)
+                compare(session.status,"checking")
+                if (data.back) keyClick(data.back)
+                else if (data.left) {
+                    keyClick(Qt.Key_Left)
+                    focused("companion_"+data.id)
+                    keyClick(Qt.Key_Back)
+                } else {
+                    if (data.up) keyClick(Qt.Key_Up)
+                    session.status=data.result
+                    wait(0)
+                    keyClick(Qt.Key_Select)
+                    compare(session.launches,0)
+                    verify(!panel.reviewingInstall)
+                    if (!data.up) {
+                        focused("companionStatus")
+                        keyClick(Qt.Key_Down)
+                        focused("companionOpen")
+                        if (data.result==="approved") {
+                            keyClick(Qt.Key_Select)
+                            focused("companionInstallCancel")
+                            keyClick(Qt.Key_Back)
+                        } else if (data.result==="missing") {
+                            keyClick(Qt.Key_Down)
+                            focused("companionSetup")
+                            compare(session.setupProbes,0)
+                        }
+                        keyClick(Qt.Key_Back)
+                    }
+                }
+                tryCompare(panel,"visible",false,500)
+                tryCompare(sourceTile,"activeFocus",true)
+                compare(session.client,"")
+                compare(session.launches,0)
+                compare(session.installs,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvInstallAsyncCheck() {
             const session=root.appHandoff
             session.held="jellyfin"

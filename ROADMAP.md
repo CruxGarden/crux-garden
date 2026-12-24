@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Personal group chat](apps/home-desktop/README.md#chat-as-a-group).** Three temporary Homes exchanged messages directly and through an explicitly chosen family TURN relay. One guest saved, reopened and deleted a private transcript. Leave ends the chat for everyone. Group calls are still in the isolated trial. Fixed a TV focus trap during launcher checks and a missed short timer in a hidden browser tab.
+
 **December 24 · [Group review](apps/home-desktop/README.md#review-a-group-together).** Personal Homes can compare one list and approve or decline signed invitations with private copy and paste. Approval ends with a result for the organizer. Group calling still runs in isolation. Fixed a repeated reminder after a clock correction and restored the correct game when a different launcher has a pending installation.
 
 **December 24 · [Private groups](apps/home-desktop/README.md#groups).** Personal Home can remember a group of two to seven saved contacts and prepare a private visit with one member. Nobody is contacted automatically. Group calls remain in the isolated trial. The TV now remembers the Steam or Heroic game after browsing Home. Running desktop Calendar recovers a stalled refresh when focus changes.
@@ -1756,6 +1758,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-8.** [Group text](docs/adr/0114-garden-visits.md#decision) now works in the personal Home browser. Check the same list, then choose a direct connection or explicitly select a common TURN relay. Exchange separate signed codes privately. Each participant decides whether to save the conversation. The organizer is trusted for forwarding and attribution. Losing anyone ends the session. Keep two-person file offers and calls available separately.
+
+Next, bring audio and video into the approved room. Request each medium separately, test mute and camera release, choose a consenting host and verify route changes without reusing text approvals for media. Keep file offers between named people. Reduce copying without publishing aliases. Test three real networks and living-room controls. Other changes address [TV launcher checks](docs/adr/0112-tv-clients.md#decision) and [Calendar recovery](docs/adr/0104-home-installation.md#calendar-handoff-validation).
 
 **December 24 · AC-garden-visits-7.** [Personal group review](docs/adr/0114-garden-visits.md#decision) covers explicit agreement on an alias list between independent Homes. Next, connect willing participants to the same private room with fresh, one-use admission after everyone approves. Bind each seat to the verified contact and check membership again. Keep shared displays, file offers, routes and media opt-in. Delivering invitations without copy and paste needs a private channel that keeps aliases off the meeting server. Verify actual internet and TV use separately. Other fixes cover [a pending installation during Resume](docs/adr/0112-tv-clients.md#decision) and [reminder deduplication across restart](docs/adr/0104-home-installation.md#calendar-handoff-validation).
 

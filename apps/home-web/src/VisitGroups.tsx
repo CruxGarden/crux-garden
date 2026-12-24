@@ -230,7 +230,10 @@ export function VisitGroups({
           {groups.length === 0 ? (
             <p>No groups yet.</p>
           ) : (
-            <p>Choose one person for a private visit.</p>
+            <p>
+              Choose Review group to chat together, or visit one person
+              privately.
+            </p>
           )}
           {groups.map((g) => (
             <div

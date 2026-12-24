@@ -1,9 +1,12 @@
-// A private comparison between owners. No signaling, call ticket, saved
-// permission or roster publication. The codes are signed, not encrypted.
+// Owners compare a private roster, then may choose a separate group text
+// exchange. No saved permission, media or signaling service. Codes are signed
+// and anyone with an invitation can read the aliases.
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
 
 const lifetime = 300000;
+const digest = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const token = () => randomBytes(16).toString('hex');
 const encode = (value) =>
   Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -73,19 +76,23 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       timer,
     });
   }
-  function expired(entry, now = Date.now(), mono = performance.now()) {
-    return (
-      now >= entry.expires ||
-      mono >= entry.until ||
-      entry.expires - now > lifetime
-    );
+  // Discard immediately even if a blocked read straddled the deadline.
+  // A backward clock correction must not revive an expired admission.
+  function expire(map, key, entry, now = Date.now(), mono = performance.now()) {
+    if (
+      now < entry.expires &&
+      mono < entry.until &&
+      entry.expires - now <= lifetime
+    )
+      return false;
+    discard(map, key);
+    return true;
   }
   function prune() {
     const now = Date.now(),
       mono = performance.now();
     for (const map of [outgoing, incoming])
-      for (const [key, entry] of map)
-        if (expired(entry, now, mono)) discard(map, key);
+      for (const [key, entry] of map) expire(map, key, entry, now, mono);
   }
 
   function begin(input, groups) {
@@ -110,7 +117,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       group: input.id,
       members: members.map(({ id, own, peer }) => ({ id, local: own.x, peer })),
       invitations: invitations.slice(),
-      approved: new Set(),
+      approved: 0,
     });
     return [200, { review, expires, digits: digits(roster), invitations }];
   }
@@ -160,35 +167,27 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       ];
     }
     if (prior?.id !== id) return [410];
+    // A guest who restarts and approves this same invitation again must
+    // not be able to use a room offer issued for their earlier approval.
+    const nonceForReply = token();
     const signed = signProof(
       item,
-      message('answer', item.own.x, item.peer, [code, accept]),
+      message('answer', item.own.x, item.peer, [code, accept, nonceForReply]),
     );
-    if (expired(prior)) {
-      discard(incoming, code);
-      return [410];
-    }
+    if (expire(incoming, code, prior)) return [410];
     prior.answered = true;
-    return [200, { reply: encode([seat, accept, signed]) }];
+    if (accept) {
+      prior.approval = nonceForReply;
+      prior.seat = seat;
+      prior.local = item.own.x;
+      prior.peer = item.peer;
+    }
+    return [200, { reply: encode([seat, accept, signed, nonceForReply]) }];
   }
 
-  function collect(input, groups) {
-    const { review, reply } = input;
-    if (!idOk(review) || Object.keys(input).length !== 3) return [400];
-    const entry = outgoing.get(review);
-    if (!entry) return [410];
-    const parts = decode(reply);
-    if (parts?.length !== 3) return [400];
-    const [seat, accept, proof] = parts;
-    if (
-      !Number.isInteger(seat) ||
-      seat < 1 ||
-      seat > entry.members.length ||
-      typeof accept !== 'boolean' ||
-      !validProof(proof)
-    )
-      return [400];
-    // Even earlier approvals are worthless if anyone in the roster changed.
+  // Recheck the entire ordered group at every organizer decision. Losing a
+  // different member invalidates even previously approved seats.
+  function currentRoster(groups, review, entry) {
     const members = groups.roster(entry.group);
     if (
       members?.length !== entry.members.length ||
@@ -200,8 +199,30 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       )
     ) {
       discard(outgoing, review);
-      return [410];
+      return;
     }
+    return members;
+  }
+
+  function collect(input, groups) {
+    const { review, reply } = input;
+    if (!idOk(review) || Object.keys(input).length !== 3) return [400];
+    const entry = outgoing.get(review);
+    if (!entry || entry.approved === entry.members.length) return [410];
+    const parts = decode(reply);
+    if (!parts || parts.length > 4) return [400];
+    const [seat, accept, proof, approval] = parts;
+    if (
+      !Number.isInteger(seat) ||
+      seat < 1 ||
+      seat > entry.members.length ||
+      typeof accept !== 'boolean' ||
+      !validProof(proof)
+    )
+      return [400];
+    if (!idOk(approval)) return [403];
+    const members = currentRoster(groups, review, entry);
+    if (!members) return [410];
     const item = members[seat - 1];
     if (
       !checkProof(
@@ -209,26 +230,146 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
         message('answer', item.peer, item.own.x, [
           entry.invitations[seat - 1],
           accept,
+          approval,
         ]),
         proof,
       )
     )
       return [403];
-    // The synchronous roster reads can straddle the deadline.
-    if (expired(entry)) {
-      discard(outgoing, review);
-      return [410];
+    if (expire(outgoing, review, entry)) return [410];
+    const member = entry.members[seat - 1];
+    if (member.approval) return [409];
+    if (accept) {
+      member.approval = approval;
+      entry.approved++;
     }
-    if (entry.approved.has(seat)) return [409];
-    if (accept) entry.approved.add(seat);
-    const approved = entry.approved.size;
+    const approved = entry.approved;
     const state = !accept
       ? 'declined'
       : approved === members.length
         ? 'ready'
         : 'waiting';
-    if (state !== 'waiting') discard(outgoing, review);
+    if (!accept) discard(outgoing, review);
     return [200, { seat, approved, state }];
+  }
+
+  // The browser selects and checks the route, then sends the SHA-256
+  // digest of the exact payload, including the route and SDP. The owner
+  // service never needs the addresses, relay credentials or media.
+  function hostRoom(input, groups) {
+    const { review, seat, offer, answer, proof } = input;
+    const admitting = input.op === 'admitRoom';
+    if (
+      !idOk(review) ||
+      !Number.isInteger(seat) ||
+      seat < 1 ||
+      Object.keys(input).length !== (admitting ? 5 : 4) ||
+      (admitting ? !digest(answer) || !validProof(proof) : !digest(offer))
+    )
+      return [400];
+    const entry = outgoing.get(review);
+    if (!entry) return [410];
+    const member = entry.members[seat - 1];
+    if (!member) return [400];
+    if (entry.approved !== entry.members.length || member.admitted)
+      return [409];
+    const members = currentRoster(groups, review, entry);
+    if (!members) return [410];
+    const item = members[seat - 1];
+    const context = [entry.invitations[seat - 1], seat, member.approval];
+    if (!admitting) {
+      if (member.offer || entry.members.some((m) => m.offer === offer))
+        return [409];
+      const signed = signProof(
+        item,
+        message('group text offer', item.own.x, item.peer, [...context, offer]),
+      );
+      if (expire(outgoing, review, entry)) return [410];
+      member.offer = offer;
+      return [200, { proof: signed }];
+    }
+    if (!member.offer) return [409];
+    if (
+      !checkProof(
+        item,
+        message('group text answer', item.peer, item.own.x, [
+          ...context,
+          member.offer,
+          answer,
+        ]),
+        proof,
+      )
+    )
+      return [403];
+    if (expire(outgoing, review, entry)) return [410];
+    member.admitted = true;
+    return [200, { ok: true }];
+  }
+
+  function guestRoom(input, read) {
+    const { id, code, offer, proof, answer } = input;
+    const answering = input.op === 'answerRoom';
+    if (
+      !idOk(id) ||
+      typeof code !== 'string' ||
+      !code.length ||
+      code.length > 1024 ||
+      !digest(offer) ||
+      !validProof(proof) ||
+      Object.keys(input).length !== (answering ? 6 : 5) ||
+      (answering && (!digest(answer) || answer === offer))
+    )
+      return [400];
+    const entry = incoming.get(code);
+    if (!entry || entry.id !== id) return [410];
+    if (!entry.approval) return [403];
+    if (entry.used || (answering ? !entry.checked : entry.checked))
+      return [409];
+    const item = read(id);
+    if (!item || item.own.x !== entry.local || item.peer !== entry.peer) {
+      discard(incoming, code);
+      return [410];
+    }
+    const context = [code, entry.seat, entry.approval, offer];
+    if (
+      !checkProof(
+        item,
+        message('group text offer', item.peer, item.own.x, context),
+        proof,
+      )
+    )
+      return [403];
+    if (!answering) {
+      if (expire(incoming, code, entry)) return [410];
+      entry.checked = { offer, proof };
+      return [200, { ok: true }];
+    }
+    if (entry.checked.offer !== offer || entry.checked.proof !== proof)
+      return [403];
+    const signed = signProof(
+      item,
+      message('group text answer', item.own.x, item.peer, [...context, answer]),
+    );
+    if (expire(incoming, code, entry)) return [410];
+    entry.used = true;
+    return [200, { proof: signed }];
+  }
+
+  // The organizer requests this once all links are open. Nothing can
+  // start against a roster that changed while waiting for the final link.
+  function startRoom(input, groups) {
+    const { review } = input;
+    if (!idOk(review) || Object.keys(input).length !== 2) return [400];
+    const entry = outgoing.get(review);
+    if (!entry) return [410];
+    if (!entry.members.every((member) => member.admitted)) return [409];
+    if (
+      !currentRoster(groups, review, entry) ||
+      expire(outgoing, review, entry)
+    )
+      return [410];
+    discard(outgoing, review);
+    return [200, { ok: true }];
   }
 
   function command(input, groups, read) {
@@ -241,6 +382,14 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
         return receive(input, read);
       case 'collectReview':
         return collect(input, groups);
+      case 'offerRoom':
+      case 'admitRoom':
+        return hostRoom(input, groups);
+      case 'checkRoom':
+      case 'answerRoom':
+        return guestRoom(input, read);
+      case 'startRoom':
+        return startRoom(input, groups);
       case 'cancelReview':
         if (!idOk(input.review) || Object.keys(input).length !== 2)
           return [400];

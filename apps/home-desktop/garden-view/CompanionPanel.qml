@@ -880,13 +880,13 @@ C.Popup {
                             Accessible.checked:chosen
                             onClicked:{
                                 panel.choose(index)
-                                if (television && action.visible && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
-                                else if (panel.installing && panel.narrow) clientStatus.forceActiveFocus(Qt.TabFocusReason)
+                                if (television && (action.visible || (panel.installing && panel.narrow))) showDetails()
                             }
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
                             function showDetails() {
-                                if (panel.installing) clientStatus.forceActiveFocus(Qt.TabFocusReason)
-                                else if (action.visible) action.forceActiveFocus(Qt.TabFocusReason)
+                                // A disabled action loses Back and can become Open under OK.
+                                if (panel.installing || clientStatus.checking) clientStatus.forceActiveFocus(Qt.TabFocusReason)
+                                else if (action.visible && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
                                 else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             }
                             Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else showDetails()
@@ -936,14 +936,16 @@ C.Popup {
                         GuideStep {
                             id:clientStatus; objectName:"companionStatus"
                             padding:0; quiet:true; font.pixelSize:15
+                            readonly property bool checking:television && panel.status==="checking"
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
                             readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
-                            text:activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
+                            text:activeFocus && checking ? "Checking "+panel.labels[panel.client]+"… Press Up for Back." :
+                                activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
                                 activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
                                 activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. "+panel.helper+" Press Down to choose Open." : panel.helper
-                            KeyNavigation.up:clientInstructions.separate ? clientInstructions : KeyNavigation.left
+                            KeyNavigation.up:checking ? closeButton : clientInstructions.separate ? clientInstructions : KeyNavigation.left
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
                             KeyNavigation.down:returnToTitle || tvGames.needsChoice ? tvGames : action.visible && action.enabled ? action : null
                         }

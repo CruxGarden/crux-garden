@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export type Line = { mine: boolean; body: string; at: number };
+export type Line = { mine: boolean; body: string; at: number; alias?: string };
 type Saved = { id: string; title: string; at: number; count: number };
 
 async function request(token: string, input: object) {
@@ -42,7 +42,12 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
             await request(token, {
               op: 'save',
               title: name.trim(),
-              lines: lines.map(({ mine, body, at }) => ({ mine, body, at })),
+              lines: lines.map(({ mine, body, at, alias }) => ({
+                mine,
+                body,
+                at,
+                alias,
+              })),
             });
             remember(lines.at(-1));
           } catch {
@@ -114,10 +119,17 @@ export function VisitHistory({
         <>
           <h4>{selection.item.title}</h4>
           <div role="log" aria-label="Saved messages">
-            {selection.lines.map(({ mine, body, at }, i) => (
+            {selection.lines.map(({ mine, body, at, alias }, i) => (
               <div key={i} className={mine ? 'mine' : 'theirs'}>
                 <small>
-                  {mine ? 'You' : 'Visitor'} · {new Date(at).toLocaleString()}
+                  {alias
+                    ? mine
+                      ? alias + ' (you)'
+                      : alias
+                    : mine
+                      ? 'You'
+                      : 'Visitor'}{' '}
+                  · {new Date(at).toLocaleString()}
                 </small>
                 <div dir="auto">{body}</div>
               </div>

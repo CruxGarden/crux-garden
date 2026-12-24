@@ -80,7 +80,7 @@ export function relayUrls(address: string): string[] {
   return [address + '?transport=udp', address + '?transport=tcp'];
 }
 
-function gather(pc: RTCPeerConnection) {
+export function gather(pc: RTCPeerConnection) {
   return new Promise<void>((resolve) => {
     // The code carries a snapshot. Give TURN time to respond, then use the
     // candidates already available even if a relay keeps ICE gathering.

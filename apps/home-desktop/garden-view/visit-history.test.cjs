@@ -79,6 +79,11 @@ test('visit commands reject arbitrary paths, extra data and invalid lines before
       { body: '\n' },
       { body: 'a'.repeat(2001) },
       { url: '/files.db' },
+      { alias: null },
+      { alias: 'Guest', id: 'secret' },
+      { alias: 'A'.repeat(25) },
+      { alias: 'Name\nOther' },
+      { alias: 'Name ' },
     ].map((change) => ({
       ...save,
       lines: [{ ...save.lines[0], ...change }],
@@ -86,6 +91,20 @@ test('visit commands reject arbitrary paths, extra data and invalid lines before
   ])
     assert.deepEqual(command(malformed), [400]);
   assert.deepEqual(fs.readdirSync(home), []);
+});
+
+test('an explicit group save retains public aliases only in the private transcript', (t) => {
+  const { command } = fixture(t);
+  const lines = save.lines.map((line, i) => ({
+    ...line,
+    alias: ['Willow', 'Sky'][i],
+  }));
+  const [status, { id }] = command({ ...save, lines });
+  assert.equal(status, 200);
+  assert.equal(JSON.stringify(command(list)).includes('Willow'), false);
+  assert.deepEqual(command({ op: 'open', id }), [200, { lines }]);
+  assert.equal(command({ op: 'delete', id })[0], 200);
+  assert.deepEqual(command({ op: 'open', id }), [404]);
 });
 
 test('the request limit fits a full transcript even after JSON escaping', (t) => {

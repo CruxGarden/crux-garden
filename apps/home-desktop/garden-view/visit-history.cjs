@@ -29,7 +29,12 @@ function validLines(lines) {
     lines.every(
       (line) =>
         line &&
-        Object.keys(line).length === 3 &&
+        (Object.hasOwn(line, 'alias')
+          ? Object.keys(line).length === 4 &&
+            typeof line.alias === 'string' &&
+            /^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,23}$/.test(line.alias) &&
+            line.alias === line.alias.trim()
+          : Object.keys(line).length === 3) &&
         typeof line.mine === 'boolean' &&
         time(line.at) &&
         text(line.body, 2000),
