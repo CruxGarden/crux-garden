@@ -648,6 +648,8 @@ AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on b
 
 ## Check Garden visits
 
+The [separate networks check](../home-runtime/check-visit-networks) runs the bundled two-Home flow using one Chromium container on each of two internal Docker networks. Docker downloads the pinned Playwright image on first use. Allow about 3 GB for the image. Only the disposable TCP relay connects to both networks. It permits loopback allocations to reach one another and publishes no port. The test driver forwards each browser's HTTP requests to its own local Home. It passes the real visit codes unchanged. Check the UDP-only warning, restart, then require TCP relay selection on both sides from WebRTC statistics. The test uses synthetic media and no physical routers. Keep AC-garden-visits-3 open until the [two-household trial](../../apps/home-desktop/README.md#try-two-different-networks) also covers saved contacts and address changes.
+
 Run `node --test ring.test.mjs` from the configured [family room trial](../home-runtime/family-room/README.md#ring-a-saved-group) to exercise a saved group across restarts with simulated TV controls. This covers synthetic media on one machine. Keep installed-client and separate-network checks open.
 
 The [family room trial](../home-runtime/family-room/README.md) exercises group routing in separate Chromium contexts. Keep its results separate from installed Home Parity. Run the existing two-Home flow below too.
@@ -658,6 +660,8 @@ Use Node 22, a fresh Home source kit with the service, Playwright Chromium and a
 npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
 node --test tools/home-runtime/peer-{probe,call,files,recovery}.test.cjs
 tools/home-runtime/check-visit-relay
+# Requires a local Linux Docker engine, including Docker Desktop
+tools/home-runtime/check-visit-networks
 export CG_TV_VISIT="$(mktemp -d)"
 node tools/home-runtime/build-visit.mjs "$(dirname "$HOME_RUNTIME")" "$CG_TV_VISIT"
 node --test tools/home-runtime/peer-tv.test.cjs

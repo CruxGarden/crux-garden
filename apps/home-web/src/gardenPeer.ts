@@ -42,6 +42,19 @@ function description(
   };
 }
 
+// Bare TURN addresses allow both transports at this exact endpoint.
+// Preserve an explicit restriction, especially TLS. No external defaults.
+export function relayUrls(address: string): string[] {
+  const match =
+    /^(turns?):(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::(\d{1,5}))?(?:\?transport=(udp|tcp))?$/i.exec(
+      address,
+    );
+  if (!match?.[1] || (match[2] && (+match[2] < 1 || +match[2] > 65535)))
+    return [];
+  if (match[1].toLowerCase() === 'turns' || match[3]) return [address];
+  return [address + '?transport=udp', address + '?transport=tcp'];
+}
+
 function gather(pc: RTCPeerConnection) {
   return new Promise<void>((resolve) => {
     // The code carries a snapshot. Give TURN time to respond, then use the
@@ -93,12 +106,13 @@ export type VisitState =
   | 'waiting'
   | 'connected';
 export type VisitEvent =
-  | { state: VisitState; value?: string }
+  | { state: VisitState; value?: string; relayUnavailable?: boolean }
   | { state: 'error' | 'message'; value: string }
   | { state: 'receipt'; sequence: number };
 
 export class GardenPeer {
   private pc: RTCPeerConnection;
+  private readonly requestedRelay: boolean;
   private text: RTCDataChannel;
   readonly calls: RTCDataChannel;
   readonly files: RTCDataChannel;
@@ -119,6 +133,7 @@ export class GardenPeer {
     private status?: (notice: string) => void,
   ) {
     this.emit = emit;
+    this.requestedRelay = !!relay;
     // ICE checks direct paths and, only when opted in locally, a family relay.
     // Never import relay addresses or credentials from someone else's code.
     this.pc = new RTCPeerConnection({
@@ -268,6 +283,8 @@ export class GardenPeer {
       if (value.length > codeLimit) throw Error();
       this.emit({
         state: invitation === undefined ? 'invite' : 'reply',
+        relayUnavailable:
+          this.requestedRelay && !/^a=candidate:.* typ relay\b/m.test(sdp),
         value,
       });
     } catch {

@@ -12,6 +12,7 @@ deepStrictEqual(request, {
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
+delete env.CG_SPLIT_VISIT;
 const result = spawnSync(
   process.execPath,
   ['--test', '--test-reporter=tap', 'tools/home-runtime/peer-visit.test.cjs'],

@@ -53,15 +53,29 @@ test(
   'two Homes visit, chat, share a file and make calls by consent',
   { timeout: 90000 },
   async (t) => {
-    const browser = await chromium.launch({
-      args: [
-        '--use-fake-device-for-media-stream',
-        '--use-fake-ui-for-media-stream',
-        '--disable-features=WebRtcHideLocalIpsWithMdns',
-      ],
-    });
-    const relay = process.env.CG_TEST_RELAY;
-    if (relay) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    const split = process.env.CG_SPLIT_VISIT;
+    if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
+    const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
+    if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    const browsers = [];
+    async function launch() {
+      if (!split && browsers.length) return browsers[0];
+      const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+      let options = {};
+      if (split) {
+        const side = split + (browsers.length ? '-b' : '-a');
+        const downloadsPath = fs.mkdtempSync(join(tmpdir(), 'visit-downloads-'));
+        t.after(() => fs.rmSync(downloadsPath, { recursive: true, force: true }));
+        options = {
+          downloadsPath,
+          executablePath: join(__dirname, 'visit-browser'),
+          env: { ...process.env, CG_VISIT_SIDE: side, CG_VISIT_DOWNLOADS: downloadsPath },
+        };
+      } else args.push('--disable-features=WebRtcHideLocalIpsWithMdns');
+      const browser = await chromium.launch({ args, ...options });
+      browsers.push(browser);
+      return browser;
+    }
     const errors = [];
     const origins = new Set();
     const homes = new Map();
@@ -81,6 +95,7 @@ test(
       });
       const url = new URL(home.url);
       origins.add(url.origin);
+      const browser = await launch();
       const page = await browser.newPage({
         // A headless runner cannot answer Chromium's local-network prompt.
         // Limit these grants to this temporary profile and simulated devices.
@@ -93,8 +108,12 @@ test(
       });
       page.setDefaultTimeout(9000);
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.route('**/*', (route) => {
+      await page.route('**/*', async (route) => {
         const request = new URL(route.request().url());
+        // Only the owner's HTTP UI goes through the test driver. WebRTC
+        // runs inside the isolated network with the original ICE candidates.
+        if (split && request.origin === url.origin && request.protocol === 'http:')
+          return route.fulfill({ response: await route.fetch({ maxRedirects: 0 }) });
         if (request.origin === url.origin || request.protocol === 'blob:')
           return route.continue();
         errors.push('unexpected remote request');
@@ -145,7 +164,7 @@ test(
           probe.tracks.push(...stream.getTracks());
           return stream;
         };
-      }, !!relay);
+      }, !!relay && !split);
       if(width>800) {
         await page.goto(url.href.replace('#','#visit:'));
         await page.getByRole('dialog',{name:'Visit another Garden'}).waitFor();
@@ -165,6 +184,20 @@ test(
       await button(b, 'Join visit').click();
       await b.getByText(/invalid or expired/).waitFor();
       await button(b, 'Start over').click();
+      if (split) {
+        // This server only accepts TCP. An explicit UDP-only choice must
+        // remain unavailable, and restarting must drop the credentials.
+        await a.getByText('Family relay', { exact: true }).click();
+        await a.getByLabel('Allow a relay for this visit').check();
+        await a.getByLabel('Relay address').fill('turn:' + relay + '?transport=udp');
+        await a.getByLabel('Relay user').fill('visit');
+        await a.getByLabel('Relay password').fill(process.env.CG_VISIT_FIXTURE_PASS);
+        await button(a, 'Create invitation').click();
+        await a.getByText(/relay didn’t provide a route/).waitFor();
+        await button(a, 'Start over').click();
+        assert.equal(await a.getByLabel('Relay password').count(), 0);
+        assert.equal(await a.evaluate(() => window.probe.peers[0].signalingState), 'closed');
+      }
       if (relay)
         for (const page of [a, b]) {
           await page.getByText('Family relay', { exact: true }).click();
@@ -262,6 +295,17 @@ test(
         await page
           .getByText(relay ? 'Connected · Via relay' : 'Connected · Direct')
           .waitFor();
+        if (split) {
+          // A route label alone cannot prove that both browsers used TCP.
+          const actual = await page.evaluate(async () => {
+            const stats = await window.probe.peers.at(-1).getStats();
+            const transport = [...stats.values()].find((s) => s.selectedCandidatePairId);
+            const selected = stats.get(transport.selectedCandidatePairId);
+            const local = stats.get(selected.localCandidateId);
+            return [local.candidateType, local.relayProtocol];
+          });
+          assert.deepEqual(actual, ['relay', 'tcp']);
+        }
         assert.equal(await captures(page), 0);
       }
       // Hold the first receipt. Successful local enqueue is not delivery.
@@ -545,7 +589,7 @@ test(
       );
       assert.deepEqual(errors, []);
     } finally {
-      await browser.close();
+      await Promise.all(browsers.map((b) => b.close()));
     }
   },
 );

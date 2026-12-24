@@ -96,6 +96,30 @@ async function finishPair(page, expected = ['compare', 'compare']) {
   assert.deepEqual(await outcome.jsonValue(), expected);
 }
 
+test('only an unrestricted TURN address adds both paths to the same relay', async (t) => {
+  const page = await setup(t);
+  const urls = (value) => page.evaluate((s) => visit.relayUrls(s), value);
+  for (const address of ['turn:example.test', 'turn:[::1]:3478']) {
+    assert.deepEqual(await urls(address), [
+      address + '?transport=udp',
+      address + '?transport=tcp',
+    ]);
+  }
+  for (const address of [
+    'turn:example.test?transport=udp',
+    'turn:example.test:3478?transport=tcp',
+    'turns:example.test:443',
+    'turns:example.test:443?transport=tcp',
+  ]) assert.deepEqual(await urls(address), [address]);
+  for (const invalid of [
+    'turn:example.test:0',
+    'turn:example.test:65536',
+    'turn:example.test?transport=tcp&other=1',
+    'turn:user@example.test',
+    'stun:example.test',
+  ]) assert.deepEqual(await urls(invalid), []);
+});
+
 test('a silent family relay does not prevent a direct visit', async (t) => {
   // A loopback socket accepts TURN packets but never answers.
   const socket = createSocket('udp4');
@@ -122,6 +146,7 @@ test('a silent family relay does not prevent a direct visit', async (t) => {
   await page.clock.fastForward(7000);
   assert.equal(await page.evaluate(() => a.events[0]?.state), 'invite');
   assert.equal(contacted, true);
+  assert.equal(await page.evaluate(() => a.events[0].relayUnavailable), true);
   await page.evaluate(async () => {
     window.b = makePeer();
     await b.peer.start(a.events[0].value);

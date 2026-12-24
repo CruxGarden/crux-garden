@@ -46,7 +46,16 @@ If a camera disconnects during video and both Homes support switching to audio, 
 
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
 
-For separate networks you can enable **Family relay** before creating or joining. Supply your own TURN server address, user and password. The browser will contact it when enabled and show **Direct** or **Via relay** once a path is known. If the Homes cannot connect within 30 seconds after you submit the reply, choose **Start over** and exchange fresh codes. Home will only contact a relay you enable. A saved contact list and automatic invitations between homes are still in development. The shared TV session does not open the private owner browser.
+### Try two different networks
+
+Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. You cannot ring a saved contact from installed Home yet.
+
+1. Try the steps above with **Family relay** off. If both screens show **Connected · Direct**, check messages, a small file and a call. This can fail when routers block a direct path.
+2. If you have a reachable TURN server that your family runs or trusts, open **Family relay** on each computer before creating or joining a fresh invitation. Enable it for this visit. Each person enters their own server address, user and password locally. Never send a Home address bar, relay password or screenshot of a code to a public channel.
+3. A plain `turn:` address without a transport tries UDP and TCP on the same server. An explicit `?transport=udp` or `?transport=tcp` limits that choice. Home uses a `turns:` address as entered. If the server supplies no route, the code may still work directly. **Start over** closes this attempt and clears the relay fields.
+4. Allow up to 30 seconds after **Connect**. Compare the digits again. Check **Direct** or **Via relay** on both screens. Send a message each way, decline one file, accept another and try both audio and video. End the call and leave the visit.
+
+Home has no default relay or public directory. If neither path works, you need another reachable network or a working family relay. The shared TV session does not open the private owner browser.
 
 ## Smart Home
 

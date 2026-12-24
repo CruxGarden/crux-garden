@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Two independent browser networks with only a TCP TURN listener in common.
+# No published ports. No device access. Only disposable Home profiles.
+set -euo pipefail
+: "${HOME_RUNTIME:?Point HOME_RUNTIME at a freshly built Home service}"
+cd "$(dirname "$0")"
+image=mcr.microsoft.com/playwright:v1.62.1-noble@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+work=$(mktemp -d)
+name="cg-visit-$(node -p "require('node:crypto').randomBytes(8).toString('hex')")"
+cleanup() {
+  for id in a b turn; do docker rm -f "$name-$id" >/dev/null 2>&1 || true; done
+  for id in a b; do docker network rm "$name-$id" >/dev/null 2>&1 || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+case $(docker info --format '{{.Architecture}}') in
+  aarch64|arm64) arch=arm64 ;;
+  amd64|x86_64) arch=amd64 ;;
+  *) echo 'Use a Linux Docker engine on ARM64 or x86-64.' >&2; exit 1 ;;
+esac
+docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
+(cd visit-relay && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -o "$work/fixture" .)
+export CG_VISIT_FIXTURE_PASS CG_SPLIT_VISIT="$name" CG_VISIT_IMAGE="$image"
+CG_VISIT_FIXTURE_PASS=$(node -e "console.log(require('node:crypto').randomBytes(24).toString('hex'))")
+for id in a b; do docker network create --internal "$name-$id" >/dev/null; done
+docker create --name "$name-turn" --read-only --cap-drop ALL \
+  --network "$name-a" \
+  -e CG_VISIT_FIXTURE_PASS -v "$work/fixture:/fixture:ro" \
+  "$image" /fixture --isolated-tcp >/dev/null
+docker network connect "$name-b" "$name-turn"
+docker start "$name-turn" >/dev/null
+for _ in {1..100}; do
+  if docker logs "$name-turn" 2>&1 | grep -q '^ready$'; then break; fi
+  sleep .1
+done
+docker logs "$name-turn" 2>&1 | grep -q '^ready$' || { echo 'No test relay.' >&2; exit 1; }
+node --test --test-name-pattern 'two Homes visit' peer-visit.test.cjs

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Carry only Chromium's debugging pipe through Docker's stdin and stdout.
+# Playwright owns a dedicated empty downloads directory for each browser.
+set -euo pipefail
+exec docker run --rm --init --log-driver none -i --name "$CG_VISIT_SIDE" --network "$CG_VISIT_SIDE" \
+  --tmpfs /tmp:rw,nosuid,nodev,size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp --cap-drop ALL --shm-size=256m -v "$CG_VISIT_DOWNLOADS:$CG_VISIT_DOWNLOADS" \
+  "$CG_VISIT_IMAGE" bash -c '
+    shopt -s nullglob
+    shells=(/ms-playwright/chromium_headless_shell-*/{chrome-linux/headless_shell,chrome-headless-shell-linux64/chrome-headless-shell})
+    [[ ${#shells[@]} == 1 ]] || exit 1
+    # The host temp directory may not exist inside Linux.
+    args=()
+    for arg; do
+      if [[ "$arg" == --user-data-dir=* ]]; then arg=--user-data-dir=/tmp/profile; fi
+      args+=("$arg")
+    done
+    exec "${shells[0]}" "${args[@]}" 3<&0 4>&1 1>&2
+  ' -- "$@" <&3 >&4

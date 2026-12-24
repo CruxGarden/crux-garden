@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   GardenPeer,
   codeLimit,
+  relayUrls,
   messageLimit,
   type VisitEvent,
 } from './gardenPeer';
@@ -87,19 +88,24 @@ export function Visit({
     const el = bottom.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
+  function startOver() {
+    peer.current?.close();
+    peer.current = null;
+    change('');
+    copy('');
+    announce('');
+    setDraft('');
+    log([]);
+    acknowledge(0);
+    set({ state: 'choose' });
+  }
   function start(code?: string) {
     let relay: RTCIceServer | undefined;
     if (useRelay) {
-      const urls = url.current?.value.trim() || '';
+      const urls = relayUrls(url.current?.value.trim() || '');
       const username = user.current?.value.trim();
       const credential = password.current?.value;
-      if (
-        !/^turns?:(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i.test(
-          urls,
-        ) ||
-        !username ||
-        !credential
-      ) {
+      if (!urls.length || !username || !credential) {
         set({
           state: 'error',
           value: 'Enter a TURN address, user and password from your own relay.',
@@ -206,7 +212,9 @@ export function Visit({
             <p>
               For separate households, Home can try a relay you run or trust.
               Enabling it contacts that server even if a direct route wins. The
-              server can see network addresses.
+              server can see network addresses. For plain TURN, Home tries UDP
+              and TCP on that server unless you specify one. Secure TURN stays
+              on TLS.
             </p>
             <label>
               <input
@@ -287,6 +295,16 @@ export function Visit({
             </button>
           )}
           <span role="status">{copied}</span>
+          {(event.state === 'invite' || event.state === 'reply') &&
+            event.relayUnavailable && (
+              <>
+                <p role="status">
+                  Your relay didn’t provide a route. You can still try this code
+                  or check your relay settings and start over.
+                </p>
+                <button onClick={startOver}>Start over</button>
+              </>
+            )}
         </>
       )}
       {(first || event.state === 'invite') && (
@@ -327,7 +345,7 @@ export function Visit({
       {(event.state === 'preparing' || event.state === 'connecting') && (
         <p role="status">
           {event.state === 'preparing'
-            ? 'Preparing a direct connection…'
+            ? 'Checking connection options…'
             : 'Connecting to the other Garden…'}
         </p>
       )}
@@ -356,18 +374,7 @@ export function Visit({
               resending.
             </p>
           )}
-          <button
-            onClick={() => {
-              peer.current = null;
-              change('');
-              setDraft('');
-              log([]);
-              acknowledge(0);
-              set({ state: 'choose' });
-            }}
-          >
-            Start over
-          </button>
+          <button onClick={startOver}>Start over</button>
         </>
       )}
       {ready && (

@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Two Homes on isolated networks](tools/home-runtime/check-visit-networks).** The original client failed to connect when the family's TURN server accepted only TCP. On a plain TURN address without a transport the bundled client now tries UDP and TCP at that same endpoint. An explicit transport or secure URL stays as entered. If no relay route is available the user can try the code directly or start over. No default server, discovery service or router configuration.
+
+**Evidence and limits.** Both Chromium browsers reported TCP relay candidates on separate internal Docker networks with unchanged codes. Two disposable Home services exchanged text with receipts and a byte-exact 1,048,583-byte file in both directions. Synthetic calls verified audio, video, consent, camera loss, mute and shutdown. See the [manual trial](apps/home-desktop/README.md#try-two-different-networks). Actual internet links, saved contact ringing in installed Home and the TV group experience remain open.
+
 **December 23 · [Ring a saved group](tools/home-runtime/family-room/README.md#ring-a-saved-group).** Three simulated TVs saved the same group, restarted and verified a new call directly with the organizer. An unanswered ring or a decline stopped the whole attempt. On the next call one person chose video and two chose audio only. Two opened chat. The third received no earlier messages. Forgetting the group prevented another ring after restart. The group trial stays on one computer with synthetic media and temporary contacts.
 
 **TV, backups and iOS.** Interrupting a Steam or Jellyfin installation review with a second Home dialog now clears the approval. Returning requires a fresh review. Recovery stops when the selected folder is replaced, even if the partial recovery moves with it. The iOS test now checks interrupted timer and light requests, including enabled confirmations.
@@ -1704,6 +1708,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Two isolated networks](tools/parity/README.md#check-garden-visits).** Direct visits, private UDP relay and TCP-only relay with unmodified invitations passed locally. Require the [field trial](apps/home-desktop/README.md#try-two-different-networks) and a trusted contact reconnect after an address change before claiming internet readiness. The TV and multi-party work remains separate.
 
 **December 23 · [Saved group exercise](tools/home-runtime/family-room/ring.test.mjs).** The organizer can ring the exact group after a restart. Every receiving Home checks the call with the organizer before identifying the caller. The TV starts on Decline. Test the separate owner approval path next, including revocation without joining. Keep the group exercise isolated until it can run safely in Home. See [ADR 0114](docs/adr/0114-garden-visits.md).
 
