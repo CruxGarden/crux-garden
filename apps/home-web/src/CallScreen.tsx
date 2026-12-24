@@ -331,13 +331,20 @@ export function VisitScreen({
 }: {
   view: Display;
   stage:
-    'waiting' | 'request' | 'review' | 'connecting' | 'compare' | 'confirming';
+    | 'waiting'
+    | 'asking'
+    | 'request'
+    | 'review'
+    | 'connecting'
+    | 'compare'
+    | 'confirming';
   ask?: () => void;
   decline?: () => void;
   close: () => void;
 }) {
   const message = {
     waiting: 'Waiting for a visit',
+    asking: 'Waiting for a reply',
     request: 'Incoming visit request',
     review: 'Waiting for approval on the computer',
     connecting: 'Connecting…',

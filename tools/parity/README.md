@@ -692,6 +692,8 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+AC-garden-visits-4 covers [two connected TVs](../../apps/home-desktop/README.md#ask-to-visit). Block the caller’s pop-up, then decline from the receiving TV and check both windows close. Open a fresh pair, compare numbers privately and request video from the caller’s display. Answer with audio only after both owners approve. Check only generic status appears on either display and both close on hang-up. The separate-network fixture retains the browser-only path. These checks do not clear the installed living-room requirement.
+
 AC-garden-visits-1 enters [Focus call](../../apps/home-desktop/README.md#focus-on-a-call) on a personal Home. Check that arrows reach End call and Mute, messages disappear, and the same media element keeps playing on return. The separate [TV test](../home-runtime/peer-tv.test.cjs) uses two isolated browsers with simulated devices. Set `CG_TV_VISIT` to the output directory of `node tools/home-runtime/build-visit.mjs <kit> <output>`, then run `node --test tools/home-runtime/peer-tv.test.cjs`. The trial automatically focuses the call and checks picture and controller placement at 1280 × 720 and 960 × 540. Shared OS session calling remains open.
 
 AC-garden-visits-1 also holds the first disk write on the direct path. Pause on both screens, release the write and resume just the sender. Check that the recipient still controls its pause, then resume there and compare every byte. [File checks](../home-runtime/peer-files.test.cjs) use a controlled channel for pending reads, bounded credit and the pause deadline. The relay case still transfers a small file.

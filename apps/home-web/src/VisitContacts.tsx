@@ -10,7 +10,12 @@ export type Contact = {
 };
 type Card = { id: string; card: string };
 export type ContactState =
-  'offered' | 'pending' | 'saved' | 'duplicate' | 'failed' | 'expired';
+  | 'offered'
+  | 'pending'
+  | 'saved'
+  | 'duplicate'
+  | 'failed'
+  | 'expired';
 
 export { request as contactRequest };
 async function request<T>(
@@ -350,7 +355,7 @@ export function VisitRequest({
       clearAlert();
     };
   }, [review, notify]);
-  async function choose(action: Choice) {
+  async function choose(action: Choice, onTV = false) {
     if (
       current.current ||
       pending.current !== review ||
@@ -360,6 +365,16 @@ export function VisitRequest({
     pending.current = undefined;
     if (review && Date.now() >= review.expires)
       return stop('Visit request expired.');
+    if (action === 'ask' && onTV) {
+      // Open during the owner's click. Do not ring if no separate display
+      // could be prepared. GardenVisit closes it on failure or cancellation.
+      try {
+        setDisplay(openScreen());
+      } catch {
+        tell('TV window blocked. No request sent.');
+        return;
+      }
+    }
     if (action === 'decline') closeTV();
     const id =
       action === 'wait' ? crypto.randomUUID().replaceAll('-', '') : undefined;
@@ -513,12 +528,24 @@ export function VisitRequest({
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
+        {display && phase === 'ask' && (
+          <p>
+            Move the call window to your extended TV. Compare numbers and
+            approve the microphone or camera here.
+          </p>
+        )}
         {linkControls ||
           (display ? (
             <>
               <VisitScreen
                 view={display}
-                stage={phase === 'wait' ? 'waiting' : 'connecting'}
+                stage={
+                  phase === 'wait'
+                    ? 'waiting'
+                    : phase === 'ask'
+                      ? 'asking'
+                      : 'connecting'
+                }
                 close={closeTV}
               />
               <button type="button" onClick={closeTV}>
@@ -592,6 +619,9 @@ export function VisitRequest({
       </p>
       <button onClick={() => void choose('wait')}>Allow one request</button>
       <button onClick={() => void choose('ask')}>Ask to visit</button>
+      <button onClick={() => void choose('ask', true)}>
+        Ask to visit on TV
+      </button>
       {notice && <p role="status">{notice}</p>}
     </>
   );

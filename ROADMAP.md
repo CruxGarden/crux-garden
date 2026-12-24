@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Home MVP completion plan](ROADMAP.md#home-mvp-completion-plan).** First finish the family call from the couch. Both households can now [use an extended TV](apps/home-desktop/README.md#ask-to-visit) from a saved-contact request through hang-up. Each owner keeps approval on the private computer. The installed TV app is still open work. Branch only.
+
 **December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
 
 **December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
@@ -1124,6 +1126,21 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **MVP proposal.** Ship one customizable Plasma Mood. Let people tune a small set of controls while keeping the experience coherent. Candidates include palette and iridescence, background detail, glass finish, motion and Gyro appearance or pace. The launch scope and exact controls remain open.
 
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
+
+## Home MVP completion plan
+
+**December 24 · Delivery order.** Close one family task at a time. Track implementation, isolated checks, physical checks and public availability separately. A passing prototype or a branch build only establishes what it actually exercised. Record the next missing step after each run. Keep the [first release checklist](#useful-first-release) and [Garden visits criteria](parity/features/garden-visits.json) in scope.
+
+| Order | What a household should be able to do | Next implementation and proof |
+| --- | --- | --- |
+| 1 | Call family from the living room | Start with the [two-display visit](apps/home-desktop/README.md#ask-to-visit), then replace dependence on personal browser windows in the shared session. Give the Qt shell a narrow, revocable, owner-approved calling interface with only approved contacts. Ring, refuse, answer audio or video, mute, turn off camera, hang up and return Home with a remote. Test cancellation, expiry, locked screens, loss of the owner session and device release. No personal history or Files grant on the TV. Keep the [Fedora probe](os/poc/visit/README.md) isolated. |
+| 2 | Connect across households without managing servers | Make a second visit simple after private pairing. Show reachability, the chosen path and a next step if it fails. Prefer direct connections. Use only routes each person enabled. Move the [family room trials](tools/home-runtime/family-room/README.md) into Home. Exercise three Homes, a late join, consent changes, a host leaving, planned transfer and abrupt failure. Keep the optional hosted service separate. |
+| 3 | Share a family library and recover from interruptions | Build on [large transfers](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file). Remember unfinished work privately and offer to continue after reconnect with source and destination checks. Require renewed approval when needed. Verify no duplicate import, unchanged final bytes, cancellation, changed source and low disk. Keep chat history local and test contact revocation. |
+| 4 | Move in and recover a Garden | Finish repeat imports where each [source](apps/home-desktop/README.md#migrate-on-desktop) permits them. Make export-only steps explicit. Import, tag with consent, find in Atlas, open and play, then repeat without duplicates. Back up to a drive and a simulated account. Restore into a clean profile, verify files and conversation history, and recover from a failed switch without overwriting the working Garden. |
+| 5 | Run the household from the couch | Finish [TV installation and return](docs/adr/0112-tv-clients.md) with owner approval and safe game resume. Test local, cloud and disabled Gyro, manual and spoken device control, revoked access, alerts across quit and restart, missed events and duplicate suppression. Keep cloud account setup and billing outside local-only tasks. |
+| 6 | Use the same capabilities across devices | After each desktop journey passes, use [Parity](tools/parity/README.md) to run matching web, iOS and Android behavior with native controls. Include permission denial and recovery. Keep device-only operations on Home. List actual missing actions separately from unimplemented tests. |
+
+**For each milestone.** Keep independent fixes moving when another item needs hardware or credentials. Prioritize the first failing user action over additional options. Run the affected service, UI and permission tests on isolated data, then check packaged desktop builds and both OS architectures. Record exact failures and remaining device checks in the [handoff](NEXT-AGENT-HANDOFF.md#home). Report a feature as available to testers only after verifying the downloadable build contains it. Leave merges and public releases to Daniel.
 
 ## Useful first release
 

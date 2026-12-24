@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Home MVP completion plan](ROADMAP.md#home-mvp-completion-plan).** First finish the family call from the couch. Both households can now [use an extended TV](apps/home-desktop/README.md#ask-to-visit) from a saved-contact request through hang-up. Each owner keeps approval on the private computer. The installed TV app is still open work. Branch only.
+
 **December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
 
 **December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
@@ -1988,6 +1990,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · Both ends of the call.** Caller opens **Ask to visit on TV** after choosing one saved person with Meet now. Open the uncredentialed window before sending the request. If blocked, stay in the private chooser. Decline closes both TVs. Closing just the display while asking leaves the private request active. On acceptance, owners verify numbers privately, a viewer requests video, one owner approves and the other answers audio only. Ending from the receiving TV closes both windows and returns to private chat.
+
+**Evidence.** The [browser regression](tools/home-runtime/peer-contacts.test.cjs) failed against the previous bundle at the missing caller action. Fresh Node 22 installs, root verify, focused strict TypeScript, 13/13 strict Parity web visits and five TV, call and permission checks passed. The local TURN [relay exercise](tools/home-runtime/check-visit-relay) passed all five cases, including the same two displays. No actual TV, media devices, separate households or production services.
+
+**Next.** Follow the [MVP order](ROADMAP.md#home-mvp-completion-plan). Start the installed session with a test-only, revocable contact selection approved by the owner. Prove a locked TV gets no directory or owner credential and cancellation stops a pending ring. Keep the personal browser unavailable in shared sessions. Preserve explicit permission for every microphone, camera and route change. Keep AC-garden-visits-2 open until a remote can take both installed Homes all the way through the call and back. Track packaged availability separately.
 
 **December 24 · Focus call, TV Resume and Android household review.** See the [test steps](tools/parity/README.md#check-garden-visits). The [personal browser](apps/home-web/src/GardenVisit.tsx) keeps playback mounted while hiding messages and file controls. View selection lasts one call attempt. The [TV fixture](tools/home-runtime/peer-tv.test.cjs) reproduced visible chat and caught the inherited 65vh pane limit. It now checks all four actions below the picture without scrolling at 1280 × 720 and 960 × 540, mute and pause feedback, the switch to audio and release on Back. The personal check verifies arrow navigation and uninterrupted playback. No changes to call consent, separate display permissions, routing or group calls. Keep the [Fedora client](os/poc/visit/README.md) outside the shared session pending review. Physical TV, devices and independent networks remain untested.
 

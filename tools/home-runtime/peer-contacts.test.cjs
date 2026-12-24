@@ -885,6 +885,7 @@ test(
               for (const name of [
                 'Allow one request',
                 'Ask to visit',
+                'Ask to visit on TV',
                 'Meet now',
               ])
                 assert.equal(await button(p, name).count(), 0);
@@ -1482,8 +1483,34 @@ test(
             }
             await button(b, 'Alert me in the background').click();
             await button(b, 'Turn off alert').waitFor();
+            async function askFromTV() {
+              if (split) {
+                await button(a, 'Ask to visit').click();
+                return;
+              }
+              const [view] = await Promise.all([
+                a.waitForEvent('popup', { timeout: 5000 }),
+                button(a, 'Ask to visit on TV').click(),
+              ]);
+              view.setDefaultTimeout(5000);
+              await view.getByText('Waiting for a reply').waitFor();
+              assert.ok(await view.evaluate(() => !window.opener && !sessionStorage.getItem('home')));
+              await privateDetails(view);
+              return view;
+            }
+            if (!split) {
+              // A blocked popup must not send a request to the other family.
+              await a.evaluate(() => {
+                window.savedOpen = window.open;
+                window.open = () => null;
+              });
+              await button(a, 'Ask to visit on TV').click({ timeout: 3000 });
+              await a.getByText('TV window blocked. No request sent.').waitFor();
+              await a.evaluate(() => { window.open = window.savedOpen; });
+              assert.equal(await button(a, 'Cancel request').count(), 0);
+            }
             const firstScreen = split ? undefined : await showTV();
-            await button(a, 'Ask to visit').click();
+            const declined = await askFromTV();
             await button(b, 'Decline visit').waitFor();
             await b.waitForFunction(() => window.alerts.length === 1);
             assert.deepEqual(await b.evaluate(() => window.alerts), [
@@ -1508,12 +1535,13 @@ test(
               await press(firstScreen, 'Decline visit');
             } else await button(b, 'Decline visit').click();
             await a.getByText('Visit declined.').waitFor();
+            if (declined && !declined.isClosed()) await declined.waitForEvent('close');
             await b.waitForFunction(() => window.alerts[0].closed);
             for (const p of [a, b])
               assert.equal(await p.evaluate(() => !!window.pc), false);
             await button(b, 'Allow one request').click();
             const screen = split ? undefined : await showTV();
-            await button(a, 'Ask to visit').click();
+            const caller = await askFromTV();
             if (screen) {
               await press(screen, 'Ask owner');
               await b
@@ -1534,21 +1562,18 @@ test(
               await a.locator('.visit-number').innerText(),
               await b.locator('.visit-number').innerText(),
             );
-            if (screen) {
-              await screen
-                .getByText('Compare numbers on the computer')
-                .waitFor();
-              await privateDetails(
-                screen,
-                await b.locator('.visit-number').innerText(),
-              );
+            for (const view of [screen, caller]) {
+              if (!view) continue;
+              await view.getByText('Compare numbers on the computer').waitFor();
+              await privateDetails(view, await b.locator('.visit-number').innerText());
             }
             for (const p of [a, b]) await button(p, 'Numbers match').click();
-            if (screen) await screen.getByText('Choose a call').waitFor();
+            for (const view of [screen, caller])
+              if (view) await view.getByText('Choose a call').waitFor();
             for (const p of [a, b]) {
               await button(
                 p,
-                p === b && screen ? 'Close TV window' : 'Video call',
+                screen ? 'Close TV window' : 'Video call',
               ).waitFor();
               assert.equal(
                 await p.evaluate(() =>
@@ -1566,9 +1591,13 @@ test(
               .getByRole('log')
               .getByText('Thank you for visiting')
               .waitFor();
-            if (screen) {
-              await privateDetails(screen, 'Thank you for visiting');
-              await button(a, 'Video call').click();
+            if (screen && caller) {
+              for (const view of [screen, caller])
+                await privateDetails(view, 'Thank you for visiting');
+              await press(caller, 'Request video');
+              await button(a, 'Start video on TV').waitFor();
+              assert.equal(await screen.getByText('Incoming video call').count(), 0);
+              await button(a, 'Start video on TV').click();
               await screen.getByText('Incoming video call').waitFor();
               await press(screen, 'Request audio only');
               await button(b, 'Answer with audio on TV').waitFor();
@@ -1580,6 +1609,7 @@ test(
                   false,
                 );
               await button(b, 'Answer with audio on TV').click();
+              await caller.getByText(/Audio call · Mic on/).waitFor();
               await screen.getByText(/Audio call · Mic on/).waitFor();
               await press(screen, 'Mute');
               await screen.getByText(/Audio call · Muted/).waitFor();
@@ -1600,6 +1630,7 @@ test(
               };
               assert.deepEqual(observations.tracks, [['audio', false]]);
               await press(screen, 'End call');
+              if (!caller.isClosed()) await caller.waitForEvent('close');
               for (const p of [a, b]) await button(p, 'Audio call').waitFor();
               t.diagnostic(
                 'VISIT_SCREEN ' +
