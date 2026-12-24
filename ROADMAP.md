@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Private group files](apps/home-desktop/README.md#share-privately-during-group-chat).** A guest and the organizer can now send each other files while everyone stays in group chat. A family meeting server can exchange the second set of chat codes when everyone opts in. First review still uses private codes. Verified with three isolated personal Homes. Fixed TV game titles, duplicate reminder alerts after a clock change and late media approvals in the separate recovery trial. No release.
+
 **December 24 · [Group calls on a connected TV](apps/home-desktop/README.md#group-calls-on-a-connected-tv).** The personal browser can open a call window on an extended display. A TV can request audio or video. Only the private computer can approve the devices for this call. Simulated displays passed. Also fixed delayed Steam and Heroic results moving focus, and both phones missing a deadline after a manual Calendar refresh timed out. Physical TV, closed-phone notifications and independent household networks remain open.
 
 **December 24 · [Group calls in Home](apps/home-desktop/README.md#call-the-group).** The personal browser can now move from group text into a microphone or video call and back to text. Three independent test Homes connected directly and via a family relay. Each person chose their own devices. Forwarding and host changes are still separate experiments. Physical TV and internet checks remain open. Fixed TV focus on return and duplicate Fedora alerts after a slow save.
@@ -1762,6 +1764,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-11 and 12.** After manual roster comparison, personal Homes can choose their configured [family meeting server](apps/home-desktop/README.md#chat-as-a-group) for signed chat codes. Three synthetic Homes exchanged text and [two transferred a file privately](apps/home-desktop/README.md#share-privately-during-group-chat). Guests can share with the organizer. Files between two guests still need their own visit. Device consent and network route remain independent. The separate recovery trial now checks elapsed time before restoring tracks or accepting a return.
+
+Next, reduce manual work in the first round without disclosing aliases to a meeting server. Reuse authenticated private contact links. Keep the shared comparison, make refusal and timeout clear and retain manual setup. Prove independent control before moving host recovery into Home. Test real separate households and TVs before release. Keep [game title navigation](docs/adr/0112-tv-clients.md#decision) and [duplicate alert prevention](docs/adr/0104-home-installation.md#calendar-handoff-validation) on the hardware checklist.
 
 **December 24 · AC-garden-visits-10.** [Group calls on an extended TV](docs/adr/0114-garden-visits.md#decision) now use a private owner decision and one call per window. Tested three isolated Homes, two TV windows, microphone-only participation in video, controller mute and Back, camera stop, interrupted setup and retained group chat. The private screen must stay visible during setup. Established calls survive a hidden tab. The independent TV request link still cannot approve or carry media.
 

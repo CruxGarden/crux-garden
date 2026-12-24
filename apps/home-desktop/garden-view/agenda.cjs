@@ -373,15 +373,19 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
-    // The OS may already have alerted while Home was closed, leaving
-    // those deliveries pending on disk. Remember what was due at the
-    // first read before a clock rollback can cross the same times again.
+    // The OS can alert without updating Calendar. On the first ordinary
+    // read, cover the delivery ID (including coalesced repeats) and the
+    // exact instant, just as for a chime claimed while Home was running.
     // A shutdown-only read must still recover deadlines during the drain.
-    dueOnOpen ??= new Set(
-      state.items
-        .filter((s) => s.due || (!closing && s.at <= stamp))
-        .map((s) => s.id),
-    );
+    if (!dueOnOpen) {
+      dueOnOpen = new Set();
+      for (const item of state.items) {
+        if (item.kind !== 'reminder') continue;
+        if (!item.due && (closing || item.at > stamp)) continue;
+        dueOnOpen.add(item.id);
+        played.add(item.at);
+      }
+    }
     if (input.op === 'chime') {
       const { deadlines } = input;
       check(

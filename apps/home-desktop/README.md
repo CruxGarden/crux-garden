@@ -97,6 +97,10 @@ Keep everyone’s window open. You have five minutes from creating invitations t
 
 Use the personal browser on each Home. Start with three people on the same network. The organizer reads and forwards the messages. Each person can keep their own copy.
 
+**Skip the second round of copying** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using the private codes. After approval, everyone checks **Exchange chat codes automatically**, confirms the server address and chooses the same route. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
+
+**To exchange both rounds manually**, leave that box unchecked.
+
 1. [Review the group together](#review-a-group-together). After approval, the organizer chooses **Host direct chat**. If you need a relay, use the option below instead.
 2. The organizer sends each person their own **Chat invitation** privately. These new codes can reveal network addresses.
 3. Guests paste that second code under **Chat invitation**, select **Join direct chat** and send **Your chat reply** privately to the organizer.
@@ -106,9 +110,18 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 **Across different networks** — If your family runs a TURN server, everyone must agree to use it. Before hosting or joining, open **Family relay**, choose **Use only our family relay** and enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
 
+### Share privately during group chat
+
+Use the same build on each Home. An organizer and one guest can share without leaving the conversation. For two guests to share with each other, open a [two-person visit](#visit-family).
+
+1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**.
+2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. Each file can be up to 16 MiB.
+3. Download the file or choose **Save to Files**. Check the destination and select **Save file** to keep it on your Home. Other people and apps with access to that folder may see it.
+4. Choose **Stop sharing** to continue chatting. If the sender stops first, you can still download the completed file before selecting **Close files**. Leaving chat clears unsaved files.
+
 ### Call the group
 
-Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the same build on all computers. Try three people first. Each computer sends a separate stream to every other participant, so larger groups need more upload bandwidth. For a file, use [a two-person visit](#visit-family).
+Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the same build on all computers. Try three people first. Each computer sends a separate stream to every other participant, so larger groups need more upload bandwidth. For a file, [share privately](#share-privately-during-group-chat).
 
 1. The organizer chooses **Invite everyone · Microphone** or **Invite everyone · Mic and camera**. This is the organizer’s own device choice too.
 2. Each guest chooses **Decline call**, **Join with microphone**, or, for a video invitation, **Join with mic and camera**. Choosing just the microphone still lets you see other people. Everyone must agree within a minute. A decline leaves the chat open.

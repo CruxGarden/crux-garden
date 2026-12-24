@@ -314,3 +314,81 @@ test(
     assert.deepEqual(trial.errors, []);
   },
 );
+
+for (const standby of [false, true]) {
+  test(
+    'a queued ' +
+      (standby ? 'standby' : 'resume') +
+      ' grant after sleep cannot restore expired media',
+    { timeout: 30000 },
+    async (t) => {
+      const trial = await openTrial(true, { standby });
+      t.after(() => trial.close());
+      const p = await trial.participant('Rowan');
+      const click = (page, name) =>
+        page.getByRole('button', { name, exact: true }).click();
+      await click(p, 'Direct');
+      if (standby) await click(p, 'Allow Willow to take over');
+      await click(p, 'Test mic off');
+      await click(p, 'Join with video');
+      await p.getByText(/^Connected/).waitFor();
+      if (standby) {
+        const peer = await trial.participant('Fern');
+        await click(peer, 'Direct');
+        await click(peer, 'Allow Willow to take over');
+        await click(peer, 'Audio only');
+        for (const page of [p, peer])
+          await page.getByText(/Willow ready/).waitFor();
+      }
+
+      // The gateway replies in time, but the browser sleeps before it can
+      // dispatch the reply. Its timeout callback is still queued on wake.
+      await p.evaluate(
+        (field) => {
+          const source = document.querySelector('video').srcObject;
+          const original = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (data) {
+            if (this.url.endsWith('/room') && JSON.parse(data)[field]) {
+              WebSocket.prototype.send = original;
+              const dispatch = this.onmessage;
+              this.onmessage = (event) => {
+                if (JSON.parse(event.data).type !== 'granted')
+                  return dispatch.call(this, event);
+                const tracks = source.getTracks();
+                const paused = tracks.every(
+                  (t) => t.readyState === 'live' && !t.enabled,
+                );
+                const before = Date.now;
+                Date.now = () => before() + 5001;
+                try {
+                  dispatch.call(this, event);
+                } finally {
+                  Date.now = before;
+                }
+                window.wake = {
+                  paused,
+                  resumed: tracks.some(
+                    (t) => t.enabled && t.readyState === 'live',
+                  ),
+                  ended: tracks.every((t) => t.readyState === 'ended'),
+                };
+              };
+            }
+            return original.call(this, data);
+          };
+        },
+        standby ? 'ticket' : 'resume',
+      );
+      if (standby) await trial.crash();
+      else trial.disconnect('Rowan');
+      await p.waitForFunction(() => !!window.wake);
+      assert.deepEqual(await p.evaluate(() => window.wake), {
+        paused: true,
+        resumed: false,
+        ended: true,
+      });
+      await p.getByText('Connection closed', { exact: true }).waitFor();
+      assert.deepEqual(trial.errors, []);
+    },
+  );
+}

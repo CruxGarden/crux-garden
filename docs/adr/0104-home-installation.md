@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 24 · Duplicate alerts after reopening.** At the first ordinary [Calendar read](../../apps/home-desktop/garden-view/agenda.cjs), count an already due reminder as potentially delivered by the OS. Remember both its ID and exact due instant. A different reminder saved for that instant after the clock moves backward must not chime again or join the next shutdown schedule. Preserve the shutdown-only read and independent deadlines even one millisecond apart. This policy cannot confirm whether the OS actually displayed the earlier reminder.
+
 **December 24 · Recover one lost timer read.** In a running, opted-in [web tab](../../apps/home-web/src/Household.tsx), a Calendar change may be the only chance to discover a timer shorter than the normal polling interval. Retry the title-free read once after one second on transport failure. Skip the retry on refusal, a superseding read, mute or cleanup. Never retry a playback claim or edit. The [browser tests](../../tools/home-runtime/browser.test.cjs) simulate failure and playback. Browser suspension and closed tabs remain separate limitations.
 
 **December 24 · Restart after a closed-app reminder.** The OS can alert without updating Home’s SQLite record. [Calendar](../../apps/home-desktop/garden-view/agenda.cjs) remembers items already due at the first regular read so a later clock correction and exit cannot export those deliveries again. Preserve the original due item, new deadlines and snoozes. An initial read during shutdown still captures deadlines crossed while closing. See the [restart tests](../../apps/home-desktop/garden-view/household.test.cjs).

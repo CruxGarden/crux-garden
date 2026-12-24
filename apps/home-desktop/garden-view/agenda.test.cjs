@@ -37,6 +37,7 @@ function fixture() {
   const open = (profile) => owner(profile).run;
   return {
     open,
+    reopen: () => owner(),
     ...owner(),
     rows,
     writes: () => writes,
@@ -424,6 +425,35 @@ test('quit omits a pending save for an instant already played before a clock rol
   await run({ ...reminder, title: 'Saved after clock change' });
   await run({ ...reminder, at: friday + 1 });
   assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000 + 1]);
+});
+
+test('a reminder saved after restart cannot replay the instant of a closed-app alert', async () => {
+  const { run, at, quitDeadlines, reopen } = fixture();
+  await run(reminder);
+  await run({ ...reminder, kind: 'task', at: friday + 1 });
+  assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000]);
+
+  // The OS can alert without marking the item due in Calendar. A clock
+  // correction after the first read makes the same instant look upcoming.
+  at(friday + 1000);
+  const next = reopen();
+  const { due } = await next.run(tick);
+  assert.equal(due.length, 2);
+  at(friday - minute);
+  await next.run({ ...reminder, title: 'Same instant' });
+  const { items } = await next.run({ ...reminder, at: friday + 1 });
+  const [same, later] = items.filter((item) => !item.due);
+  const claim = ({ id, at }) =>
+    next.run({ op: 'chime', deadlines: [{ id, at }] });
+
+  // Neither the second shutdown nor an active client may repeat it.
+  // A visual task a millisecond later must not silence a new reminder.
+  assert.deepEqual(await next.quitDeadlines(friday - minute), [friday / 1000 + 1]);
+  at(friday + 1);
+  assert.equal((await next.run(tick)).due.length, 4);
+  assert.deepEqual(await claim(same), { play: false });
+  assert.deepEqual(await claim(later), { play: true });
+  assert.deepEqual(await claim(later), { play: false });
 });
 
 test('an intervening timer cannot erase a dismissed chime after a clock correction', async () => {

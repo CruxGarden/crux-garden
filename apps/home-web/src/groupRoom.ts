@@ -2,10 +2,11 @@
 // credential, saved label or review capability goes onto a data channel.
 import { codeLimit, gather, messageLimit, visitCode } from './gardenPeer';
 import { GroupCalls, type CallView } from './groupCalls';
-import { contactRequest } from './VisitContacts';
+import { type Contact, contactRequest } from './VisitContacts';
 
 export type RoomPlan = {
   names: string[];
+  peers: Contact[];
   expires: number;
 } & ({ seat: 0; review: string } | { seat: number; id: string; code: string });
 export type RoomLine = { seat: number; text: string };
@@ -34,7 +35,7 @@ async function digest(value: string) {
 }
 
 // Only one data section and candidates for the chosen route. The room does not negotiate
-// media, import a relay or use an outside service to exchange descriptions.
+// media or import a relay. Signaling is separate from the selected route.
 function routeSdp(sdp: string, relay: boolean) {
   const candidates = sdp.match(/^a=candidate:.*$/gm);
   if (
@@ -72,6 +73,7 @@ export class GroupRoom {
   private deadline: number;
   private live = false;
   calls?: GroupCalls;
+  filePeers?: ReadonlyMap<number, RTCPeerConnection>;
   private starting = false;
   private route = 'direct';
 
@@ -80,6 +82,7 @@ export class GroupRoom {
     private plan: RoomPlan,
     private update: Update,
     private relay?: RTCIceServer,
+    private automatic = false,
   ) {
     this.deadline = window.setTimeout(
       () => this.end('The group invitation expired.'),
@@ -96,7 +99,7 @@ export class GroupRoom {
     this.relay = undefined;
     window.clearTimeout(this.deadline);
     for (const { pc, channel } of this.links.values()) {
-      pc.onconnectionstatechange = null;
+      pc.ondatachannel = pc.onconnectionstatechange = null;
       channel.onclose =
         channel.onerror =
         channel.onopen =
@@ -218,6 +221,22 @@ export class GroupRoom {
     if (payload.length > codeLimit - 128) throw Error();
     return payload;
   }
+  private async exchange(seat: number, phase: 'offer' | 'answer', data = '') {
+    const peer = this.plan.peers[seat === 0 ? 0 : seat - 1];
+    if (!peer?.meeting) throw Error();
+    const result = await this.request<{ data: string }>({
+      op: 'exchangeRoom',
+      id: peer.id,
+      setup: peer.setup,
+      origin: peer.meeting,
+      ...('review' in this.plan
+        ? { review: this.plan.review, seat }
+        : { code: this.plan.code }),
+      phase,
+      data,
+    });
+    return result.data;
+  }
   async open(code?: string) {
     try {
       if (this.relay)
@@ -234,11 +253,16 @@ export class GroupRoom {
               seat,
               offer: await digest(payload),
             });
-            this.update.code(seat, 'crux-chat-2.' + payload + '.' + proof);
+            const invitation = 'crux-chat-2.' + payload + '.' + proof;
+            if (!this.automatic) return this.update.code(seat, invitation);
+            await this.exchange(seat, 'offer', invitation);
+            await this.admit(seat, await this.exchange(seat, 'answer'));
           }),
         );
       } else {
-        const { payload, proof } = unpack(code ?? '');
+        const { payload, proof } = unpack(
+          this.automatic ? await this.exchange(0, 'offer') : (code ?? ''),
+        );
         const request = {
           id: this.plan.id,
           code: this.plan.code,
@@ -256,11 +280,17 @@ export class GroupRoom {
           answer: await digest(answer),
         });
         link.admitted = true;
-        this.update.code(0, 'crux-chat-2.' + answer + '.' + signed.proof);
+        const reply = 'crux-chat-2.' + answer + '.' + signed.proof;
+        if (this.automatic) await this.exchange(0, 'answer', reply);
+        else this.update.code(0, reply);
       }
     } catch {
+      // The organizer can finish admission before the final HTTP receipt.
+      if (this.live) return;
       this.end(
-        'Couldn’t verify or reach the group. Check that everyone chose the same route and start a new review.',
+        this.automatic
+          ? 'Couldn’t connect everyone. Check the meeting server and route, then start a new review.'
+          : 'Couldn’t verify or reach the group. Check that everyone chose the same route and start a new review.',
       );
     }
   }
@@ -312,6 +342,9 @@ export class GroupRoom {
   }
   private start() {
     this.live = true;
+    this.filePeers = new Map(
+      [...this.links].map(([seat, link]) => [seat, link.pc]),
+    );
     this.calls = new GroupCalls(
       this.plan.seat,
       this.plan.names.length,

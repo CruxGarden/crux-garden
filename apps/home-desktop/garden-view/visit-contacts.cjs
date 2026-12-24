@@ -233,13 +233,21 @@ function visitContacts(directory, profile, meeting, displays) {
       removeConnection(id);
       return [200, { ok: true }];
     }
-    if ((op === 'exchange' || op === 'ring') && disconnected) {
+    if (
+      (op === 'exchange' || op === 'exchangeRoom' || op === 'ring') &&
+      disconnected
+    ) {
       // A stale tab may never redirect codes to a newly chosen server.
       const local = connection(id);
       const { setup, ...request } = input;
       if (local?.setup !== setup) return [409];
       const target = meeting ?? local?.server;
-      return target ? target[op](item, request, disconnected, displays) : [400];
+      if (!target) return [400];
+      if (op === 'exchangeRoom')
+        return reviews.exchange(input, groups, item, target, disconnected);
+      if (op === 'ring')
+        return target.ring(item, request, disconnected, displays);
+      return target.exchange(item, request, disconnected);
     }
     if (op === 'forget' && fields === 2) {
       meeting?.cancel(id);

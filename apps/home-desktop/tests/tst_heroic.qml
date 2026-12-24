@@ -2126,6 +2126,8 @@ Item {
         function test_tvPaging(data) {
             const titles=[{id:"1",title:"Not installed",installed:false}]
             for (let i=0;i<data.count;i++) titles.push({id:String(i+2),title:"Game "+i,installed:true})
+            // Paging from a short title to a wrapped one should keep its slot.
+            if (data.count>7) titles[8].title="Garden Railway – "+"Adventure ".repeat(9)+"Edition"
             root.installed=titles
             tv()
             panel.choose(data.index)
@@ -2640,6 +2642,9 @@ Item {
                 window.height=data.moves===2 ? 160 : 182
                 const titles=[]
                 for (let i=0;i<10;i++) titles.push({id:String(i+1),title:"Game "+i,installed:true})
+                titles[3].title="Garden Railway – Winter"
+                titles[4].title="Garden Railway – Summer"
+                titles[5].title="Garden Railway – "+"Adventure ".repeat(9)+"Edition"
                 root.installed=titles
                 tv()
                 for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
@@ -2659,9 +2664,30 @@ Item {
                         return top>=-1 && top+row.height<=view.height+1 &&
                             row.y>=games.contentY && row.y+row.height<=games.contentY+games.height
                     },1000,"Selected title must fit in both viewports")
+                    const row=games.currentItem
+                    verify(!row.contentItem.truncated,"The selected edition must be readable before launch")
+                    verify(row.contentItem.contentHeight<=row.availableHeight+1)
                 }
                 highlighted(0)
                 keyClick(Qt.Key_PageDown)
+                highlighted(3)
+                keyClick(Qt.Key_Down)
+                highlighted(4)
+                keyClick(Qt.Key_Down)
+                // A name longer than the viewport can be read before
+                // moving on to the next game.
+                const top=()=>games.currentItem.mapToItem(view,0,0).y
+                tryVerify(()=>games.currentItem.height>view.height && Math.abs(top())<1)
+                verify(!games.currentItem.contentItem.truncated)
+                keyClick(Qt.Key_Down)
+                compare(games.currentIndex,5)
+                verify(top()<0)
+                keyClick(Qt.Key_Up)
+                compare(games.currentIndex,5)
+                verify(Math.abs(top())<1)
+                keyClick(Qt.Key_Up)
+                highlighted(4)
+                keyClick(Qt.Key_Up)
                 highlighted(3)
                 keyClick(Qt.Key_PageDown)
                 highlighted(6)

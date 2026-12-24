@@ -78,10 +78,12 @@ function createMeeting(origin, token) {
       active.get(id)?.abort();
       active.delete(id);
     }
-    async function exchange(item, input, disconnected) {
+    async function exchange(item, input, disconnected, groupSide) {
       const { id, phase, attempt, data } = input;
       const keys = [item.own.x, item.peer].sort();
-      const side = keys[0] === item.own.x ? 0 : 1;
+      const group = groupSide !== undefined;
+      const side = group ? groupSide : keys[0] === item.own.x ? 0 : 1;
+      const valid = group ? validChat : validCode;
       const start = phase === 'ready';
       const sending = (phase === 'offer' ? 0 : 1) === side;
       if (
@@ -92,7 +94,7 @@ function createMeeting(origin, token) {
         (start
           ? attempt !== '' || !/^[a-f0-9]{32}$/.test(data)
           : !/^[a-f0-9]{64}$/.test(attempt) ||
-            (sending ? !validCode(data) : data !== ''))
+            (sending ? !valid(data) : data !== ''))
       )
         return [400];
       if (active.has(id) || requests.busy(id)) return [409];
@@ -107,7 +109,9 @@ function createMeeting(origin, token) {
         // Pair-specific public keys serve only as an opaque meeting address.
         // Every round after readiness uses both Homes' fresh random values.
         const room = createHash('sha256')
-          .update(JSON.stringify([keys, phase, attempt]))
+          .update(
+            JSON.stringify([group ? 'reviewed chat' : keys, phase, attempt]),
+          )
           .digest('hex');
         const other = await post(room, side, data, signal);
         if (
@@ -116,7 +120,7 @@ function createMeeting(origin, token) {
             ? !/^[a-f0-9]{32}$/.test(other) || other === data
             : sending
               ? other !== ''
-              : !validCode(other))
+              : !valid(other))
         )
           throw Error();
         return [200, { side, data: other }];
@@ -131,6 +135,12 @@ function createMeeting(origin, token) {
   } catch {
     return;
   }
+}
+function validChat(data) {
+  return (
+    data.length <= 65536 &&
+    /^crux-chat-2\.[A-Za-z0-9+/]+={0,2}\.[A-Za-z0-9_-]{86}$/.test(data)
+  );
 }
 function validCode(data) {
   return (

@@ -256,7 +256,15 @@ export function VisitGroups({
                   Visit <bdi>{m.name}</bdi>
                 </button>
               ))}
-              <button disabled={busy} onClick={() => check(g)}>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    setPeople(await loadContacts(token));
+                    check(g);
+                  })
+                }
+              >
                 Review group
               </button>
               <button

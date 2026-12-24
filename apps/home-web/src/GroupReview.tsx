@@ -23,13 +23,13 @@ export function GroupReview({
 }: {
   token: string;
   group?: List;
-  contacts: Person[];
+  contacts: Contact[];
   back: () => void;
 }) {
   const [aliases, edit] = useState(() =>
     Array<string>((group?.members.length ?? 0) + 1).fill(''),
   );
-  const [organizer, choose] = useState<Person>();
+  const [organizer, choose] = useState<Contact>();
   const [text, change] = useState('');
   const [issued, issue] = useState<Issued>();
   const [checked, inspect] = useState<Checked>();
@@ -199,12 +199,15 @@ export function GroupReview({
                 : 'Group declined.'}
             </p>
           )}
-          {issued && result === 'ready' && (
+          {issued && group && result === 'ready' && (
             <GroupChat
               token={token}
               plan={{
                 seat: 0,
                 review: issued.review,
+                peers: group.members.map(
+                  (m) => contacts.find((c) => c.id === m.id) ?? m,
+                ),
                 names,
                 expires: issued.expires,
               }}
@@ -228,6 +231,7 @@ export function GroupReview({
               token={token}
               plan={{
                 seat: checked.seat,
+                peers: [organizer],
                 id: organizer.id,
                 code: invitation,
                 names: checked.names,

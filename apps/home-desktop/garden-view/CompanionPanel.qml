@@ -441,7 +441,7 @@ C.Popup {
         // The outer viewport only needs to track the list itself.
         if (tvGames.activeFocus && item===tvGames.currentItem) item=tvGames
         const pos=item.mapToItem(body,0,0).y
-        if (item.height>view.height && item instanceof GuideStep) {
+        if (item.height>view.height && (item instanceof GuideStep || item===tvGames)) {
             // Enter a long step at its nearer edge. Keep the reader's place
             // if a later layout finds the viewport already inside that step.
             view.contentY=Math.max(pos,Math.min(view.contentY,pos+item.height-view.height))
@@ -451,6 +451,15 @@ C.Popup {
         const bottom=pos+(item===scan && empty.showWithScan ? empty.combinedHeight : item.height)
         if (pos<view.contentY) view.contentY=pos
         if (bottom>view.contentY+view.height) view.contentY=bottom-view.height
+    }
+    // Keep a line of context when a paragraph or game title needs scrolling.
+    function pageText(item,direction,fontSize) {
+        if (item.height<=view.height) return false
+        const top=item.mapToItem(view,0,0).y
+        const remaining=direction<0 ? -top : top+item.height-view.height
+        if (remaining<1) return false
+        view.contentY+=direction*Math.min(remaining,Math.max(1,view.height-2*fontSize))
+        return true
     }
     parent:C.Overlay.overlay
     // Popup lives outside the 960 × 540 scene. Keep its scaled bounds
@@ -558,17 +567,8 @@ C.Popup {
         color:activeFocus ? panel.host.finishColors.controlActiveInk : quiet ? panel.host.quietInk : panel.host.ink
         Accessible.role:Accessible.StaticText
         onActiveFocusChanged:if (activeFocus) panel.reveal(step)
-        // Keep a line of context when even this paragraph needs scrolling.
-        function page(direction) {
-            if (height<=view.height) return false
-            const top=step.mapToItem(view,0,0).y
-            const remaining=direction<0 ? -top : top+height-view.height
-            if (remaining<1) return false
-            view.contentY+=direction*Math.min(remaining,Math.max(1,view.height-2*font.pixelSize))
-            return true
-        }
-        Keys.onUpPressed:e=>e.accepted=page(-1)
-        Keys.onDownPressed:e=>e.accepted=page(1)
+        Keys.onUpPressed:e=>e.accepted=panel.pageText(step,-1,font.pixelSize)
+        Keys.onDownPressed:e=>e.accepted=panel.pageText(step,1,font.pixelSize)
         Rectangle {
             z:-1; anchors.fill:parent; visible:step.activeFocus
             color:panel.host.finishColors.controlActive
@@ -1042,7 +1042,8 @@ C.Popup {
                         ListView {
                             id:tvGames; objectName:"tvGames"
                             readonly property bool needsChoice:visible && currentIndex<0
-                            readonly property int rowHeight:48
+                            // Keep paging uniform while showing the full selected edition.
+                            readonly property int rowHeight:Math.max(48,Math.ceil(currentItem?.implicitHeight || 0))
                             // Shoulder buttons always jump three titles. A short
                             // screen may only have room for one or two full rows.
                             readonly property int pageSize:Math.min(count,3)
@@ -1070,22 +1071,35 @@ C.Popup {
                                 const first=Math.round((contentY-originY)/rowHeight)
                                 const slot=Math.max(0,Math.min(visibleRows-1,currentIndex-first))
                                 currentIndex=next
+                                forceLayout()
                                 positionViewAtIndex(Math.max(0,next-slot),ListView.Beginning)
                                 panel.reveal(tvGames)
                             }
                             function showSelection() {
                                 if (!activeFocus || !visible || currentIndex<0) return
+                                forceLayout()
                                 positionViewAtIndex(currentIndex,ListView.Contain)
                                 panel.reveal(tvGames)
                             }
+                            function pageTitle(direction) {
+                                // The panel may still be growing after a scan.
+                                return rowHeight>panel.viewportLimit && currentItem &&
+                                    panel.pageText(tvGames,direction,currentItem.contentItem.font.pixelSize)
+                            }
+                            onCurrentIndexChanged:if (activeFocus && rowHeight>panel.viewportLimit)
+                                view.contentY=mapToItem(body,0,0).y
                             onHeightChanged:if (activeFocus) Qt.callLater(showSelection)
                             onActiveFocusChanged:if (activeFocus) {
                                 if (needsChoice) currentIndex=0
                                 showSelection()
                             }
                             Keys.onPressed:event=>page(event)
-                            Keys.onUpPressed:if (currentIndex>0) decrementCurrentIndex(); else scan.forceActiveFocus(Qt.TabFocusReason)
-                            Keys.onDownPressed:incrementCurrentIndex()
+                            Keys.onUpPressed:{
+                                if (pageTitle(-1)) return
+                                if (currentIndex>0) decrementCurrentIndex()
+                                else scan.forceActiveFocus(Qt.TabFocusReason)
+                            }
+                            Keys.onDownPressed:if (!pageTitle(1)) incrementCurrentIndex()
                             Keys.onLeftPressed:panel.choose(panel.current)
                             Keys.onBackPressed:e=>{ if (!e.isAutoRepeat) panel.choose(panel.current) }
                             Keys.onEscapePressed:e=>{ if (!e.isAutoRepeat) panel.choose(panel.current) }
@@ -1097,6 +1111,7 @@ C.Popup {
                                 required property int index
                                 width:tvGames.width-10; height:tvGames.rowHeight
                                 focusPolicy:Qt.NoFocus
+                                wrapLabel:index===tvGames.currentIndex
                                 remoteFocus:tvGames.activeFocus && index===tvGames.currentIndex
                                 text:"Play  ·  "+modelData.title
                                 onClicked:{ tvGames.currentIndex=index; tvGames.play() }

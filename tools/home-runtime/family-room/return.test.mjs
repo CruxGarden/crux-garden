@@ -246,3 +246,34 @@ test('a fresh return during a failed host move gets a vote on the retained route
     assert.equal(await p.locator('main').getAttribute('data-host'), 'Birch');
   }
 });
+
+test(
+  'a delayed press after the return approval expires cannot reopen devices',
+  { timeout: 30000 },
+  async (t) => {
+    const [a, b, c] = await group(t, false);
+    await button(c, 'Leave').click();
+    await Promise.all([together(a, 2), together(b, 2)]);
+    await button(c, 'Ask to return').click();
+    await button(a, 'Allow Ash').click();
+    await button(b, 'Allow Ash').click();
+    await button(c, 'Direct').click();
+    const attempts = await button(c, 'Join with video').evaluate((button) => {
+      let attempts = 0;
+      const capture = HTMLCanvasElement.prototype.captureStream;
+      HTMLCanvasElement.prototype.captureStream = function (...args) {
+        attempts++;
+        return capture.apply(this, args);
+      };
+      const clock = Date.now;
+      Date.now = () => clock() + 30001;
+      button.click();
+      Date.now = clock;
+      HTMLCanvasElement.prototype.captureStream = capture;
+      return attempts;
+    });
+    assert.equal(attempts, 0);
+    await c.getByText('Invitation closed').waitFor({ timeout: 3000 });
+    for (const p of [a, b]) await together(p, 2);
+  },
+);

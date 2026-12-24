@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { GroupFiles } from './GroupFiles';
 import { GroupCallPanel } from './GroupCallPanel';
 import type { CallView } from './groupCalls';
 import { useFamilyRelay } from './FamilyRelay';
@@ -105,6 +106,9 @@ export function GroupChat({
   const log = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const host = plan.seat === 0;
+  const [automatic, choose] = useState(false);
+  const server = plan.peers[0]?.meeting;
+  const available = server && plan.peers.every((p) => p.meeting === server);
   const family = useFamilyRelay(true);
   const [missing, warn] = useState(false);
 
@@ -157,6 +161,7 @@ export function GroupChat({
         },
       },
       relay,
+      automatic,
     );
     void room.current.open(offer);
   }
@@ -189,15 +194,38 @@ export function GroupChat({
                 Connect everyone by{' '}
                 {new Date(plan.expires).toLocaleTimeString()}.
               </p>
+              {available && (
+                <div>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={automatic}
+                      onChange={(e) => choose(e.target.checked)}
+                    />
+                    Exchange chat codes automatically
+                  </label>
+                  <p>
+                    Everyone must choose this and connect within 45 seconds.
+                    Your family server at <bdi>{server}</bdi> can see network
+                    addresses. Messages stay on the chat connection.
+                  </p>
+                </div>
+              )}
               {family.fields}
               {missing && family.useRelay && (
                 <p role="alert">
                   Enter your family relay address, user and password.
                 </p>
               )}
-              {host ? (
+              {host || automatic ? (
                 <button onClick={() => connect()}>
-                  {family.useRelay ? 'Host via relay' : 'Host direct chat'}
+                  {host
+                    ? family.useRelay
+                      ? 'Host via relay'
+                      : 'Host direct chat'
+                    : family.useRelay
+                      ? 'Join via relay'
+                      : 'Join direct chat'}
                 </button>
               ) : (
                 <Paste
@@ -210,7 +238,13 @@ export function GroupChat({
               )}
             </>
           ) : !ready ? (
-            host ? (
+            automatic ? (
+              <p role="status">
+                Waiting for everyone to connect…{' '}
+                {host &&
+                  `${connected.length} of ${plan.peers.length} connected`}
+              </p>
+            ) : host ? (
               <>
                 <p>
                   Send each chat code privately. Paste the matching reply below
@@ -302,6 +336,13 @@ export function GroupChat({
                   Send to group
                 </button>
               </form>
+              {room.current?.filePeers && (
+                <GroupFiles
+                  peers={room.current.filePeers}
+                  names={plan.names}
+                  token={token}
+                />
+              )}
               <SaveVisit token={token} lines={lines} />
             </>
           )}

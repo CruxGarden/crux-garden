@@ -744,3 +744,104 @@ test('changing only the route or relay selection in a payload invalidates its pr
     assert.equal(seat.admit(response.proof, { answer: altered })[0], 403);
   ok(seat.admit(response.proof, { answer }));
 });
+
+test('group introductions require the saved server and the precise signed seat, and stop on roster loss', async (t) => {
+  const { owner, guests, prepare } = room(t);
+  const origin = 'http://127.0.0.1:8579';
+  const token = randomBytes(32).toString('base64url');
+  const id = guests[0].contact;
+  const attach = { op: 'attachMeeting', id, origin, token };
+  const { setup } = ok(owner.run(attach));
+  const { review, seat } = prepare();
+  const payload = Buffer.from('synthetic offer').toString('base64');
+  const { proof } = ok(seat().offer({ offer: digest(payload) }));
+  const input = {
+    op: 'exchangeRoom',
+    review: review.review,
+    seat: 1,
+    phase: 'offer',
+    data: 'crux-chat-2.' + payload + '.' + proof,
+    origin,
+    id,
+    setup,
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, { signal, body }) => {
+    requests.push({ url, signal, body });
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(Error()), { once: true });
+    });
+  });
+  const exchange = (data) =>
+    owner.run({ ...input, ...data }, AbortSignal.timeout(2000));
+  assert.equal((await exchange({ seat: 2 }))[0], 403);
+  assert.equal((await exchange({ origin: origin + '0' }))[0], 409);
+  assert.equal(
+    (await exchange({ data: input.data.replace(payload, 'YWJj') }))[0],
+    403,
+  );
+  assert.equal((await exchange({ data: input.data.slice(0, -2) }))[0], 403);
+  assert.equal((await exchange({ phase: 'answer', data: '' }))[0], 409);
+  assert.equal((await exchange({ url: origin }))[0], 400);
+  ok(owner.run({ op: 'removeMeeting', id, setup }));
+  const updated = ok(owner.run(attach));
+  assert.equal((await exchange({}))[0], 409);
+  assert.equal(requests.length, 0);
+  input.setup = updated.setup;
+  const waiting = exchange({});
+  assert.equal(requests.length, 1);
+  const [post] = requests;
+  assert.equal(post.url, origin + '/v1/meet');
+  assert.deepEqual(Object.keys(JSON.parse(post.body)).sort(), [
+    'data',
+    'room',
+    'side',
+  ]);
+  assert.ok(!post.body.includes(review.invitations[0]));
+  assert.equal((await exchange({}))[0], 409);
+  ok(owner.run({ op: 'forget', id: guests[1].contact }));
+  assert.equal(post.signal.aborted, true);
+  assert.equal((await waiting)[0], 410);
+  assert.equal((await exchange({}))[0], 410);
+  assert.equal(requests.length, 1);
+});
+
+test('a declined or unreviewed guest cannot ask the family server for a group offer', async (t) => {
+  const { guests, begin } = room(t);
+  const guest = guests[0];
+  const origin = 'http://127.0.0.1:8579';
+  const id = guest.id;
+  const { setup } = ok(
+    guest.run({
+      op: 'attachMeeting',
+      id,
+      origin,
+      token: randomBytes(32).toString('base64url'),
+    }),
+  );
+  const code = begin().invitations[0];
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw Error();
+  });
+  const ask = async () =>
+    (
+      await guest.run(
+        {
+          op: 'exchangeRoom',
+          id,
+          origin,
+          setup,
+          code,
+          phase: 'offer',
+          data: '',
+        },
+        new AbortController().signal,
+      )
+    )[0];
+  assert.equal(await ask(), 410);
+  ok(inspect(guest, code));
+  assert.equal(await ask(), 403);
+  ok(answer(guest, code, false));
+  assert.equal(await ask(), 403);
+  assert.equal(fetch.mock.callCount(), 0);
+});

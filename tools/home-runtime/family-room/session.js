@@ -5,7 +5,7 @@ import { connectDirect } from './mesh.js';
 // Candidate routes are verified offscreen, then swapped as a unit.
 export function session(invitation, update, control, requestReturn) {
   let returnPass;
-  let socket, resume, retry, deadline, silence;
+  let socket, resume, retry, silence, limit;
   let controlUrl = control?.urls[0] ?? 'ws://' + location.host + '/room';
   let backupUrl,
     approvedBackup = false,
@@ -14,9 +14,22 @@ export function session(invitation, update, control, requestReturn) {
     standbyTicket = ticket;
     patch({ standbyReady: !!ticket });
   }
-  function watchControl() {
+  // On wake the browser can dispatch a queued grant or button press before
+  // its timeout. Check both clocks before renewing or opening capture.
+  function watchControl(ms = 6500, reason = 'Connection closed') {
     clearTimeout(silence);
-    silence = setTimeout(() => leave('Connection closed'), 6500);
+    limit = { wall: Date.now() + ms, elapsed: performance.now() + ms, reason };
+    silence = setTimeout(() => leave(reason), ms);
+  }
+  function active() {
+    if (ended) return false;
+    if (
+      !limit ||
+      (Date.now() < limit.wall && performance.now() < limit.elapsed)
+    )
+      return true;
+    leave(limit.reason);
+    return false;
   }
   let removing, removalTimeout, retryRemoval, contactRetry, withdrawal;
   function clearRemoval() {
@@ -64,8 +77,10 @@ export function session(invitation, update, control, requestReturn) {
     update(state);
   };
   const send = (data) => {
-    if (!deadline && socket.readyState === WebSocket.OPEN)
-      socket.send(JSON.stringify(data));
+    if (state.suspended || !active() || socket.readyState !== WebSocket.OPEN)
+      return false;
+    socket.send(JSON.stringify(data));
+    return true;
   };
   function closeChat() {
     if (!state.chat) return;
@@ -82,8 +97,8 @@ export function session(invitation, update, control, requestReturn) {
   function shareable(route, id) {
     return (
       control &&
-      !ended &&
-      !deadline &&
+      active() &&
+      !state.suspended &&
       !removing &&
       !pending &&
       socket.readyState === WebSocket.OPEN &&
@@ -162,7 +177,6 @@ export function session(invitation, update, control, requestReturn) {
     clearTimeout(retry);
     clearRemoval();
     clearTimeout(silence);
-    clearTimeout(deadline);
     resume = standbyTicket = null;
     socket.close(1000);
     const canAsk =
@@ -245,7 +259,7 @@ export function session(invitation, update, control, requestReturn) {
     }
   }
   function connect(takeOver = false) {
-    if (ended) return;
+    if (!active()) return;
     let opened = false;
     const channel = new WebSocket(takeOver ? backupUrl : controlUrl);
     socket = channel;
@@ -261,14 +275,17 @@ export function session(invitation, update, control, requestReturn) {
           ? { id: state.id, resume, epoch: current?.epoch }
           : (requestReturn ?? { invitation });
       const proof = await window.proveVisit(channel.url, nonce, request);
-      if (ended || channel !== socket || channel.readyState !== WebSocket.OPEN)
+      if (
+        channel !== socket ||
+        !active() ||
+        channel.readyState !== WebSocket.OPEN
+      )
         return;
       if (!proof) return leave('Invitation closed');
       channel.send(JSON.stringify({ ...request, proof }));
     }
     channel.onclose = (e) => {
-      if (ended || channel !== socket) return;
-      clearTimeout(silence);
+      if (channel !== socket || !active()) return;
       if (
         removing ||
         e.code !== 1006 ||
@@ -278,8 +295,8 @@ export function session(invitation, update, control, requestReturn) {
         return leave(
           e.code === 4003 ? 'Invitation closed' : 'Connection closed',
         );
-      if (!deadline) {
-        deadline = setTimeout(() => leave('Connection closed'), 5000);
+      if (!state.suspended) {
+        watchControl(5000);
         pending?.controller.abort();
         pending = null;
         closeFiles();
@@ -300,7 +317,7 @@ export function session(invitation, update, control, requestReturn) {
       );
     };
     channel.onmessage = (e) => {
-      if (ended || channel !== socket) return;
+      if (channel !== socket || !active()) return;
       const msg = JSON.parse(e.data);
       if (msg.type === 'challenge') {
         if (challenged) return leave('Invitation closed');
@@ -333,9 +350,7 @@ export function session(invitation, update, control, requestReturn) {
           approvedBackup = false;
           standby(null);
         }
-        if (deadline) {
-          clearTimeout(deadline);
-          deadline = null;
+        if (state.suspended) {
           if (!msg.keptEpoch) reset();
           setStreamMuted(source.stream, state.muted);
           setVideoPaused(source.stream, state.videoPaused);
@@ -376,7 +391,7 @@ export function session(invitation, update, control, requestReturn) {
       if (msg.type === 'returnClosed' && state.question?.key === msg.key)
         patch({ question: null });
       if (msg.type === 'invited') {
-        if (requestReturn) clearTimeout(silence);
+        if (requestReturn) watchControl(30000, 'Invitation closed');
         if (control) {
           if (msg.backup !== control.backup) return leave('Gateway changed');
           backupUrl = control.urls[1];
@@ -426,12 +441,13 @@ export function session(invitation, update, control, requestReturn) {
       }
     };
   }
-  if (requestReturn)
-    silence = setTimeout(() => leave('Request expired'), 35000);
+  if (requestReturn) watchControl(35000, 'Request expired');
   connect();
   return {
     join(capture, policy, allowBackup = false, microphone = false) {
-      if (ended || source || !state.id) return;
+      if (!active() || source || !state.id) return;
+      if (socket.readyState !== WebSocket.OPEN)
+        return leave('Connection closed');
       source = capture(state.id);
       const camera = source.stream.getVideoTracks()[0];
       const video = !!camera;
@@ -462,7 +478,7 @@ export function session(invitation, update, control, requestReturn) {
         ended ||
         !current ||
         state.chat ||
-        deadline ||
+        state.suspended ||
         pending ||
         removing ||
         socket.readyState !== WebSocket.OPEN
@@ -479,7 +495,7 @@ export function session(invitation, update, control, requestReturn) {
         state.chat?.audience !== audience ||
         ended ||
         !current ||
-        deadline ||
+        state.suspended ||
         pending ||
         removing ||
         socket.readyState !== WebSocket.OPEN ||
@@ -487,18 +503,21 @@ export function session(invitation, update, control, requestReturn) {
         body.length > 512
       )
         return false;
-      send({
-        type: 'chatSend',
-        epoch: current.epoch,
-        key: state.chat.key,
-        audience,
-        body,
-      });
+      if (
+        !send({
+          type: 'chatSend',
+          epoch: current.epoch,
+          key: state.chat.key,
+          audience,
+          body,
+        })
+      )
+        return false;
       patch({ chat: { ...state.chat, failed: false } });
       return true;
     },
     mute() {
-      if (ended || !source || (deadline && state.muted)) return;
+      if (!active() || !source || (state.suspended && state.muted)) return;
       const muted = !state.muted;
       if (!muted) source.enableAudio();
       setStreamMuted(source.stream, muted);
@@ -508,9 +527,9 @@ export function session(invitation, update, control, requestReturn) {
       // During an interruption the person may opt out of automatic
       // resumption. They cannot turn the video back on until control returns.
       if (
-        ended ||
+        !active() ||
         !source?.stream.getVideoTracks().length ||
-        (deadline && state.videoPaused)
+        (state.suspended && state.videoPaused)
       )
         return;
       const videoPaused = !state.videoPaused;
@@ -525,7 +544,7 @@ export function session(invitation, update, control, requestReturn) {
       return session(null, update, control, request);
     },
     vote(key, allow) {
-      if (ended || deadline || state.question?.key !== key) return;
+      if (ended || state.suspended || state.question?.key !== key) return;
       send({ type: 'returnVote', key, allow });
       patch({ question: null });
     },
@@ -533,7 +552,7 @@ export function session(invitation, update, control, requestReturn) {
     remove(id) {
       // Even if the primary dies before acknowledging the removal, never
       // rejoin with a ticket that includes the person being removed.
-      if (ended || !state.owner || removing || deadline) return;
+      if (ended || !state.owner || removing || state.suspended) return;
       if (!current?.members.some((m) => m.id === id && id !== state.id)) return;
       const epoch = current.epoch;
       removing = id;

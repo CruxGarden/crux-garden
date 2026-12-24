@@ -22,6 +22,7 @@ import {
 } from './VisitContacts';
 import { VisitScreen, closeScreen, type Display } from './CallScreen';
 import { watchController } from './visitController';
+import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { PeerCall } from './PeerCall';
@@ -297,7 +298,7 @@ export function Visit({
           <div hidden={requesting}>
             <p>
               {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
-                ? 'Call or send a file between two Homes. Choose Groups to chat with several people. Each person can save messages on their own Home.'
+                ? 'Chat, call or share a file. Choose Groups to visit several people together. Each person can save messages on their own Home.'
                 : 'TV test · Camera and microphone are simulated. Use test messages only.'}
             </p>
             <p>
@@ -381,13 +382,15 @@ export function Visit({
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
         event.state === 'groups' && (
-          <VisitGroups
-            token={token}
-            back={(person) => {
-              select(person);
-              set({ state: 'choose' });
-            }}
-          />
+          <GroupDestination.Provider value={destination}>
+            <VisitGroups
+              token={token}
+              back={(person) => {
+                select(person);
+                set({ state: 'choose' });
+              }}
+            />
+          </GroupDestination.Provider>
         )}
       {outgoing && (
         <>

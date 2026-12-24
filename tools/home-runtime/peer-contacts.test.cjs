@@ -2834,6 +2834,176 @@ test(
         JSON.stringify({ connections, lines: messages.length, closed, extra }),
     );
 
+    // Optional signaling is per relationship. A manual review alone
+    // must not contact even this private, loopback-only server.
+    assert.equal(await attemptCount(), 6);
+    const { server, origin, token } = await family(t);
+    const requests = [];
+    server.on('request', (req) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => requests.push(JSON.parse(body)));
+    });
+    for (const home of homes) {
+      for (const { id } of (await home.api({ op: 'list' })).items) {
+        await home.api({ op: 'attachMeeting', id, origin, token });
+      }
+    }
+    const invitations = await open();
+    for (const [i, p] of [b, c].entries()) {
+      await click(p, 'I have an invitation');
+      await click(p, 'My host');
+      await collect(await answer(p, invitations[i], true));
+    }
+    for (const p of pages) {
+      const use = p.getByLabel('Exchange chat codes automatically');
+      await use.waitFor({ timeout: 5000 });
+      assert.equal(await use.isChecked(), false);
+      assert.ok(
+        (await p.locator('dialog.visit[open]').innerText()).includes(origin),
+      );
+      await use.check();
+      if (relay) await chooseRelay(p);
+    }
+    assert.equal(requests.length, 0);
+    await click(b, relay ? 'Join via relay' : 'Join direct chat');
+    await click(a, relay ? 'Host via relay' : 'Host direct chat');
+    await a.getByText(/1 of 2 connected/).waitFor({ timeout: 12000 });
+    for (const p of pages) assert.equal(await chatLog(p).count(), 0);
+    await click(c, relay ? 'Join via relay' : 'Join direct chat');
+    for (const p of pages) await chatLog(p).waitFor({ timeout: 12000 });
+    await field(c, 'Message everyone').fill('Welcome back');
+    await click(c, 'Send to group');
+    for (const p of pages)
+      await chatLog(p).getByText('Welcome back').waitFor({ timeout: 6000 });
+    // A guest and the organizer can use their existing link privately.
+    // A third Home cannot see a request, filename or bytes.
+    const privateBox = (p) => p.getByRole('region', { name: 'Private files' });
+    const requestSharing = async (p, name) => {
+      await click(p, 'Share privately');
+      await click(p, 'Share with ' + name);
+    };
+    await c.evaluate(() => {
+      window.privateChannels = 0;
+      for (const link of window.links)
+        link.addEventListener('datachannel', () => window.privateChannels++);
+    });
+    await requestSharing(b, 'River');
+    await button(a, 'Allow sharing').waitFor({ timeout: 6000 });
+    await a.evaluate(() => {
+      window.trueClock = Date.now;
+      Date.now = () => window.trueClock() + 61000;
+    });
+    await click(a, 'Allow sharing');
+    await a.getByText('Sharing request expired.').waitFor({ timeout: 6000 });
+    await a.evaluate(() => (Date.now = window.trueClock));
+    await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
+    await requestSharing(b, 'River');
+    await click(a, 'Decline sharing');
+    await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
+    await requestSharing(a, 'Tree');
+    await button(b, 'Allow sharing').waitFor({ timeout: 6000 });
+    for (const p of pages)
+      assert.equal(await p.getByLabel('Send file', { exact: true }).count(), 0);
+    await click(b, 'Allow sharing');
+    const bytes = Buffer.alloc(65541, 37);
+    const shareFile = async (p) => {
+      const pick = p.getByLabel('Send file', { exact: true });
+      await pick.setInputFiles(
+        {
+          name: 'only-two.bin',
+          mimeType: 'application/octet-stream',
+          buffer: bytes,
+        },
+        { timeout: 6000 },
+      );
+    };
+    await shareFile(a);
+    await click(b, 'Decline file');
+    await a.getByText('File declined.').waitFor({ timeout: 6000 });
+    await shareFile(b);
+    await button(a, 'Accept file').waitFor({ timeout: 6000 });
+    const downloadLink = a.getByRole('link', { name: 'Download file' });
+    assert.equal(await downloadLink.count(), 0);
+    await click(a, 'Accept file');
+    await b.getByText('File delivered.').waitFor({ timeout: 10000 });
+    assert.equal(await c.getByLabel('Send file', { exact: true }).count(), 0);
+    assert.equal(await button(c, 'Allow sharing').count(), 0);
+    assert.equal(await c.evaluate(() => window.privateChannels), 0);
+    assert.ok(!(await privateBox(c).innerText()).includes('only-two'));
+    for (const p of pages)
+      assert.ok(!(await chatLog(p).innerText()).includes('only-two'));
+    const savedBy = [];
+    for (const [i, page] of pages.entries())
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname === '/api/drop') savedBy.push(i);
+      });
+    await click(a, 'Save to Files');
+    await click(a, 'Cancel save');
+    assert.deepEqual(savedBy, []);
+    await click(a, 'Save to Files');
+    await click(a, 'Save file');
+    await a.getByText('Saved to Files.').waitFor({ timeout: 7000 });
+    assert.deepEqual(savedBy, [0]);
+    await click(b, 'Stop sharing');
+    await button(a, 'Close files').waitFor({ timeout: 6000 });
+    const download = a.waitForEvent('download', { timeout: 7000 });
+    await downloadLink.click();
+    const savedFile = await download;
+    assert.equal(savedFile.suggestedFilename(), 'only-two.bin');
+    const received = fs.readFileSync(await savedFile.path());
+    assert.ok(received.equals(bytes));
+    await click(a, 'Close files');
+    assert.equal(await downloadLink.count(), 0);
+    assert.deepEqual(savedBy, [0]);
+    await field(a, 'Message everyone').fill('Still in chat');
+    await click(a, 'Send to group');
+    for (const p of pages)
+      await chatLog(p).getByText('Still in chat').waitFor({ timeout: 6000 });
+    t.diagnostic(
+      'VISIT_GROUP_FILES ' +
+        JSON.stringify({
+          bytes: received.length,
+          savedBy,
+          declined: true,
+          private: true,
+          chat: true,
+        }),
+    );
+    const addresses = new Set(requests.map((r) => r.room));
+    assert.equal(addresses.size, 4);
+    assert.equal(requests.length, 8);
+    for (const room of addresses) {
+      const pair = requests.filter((r) => r.room === room);
+      assert.deepEqual(pair.map((r) => r.side).sort(), [0, 1]);
+      assert.equal(pair.filter((r) => r.data === '').length, 1);
+      const sent = pair.find((r) => r.data);
+      assert.ok(
+        /^crux-chat-2\.[A-Za-z0-9+/]+=*\.[A-Za-z0-9_-]{86}$/.test(sent.data),
+      );
+      const payload = JSON.parse(atob(sent.data.split('.')[1]));
+      assert.ok(payload.length === 2 && payload[1].startsWith('v=0'));
+      assert.ok(
+        !/River|Tree|Sky|Private Oak|Welcome back/.test(
+          JSON.stringify(payload),
+        ),
+      );
+    }
+    assert.deepEqual(await counts(), calls);
+    await click(c, 'Leave group chat');
+    for (const p of [a, b]) {
+      await p.getByText(/Someone left or lost/).waitFor({ timeout: 8000 });
+      await click(p, 'Leave group chat');
+    }
+    t.diagnostic(
+      'VISIT_GROUP_MEETING ' +
+        JSON.stringify({
+          homes: pages.length,
+          exchanges: addresses.size,
+          deliveries: pages.length,
+          media: false,
+        }),
+    );
     const [newOak] = await open();
     await click(b, 'I have an invitation');
     await click(b, 'My host');
@@ -2875,7 +3045,8 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    assert.equal(await attemptCount(), 6);
+    assert.equal(await attemptCount(), 10);
+    assert.equal(requests.length, 8);
     assert.deepEqual(await counts(), calls);
     assert.deepEqual(errors, []);
     t.diagnostic(

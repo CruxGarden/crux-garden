@@ -1,5 +1,5 @@
 // Owners compare a private roster, then may choose a separate group text
-// exchange. No saved permission, media or signaling service. Codes are signed
+// exchange. No saved permission or automatic signaling. Codes are signed
 // and anyone with an invitation can read the aliases.
 'use strict';
 const { createHash, randomBytes } = require('node:crypto');
@@ -63,6 +63,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
   const incoming = new Map();
 
   function discard(map, key) {
+    map.get(key)?.stop.abort();
     clearTimeout(map.get(key)?.timer);
     map.delete(key);
   }
@@ -71,6 +72,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
     const timer = setTimeout(() => discard(map, key), remaining).unref();
     map.set(key, {
       ...data,
+      stop: new AbortController(),
       expires,
       until: performance.now() + remaining,
       timer,
@@ -286,6 +288,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       );
       if (expire(outgoing, review, entry)) return [410];
       member.offer = offer;
+      member.signature = signed;
       return [200, { proof: signed }];
     }
     if (!member.offer) return [409];
@@ -352,6 +355,8 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
     );
     if (expire(incoming, code, entry)) return [410];
     entry.used = true;
+    entry.answer = answer;
+    entry.signature = signed;
     return [200, { proof: signed }];
   }
 
@@ -370,6 +375,85 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       return [410];
     discard(outgoing, review);
     return [200, { ok: true }];
+  }
+
+  // Both owners explicitly request a handoff for one approved seat. The
+  // server sees the signed network descriptions, never the review itself.
+  async function exchange(input, groups, item, server, disconnected) {
+    const { id, review, seat, code, phase, data, origin } = input;
+    const host = review !== undefined;
+    const allowed = [
+      'id',
+      'op',
+      'phase',
+      'data',
+      'origin',
+      'setup',
+      ...(host ? ['review', 'seat'] : ['code']),
+    ];
+    if (
+      Object.keys(input).some((k) => !allowed.includes(k)) ||
+      (host
+        ? !idOk(review) || !Number.isInteger(seat) || seat < 1
+        : typeof code !== 'string') ||
+      !['offer', 'answer'].includes(phase) ||
+      typeof data !== 'string'
+    )
+      return [400];
+    if (origin !== server.origin) return [409];
+    const map = host ? outgoing : incoming;
+    const key = host ? review : code;
+    const entry = map.get(key);
+    if (!entry || expire(map, key, entry)) return [410];
+    const member = host ? entry.members[seat - 1] : entry;
+    if (
+      !member?.approval ||
+      member.id !== id ||
+      member.local !== item.own.x ||
+      member.peer !== item.peer
+    )
+      return [403];
+    if (host) {
+      if (
+        !member.offer ||
+        member.admitted ||
+        entry.approved !== entry.members.length
+      )
+        return [409];
+      if (!currentRoster(groups, review, entry)) return [410];
+    } else if (phase === 'offer' ? entry.checked : !entry.used) return [409];
+    if (expire(map, key, entry)) return [410];
+    if (phase === 'offer' ? member.exchanging : member.exchanging !== 'offered')
+      return [409];
+    if ((phase === 'offer') === host) {
+      const [, payload, proof] = data.split('.');
+      if (
+        !payload ||
+        proof !== member.signature ||
+        createHash('sha256').update(payload).digest('hex') !== member[phase]
+      )
+        return [403];
+    } else if (data !== '') return [400];
+    const invitation = host ? entry.invitations[seat - 1] : code;
+    const attempt = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'Crux Garden group chat setup v1',
+          invitation,
+          member.approval,
+        ]),
+      )
+      .digest('hex');
+    member.exchanging = phase;
+    const result = await server.exchange(
+      item,
+      { op: 'exchangeRoom', id, phase, attempt, data },
+      AbortSignal.any([disconnected, entry.stop.signal]),
+      host ? 0 : 1,
+    );
+    if (entry.stop.signal.aborted || expire(map, key, entry)) return [410];
+    if (result[0] === 200 && phase === 'offer') member.exchanging = 'offered';
+    return result;
   }
 
   function command(input, groups, read) {
@@ -405,7 +489,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
     for (const [key, entry] of incoming)
       if (entry.id === id) discard(incoming, key);
   }
-  return { command, revoke };
+  return { command, revoke, exchange };
 }
 
 module.exports = { visitReviews };
