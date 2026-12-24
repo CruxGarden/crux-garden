@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Ring from a separate TV browser](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** On the same computer, a second browser can ring one person chosen privately by the owner. The TV link ends at the decision. Shared OS calling remains open. TV setup now distinguishes refusal from an unknown result. iPhone Calendar recovers a deadline interrupted by a Gyro timer review. Feature branch only.
+
 **December 24 · [Ring now](apps/home-desktop/README.md#ask-to-visit).** Choose a saved person privately and let the caller press Ring now on an extended TV within one minute. Back stops a pending request. Losing the TV during a reply no longer starts a peer. Both Homes still require personal browsers and owner approval. Also fixed Jellyfin approval progress on short TVs and Android Calendar refresh during a timer deadline. Branch only.
 
 **December 24 · [Home MVP completion plan](ROADMAP.md#home-mvp-completion-plan).** First finish the family call from the couch. Both households can now [use an extended TV](apps/home-desktop/README.md#ask-to-visit) from a saved-contact request through hang-up. Each owner keeps approval on the private computer. The installed TV app is still open work. Branch only.
@@ -1813,6 +1815,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [TV request in either direction](docs/adr/0114-garden-visits.md).** The owner may link one separate browser profile on the same Home for one outgoing request, or for incoming review. After the decision, continue privately. [AC-garden-visits-5](parity/features/garden-visits.json) covers both directions. The [controller-only journey](#home-mvp-completion-plan) still requires an owner-approved display in the installed Qt session and a separately authorized call.
 
 **December 24 · [Single TV request](docs/adr/0114-garden-visits.md).** The personal browser reserves one saved contact for one controller action. Revoke before ringing, expire across sleep or cancel during the request. A TV does not inherit the directory, a microphone decision or authority to sign an answer. Still open for AC-garden-visits-2 is a session controlled from the installed TV without an extended desktop. Keep the [shared profile](tools/home-runtime/home.test.cjs) separate while testing that journey.
 

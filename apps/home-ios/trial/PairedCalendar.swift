@@ -143,10 +143,19 @@ struct PairedCalendar: View {
     closeEditor()
   }
 
+  private func endReviewRequest() {
+    pending = nil
+    // A timer proposal can supersede a deadline read. Unlike a save or
+    // manual refresh, it supplies no agenda to replace the cancelled read.
+    if let nextDeadline, nextDeadline.checkAt <= Int64(Date().timeIntervalSince1970 * 1000) {
+      send(quiet: true)
+    }
+  }
+
   private func closeEditor() {
     if gyroReview.pending != nil {
       pending?.cancel()
-      pending = nil
+      endReviewRequest()
     }
     gyroReview.cancel()
     speech.reset()
@@ -296,7 +305,7 @@ struct PairedCalendar: View {
       var accepted: TimerReview?
       defer {
         gyroReview.finish(ticket, with: accepted)
-        if !Task.isCancelled { pending = nil }
+        if !Task.isCancelled { endReviewRequest() }
       }
       guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active,
         screen == .gyro, agenda != nil else { return }

@@ -61,8 +61,9 @@ C.Popup {
         return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")
     }
     readonly property string approvalTime:approvalClock ? "Owner approval expires in "+approvalClock+"." : ""
-    readonly property bool checkInstall:television && (expired || approvalLost || status==="installFailed" ||
-        status==="incomplete" || (status==="approved" && !approved))
+    readonly property bool retrySetup:expired || approvalLost || status==="installFailed" || status==="installDenied"
+    readonly property bool checkInstall:television && (retrySetup || status==="incomplete" ||
+        (status==="approved" && !approved))
     readonly property bool retry: ["failed","unavailable","missing"].includes(status) || checkInstall
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
@@ -94,7 +95,7 @@ C.Popup {
     }
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
-    readonly property bool needsSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
+    readonly property bool needsSetup:television && (status==="missing" || retrySetup) &&
         (games ? ["heroic","steam","retroarch"].includes(client) :
                  (role==="films" || role==="music") && client==="jellyfin")
     // The owner console holds a single installation lock, even across shelves.
@@ -169,6 +170,7 @@ C.Popup {
             "Press Back to leave. "+labels[client]+" will continue installing. Return here to check progress."
         if (television && status==="incomplete") return "Home found a record for "+labels[client]+
             " but couldn’t verify its files. Ask the owner to check with flatpak list --system --app on Ctrl+Alt+F2, then sign out. After repair, choose Check again."
+        if (television && status==="installDenied") return "Setup declined the request to install "+labels[client]+". Check again or ask the owner for a new approval."
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
@@ -324,7 +326,7 @@ C.Popup {
         progressClient=installing ? client : ""
         if (!opened || !television || !host.active) return
         if (installing || resumeVisit) followTVState()
-        else if (games && sameClient && (status==="ready" || status==="installFailed" || status==="incomplete"))
+        else if (games && sameClient && ["ready","installFailed","installDenied","incomplete"].includes(status))
             focusAfterCheck(options.itemAt(current))
     }
     onClientChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }

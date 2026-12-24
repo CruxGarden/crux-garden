@@ -5,7 +5,7 @@
 #include "TvApproval.h"
 #include "TvClients.h"
 #include "TvFocus.h"
-#include <QSet>
+#include <QHash>
 #else
 #include "GameClients.h"
 #include "RetroLibrary.h"
@@ -62,7 +62,7 @@ class AppHandoff final : public QObject {
     // installation belongs to its launcher until the owner finishes.
     TvApproval::Exchange installation;
     QString pendingInstall;
-    QSet<QString> unseenFailures;
+    QHash<QString,QString> unseenFailures;
     bool tvChoice() const {
         return !isolated && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
             TvApproval::supported(role,client);
@@ -349,11 +349,12 @@ public:
         });
 #else
         if (tvChoice() && client==pendingInstall) return update("installing");
-        if (tvChoice() && unseenFailures.remove(client)) {
+        if (tvChoice() && unseenFailures.contains(client)) {
             // A lost reply still needs a manual recheck. Avoid sending the
             // owner back to fresh setup over a damaged system record.
+            const auto failure=unseenFailures.take(client);
             return update(TvClients::deployment(client)==TvClients::Deployment::Incomplete ?
-                          "incomplete" : "installFailed");
+                          QStringLiteral("incomplete") : failure);
         }
         if (!detectDeployment()) checkOffer();
 #endif
@@ -362,7 +363,8 @@ public:
 #ifdef HOME_DEVICE
         // Only the focused owner guide polls. Leave the guide and its focus
         // alone on absent or unrelated offers, including during a VT switch.
-        if (state!="missing" && state!="installFailed" && state!="approvalExpired" && state!="approvalLost") return;
+        if (state!="missing" && state!="installFailed" && state!="installDenied" &&
+            state!="approvalExpired" && state!="approvalLost") return;
         if (!active) return probe.cancel();
         if (!canInstall()) return;
         // The owner may have completed the system installation directly,
@@ -430,16 +432,17 @@ public:
         if (command.isEmpty() || !installation.request(command,[this,key=client](const QByteArray &reply) {
             if (pendingInstall!=key) return;
             pendingInstall.clear();
-            const auto result=TvClients::deployment(key);
-            const bool installed=reply=="INSTALLED\n" && result==TvClients::Deployment::Ready;
+            const auto result=TvClients::installationResult(reply,TvClients::deployment(key));
             if (client!=key || state!="installing" || !tvChoice()) {
-                if (!installed) unseenFailures.insert(key);
+                // Recheck damage on return. Keep an explicit refusal distinct
+                // from an unconfirmed installation across shelf changes.
+                if (result!="ready") unseenFailures.insert(key,result=="installDenied" ?
+                    result : QStringLiteral("installFailed"));
                 // Unlock setup on another panel without changing its selection.
                 emit changed();
                 return;
             }
-            if (result==TvClients::Deployment::Incomplete) return update("incomplete");
-            if (!installed) return update("installFailed");
+            if (result!="ready") return update(result);
             update(canInstall() ? "ready" : "unavailable");
         })) return update("installFailed");
         pendingInstall=client;

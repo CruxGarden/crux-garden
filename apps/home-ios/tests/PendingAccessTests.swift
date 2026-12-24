@@ -32,6 +32,59 @@ final class NavigationTests: XCTestCase {
     }
   }
 
+  private enum Replacement { case review, refresh, resume }
+
+  @MainActor func testReviewReplacesDeadlineRead() { checkHeldDeadline(.review) }
+
+  @MainActor func testRefreshReplacesDeadlineRead() { checkHeldDeadline(.refresh) }
+
+  @MainActor func testResumeReplacesDeadlineRead() { checkHeldDeadline(.resume) }
+
+  @MainActor private func checkHeldDeadline(_ action: Replacement) {
+    continueAfterFailure = false
+    let outcomes = action == .review ? ["--due", "--denied", "--cancel-pending"] : ["--due", "--denied"]
+    for outcome in outcomes {
+      let app = XCUIApplication()
+      app.launchArguments = ["--deadline", "--held-deadline", outcome]
+      if action == .refresh { app.launchArguments.append("--replace-refresh") }
+      app.launch()
+      defer { app.terminate() }
+      XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
+      // The two-second timer expired while its automatic read is still pending.
+      Thread.sleep(forTimeInterval: 3.2)
+      switch action {
+      case .review:
+        app.buttons["Ask Gyro"].tap()
+        let field = app.textFields.firstMatch
+        field.tap()
+        field.typeText("Set a one hour timer\n")
+        app.buttons["Review"].tap()
+        if outcome == "--cancel-pending" {
+          app.buttons["Cancel"].tap()
+        } else if outcome == "--due" {
+          XCTAssertTrue(app.buttons["Confirm timer"].waitForExistence(timeout: 3))
+          app.buttons["Cancel"].tap()
+        }
+      case .refresh:
+        app.buttons["Refresh Calendar"].tap()
+      case .resume:
+        XCUIDevice.shared.press(.home)
+        app.activate()
+      }
+      if outcome != "--denied" {
+        XCTAssertTrue(app.buttons["Show due (1)"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Dismiss"].exists)
+      } else {
+        let notice = app.staticTexts["calendarNotice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 3))
+        XCTAssertTrue(notice.label.contains("allow Calendar"))
+        XCTAssertFalse(app.staticTexts["Garden timer"].exists)
+      }
+      XCTAssertFalse(app.buttons["Confirm timer"].exists)
+      XCTAssertFalse(app.staticTexts["timerCountdown"].exists)
+    }
+  }
+
   @MainActor func testPollTimeoutCrossesDeadline() {
     continueAfterFailure = false
     let app = XCUIApplication()

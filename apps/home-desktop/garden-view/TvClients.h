@@ -19,6 +19,15 @@ inline QString appId(const QString &client) {
 }
 
 enum class Deployment { Missing, Incomplete, Ready };
+// DENIED ends this request before installation. A failed transaction or
+// a lost reply leaves the result uncertain. Never offer setup over damage.
+inline QString installationResult(const QByteArray &reply,Deployment state) {
+    if (state==Deployment::Incomplete) return QStringLiteral("incomplete");
+    if (reply=="DENIED\n") return QStringLiteral("installDenied");
+    if (reply=="INSTALLED\n" && state==Deployment::Ready) return QStringLiteral("ready");
+    return QStringLiteral("installFailed");
+}
+
 inline Deployment deployment(const QString &client,const QString &root={}) {
     const auto id=appId(client);
     if (id.isEmpty()) return Deployment::Missing;

@@ -15,11 +15,17 @@ surface.dataset.light = light.nearest;
 for (const [name, value] of Object.entries(surfaceStyle(light, 'Clear')))
   if (name.startsWith('--')) surface.style.setProperty(name, String(value));
 const view = { screen: window, surface };
-type Stage = 'waiting' | 'request' | 'review' | 'closed';
+type Stage =
+  | 'prepared'
+  | 'asking'
+  | 'waiting'
+  | 'request'
+  | 'review'
+  | 'closed';
 function Display() {
   const [stage, show] = useState<Stage>();
   const [send, setSend] = useState<{
-    act: (choice: 'ask' | 'decline' | 'leave') => void;
+    act: (choice: 'ring' | 'ask' | 'decline' | 'leave') => void;
   }>();
   useEffect(() => {
     let ticket = '',
@@ -43,7 +49,9 @@ function Display() {
     }
     let choosing = false,
       sequence = 0;
-    async function update(action: 'claim' | 'poll' | 'ask' | 'decline') {
+    async function update(
+      action: 'claim' | 'poll' | 'ring' | 'ask' | 'decline',
+    ) {
       if (finished || choosing) return;
       const version = ++sequence;
       choosing = action !== 'poll';
@@ -59,12 +67,16 @@ function Display() {
         const result = await request(action, ticket);
         if (finished || version !== sequence) return;
         choosing = false;
-        if (!['waiting', 'request', 'review'].includes(result.stage))
+        if (
+          !['waiting', 'request', 'review', 'prepared', 'asking'].includes(
+            result.stage,
+          )
+        )
           return close();
         show(result.stage);
         timer = window.setTimeout(() => void update('poll'), 750);
       } catch {
-        if (version === sequence) close();
+        if (version === sequence) leave();
       }
     }
     function leave() {
@@ -92,6 +104,7 @@ function Display() {
     <VisitScreen
       view={view}
       stage={stage}
+      ring={stage === 'prepared' ? () => send?.act('ring') : undefined}
       ask={stage === 'request' ? () => send?.act('ask') : undefined}
       decline={stage === 'request' ? () => send?.act('decline') : undefined}
       close={() => send?.act('leave')}

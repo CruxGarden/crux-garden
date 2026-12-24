@@ -25,7 +25,10 @@ function rings(post, active, idle) {
   async function ring(item, input, disconnected, displays) {
     const { id, action, review, waitId } = input;
     const scoped = waitId !== undefined;
-    if (scoped && (action !== 'wait' || !valid(waitId) || !displays))
+    if (
+      scoped &&
+      (!['wait', 'ask'].includes(action) || !valid(waitId) || !displays)
+    )
       return [400];
     const deciding = ['accept', 'decline', 'dismiss'].includes(action);
     const caller = action === 'ask';
@@ -53,18 +56,18 @@ function rings(post, active, idle) {
     const requester = caller ? side : 1 - side;
     const waiting = action === 'wait';
     const limit = waiting ? 300000 : deciding ? 10000 : 90000;
-    const until = Date.now() + limit;
-    const screen = scoped ? displays.begin(waitId, until) : undefined;
+    const outgoingTV = scoped && caller;
+    let until = Date.now() + (outgoingTV ? 60000 : limit);
+    const screen = scoped
+      ? displays.begin(waitId, until, outgoingTV ? controller : undefined)
+      : undefined;
     if (scoped && !screen) return [409];
     active.set(id, controller);
-    const signal = AbortSignal.any([
-      disconnected,
-      controller.signal,
-      AbortSignal.timeout(limit),
-    ]);
+    const signal = AbortSignal.any([disconnected, controller.signal]);
+    let timer;
     function checkLive() {
       signal.throwIfAborted();
-      if (Date.now() >= until) throw Error();
+      if (Date.now() >= until || (outgoingTV && !screen.live())) throw Error();
     }
     let attempt = current?.attempt ?? '';
     async function send(phase, data, allowIdle = false) {
@@ -85,6 +88,14 @@ function rings(post, active, idle) {
       return result;
     }
     try {
+      // Hold the owner request locally. Only a fresh TV press may make
+      // contact, and the TV never receives a name or a signing credential.
+      if (outgoingTV) {
+        timer = setTimeout(() => controller.abort(), 60000).unref();
+        until = await screen.waitForRing(signal);
+        clearTimeout(timer);
+      }
+      timer = setTimeout(() => controller.abort(), limit).unref();
       // Only an ordinary empty wait can renew. Never retry a choice or an
       // ambiguous network failure, and never spin on a rapid 408 response.
       if (!deciding) {
@@ -171,6 +182,7 @@ function rings(post, active, idle) {
       controller.abort();
       return [502];
     } finally {
+      clearTimeout(timer);
       if (screen && pending.get(id)?.screen !== screen) screen.close();
       if (active.get(id) === controller) active.delete(id);
     }

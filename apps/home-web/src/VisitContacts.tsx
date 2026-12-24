@@ -233,6 +233,7 @@ export function VisitRequest({
   const [waitId, identify] = useState<string>();
   const [link, setLink] = useState('');
   const [linked, setLinked] = useState(false);
+  const [ringing, setRinging] = useState(false);
   const [linkBusy, working] = useState(false);
   const operation = useRef<AbortController | null>(null);
   function clearLink() {
@@ -240,6 +241,7 @@ export function VisitRequest({
     operation.current = null;
     setLink('');
     setLinked(false);
+    setRinging(false);
     working(false);
     askOwner(false);
   }
@@ -267,6 +269,30 @@ export function VisitRequest({
         );
     } finally {
       if (!controller.signal.aborted) working(false);
+    }
+  }
+  async function outgoingLink(waitId: string, signal: AbortSignal) {
+    // The signed owner request and link request may reach Home in either
+    // order. Only retry an unknown wait. Never replay the ring itself.
+    for (let attempt = 0; !signal.aborted; attempt++) {
+      try {
+        const { link } = await request<{ link: string }>(
+          token,
+          { op: 'display', waitId, action: 'link' },
+          signal,
+        );
+        if (!signal.aborted)
+          setLink(location.origin + '/visit-display#' + link);
+        return;
+      } catch (error) {
+        if (signal.aborted) return;
+        if (
+          !(error instanceof Error && error.message === '410') ||
+          attempt >= 10
+        )
+          return stop('TV link unavailable. No request sent.');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
     }
   }
   async function alertOnce() {
@@ -409,7 +435,7 @@ export function VisitRequest({
     void choose('ask');
   }
 
-  async function choose(action: Choice) {
+  async function choose(action: Choice, separateTV = false) {
     if (
       current.current ||
       pending.current !== review ||
@@ -421,7 +447,9 @@ export function VisitRequest({
       return stop('Visit request expired.');
     if (action === 'decline') closeTV();
     const id =
-      action === 'wait' ? crypto.randomUUID().replaceAll('-', '') : undefined;
+      action === 'wait' || separateTV
+        ? crypto.randomUUID().replaceAll('-', '')
+        : undefined;
     identify(id);
     clearLink();
     const controller = new AbortController();
@@ -431,7 +459,7 @@ export function VisitRequest({
     show(undefined);
     tell('');
     try {
-      const result = await request<Review | Arrival | { declined: true }>(
+      const response = request<Review | Arrival | { declined: true }>(
         token,
         {
           op: 'ring',
@@ -443,6 +471,8 @@ export function VisitRequest({
         },
         controller.signal,
       );
+      if (separateTV && id) void outgoingLink(id, controller.signal);
+      const result = await response;
       if (controller.signal.aborted) return;
       // The TV can disappear without pagehide just before the signed reply.
       // Check now, before starting a peer, even if the monitor has not run.
@@ -464,8 +494,8 @@ export function VisitRequest({
         stop('No visit started. Try again or exchange codes privately.');
     }
   }
-  // Read the viewer's choice only while this exact wait is active. The
-  // display has no way to accept or cause an exchange on the owner's behalf.
+  // Read only the current display state. Outgoing polls are informational.
+  // Home enforces the choice, presence and one-minute window independently.
   useEffect(() => {
     if (!waitId || !link || linkBusy) return;
     const controller = new AbortController();
@@ -481,6 +511,7 @@ export function VisitRequest({
         if (signal.aborted || pending.current !== review) return;
         if (state === 'closed') return clearLink();
         setLinked(state !== 'waiting');
+        setRinging(state === 'ring');
         if (review && state === 'decline') return void choose('decline');
         if (review && state === 'ask') askOwner(true);
         timer = window.setTimeout(poll, 750);
@@ -499,9 +530,11 @@ export function VisitRequest({
     <>
       {linked ? (
         <p role="status">
-          {asked
-            ? 'Someone on the TV wants to accept this visit.'
-            : 'TV browser connected.'}
+          {ringing
+            ? 'Waiting for a reply.'
+            : asked
+              ? 'Someone on the TV wants to accept this visit.'
+              : 'TV browser connected.'}
         </p>
       ) : (
         <label>
@@ -513,13 +546,15 @@ export function VisitRequest({
           />
         </label>
       )}
-      <button
-        type="button"
-        disabled={linkBusy}
-        onClick={() => void linkTV('stop')}
-      >
-        Revoke TV link
-      </button>
+      {phase !== 'ask' && (
+        <button
+          type="button"
+          disabled={linkBusy}
+          onClick={() => void linkTV('stop')}
+        >
+          Revoke TV link
+        </button>
+      )}
     </>
   );
   function closeTV() {
@@ -601,10 +636,19 @@ export function VisitRequest({
           {phase === 'wait'
             ? 'Waiting up to five minutes for '
             : phase === 'ask'
-              ? 'Asking '
+              ? waitId && !ringing
+                ? 'Preparing TV request for '
+                : 'Asking '
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
+        {phase === 'ask' && waitId && !ringing && (
+          <p>
+            {!linked &&
+              'Open this link in a separate private browser on this computer. '}
+            Choose Ring now on the TV within one minute. Keep both windows open.
+          </p>
+        )}
         {linkControls ||
           (display ? (
             <>
@@ -685,6 +729,16 @@ export function VisitRequest({
       <button onClick={() => void choose('wait')}>Allow one request</button>
       <button onClick={() => void choose('ask')}>Ask to visit</button>
       <button onClick={prepareTV}>Ask to visit on TV</button>
+      <details>
+        <summary>Use a separate TV browser</summary>
+        <p>
+          On this computer, let the TV ring <bdi>{contact.name}</bdi> once
+          within a minute. Only this window can verify the visit or share media.
+        </p>
+        <button onClick={() => void choose('ask', true)}>
+          Create outgoing TV link
+        </button>
+      </details>
       {notice && <p role="status">{notice}</p>}
     </>
   );

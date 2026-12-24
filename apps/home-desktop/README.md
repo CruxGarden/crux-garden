@@ -251,6 +251,15 @@ This uses the computer’s browser and devices. A standalone Crux Garden OS TV c
 
 For a TV running a **different browser profile on this same computer**, you can keep the personal browser entirely off the TV. This option ends at the visit decision. Use the [connected TV window](#receive-a-visit-request-on-a-connected-tv) for calls.
 
+**To ring someone**
+
+1. Choose a saved person privately. Select **Use a separate TV browser → Create outgoing TV link**.
+2. Paste the **One-time TV link** into a private window in a different browser profile on this computer. Keep both windows open. Do not send the link to anyone else.
+3. On the TV, choose **Ring now** within a minute. Nothing goes to the family meeting server until that press. The TV shows **Waiting for a reply** without the person’s name.
+4. **Cancel request** on either screen stops the pending request. If the TV loses contact, Home cancels after eight seconds. The other person may have already seen the request. Once they reply, continue privately on the computer.
+
+**To receive a request**
+
 1. Choose a saved person, then **Allow one request → Visit on a TV → Create TV link**.
 2. Copy the **One-time TV link** into a fresh private window of the other browser on this computer. Keep the personal window open. The link works once. Do not share your personal Home address or send either link to another person.
 3. The TV shows only that someone is asking. Use the arrows and OK to choose **Decline visit** or **Ask owner**. Only the private window can accept, compare numbers and authorize media.

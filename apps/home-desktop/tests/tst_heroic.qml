@@ -45,6 +45,7 @@ Item {
         property int approvalSeconds:180
         property string installingClient:""
         property string unseenFailure:""
+        property bool unseenDenied:false
         property string incompleteClient:""
         property var offer:({valid:true})
         property int setupProbes:0
@@ -96,7 +97,7 @@ Item {
                 if (unseenFailure===id) unseenFailure=""
                 status="incomplete"
             }
-            else if (unseenFailure===id) { unseenFailure=""; status="installFailed" }
+            else if (unseenFailure===id) { unseenFailure=""; status=unseenDenied ? "installDenied" : "installFailed" }
             else if (offer.missing) status="missing"
             else if (held!==id) status="ready"
             else status=installingClient ? "missing" : offer.pending ? "checking" : "approved"
@@ -110,11 +111,12 @@ Item {
             installingClient=client
             held=""
         }
-        function finishInstall(success) {
+        function finishInstall(success,denied=false) {
             const watching=client===installingClient && status==="installing"
-            if (!watching && !success) unseenFailure=installingClient
+            if (!watching && !success) { unseenFailure=installingClient; unseenDenied=denied }
             installingClient=""
-            if (watching) status=incompleteClient===client ? "incomplete" : success ? "ready" : "installFailed"
+            if (watching) status=incompleteClient===client ? "incomplete" :
+                success ? "ready" : denied ? "installDenied" : "installFailed"
         }
         function openSelected() {
             if (deferLaunch) { status="starting"; return }
@@ -200,6 +202,7 @@ Item {
             root.appHandoff.approvalSeconds=180
             root.appHandoff.installingClient=""
             root.appHandoff.unseenFailure=""
+            root.appHandoff.unseenDenied=false
             root.appHandoff.incompleteClient=""
             root.appHandoff.held=""
             root.appHandoff.offer={valid:true}
@@ -1027,6 +1030,48 @@ Item {
             compare(session.client,"")
             verify(!panel.reviewingInstall)
             compare(session.installs,0)
+            compare(session.launches,0)
+        }
+        function test_tvInstallDenied_data() {
+            return [{tag:"Jellyfin",id:"jellyfin",area:"films"},
+                    {tag:"Steam",id:"steam",area:"games"},
+                    {tag:"Steam after leaving Games",id:"steam",area:"games",away:true}]
+        }
+        function test_tvInstallDenied(data) {
+            const session=root.appHandoff
+            session.held=data.id
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(session.installs,1)
+            if (data.away) {
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+            }
+            session.finishInstall(false,true)
+            if (data.away) {
+                tv()
+                focused("companion_steam")
+                keyClick(Qt.Key_Right)
+            }
+            verify(panel.helper.includes("declined") && panel.helper.includes(panel.labels[data.id]))
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            keyClick(Qt.Key_Down)
+            focused("companionSetup")
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            tryCompare(session,"waiting",true,500)
+            session.held=data.id
+            session.replyToSetup()
+            focused("companionOpen")
+            keyClick(Qt.Key_Select)
+            focused("companionInstallCancel")
+            keyClick(Qt.Key_Select)
+            compare(session.installs,1)
             compare(session.launches,0)
         }
         function test_tvInstallFailed() {

@@ -154,6 +154,14 @@ int main(int argc,char **argv) {
     const auto hero=apps+"com.heroicgameslauncher.hgl";
     const auto steam=apps+"com.valvesoftware.Steam";
     using namespace TvClients;
+    if (installationResult("DENIED\n",Deployment::Missing)!="installDenied" ||
+        installationResult("DENIED\n",Deployment::Ready)!="installDenied" ||
+        installationResult("DENIED\n",Deployment::Incomplete)!="incomplete" ||
+        installationResult("DENIED",Deployment::Missing)!="installFailed" ||
+        installationResult("FAILED\n",Deployment::Ready)!="installFailed" ||
+        installationResult({},Deployment::Ready)!="installFailed" ||
+        installationResult("INSTALLED\n",Deployment::Missing)!="installFailed" ||
+        installationResult("INSTALLED\n",Deployment::Ready)!="ready") return 44;
     for (const auto invalid:{"","Steam","heroic ","gog","../../steam","/usr/bin/steam",
                              "steam://run/1","jellyfin --help","--user","org.libretro.RetroArch"}) {
         if (!appId(invalid).isEmpty() || !arguments(invalid).isEmpty() || available(invalid,root) ||

@@ -1,15 +1,35 @@
 // One local display per live wait. Only the owner knows waitId. The separate
-// browser can exchange a link once and can only respond to this exact review.
+// browser may review one incoming request or ring one owner-selected person.
 'use strict';
 const { randomBytes } = require('node:crypto');
+const presenceMs = 8000;
 const nonce = () => randomBytes(16).toString('hex');
 function visitDisplays() {
   const waits = new Map();
-  function begin(waitId, expires) {
+  function begin(waitId, expires, caller) {
     if (waits.has(waitId)) return;
-    const entry = { expires, until: performance.now() + 300000 };
+    const entry = {
+      expires,
+      caller,
+      until: performance.now() + (caller ? 60000 : 300000),
+    };
     waits.set(waitId, entry);
     return {
+      live: () => live(entry),
+      waitForRing(signal) {
+        return new Promise((resolve, reject) => {
+          signal.throwIfAborted();
+          const cancel = () => reject(Error());
+          signal.addEventListener('abort', cancel, { once: true });
+          entry.ring = () => {
+            signal.removeEventListener('abort', cancel);
+            entry.ring = undefined;
+            entry.expires = Date.now() + 90000;
+            entry.until = performance.now() + 90000;
+            resolve(entry.expires);
+          };
+        });
+      },
       ready(expires) {
         entry.expires = expires;
         entry.until = Math.min(entry.until, performance.now() + 30000);
@@ -17,13 +37,20 @@ function visitDisplays() {
       },
       declined: () => entry.declined === true,
       close() {
+        clearTimeout(entry.lease);
         if (waits.get(waitId) === entry) waits.delete(waitId);
       },
     };
   }
   function live(entry) {
     return (
-      entry && Date.now() < entry.expires && performance.now() < entry.until
+      entry &&
+      !entry.caller?.signal.aborted &&
+      Date.now() < entry.expires &&
+      performance.now() < entry.until &&
+      (!entry.lastSeen ||
+        (performance.now() < entry.lastSeen + presenceMs &&
+          Date.now() < entry.seenAt + presenceMs))
     );
   }
   function owner(input) {
@@ -37,6 +64,7 @@ function visitDisplays() {
       return [200, { link }];
     }
     if (action === 'stop') {
+      entry.caller?.abort();
       entry.display = undefined;
       return [200, { state: 'closed' }];
     }
@@ -65,8 +93,25 @@ function visitDisplays() {
       }
       if (display.ticket !== key) continue;
       if (action === 'leave') {
+        entry.caller?.abort();
         entry.display = undefined;
         return { stage: 'closed' };
+      }
+      if (entry.caller) {
+        if (action === 'ring' && entry.ring) {
+          display.choice = 'ring';
+          entry.ring();
+        } else if (action !== 'poll') return;
+        // A killed tab may never send leave. Lost presence cancels even
+        // when the meeting server still has an outstanding request.
+        entry.lastSeen = performance.now();
+        entry.seenAt = Date.now();
+        clearTimeout(entry.lease);
+        entry.lease = setTimeout(
+          () => entry.caller.abort(),
+          presenceMs,
+        ).unref();
+        return { stage: display.choice ? 'asking' : 'prepared' };
       }
       if (action === 'ask' || action === 'decline') {
         if (!entry.ready || display.choice) return;

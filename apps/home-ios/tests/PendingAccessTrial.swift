@@ -35,13 +35,25 @@ private actor FakeOwner {
     let now = Int64(Date().timeIntervalSince1970 * 1000)
     let manual = CommandLine.arguments.contains("--manual-refresh")
     let crossing = manual || CommandLine.arguments.contains("--crossed-poll")
-    let seconds = manual ? 7 : (crossing ? 18 : 4)
+    let held = CommandLine.arguments.contains("--held-deadline")
+    let replacement = held && CommandLine.arguments.contains("--replace-refresh")
+    let finalRead = replacement ? 3 : 2
+    let seconds = held ? 2 : (manual ? 7 : (crossing ? 18 : 4))
     let first = deadline == nil
     if first { deadline = now + Int64(seconds) * 1000 }
     let at = deadline!
     if now >= at || (crossing && !first) {
       deadlineReads += 1
-      precondition(deadlineReads <= 2)
+      precondition(deadlineReads <= finalRead)
+      if held && deadlineReads == 1 {
+        // Only a superseding action can unblock this automatic read.
+        try await Task.sleep(for: .seconds(30))
+        preconditionFailure("The pending deadline read was never cancelled")
+      }
+      if replacement && deadlineReads == 2 {
+        precondition(now > at + 1000)
+        throw URLError(.timedOut)
+      }
       if deadlineReads == 1 && crossing {
         // A manual refresh or 15-second poll crosses the deadline.
         precondition(now < at)
@@ -56,7 +68,7 @@ private actor FakeOwner {
         CommandLine.arguments.contains("--twice") {
         throw URLError(.networkConnectionLost)
       }
-      if deadlineReads == 2 {
+      if deadlineReads == finalRead {
         if CommandLine.arguments.contains("--denied") { return nil }
         if CommandLine.arguments.contains("--removed") { return HomeAgenda(items: [], history: []) }
       }
@@ -64,13 +76,13 @@ private actor FakeOwner {
     let item = HomeAgenda.Item(
       id: "short", title: "Garden timer", kind: "reminder", condition: "always",
       missed: "latest", at: at, occurrence: at, revision: 0, timerSeconds: seconds,
-      due: deadlineReads == 2, repeat: "none")
+      due: deadlineReads == finalRead, repeat: "none")
     var items = [item]
     if CommandLine.arguments.contains("--second-reminder") {
       items.append(HomeAgenda.Item(
         id: "later", title: "Water fern", kind: "reminder", condition: "always",
         missed: "latest", at: at + 10_000, occurrence: at + 10_000, revision: 0, timerSeconds: nil,
-        due: deadlineReads == 2, repeat: "none"))
+        due: deadlineReads == finalRead, repeat: "none"))
     }
     return HomeAgenda(items: items, history: [])
   }
@@ -150,6 +162,13 @@ private actor FakeOwner {
       thermostats: [], failedIds: [], applied: 0)
   }
   func reviewTimer() async -> TimerReview? {
+    if CommandLine.arguments.contains("--held-deadline") {
+      precondition(deadlineReads == 1)
+      if CommandLine.arguments.contains("--cancel-pending") {
+        try? await Task.sleep(for: .seconds(30))
+      }
+      return TimerReview(seconds: 3600)
+    }
     await delayed()
     return TimerReview(seconds: 3600)
   }

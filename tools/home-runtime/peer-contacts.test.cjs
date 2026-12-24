@@ -1463,6 +1463,64 @@ test(
               await receiver.getByText(closed).waitFor();
               assert.deepEqual(claims, [200, 403, 200]);
               assert.equal(ownerRequests, 0);
+              const receiverClosed = await receiver
+                .getByText(closed)
+                .isVisible();
+              await closeVisitPage(receiver);
+              await a.getByText('Visit declined.').waitFor();
+              assert.deepEqual(
+                await b.evaluate(() => [window.alerts.length, window.prompts]),
+                [0, 0],
+              );
+              // A separate caller display can ring only the person chosen here.
+              // Even the initial meeting request waits for a deliberate press.
+              async function callerDisplay() {
+                await a
+                  .getByText('Use a separate TV browser', { exact: true })
+                  .click();
+                await button(a, 'Create outgoing TV link').click();
+                const url = await a.getByLabel('One-time TV link').inputValue();
+                const caller = await browser.newPage();
+                caller.setDefaultTimeout(7000);
+                await limitRequests(
+                  caller,
+                  new URL(a.url()).origin,
+                  false,
+                  errors,
+                );
+                observe(caller);
+                await caller.goto(url);
+                await caller.getByText('Ready to visit').waitFor();
+                await a.getByText('TV browser connected.').waitFor();
+                const text = await caller.locator('body').innerText();
+                for (const value of [
+                  ...labels,
+                  origin,
+                  token,
+                  'Accept visit',
+                  'Numbers match',
+                ])
+                  assert.ok(!text.includes(value));
+                return caller;
+              }
+              const before = requests;
+              const cancelled = await callerDisplay();
+              await cancelled.keyboard.press('Escape');
+              await cancelled.getByText(closed).waitFor();
+              await button(a, 'Ask to visit').waitFor();
+              await closeVisitPage(cancelled);
+              const outgoing = await callerDisplay();
+              const beforePress = requests - before;
+              assert.equal(beforePress, 0);
+              await button(b, 'Allow one request').click();
+              await press(outgoing, 'Ring now');
+              await outgoing.getByText('Waiting for a reply').waitFor();
+              await button(b, 'Decline visit').waitFor();
+              await a.getByText('Waiting for a reply.').waitFor();
+              await button(b, 'Decline visit').click();
+              await outgoing.getByText(closed).waitFor();
+              await a.getByText('Visit declined.').waitFor();
+              assert.deepEqual(claims, [200, 403, 200, 200, 200]);
               t.diagnostic(
                 'VISIT_LINK ' +
                   JSON.stringify({
@@ -1470,15 +1528,12 @@ test(
                     revoked,
                     ownerRequests,
                     alerts: await b.evaluate(() => window.alerts.length),
-                    closed: await receiver.getByText(closed).isVisible(),
+                    closed: receiverClosed && await outgoing.getByText(closed).isVisible(),
+                    beforePress,
                   }),
               );
-              await closeVisitPage(receiver);
-              await a.getByText('Visit declined.').waitFor();
-              assert.deepEqual(
-                await b.evaluate(() => [window.alerts.length, window.prompts]),
-                [0, 0],
-              );
+              await closeVisitPage(outgoing);
+              assert.equal(ownerRequests, 0);
               await button(b, 'Allow one request').click();
             }
             await button(b, 'Alert me in the background').click();
@@ -2036,6 +2091,68 @@ test('the operator can issue a private server file once and serve without reveal
 });
 
 test(
+  'outgoing TV links are single-purpose and stop on loss of the screen',
+  { timeout: 25000 },
+  async (t) => {
+    const { meetingFile, server } = await family(t, 20000);
+    const start = setup(t);
+    const a = await start('caller', { meetingFile });
+    const b = await start('recipient', { meetingFile });
+    const x = await a.api({ op: 'offer', name: 'Fern' });
+    const y = await b.api({ op: 'offer', name: 'Elm' });
+    await a.api({ op: 'save', id: x.id, card: y.card });
+    const origin = new URL(a.url).origin;
+    const control = (action, key) =>
+      fetch(origin + '/visit-control/' + action, {
+        method: 'POST',
+        headers: { Authorization: 'Display ' + key, Origin: origin },
+      });
+    let posts = 0;
+    server.on('request', () => posts++);
+    for (const end of ['stop', 'leave', 'silent']) {
+      const waitId = require('node:crypto').randomBytes(16).toString('hex');
+      const owner = (action) => ({ op: 'display', action, waitId });
+      const held = a.request({ op: 'ring', action: 'ask', id: x.id, waitId });
+      let response;
+      for (let i = 0; i < 20; i++) {
+        response = await a.request(owner('link'));
+        if (response.status !== 410) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      assert.equal(response.status, 200);
+      const { link } = await response.json();
+      const { ticket } = await (await control('claim', link)).json();
+      assert.equal((await control('claim', link)).status, 403);
+      for (const op of ['ask', 'accept', 'decline'])
+        assert.equal((await control(op, ticket)).status, 403);
+      assert.deepEqual(await (await control('poll', ticket)).json(), {
+        stage: 'prepared',
+      });
+      if (end === 'stop') {
+        await a.api(owner('stop'));
+        assert.equal(posts, 0);
+      } else {
+        const contact = new Promise((resolve) =>
+          server.once('request', resolve),
+        );
+        assert.deepEqual(await (await control('ring', ticket)).json(), {
+          stage: 'asking',
+        });
+        await contact;
+        assert.equal((await control('ring', ticket)).status, 403);
+        if (end === 'leave')
+          assert.equal((await control('leave', ticket)).status, 200);
+        // Otherwise simulate a killed browser with no final leave.
+      }
+      assert.equal((await held).status, 502);
+      assert.equal((await control('ring', ticket)).status, 403);
+      assert.equal((await a.request(owner('check'))).status, 410);
+    }
+    assert.equal(posts, 2);
+  },
+);
+
+test(
   'one ring needs a current review and withdrawal cancels the pending visit',
   { timeout: 15000 },
   async (t) => {
@@ -2088,6 +2205,7 @@ test(
     assert.equal((await control('claim', link)).status, 403);
     assert.equal((await b.request({ op: 'list' }, ticket)).status, 401);
     assert.equal((await control('accept', ticket)).status, 403);
+    assert.equal((await control('ring', ticket)).status, 403);
     assert.equal((await control('decline', ticket)).status, 403);
     assert.deepEqual(await (await control('poll', ticket)).json(), {
       stage: 'waiting',
