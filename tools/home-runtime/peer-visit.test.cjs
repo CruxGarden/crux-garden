@@ -64,6 +64,7 @@ test(
     if (relay) assert.match(relay, /^127\.0\.0\.1:\d+$/);
     const errors = [];
     const origins = new Set();
+    const homes = new Map();
     const captures = (page) =>
       page.evaluate(
         () => window.probe.tracks.filter((x) => x.readyState === 'live').length,
@@ -72,7 +73,8 @@ test(
       page.getByRole('dialog').getByRole('button', { name, exact: true });
     async function open(width) {
       const dir = fs.mkdtempSync(join(tmpdir(), 'garden-visit-'));
-      const home = await startHome(process.env.HOME_RUNTIME, dir);
+      fs.mkdirSync(join(dir, 'home'), { mode: 0o700 });
+      const home = await startHome(process.env.HOME_RUNTIME, join(dir, 'home'));
       t.after(async () => {
         await home.close();
         fs.rmSync(dir, { recursive: true, force: true });
@@ -152,6 +154,7 @@ test(
         await page.goto(url.href);
         await page.getByRole('button', { name: 'Visit', exact: true }).click();
       }
+      homes.set(page, { home, dir });
       return page;
     }
     try {
@@ -303,6 +306,32 @@ test(
       const download = b.waitForEvent('download');
       await b.getByRole('link', { name: 'Download file' }).click();
       assert(fs.readFileSync(await (await download).path()).equals(payload));
+      const copies = async (page) =>
+        (await homes.get(page).home.request({ op: 'read' })).rows.filter(
+          (row) => row.file === 'original' && row.title === file.name,
+        ).length;
+      // Acceptance and a browser download never grant permission to import.
+      assert.equal(await button(b, 'Save to Files').count(), 1);
+      await button(b, 'Save to Files').click();
+      await button(b, 'Cancel save').click();
+      assert.equal(await copies(b), 0);
+      await button(b, 'Save to Files').click();
+      await b.getByRole('dialog').getByText('Library', { exact: true }).waitFor();
+      await button(b, 'Save file').click();
+      await b.getByText('Saved to Files.').waitFor();
+      const localCopies = await Promise.all([copies(a), copies(b)]);
+      assert.deepEqual(localCopies, [0, 1]);
+      const { home, dir } = homes.get(b);
+      const savedFiles = await home.request({ op: 'read' });
+      const destination = join(dir, 'roundtrip.bin');
+      const exported = await home.request({
+        op: 'export',
+        id: savedFiles.rows.find((row) => row.title === file.name).id,
+        revision: savedFiles.revision,
+        value: require('node:url').pathToFileURL(destination).href,
+      });
+      assert.ifError(exported.error);
+      assert(fs.readFileSync(destination).equals(payload));
       await button(b, 'Dismiss').click();
       let camerasBeforeConsent = 0;
       const afterSwitch = [];
@@ -398,6 +427,12 @@ test(
       await button(a, 'Save on this Home').click();
       assert.equal((await result).status(), 200);
       await a.getByText('Conversation saved.').waitFor();
+      // A completed file can still be saved after the sender hangs up.
+      await a.getByLabel('Send file', { exact: true }).setInputFiles({
+        ...file, name: 'last.bin', buffer: Buffer.from('goodbye'),
+      });
+      await button(b, 'Accept file').click();
+      await button(b, 'Save to Files').waitFor();
       // Lose a receipt right before the recipient leaves. The sender must
       // know delivery is uncertain, even though text actually arrived.
       await a.evaluate(() => {
@@ -422,6 +457,9 @@ test(
       assert.equal(await unsent.inputValue(), draft);
       assert.equal(await unsent.isEditable(), false);
       assert.equal(await button(b, 'Send').count(), 0);
+      await button(b, 'Save to Files').click();
+      await button(b, 'Save file').click();
+      await b.getByText('Saved to Files.').waitFor();
       // Save on the sender's own Home after the interruption. Neither the
       // draft nor the private title may cross into the other Home's history.
       await b.getByText('Save conversation', { exact: true }).click();
@@ -430,6 +468,7 @@ test(
       await b.getByText('Conversation saved.').waitFor();
       await button(b, 'Start over').click();
       assert.equal(await log.count(), 0);
+      assert.equal(await b.getByRole('link', { name: 'Download file' }).count(), 0);
       assert.equal(await unsent.count(), 0);
       assert.equal(await b.getByPlaceholder('Paste invitation').inputValue(), '');
       await b.getByPlaceholder('Paste invitation').fill('invalid');
@@ -463,6 +502,7 @@ test(
           JSON.stringify({
             homes: origins.size,
             bytes: payload.length,
+            localCopies,
             route: relay ? 'relay' : 'direct',
             receipts,
             camerasBeforeConsent,

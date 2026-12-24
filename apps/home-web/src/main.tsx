@@ -427,7 +427,37 @@ function App() {
           />
           {picker}
         </div>
-        {garden && <GardenVisit token={key} initial={!!visitLink} />}
+        {garden && (
+          <GardenVisit
+            token={key}
+            initial={!!visitLink}
+            destination={
+              folder?.canCreate && !editing && !saving && !uploading && !atlas
+                ? {
+                    id: folder.id,
+                    path: path.map((entry) => entry.title).join(' › '),
+                    revision: garden.revision,
+                    async save(file) {
+                      setUploading(true);
+                      try {
+                        await upload(
+                          key,
+                          folder.id,
+                          folder.title,
+                          garden.revision,
+                          [{ file, path: file.name }],
+                          'confirmedVisit',
+                        );
+                        bump((n) => n + 1);
+                      } finally {
+                        setUploading(false);
+                      }
+                    },
+                  }
+                : undefined
+            }
+          />
+        )}
         {garden && <Account token={key} visit={!!accountLink} />}
         {garden && <Household token={key} />}
         {garden && (

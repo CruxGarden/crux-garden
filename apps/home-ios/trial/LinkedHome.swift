@@ -56,7 +56,8 @@ private struct Link: Codable {
     guard SecItemAdd(values as CFDictionary, nil) == errSecSuccess else { throw LinkError.storage }
   }
   func call<T: Decodable>(
-    _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil
+    _ path: String, body: [String: Any]? = nil, historyTicket: String? = nil,
+    applianceExpiry: Date? = nil
   ) async throws -> T {
     guard let url = URL(string: address + path) else { throw LinkError.code }
     var request = URLRequest(url: url, timeoutInterval: 18)
@@ -69,8 +70,11 @@ private struct Link: Codable {
         request.setValue(historyTicket ?? "start", forHTTPHeaderField: "X-Home-History")
       }
     }
+    if path == "/api/lights", body?["revision"] != nil {
+      guard let applianceExpiry, applianceExpiry > Date() else { throw LinkError.access }
+    }
     let session = URLSession(
-      configuration: .ephemeral, delegate: HomeTrust(pin), delegateQueue: nil)
+      configuration: .ephemeral, delegate: HomeTrust(pin, applianceExpiry: applianceExpiry), delegateQueue: nil)
     defer { session.invalidateAndCancel() }
     for _ in 0..<1800 {
       try Task.checkCancellation()
@@ -115,7 +119,11 @@ private enum LinkError: LocalizedError {
 }
 private final class HomeTrust: NSObject, URLSessionTaskDelegate {
   let pin: String
-  init(_ pin: String) { self.pin = pin }
+  let applianceExpiry: Date?
+  init(_ pin: String, applianceExpiry: Date?) {
+    self.pin = pin
+    self.applianceExpiry = applianceExpiry
+  }
   func urlSession(
     _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
@@ -126,6 +134,12 @@ private final class HomeTrust: NSObject, URLSessionTaskDelegate {
       SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map({ String(format: "%02x", $0) })
         .joined() == pin
     else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      return
+    }
+    // The connection can outlast the reviewed grant. Check again before
+    // releasing the request, independently of the panel's expiry timer.
+    if let applianceExpiry, applianceExpiry <= Date() {
       completionHandler(.cancelAuthenticationChallenge, nil)
       return
     }
@@ -1053,12 +1067,12 @@ struct LinkedHome: View {
               } catch LinkError.access { return nil }
             }
           case .appliances:
-            PairedSmartHome(style: style) { packet in
-              do { return try await link.call("/api/lights", body: packet) }
+            PairedSmartHome(style: style) { packet, expiry in
+              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
               catch LinkError.access { return nil }
-            } review: { text, revision in
+            } review: { text, revision, expiry in
               let packet = ["op": "reviewAppliance", "text": text, "revision": revision]
-              do { return try await link.call("/api/lights", body: packet) }
+              do { return try await link.call("/api/lights", body: packet, applianceExpiry: expiry) }
               catch LinkError.access { return nil }
             }
           }

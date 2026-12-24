@@ -211,8 +211,8 @@ import SwiftUI
 
 struct PairedSmartHome: View {
   let style: LightingStyle
-  let request: ([String: Any]) async throws -> SharedDevices?
-  let review: (String, String) async throws -> ApplianceReview?
+  let request: ([String: Any], Date?) async throws -> SharedDevices?
+  let review: (String, String, Date) async throws -> ApplianceReview?
   @StateObject private var speech = GyroSpeech()
   @State private var asking = false
   @State private var gyroReview = GyroReview<ApplianceReview>()
@@ -256,6 +256,7 @@ struct PairedSmartHome: View {
   private func send(_ change: ApplianceChange? = nil, revision: String? = nil, poll: Bool = false) {
     guard phase == .active, !busy, !(poll && polling) else { return }
     var packet: [String: Any] = ["op": poll ? "status" : "refresh"]
+    var expiry: Date?
     if let change {
       guard let devices, devices.revision == revision, devices.expiry > Date() else {
         clear("Access changed. Refresh Smart Home to review the devices.")
@@ -263,6 +264,7 @@ struct PairedSmartHome: View {
       }
       packet = change.packet
       packet["revision"] = devices.revision
+      expiry = devices.expiry
     }
     // A foreground request can supersede a status read, never another write.
     pending?.cancel()
@@ -278,7 +280,8 @@ struct PairedSmartHome: View {
         }
       }
       do {
-        let response = try await request(packet)
+        guard !Task.isCancelled else { return }
+        let response = try await request(packet, expiry)
         guard !Task.isCancelled else { return }
         guard let response, response.connected, !response.revision.isEmpty,
           response.expiry > Date()
@@ -329,7 +332,7 @@ struct PairedSmartHome: View {
       guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active, asking,
         snapshot.expiry > Date(), devices?.revision == snapshot.revision else { return }
       do {
-        let result = try await review(words, snapshot.revision)
+        let result = try await review(words, snapshot.revision, snapshot.expiry)
         guard !Task.isCancelled, gyroReview.pending == ticket, asking else { return }
         guard let result else { clear(denied); return }
         guard let devices, result.revision == snapshot.revision, result.match(devices) != nil
@@ -514,7 +517,7 @@ struct PairedSmartHome: View {
         guard expiry > Date() else { continue }
         if let pending, writing || gyroReview.pending != nil {
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
-            guard let status = try await request(["op": "status"]) else { return false }
+            guard let status = try await request(["op": "status"], nil) else { return false }
             return status.connected && status.expiry == expiry &&
               (writing || status.revision == devices?.revision)
           }) {

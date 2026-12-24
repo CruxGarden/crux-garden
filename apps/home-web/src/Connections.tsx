@@ -499,6 +499,7 @@ export async function upload(
   title: string,
   revision: string,
   parts: Part[],
+  source: 'drop' | 'confirmedVisit' = 'drop',
 ) {
   const files = parts.map(({ path, file }) => ({ path, size: file.size }));
   const head = JSON.stringify({ id, revision, files }) + '\n';
@@ -522,6 +523,7 @@ export async function upload(
       'Nothing imported. Two items share a name in the same folder. Rename one or drop them separately.',
     );
   if (
+    source === 'drop' &&
     !confirm(
       'Import ' +
         parts.length +

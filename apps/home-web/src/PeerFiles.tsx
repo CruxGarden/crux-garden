@@ -40,12 +40,101 @@ type Row = {
   cancel?: () => void;
   accept?: () => void;
   confirming?: boolean;
-  download?: { name: string; url: string; dismiss: () => void };
+  download?: { file: File; url: string; dismiss: () => void };
 };
+
+export type FileDestination = {
+  id: string;
+  path: string;
+  revision: string;
+  save: (file: File) => Promise<void>;
+};
+
+function ReceivedFile({
+  download,
+  destination,
+}: {
+  download: NonNullable<Row['download']>;
+  destination?: FileDestination;
+}) {
+  const [review, setReview] = useState<FileDestination>();
+  const [status, setStatus] = useState<'ready' | 'saving' | 'saved' | 'failed'>(
+    'ready',
+  );
+  const pending = useRef(false);
+  // A refresh can change both the folder and its access during a visit.
+  // Drop the old approval surface instead of silently retargeting a press.
+  useLayoutEffect(() => {
+    setReview(undefined);
+  }, [destination?.id, destination?.path, destination?.revision]);
+
+  async function save() {
+    if (!review || pending.current || status !== 'ready') return;
+    pending.current = true;
+    setStatus('saving');
+    try {
+      await review.save(download.file);
+      setStatus('saved');
+    } catch {
+      setStatus('failed');
+    }
+  }
+
+  return (
+    <>
+      <a href={download.url} download={download.file.name}>
+        Download file
+      </a>
+      {status === 'ready' &&
+        destination &&
+        (review ? (
+          <>
+            <span>
+              Save <bdi>{download.file.name}</bdi> in <bdi>{review.path}</bdi>?
+              Devices and apps with access to this folder may see it.
+            </span>
+            <button type="button" onClick={() => setReview(undefined)}>
+              Cancel save
+            </button>
+            <button type="button" onClick={save}>
+              Save file
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => setReview(destination)}>
+            Save to Files
+          </button>
+        ))}
+      {status === 'saving' && <span role="status">Saving…</span>}
+      {status === 'saved' && <span role="status">Saved to Files.</span>}
+      {status === 'failed' && (
+        <span role="alert">
+          Couldn’t confirm the save. Check Files before importing a downloaded
+          copy.
+        </span>
+      )}
+      <button
+        type="button"
+        disabled={status === 'saving'}
+        onClick={download.dismiss}
+      >
+        Dismiss
+      </button>
+    </>
+  );
+}
 
 // This channel is ordered and reliable. Only one accepted offer in each
 // direction can own the binary messages between accept and finish.
-export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
+export function PeerFiles({
+  channel,
+  destination,
+  ended,
+}: {
+  channel: RTCDataChannel;
+  destination?: FileDestination;
+  ended?: boolean;
+}) {
   const choose = useRef<(file: File) => void>(() => {});
   const [open, setOpen] = useState(false);
   const [out, showOut] = useState<Row>();
@@ -239,11 +328,12 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
           return;
         }
         clearTimeout(receiveTimer);
+        let file: File;
         try {
-          const blob = new Blob(item.chunks, {
+          file = new File(item.chunks, item.name, {
             type: 'application/octet-stream',
           });
-          item.url = URL.createObjectURL(blob);
+          item.url = URL.createObjectURL(file);
         } catch {
           cancelReceipt(item, 'Couldn’t prepare download.');
           return;
@@ -253,7 +343,7 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
           text: item.name,
           download: {
             url: item.url,
-            name: item.name,
+            file,
             dismiss() {
               if (incoming !== item || !item.url) return;
               URL.revokeObjectURL(item.url);
@@ -303,22 +393,25 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
   }, [channel]);
 
   const download = received?.download;
+  if (ended && !download) return null;
   return (
     <div className="peer-files">
-      <label>
-        Send file · up to 16 MiB
-        <input
-          type="file"
-          aria-label="Send file"
-          disabled={!open || !!out?.cancel}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) choose.current(file);
-          }}
-        />
-      </label>
-      {out && (
+      {!ended && (
+        <label>
+          Send file · up to 16 MiB
+          <input
+            type="file"
+            aria-label="Send file"
+            disabled={!open || !!out?.cancel}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) choose.current(file);
+            }}
+          />
+        </label>
+      )}
+      {!ended && out && (
         <div>
           <span role="status">{out.text}</span>
           {out.cancel && (
@@ -342,14 +435,11 @@ export function PeerFiles({ channel }: { channel: RTCDataChannel }) {
             </button>
           )}
           {download && (
-            <>
-              <a href={download.url} download={download.name}>
-                Download file
-              </a>
-              <button type="button" onClick={download.dismiss}>
-                Dismiss
-              </button>
-            </>
+            <ReceivedFile
+              key={download.url}
+              download={download}
+              destination={destination}
+            />
           )}
         </div>
       )}

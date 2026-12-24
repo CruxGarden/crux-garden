@@ -9,7 +9,10 @@ C.Popup {
     property string role: ""
     property int current: 0
     readonly property var choices: host.gardenNavPartners[role] || []
-    readonly property string client: choices[current] || ""
+    // A catalog update can move a launcher while its Open button or games
+    // are focused. Keep showing the client selected in the native handoff.
+    property string tvSelection:""
+    readonly property string client: tvSelection || choices[current] || ""
     readonly property bool games: role==="games"
     readonly property bool steam: client==="steam"
     readonly property bool retro: !television && client==="retroarch" && !!appHandoff?.directRetro
@@ -65,7 +68,18 @@ C.Popup {
     property bool setupMissed:false
     // A catalog refresh can hide a client or put a different app in its row.
     property string setupClient:""
-    onChoicesChanged:if (opened && setupClient && choices[current]!==setupClient) close()
+    onChoicesChanged:{
+        if (!opened || !tvSelection) return
+        const row=choices.indexOf(tvSelection)
+        if (row<0 || (setupClient && row!==current)) { close(); return }
+        // The repeater replaces even an unchanged row. Restore its focus
+        // only if no other control received the next D-pad press.
+        if (options.itemAt(current)?.focus) Qt.callLater(()=>{
+            if (panel.opened && panel.host.active && view.Window.window?.activeFocusItem===view.parent)
+                options.itemAt(panel.current)?.forceActiveFocus(Qt.TabFocusReason)
+        })
+        current=row
+    }
     // A display hint only. The owner selects the app on the trusted console.
     readonly property var setupNumbers:({heroic:1, steam:2, retroarch:3, jellyfin:4})
     readonly property bool needsSetup:television && (status==="missing" || status==="installFailed" || expired || approvalLost) &&
@@ -294,6 +308,8 @@ C.Popup {
         const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
         const foundDeployment=(showingSetup || checkingSetup) && setupClient===client && status==="ready"
         if (status!=="checking") checkingSetup=false
+        // A confirmed installation or launch has left the owner review.
+        if (status==="installing" || status==="starting" || status==="running") setupClient=""
         showingSetup=false
         reviewingInstall=false
         if (retry || status==="changed" || approved || installing) forgetGames()
@@ -325,6 +341,7 @@ C.Popup {
         }
     }
     function refreshGames() {
+        if (television && tvReady) setupClient=""
         appHandoff.loadGames()
         // The scan button becomes disabled until the library reply.
         if (television && status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
@@ -354,6 +371,7 @@ C.Popup {
         const target=choices.includes(returnInstallClient) ? returnInstallClient : playing
         current=television && games ? Math.max(0,choices.indexOf(target)) : 0
         if (games && !playing) returnInstallClient=""
+        tvSelection=television ? choices[current] : ""
         appHandoff.select(role,client)
         resumeVisit=running
         open()
@@ -367,6 +385,7 @@ C.Popup {
             if (games && installing) returnInstallClient=client
             forgetGames()
             current=i
+            if (television) tvSelection=choices[i]
             if (returnInstallClient===client) returnInstallClient=""
             appHandoff.select(role,client)
             swap.replay()
@@ -448,6 +467,7 @@ C.Popup {
                 status==="checking" && hasLibrary) appHandoff.clear()
     }
     onClosed:{
+        tvSelection=""
         forgetGames()
         if (returnHome) {
             returnHome=false

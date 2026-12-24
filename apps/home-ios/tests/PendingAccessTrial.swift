@@ -76,7 +76,12 @@ private actor FakeOwner {
       repeat: "none")
     return HomeAgenda(items: [item], history: [])
   }
-  func smart(_ packet: [String: Any]) async throws -> SharedDevices? {
+  func smart(_ packet: [String: Any], expiry: Date?) async throws -> SharedDevices? {
+    if packet["op"] as? String == "setLight" {
+      precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
+    } else {
+      precondition(expiry == nil)
+    }
     if revoked {
       precondition(packet["op"] as? String == "status")
       return nil
@@ -91,7 +96,8 @@ private actor FakeOwner {
     await delayed()
     return TimerReview(seconds: 3600)
   }
-  func reviewLight() async -> ApplianceReview? {
+  func reviewLight(expiry: Date) async -> ApplianceReview? {
+    precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
     await delayed()
     return ApplianceReview(kind: .light, id: "1", revision: "1", on: true, unit: nil, target: nil)
   }
@@ -104,8 +110,8 @@ struct PendingAccessTrial: App {
     WindowGroup {
       if CommandLine.arguments.contains("--smart") {
         PairedSmartHome(
-          style: .night, request: { try await owner.smart($0) },
-          review: { _, _ in await owner.reviewLight() })
+          style: .night, request: { try await owner.smart($0, expiry: $1) },
+          review: { _, _, expiry in await owner.reviewLight(expiry: expiry) })
       } else {
         PairedCalendar(
           style: .night, filesDue: filesDue, request: { try await owner.calendar($0) },

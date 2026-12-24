@@ -213,7 +213,10 @@ function evaluate(state, now) {
     }
     if (s.missed === 'skip' && now - s.at > graceMs) {
       record(state, s, 'skipped', now);
-      return advance(s, now);
+      // A stale snooze can span a fresh occurrence. Advance strictly past
+      // the last expired millisecond so the whole grace minute still counts.
+      if (!advance(s, now - graceMs - 1)) return false;
+      if (s.at > now) return true;
     }
     s.due = true;
     record(state, s, 'due', now);

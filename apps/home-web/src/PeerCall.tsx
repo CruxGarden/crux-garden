@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Link = {
   tv?: boolean;
@@ -10,6 +10,7 @@ type Link = {
 
 type Call = {
   id: string;
+  attempt: number;
   kind: 'audio' | 'video';
   phase: 'incoming' | 'outgoing' | 'connecting' | 'connected';
   local?: MediaStream;
@@ -75,6 +76,7 @@ export function PeerCall({
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
   const [remote, setRemote] = useState<MediaStream>();
+  const attempts = useRef(0);
   const micButton = useRef<HTMLButtonElement>(null);
   const timeout = useRef<number | undefined>(undefined);
 
@@ -131,7 +133,12 @@ export function PeerCall({
       setNotice('Couldn’t reach the other Garden.');
       return;
     }
-    show({ kind, id, phase: incomingId ? 'incoming' : 'outgoing' });
+    show({
+      kind,
+      id,
+      attempt: ++attempts.current,
+      phase: incomingId ? 'incoming' : 'outgoing',
+    });
     timeout.current = window.setTimeout(() => finish('Call timed out.'), 60000);
   }
 
@@ -309,7 +316,8 @@ export function PeerCall({
       case 'connecting':
         return 'Connecting…';
       case 'connected':
-        if (call.cameraLost) return 'Camera disconnected. Audio call continues.';
+        if (call.cameraLost)
+          return 'Camera disconnected. Audio call continues.';
         return name + ' connected';
     }
   }
@@ -328,29 +336,24 @@ export function PeerCall({
           </button>
         </>
       ) : call.phase === 'incoming' ? (
-        <>
-          {/* Never let a focused Audio call button become consent to video. */}
-          <button key="accept" type="button" onClick={() => void answer(call)}>
+        // Reset held presses even if the peer reuses the previous call ID.
+        <Fragment key={call.attempt}>
+          <button type="button" onClick={() => void answer(call)}>
             {call.kind === 'video' ? 'Answer with video' : 'Accept'}
           </button>
           {supportsVoiceOnly && call.kind === 'video' && (
-            <button
-              key="voice"
-              type="button"
-              onClick={() => void answer(call, true)}
-            >
+            <button type="button" onClick={() => void answer(call, true)}>
               Audio only
             </button>
           )}
           <button
             type="button"
-            key="decline"
             autoFocus={tv}
             onClick={() => finish('Call declined.', 'decline')}
           >
             Decline
           </button>
-        </>
+        </Fragment>
       ) : (
         <>
           {remote && <Playback stream={remote} />}

@@ -178,6 +178,40 @@ test('catch up only the latest eligible day, skip late occurrences, keep already
   assert.equal(again.history.length, 4);
 });
 
+test('a stale Friday snooze cannot skip a fresh Monday reminder after sleep', async () => {
+  const monday = new Date(2026, 0, 5, 9).getTime();
+  const tuesday = new Date(2026, 0, 6, 9).getTime();
+  for (const delay of [5000, minute, minute + 1]) {
+    const { run, at, quitDeadlines } = fixture();
+    at(friday);
+    const {
+      due: [item],
+    } = await run({
+      ...reminder,
+      repeat: 'daily',
+      condition: 'weekdays',
+      missed: 'skip',
+    });
+    await run({ op: 'snooze', id: item.id, at: friday + 10 * minute });
+    at(monday + delay);
+    // Only the five-second case crosses shutdown inside the alert window.
+    if (delay === 5000)
+      assert.deepEqual(await quitDeadlines(monday - 1), [monday / 1000]);
+    const state = await run(tick);
+    assert.equal(state.items[0].at, delay <= minute ? monday : tuesday);
+    assert.equal(state.due.length, delay <= minute ? 1 : 0);
+    assert.equal(
+      state.history.find((row) => row.occurrence === friday).state,
+      'skipped',
+    );
+    assert.deepEqual(await run(tick), state);
+    if (state.due.length) {
+      const next = await run({ op: 'dismiss', id: item.id, occurrence: monday });
+      assert.equal(next.items[0].at, tuesday);
+    }
+  }
+});
+
 test('local recurrences recover the intended wall clock after daylight saving transitions', async (t) => {
   const zone = process.env.TZ;
   t.after(() => {

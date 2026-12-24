@@ -6,7 +6,7 @@ import {
   messageLimit,
   type VisitEvent,
 } from './gardenPeer';
-import { PeerFiles } from './PeerFiles';
+import { PeerFiles, type FileDestination } from './PeerFiles';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -15,7 +15,9 @@ declare const __TV_PROBE__: boolean;
 export function GardenVisit({
   token,
   initial,
+  destination,
 }: {
+  destination?: FileDestination;
   token: string;
   initial: boolean;
 }) {
@@ -25,11 +27,25 @@ export function GardenVisit({
       <button className="devices" onClick={() => show(true)}>
         Visit
       </button>
-      {open && <Visit token={token} leave={() => show(false)} />}
+      {open && (
+        <Visit
+          token={token}
+          destination={destination}
+          leave={() => show(false)}
+        />
+      )}
     </>
   );
 }
-export function Visit({ leave, token }: { leave: () => void; token?: string }) {
+export function Visit({
+  leave,
+  token,
+  destination,
+}: {
+  destination?: FileDestination;
+  leave: () => void;
+  token?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const peer = useRef<GardenPeer | null>(null);
   const [event, set] = useState<VisitEvent | { state: 'choose' | 'history' }>({
@@ -442,11 +458,18 @@ export function Visit({ leave, token }: { leave: () => void; token?: string }) {
             </button>
           </form>
           {failed && <p role="alert">Message not sent. Try again.</p>}
-          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token && (
-            <PeerFiles channel={active.files} />
-          )}
         </>
       )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        active &&
+        (ready || endedOnOwner) && (
+          <PeerFiles
+            channel={active.files}
+            destination={destination}
+            ended={endedOnOwner}
+          />
+        )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
         (event.state === 'connected' || event.state === 'error') && (

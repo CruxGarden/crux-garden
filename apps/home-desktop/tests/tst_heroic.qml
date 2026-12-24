@@ -1933,6 +1933,70 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvMovingLauncher_data() {
+            return [{tag:"Open",focus:"companionOpen"},
+                    {tag:"launcher row",focus:"companion_steam",row:true},
+                    {tag:"browsing games",focus:"tvGames",games:true},
+                    {tag:"return from game",focus:"tvGames",games:true,playing:true},
+                    {tag:"first game after setup",focus:"tvGames",games:true,playing:true,install:true},
+                    {tag:"removed during launch",removed:true}]
+        }
+        function test_tvMovingLauncher(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                if (data.install) session.held="steam"
+                tv()
+                panel.choose(3)
+                if (!data.row) keyClick(Qt.Key_Right)
+                if (data.install) {
+                    keyClick(Qt.Key_Select)
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    compare(session.installs,1)
+                    session.finishInstall(true)
+                    focused("companionOpen")
+                }
+                if (data.games) {
+                    root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Fir",installed:true}]
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    focused("tvGames")
+                    keyClick(Qt.Key_Down)
+                }
+                if (data.removed) {
+                    session.deferLaunch=true
+                    keyClick(Qt.Key_Select)
+                    compare(session.status,"starting")
+                    root.gardenNavPartners={games:["gog","heroic","retroarch"]}
+                    session.finishLaunch()
+                    compare(session.launches,0)
+                    tryCompare(panel,"visible",false,500)
+                    tryCompare(sourceTile,"activeFocus",true)
+                    return
+                }
+                if (data.playing) {
+                    keyClick(Qt.Key_Select)
+                    compare(session.runningClient,"steam")
+                    root.active=false
+                }
+                const choices=["gog","gogLibrary","steam",data.games ? "retroarch" : "heroic"]
+                root.gardenNavPartners={games:choices}
+                wait(0)
+                if (data.playing) { session.exitClient(); root.active=true }
+                compare(panel.client,"steam")
+                compare(panel.current,2)
+                focused(data.focus)
+                if (data.row) keyClick(Qt.Key_Right)
+                if (data.games) {
+                    compare(control("tvGames").currentIndex,1)
+                    compare(root.requests,1)
+                } else compare(control("companionOpen").text,"Open Steam")
+                if (!data.playing) keyClick(Qt.Key_Select)
+                compare(session.launches,1)
+                compare(root.launched,"steam")
+                if (data.games) compare(root.played,"2")
+            } finally { root.gardenNavPartners=original }
+        }
         function test_tvInstalledGameControls_data() {
             const cases=[]
             for (const row of test_tvInstalledGames_data()) {

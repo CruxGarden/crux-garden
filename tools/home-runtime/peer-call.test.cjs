@@ -122,6 +122,30 @@ test('peer calls require consent and release late, failed and active captures', 
   assert.equal(await page.evaluate(() => requests.length), 0);
   await released();
 
+  // A fresh call can arrive before the previous answer controls unmount.
+  // Even reuse of the peer's same ID cannot turn audio consent into video.
+  for (const key of ['Space', 'mouse']) {
+    await page.evaluate(() => invite('audio'));
+    const accept = page.getByRole('button', { name: 'Accept', exact: true });
+    if (key === 'Space') {
+      await accept.focus();
+      await page.keyboard.down('Space');
+    } else {
+      await accept.hover();
+      await page.mouse.down();
+    }
+    await page.evaluate(() => {
+      receive('end ' + id);
+      receive('video ' + id);
+    });
+    await status('Incoming video call');
+    if (key === 'Space') await page.keyboard.up('Space');
+    else await page.mouse.up();
+    assert.equal(await page.evaluate(() => requests.length), 0);
+    await click('Decline');
+    await released();
+  }
+
   await page.evaluate(() => invite('video'));
   await click('Answer with video');
   await page.evaluate(() => receive('end ' + id));

@@ -29,7 +29,10 @@ const script = buildSync({
         },
         detach() { root.unmount(); },
       });
-      root.render(<PeerFiles channel={window.channel} />);
+      window.render = (destination) => root.render(
+        <PeerFiles channel={window.channel} destination={destination} />
+      );
+      window.render();
     `,
   },
   bundle: true,
@@ -210,4 +213,68 @@ test('file sends wait for acceptance, pause for backpressure and stop on cancell
   await page.evaluate(() => channel.dispatchEvent(new Event('close')));
   await page.getByText('File transfer interrupted.').waitFor();
   assert(await picker.isDisabled());
+});
+
+test('a received file cannot follow a stale folder review or retry an uncertain save', async (t) => {
+  const page = await client(t);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.evaluate(() => {
+    window.saves = [];
+    window.offerId = 'de'.repeat(18);
+    window.pick = (id, revision) =>
+      render({
+        path: 'Private folder',
+        id,
+        revision,
+        async save(file) {
+          saves.push([id, revision, file.name, file.size]);
+          await new Promise((done) => {
+            window.release = done;
+          });
+          throw Error('private details');
+        },
+      });
+    channel.receive({ type: 'offer', id: offerId, name: 'empty.txt', size: 0 });
+  });
+  await button('Accept file').click();
+  await page.evaluate(() => channel.receive({ type: 'finish', id: offerId }));
+  await page.getByRole('link', { name: 'Download file' }).waitFor();
+  assert.equal(await button('Save to Files').count(), 0);
+  await page.evaluate(() => pick('first', '1'));
+  for (const target of [['second', '1'], ['second', '2'], null]) {
+    await button('Save to Files').click();
+    await button('Save file').waitFor();
+    await page.evaluate(
+      (target) => (target ? pick(...target) : render()),
+      target,
+    );
+    await button('Save file').waitFor({ state: 'detached' });
+  }
+  assert.deepEqual(await page.evaluate(() => saves), []);
+  await page.evaluate(() => pick('last', '3'));
+  await button('Save to Files').click();
+  await button('Save file').evaluate((el) => {
+    el.click();
+    el.click();
+  });
+  await page.getByText('Saving…').waitFor();
+  assert(await button('Dismiss').isDisabled());
+  await page.evaluate(() => {
+    pick('other', '4');
+    release();
+  });
+  await page
+    .getByRole('alert')
+    .filter({ hasText: /Check Files/ })
+    .waitFor();
+  assert.equal(await button('Save to Files').count(), 0);
+  assert.equal(await page.getByText('private details').count(), 0);
+  assert.deepEqual(await page.evaluate(() => saves), [
+    ['last', '3', 'empty.txt', 0],
+  ]);
+  assert.deepEqual(
+    await page.evaluate(() => channel.packets.map((p) => p.type)),
+    ['accept', 'received'],
+  );
+  await button('Dismiss').click();
 });
