@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Reading a long game title](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Keep the first line visible when the list moves after selection. If a player has scrolled within a long title, preserve that position across later layout changes. Reset it when the player chooses a different game.
+
 **December 24 · [Reading exit instructions](../../apps/home-desktop/garden-view/CompanionPanel.qml).** On a short screen, Down from Back means the player chose to read the instructions. Keep focus there when Resume appears or the launcher exits. Otherwise OK can switch windows or relaunch a game the player just left.
 
 **December 24 · [Game exit during panel close](../../apps/home-desktop/tests/tst_heroic.qml).** Capture the launcher and game ID when Games starts closing. The player can exit before the animation finishes. The final close callback must preserve that return target even if the running game has disappeared by then.

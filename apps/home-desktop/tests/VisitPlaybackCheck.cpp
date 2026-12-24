@@ -13,6 +13,23 @@
     return 1; \
 } } while (false)
 
+struct MemoryCamera final : VisitCamera::Capture {
+    bool running=false;
+    int opens=0;
+    QByteArray open() override {
+        if (++opens>1) return {};
+        running=true;
+        return currentId();
+    }
+    QByteArray currentId() const override { return "simulated"; }
+    QVideoFrame take() override {
+        QImage image(320,180,QImage::Format_RGB32);
+        image.fill(Qt::magenta);
+        return QVideoFrame(image);
+    }
+    void close() override { running=false; }
+};
+
 struct MemoryInput final : VisitMicrophone::Capture {
     int opens=0;
     bool running=false;
@@ -201,16 +218,24 @@ int main(int argc,char **argv) {
     window.hide();
     auto input=std::make_unique<MemoryInput>();
     auto *capture=input.get();
-    VisitLinkSession link(std::make_unique<VisitMicrophone>(std::move(input)));
+    auto device=std::make_unique<MemoryCamera>();
+    auto *lens=device.get();
+    VisitLinkSession link(std::make_unique<VisitMicrophone>(std::move(input)),
+                          std::make_unique<VisitCamera>(std::move(device)));
     link.requestMic();
     link.confirmMic();
     CHECK(capture->opens==0);
     QJsonObject last;
-    link.post=[&](QJsonObject msg) { last=msg; return true; };
+    int sentFrames=0;
+    link.post=[&](QJsonObject msg) {
+        if (msg.value("action")=="camera") ++sentFrames;
+        last=msg;
+        return true;
+    };
     link.start("192.168.1.10:45678");
     const auto attempt=last.value("id");
     link.receive({{"id",attempt},{"state","compare"},{"code","00012345"}},false);
-    link.receive({{"id",attempt},{"state","ready"}},true);
+    link.receive({{"id",attempt},{"state","ready"}},true,true);
     QQuickView view;
     view.rootContext()->setContextProperty("testLink",&link);
     view.setSource(QUrl("qrc:/test/PlaybackScene.qml"));
@@ -255,8 +280,37 @@ int main(int argc,char **argv) {
     capture->data=QByteArray(2400,'X');
     CHECK(waitFor([&]{return last.value("action")=="voice";}));
     CHECK(last.value("data")==encoded(QByteArray(2400,'X')));
+    // A live microphone is not a camera grant. The owner sends
+    // digits, then the TV separately previews and shares via D-pad.
+    link.previewCamera();
+    link.shareCamera();
+    CHECK(lens->opens==0);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(last.value("action")=="requestCamera" && link.cameraState()=="waiting");
+    link.previewCamera();
+    CHECK(lens->opens==0);
+    const QJsonObject cameraGrant{{"state","compareCamera"},{"id",attempt},{"code","00041051"}};
+    link.receive(cameraGrant,true);
+    CHECK(link.cameraDigits()=="00041051" && lens->opens==0);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(lens->running && link.cameraState()=="preview");
+    link.shareCamera();
+    CHECK(link.cameraState()=="preview");
+    CHECK(waitFor([&] {
+        const auto image=view.grabWindow();
+        if (image.isNull()) return false;
+        const auto pixel=image.pixelColor(image.width()/4,image.height()/2);
+        return pixel.red()>220 && pixel.blue()>220 && pixel.green()<25;
+    }));
+    CHECK(sentFrames==0 && capture->running);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(link.cameraState()=="live" && waitFor([&]{return sentFrames>0;}));
+    CHECK(last.value("action")=="camera" && capture->running);
     press(Qt::Key_Back);
-    CHECK(!capture->running);
+    CHECK(!capture->running && !lens->running);
     link.receive(compare,true);
     link.confirmMic();
     CHECK(capture->opens==1);
@@ -277,6 +331,10 @@ int main(int argc,char **argv) {
     fresh.insert("id",retry);
     fresh.insert("received",QDateTime::currentMSecsSinceEpoch());
     link.receive(fresh,true);
+    link.receive(cameraGrant,true);
+    link.requestCamera(); // This time the call is audio only.
+    link.previewCamera();
+    CHECK(lens->opens==1 && link.cameraState().isEmpty());
     link.requestMic();
     link.receive(compare,true);
     link.confirmMic();
@@ -288,5 +346,23 @@ int main(int argc,char **argv) {
     QCoreApplication::processEvents();
     CHECK(capture->opens==2 && !capture->running && last.value("action")=="cancel");
     CHECK(link.state()=="micUnavailable" && !link.receiving() && link.micDigits().isEmpty());
+    link.start("192.168.1.10:45678");
+    const auto third=last.value("id");
+    link.receive({{"id",third},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",third},{"state","ready"}},true,true);
+    link.watch();
+    fresh.insert("id",third);
+    fresh.insert("received",QDateTime::currentMSecsSinceEpoch());
+    link.receive(fresh,true);
+    link.requestCamera();
+    link.receive(cameraGrant,true);
+    link.previewCamera();
+    CHECK(lens->opens==1 && link.cameraState()=="waiting");
+    auto approved=cameraGrant;
+    approved.insert("id",third);
+    link.receive(approved,true);
+    link.previewCamera();
+    CHECK(lens->opens==2 && !lens->running && link.state()=="cameraUnavailable");
+    CHECK(link.cameraDigits().isEmpty() && last.value("action")=="cancel");
     return 0;
 }

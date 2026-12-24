@@ -466,9 +466,10 @@ C.Popup {
         if (tvGames.activeFocus && item===tvGames.currentItem) item=tvGames
         const pos=item.mapToItem(body,0,0).y
         if (item.height>view.height && (item instanceof GuideStep || item===tvGames)) {
-            // Enter a long step at its nearer edge. Keep the reader's place
-            // if a later layout finds the viewport already inside that step.
-            view.contentY=Math.max(pos,Math.min(view.contentY,pos+item.height-view.height))
+            // A late layout can move the game list upwards. Keep the
+            // reader's place relative to the start of the selected title.
+            const target=item===tvGames ? pos+tvGames.titleOffset : view.contentY
+            view.contentY=Math.max(pos,Math.min(target,pos+item.height-view.height))
             return
         }
         // Show the result with Refresh games when both fit on the TV.
@@ -1111,6 +1112,7 @@ C.Popup {
                         }
                         ListView {
                             id:tvGames; objectName:"tvGames"
+                            property real titleOffset:0
                             readonly property bool needsChoice:visible && currentIndex<0
                             // Keep paging uniform while showing the full selected edition.
                             readonly property int rowHeight:Math.max(48,Math.ceil(currentItem?.implicitHeight || 0))
@@ -1153,10 +1155,13 @@ C.Popup {
                             }
                             function pageTitle(direction) {
                                 // The panel may still be growing after a scan.
-                                return rowHeight>panel.viewportLimit && currentItem &&
-                                    panel.pageText(tvGames,direction,currentItem.contentItem.font.pixelSize)
+                                if (rowHeight<=panel.viewportLimit || !currentItem ||
+                                        !panel.pageText(tvGames,direction,currentItem.contentItem.font.pixelSize)) return false
+                                titleOffset=-mapToItem(view,0,0).y
+                                return true
                             }
                             onCurrentIndexChanged:{
+                                titleOffset=0
                                 if (currentIndex>=0) panel.retryGameId=""
                                 if (activeFocus && rowHeight>panel.viewportLimit) view.contentY=mapToItem(body,0,0).y
                             }

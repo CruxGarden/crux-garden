@@ -58,7 +58,9 @@ function code(socket, purpose = 'control') {
     4,
     purpose === 'microphone'
       ? 'EXPORTER-Crux-Visit-Mic-v1'
-      : 'EXPORTER-Crux-Visit-Control-v1',
+      : purpose === 'camera'
+        ? 'EXPORTER-Crux-Visit-Camera-v1'
+        : 'EXPORTER-Crux-Visit-Control-v1',
   );
   return String(bytes.readUInt32BE() % 100000000).padStart(8, '0');
 }
@@ -131,6 +133,20 @@ function playback(e, input) {
   if (!e.frames) return [403];
   // Verify the connection in the other direction before the TV can talk.
   // The two screens derive their comparison digits independently.
+  if (action === 'allowCamera') {
+    if (
+      size !== 3 ||
+      !e.video ||
+      !e.requestedCamera ||
+      e.requestedCamera() ||
+      e.cameraBudget ||
+      e.transition
+    )
+      return [403];
+    e.cameraBudget = budget();
+    e.socket.write('compareCamera\n');
+    return [200, { state: 'compareCamera', code: code(e.socket, 'camera') }];
+  }
   if (action === 'allowMic') {
     if (
       size !== 3 ||
@@ -161,14 +177,21 @@ function playback(e, input) {
   e.socket.write(action + ':' + (data || '') + '\n');
   // Piggyback return speech only on audio acknowledgements. No polling
   // loop or independent server, and no playback of a stale backlog.
+  const result = { state: 'sent' };
+  if (action === 'audio' && e.cameraFrame) {
+    const frame = e.cameraFrame;
+    e.cameraFrame = undefined;
+    if (e.video && !e.transition && !frame.old())
+      result.cameraFrame = frame.data;
+  }
   if (action === 'audio' && e.voice?.length && !e.transition) {
     const voice = e.voice
       .splice(0)
       .filter((frame) => !frame.old())
       .map((frame) => frame.data);
-    if (voice.length) return [200, { state: 'sent', voice }];
+    if (voice.length) result.voice = voice;
   }
-  return [200, { state: 'sent' }];
+  return [200, result];
 }
 
 function privateScreen(test = false, otherBusy = () => false) {
@@ -236,6 +259,32 @@ function privateScreen(test = false, otherBusy = () => false) {
                 entry.requestedMic = deadline(45000);
                 return;
               }
+              if (
+                word === 'requestCamera' &&
+                entry.video &&
+                entry.frames &&
+                !entry.transition &&
+                !entry.requestedCamera
+              ) {
+                entry.requestedCamera = deadline(45000);
+                return;
+              }
+              if (word.startsWith('camera:')) {
+                const data = word.slice(7);
+                if (
+                  !entry.cameraBudget ||
+                  !validFrame('video', data) ||
+                  !entry.cameraBudget(data.length)
+                )
+                  return stop();
+                if (!entry.video || entry.transition) return;
+                if (!entry.cameraStarted && entry.requestedCamera())
+                  return stop();
+                entry.cameraStarted = true;
+                // Keep only the latest frame, never a queue of pictures.
+                entry.cameraFrame = { data, old: deadline(250) };
+                return;
+              }
               if (word.startsWith('voice:')) {
                 const data = word.slice(6);
                 if (
@@ -258,7 +307,7 @@ function privateScreen(test = false, otherBusy = () => false) {
               socket.write(reply.stage + '\n');
             },
             stop,
-            3206,
+            65543,
           );
           try {
             entry.code = code(socket);
@@ -349,7 +398,18 @@ function privateScreen(test = false, otherBusy = () => false) {
         e.controls = true;
         e.video = input.video;
       }
-      if (!input.video) e.video = false;
+      if (!input.video) {
+        e.video = false;
+        e.cameraFrame = undefined;
+      }
+      if (
+        e.video &&
+        e.requestedCamera &&
+        !e.requestedCamera() &&
+        !e.cameraBudget &&
+        !e.transition
+      )
+        result[1].requestCamera = true;
       if (e.watch) result[1].watch = true;
       if (e.requestedMic && !e.requestedMic() && !e.voice && !e.transition)
         result[1].requestMic = true;
@@ -405,6 +465,30 @@ function television(notify, display, test = false) {
       if (session.until()) return close();
       session.frames = budget();
       session.socket.write('watch\n');
+      return;
+    }
+    if (
+      id === session?.id &&
+      (action === 'requestCamera' || action === 'camera')
+    ) {
+      const e = session;
+      if (!e.frames || !e.video || e.until() || e.socket.writableLength > 9600)
+        return close(e);
+      if (action === 'requestCamera' && !e.requestedCamera) {
+        e.requestedCamera = deadline(45000);
+        e.socket.write('requestCamera\n');
+        return;
+      }
+      if (
+        action !== 'camera' ||
+        !e.cameraBudget ||
+        (!e.cameraStarted && e.requestedCamera()) ||
+        !validFrame('video', data) ||
+        !e.cameraBudget(data.length)
+      )
+        return close(e);
+      e.cameraStarted = true;
+      e.socket.write('camera:' + data + '\n');
       return;
     }
     if (id === session?.id && (action === 'requestMic' || action === 'voice')) {
@@ -473,6 +557,22 @@ function television(notify, display, test = false) {
           display({ key: e.key, stage, offer: true });
           if (session === e) notify({ id, state: 'ready' });
         } else {
+          if (stage === 'compareCamera') {
+            if (
+              !e.video ||
+              !e.requestedCamera ||
+              e.requestedCamera() ||
+              e.cameraBudget
+            )
+              return stop();
+            e.cameraBudget = budget();
+            notify({
+              id,
+              state: 'compareCamera',
+              code: code(socket, 'camera'),
+            });
+            return;
+          }
           if (stage === 'compareMic') {
             if (!e.requestedMic || e.requestedMic() || e.micBudget)
               return stop();

@@ -4,6 +4,12 @@
 
 ## Decision
 
+**December 24 · [TV camera with a local preview](../../apps/home-desktop/README.md#share-the-tv-camera).** Only a live one-to-one video call with approved playback can request a camera. The computer disables its original track before granting access. The TV and computer derive fresh comparison digits from the same TLS connection using a camera-specific label. A matching-code decision on the TV opens a preview. Sharing requires a second local action while a preview is visible. The full request expires after 45 seconds. A microphone approval grants no camera access and vice versa.
+
+[Native capture](../../apps/home-desktop/garden-view/VisitCamera.h) pins one input. Drop the queued preview frame before sharing. Re-encode pixels as JPEG up to 640 × 360, 49,152 bytes and ten frames per second. Send the latest picture only, dropping stale pictures. [The browser](../../apps/home-web/src/visitCamera.ts) checks dimensions before decoding and uses the existing video sender. There is no new participant, recording or room credential on the TV.
+
+Keep the live indicator visible above the controls. Stop the TV on loss of focus, lost permission, interruption or Back. Disconnecting a shared input stops the whole TV session and leaves the corresponding computer tracks disabled. Switching to audio ends video for the call. Test hardware release and performance separately.
+
 **December 24 · [One TV microphone](../../apps/home-desktop/README.md#talk-from-the-tv).** Extend an approved live playback link only after a TV request, private owner permission and a second decision on the TV. The two devices derive comparison digits from the same live TLS connection with a different exporter label from initial pairing. The person at the TV must compare them before allowing the room to be heard. Initial setup alone does not identify the private computer to the TV. A network message can never open a capture device. The request expires in 45 seconds.
 
 The [native input](../../apps/home-desktop/garden-view/VisitMicrophone.h) binds the current OS input only after confirmation. The computer mutes its existing track before swapping the audio sender. No new room member or public listener is needed. Return 50 ms blocks of mono 24 kHz signed PCM with the existing playback audio acknowledgements. Limit pending speech to three blocks and drop old data. The [private browser](../../apps/home-web/src/visitMicrophone.ts) feeds a bounded audio queue directly to the sender. Do not monitor it on local speakers, persist speech or expose it to the UI.

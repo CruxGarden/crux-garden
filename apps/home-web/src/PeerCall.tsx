@@ -98,6 +98,8 @@ export function PeerCall({
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
   const tvInput = useRef<(() => void) | null>(null);
+  const tvCamera = useRef<(() => void) | null>(null);
+  const [cameraPreview, setCameraPreview] = useState<MediaStream>();
   const [onTV, setOnTV] = useState(false);
   const [remote, setRemote] = useState<MediaStream>();
   const attempts = useRef(0);
@@ -136,6 +138,7 @@ export function PeerCall({
     setPrepared(undefined);
     if (!active) return;
     show(null);
+    tvCamera.current?.();
     tvInput.current?.();
     window.clearTimeout(timeout.current);
     stop(active.local);
@@ -191,14 +194,13 @@ export function PeerCall({
       !active.local
     )
       return;
-    tvInput.current?.();
+    active.kind = 'audio';
     // This is permanent for this call. Release the camera before sending
     // the request. A TV input retires and leaves the computer muted.
     // Keep remote navigation in the call when a focused video action goes
     // away. Never pull focus out of the chat or another control.
     if (document.activeElement?.hasAttribute('data-video-control'))
       micButton.current?.focus();
-    active.kind = 'audio';
     for (const track of active.local.getVideoTracks()) {
       track.onended = null;
       track.stop();
@@ -210,6 +212,9 @@ export function PeerCall({
       finish('Couldn’t switch to audio. Call ended.');
       return;
     }
+    // Complete the downgrade before retiring the TV that requested it.
+    tvCamera.current?.();
+    tvInput.current?.();
     setRemote(new MediaStream([audio.receiver.track]));
     setCall({ ...active });
   }
@@ -372,6 +377,7 @@ export function PeerCall({
   }
   const mic = call?.local?.getAudioTracks()[0];
   const camera = call?.local?.getVideoTracks()[0];
+  const stopTVCamera = tvCamera.current;
   return (
     <section
       className="peer-call"
@@ -388,7 +394,12 @@ export function PeerCall({
               : mic.enabled
                 ? 'Mic on'
                 : 'Muted'}
-            {camera && (camera.enabled ? ' · Camera on' : ' · Camera paused')}
+            {camera &&
+              (stopTVCamera
+                ? ' · Computer camera paused'
+                : camera.enabled
+                  ? ' · Camera on'
+                  : ' · Camera paused')}
           </span>
         )}
       </div>
@@ -424,7 +435,9 @@ export function PeerCall({
         <>
           <div className="call-picture">
             {remote && <Playback stream={remote} silent={onTV} />}
-            {camera && call.local && <Playback stream={call.local} preview />}
+            {camera && call.local && (
+              <Playback stream={cameraPreview ?? call.local} preview />
+            )}
           </div>
           <div className="call-actions">
             {mic && (
@@ -447,11 +460,24 @@ export function PeerCall({
             )}
             {camera && (
               <button
+                key={stopTVCamera ? 'tv-camera' : 'computer-camera'}
                 data-video-control
                 type="button"
-                onClick={() => toggle(camera)}
+                onClick={() => {
+                  if (tvCamera.current !== stopTVCamera) return;
+                  if (stopTVCamera) stopTVCamera();
+                  else if (
+                    current.current?.attempt === call.attempt &&
+                    current.current.kind === 'video'
+                  )
+                    toggle(camera);
+                }}
               >
-                {camera.enabled ? 'Pause video' : 'Resume video'}
+                {stopTVCamera
+                  ? 'Stop TV camera'
+                  : camera.enabled
+                    ? 'Pause video'
+                    : 'Resume video'}
               </button>
             )}
             {camera && supportsVoiceOnly && (
@@ -487,38 +513,72 @@ export function PeerCall({
               mic={mic}
               remote={remote}
               setOnTV={setOnTV}
-              useInput={(track, disconnect, failed) => {
+              useInput={(track, disconnect) => {
                 const active = current.current;
+                const picture = track.kind === 'video';
+                const original = picture ? camera : mic;
+                const input = picture ? tvCamera : tvInput;
+                const sender = picture ? video.sender : audio.sender;
                 if (
                   !active ||
                   active.attempt !== call.attempt ||
                   active.phase !== 'connected' ||
                   active.local?.getAudioTracks()[0] !== mic ||
-                  mic.readyState !== 'live' ||
-                  tvInput.current ||
-                  audio.sender.track !== mic
+                  (picture &&
+                    (active.kind !== 'video' ||
+                      active.local.getVideoTracks()[0] !== camera)) ||
+                  !original ||
+                  original.readyState !== 'live' ||
+                  input.current ||
+                  sender.track !== original
                 )
                   throw Error();
-                mic.enabled = false;
-                tvInput.current = disconnect;
+                original.enabled = false;
+                input.current = disconnect;
+                if (picture) setCameraPreview(new MediaStream([track]));
                 setCall({ ...active });
-                // Queue swaps on this sender. A stale resolution must never
-                // install a track on a replacement call or re-enable the mic.
-                void audio.sender.replaceTrack(track).catch(failed);
-                return () => {
-                  if (tvInput.current !== disconnect) return;
-                  tvInput.current = null;
-                  if (current.current !== active) return;
-                  mic.enabled = false;
-                  setCall({ ...active });
-                  void audio.sender.replaceTrack(mic).catch(() => {
-                    if (current.current === active)
-                      finish('Couldn’t restore the microphone. Call ended.');
-                  });
+                // Disable the computer first. The grant must wait for the
+                // sender to switch, and never outlive this call or input.
+                const ready = sender.replaceTrack(track).then(() => {
+                  if (
+                    input.current !== disconnect ||
+                    current.current !== active ||
+                    sender.track !== track ||
+                    (picture && active.kind !== 'video')
+                  )
+                    throw Error();
+                });
+                return {
+                  ready,
+                  restore() {
+                    if (input.current !== disconnect) return;
+                    input.current = null;
+                    if (picture) setCameraPreview(undefined);
+                    if (
+                      current.current !== active ||
+                      (picture && active.kind !== 'video')
+                    )
+                      return;
+                    original.enabled = false;
+                    setCall({ ...active });
+                    void sender.replaceTrack(original).catch(() => {
+                      if (
+                        current.current === active &&
+                        (!picture || active.kind === 'video')
+                      )
+                        finish(
+                          picture
+                            ? 'Couldn’t restore the camera. Call ended.'
+                            : 'Couldn’t restore the microphone. Call ended.',
+                        );
+                    });
+                  },
                 };
               }}
               video={() =>
-                !!supportsVoiceOnly && current.current?.kind === 'video'
+                !!supportsVoiceOnly &&
+                current.current?.attempt === call.attempt &&
+                current.current.kind === 'video'
               }
               apply={(action) => {
                 const active = current.current;

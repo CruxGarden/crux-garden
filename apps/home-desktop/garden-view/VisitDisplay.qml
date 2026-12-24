@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as C
 
 // The owner chooses the person and handles approval on the private screen.
-// TV speech needs its own approval on both screens. Leaving releases it.
+// Each TV input needs its own approval on both screens. Leaving releases both.
 C.Popup {
     id: panel
     objectName: "visitDisplay"
@@ -14,7 +14,10 @@ C.Popup {
     readonly property bool watching: requested && (link?.receiving ?? false)
     readonly property string mic: link?.micState ?? ""
     readonly property bool speaking: mic==="live"
-    readonly property bool picture: watching && (link?.player?.active ?? false)
+    readonly property string camera: link?.cameraState ?? ""
+    readonly property bool previewing: camera==="preview"
+    readonly property bool sharing: camera==="live"
+    readonly property bool picture: watching && (previewing || (link?.player?.active ?? false))
     readonly property real room: parent.width/scale-24
     readonly property real movieWidth: picture && room>590 ? room-Math.min(410,room*0.4) : 0
     readonly property string stage: session?.stage || "idle"
@@ -23,7 +26,7 @@ C.Popup {
     readonly property bool callControls: videoControls ||
         ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
     readonly property bool incoming: ["incomingAudio","incomingVideo","incomingBoth"].includes(stage)
-    readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,playHere,askMic,confirmMic,muteTV,audioOnly,endCall,cancel]
+    readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,playHere,askMic,confirmMic,askCamera,previewCamera,shareCamera,muteTV,stopCamera,audioOnly,endCall,cancel]
     property Item returnTo: null
     property bool wasCall: false
     property int inputRevision: 0
@@ -46,7 +49,7 @@ C.Popup {
         id:movie
         objectName:"visitMovie"
         parent:panel.background
-        visible:panel.picture
+        visible:panel.picture && !panel.previewing
         x:panel.padding
         width:panel.movieWidth ? panel.movieWidth-panel.padding : panel.availableWidth
         height:panel.movieWidth ? panel.availableHeight : Math.min(width*9/16, (panel.parent?.height ?? 0)/panel.scale*0.35)
@@ -59,19 +62,36 @@ C.Popup {
         when:!!panel.link?.player
         restoreMode:Binding.RestoreNone
     }
+    Item {
+        id:selfView
+        objectName:"visitSelfView"
+        parent:panel.background
+        visible:panel.previewing
+        x:movie.x; y:movie.y; width:movie.width; height:movie.height
+    }
+    Binding {
+        target:panel.link?.preview ?? null
+        property:"sink"
+        value:selfView
+        when:!!panel.link?.preview
+        restoreMode:Binding.RestoreNone
+    }
     Line {
         id:liveIndicator
         objectName:"visitMicLive"
         parent:panel.background
-        visible:panel.speaking
+        visible:panel.speaking || panel.sharing || panel.previewing
         x:panel.leftPadding
         width:panel.availableWidth
-        y:panel.padding
-        text:"TV mic live · Back to stop"
+        y:panel.padding + (panel.picture && !panel.movieWidth ? movie.height+8 : 0)
+        text:(panel.speaking ? "TV mic live" : "")+
+             (panel.speaking && (panel.sharing || panel.previewing) ? " · " : "")+
+             (panel.previewing ? "Private preview" : panel.sharing ? "TV camera live" : "")+
+             " · Back to stop"
         Accessible.role:Accessible.StaticText
         Accessible.name:text
     }
-    topPadding: padding+(speaking ? liveIndicator.implicitHeight+8 : 0)+(picture && !movieWidth ? movie.height+8 : 0)
+    topPadding: padding+(liveIndicator.visible ? liveIndicator.implicitHeight+8 : 0)+(picture && !movieWidth ? movie.height+8 : 0)
     enter: RouteTransition { entering:true }
     exit: RouteTransition { entering:false }
 
@@ -89,6 +109,7 @@ C.Popup {
     }
     onOpened: reset()
     onSessionChanged: if (visible) reset()
+    onCameraChanged: if (visible && opened) reset()
     onMicChanged: if (visible && opened) reset()
     onStageChanged: if (visible) {
         if (stage!=="closed") wasCall=callControls
@@ -98,6 +119,7 @@ C.Popup {
     onActiveFocusChanged: if (opened && !activeFocus) {
         // Focus may move before aboutToHide. Defer the close until
         // Qt has finished any exit already triggered by Back.
+        if (sharing || previewing) link.stopCamera()
         if (speaking) link.silence()
         if (requested) Qt.callLater(function() {
             if (panel.opened && !panel.activeFocus && panel.requested) panel.close()
@@ -130,11 +152,17 @@ C.Popup {
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) { close(); return }
-        if (button===muteTV) { link.cancel(); close(); return }
+        if (button===muteTV || button===stopCamera) { link.cancel(); close(); return }
         if (!session || busy) return
         if (button===askMic) { link.requestMic(); return }
         if (button===confirmMic) { link.confirmMic(); return }
-        if (speaking && (button===audioOnly || button===endCall)) link.silence()
+        if (button===askCamera) { link.requestCamera(); return }
+        if (button===previewCamera) { link.previewCamera(); return }
+        if (button===shareCamera) { link.shareCamera(); return }
+        if (button===audioOnly || button===endCall) {
+            if (camera) link.stopCamera()
+            if (speaking && button===endCall) link.silence()
+        }
         if (button===playHere) {
             reset()
             link.watch()
@@ -147,6 +175,12 @@ C.Popup {
         if (!opened || !activeFocus) return
         const item=parent.Window.window.activeFocusItem
         if (item?.parent!==body) return
+        // Long instructions page with the D-pad. A delayed layout must
+        // neither skip the first page nor undo the reader’s last step.
+        if (item===status && status.height>view.height) {
+            view.contentY=Math.max(0,Math.min(view.contentY,status.height-view.height))
+            return
+        }
         if (item.y<view.contentY || item.height>view.height) view.contentY=item.y
         else if (item.y+item.height>view.contentY+view.height)
             view.contentY=item.y+item.height-view.height
@@ -161,6 +195,7 @@ C.Popup {
         const stops=[status,...buttons].filter(item=>item.visible && item.enabled)
         const index=stops.findIndex(item=>item.activeFocus)
         const next=index<0 ? 0 : (index+direction+stops.length)%stops.length
+        if (stops[next]===status) view.contentY=0
         stops[next].forceActiveFocus(Qt.TabFocusReason)
         reveal()
     }
@@ -249,6 +284,10 @@ C.Popup {
                         color:panel.host.finishColors.controlActive
                     }
                     text:{
+                        if (panel.link?.state==="cameraUnavailable") return "TV camera unavailable"
+                        if (panel.camera==="compare") return panel.link.cameraDigits
+                        if (panel.camera==="waiting") return "TV camera off"
+                        if (panel.previewing) return "Check the picture"
                         if (panel.mic==="compare") return panel.link.micDigits
                         if (panel.link?.state==="micUnavailable") return "TV mic unavailable"
                         if (panel.mic==="waiting") return "TV mic off"
@@ -285,9 +324,15 @@ C.Popup {
                     color:panel.host.quietInk
                     text:{
                         if (panel.link?.state==="micUnavailable") return "Check your TV microphone, then link again. Your call continues on the computer with its microphone muted."
+                        if (panel.link?.state==="cameraUnavailable") return "Check the TV camera, then link again. Check your call on the computer."
+                        if (panel.camera==="waiting") return "Allow the TV camera on the computer. Back cancels."
+                        if (panel.camera==="compare") return "Only preview if these digits match the computer. The picture stays on this TV until you share it."
+                        if (panel.previewing) return "Make sure everyone in view agrees before you share."
                         if (panel.mic==="waiting") return "Allow this TV’s microphone on the computer. Back cancels."
                         if (panel.mic==="compare") return "Use headphones to prevent echo. Only start if these digits match the computer. People near this TV will be heard."
-                        if (panel.speaking) return "Only the TV microphone is on. The camera stays on the computer."
+                        if (panel.sharing) return "The other person can see this room. Back stops TV sharing."
+                        if (panel.speaking) return "People near this TV can be heard. Back stops TV sharing."
+                        if (panel.camera==="stopped") return "TV camera off. Check the computer."
                         if (panel.mic==="stopped") return "TV microphone off. Check the computer."
                         if (panel.callControls && panel.requested) return panel.watching ?
                             "Playing here. Your microphone and camera stay on the computer. Back returns the call there." :
@@ -357,13 +402,33 @@ C.Popup {
             }
             Choice {
                 id:askMic; objectName:"visitAskMic"
-                visible:panel.callControls && panel.watching && !panel.mic
+                visible:panel.callControls && panel.watching && !panel.mic && (!panel.camera || panel.sharing)
                 choice:"askMic"; text:"Request TV mic"
             }
             Choice {
                 id:confirmMic; objectName:"visitConfirmMic"
                 visible:panel.callControls && panel.mic==="compare"
                 choice:"confirmMic"; text:"Digits match · Start TV mic"
+            }
+            Choice {
+                id:askCamera; objectName:"visitAskCamera"
+                visible:panel.videoControls && panel.watching && !panel.camera && (!panel.mic || panel.speaking)
+                choice:"askCamera"; text:"Request TV camera"
+            }
+            Choice {
+                id:previewCamera; objectName:"visitPreviewCamera"
+                visible:panel.videoControls && panel.camera==="compare"
+                choice:"previewCamera"; text:"Digits match · Preview on TV"
+            }
+            Choice {
+                id:shareCamera; objectName:"visitShareCamera"
+                visible:panel.videoControls && panel.previewing && !!panel.link?.preview?.active
+                choice:"shareCamera"; text:"Share TV camera"
+            }
+            Choice {
+                id:stopCamera; objectName:"visitStopCamera"
+                visible:panel.sharing
+                text:"Stop camera and disconnect TV"
             }
             Choice {
                 id:muteTV; objectName:"visitMuteTV"
@@ -383,7 +448,7 @@ C.Popup {
             }
             Choice {
                 id:cancel; objectName:"visitClose"
-                text:panel.mic==="compare" ? "Cancel and return to computer" :
+                text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"

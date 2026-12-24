@@ -34,11 +34,21 @@ Item {
         property string state:"ready"
         property string micState:""
         property string micDigits:"00345178"
+        property string cameraState:""
+        property string cameraDigits:"01460152"
+        property QtObject preview:QtObject {
+            property var sink:null
+            property bool active:false
+        }
+        function requestCamera() { cameraState="waiting" }
+        function previewCamera() { cameraState="preview" }
+        function shareCamera() { cameraState="live"; preview.active=false }
+        function stopCamera() { cameraState="stopped"; preview.active=false }
         function requestMic() { micState="waiting" }
         function confirmMic() { micState="live" }
         function silence() { micState="stopped" }
         function watch() { requested=true }
-        function cancel() { micState=""; requested=false; receiving=false; player.active=false }
+        function cancel() { cameraState=""; preview.active=false; micState=""; requested=false; receiving=false; player.active=false }
     }
     VisitDisplay { id:display; host:root; session:service }
     C.Popup { id:notice; modal:true; focus:true; width:150; height:80 }
@@ -132,6 +142,77 @@ Item {
                 compare(service.exits,1)
             }
             verify(!link.receiving && !link.requested && !display.picture)
+            compare(service.actions,[])
+        }
+        function test_camera_data() {
+            return ["audio only","decline","cancel preview","share","window","popup","switch","both"].map(tag=>({tag}))
+        }
+        function test_camera(data) {
+            display.link=link
+            const audio=data.tag==="audio only"
+            show(audio?"muted":"mutedVideo")
+            verify(!item("AskCamera").visible)
+            link.requested=true
+            link.receiving=true
+            verify(!item("ShareCamera").visible)
+            keyClick(Qt.Key_Down)
+            focused("AskMic")
+            keyClick(Qt.Key_Down)
+            if (audio) {
+                verify(!item("AskCamera").visible)
+                focused("End")
+                return
+            }
+            focused("AskCamera")
+            keyClick(Qt.Key_Select)
+            compare(link.cameraState,"waiting")
+            verify(!item("AskMic").visible)
+            verify(!item("PreviewCamera").visible)
+            link.cameraState="compare"
+            focused("Status")
+            verify(item("Status").Accessible.name.includes(link.cameraDigits))
+            keyClick(Qt.Key_Select)
+            compare(link.cameraState,"compare")
+            if (data.tag==="decline") {
+                keyClick(Qt.Key_Back)
+                exited()
+                compare(link.cameraState,"")
+                return
+            }
+            keyClick(Qt.Key_Down)
+            focused("PreviewCamera")
+            keyClick(Qt.Key_Select)
+            compare(link.cameraState,"preview")
+            verify(!item("ShareCamera").visible)
+            verify(link.preview.sink.visible)
+            link.preview.active=true
+            verify(findChild(display.background,"visitMicLive").text.includes("Private preview"))
+            if(data.tag!=="cancel preview") {
+                keyClick(Qt.Key_Down)
+                focused("ShareCamera")
+                keyClick(Qt.Key_Select)
+                compare(link.cameraState,"live")
+                verify(!link.preview.sink.visible)
+                verify(item("AskMic").visible)
+                const live=findChild(display.background,"visitMicLive")
+                verify(live.visible && live.text.includes("TV camera live"))
+                if(data.tag==="both") {
+                    link.micState="live"
+                    verify(live.text.includes("TV mic live") && live.text.includes("TV camera live"))
+                }
+            }
+            if(data.tag==="switch") {
+                mouseClick(item("Audio"))
+                compare(service.actions,["audio"])
+                compare(link.cameraState,"stopped")
+                return
+            }
+            if(data.tag==="window") root.active=false
+            else if(data.tag==="popup") notice.open()
+            else keyClick(Qt.Key_Back)
+            tryCompare(display,"visible",false)
+            compare(link.cameraState,"")
+            compare(link.micState,"")
             compare(service.actions,[])
         }
         function test_missingMic() {
@@ -596,6 +677,15 @@ Item {
                     },500,name)
                     verify(!button.contentItem.truncated)
                     compare(button.background.color,root.finishColors.controlActive)
+                }
+                const header=item("Status")
+                tryVerify(()=>header.height>0)
+                if (header.height>view.height+1) {
+                    keyClick(Qt.Key_Down)
+                    const page=view.contentY
+                    verify(page>0)
+                    display.reveal()
+                    compare(view.contentY,page)
                 }
                 for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
                 visible(data.first)

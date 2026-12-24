@@ -2,6 +2,7 @@
 
 #include "VisitPlayback.h"
 #include "VisitMicrophone.h"
+#include "VisitCamera.h"
 #include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
@@ -19,10 +20,18 @@ class VisitLinkSession final : public QObject {
     Q_PROPERTY(bool requested READ requested NOTIFY changed)
     Q_PROPERTY(QString micState READ micState NOTIFY changed)
     Q_PROPERTY(QString micDigits READ micDigits NOTIFY changed)
+    Q_PROPERTY(QString cameraState READ cameraState NOTIFY changed)
+    Q_PROPERTY(QString cameraDigits READ cameraDigits NOTIFY changed)
+    Q_PROPERTY(QObject* preview READ preview CONSTANT)
     Q_PROPERTY(bool receiving READ receiving NOTIFY changed)
 public:
-    explicit VisitLinkSession(std::unique_ptr<VisitMicrophone> source=std::make_unique<VisitMicrophone>())
-        : mic(std::move(source)) {
+    explicit VisitLinkSession(std::unique_ptr<VisitMicrophone> source=std::make_unique<VisitMicrophone>(),
+                              std::unique_ptr<VisitCamera> lens=std::make_unique<VisitCamera>())
+        : mic(std::move(source)), camera(std::move(lens)) {
+        cameraExpiry.setSingleShot(true);
+        cameraHeartbeat.setSingleShot(true);
+        connect(&cameraExpiry,&QTimer::timeout,this,&VisitLinkSession::cancel);
+        connect(&cameraHeartbeat,&QTimer::timeout,this,&VisitLinkSession::cancel);
         micExpiry.setSingleShot(true);
         heartbeat.setSingleShot(true);
         connect(&micExpiry,&QTimer::timeout,this,&VisitLinkSession::cancel);
@@ -43,10 +52,68 @@ public:
             });
         });
     }
+    QObject* preview() { return &local; }
+    QString cameraState() const { return cameraPhase; }
+    QString cameraDigits() const { return cameraCode; }
+    void downgrade() {
+        videoAllowed=false;
+        stopCamera();
+    }
+    Q_INVOKABLE void requestCamera() {
+        if (!linked() || !watching || !started || !videoAllowed || !cameraPhase.isEmpty() ||
+            (!micPhase.isEmpty() && micPhase!="live") || !post) return;
+        if (!recent() || !post({{"id",id},{"action","requestCamera"}})) return cancel();
+        cameraPhase="waiting";
+        cameraExpiry.start(45000);
+        cameraRequestedAt=QDateTime::currentMSecsSinceEpoch();
+        emit changed();
+    }
+    // A verified request authorizes a private preview only. The camera
+    // cannot send until another local choice after seeing the framing.
+    Q_INVOKABLE void previewCamera() {
+        if (!linked() || !videoAllowed || cameraPhase!="compare" || cameraCode.isEmpty()) return;
+        if (!cameraChoice() || !recent() || !local.sink()) return cancel();
+        cameraCode.clear();
+        cameraPhase="preview";
+        auto frame=[this,attempt=id](const QByteArray &bytes) {
+            if (id!=attempt || !camera->active()) return;
+            if (!linked() || !videoAllowed || !recent() || !cameraHeartbeat.isActive()) return cancel();
+            const auto data=QString::fromLatin1(bytes.toBase64());
+            if (cameraPhase=="preview") {
+                if (!cameraChoice()) return cancel();
+                local.receive({{"video",data}});
+            } else if (cameraPhase!="live" || !post || !post({{"id",id},{"action","camera"},{"data",data}})) {
+                cancel();
+            }
+        };
+        auto failed=[this,attempt=id] {
+            if (id==attempt) failCamera();
+        };
+        if (!camera->start(frame,failed)) return failCamera();
+        if (!cameraChoice() || !recent()) return cancel();
+        cameraHeartbeat.start(1000);
+        emit changed();
+    }
+    Q_INVOKABLE void shareCamera() {
+        if (!linked() || !videoAllowed || cameraPhase!="preview" || !local.active()) return;
+        if (!cameraChoice() || !recent() || !cameraHeartbeat.isActive() || !camera->active()) return cancel();
+        camera->discardPreview();
+        cameraExpiry.stop();
+        cameraPhase="live";
+        local.reset();
+        emit changed();
+    }
+    Q_INVOKABLE void stopCamera() {
+        if (cameraPhase.isEmpty() || cameraPhase=="stopped") return;
+        clearCamera();
+        cameraPhase="stopped";
+        emit changed();
+    }
     QString micState() const { return micPhase; }
     QString micDigits() const { return comparison; }
     Q_INVOKABLE void requestMic() {
-        if (!linked() || !watching || !started || !micPhase.isEmpty() || !post) return;
+        if (!linked() || !watching || !started || !micPhase.isEmpty() ||
+            (!cameraPhase.isEmpty() && cameraPhase!="live") || !post) return;
         if (!recent() || !post({{"id",id},{"action","requestMic"}})) return cancel();
         micPhase="waiting";
         micExpiry.start(45000);
@@ -92,6 +159,8 @@ public:
         mic->stop();
         micExpiry.stop();
         heartbeat.stop();
+        clearCamera();
+        videoAllowed=false;
         micPhase.clear();
         comparison.clear();
         lastFrame=0;
@@ -113,9 +182,20 @@ public:
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
         reset();
     }
-    void receive(const QJsonObject &packet,bool display) {
+    void receive(const QJsonObject &packet,bool display,bool videoCall=false) {
         if (id.isEmpty() || packet.value("id").toString()!=id) return;
         const auto next=packet.value("state").toString();
+        if (next=="compareCamera") {
+            const auto value=packet.value("code").toString();
+            static const QRegularExpression digitsOnly("^[0-9]{8}$");
+            if (!linked() || !watching || !display || !videoAllowed || cameraPhase!="waiting" ||
+                !cameraChoice() || packet.size()!=3 || value.size()!=8 || !digitsOnly.match(value).hasMatch())
+                return cancel();
+            cameraCode=value;
+            cameraPhase="compare";
+            emit changed();
+            return;
+        }
         if (next=="compareMic") {
             const auto value=packet.value("code").toString();
             static const QRegularExpression digitsOnly("^[0-9]{8}$");
@@ -136,7 +216,10 @@ public:
             for (const auto &kind: {"audio","video","clear"}) {
                 if (!packet.contains(kind)) continue;
                 if (packet.contains("audio") || packet.contains("video")) lastFrame=stamp;
-                if (micPhase=="live" && packet.contains("audio")) heartbeat.start(1000);
+                if (packet.contains("audio")) {
+                    if (micPhase=="live") heartbeat.start(1000);
+                    if (camera->active()) cameraHeartbeat.start(1000);
+                }
                 if (!started) { started=true; emit changed(); }
                 output.receive({{kind,packet.value(kind)}});
                 return;
@@ -150,6 +233,7 @@ public:
             if (value.size()!=8 || !format.match(value).hasMatch()) return cancel();
             digits=value;
         } else if (phase=="compare" && next=="ready" && display) {
+            videoAllowed=videoCall;
             digits.clear();
         } else return cancel();
         phase=next;
@@ -158,6 +242,22 @@ public:
 signals:
     void changed();
 private:
+    void clearCamera() {
+        camera->stop();
+        cameraExpiry.stop();
+        cameraHeartbeat.stop();
+        cameraCode.clear();
+        cameraPhase.clear();
+        local.reset();
+    }
+    void failCamera() {
+        if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
+        reset("cameraUnavailable");
+    }
+    bool cameraChoice() const {
+        const auto elapsed=QDateTime::currentMSecsSinceEpoch()-cameraRequestedAt;
+        return cameraExpiry.isActive() && elapsed>=0 && elapsed<45000;
+    }
     void failMic() {
         // Drop this grant and keep the reason visible in the closed
         // panel. A retry always begins with a new address and digits.
@@ -176,7 +276,12 @@ private:
     qint64 requestedAt=0,lastFrame=0;
     QTimer micExpiry,heartbeat;
     std::unique_ptr<VisitMicrophone> mic;
-    VisitPlayback output;
+    VisitPlayback output,local;
+    bool videoAllowed=false;
+    QString cameraPhase,cameraCode;
+    qint64 cameraRequestedAt=0;
+    QTimer cameraExpiry,cameraHeartbeat;
+    std::unique_ptr<VisitCamera> camera;
     bool watching=false,started=false;
     QString id, digits, phase="idle";
 };

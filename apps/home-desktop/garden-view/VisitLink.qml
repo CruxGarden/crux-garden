@@ -129,6 +129,12 @@ C.Popup {
     function reveal() {
         const item=parent.Window.window?.activeFocusItem
         if (!opened || !activeFocus || !item) return
+        // Long instructions page with the D-pad. A delayed layout must
+        // neither skip the first page nor undo the reader’s last step.
+        if (item===status && status.height>view.height) {
+            view.contentY=Math.max(0,Math.min(view.contentY,status.height-view.height))
+            return
+        }
         const top=item.mapToItem(body,0,0).y
         if (top<view.contentY) view.contentY=top
         else if (top+item.height>view.contentY+view.height) view.contentY=top+item.height-view.height
@@ -151,6 +157,7 @@ C.Popup {
             const next=index+dx+dy*3
             target=next<0 ? status : next>=keys.count ? cancel : keys.itemAt(next)
         }
+        if (target===status) view.contentY=0
         target.forceActiveFocus(Qt.TabFocusReason)
         reveal()
     }

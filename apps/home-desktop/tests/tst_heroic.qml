@@ -3011,6 +3011,44 @@ Item {
             compare(control("tvGames").currentIndex,0)
             compare(session.launches,0)
         }
+        function test_tvTitleAfterLayout_data() {
+            return [{tag:"first line"},{tag:"after scrolling",scroll:true}]
+        }
+        function test_tvTitleAfterLayout(data) {
+            const window=root.Window.window,w=window.width,h=window.height
+            const original=root.gardenNavPartners
+            try {
+                window.width=260
+                window.height=160
+                root.installed=[{id:"1",title:"Oak",installed:true},
+                    {id:"2",title:"Garden Railway – "+"Adventure ".repeat(12)+"Edition",installed:true}]
+                tv()
+                panel.choose(3)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+                const games=control("tvGames"),view=panel.contentItem
+                const top=()=>games.currentItem.mapToItem(view,0,0).y
+                const listY=()=>games.mapToItem(view.contentItem,0,0).y
+                keyClick(Qt.Key_Down)
+                waitForRendering(games)
+                tryVerify(()=>games.currentItem.height>view.height && Math.abs(top())<1)
+                if (data.scroll) {
+                    keyClick(Qt.Key_Down)
+                    verify(top()<0)
+                }
+                const before=top(),position=listY()
+                // A late layout can shorten the column above the selected row.
+                // Removing a launcher reproduces the shift without a timing race.
+                root.gardenNavPartners={games:original.games.slice(1)}
+                tryVerify(()=>listY()<position)
+                tryVerify(()=>Math.abs(top()-before)<1,1000,"Keep the same line in view")
+                focused("tvGames")
+                compare(games.currentIndex,1)
+                compare(root.appHandoff.launches,0)
+            } finally { root.gardenNavPartners=original; window.width=w; window.height=h }
+        }
         function test_tvShortGameReturn_data() {
             return test_tvInstalledGames_data().concat([{tag:"Steam without Guide",moves:3,noGuide:true}])
         }

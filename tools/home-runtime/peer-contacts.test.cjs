@@ -493,7 +493,7 @@ test(
       await button(page, 'Allow this TV once').click();
       const act = await tv.offer(stage);
       act.watch=()=>tv.tv.visitLink({id:setup.id,action:'watch'});
-      act.mic=(action,data)=>tv.tv.visitLink({id:setup.id,action,data});
+      act.input=(action,data)=>tv.tv.visitLink({id:setup.id,action,data});
       linkedStages.push(act.stage);
       assert.deepEqual(native.get(page).offers, []);
       return act;
@@ -1931,7 +1931,7 @@ test(
                 const [original,enabled]=await input();
                 assert.equal(enabled,false);
                 assert.equal(await button(a,'Allow TV mic once').count(),0);
-                linked.mic('requestMic');
+                linked.input('requestMic');
                 await button(a,'Allow TV mic once').waitFor();
                 assert.deepEqual(await input(),[original,false]);
                 await button(a,'Allow TV mic once').click();
@@ -1973,7 +1973,7 @@ test(
                 assert.equal(typeof prior,'number');
                 const sample=Buffer.alloc(2400,32).toString('base64');
                 for(let n=0;n<7;n++){
-                  linked.mic('voice',sample);
+                  linked.input('voice',sample);
                   await new Promise(resolve=>setTimeout(resolve,50));
                 }
                 await a.waitForFunction(()=>window.voiceHeard);
@@ -1991,6 +1991,63 @@ test(
                 assert.deepEqual(await input(),[original,false]);
                 assert.equal(await localSound.evaluate(el=>el.muted),false);
                 assert.equal(tv.status.length,0);
+                // A new approved TV asks for video alone. Its first picture
+                // must cross WebRTC while the original mic stays muted.
+                const videoRemote=await linkTV(a,tv,'mutedVideo');
+                videoRemote.watch();
+                await button(a,'Play call on TV').click();
+                await a.waitForFunction(()=>document.querySelector('.call-picture [aria-label="Other Garden"]')?.muted);
+                const videoInput=()=>a.evaluate(()=>{
+                  const t=window.pc.getSenders().find(s=>s.track?.kind==='video').track;
+                  return [t.id,t.enabled];
+                });
+                const [originalCamera,on]=await videoInput();
+                assert.equal(on,true);
+                assert.equal(await button(a,'Allow TV camera once').count(),0);
+                videoRemote.input('requestCamera');
+                await button(a,'Allow TV camera once').waitFor();
+                assert.deepEqual(await videoInput(),[originalCamera,true]);
+                await button(a,'Allow TV camera once').click();
+                await digits.waitFor();
+                const cameraCheck=tv.status.find(m=>m.state==='compareCamera');
+                assert.ok(cameraCheck);
+                assert.equal(cameraCheck.code,await digits.innerText());
+                tv.status.splice(0);
+                assert.notEqual((await videoInput())[0],originalCamera);
+                assert.equal(await a.getByText('TV camera live.',{exact:true}).count(),0);
+                assert.deepEqual(await input(),[original,false]);
+                const jpeg=await a.evaluate(()=>{
+                  const c=document.createElement('canvas');
+                  c.width=320;c.height=180;
+                  const ctx=c.getContext('2d');
+                  ctx.fillStyle='#f209be';
+                  ctx.fillRect(0,0,320,180);
+                  return c.toDataURL('image/jpeg').split(',')[1];
+                });
+                const received=()=>b.evaluate(()=>{
+                  const v=document.querySelector('.call-picture [aria-label="Other Garden"]');
+                  if(!v?.videoWidth)return false;
+                  const ctx=document.createElement('canvas').getContext('2d');
+                  ctx.drawImage(v,0,0,2,2);
+                  const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+                  return r>210 && g<35 && b>155 && b<225;
+                });
+                assert.equal(await received(),false);
+                for(let n=0;n<40;n++){
+                  videoRemote.input('camera',jpeg);
+                  await new Promise(resolve=>setTimeout(resolve,100));
+                  if(await received())break;
+                }
+                assert.ok(await received(),'Missing TV picture at the second Garden');
+                await a.getByText('TV camera live.',{exact:true}).waitFor();
+                await button(a,'Stop TV camera').click();
+                await tv.closed();
+                await button(a,'Resume video').waitFor();
+                assert.deepEqual(await videoInput(),[originalCamera,false]);
+                assert.deepEqual(await input(),[original,false]);
+                await button(a,'Resume video').click();
+                await button(a,'Pause video').waitFor();
+                observations.tvCamera=true;
                 await button(a,'Unmute').click();
                 await button(a,'Mute').waitFor();
                 assert.deepEqual(offers, []);
@@ -2055,7 +2112,7 @@ test(
                 // Drop the TV while approving an audio-only handoff from
                 // a live mic. Releasing a held press must never unmute it.
                 assert.deepEqual(await input(),[original,true]);
-                voiceRemote.mic('requestMic');
+                voiceRemote.input('requestMic');
                 await button(a,'Allow TV mic once').click();
                 await digits.waitFor();
                 await button(a,'Stop TV mic').hover();

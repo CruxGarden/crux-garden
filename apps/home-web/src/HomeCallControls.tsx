@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { receiveCamera } from './visitCamera';
 import { receiveMicrophone } from './visitMicrophone';
 import { canSendPlayback, sendPlayback } from './visitPlayback';
 import { VisitLink } from './VisitLink';
@@ -22,8 +23,7 @@ export function HomeCallControls({
   useInput: (
     track: MediaStreamTrack,
     stop: () => void,
-    fail: () => void,
-  ) => () => void;
+  ) => { ready: Promise<void>; restore: () => void };
   video: () => boolean;
   apply: (action: 'mute' | 'audio' | 'end') => void;
 }) {
@@ -35,6 +35,9 @@ export function HomeCallControls({
   const [sending, setSending] = useState(false);
   const [requestMic, setRequestMic] = useState(false);
   const [comparison, setComparison] = useState('');
+  const [requestCamera, setRequestCamera] = useState(false);
+  const [cameraComparison, setCameraComparison] = useState('');
+  const allowCamera = useRef<(() => void) | null>(null);
   const allow = useRef<(() => void) | null>(null);
   const begin = useRef<(() => void) | null>(null);
   const release = useRef<(() => void) | null>(null);
@@ -60,6 +63,11 @@ export function HomeCallControls({
     let watchdog: number | undefined;
     let voice: ReturnType<typeof receiveMicrophone> | undefined;
     let restore: (() => void) | undefined;
+    let playing = false;
+    let camera: ReturnType<typeof receiveCamera> | undefined;
+    let restoreCamera: (() => void) | undefined;
+    let cameraApprovedAt: number | undefined;
+    let cameraTimeout: number | undefined;
     let live = false;
     let timeout: number | undefined;
     function lost() {
@@ -87,26 +95,31 @@ export function HomeCallControls({
         }
         expectAudio();
         const post = (action: string, data?: string) =>
-          contactRequest<{ state: string; voice?: string[]; code?: string }>(
+          contactRequest<{
+            state: string;
+            voice?: string[];
+            cameraFrame?: string;
+            code?: string;
+          }>(
             token,
             { op: 'tvPlayback', id, action, data },
             AbortSignal.any([signal, AbortSignal.timeout(1400)]),
           );
-        // Only a local click can switch the outgoing track. Leave the
-        // computer muted when the link ends, even if the TV never starts.
+        function disconnectInput() {
+          close();
+          setPhase('off');
+        }
+        // Each input needs its own click and comparison. Leave both
+        // computer tracks disabled if they were handed over to the TV.
         allow.current = async () => {
           if (signal.aborted || voice || document.hidden) return;
           try {
             voice = receiveMicrophone(lost);
             setRequestMic(false);
-            restore = useInput(
-              voice.track,
-              () => {
-                close();
-                setPhase('off');
-              },
-              lost,
-            );
+            const input = useInput(voice.track, disconnectInput);
+            restore = input.restore;
+            await input.ready;
+            if (signal.aborted) return;
             const grant = await post('allowMic');
             if (signal.aborted) return;
             if (
@@ -117,6 +130,40 @@ export function HomeCallControls({
               throw Error();
             setComparison(grant.code);
             timeout = window.setTimeout(lost, 45000);
+          } catch {
+            lost();
+          }
+        };
+        allowCamera.current = async () => {
+          if (
+            signal.aborted ||
+            camera ||
+            document.hidden ||
+            !playing ||
+            !video()
+          )
+            return;
+          try {
+            camera = receiveCamera();
+            setRequestCamera(false);
+            const input = useInput(camera.track, disconnectInput);
+            restoreCamera = input.restore;
+            await input.ready;
+            if (signal.aborted) return;
+            if (!video() || document.hidden) throw Error();
+            camera.clear();
+            const grant = await post('allowCamera');
+            if (signal.aborted) return;
+            if (
+              !video() ||
+              grant.state !== 'compareCamera' ||
+              typeof grant.code !== 'string' ||
+              !/^[0-9]{8}$/.test(grant.code)
+            )
+              throw Error();
+            cameraApprovedAt = performance.now();
+            setCameraComparison(grant.code);
+            cameraTimeout = window.setTimeout(lost, 45000);
           } catch {
             lost();
           }
@@ -144,6 +191,7 @@ export function HomeCallControls({
             if (reply.state === 'skipped') return;
             if (reply.state !== 'sent') throw Error();
             if (!signal.aborted && 'audio' in frame) {
+              playing = true;
               setOnTV(true);
               expectAudio();
               if (reply.voice) {
@@ -160,6 +208,23 @@ export function HomeCallControls({
                 window.clearTimeout(timeout);
                 timeout = window.setTimeout(lost, 1500);
                 for (const frame of reply.voice) voice.feed(frame);
+              }
+              if (!signal.aborted && reply.cameraFrame !== undefined) {
+                if (
+                  !camera ||
+                  cameraApprovedAt === undefined ||
+                  !video() ||
+                  performance.now() - created > 250
+                )
+                  throw Error();
+                // A playback acknowledgement already in flight when we
+                // approved cannot supply the first camera frame.
+                if (created < cameraApprovedAt) return;
+                await camera.feed(reply.cameraFrame, created);
+                if (signal.aborted) return;
+                setCameraComparison('live');
+                window.clearTimeout(cameraTimeout);
+                cameraTimeout = window.setTimeout(lost, 1500);
               }
             }
           },
@@ -179,6 +244,12 @@ export function HomeCallControls({
       begin.current = null;
       stop?.();
       window.clearTimeout(timeout);
+      window.clearTimeout(cameraTimeout);
+      allowCamera.current = null;
+      camera?.stop();
+      restoreCamera?.();
+      setCameraComparison('');
+      setRequestCamera(false);
       allow.current = null;
       voice?.stop();
       restore?.();
@@ -202,15 +273,17 @@ export function HomeCallControls({
       if (signal.aborted) return;
       const sent = Date.now();
       try {
-        const { state, watch, requestMic } = await contactRequest<{
-          state: string;
-          watch?: boolean;
-          requestMic?: boolean;
-        }>(
-          token,
-          packet(action),
-          AbortSignal.any([signal, AbortSignal.timeout(4000)]),
-        );
+        const { state, watch, requestMic, requestCamera } =
+          await contactRequest<{
+            state: string;
+            watch?: boolean;
+            requestMic?: boolean;
+            requestCamera?: boolean;
+          }>(
+            token,
+            packet(action),
+            AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+          );
         if (signal.aborted) return;
         if (Date.now() - sent > 4000 || mic.readyState !== 'live')
           throw Error();
@@ -226,7 +299,10 @@ export function HomeCallControls({
         }
         if (state === 'mute' || state === 'audio') apply(state);
         else if (state !== 'linked') throw Error();
+        if (signal.aborted) return;
         if (linked && watch) setAsked(true);
+        if (linked && !camera)
+          setRequestCamera(playing && video() && requestCamera === true);
         if (linked && !voice) setRequestMic(!!requestMic);
         setPhase('linked');
         // Acknowledge only the observed track state, never a requested state.
@@ -260,19 +336,44 @@ export function HomeCallControls({
           <button type="button" onClick={() => allow.current?.()}>
             Allow TV mic once
           </button>
-          <button type="button" onClick={disconnect}>
-            Decline and disconnect TV
-          </button>
         </div>
       )}
       {comparison && (
         <p role="status">
           {comparison === 'live' ? (
-            'TV microphone live. Camera stays here.'
+            'TV microphone live.'
           ) : (
             <>
               Check these digits on your TV before turning on its mic.{' '}
               <strong>{comparison}</strong>
+            </>
+          )}
+        </p>
+      )}
+      {sending && requestCamera && video() && (
+        <div>
+          <p>
+            The TV wants to share its camera on this call. Your computer camera
+            will pause and stay paused when the TV disconnects.
+          </p>
+          <button type="button" onClick={() => allowCamera.current?.()}>
+            Allow TV camera once
+          </button>
+        </div>
+      )}
+      {sending && (requestMic || requestCamera) && (
+        <button type="button" onClick={disconnect}>
+          Decline and disconnect TV
+        </button>
+      )}
+      {cameraComparison && (
+        <p role="status">
+          {cameraComparison === 'live' ? (
+            'TV camera live.'
+          ) : (
+            <>
+              Check these digits on your TV before sharing its camera.{' '}
+              <strong>{cameraComparison}</strong>
             </>
           )}
         </p>

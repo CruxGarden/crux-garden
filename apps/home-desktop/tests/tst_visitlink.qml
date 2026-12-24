@@ -295,7 +295,15 @@ Item {
                 focused("Status")
                 const code=item("Code")
                 verify(code.visible && !code.truncated)
+                // A newly visible label can still have y=0 from the hidden
+                // keypad. Check the actual page after the column lays out.
+                const header=item("Status")
+                tryVerify(()=>code.y>0 && header.height>=code.y+code.height,500)
+                verify(header.mapToItem(view,0,0).y>=-1,"Start at the instructions")
+                panel.reveal()
+                verify(header.mapToItem(view,0,0).y>=-1,"Keep instructions visible after relayout")
                 for (let i=0;i<6 && code.mapToItem(view,0,0).y+code.height>view.height+1;i++) keyClick(Qt.Key_Down)
+                panel.reveal()
                 verify(code.mapToItem(view,0,0).y>=-1)
                 verify(code.mapToItem(view,0,0).y+code.height<=view.height+1)
                 cancel()

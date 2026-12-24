@@ -217,10 +217,11 @@ public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
         connect(&display,&VisitDisplaySession::changed,this,[this] {
             if (screen.linked() && !display.available()) screen.cancel();
+            else if (screen.linked() && !display.stage().endsWith("Video")) screen.downgrade();
         });
         screen.post=[this](const QJsonObject &packet) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;
-            if (packet.value("action")=="voice" && child.bytesToWrite()>9600) return false;
+            if ((packet.value("action")=="voice" || packet.value("action")=="camera") && child.bytesToWrite()>9600) return false;
             const auto line=QJsonDocument(QJsonObject{{"visitLink",packet}}).toJson(QJsonDocument::Compact)+'\n';
             return child.write(line)==line.size();
         };
@@ -241,7 +242,7 @@ public:
                 buffer.remove(0,end+1);
                 if (reply.object().contains("visitLink")) {
                     if (visitTV() && reply.object().size()==1) {
-                        screen.receive(reply.object().value("visitLink").toObject(),display.available());
+                        screen.receive(reply.object().value("visitLink").toObject(),display.available(),display.stage().endsWith("Video"));
                         if (!screen.linked()) display.reset();
                     }
                     continue;

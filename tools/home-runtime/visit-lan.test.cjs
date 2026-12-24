@@ -116,6 +116,83 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  test('camera approval is separate, video only and forwards just the latest fresh picture', async (t) => {
+    const { setup, send, tv, offer, status, closed } = await fixture(t);
+    const media = { op: 'tvPlayback' };
+    const control = { op: 'tvControl', video: true, muted: true };
+    const link = (action, data) => tv.visitLink({ id: setup.id, action, data });
+    await send('approve', { code: setup.code });
+    await send('start', control);
+    const act = await offer('mutedVideo');
+    await send('allowCamera', media, 403);
+    link('watch');
+    await next(async () => (await send('sync', control)).watch);
+    await send('start', media);
+    const play = () =>
+      send('audio', { ...media, data: Buffer.alloc(2400).toString('base64') });
+    await send('allowCamera', media, 403);
+    link('requestCamera');
+    await next(async () => (await send('sync', control)).requestCamera);
+    await send('allowMic', media, 403);
+    await send('allowCamera', { ...media, id: nonce() }, 410);
+    await send('allowCamera', { ...media, data: '' }, 403);
+    const grant = await send('allowCamera', media);
+    assert.match(grant.code, /^[0-9]{8}$/);
+    assert.deepEqual(await next(() => status.shift()), {
+      id: setup.id,
+      state: 'compareCamera',
+      code: grant.code,
+    });
+    await send('allowCamera', media, 403);
+    assert.equal((await play()).cameraFrame, undefined);
+    const jpeg = (size) =>
+      Buffer.concat([
+        Buffer.from([255, 216]),
+        Buffer.alloc(size),
+        Buffer.from([255, 217]),
+      ]).toString('base64');
+    link('camera', jpeg(12));
+    link('camera', jpeg(49148));
+    assert.equal(await act('poll'), 'mutedVideo');
+    assert.equal((await play()).cameraFrame, jpeg(49148));
+    assert.equal((await play()).cameraFrame, undefined);
+    link('camera', jpeg(40));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    assert.equal((await play()).cameraFrame, undefined);
+    link('camera', jpeg(24));
+    assert.equal(await act('audio'), 'switching');
+    assert.equal((await play()).cameraFrame, undefined);
+    assert.equal((await send('sync', control)).state, 'audio');
+    await send('sync', { ...control, video: false });
+    await send('allowCamera', media, 403);
+    link('camera', jpeg(40));
+    await closed();
+  });
+  for (const video of [true, false])
+    test(
+      'no camera frames under a mic-only grant, video=' + video,
+      async (t) => {
+        const { setup, send, tv, offer, status, closed } = await fixture(t);
+        const control = { op: 'tvControl', video, muted: false };
+        const media = { op: 'tvPlayback' };
+        const link = (action, data) =>
+          tv.visitLink({ id: setup.id, action, data });
+        await send('approve', { code: setup.code });
+        await send('start', control);
+        await offer(video ? 'liveVideo' : 'live');
+        link('watch');
+        await next(async () => (await send('sync', control)).watch);
+        await send('start', media);
+        link('requestMic');
+        await next(async () => (await send('sync', control)).requestMic);
+        await send('allowMic', media);
+        assert.equal((await next(() => status.shift())).state, 'compareMic');
+        await send('allowCamera', media, 403);
+        if (video) link('camera', '/9j/2Q==');
+        else link('requestCamera');
+        await closed();
+      },
+    );
   test('TV microphone needs playback, a fresh request and explicit owner approval', async (t) => {
     const { setup, send, tv, offer, status, closed } = await fixture(t);
     const media = { op: 'tvPlayback' };
