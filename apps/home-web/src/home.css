@@ -925,6 +925,30 @@ dialog.visit {
   font-size: 2rem;
   margin: 1rem;
 }
+.visit .group-call {
+  display: block;
+  padding: 0;
+  border-radius: 0;
+}
+.group-call button { max-width: 100%; white-space: normal; }
+.group-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .5rem;
+}
+.group-tile {
+  background: var(--field);
+  border-radius: var(--corner);
+  padding: .65rem;
+  min-width: 0;
+}
+.group-tile video {
+  display: block;
+  width: 100%;
+  max-height: 26dvh;
+  border-radius: calc(var(--corner) * .6);
+  background: var(--deep);
+}
 .visit .peer-call {
   padding: 0.6rem 0;
   position: relative;

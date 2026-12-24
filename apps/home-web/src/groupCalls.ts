@@ -1,0 +1,342 @@
+import { connectGroupMesh } from './groupMesh';
+
+export type CallView = {
+  phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
+  video: boolean;
+  accepted?: number;
+  local?: MediaStream;
+  remote: Map<number, MediaStream>;
+  cameraOff: Set<number>;
+};
+type Session = CallView & {
+  id: string;
+  choices: Map<number, boolean>;
+  prepared: Set<number>;
+  arrived: Set<number>;
+  mesh?: ReturnType<typeof connectGroupMesh>;
+  deadline?: number;
+  expires?: number;
+};
+type Send = (seat: number, frame: unknown[]) => void;
+
+const stop = (stream?: MediaStream) =>
+  stream?.getTracks().forEach((t) => t.stop());
+
+// Control travels only over the live, authenticated chat links. The
+// organizer identifies guests by their link and introduces each pair.
+// Capture, SDP exchange and media use three separate barriers.
+export class GroupCalls {
+  private current?: Session;
+  private closed = false;
+  constructor(
+    private seat: number,
+    private size: number,
+    private relay: RTCIceServer | undefined,
+    private send: Send,
+    private update: (view: CallView | undefined, notice: string) => void,
+  ) {}
+  private show(s: Session) {
+    if (this.current === s)
+      this.update(
+        {
+          phase: s.phase,
+          video: s.video,
+          accepted: this.seat === 0 ? s.choices.size : undefined,
+          local: s.local,
+          remote: new Map(s.remote),
+          cameraOff: new Set(s.cameraOff),
+        },
+        '',
+      );
+  }
+  private everyone(s: Session, kind: string, ...data: unknown[]) {
+    for (let to = 1; to < this.size && s === this.current; to++)
+      this.send(to, [s.id, kind, ...data]);
+  }
+  // A sleeping browser can receive a queued approval before the timer
+  // runs. Recheck the wall clock before touching a device or another peer.
+  private active(s: Session) {
+    if (this.current !== s) return false;
+    if (s.expires === undefined || Date.now() < s.expires) return true;
+    this.end('Call timed out. You can still chat.');
+    return false;
+  }
+  private timeout(s: Session, ms: number) {
+    s.expires = Date.now() + ms;
+    window.clearTimeout(s.deadline);
+    s.deadline = window.setTimeout(() => {
+      if (this.current === s) this.end('Call timed out. You can still chat.');
+    }, ms);
+  }
+  private create(id: string, video: boolean) {
+    const s: Session = {
+      id,
+      video,
+      phase: 'invite',
+      choices: new Map(),
+      prepared: new Set(),
+      arrived: new Set(),
+      remote: new Map(),
+      cameraOff: new Set(),
+    };
+    this.current = s;
+    this.timeout(s, 60000);
+    this.show(s);
+    return s;
+  }
+  // Only a user action can start a round or supply this Home's choice.
+  invite(video: boolean) {
+    if (this.closed || this.current || this.seat !== 0) return;
+    const s = this.create(crypto.randomUUID(), video);
+    s.choices.set(0, video);
+    s.phase = 'waiting';
+    this.show(s);
+    this.everyone(s, 'invite', video);
+  }
+  answer(video: boolean) {
+    const s = this.current;
+    if (
+      !s ||
+      !this.active(s) ||
+      !this.seat ||
+      s.phase !== 'invite' ||
+      (video && !s.video)
+    )
+      return;
+    s.choices.set(this.seat, video);
+    s.phase = 'waiting';
+    this.show(s);
+    this.send(0, [s.id, 'accept', video]);
+  }
+  private async capture(s: Session) {
+    if (!this.active(s)) return;
+    const video = s.choices.get(this.seat);
+    if (s.phase !== 'waiting' || video === undefined || document.hidden)
+      return this.end();
+    s.phase = 'permission';
+    this.timeout(s, 45000);
+    this.show(s);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true },
+        video: video
+          ? {
+              width: { ideal: 640 },
+              height: { ideal: 360 },
+              frameRate: { ideal: 15, max: 24 },
+            }
+          : false,
+      });
+      if (!this.active(s)) return stop(stream);
+      s.local = stream;
+      if (
+        document.hidden ||
+        stream.getAudioTracks().length !== 1 ||
+        stream.getVideoTracks().length !== Number(video)
+      )
+        return this.end();
+      for (const track of stream.getTracks()) {
+        if (track.readyState !== 'live') return this.end();
+        track.onended = () => {
+          if (this.current !== s) return;
+          if (track.kind === 'video' && s.phase === 'live') this.stopCamera();
+          else this.end('A device disconnected. The call ended.');
+        };
+      }
+      s.phase = 'connecting';
+      this.show(s);
+      if (this.seat) this.send(0, [s.id, 'prepared']);
+      else this.prepared(s, 0);
+    } catch {
+      if (this.current === s)
+        this.end('Couldn’t open the selected devices. You can still chat.');
+    }
+  }
+  private prepared(s: Session, seat: number) {
+    if (s.prepared.has(seat)) return;
+    s.prepared.add(seat);
+    if (s.prepared.size !== this.size) return;
+    const choices = Array.from({ length: this.size }, (_, i) =>
+      s.choices.get(i)!,
+    );
+    this.everyone(s, 'begin', choices);
+    this.connect(s, choices);
+  }
+  private connect(s: Session, choices: boolean[]) {
+    if (this.current !== s || !s.local || s.phase !== 'connecting' || s.mesh)
+      return;
+    this.timeout(s, 30000);
+    try {
+      const mesh = connectGroupMesh({
+        seat: this.seat,
+        video: choices,
+        stream: s.local,
+        relay: this.relay,
+        send: (to, desc) => {
+          if (!this.active(s)) return;
+          if (this.seat) this.send(0, [s.id, 'signal', to, desc]);
+          else this.send(to, [s.id, 'signal', 0, desc]);
+        },
+        remote: (from, stream) => {
+          if (this.current === s) {
+            s.remote.set(from, stream);
+            this.show(s);
+          }
+        },
+        ready: () => {
+          if (!this.active(s)) return;
+          this.arrived(s, this.seat);
+        },
+        lost: () => {
+          if (this.current === s)
+            this.end('The call lost a connection. You can still chat.');
+        },
+      });
+      if (this.current === s) s.mesh = mesh;
+      else mesh.close();
+    } catch {
+      if (this.current === s) this.end();
+    }
+  }
+  // A camera must stay available until every receiver has had its first
+  // packet. Otherwise stopping it on a faster Home can strand a slower one.
+  private arrived(s: Session, seat: number) {
+    if (!s.mesh || s.phase !== 'connecting' || s.arrived.has(seat)) return;
+    s.arrived.add(seat);
+    if (this.seat) this.send(0, [s.id, 'arrived']);
+    else if (s.arrived.size === this.size) {
+      this.everyone(s, 'live');
+      this.live(s);
+    }
+  }
+  private live(s: Session) {
+    if (s.phase !== 'connecting' || !s.arrived.has(this.seat)) return;
+    window.clearTimeout(s.deadline);
+    s.expires = undefined;
+    s.phase = 'live';
+    this.show(s);
+  }
+  // No guest can relay control commands or select a sender identity.
+  receive(from: number, frame: unknown) {
+    if (this.closed || !Array.isArray(frame) || frame.length > 4) return;
+    const [id, kind, arg, desc] = frame;
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
+    const s = this.current;
+    if (!s) {
+      if (
+        this.seat &&
+        from === 0 &&
+        kind === 'invite' &&
+        typeof arg === 'boolean'
+      )
+        this.create(id, arg);
+      return;
+    }
+    if (s.id !== id || !this.active(s)) return;
+    if (kind === 'end') return this.end('Group call ended.', this.seat === 0);
+    if (!this.seat) {
+      if (from <= 0 || from >= this.size) return;
+      if (
+        kind === 'accept' &&
+        s.phase === 'waiting' &&
+        typeof arg === 'boolean' &&
+        (!arg || s.video) &&
+        !s.choices.has(from)
+      ) {
+        s.choices.set(from, arg);
+        this.show(s);
+        if (s.choices.size === this.size) {
+          this.everyone(s, 'capture');
+          void this.capture(s);
+        }
+        return;
+      }
+      if (
+        kind === 'prepared' &&
+        (s.phase === 'permission' || s.phase === 'connecting')
+      )
+        return this.prepared(s, from);
+      if (kind === 'arrived') return this.arrived(s, from);
+      if (kind === 'off' && s.mesh) {
+        this.everyone(s, 'off', from);
+        s.cameraOff.add(from);
+        return this.show(s);
+      }
+    } else if (from === 0) {
+      if (kind === 'live') return this.live(s);
+      if (kind === 'capture' && s.phase === 'waiting')
+        return void this.capture(s);
+      if (
+        kind === 'begin' &&
+        Array.isArray(arg) &&
+        arg.length === this.size &&
+        arg.every((x) => typeof x === 'boolean' && (!x || s.video)) &&
+        arg[this.seat] === s.choices.get(this.seat) &&
+        arg[0] === s.video
+      )
+        return this.connect(s, arg);
+      if (
+        kind === 'off' &&
+        s.mesh &&
+        Number.isInteger(arg) &&
+        arg >= 0 &&
+        arg < this.size
+      ) {
+        s.cameraOff.add(arg);
+        return this.show(s);
+      }
+    }
+    if (
+      kind === 'signal' &&
+      s.mesh &&
+      Number.isInteger(arg) &&
+      arg >= 0 &&
+      arg < this.size
+    ) {
+      if (this.seat) {
+        if (from === 0 && arg !== this.seat) s.mesh.receive(arg, desc);
+      } else if (arg === 0) s.mesh.receive(from, desc);
+      else if (arg !== from) this.send(arg, [id, 'signal', from, desc]);
+    }
+  }
+  toggleMic() {
+    const s = this.current;
+    const mic = s?.local?.getAudioTracks()[0];
+    if (!s || !mic) return;
+    mic.enabled = !mic.enabled;
+    this.show(s);
+  }
+  stopCamera() {
+    const s = this.current;
+    const camera = s?.local?.getVideoTracks()[0];
+    if (!s || s.phase !== 'live' || !camera || s.cameraOff.has(this.seat))
+      return;
+    camera.onended = null;
+    camera.stop();
+    s.cameraOff.add(this.seat);
+    this.show(s);
+    if (this.seat) this.send(0, [s.id, 'off']);
+    else this.everyone(s, 'off', 0);
+  }
+  end(message = 'Group call ended.', notify = true) {
+    const s = this.current;
+    if (!s) return;
+    this.current = undefined;
+    window.clearTimeout(s.deadline);
+    stop(s.local);
+    s.mesh?.close();
+    if (this.closed) return;
+    this.update(undefined, message);
+    if (notify) {
+      if (this.seat) this.send(0, [s.id, 'end']);
+      else
+        for (let to = 1; to < this.size && !this.closed; to++)
+          this.send(to, [s.id, 'end']);
+    }
+  }
+  close() {
+    this.closed = true;
+    this.relay = undefined;
+    this.end('', false);
+  }
+}

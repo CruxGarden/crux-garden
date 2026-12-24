@@ -138,6 +138,10 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // Keep checking the same generation even after a silent claim.
         lock.unlock();
         const auto current=now();
+        // Nothing has been sent yet. If the save crossed another deadline,
+        // recheck the generation and claim it before sending one alert for
+        // the whole group. Slots reached during notify still get a follow-up.
+        if (!plan.times.isEmpty() && plan.times.first().toInteger()<=current) continue;
         if (at<=current && at>=qMax(started,current)-15) notify(plan.sound);
         if (plan.times.isEmpty() || plan.times.first().toInteger()>now()) return;
     }

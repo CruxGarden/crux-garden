@@ -2291,6 +2291,50 @@ Item {
                 if (data.games) compare(root.played,"2")
             } finally { root.gardenNavPartners=original }
         }
+        function test_tvLauncherCheckAway_data() {
+            return [{tag:"late deployment",late:true,result:"ready"},
+                    {tag:"late approval",late:true,result:"approved"},
+                    {tag:"approval during switch",result:"approved"},
+                    {tag:"missing during switch",result:"missing"},
+                    {tag:"previous install failed",failed:true,result:"installFailed"},
+                    {tag:"still approved",approved:true,result:"approved"},
+                    {tag:"expired while away",approved:true,result:"approvalExpired"},
+                    {tag:"withdrawn on return",approved:true,result:"approvalLost"}]
+        }
+        function test_tvLauncherCheckAway(data) {
+            const session=root.appHandoff
+            session.held="steam"
+            if (data.failed) session.unseenFailure="steam"
+            session.offer.pending=!data.approved
+            tv()
+            for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+            focused("companion_steam")
+            compare(session.status,data.failed ? "installFailed" : data.approved ? "approved" : "checking")
+            root.active=false
+            if (data.result==="approvalLost") session.ownerAvailable=false
+            else if (!data.late) session.status=data.result
+            root.active=true
+            if (data.late) session.status=data.result
+            wait(0)
+            // OK on the row should just enter the app controls.
+            keyClick(Qt.Key_Return)
+            compare(session.launches,0)
+            compare(session.installs,0)
+            verify(!panel.reviewingInstall)
+            compare(session.status,data.result)
+            focused("companionOpen")
+            if (data.result==="approved") {
+                keyClick(Qt.Key_Return)
+                focused("companionInstallCancel")
+                compare(session.installs,0)
+            } else if (data.result==="ready") {
+                keyClick(Qt.Key_Return)
+                compare(session.launches,1)
+            } else {
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+            }
+        }
         function test_tvLauncherRefreshAway_data() {
             return [{tag:"moved while away",moved:true},
                     {tag:"same row after return",played:true},

@@ -94,7 +94,8 @@ jobs:
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
           export HOME_RUNTIME="$RUNNER_TEMP/kit/src/runtime"
           node --test tools/home-runtime/browser.test.cjs
-          node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
+          node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
+          node --test tools/home-runtime/peer-group-size.test.cjs
           npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
           export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
           node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"

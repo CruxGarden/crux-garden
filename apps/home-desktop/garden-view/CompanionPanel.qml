@@ -479,14 +479,20 @@ C.Popup {
     }
     Connections {
         target:panel.host
+        property bool browsingLauncher:false
         function onActiveChanged() {
             if (television) {
-                if (!panel.host.active) panel.reviewingInstall=false
-                else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
+                const onLauncher=list.visible && !!options.itemAt(panel.current)?.focus
+                if (!panel.host.active) {
+                    // Browsing during a check is different from watching an
+                    // installation, which can finish while Home is inactive.
+                    browsingLauncher=onLauncher && !panel.installing
+                    panel.reviewingInstall=false
+                } else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
                 // A window switch while browsing must not turn the next OK
                 // into Open or Play. An actual client exit still restores the title.
-                const browsing=panel.tvReady &&
-                    (tvGames.focus || scan.focus || action.focus || options.itemAt(panel.current)?.focus)
+                const browsing=(onLauncher && browsingLauncher) ||
+                    (panel.tvReady && (tvGames.focus || scan.focus || action.focus || onLauncher))
                 // Keep OK on Owner setup or View installation instead of Check again.
                 const onSetup=setupButton.visible && setupButton.focus
                 // A scan may have finished while Home was inactive. Deliver

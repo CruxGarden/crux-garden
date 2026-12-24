@@ -1,6 +1,7 @@
 // Personal Home owns the review and signs exact descriptions. No owner
 // credential, saved label or review capability goes onto a data channel.
 import { codeLimit, gather, messageLimit, visitCode } from './gardenPeer';
+import { GroupCalls, type CallView } from './groupCalls';
 import { contactRequest } from './VisitContacts';
 
 export type RoomPlan = {
@@ -17,6 +18,7 @@ type Update = {
   code: (seat: number, value: string) => void;
   joined: (seat: number) => void;
   ready: () => void;
+  call: (view: CallView | undefined, notice: string) => void;
   line: (line: RoomLine) => void;
   ended: (reason: string) => void;
 };
@@ -52,7 +54,7 @@ function unpack(raw: string) {
   const [kind, payload, proof, ...extra] = code.split('.');
   if (
     code.length > codeLimit ||
-    kind !== 'crux-chat-1' ||
+    kind !== 'crux-chat-2' ||
     !payload ||
     !proof ||
     extra.length ||
@@ -69,6 +71,7 @@ export class GroupRoom {
   private stopped = new AbortController();
   private deadline: number;
   private live = false;
+  calls?: GroupCalls;
   private starting = false;
   private route = 'direct';
 
@@ -88,6 +91,7 @@ export class GroupRoom {
   close = () => {
     if (this.stopped.signal.aborted) return;
     this.stopped.abort();
+    this.calls?.close();
     window.removeEventListener('pagehide', this.leave);
     this.relay = undefined;
     window.clearTimeout(this.deadline);
@@ -156,15 +160,23 @@ export class GroupRoom {
     };
     channel.onmessage = ({ data }) => {
       try {
-        if (typeof data !== 'string' || data.length > messageLimit * 6 + 32)
-          throw Error();
+        if (typeof data !== 'string') throw Error();
+        // A guest's chat input is always framed as text. Only a live,
+        // admitted participant can send typed call control messages.
+        if (this.live && data.startsWith('call:')) {
+          if (data.length > 96 * 1024) throw Error();
+          this.calls?.receive(seat, JSON.parse(data.slice(5)));
+          return;
+        }
+        if (data.length > messageLimit * 6 + 32) throw Error();
         if (!this.live) {
           this.pending();
           if (seat !== 0 || data !== 'ready' || !link.admitted) throw Error();
           this.start();
         } else if (seat !== 0) {
-          if (!valid(data)) throw Error();
-          this.broadcast({ seat, text: data });
+          const text = data.slice(5);
+          if (!data.startsWith('text:') || !valid(text)) throw Error();
+          this.broadcast({ seat, text });
         } else {
           const line = JSON.parse(data);
           if (
@@ -222,7 +234,7 @@ export class GroupRoom {
               seat,
               offer: await digest(payload),
             });
-            this.update.code(seat, 'crux-chat-1.' + payload + '.' + proof);
+            this.update.code(seat, 'crux-chat-2.' + payload + '.' + proof);
           }),
         );
       } else {
@@ -244,7 +256,7 @@ export class GroupRoom {
           answer: await digest(answer),
         });
         link.admitted = true;
-        this.update.code(0, 'crux-chat-1.' + answer + '.' + signed.proof);
+        this.update.code(0, 'crux-chat-2.' + answer + '.' + signed.proof);
       }
     } catch {
       this.end(
@@ -300,6 +312,23 @@ export class GroupRoom {
   }
   private start() {
     this.live = true;
+    this.calls = new GroupCalls(
+      this.plan.seat,
+      this.plan.names.length,
+      this.relay,
+      (to, frame) => {
+        if (this.stopped.signal.aborted) return;
+        try {
+          this.write(
+            this.links.get(to)!.channel,
+            'call:' + JSON.stringify(frame),
+          );
+        } catch {
+          this.end();
+        }
+      },
+      this.update.call,
+    );
     this.relay = undefined;
     window.clearTimeout(this.deadline);
     this.update.ready();
@@ -318,7 +347,7 @@ export class GroupRoom {
     if (!this.live || !valid(text) || this.stopped.signal.aborted) return;
     try {
       if (this.plan.seat === 0) this.broadcast({ seat: 0, text });
-      else this.write(this.links.get(0)!.channel, text);
+      else this.write(this.links.get(0)!.channel, 'text:' + text);
     } catch {
       this.end(
         'The connection ended. Your last message may not have reached everyone.',

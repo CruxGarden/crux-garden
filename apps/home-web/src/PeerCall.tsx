@@ -28,7 +28,7 @@ function stop(stream?: MediaStream) {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
-function Playback({
+export function Playback({
   stream,
   preview = false,
 }: {

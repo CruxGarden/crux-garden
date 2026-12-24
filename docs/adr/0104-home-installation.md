@@ -58,6 +58,8 @@ The [Mac adapter](../../apps/home-desktop/garden-view/MacAlerts.mm) explicitly b
 
 ### Fedora Calendar handoff on quit
 
+**December 24 · One alert for a slow save.** If another deadline passes while the [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) persists the first claim, check the generation again and claim it before sending one alert. A deadline reached during notification submission can still generate a follow-up. [Test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) with an isolated clock and simulated notifications.
+
 **December 24 · Sleep while registering.** [Fedora](../../apps/home-desktop/garden-view/LinuxCalendar.h) now rechecks time after acquiring the schedule lock and after saving the plan. On quick restart, leave crossed deadlines to the previous generation if cancellation had not completed before quit. A still-fresh deadline can share a future wake. Keep the original seconds for the age check and discard the marker if registration fails. [Regression checks](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) use an isolated schedule and a fake clock.
 
 **December 23 · Moving the clock back.** Filter both pending and due items against already played instants before rounding the [exit schedule](../../apps/home-desktop/garden-view/agenda.cjs) to whole seconds. A reminder saved after a clock correction may appear to be in the future even though Home already chimed at that instant. Preserve a different reminder [one millisecond later](../../apps/home-desktop/garden-view/agenda.test.cjs). This affects both Fedora and macOS exports.

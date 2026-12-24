@@ -2076,8 +2076,8 @@ test(
 );
 
 test(
-  'three personal Homes privately review one group without starting media',
-  { timeout: 90000 },
+  'three personal Homes review one group and separately consent to chat and calls',
+  { timeout: 150000 },
   async (t) => {
     const start = setup(t);
     const homes = await Promise.all(
@@ -2114,7 +2114,7 @@ test(
       homes.map(async (home, i) => {
         const browser = browsers[split ? i : 0];
         const p = await browser.newPage({
-          permissions: ['local-network-access'],
+          permissions: ['local-network-access', 'camera', 'microphone'],
           viewport: { width: 375, height: 660 },
           reducedMotion: 'reduce',
           deviceScaleFactor: 0.35,
@@ -2134,13 +2134,27 @@ test(
           window.RTCPeerConnection = class extends RTCPeerConnection {
             constructor(...args) {
               super(...args);
-              window.attempts++;
-              window.links.push(this);
+              if (window.media) window.media.push(this);
+              else {
+                window.attempts++;
+                window.links.push(this);
+              }
             }
           };
-          navigator.mediaDevices.getUserMedia = async () => {
-            window.attempts++;
-            throw Error('no capture');
+          window.captures = [];
+          const capture = navigator.mediaDevices.getUserMedia.bind(
+            navigator.mediaDevices,
+          );
+          navigator.mediaDevices.getUserMedia = async (constraints) => {
+            const stream = await capture(constraints);
+            window.captures.push(stream);
+            if (window.delay) {
+              window.delay = false;
+              await new Promise((resolve) => {
+                window.release = resolve;
+              });
+            }
+            return stream;
           };
         });
         await p.goto(home.url.replace('#', '#visit:'));
@@ -2368,6 +2382,221 @@ test(
     await field(b, 'Conversation name').fill('Evening chat');
     await click(b, 'Save on this Home');
     await b.getByText('Conversation saved.').waitFor({ timeout: 6000 });
+    // The data-only visit must be complete before call controls can ask
+    // for devices. Only the Chromium fake devices are available here.
+    const counts = () =>
+      Promise.all(pages.map((p) => p.evaluate(() => window.captures.length)));
+    const panel = (p) => p.getByRole('region', { name: 'Group call' });
+    const inviteVideo = 'Invite everyone · Mic and camera';
+    const inviteAudio = 'Invite everyone · Microphone';
+    const voice = 'Join with microphone';
+    const camera = 'Join with mic and camera';
+    const noCapture = [0, 0, 0];
+    assert.deepEqual(await counts(), noCapture);
+    for (const p of pages)
+      await p.evaluate(() => {
+        window.media = [];
+      });
+    await click(a, inviteVideo);
+    await click(b, voice);
+    await click(c, 'Decline call');
+    for (const p of pages)
+      await panel(p).getByText('Group call ended.').waitFor({ timeout: 5000 });
+    assert.deepEqual(await counts(), noCapture);
+    // A waiting organizer wakes after consent expired. The queued
+    // replies must not start microphones, even before the timer fires.
+    await click(a, inviteAudio);
+    await click(b, voice);
+    await panel(a)
+      .getByText(/2 of 3 agreed/)
+      .waitFor({ timeout: 6000 });
+    await a.evaluate(() => {
+      window.normalNow = Date.now;
+      Date.now = () => window.normalNow() + 61000;
+    });
+    await click(c, voice);
+    await panel(a)
+      .getByText(/Call timed out/)
+      .waitFor({ timeout: 6000 });
+    await a.evaluate(() => {
+      Date.now = window.normalNow;
+    });
+    for (const p of [b, c])
+      await panel(p).getByText('Group call ended.').waitFor({ timeout: 6000 });
+    assert.deepEqual(await counts(), noCapture);
+    // Cancel with a device prompt outstanding. The late track must be
+    // released and must never enter a later call.
+    await b.evaluate(() => {
+      window.delay = true;
+    });
+    await click(a, inviteAudio);
+    await click(b, voice);
+    assert.equal(await button(c, camera).count(), 0);
+    await click(c, voice);
+    for (const p of pages)
+      await p.waitForFunction(() => window.captures.length === 1, null, {
+        timeout: 9000,
+      });
+    await click(b, 'Cancel group call');
+    await b.evaluate(() => window.release());
+    const released = async (p) =>
+      p.waitForFunction(
+        () =>
+          window.captures.every((s) =>
+            s.getTracks().every((t) => t.readyState === 'ended'),
+          ) && window.media.every((pc) => pc.connectionState === 'closed'),
+        null,
+        { timeout: 8000 },
+      );
+    for (const p of pages) {
+      await released(p);
+      assert.equal(await p.evaluate(() => window.media.length), 0);
+    }
+    await click(a, inviteVideo);
+    await click(c, camera);
+    assert.deepEqual(await counts(), [1, 1, 1]);
+    await click(b, voice);
+    async function connected() {
+      for (const p of pages)
+        await panel(p)
+          .getByText('Group call connected', { exact: true })
+          .waitFor({ timeout: 30000 });
+    }
+    await connected();
+    const tracks = await Promise.all(
+      pages.map((p) =>
+        p.evaluate(() =>
+          window.captures
+            .at(-1)
+            .getTracks()
+            .map((t) => t.kind)
+            .sort(),
+        ),
+      ),
+    );
+    assert.deepEqual(tracks, [
+      ['audio', 'video'],
+      ['audio'],
+      ['audio', 'video'],
+    ]);
+    for (const [i, p] of pages.entries()) {
+      assert.equal(await p.evaluate(() => window.media.length), 2);
+      await p.waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll('.group-tile video')).length ===
+            2 &&
+          Array.from(document.querySelectorAll('.group-tile video')).every(
+            (v) => v.videoWidth > 0 && !v.paused,
+          ),
+        null,
+        { timeout: 10000 },
+      );
+      assert.equal(await panel(p).locator('audio').count(), i === 1 ? 0 : 1);
+      const paths = await p.evaluate(async () =>
+        Promise.all(
+          window.media.map(async (pc) => {
+            const stats = await pc.getStats();
+            const t = [...stats.values()].find(
+              (s) => s.selectedCandidatePairId,
+            );
+            const pair = stats.get(t.selectedCandidatePairId);
+            const local = stats.get(pair.localCandidateId);
+            const remote = stats.get(pair.remoteCandidateId);
+            return [
+              local.candidateType,
+              remote.candidateType,
+              local.relayProtocol ?? 'none',
+            ];
+          }),
+        ),
+      );
+      for (const path of paths)
+        assert.deepEqual(
+          path,
+          relay
+            ? ['relay', 'relay', split ? 'tcp' : 'udp']
+            : ['host', 'host', 'none'],
+        );
+    }
+    // Once the personal Home has approved media, exercise the actual
+    // gamepad focus order. Keep pointer coverage in both relay runs.
+    if (!relay) await c.evaluate(standardPad);
+    const press = (index) =>
+      c.evaluate(async (i) => {
+        await window.hold(-1);
+        await window.hold(i);
+        await window.hold(-1);
+      }, index);
+    async function selectControl(name) {
+      if (relay) return click(c, name);
+      for (let i = 0; i < 20; i++) {
+        const focused = await button(c, name).evaluate(
+          (el) => document.activeElement === el,
+        );
+        if (focused) return press(0);
+        await press(13);
+      }
+      assert.fail('Controller could not reach ' + name);
+    }
+    await selectControl('Mute microphone');
+    await selectControl('Turn camera off');
+    for (const p of pages)
+      await p.waitForFunction(
+        () => document.querySelectorAll('.group-tile video').length === 1,
+        null,
+        { timeout: 5000 },
+      );
+    assert.deepEqual(
+      await c.evaluate(() =>
+        window.captures
+          .at(-1)
+          .getTracks()
+          .map((t) => [t.kind, t.readyState, t.enabled])
+          .sort(),
+      ),
+      [
+        ['audio', 'live', false],
+        ['video', 'ended', true],
+      ],
+    );
+    await selectControl('Unmute microphone');
+    assert.ok(
+      await c.evaluate(
+        () => window.captures.at(-1).getAudioTracks()[0].enabled,
+      ),
+    );
+    if (relay) await click(b, 'End group call');
+    else await selectControl('End group call');
+    for (const p of pages) {
+      await released(p);
+      assert.equal(await chatLog(p).locator(':scope > div').count(), 3);
+    }
+    // Even a call-shaped string is delivered as ordinary text, and
+    // chat remains available on the original links after ending a call.
+    const ordinary =
+      'call:["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","invite",true]';
+    await field(c, 'Message everyone').fill(ordinary);
+    await click(c, 'Send to group');
+    for (const p of pages) {
+      await chatLog(p)
+        .getByText(ordinary, { exact: true })
+        .waitFor({ timeout: 6000 });
+      assert.equal(await button(p, 'Decline call').count(), 0);
+    }
+    // Fresh, audio-only consent. Leaving the chat must stop this call too.
+    await click(a, inviteAudio);
+    await click(b, voice);
+    await click(c, voice);
+    await connected();
+    for (const p of pages) {
+      assert.equal(await panel(p).locator('audio').count(), 2);
+      assert.equal(await panel(p).locator('video').count(), 0);
+      assert.equal(
+        await p.evaluate(() => window.captures.at(-1).getVideoTracks().length),
+        0,
+      );
+    }
+
     await click(c, 'Leave group chat');
     for (const p of [a, b]) {
       await p.getByText(/Someone left or lost/).waitFor({ timeout: 10000 });
@@ -2381,6 +2610,22 @@ test(
         null,
         { timeout: 5000 },
       );
+    for (const p of pages) {
+      await released(p);
+      await p.evaluate(() => {
+        window.media = null;
+      });
+    }
+    const calls = await counts();
+    assert.deepEqual(calls, [3, 3, 3]);
+    t.diagnostic(
+      'VISIT_CALLS ' +
+        JSON.stringify({
+          calls,
+          tracks: tracks.map((t) => t.length),
+          released: true,
+        }),
+    );
     const closed = await attemptCount();
     assert.equal(closed, 4);
     // One guest chose to save locally. No other participant inherits a copy.
@@ -2487,6 +2732,7 @@ test(
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
     assert.equal(await attemptCount(), 6);
+    assert.deepEqual(await counts(), calls);
     assert.deepEqual(errors, []);
     t.diagnostic(
       'VISIT_REVIEW ' +

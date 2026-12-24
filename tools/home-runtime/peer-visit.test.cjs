@@ -43,7 +43,7 @@ test('Parity preserves the visit failure category and omits private data', (t) =
         feature: 'garden-visits',
         level: 'ui',
         target: 'web',
-        tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat'],
+        tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls'],
       }),
     },
   );

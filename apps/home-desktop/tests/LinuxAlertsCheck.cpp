@@ -164,6 +164,49 @@ int main(int argc,char **argv) {
         deliverDue(path,plan.token,pause,[&](bool) { ++sent; });
         if (sent!=jump.expected || Plan::read(path).times!=QJsonArray{300}) return 45;
     }
+    // A slow claim crosses two slots before anything has been sent.
+    // Consume all three before the first notification, even on mute.
+    for (const bool sound:{false,true}) {
+        Plan delayed{plan.token,sound,{100,101,102,300}};
+        if (!delayed.save(path)) return 62;
+        now=100;
+        sent=0;
+        bool valid=true;
+        const auto slowClaim=[&] { const auto sampled=now; now=102; return sampled; };
+        const auto send=[&](bool enabled) {
+            ++sent;
+            const auto remaining=Plan::read(path).times;
+            valid &= enabled==sound && (now==102 ? remaining==QJsonArray{300} : remaining.isEmpty());
+        };
+        deliverDue(path,plan.token,slowClaim,send);
+        deliverDue(path,plan.token,clock,send);
+        if (sent!=1 || !valid || Plan::read(path).times!=QJsonArray{300}) {
+            qWarning("Expected one alert for the delayed claim, got %d",sent);
+            return 63;
+        }
+        now=300;
+        deliverDue(path,plan.token,clock,send);
+        if (sent!=2 || !valid || QFile::exists(path)) return 64;
+    }
+    // A reopened Home can take over between claims. Do not submit the
+    // old alert or consume any deadline in the replacement plan.
+    if (!adjacent.save(path)) return 65;
+    now=100;
+    sent=0;
+    replaced=false;
+    const auto reopen=[&] {
+        const auto sampled=now;
+        now=102;
+        if (sampled==102 && !replaced) {
+            QLockFile takeover(path+".lock");
+            replaced=takeover.tryLock() && replacement.save(path);
+        }
+        return sampled;
+    };
+    deliverDue(path,plan.token,reopen,[&](bool) { ++sent; });
+    const auto reopenedPlan=Plan::read(path);
+    if (sent || !replaced || reopenedPlan.token!=replacement.token ||
+        reopenedPlan.times!=replacement.times || !QFile::remove(path)) return 66;
     // Consuming an already expired slot can span a fresh deadline too.
     // systemd cannot launch a second helper while this one is running.
     sent=0;

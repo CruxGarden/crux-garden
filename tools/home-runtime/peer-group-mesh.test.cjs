@@ -1,0 +1,279 @@
+const assert = require('node:assert/strict');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { buildSync } = require('esbuild');
+const { chromium } = require('playwright');
+
+const script = buildSync({
+  entryPoints: [join(__dirname, '../../apps/home-web/src/groupMesh.ts')],
+  bundle: true,
+  globalName: 'mesh',
+  write: false,
+}).outputFiles[0].text;
+
+// Isolate signaling failures and delayed media without opening sockets or
+// asking for devices. The multi-Home browser test covers the real transport.
+test('each group media link requires one complete description on the agreed route', async (t) => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 60000));
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => {
+    const audio = new AudioContext();
+    const microphone = () =>
+      audio.createMediaStreamDestination().stream.getAudioTracks()[0];
+    const camera = () =>
+      document.createElement('canvas').captureStream().getVideoTracks()[0];
+    const description = (type, route) => ({
+      type,
+      sdp:
+        'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n' +
+        'a=candidate:1 1 udp 1 192.0.2.1 1234 typ ' +
+        route +
+        '\r\n',
+    });
+    window.RTCPeerConnection = class extends EventTarget {
+      iceGatheringState = 'complete';
+      connectionState = 'new';
+      constructor(config) {
+        super();
+        this.config = config;
+        links.push(this);
+      }
+      addTrack() {}
+      addTransceiver() {}
+      async setLocalDescription() {
+        this.localDescription = description(
+          this.remote ? 'answer' : 'offer',
+          outgoing,
+        );
+      }
+      async setRemoteDescription(desc) {
+        this.remote = desc;
+        this.connectionState = 'connected';
+        const track = microphone();
+        this.dispatchEvent(
+          Object.assign(new Event('track'), {
+            track,
+            receiver: {
+              track,
+              getStats: async () =>
+                new Map([
+                  [
+                    1,
+                    {
+                      type: 'inbound-rtp',
+                      kind: 'audio',
+                      packetsReceived: 1,
+                      bytesReceived: flow ? 32 : 0,
+                    },
+                  ],
+                ]),
+            },
+          }),
+        );
+      }
+      close() {
+        this.connectionState = 'closed';
+        this.dispatchEvent(new Event('connectionstatechange'));
+      }
+    };
+    window.start = ({ seat = 2, relay = false, video = false, route } = {}) => {
+      window.links = [];
+      window.sent = [];
+      window.incoming = [];
+      window.flow = false;
+      window.ready = 0;
+      window.lost = 0;
+      window.outgoing = route ?? (relay ? 'relay' : 'host');
+      window.source = new MediaStream(
+        video ? [microphone(), camera()] : [microphone()],
+      );
+      for (const track of source.getTracks()) track.enabled = false;
+      window.handle = mesh.connectGroupMesh({
+        seat,
+        video: [false, false, video],
+        stream: source,
+        relay: relay ? { urls: 'turn:family.invalid' } : undefined,
+        send: (to, desc) => sent.push([to, desc.type]),
+        remote: (from, stream) => incoming.push({ from, stream }),
+        ready: () => ready++,
+        lost: () => lost++,
+      });
+    };
+    window.offer = (from = 0, route = 'host', extra = '', type = 'offer') => {
+      const desc = description(type, route);
+      desc.sdp += extra;
+      handle.receive(from, desc);
+    };
+    window.result = () => ({
+      lost,
+      ready,
+      closed: links.filter((pc) => pc.connectionState === 'closed').length,
+      applied: links.filter((pc) => pc.remote).length,
+    });
+  });
+  const result = () => page.evaluate(() => result());
+  for (const kind of [
+    'direct leak',
+    'relay leak',
+    'extra route',
+    'data',
+    'camera',
+    'direction',
+    'unknown',
+    'wrong role',
+    'duplicate',
+    'wrong local route',
+  ]) {
+    await page.evaluate((kind) => {
+      if (kind === 'wrong local route')
+        return start({ seat: 0, relay: true, route: 'host' });
+      start({ relay: kind === 'direct leak' });
+      switch (kind) {
+        case 'direct leak':
+          return offer(0, 'host');
+        case 'relay leak':
+          return offer(0, 'relay');
+        case 'extra route':
+          return offer(
+            0,
+            'host',
+            'a=candidate:2 1 udp 2 192.0.2.1 1235 typ srflx\r\n',
+          );
+        case 'data':
+          return offer(
+            0,
+            'host',
+            'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n',
+          );
+        case 'camera':
+          return offer(
+            0,
+            'host',
+            'm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n',
+          );
+        case 'direction':
+          return offer(0, 'host', 'a=inactive\r\n');
+        case 'unknown':
+          return offer(99);
+        case 'wrong role':
+          return offer(0, 'host', '', 'answer');
+        case 'duplicate':
+          offer();
+          return offer();
+      }
+    }, kind);
+    assert.deepEqual(
+      await result(),
+      { lost: 1, ready: 0, closed: 2, applied: Number(kind === 'duplicate') },
+      kind,
+    );
+    assert.deepEqual(await page.evaluate(() => sent), [], kind);
+  }
+  await page.evaluate(() => {
+    start({ seat: 1, relay: true });
+    offer(0, 'relay');
+  });
+  assert.deepEqual(await page.evaluate(() => sent), [
+    [2, 'offer'],
+    [0, 'answer'],
+  ]);
+  assert.ok(
+    await page.evaluate(() =>
+      links.every(
+        ({ config }) =>
+          config.iceTransportPolicy === 'relay' &&
+          config.iceServers[0].urls === 'turn:family.invalid',
+      ),
+    ),
+  );
+  await page.evaluate(() =>
+    handle.receive(2, { ...links[1].localDescription, type: 'answer' }),
+  );
+  await page.clock.runFor(300);
+  assert.equal((await result()).ready, 0);
+  await page.evaluate(() => (window.flow = true));
+  await page.clock.runFor(600);
+  assert.deepEqual(await result(), {
+    lost: 0,
+    ready: 1,
+    closed: 0,
+    applied: 2,
+  });
+  assert.deepEqual(
+    await page.evaluate(() => incoming.map(({ from }) => from)),
+    [0, 2],
+  );
+  await page.evaluate(() => {
+    links[0].connectionState = 'disconnected';
+    links[0].dispatchEvent(new Event('connectionstatechange'));
+    handle.close();
+    offer();
+  });
+  assert.deepEqual(await result(), {
+    lost: 1,
+    ready: 1,
+    closed: 2,
+    applied: 2,
+  });
+  assert.ok(
+    await page.evaluate(
+      () =>
+        source
+          .getTracks()
+          .every((t) => t.readyState === 'live' && !t.enabled) &&
+        incoming.every(({ stream }) =>
+          stream.getTracks().every((t) => t.readyState === 'ended'),
+        ),
+    ),
+  );
+
+  await page.evaluate(() => start());
+  await page.clock.fastForward(26000);
+  assert.deepEqual(await result(), {
+    lost: 1,
+    ready: 0,
+    closed: 2,
+    applied: 0,
+  });
+  await page.evaluate(() => {
+    start({ video: true });
+    source.getVideoTracks()[0].stop();
+  });
+  await page.clock.runFor(200);
+  assert.deepEqual(await result(), {
+    lost: 1,
+    ready: 0,
+    closed: 2,
+    applied: 0,
+  });
+  await page.evaluate(() => {
+    start({ seat: 0 });
+    handle.close();
+  });
+  assert.deepEqual(await page.evaluate(() => sent), []);
+  assert.deepEqual(await result(), {
+    lost: 0,
+    ready: 0,
+    closed: 2,
+    applied: 0,
+  });
+  // Simulate waking after the deadline with a queued offer ahead of the timer.
+  await page.evaluate(() => start());
+  await page.clock.setSystemTime(
+    new Date(await page.evaluate(() => Date.now() + 26000)),
+  );
+  await page.evaluate(() => offer());
+  assert.deepEqual(await result(), {
+    lost: 1,
+    ready: 0,
+    closed: 2,
+    applied: 0,
+  });
+  assert.deepEqual(errors, []);
+});

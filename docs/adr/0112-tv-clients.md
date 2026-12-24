@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Return to a launcher check.** Remember when a person switched away while browsing the launcher list. If a check finishes in the background, keep focus on that choice on return. The first OK finds the appropriate control. A second deliberate action is needed to launch, retry or review an install. Preserve the existing return to the selected game after actual play. See the [controller tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Pending launcher checks.** Right, Select or Down from the last launcher can reach a read-only status while Home checks an app. Up reaches Back. A delayed reply must never turn a held OK into Open or Install. Move deliberately to the action after the result appears. See [controller regressions](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 24 · Returning during installation.** When a pending installation in another launcher takes focus on reopening Games, preserve the running game separately for its own launcher. On the next manual scan in that launcher, match by game ID. Never start a scan or game automatically. Closing the panel, opening another app or removing the launcher clears this temporary selection. See the [controller tests](../../apps/home-desktop/tests/tst_heroic.qml).

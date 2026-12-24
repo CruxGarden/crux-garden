@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { GroupCallPanel } from './GroupCallPanel';
+import type { CallView } from './groupCalls';
 import { useFamilyRelay } from './FamilyRelay';
 import { codeLimit, messageLimit } from './gardenPeer';
 import { SaveVisit, type Line } from './VisitHistory';
@@ -94,6 +96,8 @@ export function GroupChat({
   const [codes, setCodes] = useState<Record<number, string>>({});
   const [connected, join] = useState<number[]>([]);
   const [ready, start] = useState(false);
+  const [call, showCall] = useState<CallView>();
+  const [notice, report] = useState('');
   const [problem, fail] = useState('');
   const [draft, edit] = useState('');
   const [lines, record] = useState<Line[]>([]);
@@ -127,6 +131,10 @@ export function GroupChat({
       {
         code: (seat, value) => setCodes((prev) => ({ ...prev, [seat]: value })),
         joined: (seat) => join((prev) => [...prev, seat]),
+        call: (view, reason) => {
+          showCall(view);
+          report(reason);
+        },
         ready: () => {
           setCodes({});
           start(true);
@@ -144,6 +152,7 @@ export function GroupChat({
           edit('');
           record([]);
           setCodes({});
+          showCall(undefined);
           fail(reason);
         },
       },
@@ -168,12 +177,12 @@ export function GroupChat({
           {!started ? (
             <>
               <p>
-                Text only.{' '}
+                Start with text.{' '}
                 {host
                   ? 'Your Home will forward messages to everyone.'
                   : 'The organizer reads and forwards every message.'}{' '}
-                Codes can reveal network addresses. Share them privately. No
-                microphone or camera. Anyone can save a copy on their Home.
+                Codes can reveal network addresses. Share them privately. Calls
+                need separate permission. Anyone can save a copy on their Home.
                 Leaving ends chat for everyone.
               </p>
               <p>
@@ -248,6 +257,16 @@ export function GroupChat({
                 {family.useRelay ? 'Family relay.' : 'Direct.'} Only the last
                 100 messages appear. Save a copy here before anyone leaves.
               </p>
+              {room.current?.calls && (
+                <GroupCallPanel
+                  calls={room.current.calls}
+                  view={call}
+                  notice={notice}
+                  seat={plan.seat}
+                  names={plan.names}
+                  relay={family.useRelay}
+                />
+              )}
               <div
                 ref={log}
                 role="log"
