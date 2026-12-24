@@ -290,12 +290,21 @@ Give permission again for each call.
    - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).
    - After verifying the visit privately, open **Call from Home** or **Review in Home**.
    - During a call, open **Home app controls**.
-2. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
+2. To [keep the TV linked after ringing](#keep-the-tv-linked-after-ringing), first check **Keep TV linked for this visit**. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
 3. On the TV open **Apps → Visit family**. Use the arrows and OK or a keyboard to enter the address exactly as shown, including the colon and port. Choose **Connect**.
 4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or two minutes of waiting ends setup.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
-Press **Back** to stop using the remote. A call already in progress continues on the computer. After ringing someone, link again to request a call. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
+Press **Back** to stop using the remote. A call already in progress continues on the computer. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
+
+### Keep the TV linked after ringing
+
+1. Before linking, check **Keep TV linked for this visit** on your computer. Each household chooses independently. Keep the page visible.
+2. Ring the saved person from your TV. If you’re receiving the request, choose **Ask owner** on the TV and accept privately on your computer.
+3. Compare the visit numbers together on the computers. Confirm only if they match. Your contact’s name and the visit numbers stay on the computers.
+4. Once connected, choose **Allow linked TV call request** on your computer within two minutes of acceptance. You can now request audio or video from the remote. You still approve the call on the computer.
+
+Choose **Disconnect TV** or press **Back** on the TV to continue privately. If you skipped this option or it expired, use **Call from Home** to link again. A new visit always starts without TV access.
 
 ### Keep the TV linked for one call
 
@@ -303,7 +312,7 @@ Press **Back** to stop using the remote. A call already in progress continues on
 2. Keep the page visible. When the call connects, choose **Allow linked TV controls** on the computer within one minute of your first approval. You can skip typing the address and digits again. This lets the TV mute you, switch to audio or hang up.
 3. To keep the call on the computer, choose **Disconnect TV** while waiting. You can also press **Back** on the TV. If the link expires, the call can continue. You can link again during the call.
 
-Sound, picture and devices each need separate choices. A new call always needs a new link.
+TV playback, the microphone and the camera each need separate choices. A new call always needs a new link.
 
 ### Play a call on the TV
 

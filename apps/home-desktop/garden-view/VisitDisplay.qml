@@ -298,6 +298,7 @@ C.Popup {
                         case "waiting": return "Waiting for a visit"
                         case "request": return "Incoming visit request"
                         case "review": return "Waiting for approval"
+                        case "waitingCall": return "Waiting to request a call"
                         case "chooseCall": return "Request a call"
                         case "incomingAudio": return "Incoming audio call"
                         case "incomingBoth":
@@ -348,6 +349,7 @@ C.Popup {
                         case "waiting": return "Requests will appear here."
                         case "request": return "Only the owner can approve on the computer."
                         case "review": return "The owner can review this request on the computer."
+                        case "waitingCall": return "The owner must verify the visit and allow one call request on the computer. Back disconnects the TV."
                         case "chooseCall": return "Choose audio or video. The owner must approve on the computer."
                         case "decliningCall": return "Waiting for the computer to confirm."
                         case "reviewAudio":
@@ -453,7 +455,7 @@ C.Popup {
                 text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
-                     panel.stage==="waitingControls" ? "Disconnect TV" :
+                     panel.stage==="waitingCall" || panel.stage==="waitingControls" ? "Disconnect TV" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }

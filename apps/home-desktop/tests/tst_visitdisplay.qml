@@ -90,7 +90,7 @@ Item {
         }
         function test_close_data() {
             return ["idle","prepared","asking","waiting","request","review","live","muting","muted",
-                    "chooseCall","reviewAudio","reviewVideo","waitingControls",
+                    "waitingCall","chooseCall","reviewAudio","reviewVideo","waitingControls",
                     "incomingAudio","incomingVideo","incomingBoth","decliningCall",
                     "liveVideo","mutingVideo","mutedVideo","switching","ending","closed","unknown"]
                 .map(stage=>({tag:stage}))
@@ -289,6 +289,43 @@ Item {
             keyClick(Qt.Key_Back)
             exited()
             compare(service.actions,[])
+        }
+        function test_waitForCall_data() {
+            return [{tag:"asking"},{tag:"review"},{tag:"Back"}]
+        }
+        function test_waitForCall(data) {
+            display.link=link
+            show(data.tag==="asking" ? "asking" : "review")
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            service.stage="waitingCall"
+            focused("Status")
+            const text=item("Status").Accessible.name
+            verify(text.includes("verify the visit") && text.includes("one call request"))
+            verify(text.includes("Back disconnects the TV"))
+            verify(!item("Watch").visible && !item("RequestAudio").visible && !item("RequestVideo").visible)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            compare(item("Close").text,"Disconnect TV")
+            if (data.tag!=="Back") {
+                const close=item("Close")
+                waitForRendering(close)
+                mousePress(close)
+                verify(close.pressed)
+                service.stage="chooseCall"
+                mouseRelease(close)
+                focused("Status")
+                keyClick(Qt.Key_Select)
+                compare(service.actions,[])
+                keyClick(Qt.Key_Down)
+                focused("RequestAudio")
+                keyClick(Qt.Key_Select)
+                compare(service.actions,["requestAudio"])
+            } else compare(service.actions,[])
+            verify(!link.requested && !display.picture && !display.speaking && !display.sharing)
+            keyClick(Qt.Key_Back)
+            exited()
         }
         function test_callRequest_data() {
             return [{tag:"Audio"},{tag:"Video"}]
@@ -704,7 +741,9 @@ Item {
             return [{tag:"request",first:"Decline",second:"Ask"},{tag:"live",first:"Mute",second:"End"},
                     {tag:"chooseCall",first:"RequestAudio",second:"RequestVideo"},
                     {tag:"incomingBoth",first:"RequestAudio",second:"RequestVideo",third:"DeclineCall"},
-                    {tag:"mutedVideo",first:"Audio",second:"End"},{tag:"waitingControls",first:"Close"}]
+                    {tag:"mutedVideo",first:"Audio",second:"End"},
+                    {tag:"waitingCall",first:"Close",next:"chooseCall"},
+                    {tag:"waitingControls",first:"Close",next:"muted"}]
         }
         function test_shortScreen(data) {
             const window=root.Window.window,w=window.width,h=window.height
@@ -734,8 +773,8 @@ Item {
                 }
                 for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
                 visible(data.first)
-                if (data.tag==="waitingControls") {
-                    service.stage="muted"
+                if (data.next) {
+                    service.stage=data.next
                     focused("Status")
                     tryCompare(view,"contentY",0)
                     keyClick(Qt.Key_Select)

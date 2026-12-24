@@ -32,6 +32,7 @@ const replies = [
   'ending',
   'reviewAudio',
   'reviewVideo',
+  'waitingCall',
   'waitingControls',
   'decliningCall',
 ];
@@ -257,7 +258,7 @@ function privateScreen(test = false, otherBusy = () => false) {
                 if (!entry.key || !entry.handoff.shown) {
                   entry.handoff.shown = true;
                   entry.handoff.remote = deadline(8000);
-                  socket.write('waitingControls\n');
+                  socket.write(entry.handoff.state + '\n');
                   return;
                 }
                 entry.handoff = undefined;
@@ -355,6 +356,27 @@ function privateScreen(test = false, otherBusy = () => false) {
       return [409];
     }
   }
+  function prepareCalls(e) {
+    e.call = callDisplay(
+      (packet) => {
+        if (!packet.offer) return close(e);
+        e.key = packet.key;
+        if (!e.handoff) e.socket.write(packet.stage + '\n');
+      },
+      otherBusy,
+      8000,
+    );
+  }
+  // Hold a verified connection, never a standing permission. Only the
+  // new owner ID may start the next step and both ends must stay present.
+  function hold(e, state, video = false) {
+    e.key = undefined;
+    e.id = randomBytes(16).toString('hex');
+    e.handoff = { state, video, remote: deadline(8000), shown: false };
+    e.until = deadline(state === 'waitingCall' ? 120000 : 60000);
+    e.absent = deadline(8000);
+    return e.id;
+  }
   function owner(input) {
     const { id, action, op } = input;
     const size = Object.keys(input).length;
@@ -372,7 +394,7 @@ function privateScreen(test = false, otherBusy = () => false) {
       }
       if (action === 'sync' && size === 3 && e.handoff && !e.key) {
         e.absent = deadline(8000);
-        return [200, { state: 'waitingControls' }];
+        return [200, { state: e.handoff.state }];
       }
       if (e.approved) return [409];
       if (action === 'sync' && size === 3) {
@@ -392,15 +414,7 @@ function privateScreen(test = false, otherBusy = () => false) {
       }
       e.approved = true;
       e.until = deadline(5000);
-      e.call = callDisplay(
-        (packet) => {
-          if (!packet.offer) return close(e);
-          e.key = packet.key;
-          if (!e.handoff) e.socket.write(packet.stage + '\n');
-        },
-        otherBusy,
-        8000,
-      );
+      prepareCalls(e);
       return [200, { state: 'approved' }];
     }
     if (op === 'tvPlayback') return playback(e, input);
@@ -410,14 +424,16 @@ function privateScreen(test = false, otherBusy = () => false) {
       (e.key && (action === 'start' || modes.includes(action)))
     )
       return [409];
-    if (
-      e.handoff &&
-      !e.key &&
-      (op !== 'tvControl' ||
+    if (e.handoff && !e.key) {
+      const next =
+        e.handoff.state === 'waitingCall' ? 'tvRequest' : 'tvControl';
+      if (
+        op !== next ||
         action !== 'start' ||
-        (input.video && !e.handoff.video))
-    )
-      return [409];
+        (input.video && !e.handoff.video)
+      )
+        return [409];
+    }
     if (
       op === 'tvRequest' &&
       (action === 'keepAudio' || action === 'keepVideo')
@@ -434,12 +450,10 @@ function privateScreen(test = false, otherBusy = () => false) {
       if (result[0] !== 200) return result;
       // Retain only the verified socket. Neither the original request ID
       // nor the old display grant can control this call.
-      e.key = undefined;
-      e.id = randomBytes(16).toString('hex');
-      e.handoff = { video, remote: deadline(8000), shown: false };
-      e.until = deadline(60000);
-      e.absent = deadline(8000);
-      return [200, { state: 'confirmed', nextId: e.id }];
+      return [
+        200,
+        { state: 'confirmed', nextId: hold(e, 'waitingControls', video) },
+      ];
     }
     const result = e.call.owner({
       ...input,
@@ -468,8 +482,7 @@ function privateScreen(test = false, otherBusy = () => false) {
     }
     return result;
   }
-  // Bind a verified screen to one pending signed visit. A controller
-  // attached here cannot subsequently be used as a call controller.
+  // A visit controller may only ring or review one signed request.
   function attach(id, stage, active, action) {
     const e = current;
     if (
@@ -494,10 +507,19 @@ function privateScreen(test = false, otherBusy = () => false) {
     e.socket.write(stage + '\n');
     return true;
   }
+  // Invoked from the signed visit only after mutual receipt. Retire the
+  // visit controller and require the private owner to approve a new one.
+  function retain(id) {
+    const e = current;
+    if (!live(e) || e.id !== id || !e.key || e.call.owner || otherBusy())
+      return;
+    prepareCalls(e);
+    return hold(e, 'waitingCall');
+  }
   function release(id) {
     if (current?.id === id) close();
   }
-  return { owner, close, attach, release, busy: () => !!current };
+  return { owner, close, attach, retain, release, busy: () => !!current };
 }
 
 // The shared OS process is only a client. The key below is local to its
@@ -663,7 +685,15 @@ function television(notify, display, test = false) {
             return;
           }
           if (!e.pending || !replies.includes(stage)) return stop();
-          if (stage === 'waitingControls') {
+          if (stage === 'waitingCall') {
+            if (
+              e.pending !== 'poll' ||
+              !['asking', 'review', 'waitingCall'].includes(e.stage)
+            )
+              return stop();
+          } else if (e.stage === 'waitingCall') {
+            if (e.pending !== 'poll' || stage !== 'chooseCall') return stop();
+          } else if (stage === 'waitingControls') {
             if (
               e.pending !== 'poll' ||
               !['reviewAudio', 'reviewVideo', 'waitingControls'].includes(

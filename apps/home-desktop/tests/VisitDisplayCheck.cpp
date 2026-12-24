@@ -85,6 +85,7 @@ int main(int argc,char **argv) {
     offer(a.toUpper(),"waiting");
     offer(a+"\n","prepared");
     offer(a,"request");
+    offer(a,"waitingCall");
     reply(a,"prepared");
     session.receive({{"key",a},{"stage","waiting"},{"offer","true"}});
     session.receive({{"key",a},{"stage","waiting"},{"offer",true},{"contact","private"}});
@@ -113,10 +114,61 @@ int main(int argc,char **argv) {
     reply(a,"asking");
     session.act("ring");
     CHECK(state("asking") && sent.isEmpty());
+    CHECK(take(a,"poll",2500));
+    reply(a,"waitingCall");
+    CHECK(state("waitingCall") && take(a,"poll",2500));
     CHECK(QMetaObject::invokeMethod(controls,"leave"));
-    reply(a,"asking");
+    reply(a,"chooseCall");
     session.leave();
     CHECK(take(a,"leave") && state("closed"));
+
+    // A visit stays private until the owner separately permits one call
+    // request. Neither the visit action nor the first poll can skip ahead.
+    for (const bool outgoing:{false,true}) {
+        const QString id=a.left(31)+(outgoing ? "3" : "4");
+        const QString action=outgoing ? "ring" : "ask";
+        const QString pending=outgoing ? "asking" : "review";
+        offer(id,outgoing ? "prepared" : "waiting");
+        if (!outgoing) {
+            CHECK(take(id,"poll",2500));
+            reply(id,"waitingCall");
+            CHECK(state("waiting"));
+            reply(id,"request");
+        }
+        session.act(action);
+        CHECK(take(id,action));
+        reply(id,"waitingCall");
+        reply(id,"chooseCall");
+        CHECK(state(outgoing ? "prepared" : "request",true));
+        reply(id,pending);
+        reply(id,"waitingCall");
+        CHECK(state(pending) && take(id,"poll",2500));
+        reply(id,"chooseCall");
+        reply(id,"waitingControls");
+        reply(id,"live");
+        CHECK(state(pending));
+        reply(id,"waitingCall");
+        reply(id,"chooseCall");
+        CHECK(state("waitingCall") && take(id,"poll",2500));
+        reply(id,"waitingCall");
+        CHECK(take(id,"poll",2500));
+        for (const auto *invalid:{"ring","ask","decline","requestAudio","requestVideo","mute","end"})
+            session.act(invalid);
+        offer(id,"chooseCall");
+        reply(b,"chooseCall");
+        session.receive({{"key",id},{"stage","chooseCall"},{"contact","private"}});
+        for (const auto *invalid:{"asking","review","request","incomingBoth","reviewVideo","waitingControls","liveVideo"})
+            reply(id,invalid);
+        CHECK(state("waitingCall") && sent.isEmpty());
+        reply(id,"chooseCall");
+        CHECK(state("chooseCall") && sent.isEmpty());
+        session.act("requestAudio");
+        CHECK(take(id,"requestAudio"));
+        reply(id,"reviewAudio");
+        CHECK(state("reviewAudio"));
+        reply(id,"closed");
+        CHECK(state("closed") && sent.isEmpty());
+    }
 
     // A reviewed request must wait for a separate control approval, on
     // two distinct polls. The TV keeps the same private pipe key.
@@ -133,6 +185,7 @@ int main(int argc,char **argv) {
         CHECK(sent.isEmpty() && take(id,"poll",2500));
         session.act(action);
         session.act(video ? "requestAudio" : "requestVideo");
+        reply(id,"waitingCall");
         reply(id,review);
         reply(id,"liveVideo");
         CHECK(sent.isEmpty() && state("chooseCall",true));

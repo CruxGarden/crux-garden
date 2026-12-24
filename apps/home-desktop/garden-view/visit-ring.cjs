@@ -42,12 +42,20 @@ function rings(post, active, idle) {
     if (active.has(id)) return [409];
     const current = pending.get(id);
     if (deciding && (!current || review !== current.review)) return [410];
+    let accepting;
     if (current) {
       if (!deciding) return [409];
-      discard(id);
+      const expired =
+        Date.now() >= current.expires || performance.now() >= current.until;
+      // Consume the review once. Only keep a TV that actually asked the
+      // owner to accept, and only until both signed receipts arrive.
+      if (action === 'accept' && !expired && current.screen?.keeping?.()) {
+        accepting = current.screen;
+        clearTimeout(current.timer);
+        pending.delete(id);
+      } else discard(id);
       if (action === 'dismiss') return [200, { dismissed: true }];
-      if (Date.now() >= current.expires || performance.now() >= current.until)
-        return [410];
+      if (expired) return [410];
     }
     const controller = new AbortController();
 
@@ -177,12 +185,17 @@ function rings(post, active, idle) {
       // Never exchange connection codes on an abandoned invitation.
       await prove('receipt', 'received', ['received']);
       checkLive();
-      return [200, { attempt, side }];
+      // Private response only. No local screen identifier goes to the
+      // rendezvous, the other Home or the signed transcript.
+      const choice = outgoingTV ? screen : accepting;
+      const nextId = choice?.keeping?.() ? choice.retain() : undefined;
+      return [200, { attempt, side, ...(nextId && { nextId }) }];
     } catch {
       controller.abort();
       return [502];
     } finally {
       clearTimeout(timer);
+      accepting?.close();
       if (screen && pending.get(id)?.screen !== screen) screen.close();
       if (active.get(id) === controller) active.delete(id);
     }

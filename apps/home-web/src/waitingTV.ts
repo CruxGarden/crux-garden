@@ -8,14 +8,16 @@ export function releaseTV(token: string, id: string) {
   ).catch(() => {});
 }
 
-// The call request has been consumed. Keep only the new waiting link
-// alive. Only a click on the connected call can give its ID to controls.
+// A signed visit and a call request each issue a different waiting ID.
+// Only a private click on the next screen can consume that link.
 export function waitForTV(
   token: string,
   id: string,
   current: () => boolean,
   ended: () => void,
+  expected: 'waitingControls' | 'waitingCall' = 'waitingControls',
 ) {
+  const lifetime = expected === 'waitingCall' ? 120000 : 60000;
   const controller = new AbortController();
   const { signal } = controller;
   const start = Date.now();
@@ -28,8 +30,8 @@ export function waitForTV(
       !signal.aborted &&
       current() &&
       !document.hidden &&
-      Date.now() - start < 60000 &&
-      performance.now() - clock < 60000 &&
+      Date.now() - start < lifetime &&
+      performance.now() - clock < lifetime &&
       Date.now() - last < 8000 &&
       performance.now() - tick < 8000
     );
@@ -55,7 +57,7 @@ export function waitForTV(
         { op: 'tvLink', action: 'sync', id },
         AbortSignal.any([signal, AbortSignal.timeout(4000)]),
       );
-      if (!valid() || state !== 'waitingControls') return stop();
+      if (!valid() || state !== expected) return stop();
       last = sent;
       tick = when;
       timer = window.setTimeout(sync, 1000);
@@ -63,7 +65,7 @@ export function waitForTV(
       stop();
     }
   }
-  const expiry = window.setTimeout(stop, 60000);
+  const expiry = window.setTimeout(stop, lifetime);
   window.addEventListener('pagehide', stop, { signal });
   document.addEventListener(
     'visibilitychange',

@@ -1,3 +1,4 @@
+import { releaseTV, waitForTV, type WaitingTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { VisitScreen, openScreen, isOpen, type Display } from './CallScreen';
 import { useState, useEffect, useRef } from 'react';
@@ -196,6 +197,7 @@ export class ContactSession {
 }
 
 export type Arrival = { attempt: string; side: 0 | 1 };
+export type VisitTV = (current: () => boolean, ended: () => void) => WaitingTV;
 type Review = { review: string; expires: number };
 type Choice = 'ask' | 'wait' | 'accept' | 'decline';
 
@@ -215,7 +217,7 @@ export function VisitRequest({
   busy: (active: boolean) => void;
   display?: Display;
   setDisplay: (display?: Display) => void;
-  connect: (arrival: Arrival) => void;
+  connect: (arrival: Arrival, tv?: VisitTV) => void;
   canStart: () => boolean;
 }) {
   const current = useRef<AbortController | null>(null);
@@ -238,8 +240,23 @@ export function VisitRequest({
   const [native, setNative] = useState<'available' | 'selected' | 'tv'>();
   const [ringing, setRinging] = useState(false);
   const [linkBusy, working] = useState(false);
+  const [keep, setKeep] = useState(false);
+  const optedTV = useRef<string | undefined>(undefined);
+  const keepOption = (
+    <label>
+      <input
+        type="checkbox"
+        checked={keep}
+        disabled={linkBusy}
+        onChange={(event) => setKeep(event.target.checked)}
+      />
+      Keep TV linked for this visit
+    </label>
+  );
   const operation = useRef<AbortController | null>(null);
   function clearLink() {
+    optedTV.current = undefined;
+    setKeep(false);
     operation.current?.abort();
     operation.current = null;
     setLink('');
@@ -258,6 +275,7 @@ export function VisitRequest({
     if (!id || linkBusy || operation.current) return;
     const controller = new AbortController();
     operation.current = controller;
+    if (action === 'tv' && keep) optedTV.current = screen;
     const { signal } = controller;
     working(true);
     try {
@@ -272,7 +290,12 @@ export function VisitRequest({
           }>(
             token,
             action === 'tv'
-              ? { op: 'tvVisit', waitId: id, id: screen }
+              ? {
+                  op: 'tvVisit',
+                  waitId: id,
+                  id: screen,
+                  ...(keep && { keep: true }),
+                }
               : { op: 'display', waitId: id, action },
             signal,
           );
@@ -483,6 +506,14 @@ export function VisitRequest({
       action === 'wait' || separateTV
         ? crypto.randomUUID().replaceAll('-', '')
         : undefined;
+    // Accept ends the incoming display. Remember only the TV the owner
+    // opted into for this particular request, before clearing the form.
+    const kept =
+      action === 'accept'
+        ? optedTV.current
+        : separateTV === 'tv' && keep
+          ? screen
+          : undefined;
     identify(id);
     clearLink();
     const controller = new AbortController();
@@ -492,7 +523,9 @@ export function VisitRequest({
     show(undefined);
     tell('');
     try {
-      const response = request<Review | Arrival | { declined: true }>(
+      const response = request<
+        Review | (Arrival & { nextId?: string }) | { declined: true }
+      >(
         token,
         {
           op: 'ring',
@@ -506,7 +539,17 @@ export function VisitRequest({
       );
       if (separateTV && id) void linkTV(separateTV, id, screen);
       const result = await response;
-      if (controller.signal.aborted) return;
+      const nextId =
+        'nextId' in result &&
+        typeof result.nextId === 'string' &&
+        /^[0-9a-f]{32}$/.test(result.nextId) &&
+        result.nextId !== kept
+          ? result.nextId
+          : undefined;
+      if (controller.signal.aborted) {
+        if (nextId) releaseTV(token, nextId);
+        return;
+      }
       // The TV can disappear without pagehide just before the signed reply.
       // Check now, before starting a peer, even if the monitor has not run.
       if (action === 'ask' && display && !isOpen(display))
@@ -519,8 +562,16 @@ export function VisitRequest({
       } else if ('declined' in result) {
         stop('Visit declined.');
       } else {
+        // Never pass a private TV ID into ContactSession or the peer.
+        let wait: VisitTV | undefined;
+        if (nextId) {
+          if (kept && !document.hidden)
+            wait = (current, ended) =>
+              waitForTV(token, nextId, current, ended, 'waitingCall');
+          else releaseTV(token, nextId);
+        }
         stop('');
-        connect(result);
+        connect({ attempt: result.attempt, side: result.side }, wait);
       }
     } catch {
       if (!controller.signal.aborted)
@@ -751,6 +802,7 @@ export function VisitRequest({
                     >
                       Use Home app
                     </button>
+                    {keepOption}
                   </VisitLink>
                 )}
                 <p>
@@ -813,6 +865,7 @@ export function VisitRequest({
             <button onClick={() => void choose('ask', 'home')}>
               Use Home app
             </button>
+            {keepOption}
           </VisitLink>
         )}
         <button onClick={() => void choose('ask', 'link')}>

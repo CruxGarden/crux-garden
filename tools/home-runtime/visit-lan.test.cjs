@@ -116,6 +116,148 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  // Drive the signed request lifecycle directly to test both clocks and
+  // intentionally stale owners. The browser test exercises the real receipt.
+  async function ringTV(t, incoming = false, keep = true) {
+    // Match build.mjs resolution for node-forge without changing NODE_PATH.
+    const dir = fs.mkdtempSync(join(tmpdir(), 'visit-screen-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const outfile = join(dir, 'display.cjs');
+    require('esbuild').buildSync({
+      platform: 'node',
+      bundle: true,
+      outfile,
+      nodePaths: [join(__dirname, 'node_modules')],
+      entryPoints: [
+        require.resolve('../../apps/home-desktop/garden-view/visit-display.cjs'),
+      ],
+    });
+    const { visitDisplays } = require(outfile);
+    const personal = visitDisplays(
+      () => assert.fail('Unexpected private display'),
+      true,
+    );
+    t.after(() => personal.close());
+    const tv = await sharedTV(t);
+    const id = nonce(),
+      waitId = nonce();
+    const owner = (action, extra = {}) =>
+      personal.screen({ op: 'tvLink', id, action, ...extra });
+    const [status, { address }] = await owner('start', { host });
+    assert.equal(status, 200);
+    const setup = await tv.enter(address);
+    await next(async () => (await owner('sync'))[1].state === 'compare');
+    assert.equal(owner('approve', { code: setup.code })[0], 200);
+    const controller = new AbortController();
+    const wait = personal.begin(
+      waitId,
+      Date.now() + 60000,
+      incoming ? undefined : controller,
+    );
+    t.after(() => wait.close());
+    const connect = { op: 'tvVisit', id, waitId };
+    for (const bad of [false, 'true', 1, null])
+      assert.equal(personal.owner({ ...connect, keep: bad })[0], 400);
+    assert.equal(
+      personal.owner({ ...connect, ...(keep && { keep: true }) })[0],
+      200,
+    );
+    const remote = await tv.offer(incoming ? 'waiting' : 'prepared');
+    assert.equal(wait.retain(), undefined);
+    if (incoming) {
+      wait.ready(Date.now() + 30000);
+      assert.equal(await remote('poll'), 'request');
+      assert.equal(wait.keeping(), false);
+      assert.equal(await remote('ask'), 'review');
+    } else {
+      const result = wait.waitForRing(controller.signal);
+      assert.equal(await remote('ring'), 'asking');
+      await result;
+    }
+    assert.equal(wait.keeping(), keep);
+    return { remote, owner, wait, closed: tv.closed };
+  }
+  test('normal ring closes after receipt without an explicit hold', async (t) => {
+    const { wait, closed } = await ringTV(t, false, false);
+    assert.equal(wait.retain(), undefined);
+    wait.close();
+    await closed();
+  });
+  for (const incoming of [false, true])
+    test(
+      'only allow a fresh call choice on the retained ' +
+        (incoming ? 'receiving' : 'ringing') +
+        ' TV',
+      async (t) => {
+        const { remote, owner, wait, closed } = await ringTV(t, incoming);
+        const id = wait.retain();
+        assert.match(id, /^[0-9a-f]{32}$/);
+        assert.equal(wait.retain(), undefined);
+        wait.close();
+        assert.equal(owner('stop')[0], 410);
+        assert.deepEqual(owner('sync', { id }), [
+          200,
+          { state: 'waitingCall' },
+        ]);
+        assert.equal(
+          owner('start', {
+            id,
+            op: 'tvControl',
+            video: false,
+            muted: false,
+          })[0],
+          409,
+        );
+        assert.equal(owner('incomingBoth', { op: 'tvRequest', id })[0], 409);
+        assert.equal(owner('start', { op: 'tvPlayback', id })[0], 403);
+        if (incoming) assert.equal(await remote('poll'), 'waitingCall');
+        const request = { op: 'tvRequest', id };
+        assert.equal(owner('start', request)[0], 200);
+        if (!incoming) assert.equal(await remote('poll'), 'waitingCall');
+        assert.equal(await remote('poll'), 'chooseCall');
+        assert.equal(await remote('requestAudio'), 'reviewAudio');
+        const [status, ack] = owner('keepAudio', request);
+        assert.equal(status, 200);
+        assert.equal(owner('stop', { id })[0], 410);
+        assert.equal(await remote('poll'), 'waitingControls');
+        assert.equal(
+          owner('start', {
+            id: ack.nextId,
+            op: 'tvControl',
+            muted: true,
+            video: false,
+          })[0],
+          200,
+        );
+        assert.equal(await remote('poll'), 'muted');
+        assert.equal(owner('stop', { id: ack.nextId })[0], 200);
+        await closed();
+      },
+    );
+  test('a fresh call request is denied after Back from waitingCall', async (t) => {
+    const { remote, owner, wait } = await ringTV(t);
+    const id = wait.retain();
+    wait.close();
+    assert.equal(await remote('poll'), 'waitingCall');
+    assert.equal(await remote('leave'), 'closed');
+    await next(() => owner('sync', { id })[0] === 410);
+    assert.equal(owner('start', { id, op: 'tvRequest' })[0], 410);
+  });
+  test('two minutes is absolute even with both screens checking in', async (t) => {
+    const { remote, owner, wait, closed } = await ringTV(t, true);
+    const id = wait.retain();
+    wait.close();
+    let clock = Date.now();
+    t.mock.method(Date, 'now', () => clock);
+    for (let i = 0; i < 17; i++) {
+      clock += 7000;
+      assert.equal(await remote('poll'), 'waitingCall');
+      assert.equal(owner('sync', { id })[0], 200);
+    }
+    clock += 1100;
+    assert.equal(owner('start', { id, op: 'tvRequest' })[0], 410);
+    await closed();
+  });
   async function hold(t, video = false) {
     const screen = await fixture(t);
     const { send, setup, offer } = screen;

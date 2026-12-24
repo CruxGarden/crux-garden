@@ -16,6 +16,7 @@ import {
   ContactSession,
   VisitRequest,
   type Arrival,
+  type VisitTV,
   MeetingSetup,
   SaveContact,
   VisitContacts,
@@ -28,6 +29,7 @@ import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
 import { FamilyConnection, loadPass, type RelayPass } from './FamilyConnection';
+import type { WaitingTV } from './waitingTV';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -118,6 +120,8 @@ export function Visit({
   const [contactState, setContactState] = useState<ContactState>();
   const [pass, choosePass] = useState<RelayPass>();
   const setupRequest = useRef<AbortController | undefined>(undefined);
+  const [waitingTV, setWaitingTV] = useState<WaitingTV>();
+  useLayoutEffect(() => () => setupRequest.current?.abort(), [token]);
   const [directOnly, setDirectOnly] = useState(false);
   const [helper, setHelper] = useState('');
   function changeDirect(enabled: boolean) {
@@ -221,9 +225,30 @@ export function Visit({
     }
     return relay;
   }
-  async function start(code?: string, meeting = false, arrival?: Arrival) {
+  async function start(
+    code?: string,
+    meeting = false,
+    arrival?: Arrival,
+    keepTV?: VisitTV,
+  ) {
+    setupRequest.current?.abort();
+    const request = new AbortController();
+    setupRequest.current = request;
+    // The private link belongs to this attempt, including any relay
+    // setup and number checks. Only a connected peer can offer its use.
+    if (arrival && keepTV) {
+      const link = keepTV(
+        () => setupRequest.current === request && !request.signal.aborted,
+        () => {
+          request.signal.removeEventListener('abort', link.stop);
+          setWaitingTV((current) => (current === link ? undefined : current));
+        },
+      );
+      request.signal.addEventListener('abort', link.stop, { once: true });
+      setWaitingTV(link);
+    }
     let relay = relaySelection();
-    if (relay === null) return;
+    if (relay === null) return request.abort();
     enableRelay(false);
     announce('');
     showRoute('');
@@ -234,9 +259,6 @@ export function Visit({
     fail(false);
     set({ state: 'preparing' });
     choosePass(undefined);
-    setupRequest.current?.abort();
-    const request = new AbortController();
-    setupRequest.current = request;
     if (
       (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
       token &&
@@ -253,13 +275,14 @@ export function Visit({
             value:
               'Family connection unavailable. Check the saved pass or ask your family for a new one.',
           });
-        return;
+        return request.abort();
       }
     }
     try {
       const active = new GardenPeer(
         (next) => {
           if (peer.current !== active) return;
+          if (next.state === 'error') request.abort();
           if (next.state === 'message') append(false, next.value);
           else if (next.state === 'receipt') acknowledge(next.sequence);
           else set(next);
@@ -276,6 +299,7 @@ export function Visit({
       if (meeting) void active.meet();
       else void active.start(code);
     } catch {
+      request.abort();
       set({
         state: 'error',
         value: 'Use a browser with WebRTC to visit another Garden.',
@@ -511,7 +535,7 @@ export function Visit({
                 display={display}
                 setDisplay={setDisplay}
                 canStart={() => relaySelection() !== null}
-                connect={(arrival) => start(undefined, true, arrival)}
+                connect={(arrival, tv) => start(undefined, true, arrival, tv)}
               />
             )}
           {!requesting && (
@@ -730,6 +754,7 @@ export function Visit({
         <PeerCall
           interruption={interruption}
           saved={!!selected && !!token}
+          waitingTV={waitingTV}
           controlToken={selected?.nativeDisplay ? token : undefined}
           display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}

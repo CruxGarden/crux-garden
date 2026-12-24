@@ -39,6 +39,13 @@ function visitDisplays(offerDisplay, test = false) {
       until: performance.now() + (caller ? 60000 : 300000),
     };
     waits.set(waitId, entry);
+    const keeping = () =>
+      Boolean(
+        waits.get(waitId) === entry &&
+        live(entry) &&
+        entry.display?.keep &&
+        entry.display.choice === (entry.caller ? 'ring' : 'ask'),
+      );
     return {
       live: () => live(entry),
       waitForRing(signal) {
@@ -59,6 +66,13 @@ function visitDisplays(offerDisplay, test = false) {
         entry.expires = expires;
         entry.until = Math.min(entry.until, performance.now() + 30000);
         entry.ready = true;
+      },
+      keeping,
+      retain() {
+        if (!keeping()) return;
+        const nextId = lan.retain(entry.display.lan);
+        if (nextId) entry.display = undefined;
+        return nextId;
       },
       declined: () => entry.declined === true,
       close() {
@@ -85,13 +99,17 @@ function visitDisplays(offerDisplay, test = false) {
       const entry = waits.get(waitId);
       if (
         !lan ||
-        Object.keys(input).length !== 3 ||
+        Object.keys(input).length !== (input.keep === true ? 4 : 3) ||
         typeof input.id !== 'string'
       )
         return [400];
       if (!live(entry)) return [410];
       if (entry.ready || entry.display) return [409];
-      const display = { lan: input.id, ticket: nonce() };
+      const display = {
+        lan: input.id,
+        ticket: nonce(),
+        keep: input.keep === true,
+      };
       const attached = lan.attach(
         input.id,
         entry.caller ? 'prepared' : 'waiting',

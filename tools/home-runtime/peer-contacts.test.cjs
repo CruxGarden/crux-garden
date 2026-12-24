@@ -2145,6 +2145,94 @@ test(
                 }
                 await checkStage(last, 'closed');
                 assert.equal(offers.shift()?.stage, 'closed');
+
+                // Return for a new, signed visit between these same two
+                // private Homes. Link two independent TVs before ringing.
+                await button(a, 'Leave visit').click();
+                await b.keyboard.press('Escape');
+                for(const [i,page] of [a,b].entries()){
+                  await page.getByRole('button',{name:'Visit',exact:true}).click();
+                  await button(page, 'Saved contacts').click();
+                  await button(page, labels[i]).click();
+                }
+                const callerTV=await require('./visit-lan.test.cjs').sharedTV(t);
+                const otherTV=await require('./visit-lan.test.cjs').sharedTV(t);
+                await a.getByText('Use another screen',{exact:true}).click();
+                await button(b,'Allow one request').click();
+                await b.getByText('Visit on a TV',{exact:true}).click();
+                for(const page of [a,b]){
+                  const keep=page.getByLabel('Keep TV linked for this visit');
+                  assert.equal(await keep.isChecked(),false);
+                  await keep.check();
+                }
+                const ring=await linkTV(a,callerTV,'prepared');
+                const answer=await linkTV(b,otherTV,'waiting');
+                assert.equal(await ring('ring'),'asking');
+                await button(b,'Accept visit').waitFor();
+                assert.equal(await answer('poll'),'request');
+                assert.equal(await answer('ask'),'review');
+                await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
+                await button(b,'Accept visit').click();
+                const allow='Allow linked TV call request';
+                for (const [page,remote] of [[a,ring],[b,answer]]){
+                  await button(page,'Numbers match').waitFor({timeout:32000});
+                  assert.equal(await button(page,allow).count(),0);
+                  assert.equal(await remote('poll'),'waitingCall');
+                }
+                assert.equal(await a.locator('.visit-number').innerText(),await b.locator('.visit-number').innerText());
+                for (const page of [a,b]) await button(page,'Numbers match').click();
+                for (const page of [a,b]){
+                  await button(page,allow).waitFor();
+                  assert.equal(await page.evaluate(()=>window.pc.getSenders().some(s=>s.track)),false);
+                }
+                linkedStages.push(await ring('poll'),await answer('poll'));
+                assert.deepEqual(linkedStages.slice(-2),['waitingCall','waitingCall']);
+                await button(b,'Disconnect TV').click();
+                await otherTV.closed();
+                await button(a,allow).click();
+                await button(a,'Cancel request').waitFor();
+                for(let i=0;i<40;i++){
+                  const stage=await ring('poll');
+                  if(stage==='chooseCall')break;
+                  assert.equal(stage,'waitingCall');
+                  await new Promise(r=>setTimeout(r,50));
+                }
+                linkedStages.push(await ring('poll'));
+                assert.equal(linkedStages.at(-1),'chooseCall');
+                assert.equal(await ring('requestAudio'),'reviewAudio');
+                await button(a,'Start audio call').waitFor();
+                const stay=a.getByLabel('Keep this TV linked for this call');
+                assert.equal(await stay.isChecked(),false);
+                assert.equal(await button(b,'Accept').count(),0);
+                await stay.check();
+                await button(a,'Start audio call').click();
+                await button(b,'Accept').waitFor();
+                assert.equal(await ring('poll'),'waitingControls');
+                await button(b,'Accept').click();
+                await button(a,'Allow linked TV controls').waitFor();
+                assert.equal(await ring('poll'),'waitingControls');
+                await button(a,'Allow linked TV controls').click();
+                await a.getByText('Home app controls on',{exact:true}).waitFor();
+                linkedStages.push(await ring('poll'));
+                assert.equal(linkedStages.at(-1),'live');
+                assert.equal(callerTV.status.length,0);
+                assert.equal(await ring('mute'),'muting');
+                await button(a,'Unmute').waitFor();
+                for(let i=0;i<40;i++){
+                  const state=await ring('poll');
+                  if(state==='muted')break;
+                  assert.equal(state,'muting');
+                  await new Promise(r=>setTimeout(r,50));
+                }
+                assert.equal(await ring('poll'),'muted');
+                assert.equal(await ring('leave'),'closed');
+                await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
+                await button(b,'End call').click();
+                for(const page of [a,b]){
+                  await button(page,'Audio call').waitFor();
+                  await page.getByLabel('Visit message',{exact:true}).waitFor();
+                  assert.equal(await page.evaluate(()=>window.pc.getSenders().some(s=>s.track)),false);
+                }
               }
               t.diagnostic(
                 'VISIT_SCREEN ' +

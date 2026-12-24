@@ -51,6 +51,140 @@ test('two personal owners complete a signed visit request under the installed No
   assert.equal(result, 200);
   assert.equal(sent.attempt, accepted.attempt);
   assert.notEqual(sent.side, accepted.side);
+  for (const result of [sent, accepted])
+    assert.deepEqual(Object.keys(result).sort(), ['attempt', 'side']);
+});
+
+// Use real signing and verification on both Homes. Pair their opaque posts
+// in memory so we can interrupt the receipt after both decisions succeeded.
+async function linkedRing(t, scenario) {
+  const { rings } = require('./visit-ring.cjs');
+  const rooms = new Map();
+  const connection = new AbortController();
+  const events = [[], []];
+  if (scenario === 'expired' || scenario === 'review expired')
+    t.mock.timers.enable({ apis: ['Date'], now: 1780000000000 });
+  function post(room, side, data, signal) {
+    const peer = rooms.get(room);
+    if (!peer)
+      return new Promise((resolve, reject) => {
+        rooms.set(room, { side, data, resolve });
+        signal.addEventListener('abort', () => reject(Error()), { once: true });
+      });
+    if (peer.side === side) throw Error('Expected the other Home');
+    // The four exchanges are hello, intent, decision and receipt.
+    if (rooms.size === 4) {
+      for (const log of events) log.push('receipt');
+      if (scenario === 'aborted') connection.abort();
+      if (scenario === 'expired') t.mock.timers.tick(90000);
+      if (scenario === 'invalid') {
+        // A Home's own signature is not its peer's acknowledgement.
+        peer.resolve(peer.data);
+        return data;
+      }
+    }
+    peer.resolve(data);
+    return peer.data;
+  }
+  const keys = events.map(() =>
+    generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }),
+  );
+  function home(i) {
+    const requests = rings(post, new Map(), Symbol('idle'));
+    const id = randomBytes(16).toString('hex');
+    const waitId = randomBytes(16).toString('hex');
+    const nextId = randomBytes(16).toString('hex');
+    const screen = {
+      ready() {},
+      waitForRing: () => Date.now() + 90000,
+      live: () => true,
+      keeping: () => i === 0 || scenario !== 'opt out',
+      declined: () => scenario === 'TV decline',
+      retain() {
+        events[i].push('retain');
+        if (screen.keeping() && scenario !== 'lost') return nextId;
+      },
+      close: () => events[i].push('close'),
+    };
+    const run = (action, review) =>
+      requests.ring(
+        { own: keys[i], peer: keys[1 - i].x },
+        { op: 'ring', id, action, ...(review ? { review } : { waitId }) },
+        connection.signal,
+        { begin: () => screen },
+      );
+    return { run, nextId };
+  }
+  const caller = home(0);
+  const receiver = home(1);
+  const asking = caller.run('ask');
+  const [status, request] = await receiver.run('wait');
+  assert.equal(status, 200);
+  assert.deepEqual(events, [[], []]);
+  if (scenario === 'review expired') t.mock.timers.tick(30000);
+  const action = scenario === 'owner decline' ? 'decline' : 'accept';
+  const answer = await receiver.run(action, request.review);
+  if (scenario === 'review expired') connection.abort();
+  return {
+    replies: [await asking, answer],
+    nextIds: [caller.nextId, receiver.nextId],
+    events,
+  };
+}
+
+test('only a signed visit receipt can carry either TV into the next call request', async (t) => {
+  const { replies, nextIds, events } = await linkedRing(t, 'keep');
+  const { attempt, side } = replies[0][1];
+  assert.match(attempt, /^[a-f0-9]{64}$/);
+  for (const i of [0, 1]) {
+    assert.deepEqual(events[i], ['receipt', 'retain', 'close']);
+    assert.deepEqual(replies[i], [
+      200,
+      { attempt, side: i ? 1 - side : side, nextId: nextIds[i] },
+    ]);
+  }
+});
+
+for (const scenario of ['owner decline', 'TV decline'])
+  test(scenario + ' closes both visit screens without retaining them', async (t) => {
+    const { replies, events } = await linkedRing(t, scenario);
+    for (const i of [0, 1]) {
+      assert.deepEqual(replies[i], [200, { declined: true }]);
+      assert.deepEqual(events[i], ['close']);
+    }
+  });
+
+for (const scenario of ['aborted', 'invalid', 'expired'])
+  test('an ' + scenario + ' receipt cannot retain a visit screen', async (t) => {
+    const { replies, events } = await linkedRing(t, scenario);
+    for (const i of [0, 1]) {
+      assert.deepEqual(replies[i], [502]);
+      assert.deepEqual(events[i], ['receipt', 'close']);
+    }
+  });
+
+test('expired owner review cannot retain a screen or sign a decision', async (t) => {
+  const { replies, events } = await linkedRing(t, 'review expired');
+  assert.deepEqual(replies, [[502], [410]]);
+  assert.deepEqual(events, [['close'], ['close']]);
+});
+
+test('the receiving owner can opt out independently of the caller', async (t) => {
+  const { replies, nextIds, events } = await linkedRing(t, 'opt out');
+  assert.equal(replies[0][1].nextId, nextIds[0]);
+  assert.deepEqual(events[0], ['receipt', 'retain', 'close']);
+  assert.deepEqual(events[1], ['close', 'receipt']);
+  assert.equal(replies[1][0], 200);
+  assert.deepEqual(Object.keys(replies[1][1]).sort(), ['attempt', 'side']);
+});
+
+test('losing an opted-in display at receipt leaves the visit unlinked', async (t) => {
+  const { replies, events } = await linkedRing(t, 'lost');
+  for (const [status, result] of replies) {
+    assert.equal(status, 200);
+    assert.deepEqual(Object.keys(result).sort(), ['attempt', 'side']);
+  }
+  for (const log of events) assert.deepEqual(log, ['receipt', 'retain', 'close']);
 });
 
 test('family signaling refuses redirects and oversized or incomplete replies', async (t) => {

@@ -157,6 +157,9 @@ private:
     bool validReply(const QString &next) const {
         if (pending=="poll") {
             if (next==phase) return true;
+            // Accepting a visit and allowing a call request are separate decisions.
+            if (phase=="asking" || phase=="review") return next=="waitingCall";
+            if (phase=="waitingCall") return next=="chooseCall";
             // Request approval alone never permits a live call action.
             if (phase=="reviewAudio" || phase=="reviewVideo") return next=="waitingControls";
             if (phase=="waitingControls") return audioStage(next) || (waitingForVideo && videoStage(next));

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { releaseTV, waitForTV } from './waitingTV';
+import { releaseTV, waitForTV, type WaitingTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 
@@ -11,11 +11,13 @@ type Phase = 'idle' | 'starting' | 'linked' | Kind | 'confirming' | 'lost';
 // the private screen may ring or answer. No media is acquired here.
 export function HomeCallRequest({
   token,
+  waiting,
   approve,
   incoming,
   decline,
 }: {
   token: string;
+  waiting?: WaitingTV;
   approve: (
     kind: Kind,
     nextId: string | undefined,
@@ -24,6 +26,7 @@ export function HomeCallRequest({
   incoming?: Incoming;
   decline: () => void;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
   const [tv, setTV] = useState(false);
   const [keep, setKeep] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -167,8 +170,10 @@ export function HomeCallRequest({
   }
 
   const kind = phase === 'audio' || phase === 'video' ? phase : undefined;
-  return (
+  const request = (
     <details
+      ref={details}
+      hidden={!!waiting}
       onToggle={(event) => {
         if (!event.currentTarget.open) lease.current?.stop();
       }}
@@ -254,5 +259,32 @@ export function HomeCallRequest({
         </>
       )}
     </details>
+  );
+  return (
+    <>
+      {waiting && !incoming && (
+        <div>
+          <p>
+            Let the linked TV request one call. You still approve the call here.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (lease.current || !details.current) return;
+              const id = waiting.take();
+              if (!id) return;
+              details.current.open = true;
+              start(id);
+            }}
+          >
+            Allow linked TV call request
+          </button>
+          <button type="button" onClick={waiting.stop}>
+            Disconnect TV
+          </button>
+        </div>
+      )}
+      {request}
+    </>
   );
 }

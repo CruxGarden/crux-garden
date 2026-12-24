@@ -8,6 +8,7 @@ declare const __TV_PROBE__: boolean;
 
 type Link = {
   saved?: boolean;
+  waitingTV?: WaitingTV;
   controlToken?: string;
   display?: Display;
   tv?: boolean;
@@ -85,6 +86,7 @@ export function PeerCall({
   tv,
   interruption,
   saved,
+  waitingTV,
   controlToken,
   display,
   supportsVoiceOnly,
@@ -157,6 +159,7 @@ export function PeerCall({
 
   function ring(kind: Call['kind'], incomingId?: string) {
     if (current.current) return;
+    waitingTV?.stop();
     const id = incomingId ?? crypto.randomUUID();
     if (!incomingId && !send(kind, id)) {
       setNotice('Couldn’t reach the other Garden.');
@@ -348,7 +351,10 @@ export function PeerCall({
           finish(action === 'decline' ? 'Call declined.' : 'Call ended.', '');
       }
     }
-    const disconnect = () => finish('Call ended.');
+    const disconnect = () => {
+      waitingTV?.stop();
+      finish('Call ended.');
+    };
     channel.addEventListener('message', receive);
     channel.addEventListener('close', disconnect);
     channel.addEventListener('error', disconnect);
@@ -650,6 +656,7 @@ export function PeerCall({
                   call ? 'incoming-' + call.attempt : 'idle-' + attempts.current
                 }
                 token={controlToken}
+                waiting={call ? undefined : waitingTV}
                 incoming={
                   !call
                     ? undefined
@@ -689,7 +696,7 @@ export function PeerCall({
                 }}
               />
             )}
-          {saved && !call && !prepared && (
+          {saved && !waitingTV && !call && !prepared && (
             <details>
               <summary>Call on a TV</summary>
               <p>
