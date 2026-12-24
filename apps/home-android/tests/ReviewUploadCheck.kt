@@ -77,6 +77,7 @@ private fun manualRefresh() {
         check(timers.size == 1) { "No permission check during ${grant.path} refresh" }
         timers.removeAt(0).run()
         check(visible) { "A state change under the same grant ended a refresh" }
+        if (grant is PendingGrant.Devices) check(grant.interruption == null)
         denied = true
         timers.removeAt(0).run()
         check(!visible && timers.isEmpty())
@@ -138,36 +139,50 @@ private fun pendingAccess() {
     check(calendar.observe(null, { error("A permission check cannot use a schedule") }, null) == true)
     check(calendar.observe(403, null, null) == false)
     val until = 1_800_000_000_000L
-    val review = PendingGrant.Devices(until, "shown", writing = false)
-    val write = PendingGrant.Devices(until, "shown", writing = true)
     val status = mapOf("connected" to true, "until" to until, "revision" to "shown")
     val updated = status + ("revision" to "updated")
-    for (grant in listOf(review, write)) {
+    for (writing in listOf(false, true)) {
+        fun newGrant() = PendingGrant.Devices(until, "shown", writing)
+        val grant = newGrant()
         check(grant.path == "/api/lights" && grant.op == "status")
         // Hold the connection until the worker sees Home's response, but
         // do not run any UI callback before the upload resumes.
-        fun blocked(code: Int?, reply: Map<String, Any>?) {
+        fun blocked(code: Int?, reply: Map<String, Any>?, changed: Boolean = false) {
+            val pending = newGrant()
             val upload = ReviewUpload(until) { until - 1 }
             val output = ByteArrayOutputStream()
             val result = runCatching {
                 upload.send(byteArrayOf(1)) {
-                    check(grant.observe(code, reply?.let { it::get }, upload) == false)
+                    check(pending.observe(code, reply?.let { it::get }, upload) == false)
                     output
                 }
             }
             check(result.exceptionOrNull() is CancellationException && output.size() == 0)
-            check(!upload.claimed && grant.observe(null, updated::get, upload) == false)
+            // The upload may finish before the worker's UI callback runs.
+            check(!upload.claimed)
+            val reason = checkNotNull(pending.interruption)
+            check(reason.contains("Change unconfirmed") == writing)
+            check(reason.contains("Share devices") == !changed)
+            check(reason.contains("Devices changed. Refresh") == changed)
+            check(pending.observe(null, updated::get, upload) == false)
         }
         blocked(401, null)
         blocked(403, null)
         blocked(null, status + ("until" to until + 1))
         blocked(null, status + ("connected" to false))
-        blocked(null, updated)
+        blocked(null, updated, changed = true)
         val live = ReviewUpload(until) { until - 1 }
         check(grant.observe(500, null, live) == null)
         check(grant.observe(null, status::get, live) == true)
         live.send(byteArrayOf(1)) { ByteArrayOutputStream() }
-        check(grant.observe(null, updated::get, live) == (grant === write))
+        // A submitted write can itself change the revision. An in-flight
+        // Gyro review has no such effect and must be discarded.
+        check(grant.observe(null, updated::get, live) == writing)
+        if (writing) {
+            check(grant.interruption == null)
+            check(grant.observe(403, null, live) == false)
+            check(grant.interruption == grant.denied && live.claimed)
+        } else check(grant.interruption == "Devices changed. Refresh to review.")
     }
 
     // Hold the original request and drive the panel timer without sleeping.

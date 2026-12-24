@@ -564,7 +564,19 @@ test(
             );
           }, kind === 'Video');
         }
-        await button(a, 'Mute').click();
+        const media = a.locator('.peer-call [aria-label="Other Garden"]');
+        const original = await media.elementHandle();
+        await button(a, 'Focus call').click();
+        assert.equal(await a.locator('[role="log"]').isVisible(), false);
+        assert.equal(await a.locator(':focus').innerText(), 'Mute');
+        await a.keyboard.press('ArrowLeft');
+        assert.equal(await a.locator(':focus').innerText(), 'End call');
+        await a.keyboard.press('ArrowRight');
+        await a.keyboard.press('Enter');
+        await button(a, 'Unmute').waitFor();
+        await button(a, 'Show visit').click();
+        await a.getByRole('log').waitFor();
+        assert.ok(await original.evaluate((el) => el.isConnected && !el.paused));
         await button(a, 'Unmute').click();
         if (kind === 'Video') {
           // Check the codecs carrying real packets in each direction. Keep

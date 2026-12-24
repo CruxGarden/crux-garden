@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
+
 **December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
 
 **December 24 · [Private files between guests](apps/home-desktop/README.md#share-privately-during-group-chat).** Two guests in a group can select each other and share a file privately in their personal Home browsers. Both need a saved contact with Meet now. The organizer receives neither files nor filenames. TV games now recover from a missing launcher and iPhone distinguishes a changed light from lost access. Isolated checks only. No release.
@@ -1792,6 +1794,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Call controls](apps/home-web/src/PeerCall.tsx).** The personal browser and isolated TV trial now share a single-window call view. Use the D-pad to mute, pause your camera, switch to audio or hang up. The full personal visit comes back at hang-up, so keep using the [separate display](apps/home-desktop/README.md#show-a-call-on-a-connected-tv) for an audience. AC-garden-visits-2 stays open for the installed TV session. Next prove a call from a saved contact with an owner-approved invitation, a remote-only answer, safe cancellation and return to Home without exposing private data.
 
 **December 24 · Interrupted family videos.** The [repeatable test](tools/home-runtime/peer-video.test.cjs) uses two real Home services and fresh Chromium processes. Preserve progress with Save with recovery and resume with Continue from disk. Direct and family relay recovery passed locally. Still test physical file pickers, independent internet connections and slow storage. Power loss and automatic background resumption remain outside this result.
 

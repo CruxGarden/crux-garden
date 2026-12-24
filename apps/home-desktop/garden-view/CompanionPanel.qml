@@ -368,6 +368,13 @@ C.Popup {
     onSelectedGameChanged:coreIndex=0
     Connections {
         target:appHandoff
+        function onChanged() {
+            // A timed-out window switch leaves Resume focused for another
+            // attempt. Protect that OK again, even on an identical timeout.
+            if (panel.opened && !panel.resumeVisit && resumeButton.focus &&
+                    appHandoff.canResume && appHandoff.resumeProblem)
+                panel.resumeFocus=resumeButton
+        }
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
             const selectedId=panel.retryGameId || panel.titles[tvGames.currentIndex]?.id

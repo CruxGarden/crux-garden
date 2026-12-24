@@ -216,6 +216,7 @@ test(
     await hold(-1);
     await select(a, 'End call');
     await b.getByText('Call ended.').waitFor();
+    await b.getByRole('log').getByText('On the TV').waitFor();
     await select(b, 'Audio call');
     await a.getByText('Incoming audio call').waitFor();
     for (const page of [a, b])
@@ -257,6 +258,20 @@ test(
             ?.videoWidth > 0,
       );
     }
+    await b.setViewportSize({ width: 960, height: 540 });
+    for (const page of [a, b]) {
+      // The call should fill a TV without scrolling through messages to hang up.
+      assert.equal(await page.locator('[role="log"]').isVisible(), false);
+      const height = page.viewportSize().height;
+      const picture = await page.locator('video[aria-label="Other Garden"]').boundingBox();
+      assert.ok(picture.y >= 0 && picture.height >= height * 0.6);
+      const controls = await page.locator('.peer-call button:visible').all();
+      assert.equal(controls.length, 4);
+      for (const control of controls) {
+        const box = await control.boundingBox();
+        assert.ok(box.y >= picture.y + picture.height - 1 && box.y + box.height <= height);
+      }
+    }
     await select(a, 'Pause video');
     assert.equal(
       await a.evaluate(
@@ -265,11 +280,13 @@ test(
       false,
     );
     await select(a, 'Mute');
+    await a.getByText('Muted · Camera paused').waitFor();
     // A participant can release both cameras even after a temporary pause.
     await select(b, 'Switch to audio');
     for (const page of [a, b]) {
       await page.getByText('Audio call connected').waitFor();
       assert.equal(await page.locator('video').count(), 0);
+      assert.equal(await page.locator('[role="log"]').isVisible(), false);
       assert.deepEqual(
         await page.evaluate(() =>
           window.tracks

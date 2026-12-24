@@ -27,6 +27,7 @@ Item {
     property QtObject appHandoff:QtObject {
         property bool directRetro:true
         property string status:"ready"
+        signal changed()
         signal libraryReady(var games)
         property string client:""
         property bool canResume:false
@@ -34,6 +35,7 @@ Item {
         property string runningClient:""
         property string resumeProblem:""
         property int resumptions:0
+        property bool deferResume:false
         property int launches:0
         property bool deferLaunch:false
         property bool deferLibrary:false
@@ -126,7 +128,12 @@ Item {
             status="running"
         }
         function clear() { client=""; status="" }
-        function resume() { resumptions++; canResume=false }
+        function resume() {
+            resumptions++
+            if (deferResume) return
+            resumeProblem=""
+            canResume=false
+        }
         function exitClient(success=true) {
             const same=client===runningClient
             canResume=false
@@ -185,6 +192,7 @@ Item {
             root.launched=""
             root.installed=[]
             root.appHandoff.resumptions=0
+            root.appHandoff.deferResume=false
             root.appHandoff.launches=0
             root.appHandoff.deferLaunch=false
             root.appHandoff.deferLibrary=false
@@ -3270,6 +3278,9 @@ Item {
                 {tag:"Steam crash",id:"steam",area:"games",moves:3,crash:true},
                 {tag:"Jellyfin under dialog",id:"jellyfin",area:"films",covered:true},
                 {tag:"Steam title under dialog",id:"steam",area:"games",moves:3,title:true,covered:true,lost:true},
+                {tag:"Jellyfin Resume timed out",id:"jellyfin",area:"films",timeouts:1},
+                {tag:"Steam retry timed out",id:"steam",area:"games",moves:3,title:true,timeouts:2,lost:true},
+                {tag:"Resume retry accepted",id:"jellyfin",area:"music",timeouts:1,resume:true},
                 {tag:"Resume accepted",id:"jellyfin",area:"films",resume:true}
             ])
         }
@@ -3306,9 +3317,21 @@ Item {
             session.canResume=true
             root.active=true
             focused("companionResume")
+            const timeouts=data.timeouts || 0
+            for (let i=0;i<timeouts;i++) {
+                session.deferResume=true
+                keyClick(Qt.Key_Select)
+                compare(session.resumptions,i+1)
+                // The native focus helper notifies Home even if a second
+                // timeout produces the same message as the first.
+                session.resumeProblem="Couldn’t switch windows. Try again or quit the app to return."
+                session.changed()
+                focused("companionResume")
+                session.deferResume=false
+            }
             if (data.resume) {
                 keyClick(Qt.Key_Select)
-                compare(session.resumptions,1)
+                compare(session.resumptions,timeouts+1)
                 session.exitClient()
                 focused("companionOpen")
                 return
@@ -3327,7 +3350,7 @@ Item {
             wait(0)
             keyClick(Qt.Key_Select)
             compare(session.launches,1)
-            compare(session.resumptions,0)
+            compare(session.resumptions,timeouts)
             compare(session.installs,0)
             focused("companionStatus")
             fullyVisible("companionStatus")

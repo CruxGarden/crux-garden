@@ -41,11 +41,24 @@ internal sealed class PendingGrant(val path: String, val op: String) {
         }
     }
 
-    class Devices(val until: Long, val reviewed: String, val writing: Boolean) : PendingGrant("/api/lights", "status")
+    class Devices(val until: Long, val reviewed: String, val writing: Boolean) : PendingGrant("/api/lights", "status") {
+        private val prefix = if (writing) "Change unconfirmed. " else ""
+        val denied = prefix + "Share devices with this phone in Devices on Home."
+
+        // One grant check belongs to one pending request. Publish the reason
+        // before cancellation can deliver the original request's result.
+        @Volatile var interruption: String? = null
+            private set
+
+        fun interrupt(changed: Boolean) {
+            interruption = if (changed) prefix + "Devices changed. Refresh to review." else denied
+        }
+    }
 
     // Run on the permission worker. A stalled UI must not let a connection
     // open and send a request after Home has already denied it.
     fun observe(status: Int?, field: ((String) -> Any?)?, upload: ReviewUpload?): Boolean? {
+        var changed = false
         val allowed = when {
             status == 401 || status == 403 -> false
             field == null -> null // A transport error tells us nothing about permission.
@@ -54,13 +67,17 @@ internal sealed class PendingGrant(val path: String, val op: String) {
                 // A refresh can discover a changed light. A review or an
                 // unsent command still requires its exact device revision.
                 val refreshing = upload == null && !writing
-                field("connected") == true && field("until") == until &&
-                    revision is String && revision.isNotEmpty() &&
-                    (refreshing || revision == reviewed || (writing && upload?.claimed == true))
+                val shared = field("connected") == true && field("until") == until &&
+                    revision is String && revision.isNotEmpty()
+                changed = shared && !refreshing && revision != reviewed && !(writing && upload?.claimed == true)
+                shared && !changed
             }
             else -> true
         }
-        if (allowed == false) upload?.cancel()
+        if (allowed == false) {
+            if (this is Devices) interrupt(changed)
+            upload?.cancel()
+        }
         return allowed
     }
 }

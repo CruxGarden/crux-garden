@@ -7,6 +7,7 @@ type Link = {
   saved?: boolean;
   display?: Display;
   tv?: boolean;
+  interruption?: string;
   supportsVoiceOnly?: boolean;
   channel: RTCDataChannel;
   audio: RTCRtpTransceiver;
@@ -75,6 +76,7 @@ export function PeerCall({
   audio,
   video,
   tv,
+  interruption,
   saved,
   display,
   supportsVoiceOnly,
@@ -91,22 +93,17 @@ export function PeerCall({
   const [notice, setNotice] = useState('');
   const [remote, setRemote] = useState<MediaStream>();
   const attempts = useRef(0);
+  const [focusedAttempt, focusAttempt] = useState<number>();
+  const focused =
+    call?.phase === 'connected' && (tv || focusedAttempt === call.attempt);
   const micButton = useRef<HTMLButtonElement>(null);
   const timeout = useRef<number | undefined>(undefined);
 
-  // The TV remote loses its target when the answer buttons disappear.
-  // Leave someone typing a message or using another control undisturbed.
+  // Entering the call view hides the rest of the visit. Put the remote on
+  // Mute once, without stealing focus on track changes or incoming messages.
   useLayoutEffect(() => {
-    if (!tv || call?.phase !== 'connected') return;
-    const focused = document.activeElement;
-    if (
-      !focused ||
-      focused === document.body ||
-      focused instanceof HTMLDialogElement ||
-      focused.closest('.peer-call')
-    )
-      micButton.current?.focus();
-  }, [tv, call?.phase]);
+    if (focused) micButton.current?.focus();
+  }, [focused]);
 
   // Keep one synchronous identity across channel events, permission prompts and
   // React renders. A cancelled prompt may resolve during a later call.
@@ -366,8 +363,20 @@ export function PeerCall({
   const mic = call?.local?.getAudioTracks()[0];
   const camera = call?.local?.getVideoTracks()[0];
   return (
-    <section className="peer-call" aria-label="Garden call">
-      <p role="status">{status()}</p>
+    <section
+      className="peer-call"
+      aria-label="Garden call"
+      data-focused={focused || undefined}
+    >
+      <div className="call-state" role="status">
+        <p>{focused && interruption ? interruption : status()}</p>
+        {focused && mic && (
+          <span>
+            {mic.enabled ? 'Mic on' : 'Muted'}
+            {camera && (camera.enabled ? ' · Camera on' : ' · Camera paused')}
+          </span>
+        )}
+      </div>
       {prepared && call?.phase !== 'connected' ? null : !call ? (
         <>
           <button type="button" onClick={() => ring('audio')}>
@@ -398,35 +407,47 @@ export function PeerCall({
         </Fragment>
       ) : (
         <>
-          {remote && <Playback stream={remote} />}
-          {camera && call.local && <Playback stream={call.local} preview />}
-          {mic && (
-            <button ref={micButton} type="button" onClick={() => toggle(mic)}>
-              {mic.enabled ? 'Mute' : 'Unmute'}
+          <div className="call-picture">
+            {remote && <Playback stream={remote} />}
+            {camera && call.local && <Playback stream={call.local} preview />}
+          </div>
+          <div className="call-actions">
+            {mic && (
+              <button ref={micButton} type="button" onClick={() => toggle(mic)}>
+                {mic.enabled ? 'Mute' : 'Unmute'}
+              </button>
+            )}
+            {camera && (
+              <button
+                data-video-control
+                type="button"
+                onClick={() => toggle(camera)}
+              >
+                {camera.enabled ? 'Pause video' : 'Resume video'}
+              </button>
+            )}
+            {camera && supportsVoiceOnly && (
+              <button
+                key="switch"
+                data-video-control
+                type="button"
+                onClick={() => switchToAudio(true)}
+              >
+                Switch to audio
+              </button>
+            )}
+            {!tv && call.phase === 'connected' && (
+              <button
+                type="button"
+                onClick={() => focusAttempt(focused ? undefined : call.attempt)}
+              >
+                {focused ? 'Show visit' : 'Focus call'}
+              </button>
+            )}
+            <button type="button" onClick={() => finish('Call ended.')}>
+              {call.phase === 'outgoing' ? 'Cancel call' : 'End call'}
             </button>
-          )}
-          {camera && (
-            <button
-              data-video-control
-              type="button"
-              onClick={() => toggle(camera)}
-            >
-              {camera.enabled ? 'Pause video' : 'Resume video'}
-            </button>
-          )}
-          {camera && supportsVoiceOnly && (
-            <button
-              key="switch"
-              data-video-control
-              type="button"
-              onClick={() => switchToAudio(true)}
-            >
-              Switch to audio
-            </button>
-          )}
-          <button type="button" onClick={() => finish('Call ended.')}>
-            {call.phase === 'outgoing' ? 'Cancel call' : 'End call'}
-          </button>
+          </div>
         </>
       )}
       {!tv && (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && (

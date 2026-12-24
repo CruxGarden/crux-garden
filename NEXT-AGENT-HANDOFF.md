@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Focus call](apps/home-desktop/README.md#focus-on-a-call).** The personal Home browser can now fill its window with a one-to-one call and return to messages without restarting media. The separate TV trial starts in this view. The installed shared TV app still needs its own calling flow. Also fixed a TV Resume retry that could relaunch an exited client and an Android prompt that mistook a changed light for revoked access. Branch only.
+
 **December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
 
 **December 24 · [Private files between guests](apps/home-desktop/README.md#share-privately-during-group-chat).** Two guests in a group can select each other and share a file privately in their personal Home browsers. Both need a saved contact with Meet now. The organizer receives neither files nor filenames. TV games now recover from a missing launcher and iPhone distinguishes a changed light from lost access. Isolated checks only. No release.
@@ -1986,6 +1988,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · Focus call, TV Resume and Android household review.** See the [test steps](tools/parity/README.md#check-garden-visits). The [personal browser](apps/home-web/src/GardenVisit.tsx) keeps playback mounted while hiding messages and file controls. View selection lasts one call attempt. The [TV fixture](tools/home-runtime/peer-tv.test.cjs) reproduced visible chat and caught the inherited 65vh pane limit. It now checks all four actions below the picture without scrolling at 1280 × 720 and 960 × 540, mute and pause feedback, the switch to audio and release on Back. The personal check verifies arrow navigation and uninterrupted playback. No changes to call consent, separate display permissions, routing or group calls. Keep the [Fedora client](os/poc/visit/README.md) outside the shared session pending review. Physical TV, devices and independent networks remain untested.
+
+**Other fixes.** [TV Resume](apps/home-desktop/garden-view/CompanionPanel.qml) keeps a retry associated with the existing client after repeated timeouts so OK cannot accidentally start a new game on exit. Two cases reproduced the second launch before the fix. Qt offscreen 294/294 passed. [Android](apps/home-android/trial/ReviewUpload.kt) reports a changed device revision separately from permission loss. API 35 emulator with a simulated owner checked a light changing during review and a 403. Upload and appliance checks, API 35 compile and strict Calendar logic passed. Existing IP_ADDRESS deprecation remains.
+
+**Verification.** Clean Node 22 root verify, strict focused TypeScript, 38 desktop Python tests, 41 call and transfer checks, and published Parity strict web Garden visits 13/13. No merge, new install or deployment.
 
 **December 24 · Two personal Homes resumed multi-gigabyte videos.** See the [video test recipe](tools/parity/README.md#multi-gigabyte-video-recovery) and [user steps](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file). Run both cases with ample scratch space. Each generates a silent 1080p source. Start new browser processes for each retry and reselect the same file after the saved-byte notice. The direct case closes the sender’s peer connection twice. The relay case simulates unavailable direct routes, checks both selected TURN candidates, kills the loopback TCP relay and starts a new one with fresh passes. Check every saved prefix on disk and final SHA-256. No user data, external service, physical picker or WAN.
 

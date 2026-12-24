@@ -93,11 +93,9 @@ internal class SmartHomePanel(
             write -> ReviewUpload(until)
             else -> null
         }
-        val denied = (if (write) "Change unconfirmed. " else "") +
-            "Share devices with this phone in Devices on Home."
+        val grant = PendingGrant.Devices(until, revision, write)
         if (needsAccessCheck(upload, background, revision.isNotEmpty())) {
-            val grant = PendingGrant.Devices(until, revision, write)
-            watchAccess(grant, upload = upload) { erase(denied) }
+            watchAccess(grant, upload = upload) { erase(grant.interruption ?: grant.denied) }
         }
         Thread {
             val result = runCatching {
@@ -114,6 +112,8 @@ internal class SmartHomePanel(
             }
             host.runOnUiThread {
                 if (!active || ticket != serial || host.isFinishing || host.isDestroyed) return@runOnUiThread
+                // The permission worker may already have invalidated this response.
+                grant.interruption?.let { return@runOnUiThread erase(it) }
                 accessCheck.cancel()
                 busy = false
                 refresh.isEnabled = true
@@ -128,7 +128,7 @@ internal class SmartHomePanel(
                         return@runOnUiThread
                     }
                     erase(when ((it as? HomeLink.Failure)?.status) {
-                        401, 403 -> denied
+                        401, 403 -> grant.denied
                         400, 409 -> "Devices changed or unavailable. Refresh and review before trying again."
                         else -> if (write) "Change unconfirmed. Refresh to check the device."
                                 else "Home unavailable. Check your connection and refresh."

@@ -50,6 +50,12 @@ If a camera disconnects during video and both Homes support switching to audio, 
 
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
 
+### Focus on a call
+
+In a one-to-one call on your personal Home browser, choose **Focus call**. The call fills the window. Check your microphone and camera status at the top. Use the arrow keys and Enter or a controller to mute, pause video, switch to audio or hang up. Choose **Show visit** to return to messages while you keep talking.
+
+This view includes your own camera preview. Your conversation reappears when the call ends. For a shared TV, use the separate window below.
+
 ### Show a call on a connected TV
 
 In your computer’s display settings, extend the desktop to the TV. Mirroring would show everything on your computer. Use a clean desktop on the TV because it will be visible again when the call ends.

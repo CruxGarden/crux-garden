@@ -327,6 +327,30 @@ export function Visit({
       aria-label="Visit another Garden"
       ref={dialog}
       onCancel={leave}
+      onKeyDown={(e) => {
+        // The standalone TV trial already handles arrows across the whole visit.
+        if (
+          (typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__) ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.nativeEvent.isComposing ||
+          !(e.target instanceof HTMLButtonElement) ||
+          !e.target.closest('.peer-call[data-focused]')
+        )
+          return;
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+        if (
+          ['ArrowUp', 'ArrowLeft', 'ArrowRight', 'ArrowDown'].includes(e.key)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          moveVisitFocus(
+            e.currentTarget,
+            e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1,
+          );
+        }
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -704,6 +728,7 @@ export function Visit({
       )}
       {ready && (
         <PeerCall
+          interruption={interruption}
           saved={!!selected && !!token}
           display={display}
           tv={typeof __TV_PROBE__ !== 'undefined' && __TV_PROBE__}
