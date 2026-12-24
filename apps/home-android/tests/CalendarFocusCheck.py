@@ -20,7 +20,8 @@ def tree():
 
 
 def tap(label):
-    target = next(n for n in tree() if n["text"].lower() == label.lower() and n["enabled"] == "true")
+    target = next(n for n in tree() if n["enabled"] == "true"
+                  and label.lower() in (n["text"].lower(), n["content-desc"].lower()))
     x, y, u, v = map(int, re.findall(r"\d+", target["bounds"]))
     call("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
     time.sleep(.35)
@@ -29,20 +30,37 @@ def tap(label):
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
-    for mode in ("start", "menu", "stop", "still shared"):
+    for mode in ("edit", "start", "menu", "stop", "still shared"):
         call("shell", "am", "force-stop", app)
         call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial")
         time.sleep(1)
-        tap("Timer" if mode == "start" else "Private timer")
-        if mode in ("stop", "still shared"):
-            tap("Stop timer")
-        confirm = "start timer" if mode == "start" else "stop timer"
+        if mode == "edit":
+            tap("Private reminder")
+            tap("Edit schedule")
+            tap("Choose repeat")
+            tap("Weekly")
+            controls = tree()
+            assert any(n["text"].lower() == "weekly" for n in controls)
+            tap(next(n["text"] for n in controls if n["class"] == "android.widget.Button" and ":" in n["text"]))
+            tap("OK")
+            assert any(n["text"] == "Private reminder" for n in tree())
+            confirm = "save"
+        else:
+            tap("Timer" if mode == "start" else "Private timer")
+            if mode in ("stop", "still shared"):
+                tap("Stop timer")
+            confirm = "start timer" if mode == "start" else "stop timer"
         assert any(n["text"].lower() == confirm and n["enabled"] == "true" for n in tree())
         call("shell", "cmd", "statusbar", "expand-notifications")
         try:
-            time.sleep(1)
-            windows = call("shell", "dumpsys", "window", "displays")
-            assert any("mCurrentFocus" in s and "NotificationShade" in s for s in windows.splitlines())
+            for _ in range(10):
+                time.sleep(.25)
+                windows = call("shell", "dumpsys", "window", "displays")
+                focus = [s for s in windows.splitlines() if "mCurrentFocus" in s]
+                if any("NotificationShade" in s for s in focus):
+                    break
+            else:
+                raise AssertionError((mode, focus))
             activities = call("shell", "dumpsys", "activity", "activities")
             assert any("ResumedActivity" in s and app in s for s in activities.splitlines())
             if mode != "still shared":
@@ -51,6 +69,7 @@ def check(out):
             call("shell", "cmd", "statusbar", "collapse")
         time.sleep(1.5)
         labels = [n["text"] for n in tree()]
+        assert "Private reminder" not in labels or mode == "still shared", mode
         assert confirm not in [label.lower() for label in labels], mode
         if mode == "still shared":
             assert "Private timer" in labels and "Ask Gyro" in labels

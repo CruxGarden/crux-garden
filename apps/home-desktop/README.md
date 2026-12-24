@@ -33,7 +33,7 @@ In the personal desktop preview choose **Apps → Visit family**. This opens the
 1. Choose **Create invitation**. Share only that code privately with the other person. Never send the address from the browser bar. Codes can include network addresses.
 2. The other person pastes the invitation and chooses **Join visit**. They send back **Your reply**. Paste it and choose **Connect**. Both screens count down from the original invitation. Line breaks added by a messaging app are fine.
 3. Compare the eight digits in person or through a trusted channel. If both displays agree, each person selects **Numbers match** before the five minutes run out. Otherwise close the visit.
-4. Send text, choose **Audio call** or **Video call**, or offer a file up to 16 MiB. The other person chooses whether to accept. When both Homes support delivery receipts, **Sending…** changes to **Delivered** once the other Home confirms receipt. The person may still be away from the screen. If a visit disconnects before confirmation, check before sending the same text again.
+4. Send text, choose **Audio call** or **Video call**, or [offer a file](#send-a-large-file). The other person chooses whether to accept. When both Homes support delivery receipts, **Sending…** changes to **Delivered** once the other Home confirms receipt. The person may still be away from the screen. If a visit disconnects before confirmation, check before sending the same text again.
 5. **Save conversation** keeps a named copy of up to 200 recent text messages. Find it later under **Visit → Saved conversations**. Anyone using the unlocked owner session can read it. These plaintext copies stay outside Home backups. Neither calls nor attachments are saved in the transcript. **Leave visit** clears the live session.
 
 **Using a controller.** In the focused Visit window, use the D-pad to move, the bottom face button to choose a button and the right face button to leave the visit. Release the buttons after switching windows. An incoming video call starts on **Decline**. Move to **Audio only** to answer with both cameras off. You still need a keyboard or paste for codes and messages, and your computer’s file picker to browse local files. Use the personal window only on a private screen.
@@ -121,12 +121,20 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 **Across different networks** — If your family runs a TURN server, everyone must agree to use it. Choose **Family relay → Use only our family relay** when you first pick a route. Enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
 
+### Send a large file
+
+Use the updated Home on both computers. Choose **Send file** for a file on this computer or **Choose from Files** for an original in Home. Home verifies a large original before offering it. The other person sees the name and size. Declining sends no file data.
+
+- For a large video, choose **Save directly to disk** when available. Pick a destination with enough free space. This saves one copy there without importing it into Home. The drive's maximum file size still applies.
+- To review the download before importing, choose **Accept file**. Large files use temporary browser storage. You can **Download file** or use **Save to Files** and confirm the folder. Allow space for temporary and saved copies. Private browsing can run out of storage even when the disk has room.
+- Keep both visits open until delivery finishes. If disconnected during a transfer, offer the file again. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
+
 ### Share privately during group chat
 
 Use the same build on each Home. An organizer and one guest can share without leaving the conversation. For two guests to share with each other, open a [two-person visit](#visit-family).
 
 1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**. If you both ask at once, the guest still needs to choose **Allow sharing**. Wait until **Send file** appears.
-2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. Each file can be up to 16 MiB.
+2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. For a [large file](#send-a-large-file), the recipient can also save straight to disk in a supported browser.
 3. Download the file or choose **Save to Files**. Check the destination and select **Save file** to keep it on your Home. Other people and apps with access to that folder may see it.
 4. Choose **Stop sharing** to continue chatting. If the sender stops first, you can still download the completed file before selecting **Close files**. Leaving chat clears unsaved files.
 

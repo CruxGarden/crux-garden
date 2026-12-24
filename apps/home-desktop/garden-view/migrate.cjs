@@ -514,7 +514,7 @@ async function inspect(
     destination,
     job: remote?.id ?? randomUUID(),
     cloud: remote?.checkpoint,
-    uploaded: folder === 'upload',
+    uploaded: folder === 'upload' || folder === 'visit-upload',
     count: 0,
     excluded: 0,
     bytes: 0,
@@ -598,7 +598,7 @@ async function inspect(
       if (
         !Number.isSafeInteger(f.size) ||
         f.size < 0 ||
-        f.size > 256 * 1024 ** 3
+        (folder !== 'visit-upload' && f.size > 256 * 1024 ** 3)
       )
         throw Error('Choose files up to 256 GiB each.');
       // Parts and local update folders can contain ordinary ZIPs and
@@ -635,7 +635,9 @@ async function inspect(
       reviewedBytes += f.size;
       if (!Number.isSafeInteger(reviewedBytes))
         throw Error('Source too large.');
-      if (!batches && reviewedBytes > 1024 ** 4)
+      if (folder === 'visit-upload' && (job.count || f.path.includes('/')))
+        throw Error('Save one received file at a time.');
+      if (!batches && folder !== 'visit-upload' && reviewedBytes > 1024 ** 4)
         throw Error('Source exceeds 1 TiB.');
       if (updates && ++job.visited > capacity)
         throw Error('Too many source files for a single check.');
@@ -687,7 +689,7 @@ async function inspect(
       job.bytes += file.size;
       const parts = (f.logical ?? f.path).split('/'),
         title = parts.pop();
-      if (folder && folder !== 'upload')
+      if (folder && !job.uploaded)
         parts.unshift(
           updates && !job.incoming.initial
             ? path.basename(root) + ' (updates ' + updates.batch + ')'

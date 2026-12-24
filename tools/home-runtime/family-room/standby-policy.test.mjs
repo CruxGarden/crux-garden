@@ -1,11 +1,29 @@
 import test from 'node:test';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:net';
 import assert from 'node:assert/strict';
 import { Standby } from './standby.mjs';
 
-function fixture(t) {
+async function fixture(t) {
   const backup = new Standby();
-  t.after(() => backup.close());
+  const primary = createServer();
+  primary.listen(0, '127.0.0.1');
+  await once(primary, 'listening');
+  const port = primary.address().port;
+  const channel = new EventEmitter();
+  t.after(() => {
+    backup.close();
+    primary.close();
+  });
+  const claim = backup.follow(channel, port);
+  function drop() {
+    channel.emit('disconnect');
+    return claim;
+  }
+  function release() {
+    primary.close();
+    return drop();
+  }
   const roster = [
     { id: 'Rowan', ticket: 'one' },
     { id: 'Fern', ticket: 'two' },
@@ -25,17 +43,17 @@ function fixture(t) {
     return { socket, ok };
   }
   backup.checkpoint({ roster, epoch: 3 });
-  return { backup, roster, granted, present };
+  return { backup, roster, granted, present, release, drop, port, channel };
 }
 
-test('only a confirmed exit and all current, distinct tickets can open the backup once', (t) => {
-  const { backup, roster, granted, present } = fixture(t);
+test('only exclusive control and all current, distinct tickets can open the backup once', async (t) => {
+  const { backup, roster, granted, present, release } = await fixture(t);
   assert.equal(present('Rowan', 'one').ok, false);
   backup.checkpoint({
     epoch: 4,
     roster: [{ ...roster[0], ticket: 'new' }, roster[1]],
   });
-  backup.primaryExited();
+  await release();
   assert.equal(present('Rowan', 'one').ok, false);
   assert.equal(present('Ash', 'two').ok, false);
   assert.equal(present('Fern', 'two').ok, true);
@@ -49,10 +67,10 @@ test('only a confirmed exit and all current, distinct tickets can open the backu
   assert.equal(present('Rowan', 'new').ok, false);
 });
 
-test('a missing participant times out the whole transfer', (t) => {
+test('a missing participant times out the whole transfer', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { backup, granted, present } = fixture(t);
-  backup.primaryExited();
+  const { granted, present, release } = await fixture(t);
+  await release();
   const { socket } = present('Fern', 'two');
   t.mock.timers.tick(5001);
   assert.equal(socket.readyState, 3);
@@ -60,19 +78,81 @@ test('a missing participant times out the whole transfer', (t) => {
   assert.deepEqual(granted, []);
 });
 
-test('a withdrawn roster cannot be revived after exit', (t) => {
-  const { backup, roster, present } = fixture(t);
+test('a withdrawn roster cannot be revived after exit', async (t) => {
+  const { backup, roster, present, release } = await fixture(t);
   backup.checkpoint(null);
-  backup.primaryExited();
+  await release();
   backup.checkpoint({ epoch: 3, roster });
   assert.equal(present('Fern', 'two').ok, false);
 });
 
-test('a checkpoint in flight cannot reauthorize a forgotten Home', (t) => {
-  const { backup, roster, present } = fixture(t);
+test('a checkpoint in flight cannot reauthorize a forgotten Home', async (t) => {
+  const { backup, roster, present, release } = await fixture(t);
   backup.revoke('Fern');
   backup.checkpoint({ epoch: 4, roster });
-  backup.primaryExited();
+  await release();
   assert.equal(present('Rowan', 'one').ok, false);
   assert.equal(present('Fern', 'two').ok, false);
+});
+
+test('losing the checkpoint channel while the primary still owns its port cannot start a competing room', async (t) => {
+  const { backup, drop, present, granted, release } = await fixture(t);
+  assert.equal(await drop(), false);
+  assert.equal(present('Rowan', 'one').ok, false);
+  assert.equal(present('Fern', 'two').ok, false);
+  // A delayed port release cannot retroactively authorize this transfer.
+  assert.equal(await release(), false);
+  assert.equal(backup.pinFor('Rowan'), undefined);
+  assert.deepEqual(granted, []);
+});
+
+test('the standby keeps exclusive ownership after consuming every ticket', async (t) => {
+  const { present, release, port } = await fixture(t);
+  assert.equal(await release(), true);
+  assert.equal(present('Rowan', 'one').ok, true);
+  assert.equal(present('Fern', 'two').ok, true);
+  const competing = createServer();
+  t.after(() => competing.close());
+  competing.listen(port, '127.0.0.1');
+  await assert.rejects(once(competing, 'listening'), { code: 'EADDRINUSE' });
+});
+
+test('a queued checkpoint after channel loss cannot revive a withdrawn roster', async (t) => {
+  const { backup, roster, release, channel } = await fixture(t);
+  backup.checkpoint(null);
+  const result = release();
+  channel.emit('message', { snapshot: { epoch: 4, roster } });
+  assert.equal(await result, false);
+});
+
+test('two standby listeners competing for the same port cannot both take over', async (t) => {
+  const { channel, port, roster, release } = await fixture(t);
+  const other = new Standby();
+  t.after(() => other.close());
+  const second = other.follow(channel, port);
+  channel.emit('message', { snapshot: { epoch: 4, roster } });
+  assert.equal(
+    (await Promise.all([release(), second])).filter(Boolean).length,
+    1,
+  );
+});
+
+test('a late last ticket after sleep cannot authorize a transfer before the timeout runs', async (t) => {
+  const { release, present, granted } = await fixture(t);
+  await release();
+  const { socket } = present('Rowan', 'one');
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now + 5001);
+  assert.equal(present('Fern', 'two').ok, false);
+  clock.mock.restore();
+  assert.equal(present('Fern', 'two').ok, false);
+  assert.equal(socket.readyState, 3);
+  assert.deepEqual(granted, []);
+});
+
+test('a failed checkpoint channel cannot authorize takeover even after port release', async (t) => {
+  const { channel, release, present } = await fixture(t);
+  channel.emit('error', Error('Interrupted checkpoint'));
+  assert.equal(await release(), false);
+  assert.equal(present('Rowan', 'one').ok, false);
 });

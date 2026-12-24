@@ -3237,6 +3237,11 @@ Item {
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
                     {tag:"Heroic after browsing Films",index:2,detour:true},
+                    {tag:"Steam resumed from Films",index:3,media:"films"},
+                    {tag:"Heroic resumed from Music, game removed",index:2,media:"music",removed:true},
+                    {tag:"Steam resumed from Music during setup",index:3,media:"music",pending:true,backToGame:true},
+                    {tag:"Steam removed and readded during Films",index:3,media:"films",dropLauncher:true},
+                    {tag:"Jellyfin opened after Steam",index:3,media:"music",openMedia:true},
                     {tag:"Steam game removed",index:3,removed:true},
                     {tag:"Steam to Heroic",index:3,switchClient:true},
                     {tag:"Heroic installing",index:3,pending:true},
@@ -3276,14 +3281,39 @@ Item {
                 keyClick(Qt.Key_Back)
                 tryCompare(panel,"visible",false)
             }
-            tv()
+            tv(data.media || "games")
             focused("companionResume")
             keyClick(Qt.Key_Select)
             compare(session.resumptions,1)
             root.active=false
+            if (data.dropLauncher) {
+                const catalog=root.gardenNavPartners
+                try {
+                    root.gardenNavPartners={films:catalog.films,games:catalog.games.filter(id=>id!==client)}
+                } finally { root.gardenNavPartners=catalog }
+            }
             if (data.pending && !data.installing) session.finishInstall(true)
             session.exitClient(!data.crash)
             root.active=true
+            if (data.media) {
+                focused("companionBack")
+                if (data.openMedia) {
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    compare(session.runningClient,"jellyfin")
+                    session.exitClient()
+                }
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv()
+                if (data.openMedia || data.dropLauncher) {
+                    focused("companion_gog")
+                    compare(panel.pendingGameReturn,null)
+                    compare(root.requests,1)
+                    return
+                }
+                compare(panel.client,data.pending ? "heroic" : client)
+            }
             focused("companion_"+(data.pending ? "heroic" : client))
             compare(panel.runningGameId,"")
             compare(root.requests,1)

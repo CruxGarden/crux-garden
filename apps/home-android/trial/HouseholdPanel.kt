@@ -132,9 +132,11 @@ internal abstract class HouseholdPanel(
 
     // A speech draft or confirmation has its own window. Losing that window
     // to another app cancels the review, including any active dictation.
-    protected fun watchReview(dialog: Dialog) {
+    protected fun watchReview(dialog: Dialog) = watchReview(dialog) { true }
+
+    protected fun watchReview(dialog: Dialog, isFront: () -> Boolean) {
         dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener { focused ->
-            if (!focused && dialog.isShowing) interrupt()
+            if (!focused && dialog.isShowing && isFront()) interrupt()
         }
     }
 }

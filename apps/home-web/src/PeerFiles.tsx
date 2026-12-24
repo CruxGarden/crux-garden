@@ -2,9 +2,18 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { VisitPicker } from './VisitPicker';
 
-const limit = 16 * 1024 * 1024;
-const chunk = 16 * 1024;
-const highWater = 256 * 1024;
+import {
+  memoryThreshold,
+  block as chunk,
+  batch as highWater,
+  windowBytes,
+  canSaveDirect,
+  openSink,
+  sourceBlocks,
+  sweepTransfers,
+  type Source,
+  type Sink,
+} from './visitStream';
 
 // Show the same single, portable filename at both ends of the transfer.
 function valid(name: unknown, size: number): name is string {
@@ -18,14 +27,18 @@ function valid(name: unknown, size: number): name is string {
     ) &&
     new TextEncoder().encode(name).length <= 255 &&
     Number.isSafeInteger(size) &&
-    size >= 0 &&
-    size <= limit
+    size >= 0
   );
 }
 
 type Offer = { id: string; name: string; size: number };
 type Incoming = Offer & {
   chunks?: ArrayBuffer[];
+  preparing?: boolean;
+  finishing?: boolean;
+  sink?: Sink;
+  writing?: Promise<void>;
+  written: number;
   offset: number;
 };
 type Download = {
@@ -33,10 +46,14 @@ type Download = {
   file: File;
   url: string;
   dismiss: () => void;
+  discard?: () => void;
 };
 type Outgoing = {
   id: string;
-  file: File;
+  file: Source;
+  controller: AbortController;
+  blocks: ReturnType<typeof sourceBlocks>;
+  acknowledged: number;
   offset: number;
   phase: 'waiting' | 'sending' | 'sent';
   reading: boolean;
@@ -45,7 +62,8 @@ type Row = {
   text: string;
   offerKey?: number;
   cancel?: () => void;
-  accept?: () => void;
+  accept?: (direct: boolean) => void;
+  disk?: boolean;
   confirming?: boolean;
 };
 
@@ -183,7 +201,7 @@ export function PeerFiles({
   destination?: FileDestination;
   ended?: boolean;
 }) {
-  const choose = useRef<(file: File) => void>(() => {});
+  const choose = useRef<(file: Source) => void>(() => {});
   const [open, setOpen] = useState(false);
   const [picking, pick] = useState(false);
   const [out, showOut] = useState<Row>();
@@ -191,6 +209,7 @@ export function PeerFiles({
   const [download, showDownload] = useState<Download>();
 
   useLayoutEffect(() => {
+    void sweepTransfers();
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
     // A completed download can coexist with one offer's metadata. Until
@@ -208,10 +227,23 @@ export function PeerFiles({
 
     function endSend(text: string) {
       clearTimeout(sendTimer);
+      stopSource();
       outgoing = undefined;
       showOut({ text });
     }
+    function stopSource() {
+      outgoing?.controller.abort();
+      void outgoing?.blocks.return(undefined).catch(() => {});
+    }
+    function abortSink(sink?: Sink) {
+      if (sink)
+        void sink.writer
+          .abort()
+          .catch(() => {})
+          .finally(sink.discard);
+    }
     function endReceipt(text: string) {
+      abortSink(incoming?.sink);
       clearTimeout(receiveTimer);
       incoming = undefined;
       showIn({ text });
@@ -222,11 +254,23 @@ export function PeerFiles({
       if (outgoing) endSend('File transfer interrupted.');
       if (incoming) endReceipt('File transfer interrupted.');
     }
-    function control(type: string, id: string, file?: File) {
+    function control(
+      type: string,
+      id: string,
+      file?: Source,
+      written?: number,
+    ) {
       try {
         if (channel.readyState !== 'open') throw Error();
         channel.send(
-          JSON.stringify({ type, id, name: file?.name, size: file?.size }),
+          JSON.stringify({
+            type,
+            id,
+            name: file?.name,
+            size: file?.size,
+            written,
+            stream: file && file.size > memoryThreshold ? 1 : undefined,
+          }),
         );
       } catch {
         closed();
@@ -258,14 +302,15 @@ export function PeerFiles({
       if (outgoing || channel.readyState !== 'open') return;
       if (!valid(file.name, file.size)) {
         showOut({
-          text:
-            file.size > limit
-              ? 'Choose a file up to 16 MiB.'
-              : 'Rename the file before sending.',
+          text: 'Rename the file before sending.',
         });
         return;
       }
+      const controller = new AbortController();
       outgoing = {
+        controller,
+        blocks: sourceBlocks(file, controller.signal),
+        acknowledged: 0,
         id: crypto.randomUUID(),
         file,
         offset: 0,
@@ -284,10 +329,15 @@ export function PeerFiles({
       try {
         while (item.offset < file.size) {
           if (channel.bufferedAmount >= highWater) return;
+          if (
+            file.size > memoryThreshold &&
+            item.offset - item.acknowledged >= windowBytes
+          )
+            return;
           const end = Math.min(file.size, item.offset + chunk);
-          const bytes = await file.slice(item.offset, end).arrayBuffer();
+          const { value: bytes } = await item.blocks.next();
           if (item !== outgoing) return;
-          if (bytes.byteLength !== end - item.offset) throw Error();
+          if (!bytes || bytes.byteLength !== end - item.offset) throw Error();
           channel.send(bytes);
           item.offset = end;
           if (end % highWater === 0)
@@ -304,6 +354,10 @@ export function PeerFiles({
             60000,
           );
         }
+        // Check EOF too. A failed final local verification must never
+        // become a completed download even for an exact block multiple.
+        if (!(await item.blocks.next()).done) throw Error();
+        if (item !== outgoing) return;
         item.phase = 'sent';
         sending(item, 'Confirming delivery · ' + file.name);
         control('finish', item.id);
@@ -330,10 +384,122 @@ export function PeerFiles({
           cancel: () => cancelReceipt(item),
         });
     }
+    async function accept(offer: Incoming, direct: boolean) {
+      if (completed || incoming !== offer || offer.chunks || offer.preparing)
+        return;
+      if (offer.size > memoryThreshold) {
+        offer.preparing = true;
+        showIn({
+          text: direct
+            ? 'Choose where to save…'
+            : 'Preparing temporary storage…',
+          cancel: () => cancelReceipt(offer),
+        });
+        try {
+          const sink = await openSink(offer.name, direct, offer.size);
+          if (incoming !== offer) return abortSink(sink);
+          offer.sink = sink;
+          offer.writing = Promise.resolve();
+        } catch {
+          cancelReceipt(
+            offer,
+            direct
+              ? 'Save cancelled or unavailable.'
+              : 'Temporary storage unavailable. Check free space or save directly to disk.',
+          );
+          return;
+        }
+      }
+      offer.chunks = [];
+      receiving(offer);
+      control('accept', offer.id);
+    }
+    function flush(item: Incoming) {
+      const sink = item.sink;
+      if (!sink || !item.chunks?.length) return;
+      const bytes = new Blob(item.chunks);
+      item.chunks = [];
+      item.writing = item
+        .writing!.then(async () => {
+          if (incoming !== item) return;
+          await sink.writer.write(bytes);
+          if (incoming !== item) return;
+          item.written += bytes.size;
+          control('written', item.id, undefined, item.written);
+        })
+        .catch(() =>
+          cancelReceipt(item, 'Couldn’t write file. Check free space.'),
+        );
+    }
+    function complete(item: Incoming, file: File) {
+      const url = URL.createObjectURL(file);
+      clearTimeout(receiveTimer);
+      item.chunks = undefined;
+      incoming = undefined;
+      showIn(undefined);
+      completed = {
+        id: item.id,
+        file,
+        url,
+        discard: item.sink?.discard,
+        dismiss() {
+          if (completed?.url !== url) return;
+          URL.revokeObjectURL(url);
+          item.sink?.discard();
+          completed = undefined;
+          showDownload(undefined);
+        },
+      };
+      showDownload(completed);
+      control('received', item.id);
+    }
+    async function finish(item: Incoming) {
+      if (item.offset !== item.size)
+        return cancelReceipt(item, 'Incomplete file.');
+      item.finishing = true;
+      try {
+        const sink = item.sink;
+        if (!sink)
+          return complete(
+            item,
+            new File(item.chunks!, item.name, {
+              type: 'application/octet-stream',
+            }),
+          );
+        flush(item);
+        await item.writing;
+        if (incoming !== item) return;
+        if (item.written !== item.size) throw Error();
+        clearTimeout(receiveTimer);
+        showIn({ text: 'Finishing save…' });
+        await sink.writer.close();
+        if (incoming !== item) return;
+        if (!sink.temporary) {
+          incoming = undefined;
+          showIn({ text: 'Saved to disk · ' + item.name });
+          control('received', item.id);
+          return;
+        }
+        const stored = await sink.temporary.getFile();
+        if (incoming !== item) return;
+        if (stored.size !== item.size) throw Error();
+        complete(
+          item,
+          new File([stored], item.name, { type: 'application/octet-stream' }),
+        );
+      } catch {
+        cancelReceipt(item, 'Couldn’t prepare download. Check free space.');
+      }
+    }
     function message({ data }: MessageEvent) {
       const item = incoming;
       if (data instanceof ArrayBuffer) {
-        if (!item?.chunks) return;
+        if (!item?.chunks || item.finishing) return;
+        if (
+          item.sink &&
+          item.offset + data.byteLength - item.written > windowBytes
+        )
+          return cancelReceipt(item, 'File arrived too quickly.');
         if (
           !data.byteLength ||
           data.byteLength !== Math.min(chunk, item.size - item.offset)
@@ -343,11 +509,16 @@ export function PeerFiles({
         }
         item.chunks.push(data);
         item.offset += data.byteLength;
+        if (item.offset % highWater === 0) flush(item);
         receiving(item);
         return;
       }
       if (typeof data !== 'string' || data.length > 1024) return;
-      let packet: Partial<Offer> & { type?: string };
+      let packet: Partial<Offer> & {
+        type?: string;
+        stream?: number;
+        written?: number;
+      };
       try {
         packet = JSON.parse(data);
       } catch {
@@ -361,64 +532,51 @@ export function PeerFiles({
           incoming ||
           completed?.id === id ||
           size === undefined ||
+          (size > memoryThreshold && packet.stream !== 1) ||
           !valid(name, size)
         ) {
           control('decline', id);
           return;
         }
-        const offer: Incoming = { id, name, size, offset: 0 };
+        const offer: Incoming = { id, name, size, offset: 0, written: 0 };
         incoming = offer;
         // Replace both buttons even if a cancellation and a new offer render
         // together. A held press belongs only to the offer the person saw.
         showIn({
           offerKey: ++offerNumber,
-          text: name + ' · ' + size.toLocaleString() + ' bytes',
-          accept: () => {
-            if (completed || incoming !== offer || offer.chunks) return;
-            offer.chunks = [];
-            receiving(offer);
-            control('accept', id);
-          },
+          text:
+            name +
+            ' · ' +
+            size.toLocaleString() +
+            ' bytes' +
+            (size > memoryThreshold
+              ? ' · Accept uses temporary browser storage.'
+              : ''),
+          disk: size > memoryThreshold && canSaveDirect(),
+          accept: (direct) => void accept(offer, direct),
           cancel: () => cancelReceipt(offer, 'File declined.'),
         });
       } else if (type === 'cancel' && item?.id === id) {
         endReceipt('Sender cancelled.');
       } else if (type === 'finish' && item?.id === id && item.chunks) {
-        if (item.offset !== item.size) {
-          cancelReceipt(item, 'Incomplete file.');
-          return;
-        }
-        clearTimeout(receiveTimer);
-        let file: File;
-        let url: string;
-        try {
-          file = new File(item.chunks, item.name, {
-            type: 'application/octet-stream',
-          });
-          url = URL.createObjectURL(file);
-        } catch {
-          cancelReceipt(item, 'Couldn’t prepare download.');
-          return;
-        }
-        item.chunks = undefined;
-        incoming = undefined;
-        showIn(undefined);
-        completed = {
-          id,
-          file,
-          url,
-          dismiss() {
-            if (completed?.url !== url) return;
-            URL.revokeObjectURL(url);
-            completed = undefined;
-            showDownload(undefined);
-          },
-        };
-        showDownload(completed);
-        control('received', id);
+        if (!item.finishing) void finish(item);
       } else if (outgoing?.id === id) {
         const send = outgoing;
-        if (type === 'accept' && send.phase === 'waiting') {
+        if (
+          type === 'written' &&
+          send.file.size > memoryThreshold &&
+          send.phase === 'sending'
+        ) {
+          const n = packet.written;
+          if (
+            n === undefined ||
+            n !== send.acknowledged + highWater ||
+            n > send.offset
+          )
+            return;
+          send.acknowledged = n;
+          void pump();
+        } else if (type === 'accept' && send.phase === 'waiting') {
           send.phase = 'sending';
           sending(send, 'Sending · ' + send.file.name);
           sendTimer = window.setTimeout(
@@ -448,7 +606,12 @@ export function PeerFiles({
       channel.removeEventListener('error', closed);
       clearTimeout(sendTimer);
       clearTimeout(receiveTimer);
-      if (completed) URL.revokeObjectURL(completed.url);
+      stopSource();
+      abortSink(incoming?.sink);
+      if (completed) {
+        URL.revokeObjectURL(completed.url);
+        completed.discard?.();
+      }
       if (incoming) control('stop', incoming.id);
       if (outgoing && outgoing.phase !== 'sent') control('cancel', outgoing.id);
       outgoing = incoming = undefined;
@@ -460,7 +623,7 @@ export function PeerFiles({
     <div className="peer-files">
       {!ended && !picking && (
         <label>
-          Send file · up to 16 MiB
+          Send file
           <input
             type="file"
             aria-label="Send file"
@@ -513,11 +676,20 @@ export function PeerFiles({
               download &&
               ' · Dismiss the previous file before accepting this one.'}
           </span>
+          {received.disk && received.accept && (
+            <button
+              type="button"
+              disabled={!!download}
+              onClick={() => received.accept?.(true)}
+            >
+              Save directly to disk
+            </button>
+          )}
           {received.accept && (
             <button
               type="button"
               disabled={!!download}
-              onClick={received.accept}
+              onClick={() => received.accept?.(false)}
             >
               Accept file
             </button>

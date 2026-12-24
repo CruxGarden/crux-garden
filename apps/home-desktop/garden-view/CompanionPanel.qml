@@ -87,7 +87,6 @@ C.Popup {
         // The handoff already owns a client during the opening animation.
         // Keep the row in sync before onOpened gives it the remote.
         if (!visible || !tvSelection) return
-        if (pendingGameReturn && !choices.includes(pendingGameReturn.client)) pendingGameReturn=null
         const row=choices.indexOf(tvSelection)
         if (row<0 || (setupClient && row!==current)) { close(); return }
         current=row
@@ -403,19 +402,23 @@ C.Popup {
         // Select the row the native exit watcher should recheck. A visit
         // that ends while Resume is still showing keeps the return for later.
         const playing=runningClient
-        const target=choices.includes(returnInstallClient) ? returnInstallClient : playing
+        const target=choices.includes(returnInstallClient) ? returnInstallClient : playing || pendingGameReturn?.client
         current=television && games ? Math.max(0,choices.indexOf(target)) : 0
         if (games && !playing) returnInstallClient=""
         tvSelection=television ? choices[current] : ""
         appHandoff.select(role,client)
         resumeVisit=running
-        // A pending installation keeps its row after Resume. Hold the game
-        // separately until the viewer returns to its own launcher.
-        if (resumeVisit && games && runningGameId && choices.includes(playing)) {
-            if (client===playing) retryGameId=runningGameId
-            else pendingGameReturn={client:playing,id:runningGameId}
-        }
+        // A game can exit after Resume from Films or Music, or while an
+        // installation has priority in Games. Keep its launcher and ID together.
+        if (resumeVisit && runningGameId && host.gardenNavPartners.games?.includes(playing))
+            pendingGameReturn={client:playing,id:runningGameId}
+        restoreGameSelection()
         open()
+    }
+    function restoreGameSelection() {
+        if (!games || pendingGameReturn?.client!==client) return
+        if (running || tvReady) retryGameId=pendingGameReturn.id
+        pendingGameReturn=null
     }
     function choose(i) {
         if (running || i<0 || i>=choices.length) return
@@ -429,10 +432,7 @@ C.Popup {
             if (television) tvSelection=choices[i]
             if (returnInstallClient===client) returnInstallClient=""
             appHandoff.select(role,client)
-            if (pendingGameReturn?.client===client) {
-                if (tvReady) retryGameId=pendingGameReturn.id
-                pendingGameReturn=null
-            }
+            restoreGameSelection()
             swap.replay()
         }
         options.itemAt(i)?.forceActiveFocus(Qt.TabFocusReason)
@@ -492,6 +492,11 @@ C.Popup {
     Connections {
         target:panel.host
         property bool browsingLauncher:false
+        function onGardenNavPartnersChanged() {
+            const launchers=panel.host.gardenNavPartners.games || []
+            if (panel.runningGameId && !launchers.includes(panel.runningClient)) panel.runningGameId=""
+            if (panel.pendingGameReturn && !launchers.includes(panel.pendingGameReturn.client)) panel.pendingGameReturn=null
+        }
         function onActiveChanged() {
             if (television) {
                 const onLauncher=list.visible && !!options.itemAt(panel.current)?.focus
@@ -535,7 +540,7 @@ C.Popup {
     }
     onClosed:{
         tvSelection=""
-        pendingGameReturn=null
+        if (games) pendingGameReturn=null
         forgetGames()
         if (returnHome) {
             returnHome=false

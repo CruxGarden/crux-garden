@@ -3354,7 +3354,7 @@ async function openFiles(
         return { ...branch, detail, revision };
       },
       // One reviewed original, never a note, an old version or a folder.
-      async visitOriginal(cruxId, reviewed, name, size) {
+      async visitOriginal(cruxId, reviewed, name, size, stream = false) {
         if (reviewed !== revision || visibleUntil !== undefined) return;
         const atlas = await projection();
         const item = await atlas.detail(cruxId);
@@ -3371,10 +3371,23 @@ async function openFiles(
           return;
         const expected = await db.fileContentHead(cruxId);
         if (!expected) return;
-        const { bytes } = await db.readFileContent(
-          { cruxId, expected, path: 'original' },
-          store.visit,
-        );
+        const selection = { cruxId, expected, path: 'original' };
+        if (stream) {
+          const { entry } = await db.lookupFileContent(selection, store.visit);
+          if (entry.size !== size || !(await atlas.visibleOriginal(cruxId)))
+            return;
+          const head = await db.fileContentHead(cruxId);
+          if (revision !== reviewed || visibleUntil !== undefined ||
+              head?.root !== expected.root || head.revision !== expected.revision)
+            return;
+          // Only immutable object I/O runs outside the owner queue.
+          return {
+            fingerprint: entry.fingerprint,
+            verify: (check) => store.verify(entry, check),
+            read: () => store.mediaRange(entry, 0, size - 1),
+          };
+        }
+        const { bytes } = await db.readFileContent(selection, store.visit);
         if (
           !bytes ||
           bytes.length !== size ||

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { memoryThreshold, type Source } from './visitStream';
+
 type Choice = {
   id: string;
   name: string;
@@ -30,7 +32,7 @@ export function VisitPicker({
   valid,
 }: {
   token: string;
-  offer: (file: File) => void;
+  offer: (file: Source) => void;
   close: () => void;
   valid: (name: string, size: number) => boolean;
 }) {
@@ -93,10 +95,33 @@ export function VisitPicker({
     const { signal } = controller;
     const { id, name, size } = selected;
     try {
-      const response = await request(
-        { op: 'read', id, name, size, revision: page.revision },
-        signal,
-      );
+      const selection = { id, name, size, revision: page.revision };
+      if (size > memoryThreshold) {
+        const checked = await request({ op: 'prepare', ...selection }, signal);
+        if (checked.status !== 200) throw Error();
+        const { ticket } = await checked.json();
+        if (signal.aborted || !ticket) throw Error();
+        offer({
+          name,
+          size,
+          async read(transfer) {
+            const res = await request(
+              { op: 'stream', ...selection, ticket },
+              transfer,
+            );
+            if (
+              res.status !== 200 ||
+              !res.body ||
+              res.headers.get('content-type') !== 'application/octet-stream'
+            )
+              throw Error();
+            return res.body;
+          },
+        });
+        close();
+        return;
+      }
+      const response = await request({ op: 'read', ...selection }, signal);
       if (
         response.status !== 200 ||
         response.headers.get('content-type') !== 'application/octet-stream'
@@ -211,11 +236,7 @@ export function VisitPicker({
                       {item.folder ? (
                         'Folder'
                       ) : !usable ? (
-                        item.size > 16 * 1024 * 1024 ? (
-                          'Over 16 MiB'
-                        ) : (
-                          'Can’t send'
-                        )
+                        'Can’t send'
                       ) : (
                         <bdi>{item.path}</bdi>
                       )}

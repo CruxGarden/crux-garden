@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Large file sharing](apps/home-desktop/README.md#send-a-large-file).** Removed the 16 MiB transfer cap from personal visits and private group sharing. A direct WebRTC test delivered 4 GiB plus seven bytes between local browsers. A separate Home service test verified that size by full checksum after saving and reading back. Direct disk saves need browser picker support. Temporary browser storage has a quota. Also fixed TV game selection after returning from another shelf, cleared interrupted Android reminder editors and tested competing standby gateways locally. No public release.
+
 **December 24 · [Simultaneous sharing requests](apps/home-desktop/README.md#share-privately-during-group-chat).** If both people request a private file exchange, the guest gets one approval prompt. Fixed an intermittent failure when approval arrived before the sender’s connection was ready. TV users can leave an installation in progress without the next OK launching a game. Android rechecks Calendar access after interruptions. Four synthetic Homes tested loss of the organizer followed by the primary gateway in the separate family room trial. No release.
 
 **December 24 · [Group chat after a disconnect](apps/home-desktop/README.md#chat-as-a-group).** Home can now tell a deliberate departure from a dropped connection when the leave notice arrives. The people still at their screens can save the last 100 messages locally before leaving. Private review keeps the direct route or relay address for chat and asks for fresh credentials. Also fixed a wrong game launching after repeated TV refreshes, Calendar deadlines crossed during slow reads and capture loss in the separate group recovery trial. Tested on isolated Homes. No public release.
@@ -1770,6 +1772,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Large transfers](docs/adr/0114-garden-visits.md#decision).** Disk streaming and per-recipient flow control are in the personal Home browser. AC-garden-visits-1 crosses the old memory limit on its way into Home and again sending the saved original back. Tested [4 GiB boundaries](tools/home-runtime/peer-disk.test.cjs) separately. The private group and family room trial share these controls. Ordinary multi-file drops keep their batch budget. Test native disk selection on real machines, browser quotas, physical full disks and recovery from long internet interruptions. A failed transfer still needs a new offer.
+
+**Gateway progress.** The [standby](tools/home-runtime/family-room/standby.mjs) now observes the checkpoint link directly and must obtain exclusive use of the original signaling port before accepting tickets. This solves competing takeover only for a trusted shared network namespace. Continue with independent household authority and loss of connectivity. Preserve the requirement for a confirmed roster and individual consent. No automatic internet host handoff in installed Home yet.
 
 **December 24 · AC-garden-visits-15.** In the bundled personal browser, [private approval, comparison and chat](docs/adr/0114-garden-visits.md#decision) now wait for the local connection to open. Simultaneous requests still require consent. A third Home received no file channel. The [four-Home trial](tools/home-runtime/family-room/README.md#rehearse-a-whole-gateway-failure) kept three guests connected after losing the organizer and then the primary gateway on both Direct and Hosted routes. Recovery stopped if membership was uncertain.
 

@@ -507,7 +507,9 @@ export async function upload(
     throw Error('No files to import. Empty folders are skipped.');
   if (
     new Blob([head]).size > 65536 ||
-    files.reduce((s, f) => s + f.size, 0) > 4 * 1024 ** 3
+    (source === 'confirmedVisit'
+      ? files.length !== 1
+      : files.reduce((s, f) => s + f.size, 0) > 4 * 1024 ** 3)
   )
     throw Error('Use desktop import to review large selections.');
   if (files.some(({ path }) => path.startsWith('.'))) throw Error(hiddenDrop);
@@ -540,6 +542,7 @@ export async function upload(
     headers: {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'application/octet-stream',
+      ...(source === 'confirmedVisit' ? { 'X-Garden-Visit': 'single' } : {}),
     },
     body: new Blob([head, ...parts.map((p) => p.file)]),
   }).catch(() => {

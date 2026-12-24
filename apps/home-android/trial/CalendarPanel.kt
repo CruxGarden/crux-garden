@@ -105,7 +105,7 @@ internal class CalendarPanel(
             postDelayed(this, 1000)
         }
     }
-    private val dialogs = mutableSetOf<Dialog>()
+    private val dialogs = linkedSetOf<Dialog>()
 
     init {
         panel.addView(LinearLayout(host).apply {
@@ -590,13 +590,11 @@ internal class CalendarPanel(
         dialog.setOnDismissListener { dialogs.remove(dialog) }
         dialog.show()
         if (dialog is AlertDialog) style.decorate(dialog)
+        // A date, time or option picker takes focus from its editor. Only
+        // losing the front window to another app should clear the draft.
+        watchReview(dialog) { dialogs.lastOrNull { it.isShowing } === dialog }
         return dialog
     }
-
-    // The notification shade can cover a confirmation without pausing
-    // Home. Drop actionable dialogs and recheck Calendar on return.
-    // Schedule editors can still open their own pickers.
-    private fun presentReview(dialog: AlertDialog) = present(dialog).also(::watchReview)
 
     private fun actions(item: JSONObject) {
         val title = item.getString("title")
@@ -616,14 +614,14 @@ internal class CalendarPanel(
         if (item.getBoolean("due")) options["Snooze 10 min"] = "snooze"
         if (!timer && item.has("revision")) options["Edit schedule"] = "edit"
         if (!timer || !item.getBoolean("due")) options[cancel] = "cancel"
-        presentReview(AlertDialog.Builder(host).setTitle(title)
+        present(AlertDialog.Builder(host).setTitle(title)
             .setItems(options.keys.toTypedArray()) { dialog, index ->
                 if (dialog !in dialogs) return@setItems
                 dialog.dismiss()
                 val op = options.values.elementAt(index)
                 if (op == "edit") compose(item)
                 else if (op == "cancel") {
-                    presentReview(AlertDialog.Builder(host).setTitle("$cancel?")
+                    present(AlertDialog.Builder(host).setTitle("$cancel?")
                         .setMessage(if (item.getString("repeat") == "none") title else "Stop all future occurrences of $title?")
                         .setNegativeButton("Keep", null)
                         .setPositiveButton(cancel) { confirmation, _ ->
@@ -672,7 +670,7 @@ internal class CalendarPanel(
         fields.addView(TextView(host).apply {
             text = "Visual alert while Calendar is open. No sound or background alarm."
         })
-        val dialog = presentReview(AlertDialog.Builder(host).setTitle("New timer")
+        val dialog = present(AlertDialog.Builder(host).setTitle("New timer")
             .setView(ScrollView(host).apply { addView(fields) })
             .setNegativeButton("Cancel", null).setPositiveButton("Start timer", null).create())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -696,7 +694,7 @@ internal class CalendarPanel(
 
     private fun confirmTimer(seconds: Int) {
         notice.text = ""
-        presentReview(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
+        present(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
             .setMessage("Visual alert while Calendar is open. No sound or background alarm.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Start timer") { dialog, _ ->
@@ -727,19 +725,27 @@ internal class CalendarPanel(
         fields.addView(title)
         fun choice(label: String, key: String, vararg options: Pair<String, String>): () -> String {
             fields.addView(TextView(host).apply { text = label })
-            val spinner = Spinner(host).apply {
+            var value = item?.getString(key) ?: options.first().first
+            val labels = options.map { it.second }.toTypedArray()
+            fields.addView(Button(host).apply {
                 minimumHeight = dp(48)
                 contentDescription = "Choose ${label.lowercase()}"
-                adapter = object : ArrayAdapter<String>(host, android.R.layout.simple_spinner_dropdown_item, options.map { it.second }) {
-                    override fun getView(i: Int, view: View?, parent: ViewGroup) =
-                        (super.getView(i, view, parent) as TextView).apply { setTextColor(style.ink) }
-                    override fun getDropDownView(i: Int, view: View?, parent: ViewGroup) =
-                        super.getDropDownView(i, view, parent).also { style.control(it, 0) }
+                isAllCaps = false
+                text = options.firstOrNull { it.first == value }?.second ?: value
+                stateDescription = text
+                setOnClickListener {
+                    val selected = options.indexOfFirst { it.first == value }
+                    present(AlertDialog.Builder(host).setTitle(label)
+                        .setSingleChoiceItems(labels, selected) { picker, index ->
+                            if (picker !in dialogs) return@setSingleChoiceItems
+                            value = options[index].first
+                            text = labels[index]
+                            stateDescription = text
+                            picker.dismiss()
+                        }.setNegativeButton("Cancel", null).create())
                 }
-                if (item != null) setSelection(options.indexOfFirst { it.first == item.getString(key) })
-                fields.addView(this, full, wrap)
-            }
-            return { options[spinner.selectedItemPosition].first }
+            }, full, wrap)
+            return { value }
         }
         val kind = if (item == null) {
             choice("Type", "kind", "reminder" to "Reminder", "task" to "Task", "event" to "Event")
@@ -791,6 +797,7 @@ internal class CalendarPanel(
             .setView(ScrollView(host).apply { addView(fields) })
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (dialog !in dialogs || !dialog.isShowing) return@setOnClickListener
             val name = title.text.toString().trim()
             if (name.isEmpty()) {
                 title.error = "Enter a title"

@@ -35,6 +35,9 @@ class HomeLink(private val host: GardenTrial) {
             .put("occurrence", deadline).put("kind", "reminder").put("timerSeconds", 3600)
             .put("condition", "always").put("repeat", "none").put("missed", "latest")
             .put("revision", 0).put("due", false)
-        return JSONObject().put("items", JSONArray().put(item)).put("history", JSONArray()).put("due", JSONArray())
+        val reminder = JSONObject(item.toString()).put("id", "draft").put("title", "Private reminder")
+        reminder.remove("timerSeconds")
+        return JSONObject().put("items", JSONArray().put(item).put(reminder))
+            .put("history", JSONArray()).put("due", JSONArray())
     }
 }

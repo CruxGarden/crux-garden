@@ -1,4 +1,5 @@
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import WebSocket from 'ws';
 import { createContact } from './contacts.mjs';
@@ -38,7 +39,12 @@ test(
   { timeout: 15000 },
   async (t) => {
     const backup = new Standby();
-    backup.origin = 'http://127.0.0.1:9001';
+    const primary = createServer().listen(0, '127.0.0.1');
+    t.after(() => primary.close());
+    await once(primary, 'listening');
+    const channel = new EventEmitter();
+    const claim = backup.follow(channel, primary.address().port);
+    backup.origin = 'http://127.0.0.1:' + primary.address().port;
     const server = await startTrial({ standby: backup });
     t.after(async () => {
       backup.close();
@@ -80,7 +86,9 @@ test(
     }
     // Even the right contact cannot turn a partition into a transfer.
     const previous = await denied((nonce) => guest.prove(url, nonce, msg));
-    backup.primaryExited();
+    primary.close();
+    channel.emit('disconnect');
+    assert.equal(await claim, true);
     await denied(() => previous);
     await denied((nonce) => wrong.prove(url, nonce, msg));
     await denied((nonce) => guest.prove(backup.origin, nonce, msg));

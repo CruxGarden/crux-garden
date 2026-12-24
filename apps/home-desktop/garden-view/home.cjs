@@ -619,6 +619,8 @@ async function startHome(
         req.headers['content-type'] !== 'application/octet-stream'
       )
         return send(415);
+      const visitSave = req.headers['x-garden-visit'] === 'single';
+      if (visitSave && (phone || !personal || tv)) return send(403);
       if (uploading || queue) return send(409);
       uploading = true;
       try {
@@ -639,7 +641,7 @@ async function startHome(
                 ...args,
                 op: 'inspect',
                 revision,
-                value: { urls: [url], folder: 'upload' },
+                value: { urls: [url], folder: visitSave ? 'visit-upload' : 'upload' },
               });
               changed();
               if (inspect.error || !inspect.migration) return 422;
@@ -662,6 +664,7 @@ async function startHome(
               }
             });
           },
+          visitSave,
         );
         return send(status);
       } catch {
@@ -812,6 +815,8 @@ async function startHome(
         const result = await run(() =>
           require('./visit-files.cjs').visitFile(owner, input),
         );
+        if (result[2] === 'stream')
+          return require('./visit-files.cjs').deliverVisit(owner, input, result[1], res, send);
         return send(...result);
       }
       if (visits) {

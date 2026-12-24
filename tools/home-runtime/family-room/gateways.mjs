@@ -4,21 +4,18 @@ import { startHost } from './host.mjs';
 import { startTrial } from './server.mjs';
 import { Standby } from './standby.mjs';
 
-// Deliberately local fault injector. Only this harness knows the primary is
-// dead. Real household routers do not offer this guarantee across a partition.
+// Local fault injection only. Process exit is used for resource cleanup.
+// The standby independently decides whether it can take control.
 export async function startGateways(contacts, secure = false) {
   const standby = new Standby();
   const willow = await startTrial({ standby, secure });
-  let birch,
-    child,
-    exited,
-    closing = false;
+  let birch, child, exited;
   async function close() {
-    closing = true;
+    const stopping = willow.close();
+    standby.close();
     child?.kill('SIGKILL');
     await exited;
-    standby.close();
-    await Promise.all([willow.close(), birch?.stop()]);
+    await Promise.all([stopping, birch?.stop()]);
   }
   try {
     birch = await startHost();
@@ -30,12 +27,10 @@ export async function startGateways(contacts, secure = false) {
     const registered = Promise.withResolvers();
     child.on('message', (msg) => {
       if (msg.approved) registered.resolve(msg.approved);
-      if (Object.hasOwn(msg, 'snapshot')) standby.checkpoint(msg.snapshot);
     });
     exited = new Promise((resolve) =>
       child.once('close', () => {
         registered.resolve(null);
-        if (!closing) standby.primaryExited();
         resolve();
       }),
     );
@@ -53,6 +48,7 @@ export async function startGateways(contacts, secure = false) {
     });
     const [{ origin, invites, gateway }] = await first;
     standby.origin = origin;
+    void standby.follow(child, Number(new URL(gateway?.url ?? origin).port));
     let canRegister = !Object.keys(contacts).length;
     const forgotten = new Set();
     const lostRevocations = new Set();

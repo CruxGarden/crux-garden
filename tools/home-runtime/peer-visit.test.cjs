@@ -338,7 +338,10 @@ test(
         await log.getByText('You · Delivered', { exact: true }).waitFor();
         receipts++;
       }
-      const payload = Buffer.alloc(1024 * 1024 + 7, 123);
+      // Exercise disk staging, approval, local import and streaming back
+      // from Files above the old cap, including a short final block.
+      const payload = Buffer.alloc((relay ? 1 : 17) * 1024 * 1024 + 7, 123);
+      for (let n = 0; n < payload.length; n += 16384) payload[n] = n / 16384 % 251;
       const file = {
         name: 'sample.bin',
         mimeType: 'application/octet-stream',
@@ -402,7 +405,7 @@ test(
       b.on('request', (request) => {
         if (
           request.url().endsWith('/api/visit-file') &&
-          request.postDataJSON().op === 'read'
+          ['read','prepare'].includes(request.postDataJSON().op)
         )
           originalReads.push(request.postDataJSON().id);
       });

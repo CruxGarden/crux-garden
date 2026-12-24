@@ -1,12 +1,75 @@
 // Only the personal loopback browser can ask for these local choices.
 // Never take a source path, destination or channel from this request.
-const limit = 16 * 1024 * 1024;
+const { createHash, randomUUID } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+const inlineLimit = 16 * 1024 * 1024;
+const prepared = new WeakMap();
+
+// Check the complete original before offering it. Never hold the owner
+// queue during disk verification or while the recipient drains the stream.
+async function deliverVisit(owner, input, source, res, send) {
+  const { id, revision, name, size } = input;
+  const check = () => {
+    if (res.destroyed || owner.currentRevision() !== revision) throw Error();
+  };
+  const identity = JSON.stringify([
+    id,
+    revision,
+    name,
+    size,
+    source.fingerprint,
+  ]);
+  let offers = prepared.get(owner);
+  if (!offers) prepared.set(owner, (offers = new Map()));
+  try {
+    check();
+    if (input.op === 'prepare') {
+      await source.verify(check);
+      check();
+      if (offers.size >= 8) offers.delete(offers.keys().next().value);
+      const ticket = randomUUID();
+      offers.set(ticket, identity);
+      return send(200, JSON.stringify({ ticket }), 'application/json');
+    }
+    if (offers.get(input.ticket) !== identity) return send(409);
+    offers.delete(input.ticket);
+    // HTTP completion attests to a second, incremental check. Withhold the
+    // final block until both the original and the selection still match.
+    async function* verified() {
+      const digest = createHash('sha256');
+      let previous;
+      for await (const part of source.read()) {
+        check();
+        digest.update(part);
+        if (previous) yield previous;
+        previous = part;
+      }
+      check();
+      if (!previous || digest.digest('hex') !== source.fingerprint)
+        throw Error();
+      yield previous;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    });
+    await pipeline(verified(), res);
+  } catch {
+    if (!res.headersSent && !res.destroyed) return send(409);
+    res.destroy();
+  }
+}
 async function visitFile(owner, input) {
   if (Array.isArray(input)) return [400];
-  if (input.op === 'read') {
+  const stream = input.op === 'stream' || input.op === 'prepare';
+  if (input.op === 'read' || stream) {
     const { id, revision, name, size } = input;
     if (
-      Object.keys(input).length !== 5 ||
+      Object.keys(input).length !== (input.op === 'stream' ? 6 : 5) ||
+      (input.op === 'stream' && typeof input.ticket !== 'string') ||
       typeof id !== 'string' ||
       !id ||
       id.length > 128 ||
@@ -18,10 +81,11 @@ async function visitFile(owner, input) {
       Buffer.byteLength(name) > 255 ||
       !Number.isSafeInteger(size) ||
       size < 0 ||
-      size > limit
+      (stream ? size <= inlineLimit : size > inlineLimit)
     )
       return [400];
-    const bytes = await owner.visitOriginal(id, revision, name, size);
+    const bytes = await owner.visitOriginal(id, revision, name, size, stream);
+    if (stream && bytes) return [200, bytes, 'stream'];
     return bytes && owner.currentRevision() === revision
       ? [200, bytes, 'application/octet-stream']
       : [409];
@@ -83,4 +147,4 @@ async function visitFile(owner, input) {
   ];
 }
 
-module.exports = { visitFile };
+module.exports = { visitFile, deliverVisit };

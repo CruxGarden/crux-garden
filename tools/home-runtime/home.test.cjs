@@ -3033,10 +3033,13 @@ test('phone grants are scoped, one-use and revocable across restarts', async (t)
 test('browser drop imports binary trees from bytes only and rejects stale or unsafe paths', async (t) => {
   const { url, headers, get, home } = await session(t);
   const { revision, items } = await get();
-  const drop = (path, rev = revision) =>
+  const drop = (path, rev = revision, visit = false) =>
     fetch(url.origin + '/api/drop', {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/octet-stream' },
+      headers: {
+        ...headers, 'Content-Type': 'application/octet-stream',
+        ...(visit ? { 'X-Garden-Visit': 'single' } : {}),
+      },
       body: Buffer.concat([
         Buffer.from(
           JSON.stringify({
@@ -3059,6 +3062,8 @@ test('browser drop imports binary trees from bytes only and rejects stale or uns
     'file://host',
   ])
     assert.equal((await drop(path)).status, 400);
+  // A visit save cannot smuggle a batch through the single-file path.
+  assert.equal((await drop('Light.bin', revision, true)).status, 400);
   assert.equal((await drop('Film/Light.bin')).status, 201);
   assert.equal((await drop('Again')).status, 409);
   const state = await home.request({ op: 'read' });
@@ -6163,6 +6168,7 @@ test('Files preview serves only current local originals and never extends a phon
     'Hidden.svg': '<svg onload="alert(1)"/>',
     'Fake.png': 'not an image',
     'Binary.txt': 'x\0x',
+    'Film.bin': Buffer.alloc(16 * 1024 ** 2 + 7, 77),
   };
   const urls = Object.entries(originals).map(([name, bytes]) => {
     const path = join(dir, name);
@@ -6226,6 +6232,24 @@ test('Files preview serves only current local originals and never extends a phon
   assert.equal(copy.headers.get('cache-control'), 'no-store');
   assert.equal(copy.headers.get('content-type'), 'application/octet-stream');
   assert.equal(await copy.text(), originals['Map.html']);
+  const review = { ...selection, op: 'prepare', id: row('Film.bin'),
+    name: 'Film.bin', size: originals['Film.bin'].length };
+  assert.equal((await call('/api/visit-file', token, review)).status, 403);
+  assert.equal((await share({...review, op: 'read'})).status, 400);
+  assert.equal((await share({...review, op:'stream',ticket:'missing'})).status,409);
+  const approved = await share(review);
+  assert.equal(approved.status,200);
+  const {ticket} = await approved.json();
+  const stream = {...review,op:'stream',ticket};
+  assert.equal((await call('/api/visit-file', token, stream)).status,403);
+  assert.equal((await share({...stream,revision:start.revision})).status,409);
+  assert.equal((await share({...stream,name:'Other'})).status,409);
+  assert.equal((await share({...stream,path:'Film.bin'})).status,400);
+  const bytes = await share(stream);
+  assert.equal(bytes.status,200);
+  assert.equal(bytes.headers.get('cache-control'),'no-store');
+  assert(Buffer.from(await bytes.arrayBuffer()).equals(originals['Film.bin']));
+  assert.equal((await share(stream)).status,409);
   assert.equal((await read(link)).status, 200);
   assert.equal((await fetch(origin + link)).status, 401);
   assert.equal((await call(link, token)).status, 403);

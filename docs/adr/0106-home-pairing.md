@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 24 · [Android reminder editor](../../apps/home-android/trial/CalendarPanel.kt).** An interruption can leave the editor on screen while the activity stays resumed. Clear the editor and recheck access before returning to Calendar. A picker opened by the editor keeps its draft. The [emulator fixture](../../apps/home-android/tests/CalendarFocusCheck.py) selects Weekly and confirms the time before withdrawing Calendar access while the notification shade has focus.
+
 **December 24 · [Android Calendar prompts](../../apps/home-android/trial/CalendarPanel.kt).** Opening the notification shade can leave Home resumed. Dismiss manual and Gyro timer prompts, the schedule menu and cancellation confirmations when their window loses focus. Check Calendar access again on return. Keep date and time pickers usable in editors. With the Android Parity SDK environment run `python3 -B apps/home-android/tests/CalendarFocusCheck.py` from the repository root. The [test](../../apps/home-android/tests/CalendarFocusCheck.py) builds a disposable APK with a synthetic owner and no microphone or network permission.
 
 **December 24 · [Slow Calendar replies](../../apps/home-ios/trial/CalendarDueCount.swift).** When the next count refresh arrives during a pending read, wait for that read and refresh only if the same Files or Atlas view is still visible and allowed. Test slow replies and a change of visibility on both phone platforms. A visible count grants no alert delivery or additional permissions.

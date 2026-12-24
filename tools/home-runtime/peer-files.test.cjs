@@ -132,19 +132,29 @@ test('a second offer waits for dismissal and fresh consent without replacing a d
   const page = await client(t);
   const button = (name) => page.getByRole('button', { name, exact: true });
   const link = page.getByRole('link', { name: 'Download file' });
-  const first = { type: 'offer', id: 'aa'.repeat(18), name: 'one.txt', size: 1 };
+  const first = {
+    type: 'offer',
+    id: 'aa'.repeat(18),
+    name: 'one.txt',
+    size: 1,
+  };
   const next = { ...first, id: 'bb'.repeat(18), name: 'two.txt' };
   const extra = { ...first, id: 'cc'.repeat(18), name: 'three.txt' };
   const packets = () => page.evaluate(() => channel.packets);
   const bytes = () =>
-    link.evaluate(async (a) => [...new Uint8Array(await (await fetch(a.href)).arrayBuffer())]);
+    link.evaluate(async (a) => [
+      ...new Uint8Array(await (await fetch(a.href)).arrayBuffer()),
+    ]);
   await page.evaluate((offer) => channel.receive(offer), first);
   await button('Accept file').click();
-  await page.evaluate(([first, next]) => {
-    channel.receive(new Uint8Array([1]).buffer);
-    channel.receive({ type: 'finish', id: first.id });
-    channel.receive(next);
-  }, [first, next]);
+  await page.evaluate(
+    ([first, next]) => {
+      channel.receive(new Uint8Array([1]).buffer);
+      channel.receive({ type: 'finish', id: first.id });
+      channel.receive(next);
+    },
+    [first, next],
+  );
   const receipts = [
     { type: 'accept', id: first.id },
     { type: 'received', id: first.id },
@@ -152,11 +162,14 @@ test('a second offer waits for dismissal and fresh consent without replacing a d
   assert.deepEqual(await packets(), receipts);
   await page.getByText(/two.txt.*Dismiss/).waitFor();
   assert(await button('Accept file').isDisabled());
-  await page.evaluate(([next, extra]) => {
-    channel.receive(new Uint8Array([9]).buffer);
-    channel.receive({ type: 'finish', id: next.id });
-    channel.receive(extra);
-  }, [next, extra]);
+  await page.evaluate(
+    ([next, extra]) => {
+      channel.receive(new Uint8Array([9]).buffer);
+      channel.receive({ type: 'finish', id: next.id });
+      channel.receive(extra);
+    },
+    [next, extra],
+  );
   receipts.push({ type: 'decline', id: extra.id });
   assert.deepEqual(await packets(), receipts);
   assert.equal(await link.getAttribute('download'), first.name);
@@ -270,16 +283,20 @@ test('a received file checks its folder before review and saves only the approve
   await page.evaluate(() => {
     window.saves = [];
     window.offerId = 'ef'.repeat(18);
-    window.pick = (id, revision) => render({
-      path: 'Library',
-      id,
-      revision,
-      prepare: () => new Promise((resolve, reject) => {
-        window.release = resolve;
-        window.fail = reject;
-      }),
-      async save(file, approved) { saves.push([id, approved, file.name]); },
-    });
+    window.pick = (id, revision) =>
+      render({
+        path: 'Library',
+        id,
+        revision,
+        prepare: () =>
+          new Promise((resolve, reject) => {
+            window.release = resolve;
+            window.fail = reject;
+          }),
+        async save(file, approved) {
+          saves.push([id, approved, file.name]);
+        },
+      });
     pick('first', '1');
     channel.receive({ type: 'offer', id: offerId, name: 'photo.txt', size: 0 });
   });
@@ -301,7 +318,9 @@ test('a received file checks its folder before review and saves only the approve
   assert.deepEqual(await page.evaluate(() => saves), []);
   await button('Save file').click();
   await page.getByText('Saved to Files.').waitFor();
-  assert.deepEqual(await page.evaluate(() => saves), [['other', '4', 'photo.txt']]);
+  assert.deepEqual(await page.evaluate(() => saves), [
+    ['other', '4', 'photo.txt'],
+  ]);
 });
 
 test('a received file cannot follow a stale folder review or retry an uncertain save', async (t) => {
@@ -315,7 +334,9 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
         path: 'Private folder',
         id,
         revision,
-        async prepare() { return revision; },
+        async prepare() {
+          return revision;
+        },
         async save(file, approved) {
           saves.push([id, approved, file.name, file.size]);
           await new Promise((done) => {
@@ -350,7 +371,12 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
   await page.getByText('Saving…').waitFor();
   assert(await button('Dismiss').isDisabled());
   // Both sides can withdraw the next offer while this save is in flight.
-  const next = { type: 'offer', id: 'fa'.repeat(18), name: 'next.txt', size: 1 };
+  const next = {
+    type: 'offer',
+    id: 'fa'.repeat(18),
+    name: 'next.txt',
+    size: 1,
+  };
   await page.evaluate((next) => channel.receive(next), next);
   await button('Decline file').click();
   await page.getByText('File declined.').waitFor();
@@ -442,4 +468,149 @@ test('a delayed local read cannot offer a file after cancellation, disconnect or
     );
     assert.deepEqual(await page.evaluate(() => channel.packets), []);
   }
+});
+
+test('a multi-terabyte offer waits for a disk choice and cancellation aborts a delayed writer', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.offer = {
+      type: 'offer',
+      id: 'dc'.repeat(18),
+      size: 3 * 1024 ** 4,
+      name: 'Trip.mov',
+      stream: 1,
+    };
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () =>
+        new Promise((resolve) => {
+          window.release = () =>
+            resolve({
+              abort: async () => (window.aborted = true),
+              write: async () => {
+                throw Error('Unexpected write');
+              },
+            });
+        }),
+    });
+    channel.receive(offer);
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.waitForFunction(() => !!window.release);
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  await page.evaluate(() => {
+    channel.receive({ type: 'cancel', id: offer.id });
+    window.release();
+  });
+  await page.waitForFunction(() => window.aborted);
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+});
+
+test('large file approval limits queued writes, rolls back on overflow and reports disk failure', async (t) => {
+  const page = await client(t);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.evaluate(() => {
+    window.offer = {
+      type: 'offer',
+      id: 'be'.repeat(18),
+      name: 'film.mov',
+      stream: 1,
+      size: 4294967303,
+    };
+    window.attempts = 0;
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async () => {
+          window.attempts++;
+          throw Error('Disk full');
+        },
+        close: async () => {
+          throw Error('Never commit a partial transfer');
+        },
+        abort: async () => (window.aborted = true),
+      }),
+    });
+    channel.receive(offer);
+  });
+  await button('Save directly to disk').click();
+  await page.waitForFunction(() => channel.packets.at(-1)?.type === 'accept');
+  await page.evaluate(() => {
+    for (let i = 0; i < 65; i++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.getByText('File arrived too quickly.').waitFor();
+  await page.waitForFunction(() => window.aborted);
+  assert.equal(await page.evaluate(() => window.attempts), 0);
+  await page.evaluate(() => {
+    window.aborted = false;
+    channel.receive({ ...offer, id: 'ed'.repeat(18) });
+  });
+  await button('Save directly to disk').click();
+  await page.waitForFunction(() => channel.packets.at(-1)?.type === 'accept');
+  await page.evaluate(() => {
+    for (let i = 0; i < 16; i++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.getByText('Couldn’t write file. Check free space.').waitFor();
+  await page.waitForFunction(() => window.aborted);
+  assert.deepEqual(
+    await page.evaluate(() => channel.packets.map((p) => p.type)),
+    ['accept', 'stop', 'accept', 'stop'],
+  );
+});
+
+test('disk sender waits for written bytes before reading beyond one window and ignores fake credits', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    const picker = document.querySelector('input[type=file]');
+    window.reads = 0;
+    const source = {
+      name: 'movie.mov',
+      size: 5 * 1024 ** 3,
+      stream: () =>
+        new ReadableStream(
+          {
+            pull(c) {
+              window.reads++;
+              c.enqueue(new Uint8Array(16384));
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+    };
+    Object.defineProperty(picker, 'files', { value: [source] });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    window.id = channel.packets[0].id;
+    window.drain = () => {
+      channel.bufferedAmount = 0;
+      channel.dispatchEvent(new Event('bufferedamountlow'));
+    };
+    channel.receive({ type: 'accept', id });
+  });
+  const batch = 256 * 1024;
+  for (let n = 1; n <= 4; n++) {
+    await page.waitForFunction((total) => channel.bytes === total, n * batch);
+    await page.evaluate(() => drain());
+  }
+  await page.evaluate(() => {
+    channel.receive({ type: 'written', id, written: 1024 * 1024 });
+    channel.receive({
+      type: 'written',
+      id: 'af'.repeat(18),
+      written: 256 * 1024,
+    });
+    drain();
+  });
+  assert.deepEqual(await page.evaluate(() => [channel.bytes, reads]), [
+    batch * 4,
+    64,
+  ]);
+  await page.evaluate(() =>
+    channel.receive({ type: 'written', id, written: 256 * 1024 }),
+  );
+  await page.waitForFunction((total) => channel.bytes === total, 5 * batch);
+  await page.getByText('Cancel send').click();
+  await page.evaluate(() => drain());
+  assert.equal(
+    await page.evaluate(() => channel.packets.at(-1).type),
+    'cancel',
+  );
+  assert.equal(await page.evaluate(() => reads), 80);
 });
