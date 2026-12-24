@@ -405,6 +405,9 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
   assert.equal((await fetch(url.origin + '/api/files', { headers })).status, 200);
   for (const [path, input] of [
     ['/api/visit-contacts', { op: 'list' }],
+    ['/api/visit-contacts', { op: 'tvLink', action:'hosts' }],
+    ['/api/visit-contacts', { op: 'tvVisit', waitId:'d'.repeat(32), id:'e'.repeat(32) }],
+    ['/api/visit-contacts', { op: 'tvRequest', action:'start', id:'d'.repeat(32) }],
     ['/api/visit-contacts', { op: 'ring', action: 'ask', id: 'a'.repeat(32) }],
     ['/api/visit-contacts', { op: 'display', action: 'link', waitId: 'b'.repeat(32) }],
     ['/api/visit-contacts', { op: 'display', action: 'home', waitId: 'b'.repeat(32) }],
@@ -2927,6 +2930,8 @@ test('a Files manager on a paired phone cannot control even one call invitation'
   });
   const { token } = await call('/api/pair', code, {});
   assert.ok(token);
+  for (const op of ['tvLink','tvControl','tvRequest','tvVisit'])
+    assert.equal((await call('/api/visit-contacts', token, {op, action:'hosts'})).status,403);
   for (const action of ['start', 'incomingBoth', 'confirmVideo']) {
     const response = await call('/api/visit-contacts', token, {
       op: 'callRequest', id: 'a'.repeat(32), action,

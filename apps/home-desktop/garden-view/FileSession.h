@@ -23,6 +23,7 @@
 #include "ExportVolumes.h"
 #include "BackupVolumes.h"
 #include "VisitDisplaySession.h"
+#include "VisitLinkSession.h"
 #ifdef HOME_QUIT_ALERTS
 #include "QuitAlerts.h"
 #include "QuitPlan.h"
@@ -34,7 +35,10 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool browserAvailable READ browserAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool visitAvailable READ personalBrowserAvailable NOTIFY browserChanged)
     Q_PROPERTY(QObject* visitControls READ visitControls CONSTANT)
+    Q_PROPERTY(bool visitTV READ visitTV NOTIFY browserChanged)
+    Q_PROPERTY(QObject* visitLink READ visitLink CONSTANT)
     VisitDisplaySession display;
+    VisitLinkSession screen;
     Q_PROPERTY(bool backupAvailable READ backupAvailable NOTIFY browserChanged)
     Q_PROPERTY(bool atlasBuilding READ atlasBuilding NOTIFY atlasBuildingChanged)
     Q_PROPERTY(int draftCount READ draftCount NOTIFY draftsChanged)
@@ -211,8 +215,13 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        screen.post=[this](const QJsonObject &packet) {
+            if (!visitTV() || child.state()!=QProcess::Running) return false;
+            const auto line=QJsonDocument(QJsonObject{{"visitLink",packet}}).toJson(QJsonDocument::Compact)+'\n';
+            return child.write(line)==line.size();
+        };
         connect(&display,&VisitDisplaySession::command,this,[this](const QJsonObject &packet) {
-            if (!personalBrowserAvailable() || child.state()!=QProcess::Running) return display.reset();
+            if ((!personalBrowserAvailable() && !visitTV()) || child.state()!=QProcess::Running) return display.reset();
             const auto line=QJsonDocument(QJsonObject{{"visitDisplay",packet}}).toJson(QJsonDocument::Compact)+'\n';
             if (child.write(line)!=line.size()) display.reset();
         });
@@ -226,8 +235,15 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("visitLink")) {
+                    if (visitTV() && reply.object().size()==1) {
+                        screen.receive(reply.object().value("visitLink").toObject(),display.available());
+                        if (!screen.linked()) display.reset();
+                    }
+                    continue;
+                }
                 if (reply.object().contains("visitDisplay")) {
-                    if (personalBrowserAvailable() && reply.object().size()==1)
+                    if ((personalBrowserAvailable() || (visitTV() && (screen.linked() || screen.state()=="compare"))) && reply.object().size()==1)
                         display.receive(reply.object().value("visitDisplay").toObject());
                     continue;
                 }
@@ -379,7 +395,7 @@ public:
             releaseMedia();
         });
         connect(&child,&QProcess::errorOccurred,this,[this]{ emit failed(); });
-        connect(&child,&QProcess::finished,this,[this]{ folderRequest.clear(); browserUrl.clear(); display.reset(); emit browserChanged(); emit failed(); });
+        connect(&child,&QProcess::finished,this,[this]{ folderRequest.clear(); browserUrl.clear(); screen.reset(); display.reset(); emit browserChanged(); emit failed(); });
         connect(&child,&QProcess::readyReadStandardError,this,[this]{child.readAllStandardError();});
     }
 #ifdef HOME_QUIT_ALERTS
@@ -505,6 +521,15 @@ public:
         return exportPicker.checked(key,requested,current,selected);
     }
     Q_SIGNAL void backupFolderReady(bool ok,bool restore);
+    QObject *visitLink() { return &screen; }
+    bool visitTV() const {
+#if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
+        return requireProfile && !browserUrl.isEmpty() && !expectedProfile.isEmpty() &&
+            qEnvironmentVariable("CRUX_OS_SESSION")=="1";
+#else
+        return false;
+#endif
+    }
     bool personalBrowserAvailable() const {
         return browserAvailable() && requireProfile && !expectedProfile.isEmpty();
     }

@@ -268,6 +268,7 @@ async function startHome(
     tvHome,
     meetingFile,
     offerDisplay,
+    offerLink,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
@@ -363,7 +364,12 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
-  const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay);
+  const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
+  // Only the installed TV's private child pipe can operate a shared remote.
+  // It never creates personal contacts, a viewer URL or a LAN listener.
+  const remote = !demo && tv && device && offerDisplay && offerLink
+    ? require('./visit-lan.cjs').television(offerLink, offerDisplay, loopbackPairing)
+    : undefined;
   const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
     directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays,
   );
@@ -973,7 +979,8 @@ async function startHome(
   return {
     profile: owner.profile,
     url: origin + '/#' + key,
-    visitDisplay: displays && offerDisplay ? displays.control : undefined,
+    visitDisplay: displays && offerDisplay ? displays.control : remote?.control,
+    visitLink: remote?.link,
     request,
     concurrent: true,
     openDuringBuild: owner.openDuringBuild,
@@ -1093,6 +1100,8 @@ async function startHome(
       }),
     async close(quitAlerts = false, requestedAt) {
       closedIndex = true;
+      remote?.close();
+      displays?.close?.();
       if (vault) await vault.close();
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
@@ -1156,6 +1165,7 @@ if (require.main === module) {
   startHome(__dirname, process.argv[2], {
     meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
     offerDisplay: (visitDisplay) => send({ visitDisplay }),
+    offerLink: (visitLink) => send({ visitLink }),
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],

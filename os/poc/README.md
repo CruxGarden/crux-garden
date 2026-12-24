@@ -25,6 +25,12 @@ Both OS architectures install [Intel Bluetooth firmware](https://packages.fedora
 
 If the panel cannot find an adapter, check that Bluetooth is enabled in the machine’s firmware. For an internal PCIe Wi-Fi card, check whether its Bluetooth radio needs a separate USB connection. For a controller with a proprietary wireless receiver, plug in that receiver and try the D-pad directly.
 
+## Link a remote for a family visit
+
+**Development builds only.** Open **Apps → Visit family** on the TV and follow the [private computer and TV steps](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). The computer approves one step at a time. Keep both devices on the same private network. The TV can ring, decline or request a call. During a call it can mute, switch to audio or hang up. The call picture and sound still play on the computer.
+
+For an installation check, try Back while entering the address and while the digits are visible. Try an incorrect code, start over and link. Verify the shared screen shows no contact names, messages or files. Disconnect the TV during a pending request and check the owner cannot approve the stale choice. During a live call, Back should release the controls and leave both callers connected.
+
 ## Optional game and media clients on TV
 
 Install one client at a time. If another installation is in progress in this Home session, use **View installation** in Games or follow the message to the other shelf. You can still open installed apps. When the installation finishes or fails, **Owner setup** returns for the next app.

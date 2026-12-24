@@ -115,6 +115,7 @@ struct PairedCalendar: View {
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
   @State private var nextDeadline: HomeAgenda.Deadline?
+  @State private var deadlineRetryUsed = false
   @State private var polling = false
   @State private var pending: Task<Void, Never>?
   @State private var writing = false
@@ -133,6 +134,7 @@ struct PairedCalendar: View {
     writing = false
     agenda = nil
     nextDeadline = nil
+    deadlineRetryUsed = false
     unconfirmed = nil
     cancellation = nil
     notice = ""
@@ -184,7 +186,10 @@ struct PairedCalendar: View {
       return try await calendarRequest(["op": "list"])
     } catch let error as URLError {
       guard [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
-        .contains(error.code), canRetry() else { throw error }
+        .contains(error.code), !deadlineRetryUsed, canRetry() else { throw error }
+      // A refresh or Gyro review can replace the retry while it sleeps
+      // or waits for Home. Only a fresh agenda renews the allowance.
+      deadlineRetryUsed = true
       try await Task.sleep(for: .seconds(1))
       guard canRetry() else { throw error }
       return try await calendarRequest(["op": "list"])
@@ -218,6 +223,7 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
+        deadlineRetryUsed = false
         nextDeadline = response.nextDeadline(started: started, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {

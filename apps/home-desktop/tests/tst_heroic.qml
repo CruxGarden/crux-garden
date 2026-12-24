@@ -220,6 +220,9 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false)
             root.appHandoff.exitClient()
+            // A game can exit on Home after the panel closes. Each test
+            // starts a separate TV session without that saved selection.
+            panel.pendingGameReturn=null
             root.appHandoff.guideAvailable=false
             root.active=true
             root.television=false
@@ -3570,6 +3573,10 @@ Item {
         }
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
+                    {tag:"Steam resumed from Home",index:3,home:true},
+                    {tag:"Heroic resumed from Home, game removed",index:2,home:true,removed:true},
+                    {tag:"Steam resumed from Home during setup",index:3,home:true,pending:true,backToGame:true},
+                    {tag:"Steam removed and readded on Home",index:3,home:true,dropLauncher:true},
                     {tag:"Heroic after browsing Films",index:2,detour:true},
                     {tag:"Steam resumed from Films",index:3,media:"films"},
                     {tag:"Heroic resumed from Music, game removed",index:2,media:"music",removed:true},
@@ -3615,9 +3622,15 @@ Item {
                 keyClick(Qt.Key_Back)
                 tryCompare(panel,"visible",false)
             }
-            tv(data.media || "games")
-            focused("companionResume")
-            keyClick(Qt.Key_Select)
+            if (data.home) {
+                // Guide on the Home screen resumes without reopening a panel.
+                verify(!panel.visible && session.canResume)
+                session.resume()
+            } else {
+                tv(data.media || "games")
+                focused("companionResume")
+                keyClick(Qt.Key_Select)
+            }
             compare(session.resumptions,1)
             root.active=false
             if (data.dropLauncher) {
@@ -3639,6 +3652,8 @@ Item {
                 }
                 keyClick(Qt.Key_Back)
                 tryCompare(panel,"visible",false)
+            }
+            if (data.media || data.home) {
                 tv()
                 if (data.openMedia || data.dropLauncher) {
                     focused("companion_gog")

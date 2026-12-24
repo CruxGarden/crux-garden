@@ -1,0 +1,309 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as C
+
+// The computer approves one connection. The TV never accepts an owner
+// credential or asks for a person, a microphone or a camera.
+C.Popup {
+    id: panel
+    objectName: "visitLink"
+    required property var host
+    required property var link
+    signal connected()
+
+    property string address: ""
+    property string warning: ""
+    property bool typing: false
+    property bool pending: false
+    property bool handedOff: false
+    property int inputRevision: 0
+    property Item returnTo: null
+    readonly property string phase: link?.state || "idle"
+    readonly property bool editing: phase==="idle" || phase==="failed"
+    readonly property string digits: pending && phase==="compare" &&
+        /^[0-9]{8}$/.test(link.code) ? link.code : ""
+
+    parent: C.Overlay.overlay
+    modal: true
+    focus: true
+    clip: true
+    closePolicy: C.Popup.NoAutoClose
+    transformOrigin: Item.TopLeft
+    scale: Math.max(1,Math.min(parent.width/960,parent.height/540))
+    width: Math.min(460,parent.width/scale-24)
+    padding: width<340 ? 12 : 24
+    height: Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
+    x: (parent.width-width*scale)/2
+    y: (parent.height-height*scale)/2
+    background: Rectangle { color:panel.host.finishColors.panel; radius:panel.host.sky.sheetRadius }
+    enter: RouteTransition { entering:true }
+    // The controls popup needs to remember the Apps shelf as its return
+    // target. Finish closing this popup before that one starts opening.
+    exit: RouteTransition { entering:false; instant:panel.handedOff || systemStill }
+
+    function reset() {
+        ++inputRevision
+        typing=false
+        status.focus=true
+        view.contentY=0
+    }
+    onAboutToShow: {
+        handedOff=false
+        returnTo=parent.Window.window?.activeFocusItem || null
+        reset()
+    }
+    onOpened: reset()
+    onPhaseChanged: if (visible) {
+        reset()
+        if (phase==="ready" && pending) {
+            pending=false
+            handedOff=true
+            connected()
+        } else if (phase==="idle" || phase==="failed") {
+            pending=false
+            warning=""
+        }
+    }
+    onActiveFocusChanged: if (opened && !activeFocus) reset()
+    Connections {
+        target:panel.host
+        function onActiveChanged() {
+            if (panel.visible && !panel.host.active) panel.reset()
+        }
+    }
+    onAboutToHide: {
+        if (!activeFocus) returnTo=null
+        pending=false
+        address=""
+        warning=""
+        if (!handedOff) link?.cancel()
+    }
+    onClosed: {
+        const window=parent.Window.window
+        if (returnTo?.visible && returnTo.enabled && panel.host.active &&
+                (!window?.activeFocusItem || window.activeFocusItem===window.contentItem))
+            returnTo.forceActiveFocus(Qt.BacktabFocusReason)
+        returnTo=null
+    }
+
+    // Give immediate feedback for typing errors. The service independently
+    // checks the permitted network and port before making a connection.
+    function validAddress() {
+        const parts=address.split(":")
+        if (parts.length!==2 || !/^[1-9][0-9]{3,4}$/.test(parts[1]) ||
+                Number(parts[1])<1024 || Number(parts[1])>65535) return false
+        const ip=parts[0].split(".")
+        if (ip.length!==4 || !ip.every(n=>/^(0|[1-9][0-9]{0,2})$/.test(n) && Number(n)<=255)) return false
+        return ip[0]==="10" || (ip[0]==="192" && ip[1]==="168") ||
+            (ip[0]==="172" && Number(ip[1])>=16 && Number(ip[1])<=31)
+    }
+    function edit(value) {
+        if (!editing || pending) return
+        ++inputRevision
+        warning=""
+        if (value==="Clear") address=""
+        else if (value==="Delete") address=address.slice(0,-1)
+        else if (address.length<22) address+=value
+        if (address.length>21) warning="Address too long. Delete the extra digits."
+    }
+    function start() {
+        if (!editing || pending || !link) return
+        reset()
+        if (!validAddress()) {
+            warning="Check the local IP address and port on the computer."
+            return
+        }
+        warning=""
+        pending=true
+        link.start(address)
+        // A failed write on retry can return to failed synchronously,
+        // without a change of phase for QML to observe.
+        if (pending && (link.state==="failed" || link.state==="idle")) pending=false
+    }
+    function choose(button) {
+        if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
+        if (button===cancel) close()
+        else if (button.text==="Connect") start()
+        else edit(button.text)
+    }
+    function reveal() {
+        const item=parent.Window.window?.activeFocusItem
+        if (!opened || !activeFocus || !item) return
+        const top=item.mapToItem(body,0,0).y
+        if (top<view.contentY) view.contentY=top
+        else if (top+item.height>view.contentY+view.height) view.contentY=top+item.height-view.height
+    }
+    function move(dx,dy) {
+        ++inputRevision
+        typing=false
+        if (status.activeFocus && dy && status.height>view.height) {
+            const next=Math.max(0,Math.min(status.height-view.height,
+                view.contentY+dy*Math.max(1,view.height-host.sky.chatText)))
+            if (Math.abs(next-view.contentY)>1) { view.contentY=next; return }
+        }
+        let target
+        if (!editing) target=cancel.activeFocus ? status : cancel
+        else if (status.activeFocus) target=dx+dy>0 ? keys.itemAt(0) : cancel
+        else if (cancel.activeFocus) target=dx+dy>0 ? status : keys.itemAt(keys.count-1)
+        else {
+            const current=parent.Window.window?.activeFocusItem
+            const index=current?.index ?? -1
+            const next=index+dx+dy*3
+            target=next<0 ? status : next>=keys.count ? cancel : keys.itemAt(next)
+        }
+        target.forceActiveFocus(Qt.TabFocusReason)
+        reveal()
+    }
+    function handle(event) {
+        const key=event.key
+        event.accepted=true
+        if (key===Qt.Key_Escape || key===Qt.Key_Back) {
+            if (!event.isAutoRepeat) close()
+        } else if (!opened || !host.active) return
+        else if (key===Qt.Key_Down) move(0,1)
+        else if (key===Qt.Key_Up) move(0,-1)
+        else if (key===Qt.Key_Left) move(-1,0)
+        else if (key===Qt.Key_Right) move(1,0)
+        else if (event.isAutoRepeat) return
+        else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
+            if (cancel.activeFocus) choose(cancel)
+            else if (status.activeFocus) {
+                if (typing && (key===Qt.Key_Return || key===Qt.Key_Enter)) start()
+            } else {
+                for (let i=0;i<keys.count;++i)
+                    if (keys.itemAt(i).activeFocus) choose(keys.itemAt(i))
+            }
+        } else if (editing) {
+            let value=""
+            if (key>=Qt.Key_0 && key<=Qt.Key_9) value=String(key-Qt.Key_0)
+            else if (key===Qt.Key_Period) value="."
+            else if (key===Qt.Key_Colon || event.text===":") value=":"
+            else if (key===Qt.Key_Backspace || key===Qt.Key_Delete) value="Delete"
+            if (value) {
+                reset()
+                typing=true
+                edit(value)
+            }
+        }
+    }
+    component Line: Text {
+        font.family:outfitFamily
+        font.pixelSize:panel.host.sky.chatText
+        color:panel.host.ink
+        textFormat:Text.PlainText
+        wrapMode:Text.Wrap
+        horizontalAlignment:Text.AlignHCenter
+    }
+    component Choice: C.Button {
+        id:button
+        horizontalPadding:6
+        verticalPadding:10
+        property int pressRevision:-1
+        onPressed:pressRevision=panel.inputRevision
+        onCanceled:pressRevision=-1
+        onClicked:{
+            if (pressRevision<0 || pressRevision===panel.inputRevision) panel.choose(button)
+            pressRevision=-1
+        }
+        onActiveFocusChanged:if (activeFocus) panel.reveal()
+        Keys.onPressed:event=>panel.handle(event)
+        background:ControlFrost {
+            id:frost
+            bright:false; resting:true; mood:panel.host.finishColors
+            keyboard:button.activeFocus; hovered:button.hovered; pressed:button.down
+        }
+        contentItem:Line { text:button.text; color:frost.ink }
+    }
+    contentItem:Flickable {
+        id:view
+        clip:true
+        boundsBehavior:Flickable.StopAtBounds
+        contentWidth:width
+        contentHeight:body.implicitHeight
+        Keys.onPressed:event=>panel.handle(event)
+        onHeightChanged:Qt.callLater(panel.reveal)
+        C.ScrollBar.vertical:C.ScrollBar {}
+        Column {
+            id:body
+            width:view.width
+            spacing:10
+            onPositioningComplete:Qt.callLater(panel.reveal)
+            Column {
+                id:status
+                objectName:"visitLinkStatus"
+                width:body.width
+                spacing:8
+                Accessible.role:Accessible.StaticText
+                Accessible.name:title.text+" "+hint.text+" "+(panel.editing ? entry.text : code.text)
+                Line {
+                    id:title
+                    width:status.width
+                    font.pixelSize:panel.host.sky.topicTitle
+                    bottomPadding:6
+                    text:panel.editing ? "Link call controls" : panel.phase==="compare" ? "Confirm on the computer" :
+                         panel.phase==="ready" ? "Controls linked" : "Connecting…"
+                    Rectangle {
+                        visible:status.activeFocus
+                        anchors.horizontalCenter:parent.horizontalCenter
+                        anchors.bottom:parent.bottom
+                        width:panel.host.sky.topicTitle*2
+                        height:3; radius:height/2
+                        color:panel.host.finishColors.controlActive
+                    }
+                }
+                Line {
+                    id:hint
+                    width:status.width
+                    color:panel.host.quietInk
+                    text:panel.editing ? panel.warning || (panel.phase==="failed" && !panel.typing ?
+                         "Couldn’t link. Check the address and try again." :
+                         "Enter the address and port shown on the computer for this call.") :
+                         panel.phase==="compare" ? "Enter these digits on the computer to allow one connection." :
+                         "Press Back to cancel."
+                }
+                Line {
+                    id:entry
+                    objectName:"visitLinkValue"
+                    visible:panel.editing
+                    width:status.width
+                    font.pixelSize:panel.host.sky.topicTitle
+                    text:panel.address || "IP address and port"
+                }
+                Line {
+                    id:code
+                    objectName:"visitLinkCode"
+                    visible:!!panel.digits
+                    width:status.width
+                    font.pixelSize:panel.host.sky.topicTitle*2
+                    text:panel.digits ? panel.digits.slice(0,4)+" "+panel.digits.slice(4) : ""
+                }
+            }
+            Grid {
+                id:pad
+                visible:panel.editing
+                width:body.width
+                columns:3
+                spacing:6
+                Repeater {
+                    id:keys
+                    model:["1","2","3","4","5","6","7","8","9",".","0",":","Delete","Clear","Connect"]
+                    delegate:Choice {
+                        required property int index
+                        required property string modelData
+                        width:(pad.width-pad.spacing*2)/3
+                        text:modelData
+                        objectName:index<12 ? "visitLinkKey"+(text==="." ? "Dot" : text===":" ? "Colon" : text)
+                                            : "visitLink"+text
+                        Accessible.name:text==="." ? "Dot" : text===":" ? "Colon" : text
+                    }
+                }
+            }
+            Choice {
+                id:cancel
+                objectName:"visitLinkCancel"
+                width:body.width
+                text:"Cancel"
+            }
+        }
+    }
+}

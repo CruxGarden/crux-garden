@@ -245,7 +245,7 @@ Use a TV as an extended display. Keep the personal Home window on your private s
 2. When **Incoming visit request** appears, use the arrows and OK to **Decline visit** or **Ask owner**. Only the computer shows who is asking. Accept and compare numbers there.
 3. After both people confirm, the same TV window lets you request [one audio or video call](#show-a-call-on-a-connected-tv). The owner has one minute from confirmation to authorize it. Contacts, chat and files stay on the private screen.
 
-This uses the computer’s browser and devices. A standalone Crux Garden OS TV cannot yet receive these requests.
+This window uses the computer’s browser and devices. For a separate Crux Garden OS computer, [link its remote](#link-a-crux-garden-tv-on-your-network).
 
 ### Use the Home app for a visit request
 
@@ -280,7 +280,22 @@ For a one-to-one call with a saved person on a personal computer, keep the call 
 
 If the request changes while you’re pressing a button, release it and choose again. This keeps a click intended for an earlier visit from affecting the next one. You can press **Back** as soon as the panel starts opening.
 
-Give permission again for each call. These controls are for personal Home. The shared Crux Garden OS screen still needs a way to verify the owner privately.
+Give permission again for each call.
+
+### Link a Crux Garden TV on your network
+
+**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. **The picture, sound, microphone and camera stay on the computer.** To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
+
+1. In your personal Home browser, choose a saved person and the action you want.
+   - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).
+   - After verifying the visit privately, open **Call from Home** or **Review in Home**.
+   - During a call, open **Home app controls**.
+2. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
+3. On the TV open **Apps → Visit family**. Use the arrows and OK or a keyboard to enter the address exactly as shown, including the colon and port. Choose **Connect**.
+4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or two minutes of waiting ends setup.
+5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. Each link covers only the step selected in the browser. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
+
+Press **Back** to stop using the remote. A call already in progress continues on the computer. To switch from ringing to requesting a call or to controlling a live call, link again. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
 
 ### Let a separate browser review one request
 
@@ -935,6 +950,8 @@ This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth
 Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
 
 If the app is missing, move down from **Check again** to **Owner setup**. With a keyboard, press **Ctrl+Alt+F2** and sign in as administrator. Type **tvsetup** and follow the [owner instructions](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Verify the client independently. If the shortcut is missing, use `sudo crux-approve-client` and remember to sign out. Press **Ctrl+Alt+F1** to return to the TV. Return to the guide with **Check approval** focused. Home looks for the owner’s approval automatically for up to three minutes while the guide is active. Look beside **Check approval** for the result. If automatic checks end, select **Check approval** for a manual check. Choose **Install** and confirm with the D-pad and OK before the countdown ends. Checking again never adds time. If time runs out, ask the owner for a fresh approval. Back leaves an accepted install running. You can use another installed launcher while you wait. If the launcher disappears or is incomplete during a scan or launch, the old games list clears. Choose **Check again** or go back. Only a missing launcher offers **Owner setup**. The next time you open the Games list, Home returns to the installing launcher if it is still listed and checks its status, even if you browsed another row before leaving. Resuming a running game preserves that return point. Select **Open** to launch or **Check again** if installation could not be confirmed.
+
+After returning from a running game, try **Resume** directly from Home. Exit the game and open **Games** again. Check that the same launcher and title return. If the title disappeared, choose another game explicitly.
 
 Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 
 // Mounted for a single connected attempt on the owner's private screen.
@@ -14,20 +15,22 @@ export function HomeCallControls({
   video: () => boolean;
   apply: (action: 'mute' | 'audio' | 'end') => void;
 }) {
+  const [tv, setTV] = useState(false);
   const [phase, setPhase] = useState<'off' | 'starting' | 'linked' | 'lost'>(
     'off',
   );
   const release = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => release.current?.(), [token, mic]);
 
-  function connect() {
+  function connect(linked?: string) {
     if (release.current || mic.readyState !== 'live') return;
-    const id = crypto.randomUUID().replaceAll('-', '');
+    setTV(!!linked);
+    const id = linked || crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number;
     const packet = (action: string) => ({
-      op: 'callDisplay',
+      op: linked ? 'tvControl' : 'callDisplay',
       action,
       id,
       muted: !mic.enabled,
@@ -87,7 +90,9 @@ export function HomeCallControls({
       </summary>
       <p>
         {phase === 'linked'
-          ? 'Open Apps → Visit family in Home. Your call stays here.'
+          ? tv
+            ? 'TV controls are on. Sound and video stay here.'
+            : 'Open Apps → Visit family in Home. Your call stays here.'
           : video()
             ? 'Let the Home app mute your microphone, switch both sides to audio or end this call. Only you can unmute.'
             : 'Let the Home app on this computer mute your microphone or end this call. Only you can unmute.'}
@@ -98,9 +103,17 @@ export function HomeCallControls({
         </p>
       )}
       {phase === 'off' || phase === 'lost' ? (
-        <button type="button" onClick={connect}>
-          Allow Home controls
-        </button>
+        <>
+          <VisitLink
+            token={token}
+            allow={connect}
+            purpose="This TV can mute you, turn off video or end this call. Only you can unmute."
+          >
+            <button type="button" onClick={() => connect()}>
+              Allow Home controls
+            </button>
+          </VisitLink>
+        </>
       ) : (
         <button
           type="button"

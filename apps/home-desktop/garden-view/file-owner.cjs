@@ -3533,6 +3533,10 @@ async function serve(owner) {
       const msg = JSON.parse(line);
       // Display commands exist only on the private pipe. Keep them out
       // of the Files queue, including during a long migration.
+      if (msg.visitLink) {
+        owner.visitLink?.(msg.visitLink);
+        continue;
+      }
       if (msg.visitDisplay) {
         const visitDisplay = owner.visitDisplay?.(msg.visitDisplay);
         if (visitDisplay) process.stdout.write(JSON.stringify({ visitDisplay }) + '\n');

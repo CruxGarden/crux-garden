@@ -4,7 +4,7 @@
 const { randomBytes } = require('node:crypto');
 const presenceMs = 8000;
 const nonce = () => randomBytes(16).toString('hex');
-function visitDisplays(offerDisplay) {
+function visitDisplays(offerDisplay, test = false) {
   const waits = new Map();
   function requestActive() {
     for (const entry of waits.values())
@@ -13,15 +13,23 @@ function visitDisplays(offerDisplay) {
   }
   const calls = require('./visit-call-display.cjs').callDisplay(
     offerDisplay,
-    requestActive,
+    () => requestActive() || !!lan?.busy(),
     presenceMs,
   );
+  const lan =
+    offerDisplay &&
+    require('./visit-lan.cjs').privateScreen(
+      test,
+      () => requestActive() || calls.active(),
+    );
   // Release the old key before delivering a replacement, even when the
   // owner revokes and relinks between two polls on the private pipe.
   function release(entry) {
     const prior = entry.display;
     entry.display = undefined;
-    if (prior?.native) offerDisplay({ key: prior.ticket, stage: 'closed' });
+    if (prior?.lan) lan.release(prior.lan);
+    else if (prior?.native)
+      offerDisplay({ key: prior.ticket, stage: 'closed' });
   }
   function begin(waitId, expires, caller) {
     if (waits.has(waitId)) return;
@@ -73,6 +81,27 @@ function visitDisplays(offerDisplay) {
   }
   function owner(input) {
     const { waitId, action } = input;
+    if (input.op === 'tvVisit') {
+      const entry = waits.get(waitId);
+      if (
+        !lan ||
+        Object.keys(input).length !== 3 ||
+        typeof input.id !== 'string'
+      )
+        return [400];
+      if (!live(entry)) return [410];
+      if (entry.ready || entry.display) return [409];
+      const display = { lan: input.id, ticket: nonce() };
+      const attached = lan.attach(
+        input.id,
+        entry.caller ? 'prepared' : 'waiting',
+        () => entry.display === display && live(entry),
+        (word) => viewer(word, 'Display ' + display.ticket, false, true),
+      );
+      if (!attached) return [409];
+      entry.display = display;
+      return [200, { state: 'linked' }];
+    }
     if (Object.keys(input).length !== 3) return [400];
     const entry = waits.get(waitId);
     if (!live(entry)) return [410];
@@ -89,7 +118,7 @@ function visitDisplays(offerDisplay) {
     ) {
       // Move an unused link onto the private child pipe. No URL or owner
       // token crosses to QML. Never replace a grant already claimed there.
-      if (requestActive() || calls.active()) return [409];
+      if (requestActive() || calls.active() || lan?.busy()) return [409];
       const key = nonce();
       entry.display = { native: true, ticket: key };
       const result = viewer('poll', 'Display ' + key, true);
@@ -117,12 +146,17 @@ function visitDisplays(offerDisplay) {
       },
     ];
   }
-  function viewer(action, credential, native = false) {
+  function viewer(action, credential, native = false, shared = false) {
     if (!/^Display [a-f0-9]{32}$/.test(credential)) return;
     const key = credential.slice(8);
     for (const entry of waits.values()) {
       const display = entry.display;
-      if (!display || Boolean(display.native) !== native || !live(entry))
+      if (
+        !display ||
+        Boolean(display.native) !== native ||
+        Boolean(display.lan) !== shared ||
+        !live(entry)
+      )
         continue;
       if (action === 'claim' && display.link === key) {
         display.link = undefined;
@@ -202,6 +236,8 @@ function visitDisplays(offerDisplay) {
     viewer,
     control,
     call: calls.owner,
+    screen: lan?.owner,
+    close: lan?.close,
     native: !!offerDisplay,
   };
 }

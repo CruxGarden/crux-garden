@@ -1,3 +1,4 @@
+import { VisitLink } from './VisitLink';
 import { VisitScreen, openScreen, isOpen, type Display } from './CallScreen';
 import { useState, useEffect, useRef } from 'react';
 
@@ -234,7 +235,7 @@ export function VisitRequest({
   const [waitId, identify] = useState<string>();
   const [link, setLink] = useState('');
   const [linked, setLinked] = useState(false);
-  const [native, setNative] = useState<'available' | 'selected'>();
+  const [native, setNative] = useState<'available' | 'selected' | 'tv'>();
   const [ringing, setRinging] = useState(false);
   const [linkBusy, working] = useState(false);
   const operation = useRef<AbortController | null>(null);
@@ -248,7 +249,11 @@ export function VisitRequest({
     working(false);
     askOwner(false);
   }
-  async function linkTV(action: 'link' | 'stop' | 'home', outgoingId?: string) {
+  async function linkTV(
+    action: 'link' | 'stop' | 'home' | 'tv',
+    outgoingId?: string,
+    screen?: string,
+  ) {
     const id = outgoingId ?? waitId;
     if (!id || linkBusy || operation.current) return;
     const controller = new AbortController();
@@ -264,12 +269,21 @@ export function VisitRequest({
             link?: string;
             native?: boolean;
             state?: string;
-          }>(token, { op: 'display', waitId: id, action }, signal);
+          }>(
+            token,
+            action === 'tv'
+              ? { op: 'tvVisit', waitId: id, id: screen }
+              : { op: 'display', waitId: id, action },
+            signal,
+          );
           if (signal.aborted) return;
           if (action === 'stop') clearLink();
-          else if (action === 'home' && result.state === 'linked') {
+          else if (
+            (action === 'home' || action === 'tv') &&
+            result.state === 'linked'
+          ) {
             setLink('');
-            setNative('selected');
+            setNative(action === 'tv' ? 'tv' : 'selected');
             setLinked(true);
           } else if (action === 'link' && result.link) {
             setNative(result.native ? 'available' : undefined);
@@ -450,7 +464,11 @@ export function VisitRequest({
     void choose('ask');
   }
 
-  async function choose(action: Choice, separateTV?: 'link' | 'home') {
+  async function choose(
+    action: Choice,
+    separateTV?: 'link' | 'home' | 'tv',
+    screen?: string,
+  ) {
     if (
       current.current ||
       pending.current !== review ||
@@ -486,7 +504,7 @@ export function VisitRequest({
         },
         controller.signal,
       );
-      if (separateTV && id) void linkTV(separateTV, id);
+      if (separateTV && id) void linkTV(separateTV, id, screen);
       const result = await response;
       if (controller.signal.aborted) return;
       // The TV can disappear without pagehide just before the signed reply.
@@ -511,7 +529,7 @@ export function VisitRequest({
   }
   // Read only the current display state. Outgoing polls are informational.
   // Home enforces the choice, presence and one-minute window independently.
-  const hasDisplay = !!link || native === 'selected';
+  const hasDisplay = !!link || native === 'selected' || native === 'tv';
   useEffect(() => {
     if (!waitId || !hasDisplay || linkBusy) return;
     const controller = new AbortController();
@@ -553,7 +571,9 @@ export function VisitRequest({
               ? 'Someone on the TV wants to accept this visit.'
               : native === 'selected'
                 ? 'Open Apps → Visit family in Home.'
-                : 'TV browser connected.'}
+                : native === 'tv'
+                  ? 'Your Crux Garden TV is linked.'
+                  : 'TV browser connected.'}
         </p>
       ) : (
         <label>
@@ -580,7 +600,11 @@ export function VisitRequest({
           disabled={linkBusy}
           onClick={() => void linkTV('stop')}
         >
-          {native === 'selected' ? 'Stop using Home app' : 'Revoke TV link'}
+          {native === 'selected'
+            ? 'Stop using Home app'
+            : native === 'tv'
+              ? 'Disconnect TV'
+              : 'Revoke TV link'}
         </button>
       )}
     </>
@@ -715,13 +739,19 @@ export function VisitRequest({
                   Show request on TV
                 </button>
                 {contact.nativeDisplay && (
-                  <button
-                    type="button"
-                    disabled={linkBusy}
-                    onClick={() => void linkTV('home')}
+                  <VisitLink
+                    token={token}
+                    allow={(id) => void linkTV('tv', undefined, id)}
+                    purpose="This TV can decline the request or ask you to accept it. You still decide here."
                   >
-                    Use Home app
-                  </button>
+                    <button
+                      type="button"
+                      disabled={linkBusy}
+                      onClick={() => void linkTV('home')}
+                    >
+                      Use Home app
+                    </button>
+                  </VisitLink>
                 )}
                 <p>
                   For a separate browser on this computer, paste a one-time link
@@ -775,9 +805,15 @@ export function VisitRequest({
           within a minute. Only this window can verify the visit or share media.
         </p>
         {contact.nativeDisplay && (
-          <button onClick={() => void choose('ask', 'home')}>
-            Use Home app
-          </button>
+          <VisitLink
+            token={token}
+            allow={(id) => void choose('ask', 'tv', id)}
+            purpose="This TV can ring this person once. Verify the visit here."
+          >
+            <button onClick={() => void choose('ask', 'home')}>
+              Use Home app
+            </button>
+          </VisitLink>
         )}
         <button onClick={() => void choose('ask', 'link')}>
           Create outgoing TV link

@@ -116,7 +116,10 @@ function visitContacts(directory, profile, meeting, displays) {
   }
   return function command(input, disconnected) {
     const { op, id } = input;
-    if (op === 'display' && displays) return displays.owner(input);
+    if (['tvLink', 'tvRequest', 'tvControl'].includes(op))
+      return displays?.screen ? displays.screen(input) : [403];
+    if ((op === 'display' || op === 'tvVisit') && displays)
+      return displays.owner(input);
     if ((op === 'callDisplay' || op === 'callRequest') && displays)
       return displays.call(input);
     const fields = Object.keys(input).length;

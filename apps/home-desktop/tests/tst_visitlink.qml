@@ -1,0 +1,305 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtTest
+import "Palettes.js" as Palette
+
+Item {
+    id:root
+    width:960; height:540
+    property bool systemStill:true
+    property bool active:true
+    property string outfitFamily:"Helvetica"
+    readonly property var sky:Palette.daylight
+    readonly property var finishColors:Palette.surfaces(Palette.solar(12.5),0,0,0)
+    readonly property color ink:finishColors.nightSelectedInk
+    readonly property color quietInk:finishColors.nightAccent
+    Item { id:source; width:40; height:40 }
+    QtObject {
+        id:service
+        property string state:"idle"
+        property string code:""
+        property var attempts:[]
+        property int cancels:0
+        property int successes:0
+        property bool writeFailure:false
+        function start(address) {
+            attempts=attempts.concat([address])
+            state=writeFailure ? "failed" : "connecting"
+        }
+        function cancel() { ++cancels; state="idle"; code="" }
+    }
+    VisitLink {
+        id:panel
+        host:root
+        link:service
+        onConnected: {
+            ++service.successes
+            close()
+            controls.open()
+        }
+    }
+    VisitDisplay {
+        id:controls
+        host:root
+        session:QtObject {
+            readonly property string stage:"live"
+            readonly property bool busy:false
+            function leave() {}
+        }
+    }
+    TestCase {
+        name:"VisitLink"
+        when:windowShown
+        readonly property string address:"192.168.1.30:45678"
+        function init() {
+            root.systemStill=true
+            root.active=true
+            service.state="idle"
+            service.code=""
+            service.attempts=[]
+            service.cancels=0
+            service.successes=0
+            service.writeFailure=false
+            source.forceActiveFocus()
+        }
+        function cleanup() {
+            controls.close()
+            panel.close()
+            tryCompare(panel,"visible",false,1500)
+            tryCompare(controls,"visible",false)
+        }
+        function item(name) { return findChild(panel.contentItem,"visitLink"+name) }
+        function focused(name) { tryCompare(item(name),"activeFocus",true,500) }
+        function show() {
+            panel.open()
+            tryCompare(panel,"opened",true)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.attempts,[])
+        }
+        function enter(value) {
+            for (const ch of value)
+                keyClick(ch==="." ? Qt.Key_Period : ch===":" ? Qt.Key_Colon : Qt.Key_0+Number(ch))
+        }
+        function start() {
+            show()
+            enter(address)
+            compare(item("Value").text,address)
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address])
+            verify(!item("Connect").visible)
+            focused("Status")
+        }
+        function cancel() {
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(service.cancels,1)
+            compare(service.successes,0)
+            compare(panel.address,"")
+            compare(item("Code").text,"")
+            tryCompare(source,"activeFocus",true,500)
+        }
+        function test_keyboardApproval_data() {
+            return [{tag:"reduced",still:true},{tag:"animated",still:false}]
+        }
+        function test_keyboardApproval(data) {
+            root.systemStill=data.still
+            start()
+            service.code="01234567"
+            service.state="compare"
+            compare(item("Code").text,"0123 4567")
+            verify(item("Status").Accessible.name.includes("Enter these digits on the computer"))
+            verify(!item("Value").visible)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Select)
+            enter("42")
+            compare(service.successes,0)
+            compare(service.attempts,[address])
+            service.code=""
+            service.state="ready"
+            tryCompare(controls,"opened",true)
+            tryCompare(panel,"visible",false)
+            verify(controls.activeFocus)
+            compare(service.cancels,0)
+            compare(service.successes,1)
+            compare(panel.address,"")
+            compare(item("Code").text,"")
+            tryCompare(findChild(controls.contentItem,"visitStatus"),"activeFocus",true)
+            keyClick(Qt.Key_Down)
+            tryCompare(findChild(controls.contentItem,"visitMute"),"activeFocus",true)
+            keyClick(Qt.Key_Back)
+            tryCompare(controls,"visible",false)
+            tryCompare(source,"activeFocus",true,500)
+        }
+        function test_pad() {
+            show()
+            const rows=["123","456","789",".0:"]
+            keyClick(Qt.Key_Down)
+            let position=0
+            function press(index,name) {
+                while (Math.floor(position/3)<Math.floor(index/3)) { keyClick(Qt.Key_Down); position+=3 }
+                while (Math.floor(position/3)>Math.floor(index/3)) { keyClick(Qt.Key_Up); position-=3 }
+                while (position<index) { keyClick(Qt.Key_Right); ++position }
+                while (position>index) { keyClick(Qt.Key_Left); --position }
+                focused(name)
+                compare(item(name).background.color,root.finishColors.controlActive)
+                keyClick(Qt.Key_Select)
+            }
+            press(0,"Key1")
+            press(12,"Delete")
+            compare(panel.address,"")
+            press(3,"Key4")
+            press(13,"Clear")
+            compare(panel.address,"")
+            for (const ch of address)
+                press(rows.join("").indexOf(ch),"Key"+(ch==="." ? "Dot" : ch===":" ? "Colon" : ch))
+            compare(item("Value").text,address)
+            press(14,"Connect")
+            compare(service.attempts,[address])
+            cancel()
+        }
+        function test_invalid_data() {
+            return ["127.0.0.1:3400","169.254.0.1:1024","172.32.2.3:8080","10.0.0.1:0",
+                    "10.0.0.256:8080","10.0.0.01:1234","10.0.0.1:1023","10.0.0.1:65536",
+                    "192.168.0.1","192.168.0.1::5800","192.168.222.222:655350"].map(tag=>({tag}))
+        }
+        function test_invalid(data) {
+            show()
+            enter(data.tag)
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[])
+            verify(panel.warning.length>0)
+            cancel()
+        }
+        function test_retry() {
+            show()
+            enter("172.16.0.1:1025")
+            keyClick(Qt.Key_Backspace)
+            enter("4")
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,["172.16.0.1:1024"])
+            service.state="failed"
+            focused("Status")
+            verify(item("Status").Accessible.name.includes("try again"))
+            keyClick(Qt.Key_Return)
+            compare(service.attempts.length,1)
+            keyClick(Qt.Key_Up)
+            focused("Cancel")
+            keyClick(Qt.Key_Up)
+            focused("Connect")
+            keyClick(Qt.Key_Select)
+            compare(service.attempts.length,2)
+            cancel()
+        }
+        function test_writeFailure() {
+            service.writeFailure=true
+            show()
+            enter(address)
+            keyClick(Qt.Key_Return)
+            compare(service.state,"failed")
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Select)
+            compare(service.attempts.length,2)
+            verify(item("Status").Accessible.name.includes("try again"))
+            service.writeFailure=false
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Select)
+            compare(service.state,"connecting")
+            cancel()
+        }
+        function test_back_data() {
+            return ["idle","connecting","compare","failed"].map(tag=>({tag}))
+        }
+        function test_back(data) {
+            if (data.tag==="idle") show()
+            else start()
+            service.code="10020030"
+            service.state=data.tag
+            cancel()
+            service.state="ready"
+            wait(0)
+            compare(service.successes,0)
+            verify(!controls.visible)
+        }
+        function test_cancelDuringEntry() {
+            root.systemStill=false
+            panel.open()
+            verify(!panel.opened && panel.visible)
+            cancel()
+        }
+        function test_malformedCode() {
+            start()
+            service.state="compare"
+            for (const value of ["","01234","person42","123456789","1234 678"]) {
+                service.code=value
+                compare(item("Code").text,"")
+                verify(!item("Code").visible)
+            }
+            keyClick(Qt.Key_Down)
+            focused("Cancel")
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"visible",false)
+            compare(service.cancels,1)
+        }
+        function test_heldClick() {
+            show()
+            enter(address)
+            const button=item("Connect")
+            waitForRendering(button)
+            mousePress(button)
+            verify(button.pressed)
+            root.active=false
+            root.active=true
+            mouseRelease(button)
+            compare(service.attempts,[])
+            mouseClick(button)
+            compare(service.attempts,[address])
+            service.code="00112200"
+            service.state="compare"
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel,"visible",false)
+            compare(service.cancels,1)
+        }
+        function test_smallScreen() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                show()
+                enter("192.168.254.254:65535")
+                const view=panel.contentItem
+                function fits(name) {
+                    const button=item(name)
+                    focused(name)
+                    tryVerify(()=>{
+                        const top=button.mapToItem(view,0,0).y
+                        return top>=-1 && top+button.height<=view.height+1
+                    },500,name)
+                    verify(!button.contentItem.truncated)
+                }
+                for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
+                for (const name of ["Key1","Key4","Key7","KeyDot","Delete","Cancel"]) {
+                    fits(name)
+                    keyClick(Qt.Key_Down)
+                }
+                focused("Status")
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Up)
+                fits("Connect")
+                keyClick(Qt.Key_Select)
+                compare(service.attempts,["192.168.254.254:65535"])
+                service.code="10102020"
+                service.state="compare"
+                focused("Status")
+                const code=item("Code")
+                verify(code.visible && !code.truncated)
+                for (let i=0;i<6 && code.mapToItem(view,0,0).y+code.height>view.height+1;i++) keyClick(Qt.Key_Down)
+                verify(code.mapToItem(view,0,0).y>=-1)
+                verify(code.mapToItem(view,0,0).y+code.height<=view.height+1)
+                cancel()
+            } finally { window.width=w; window.height=h }
+        }
+    }
+}

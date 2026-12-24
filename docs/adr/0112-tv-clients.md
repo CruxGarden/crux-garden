@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Resume directly from Home](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Remember both the launcher's identity and the running game ID when Games closes. A Guide and Resume round trip can finish without another panel ever opening. Keep owner setup priority and require a new selection if the title disappears.
+
 **December 24 · [Focus during approval](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Back must work while the panel opens. Keep other actions inactive until entry completes. If another dialog takes the remote during opening, closing or withdrawal of an installer offer, keep focus on that dialog. Restore the intended target only once the panel regains focus.
 
 **December 24 · Incomplete installations.** If a system record exists but the launcher, metadata or active files fail the [deployment check](../../apps/home-desktop/garden-view/TvClients.h), offer **Check again** and ask the owner to inspect it. Do not offer a second installation over the existing record. A repair requires a separate Open action. An owner removal goes back through setup approval. Presence and ownership checks cannot prove every application file is intact.

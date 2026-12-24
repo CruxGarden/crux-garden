@@ -434,10 +434,6 @@ C.Popup {
         tvSelection=television ? choices[current] : ""
         appHandoff.select(role,client)
         resumeVisit=running
-        // A game can exit after Resume from Films or Music, or while an
-        // installation has priority in Games. Keep its launcher and ID together.
-        if (resumeVisit && runningGameId && host.gardenNavPartners.games?.includes(playing))
-            pendingGameReturn={client:playing,id:runningGameId}
         restoreGameSelection()
         open()
     }
@@ -578,7 +574,10 @@ C.Popup {
     }
     onClosed:{
         tvSelection=""
-        if (games) pendingGameReturn=null
+        // Guide on Home can resume the game without opening another panel.
+        // Keep its launcher and ID together before the player can exit.
+        if (games) pendingGameReturn=runningGameId && host.gardenNavPartners.games?.includes(runningClient)
+            ? {client:runningClient,id:runningGameId} : null
         forgetGames()
         if (returnHome) {
             returnHome=false

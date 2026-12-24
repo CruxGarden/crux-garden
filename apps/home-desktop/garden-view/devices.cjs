@@ -338,4 +338,4 @@ async function devices(
   }
   return { manage, stop, inspect };
 }
-module.exports = { devices };
+module.exports = { devices, addresses, identity };

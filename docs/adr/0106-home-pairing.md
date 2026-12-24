@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 24 · [iOS recovery after a timeout](../../apps/home-ios/trial/PairedCalendar.swift).** A manual refresh or a Gyro review can replace an interrupted timer check. Keep the spent retry until a fresh authorized agenda or clearing the session. Clear details on a second timeout or refusal. The [simulator checks](../../apps/home-ios/tests/PendingAccessTests.swift) exercise foreground recovery.
+
 **December 24 · [Android recovery after a timeout](../../apps/home-android/trial/CalendarPanel.kt).** Carry the original timer deadline through a pending recovery read and a foreground Gyro review. If the review interrupts the retry, the replacement read keeps its spent retry budget. A second timeout clears private details. The [emulator check](../../apps/home-android/tests/CalendarFocusCheck.py) verifies the exact sequence with no writes or chimes.
 
 **December 24 · Stalled refresh on iOS.** While a user-initiated read waits, keep the existing 15-second permission checks active in Calendar and Smart Home. Clear the affected view if the grant is lost. A lamp changing under a valid grant should refresh its state. A pending Gyro proposal still depends on the original device revision. Keep automatic polls serialized.

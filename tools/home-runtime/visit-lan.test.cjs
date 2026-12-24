@@ -1,0 +1,223 @@
+// Exercise the shipped personal and shared services. Use only loopback,
+// disposable profiles and the TV's existing private child transport.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { randomUUID } = require('node:crypto');
+const runtime = process.env.HOME_RUNTIME;
+const { startHome } = require(join(runtime, 'home.cjs'));
+const nonce = () => randomUUID().replaceAll('-', '');
+const host = '127.0.0.1';
+async function next(read) {
+  for (let i = 0; i < 300; i++) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail('No reply from TV');
+}
+
+async function sharedTV(t) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'tv-controller-'));
+  const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
+  fs.mkdirSync(dir, { recursive: true });
+  const status = [],
+    remote = [];
+  const tv = await startHome(runtime, dir, {
+    device: true,
+    tvHome: root,
+    loopbackPairing: true,
+    offerDisplay: (p) => remote.push(p),
+    offerLink: (p) => status.push(p),
+  });
+  t.after(async () => {
+    await tv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return {
+    status,
+    remote,
+    tv,
+    async enter(address) {
+      const id = nonce();
+      tv.visitLink({ id, action: 'start', address });
+      const setup = await next(() => status.shift());
+      assert.equal(setup.state, 'compare');
+      assert.equal(setup.id, id);
+      assert.ok(/^[0-9]{8}$/.test(setup.code));
+      assert.equal(remote.length, 0);
+      return setup;
+    },
+    async closed() {
+      assert.equal((await next(() => remote.shift())).stage, 'closed');
+      assert.equal((await next(() => status.shift())).state, 'idle');
+    },
+    async offer(stage) {
+      const packet = await next(() => remote.shift());
+      assert.deepEqual(Object.keys(packet).sort(), ['key', 'offer', 'stage']);
+      assert.equal(packet.stage, stage);
+      assert.equal((await next(() => status.shift())).state, 'ready');
+      const act = async (action) => {
+        tv.visitDisplay({ key: packet.key, action });
+        const reply = await next(() => remote.shift());
+        assert.equal(reply.key, packet.key);
+        return reply.stage;
+      };
+      act.stage = packet.stage;
+      return act;
+    },
+  };
+}
+
+async function fixture(t) {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'tv-private-'));
+  const personal = await startHome(runtime, dir, {
+    loopbackPairing: true,
+    offerDisplay: () => assert.fail('Grant escaped to another screen'),
+  });
+  t.after(async () => {
+    await personal.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  assert.equal(personal.visitLink, undefined);
+  const url = new URL(personal.url);
+  const screen = await sharedTV(t);
+  const id = nonce();
+  const send = async (action, extra = {}, expected = 200) => {
+    const response = await fetch(url.origin + '/api/visit-contacts', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + url.hash.slice(1),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ op: 'tvLink', id, action, ...extra }),
+    });
+    assert.equal(response.status, expected, action);
+    if (expected === 200) return response.json();
+  };
+  await send('start', { host: 'example.invalid' }, 400);
+  const { address } = await send('start', { host });
+  assert.ok(address.startsWith(host + ':'));
+  const setup = await screen.enter(address);
+  await next(async () => (await send('sync')).state === 'compare');
+  await send('sync', { id: nonce() }, 410);
+  await send('start', { op: 'tvRequest' }, 403);
+  await send('start', { op: 'callRequest' }, 409);
+  return { ...screen, send, setup, address };
+}
+
+if (require.main === module) {
+  test('lost owner during setup expires the connection before a late approval', async (t) => {
+    const { setup, send, status } = await fixture(t);
+    const ahead = Date.now() + 9000;
+    t.mock.method(Date, 'now', () => ahead);
+    await send('approve', { code: setup.code }, 410);
+    assert.equal((await next(() => status.shift())).state, 'failed');
+  });
+  test('losing the TV before the owner confirms cancels the choice', async (t) => {
+    const { setup, send, tv, offer } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const op = 'tvRequest';
+    await send('incomingBoth', { op });
+    const remote = await offer('incomingBoth');
+    assert.equal(await remote('requestAudio'), 'reviewAudio');
+    assert.equal((await send('sync', { op })).state, 'requestAudio');
+    tv.visitLink({ id: setup.id, action: 'cancel' });
+    await next(async () => {
+      try {
+        await send('sync', { op }, 410);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    await send('confirmAudio', { op }, 410);
+  });
+  test('idle call controls expire even with a live network socket', async (t) => {
+    const { setup, send, offer, closed } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const control = { op: 'tvControl', video: false, muted: false };
+    await send('start', control);
+    await offer('live');
+    const ahead = Date.now() + 9000;
+    t.mock.method(Date, 'now', () => ahead);
+    await send('sync', control, 410);
+    await closed();
+  });
+  test('one wrong code closes the listener and grants nothing', async (t) => {
+    const { setup, send, status, remote } = await fixture(t);
+    const wrong = setup.code === '11111111' ? '00000000' : '11111111';
+    await send('approve', { code: wrong }, 403);
+    await send('approve', { code: setup.code }, 410);
+    assert.equal((await next(() => status.shift())).state, 'failed');
+    assert.equal(remote.length, 0);
+  });
+  test('one audio request, fresh approval and no upgrade to a live controller', async (t) => {
+    const { setup, send, status, offer } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const op = 'tvRequest';
+    await send('start', { op });
+    const act = await offer('chooseCall');
+    assert.equal(await act('requestAudio'), 'reviewAudio');
+    assert.equal((await send('sync', { op })).state, 'requestAudio');
+    await send('confirmVideo', { op }, 409);
+    await send('start', { op: 'tvControl', video: true, muted: false }, 409);
+    assert.equal((await send('confirmAudio', { op })).state, 'confirmed');
+    assert.equal((await next(() => status.shift())).state, 'idle');
+    await send('start', { op }, 410);
+  });
+  test('TV Back relinquishes an incoming call without declining or answering', async (t) => {
+    const { setup, send, offer } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const op = 'tvRequest';
+    await send('incomingAudio', { op });
+    const act = await offer('incomingAudio');
+    assert.equal(await act('leave'), 'closed');
+    await next(async () => {
+      try {
+        await send('sync', { op }, 410);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    await send('confirmAudio', { op }, 410);
+  });
+  test('revoking a live controller retires its actions and comparison digits', async (t) => {
+    const { setup, send, offer, tv, remote, status } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const live = { op: 'tvControl', video: true, muted: false };
+    await send('start', live);
+    const act = await offer('liveVideo');
+    assert.equal(await act('mute'), 'mutingVideo');
+    assert.equal((await send('sync', live)).state, 'mute');
+    await send('sync', { ...live, muted: true });
+    assert.equal(await act('poll'), 'mutedVideo');
+    await send('stop', live);
+    const retired = await next(() => remote.shift());
+    assert.equal(retired.stage, 'closed');
+    assert.equal((await next(() => status.shift())).state, 'idle');
+    tv.visitDisplay({ key: retired.key, action: 'end' });
+    await send('sync', live, 410);
+    await send('approve', { code: setup.code }, 410);
+    assert.equal(remote.length, 0);
+  });
+  test('no connection to a public address, hostname, privileged port or malformed target', async (t) => {
+    const { tv, status } = await sharedTV(t);
+    for (const address of [
+      'example.invalid:4082',
+      '127.0.0.1:80',
+      '127.0.0.1:65536',
+      '127.0.0.1:4444/path',
+      '127.0.0.1:4444\n',
+      '[::1]:1234',
+      '203.0.113.5:3232',
+    ]) {
+      tv.visitLink({ id: nonce(), action: 'start', address });
+      assert.equal(status.shift().state, 'failed');
+    }
+  });
+}
+module.exports = { sharedTV };

@@ -34,24 +34,39 @@ final class NavigationTests: XCTestCase {
 
   private enum Replacement { case review, refresh, resume }
 
+  @MainActor func testReviewInterruptsRetryAfterResume() {
+    checkHeldDeadline(.review, interruptRetry: true)
+  }
+
+  @MainActor func testRefreshInterruptsRetryAfterResume() {
+    checkHeldDeadline(.refresh, interruptRetry: true)
+  }
+
   @MainActor func testReviewReplacesDeadlineRead() { checkHeldDeadline(.review) }
 
   @MainActor func testRefreshReplacesDeadlineRead() { checkHeldDeadline(.refresh) }
 
   @MainActor func testResumeReplacesDeadlineRead() { checkHeldDeadline(.resume) }
 
-  @MainActor private func checkHeldDeadline(_ action: Replacement) {
+  @MainActor private func checkHeldDeadline(_ action: Replacement, interruptRetry: Bool = false) {
     continueAfterFailure = false
-    let outcomes = action == .review ? ["--due", "--denied", "--cancel-pending"] : ["--due", "--denied"]
+    let outcomes = interruptRetry ? ["--twice", "--due", "--denied"] :
+      action == .review ? ["--due", "--denied", "--cancel-pending"] : ["--due", "--denied"]
     for outcome in outcomes {
       let app = XCUIApplication()
       app.launchArguments = ["--deadline", "--held-deadline", outcome]
-      if action == .refresh { app.launchArguments.append("--replace-refresh") }
+      if interruptRetry { app.launchArguments.append("--resume-retry") }
+      else if action == .refresh { app.launchArguments.append("--replace-refresh") }
       app.launch()
       defer { app.terminate() }
+      if interruptRetry {
+        XCTAssertTrue(app.staticTexts["No upcoming schedules."].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+      }
       XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
-      // The two-second timer expired while its automatic read is still pending.
-      Thread.sleep(forTimeInterval: 3.2)
+      // Wait for the two-second timer's automatic read or its one-second retry.
+      Thread.sleep(forTimeInterval: interruptRetry ? 4.2 : 3.2)
       switch action {
       case .review:
         app.buttons["Ask Gyro"].tap()
@@ -71,13 +86,13 @@ final class NavigationTests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
       }
-      if outcome != "--denied" {
+      if outcome != "--denied" && outcome != "--twice" {
         XCTAssertTrue(app.buttons["Show due (1)"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Dismiss"].exists)
       } else {
         let notice = app.staticTexts["calendarNotice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 3))
-        XCTAssertTrue(notice.label.contains("allow Calendar"))
+        XCTAssertTrue(notice.label.contains(outcome == "--denied" ? "allow Calendar" : "unavailable"))
         XCTAssertFalse(app.staticTexts["Garden timer"].exists)
       }
       XCTAssertFalse(app.buttons["Confirm timer"].exists)

@@ -481,9 +481,24 @@ test(
     // page below creates an empty context for every restarted Home. Trying to
     // launch a second container on the same side collides with the first.
     const native = new Map();
+    // Only the comparison digits cross the simulated human handoff. Inspect
+    // the actual stages returned by the shared service, never a UI self-report.
+    const linkedStages=[];
+    async function linkTV(page,tv,stage) {
+      await button(page, 'Use a Crux Garden TV').click();
+      await button(page, '127.0.0.1').click();
+      const address = await page.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/}).innerText();
+      const setup = await tv.enter(address);
+      await page.getByLabel('Eight digits on your TV').fill(setup.code);
+      await button(page, 'Allow this TV once').click();
+      const act = await tv.offer(stage);
+      linkedStages.push(act.stage);
+      assert.deepEqual(native.get(page).offers, []);
+      return act;
+    }
     async function open(id, changeNetwork) {
       const offers = [];
-      const home = await start(id, { offerDisplay: packet => offers.push(packet) });
+      const home = await start(id, { loopbackPairing: true, offerDisplay: packet => offers.push(packet) });
       const network = changeNetwork && split;
       if (network && !clients.has(id)) {
         const isolated = await visitBrowser(
@@ -1598,6 +1613,24 @@ test(
                   assert.equal(await page.evaluate(() => !!window.pc), false);
                 }
               }
+              // Two additional OS services on the same machine. Linking the
+              // caller alone must not contact the meeting server.
+              const {sharedTV}=require('./visit-lan.test.cjs');
+              const left=await sharedTV(t), right=await sharedTV(t);
+              const previous=requests;
+              await a.getByText('Use another screen', {exact:true}).click();
+              const ring=await linkTV(a,left,'prepared');
+              assert.equal(requests, previous);
+              await button(b, 'Allow one request').click();
+              await b.getByText('Visit on a TV', {exact:true}).click();
+              const review=await linkTV(b,right,'waiting');
+              assert.equal(await ring('ring'),'asking');
+              await button(b,'Decline visit').waitFor();
+              assert.equal(await review('poll'),'request');
+              assert.equal(await review('decline'),'closed');
+              await a.getByText('Visit declined.').waitFor();
+              await left.closed();
+              for(const page of [a,b]) assert.equal(await page.evaluate(()=>!!window.pc),false);
               assert.deepEqual(claims, [200, 403, 200, 200, 200]);
               t.diagnostic(
                 'VISIT_LINK ' +
@@ -1841,12 +1874,26 @@ test(
               if (!relay) {
                 const { offers, home } = native.get(a);
                 assert.deepEqual(offers, []);
-                await button(a, 'Video call').click();
+                const tv = await require('./visit-lan.test.cjs').sharedTV(t);
+                await a.getByText('Call from Home', {exact:true}).click();
+                const ask = await linkTV(a,tv,'chooseCall');
+                assert.equal(await ask('requestVideo'), 'reviewVideo');
+                await button(a, 'Start video call').waitFor();
+                assert.equal(await button(b, 'Answer with video').count(),0);
+                await button(a, 'Start video call').click();
+                await tv.closed();
                 await button(b, 'Answer with video').waitFor();
                 assert.equal(await a.getByText('Home app controls').count(), 0);
                 await button(b, 'Answer with video').click();
                 await a.getByText('Video call connected').waitFor();
                 await a.getByText('Home app controls', { exact: true }).click();
+                const linked = await linkTV(a,tv,'liveVideo');
+                assert.equal(await linked('mute'),'mutingVideo');
+                await button(a,'Unmute').waitFor();
+                await button(a,'Disconnect Home controls').click();
+                await tv.closed();
+                await button(a,'Unmute').click();
+                await button(a,'Mute').waitFor();
                 assert.deepEqual(offers, []);
                 const enable = async (stage) => {
                   await button(a, 'Allow Home controls').click();
@@ -1907,6 +1954,7 @@ test(
                 'VISIT_SCREEN ' +
                   JSON.stringify({
                     ...observations,
+                    linkedStages,
                     closed: screen.isClosed(),
                   }),
               );

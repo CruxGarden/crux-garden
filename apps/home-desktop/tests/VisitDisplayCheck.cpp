@@ -1,4 +1,5 @@
 #include "../garden-view/VisitDisplaySession.h"
+#include "../garden-view/VisitLinkSession.h"
 #include <QCoreApplication>
 #include <QThread>
 #include <iostream>
@@ -10,6 +11,31 @@
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
+    VisitLinkSession screen;
+    QJsonObject last;
+    screen.post=[&](QJsonObject msg) { last=msg; return true; };
+    screen.start("192.168.1.20:45678");
+    const auto attempt=last.value("id");
+    CHECK(attempt.toString().size()==32 && screen.state()=="connecting");
+    screen.receive({{"id",attempt},{"state","compare"},{"code","00012345"}},false);
+    CHECK(screen.code()=="00012345" && screen.state()=="compare");
+    screen.cancel();
+    CHECK(screen.code().isEmpty() && last.value("action")=="cancel");
+    screen.start("192.168.1.20:45678");
+    const auto second=last.value("id");
+    CHECK(second!=attempt);
+    screen.receive({{"id",attempt},{"state","ready"}},true);
+    CHECK(screen.state()=="connecting");
+    screen.receive({{"id",second},{"state","compare"},{"code","99999999"}},false);
+    screen.receive({{"id",second},{"state","ready"}},false);
+    CHECK(!screen.linked() && screen.code().isEmpty() && last.value("action")=="cancel");
+    screen.start("192.168.1.20:45678");
+    const auto third=last.value("id");
+    screen.receive({{"id",third},{"state","compare"},{"code","12345678"}},false);
+    screen.receive({{"id",third},{"state","ready"}},true);
+    CHECK(screen.linked() && screen.code().isEmpty());
+    screen.receive({{"id",third},{"state","idle"}},false);
+    CHECK(!screen.linked());
     VisitDisplaySession session;
     auto *controls=session.controls();
     const auto *meta=controls->metaObject();

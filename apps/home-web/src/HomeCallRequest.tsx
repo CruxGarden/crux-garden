@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 
 type Kind = 'audio' | 'video';
@@ -18,6 +19,7 @@ export function HomeCallRequest({
   incoming?: Incoming;
   decline: () => void;
 }) {
+  const [tv, setTV] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const lease = useRef<{
     stop: () => void;
@@ -32,9 +34,10 @@ export function HomeCallRequest({
     };
   }, [token]);
 
-  function start() {
+  function start(linked?: string) {
     if (lease.current) return;
-    const id = crypto.randomUUID().replaceAll('-', '');
+    setTV(!!linked);
+    const id = linked || crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number;
@@ -42,7 +45,11 @@ export function HomeCallRequest({
     const deadline = Date.now() + 60000;
     const expired = () =>
       Date.now() >= deadline || performance.now() - startTime >= 60000;
-    const packet = (action: string) => ({ op: 'callRequest', id, action });
+    const packet = (action: string) => ({
+      op: linked ? 'tvRequest' : 'callRequest',
+      id,
+      action,
+    });
     function stop(next: Phase = 'idle') {
       if (signal.aborted) return;
       controller.abort();
@@ -135,9 +142,19 @@ export function HomeCallRequest({
               ? 'Let the Home app on this computer decline this call or ask you to answer. Only you can start the microphone or camera.'
               : 'Choose audio or video in the Home app on this computer. You have one minute to approve the call here.'}
           </p>
-          <button type="button" onClick={start}>
-            {incoming ? 'Allow Home to review' : 'Allow one call request'}
-          </button>
+          <VisitLink
+            token={token}
+            allow={start}
+            purpose={
+              incoming
+                ? 'This TV can decline this invitation or ask you to answer. You still approve the microphone or camera here.'
+                : 'This TV can ask for one audio or video call. You still approve it here.'
+            }
+          >
+            <button type="button" onClick={() => start()}>
+              {incoming ? 'Allow Home to review' : 'Allow one call request'}
+            </button>
+          </VisitLink>
         </>
       ) : (
         <>
@@ -154,9 +171,11 @@ export function HomeCallRequest({
                 ? 'Connecting to Home…'
                 : phase === 'confirming'
                   ? 'Checking the request…'
-                  : incoming
-                    ? 'Open Apps → Visit family in Home to review the call.'
-                    : 'Open Apps → Visit family in Home to choose audio or video.'}
+                  : tv
+                    ? 'Use your TV remote to choose. Sound and video stay here.'
+                    : incoming
+                      ? 'Open Apps → Visit family in Home to review the call.'
+                      : 'Open Apps → Visit family in Home to choose audio or video.'}
           </p>
           <button type="button" onClick={() => lease.current?.stop()}>
             {incoming ? 'Stop review' : 'Cancel request'}

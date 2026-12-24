@@ -30,6 +30,8 @@ private actor FakeOwner {
   // list response can replace the countdown with Home's due state.
   var deadline: Int64?
   var deadlineReads = 0
+  let interruptRetry = CommandLine.arguments.contains("--resume-retry")
+  var heldRead: Int { interruptRetry ? 2 : 1 }
   func deadlineRead(_ packet: [String: Any]) async throws -> HomeAgenda? {
     precondition(packet["op"] as? String == "list" && packet.count == 1)
     let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -37,7 +39,13 @@ private actor FakeOwner {
     let crossing = manual || CommandLine.arguments.contains("--crossed-poll")
     let held = CommandLine.arguments.contains("--held-deadline")
     let replacement = held && CommandLine.arguments.contains("--replace-refresh")
-    let finalRead = replacement ? 3 : 2
+    // A timer appears on Home while the phone is away. On return, lose
+    // the initial deadline read and interrupt its retry with a review or refresh.
+    if interruptRetry && !opened {
+      opened = true
+      return HomeAgenda(items: [], history: [])
+    }
+    let finalRead = replacement || interruptRetry ? 3 : 2
     let seconds = held ? 2 : (manual ? 7 : (crossing ? 18 : 4))
     let first = deadline == nil
     if first { deadline = now + Int64(seconds) * 1000 }
@@ -45,7 +53,7 @@ private actor FakeOwner {
     if now >= at || (crossing && !first) {
       deadlineReads += 1
       precondition(deadlineReads <= finalRead)
-      if held && deadlineReads == 1 {
+      if held && deadlineReads == heldRead {
         // Only a superseding action can unblock this automatic read.
         try await Task.sleep(for: .seconds(30))
         preconditionFailure("The pending deadline read was never cancelled")
@@ -163,7 +171,7 @@ private actor FakeOwner {
   }
   func reviewTimer() async -> TimerReview? {
     if CommandLine.arguments.contains("--held-deadline") {
-      precondition(deadlineReads == 1)
+      precondition(deadlineReads == heldRead)
       if CommandLine.arguments.contains("--cancel-pending") {
         try? await Task.sleep(for: .seconds(30))
       }
