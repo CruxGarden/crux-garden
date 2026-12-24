@@ -9,7 +9,17 @@ export type RoomPlan = {
   names: string[];
   peers: Contact[];
   expires: number;
-} & ({ seat: 0; review: string } | { seat: number; id: string; code: string });
+} & (
+  | { seat: 0; review: string }
+  | { seat: number; id: string; code: string; contacts: Contact[] }
+);
+export type GuestRoute = {
+  signal: AbortSignal;
+  seat: number;
+  code: string;
+  relay?: RTCIceServer;
+  contacts: Contact[];
+};
 export type RoomLine = { seat: number; text: string };
 type Link = {
   pc: RTCPeerConnection;
@@ -75,6 +85,7 @@ export class GroupRoom {
   private live = false;
   calls?: GroupCalls;
   filePeers?: ReadonlyMap<number, RTCPeerConnection>;
+  guestRoute?: GuestRoute;
   private starting = false;
   private route = 'direct';
 
@@ -99,6 +110,7 @@ export class GroupRoom {
   private shutdown(departure?: number) {
     if (this.stopped.signal.aborted) return;
     this.stopped.abort();
+    this.guestRoute = undefined;
     this.calls?.close();
     window.removeEventListener('pagehide', this.leave);
     this.relay = undefined;
@@ -385,6 +397,18 @@ export class GroupRoom {
     this.filePeers = new Map(
       [...this.links].map(([seat, link]) => [seat, link.pc]),
     );
+    if ('code' in this.plan) {
+      const { seat, code, contacts, id } = this.plan;
+      this.guestRoute = {
+        seat,
+        code,
+        signal: this.stopped.signal,
+        relay: this.relay,
+        contacts: contacts.filter(
+          (person) => person.id !== id && person.meeting,
+        ),
+      };
+    }
     this.calls = new GroupCalls(
       this.plan.seat,
       this.plan.names.length,

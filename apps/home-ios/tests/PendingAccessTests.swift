@@ -132,6 +132,30 @@ final class NavigationTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["applianceNotice"].exists)
   }
 
+  @MainActor func testChangedLightDuringReview() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--smart", "--changed-review"]
+    app.launch()
+    defer { app.terminate() }
+    let ask = app.buttons["Ask Gyro"]
+    XCTAssertTrue(ask.waitForExistence(timeout: 8))
+    ask.tap()
+    let field = app.textFields.firstMatch
+    field.tap()
+    field.typeText("Turn on the Study light\n")
+    app.buttons["Review"].tap()
+    let notice = app.staticTexts["applianceNotice"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 21))
+    XCTAssertTrue(notice.label.contains("Refresh Smart Home"), notice.label)
+    XCTAssertFalse(app.buttons["Confirm Study On"].exists)
+    XCTAssertFalse(app.buttons["Turn on Study"].exists)
+    XCTAssertFalse(field.exists)
+    app.buttons["Refresh Smart Home"].tap()
+    XCTAssertTrue(app.buttons["Turn off Study"].waitForExistence(timeout: 8))
+    XCTAssertFalse(app.buttons["Confirm Study On"].exists)
+  }
+
   @MainActor private func checkHeldRefresh(smart: Bool) {
     continueAfterFailure = false
     let app = XCUIApplication()

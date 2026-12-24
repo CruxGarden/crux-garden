@@ -94,6 +94,8 @@ const reviewRoute = [...result.stdout.matchAll(/^# VISIT_REVIEW_ROUTE (.+)$/gm)]
 if (reviewRoute.length !== 1) throw Error('Missing group route and recovery result');
 const privateReview = [...result.stdout.matchAll(/^# VISIT_PRIVATE_REVIEW (.+)$/gm)];
 if (privateReview.length !== 1) throw Error('Missing private group introduction');
+const guestFiles = [...result.stdout.matchAll(/^# VISIT_GUEST_FILES (.+)$/gm)];
+if (guestFiles.length !== 1) throw Error('Missing guest files result');
 const groupFiles = [...result.stdout.matchAll(/^# VISIT_GROUP_FILES (.+)$/gm)];
 if (groupFiles.length !== 1) throw Error('Missing group files result');
 const groupMeeting = [...result.stdout.matchAll(/^# VISIT_GROUP_MEETING (.+)$/gm)];
@@ -111,7 +113,10 @@ process.stdout.write(
     calls: JSON.parse(calls[0][1]),
     'group-tv': JSON.parse(groupTV[0][1]),
     'group-meeting': JSON.parse(groupMeeting[0][1]),
-    'group-files': JSON.parse(groupFiles[0][1]),
+    'group-files': {
+      ...JSON.parse(groupFiles[0][1]),
+      guests: JSON.parse(guestFiles[0][1]),
+    },
     'private-review': JSON.parse(privateReview[0][1]),
     'review-route': JSON.parse(reviewRoute[0][1]),
     'early-packets': JSON.parse(earlyPackets[0][1]),

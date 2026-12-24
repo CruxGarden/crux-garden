@@ -155,7 +155,10 @@ private actor FakeOwner {
   }
   func reviewLight(expiry: Date) async -> ApplianceReview? {
     precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
-    await delayed()
+    if CommandLine.arguments.contains("--changed-review") {
+      updated = true
+      try? await Task.sleep(for: .seconds(35))
+    } else { await delayed() }
     return ApplianceReview(kind: .light, id: "1", revision: "1", on: true, unit: nil, target: nil)
   }
 }

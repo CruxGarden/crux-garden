@@ -408,6 +408,7 @@ export function GroupReview({
               plan={{
                 seat: checked.seat,
                 peers: [organizer],
+                contacts,
                 id: organizer.id,
                 code: invitation,
                 names: checked.names,

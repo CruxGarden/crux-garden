@@ -517,15 +517,18 @@ struct PairedSmartHome: View {
         guard expiry > Date() else { continue }
         // A manual refresh can stall with the last device names on screen.
         if let pending, !polling {
+          var message = writing ? "Change unconfirmed. " + denied : denied
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
-            guard let status = try await request(["op": "status"], nil) else { return false }
-            // Only a proposal depends on the previous device revision.
-            // Refreshing may itself discover a light has changed.
-            return status.connected && status.expiry == expiry &&
-              (gyroReview.pending == nil || status.revision == devices?.revision)
-          }) {
-            clear(writing ? "Change unconfirmed. " + denied : denied)
-          }
+            guard let status = try await request(["op": "status"], nil),
+              status.connected, status.expiry == expiry else { return false }
+            // A changed light invalidates the proposal, but the same grant
+            // still allows a fresh read. A manual refresh can finish normally.
+            if gyroReview.pending != nil, status.revision != devices?.revision {
+              message = "Devices changed. Refresh Smart Home to review the latest settings."
+              return false
+            }
+            return true
+          }) { clear(message) }
         } else { send(poll: true) }
       }
     }

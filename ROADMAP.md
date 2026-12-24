@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Private files between guests](apps/home-desktop/README.md#share-privately-during-group-chat).** Two guests in a group can select each other and share a file privately in their personal Home browsers. Both need a saved contact with Meet now. The organizer receives neither files nor filenames. TV games now recover from a missing launcher and iPhone distinguishes a changed light from lost access. Isolated checks only. No release.
+
 **December 24 · [Family passes for groups](apps/home-desktop/README.md#family-passes-for-groups).** Each personal Home can choose its own private pass instead of typing relay credentials. Three isolated Homes tested group review, chat, calls and a private three-file transfer through one loopback relay. A real family network still needs a reachable relay host and TLS setup. Fedora Home now retries reminder cleanup when the previous session is still saving. No release.
 
 **December 24 · [Share a selection from the Library](apps/home-desktop/README.md#send-several-files).** In a personal Home visit, use **Choose from Files → Select several** to gather photos, videos or documents across folders and searches. Review the list locally. Home checks each original in turn and offers it privately. TV approval replies now preserve browsing focus. The web Calendar and Smart Home panels clear private details if access is refused. Feature branch only.
@@ -1788,6 +1790,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · Private guest transfers.** [Two guests](apps/home-web/src/GuestFiles.tsx) can now exchange files without leaving chat. Both select a saved contact, confirm the route and connect. The recipient reviews each file. The [same group test](tools/home-runtime/peer-contacts.test.cjs) covers direct, manual relay and family passes. The relay operator can observe addresses and timing. Still needed are easier family setup, real household network and large video tests, physical TV checks and native client coverage. Repeat group call startup under load because two local TCP trials stalled before sharing.
 
 **December 24 · Group relay setup.** [Personal browsers](apps/home-web/src/FamilyRelay.tsx) now accept an individual family pass for group review and a separate confirmation for chat. A pass for a different address is refused. Only the organizer and one guest can share privately at a time. [The operator trial](tools/parity/README.md#family-relay-trial) verifies the group over TCP. Still needed are an owner setup flow, independent reachability evidence, physical TV checks and guest-to-guest sharing without leaving a group.
 

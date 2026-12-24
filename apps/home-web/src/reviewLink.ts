@@ -1,6 +1,6 @@
 import { deferUntilOpen } from './channelOpen';
 // A temporary data-only link between two saved contacts. The family server
-// sees their signed connection descriptions. Only the link carries aliases.
+// sees signed descriptions. Keep names and file offers on the verified link.
 import { ContactSession, type Contact } from './VisitContacts';
 import { codeLimit, fingerprintsOf, gather } from './gardenPeer';
 import { digest, routeSdp } from './groupRoom';
@@ -71,8 +71,61 @@ export class ReviewLink {
     this.timer = window.setTimeout(this.lost, ms);
   }
 
-  async open(relay?: RTCIceServer) {
+  open(relay?: RTCIceServer) {
+    return this.negotiate(relay);
+  }
+
+  // Both guests independently chose a saved contact and a reviewed alias.
+  // Bind the signed descriptions to this roster and these two seats. Use the
+  // fresh meeting attempt so the operator can't correlate a roster digest.
+  async openFiles(
+    code: string,
+    seat: number,
+    other: number,
+    relay?: RTCIceServer,
+  ) {
+    const [nonce, expires, names, local] = JSON.parse(
+      atob(code.replaceAll('-', '+').replaceAll('_', '/')),
+    );
+    if (
+      local !== seat ||
+      seat < 1 ||
+      other < 1 ||
+      seat === other ||
+      !names[other] ||
+      this.organizer !== seat < other
+    )
+      throw Error();
+    const pair = [
+      nonce,
+      expires,
+      names,
+      Math.min(seat, other),
+      Math.max(seat, other),
+    ];
+    await this.negotiate(relay, pair);
+    this.check();
+    this.send('files-ready');
+    if ((await this.read()) !== 'files-ready' || this.buffer.length)
+      throw Error();
+    this.check();
+    const channel = this.channel;
+    if (!channel || channel.readyState !== 'open') throw Error();
+    // Both fingerprint proofs are verified. Hand the same ordered channel
+    // directly to PeerFiles before the next message event can arrive.
+    channel.onmessage = null;
+    window.clearTimeout(this.timer);
+    return channel;
+  }
+
+  private async negotiate(relay?: RTCIceServer, pair?: unknown[]) {
     const offer = await this.session.meet();
+    this.check();
+    const purpose = pair
+      ? await digest(
+          JSON.stringify(['guest files v1', this.session.meeting, ...pair]),
+        )
+      : 'private review';
     const route = relay ? await digest(JSON.stringify(relay.urls)) : 'direct';
     this.check();
     const pc = (this.pc = new RTCPeerConnection(
@@ -80,10 +133,13 @@ export class ReviewLink {
         ? { iceServers: [relay], iceTransportPolicy: 'relay' }
         : { iceServers: [] },
     ));
-    const channel = (this.channel = pc.createDataChannel('private-review', {
-      negotiated: true,
-      id: 0,
-    }));
+    const channel = (this.channel = pc.createDataChannel(
+      pair ? 'guest-files' : 'private-review',
+      {
+        negotiated: true,
+        id: 0,
+      },
+    ));
     channel.onerror = channel.onclose = this.lost;
     pc.onconnectionstatechange = () => {
       if (['failed', 'closed', 'disconnected'].includes(pc.connectionState))
@@ -132,7 +188,7 @@ export class ReviewLink {
       if (
         !Array.isArray(values) ||
         values.length !== 5 ||
-        values[0] !== 'private review' ||
+        values[0] !== purpose ||
         values[1] !== this.session.meeting ||
         values[2] !== !this.organizer ||
         values[3] !== route ||
@@ -151,7 +207,7 @@ export class ReviewLink {
     this.check();
     const code = btoa(
       JSON.stringify([
-        'private review',
+        purpose,
         this.session.meeting,
         this.organizer,
         route,

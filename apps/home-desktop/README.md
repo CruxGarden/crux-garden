@@ -158,12 +158,23 @@ Recovery saves complete 256 KiB blocks after a connection loss. If no complete b
 
 ### Share privately during group chat
 
-Use the same build on each Home. An organizer and one guest can share without leaving the conversation. For two guests to share with each other, open a [two-person visit](#visit-family).
+Use the same build on each Home. Keep group chat open. Only two people share at a time on each Home.
+
+**With the organizer**
 
 1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**. If you both ask at once, the guest still needs to choose **Allow sharing**. Wait until **Send file** appears.
 2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. For a [large file](#send-a-large-file), the recipient can also save straight to disk in a supported browser.
 3. Download the file or choose **Save to Files**. Check the destination and select **Save file** to keep it on your Home. Other people and apps with access to that folder may see it.
 4. Choose **Stop sharing** to continue chatting. If the sender stops first, you can still download the completed file before selecting **Close files**. Leaving chat clears unsaved files.
+
+**Between two guests**
+
+You both need to have saved each other and set up [Meet now](#meet-now) for each other. Do that before joining the group. Otherwise, use a [two-person visit](#visit-family) to exchange files.
+
+1. Each of you chooses **Share privately** and the other person’s group name. Select their name in your own saved contacts.
+2. Check the person, meeting server and route. Both choose **Connect for files** within 45 seconds. The organizer doesn’t introduce you or receive a copy. With a direct route, the other guest can see your network address. If the group uses a family relay, your files use it too.
+3. Wait for the name of the person you’re sharing with. Choose **Send file** or **Choose from Files** to [offer one or more files](#send-several-files). Each one needs acceptance. Save the files you want before leaving chat.
+4. Choose **Stop sharing** to end just this connection. Leaving the group also stops file sharing.
 
 ### Call the group
 
@@ -265,7 +276,7 @@ In each personal Home browser, use your own pass from the same family relay. Kee
 1. When choosing a route for [private group review](#review-a-group-together) or [group chat](#chat-as-a-group), open **Family relay** and check **Use only our family relay**. With a private review, Home already has the address for chat.
 2. Choose **Use a family pass**, open the file and compare the address with your family. Check the expiry and choose **Use for this visit**. This step alone doesn’t connect.
 3. Start the review or join the chat as usual. After a private review, select the file again for chat. A pass for a different relay won’t work. To change the route, start a new review.
-4. To [share photos, videos or documents](#share-privately-during-group-chat), the organizer and one guest choose each other. The recipient can accept or decline each file. Other guests won’t see the filenames in chat.
+4. To [share photos, videos or documents](#share-privately-during-group-chat), choose one person in the group. Two guests need to have each other saved with Meet now. The recipient can accept or decline each file. The names of the files stay out of group chat.
 
 Group traffic stays on the chosen relay. The operator can see addresses and timing. If it stops working, Home stops the connection.
 
@@ -866,7 +877,7 @@ This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth
 
 Before playing, choose **Test buttons** on the Bluetooth screen. A check mark shows each button Home recognizes. You can test a USB controller here too. Test Guide before relying on it to get back from a game. Press Back twice on the controller to finish.
 
-If the app is missing, move down from **Check again** to **Owner setup**. With a keyboard, press **Ctrl+Alt+F2** and sign in as administrator. Type **tvsetup** and follow the [owner instructions](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Verify the client independently. If the shortcut is missing, use `sudo crux-approve-client` and remember to sign out. Press **Ctrl+Alt+F1** to return to the TV. Return to the guide with **Check approval** focused. Home looks for the owner’s approval automatically for up to three minutes while the guide is active. Look beside **Check approval** for the result. If automatic checks end, select **Check approval** for a manual check. Choose **Install** and confirm with the D-pad and OK before the countdown ends. Checking again never adds time. If time runs out, ask the owner for a fresh approval. Back leaves an accepted install running. You can use another installed launcher while you wait. The next time you open the Games list, Home returns to the installing launcher if it is still listed and checks its status, even if you browsed another row before leaving. Resuming a running game preserves that return point. Select **Open** to launch or **Check again** if installation could not be confirmed.
+If the app is missing, move down from **Check again** to **Owner setup**. With a keyboard, press **Ctrl+Alt+F2** and sign in as administrator. Type **tvsetup** and follow the [owner instructions](../../os/poc/README.md#optional-game-and-media-clients-on-tv). Verify the client independently. If the shortcut is missing, use `sudo crux-approve-client` and remember to sign out. Press **Ctrl+Alt+F1** to return to the TV. Return to the guide with **Check approval** focused. Home looks for the owner’s approval automatically for up to three minutes while the guide is active. Look beside **Check approval** for the result. If automatic checks end, select **Check approval** for a manual check. Choose **Install** and confirm with the D-pad and OK before the countdown ends. Checking again never adds time. If time runs out, ask the owner for a fresh approval. Back leaves an accepted install running. You can use another installed launcher while you wait. If the launcher disappears or is incomplete during a scan or launch, the old games list clears. Choose **Check again** or go back. Only a missing launcher offers **Owner setup**. The next time you open the Games list, Home returns to the installing launcher if it is still listed and checks its status, even if you browsed another row before leaving. Resuming a running game preserves that return point. Select **Open** to launch or **Check again** if installation could not be confirmed.
 
 Games, accounts and server libraries are separate from the OS. The TV account is shared. Anyone using this TV may be able to use a signed-in account. Use purchase controls in the provider and sign out when appropriate.
 

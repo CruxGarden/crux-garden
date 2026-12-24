@@ -332,7 +332,13 @@ C.Popup {
     onCanResumeChanged:if (running) followTVState()
     onStatusChanged:if (television && opened) {
         if (restoreSetupAfterMiss()) return
-        const interrupted=(listing && (retry || approved)) || reviewingInstall || showingSetup
+        // Scan and Play recheck the launcher before emitting checking or
+        // starting. The retry binding can still reflect the previous status.
+        const lostLauncher=(listing || scan.focus) &&
+            (status==="missing" || status==="incomplete" || status==="unavailable")
+        const leftLibrary=options.itemAt(current)?.focus
+        const interrupted=reviewingInstall || showingSetup ||
+            (!leftLibrary && (lostLauncher || (listing && (retry || approved))))
         // A manual check can finish after the viewer returned to the launcher
         // list. Keep Down and OK on that list if they left the waiting view.
         const foundDeployment=(showingSetup || (checkingSetup && view.focus)) && setupClient===client &&
@@ -346,7 +352,7 @@ C.Popup {
         // game. During the scan, retry can still reflect the prior failure.
         if (status==="changed" || (status==="failed" && (fromTitle || retryGameId)))
             forgetGames(retryGameId || titles[tvGames.currentIndex]?.id)
-        else if (status!=="checking" && (retry || approved || installing)) forgetGames()
+        else if (status!=="checking" && (lostLauncher || retry || approved || installing)) forgetGames()
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {

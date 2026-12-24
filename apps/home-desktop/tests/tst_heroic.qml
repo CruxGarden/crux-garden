@@ -144,6 +144,11 @@ Item {
             libraryReady(root.installed)
         }
         function loadGames(selected,core) {
+            // The native deployment check can fail before Starting is emitted.
+            if (root.television && (incompleteClient===client || offer.missing)) {
+                status=incompleteClient===client ? "incomplete" : "missing"
+                return
+            }
             if (selected) {
                 root.played=selected.id
                 root.core=core
@@ -3027,6 +3032,54 @@ Item {
                 compare(session.launches,1)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvGameDeploymentLost_data() {
+            return [{tag:"Steam damaged before scan",moves:3,result:"incomplete",scan:true},
+                    {tag:"Heroic removed before scan",moves:2,result:"missing",scan:true},
+                    {tag:"Steam removed before Play",moves:3,result:"missing"},
+                    {tag:"Heroic damaged before Play",moves:2,result:"incomplete"},
+                    {tag:"Heroic removed during launch",moves:2,result:"missing",late:true},
+                    {tag:"Steam damaged during launch",moves:3,result:"incomplete",late:true}]
+        }
+        function test_tvGameDeploymentLost(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Oak",installed:true}]
+            tv()
+            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            if (!data.scan) {
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+            }
+            if (data.late) session.deferLaunch=true
+            else if (data.result==="missing") session.offer.missing=true
+            else session.incompleteClient=panel.client
+            keyClick(Qt.Key_Select)
+            if (data.late) {
+                compare(session.status,"starting")
+                session.status=data.result
+            }
+            compare(session.status,data.result)
+            verify(!control("tvGames").visible)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            if (data.result==="missing") {
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("companionCheckApproval")
+                keyClick(Qt.Key_Back)
+            } else {
+                verify(!control("companionSetup").visible)
+                session.incompleteClient=""
+                keyClick(Qt.Key_Select)
+                compare(session.status,"ready")
+                focused("companionOpen")
+            }
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(session.launches,0)
+            compare(session.installs,0)
+        }
         function test_tvLaunchRecovery_data() {
             return [
                 {tag:"removed",result:"missing",setup:true},
@@ -3121,6 +3174,7 @@ Item {
                     {tag:"Steam row under dialog",covered:true},
                     {tag:"Heroic empty library",heroic:true,empty:true},
                     {tag:"Steam moved after reply",lateMove:true},
+                    {tag:"Steam removed during refresh",refresh:true,removed:true},
                     {tag:"Heroic refresh",heroic:true,refresh:true}]
         }
         function test_tvScanWhileBrowsing(data) {
@@ -3150,6 +3204,7 @@ Item {
             keyClick(Qt.Key_Down)
             if (data.details) keyClick(Qt.Key_Right)
             if (data.covered) replyUnderDialog(()=>session.finishLibrary())
+            else if (data.removed) session.status="missing"
             else if (!data.lateMove) session.finishLibrary()
             wait(0)
             const target=control(data.details ? "companionStatus" : row)
@@ -3161,6 +3216,11 @@ Item {
             if (data.details) keyClick(Qt.Key_Down)
             focused("companionOpen")
             keyClick(Qt.Key_Down)
+            if (data.removed) {
+                verify(!control("tvGames").visible)
+                focused("companionSetup")
+                return
+            }
             focused(data.heroic ? "scanHeroic" : "scanSteam")
             if (!data.empty) {
                 keyClick(Qt.Key_Down)

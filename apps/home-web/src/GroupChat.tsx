@@ -344,6 +344,7 @@ export function GroupChat({
               {room.current?.filePeers && (
                 <GroupFiles
                   peers={room.current.filePeers}
+                  guest={room.current.guestRoute}
                   names={plan.names}
                   token={token}
                 />

@@ -2098,6 +2098,73 @@ test(
   },
 );
 
+// Isolate the post-review step with two saved Homes. Only the room nonce
+// changes. The signed descriptions must disagree before remote ICE starts.
+test('guests cannot cross private file connections between identically named groups',
+  { timeout: 60000 }, async (t) => {
+    const { origin, token } = await family(t, 5000);
+    const start = setup(t);
+    const homes = [await start('first'), await start('second')];
+    const offers = await Promise.all(homes.map((home) =>
+      home.api({ op: 'offer', name: 'Saved relative' })));
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const script = require('esbuild').buildSync({
+      entryPoints: [join(__dirname, '../../apps/home-web/src/reviewLink.ts')],
+      bundle: true, globalName: 'review', write: false,
+    }).outputFiles[0].text;
+    const errors = [];
+    const pages = await Promise.all(homes.map(async (home, i) => {
+      const { id } = offers[i];
+      await home.api({ op: 'save', id, card: offers[1 - i].card });
+      const settings = await home.api({ op: 'attachMeeting', id, origin, token });
+      const p = await browser.newPage();
+      const url = new URL(home.url);
+      await limitRequests(p, url.origin, false, errors);
+      await p.goto(url.origin);
+      await p.evaluate(script + ';window.TrialLink = review.ReviewLink;');
+      await p.evaluate(({ key, contact }) => {
+        window.owner = key;
+        window.contact = contact;
+        window.applied = 0;
+        const apply = RTCPeerConnection.prototype.setRemoteDescription;
+        RTCPeerConnection.prototype.setRemoteDescription = function (...args) {
+          window.applied++;
+          return apply.apply(this, args);
+        };
+      }, { key: url.hash.slice(1), contact: { id, ...settings } });
+      return p;
+    }));
+    const expires = Date.now() + 60000;
+    async function pair(crossed) {
+      return Promise.all(pages.map((p, i) => {
+        const code = Buffer.from(JSON.stringify([
+          (crossed && i ? 'b' : 'a').repeat(32), expires,
+          ['Host', 'A', 'B'], i + 1, 'already reviewed',
+        ])).toString('base64url');
+        return p.evaluate(async ({ code, i }) => {
+          const link = new window.TrialLink(window.owner, window.contact, !i, () => {});
+          try {
+            window.link = link;
+            await link.openFiles(code, i + 1, 2 - i);
+            return true;
+          } catch {
+            return false;
+          }
+        }, { code, i });
+      }));
+    }
+    for (const crossed of [true, false]) {
+      assert.deepEqual(await pair(crossed), [!crossed, !crossed]);
+      for (const p of pages) {
+        assert.equal(await p.evaluate(() => window.applied), crossed ? 0 : 1);
+        await p.evaluate(() => window.link.close());
+      }
+    }
+    assert.deepEqual(errors, []);
+  },
+);
+
 test(
   'three personal Homes review one group and separately consent to chat and calls',
   { timeout: 150000 },
@@ -2138,6 +2205,7 @@ test(
     const click = (p, name) => button(p, name).click({ timeout: 7000 });
     let active;
     let reviewing = false;
+    let guestFiles = false;
     const pages = await Promise.all(
       homes.map(async (home, i) => {
         const browser = browsers[split ? i : 0];
@@ -2153,6 +2221,9 @@ test(
           if (new URL(r.url()).pathname !== '/api/visit-contacts') return;
           const body = r.postDataJSON();
           if (body.op === 'collectReview') active = body.review;
+          if (guestFiles && i > 0 && (body.op === 'reviewExchange' ||
+            (body.op === 'seal' && /^[a-f0-9]{64}$/.test(JSON.parse(atob(body.code))[0]))))
+            return;
           if (
             reviewing &&
             body.op === 'seal' &&
@@ -2930,6 +3001,10 @@ test(
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => requests.push(JSON.parse(body)));
     });
+    const elmContact = await homes[1].api({ op: 'offer', name: 'Cousin Elm' });
+    const oakContact = await homes[2].api({ op: 'offer', name: 'Cousin Oak' });
+    await homes[1].api({op: 'save', id: elmContact.id, card: oakContact.card});
+    await homes[2].api({op: 'save', id: oakContact.id, card: elmContact.card});
     for (const home of homes) {
       for (const { id } of (await home.api({ op: 'list' })).items) {
         await home.api({ op: 'attachMeeting', id, origin, token });
@@ -3263,8 +3338,83 @@ test(
       );
     }
     assert.deepEqual(await counts(), calls);
+    // The two guests use their own saved relationship. No invitation,
+    // file names, contact labels or bytes travel through the organizer.
+    const beforeGuest = requests.length;
+    await c.evaluate(() => { window.chatLink = window.links.at(-1); });
+    await requestSharing(b, 'Sky');
+    assert.equal(await button(b, 'Connect for files').count(), 0);
+    await click(b, 'Cousin Elm');
+    await click(b, 'Cancel sharing');
+    for (const [p, alias, local] of [[b, 'Sky', 'Cousin Elm'], [c, 'Tree', 'Cousin Oak']]) {
+      await requestSharing(p, alias);
+      await click(p, local);
+      assert.ok((await privateBox(p).innerText()).includes(origin));
+      assert.equal(await p.getByLabel('Send file', { exact: true }).count(), 0);
+    }
+    assert.equal(requests.length, beforeGuest);
+    assert.equal(await attemptCount(), 10);
+    guestFiles = true;
+    await click(b, 'Connect for files');
+    await b.getByText(/Waiting for Cousin Elm/).waitFor({ timeout: 5000 });
+    assert.equal(await attemptCount(), 10);
+    await click(c, 'Connect for files');
+    for (const p of [b, c]) {
+      await p.getByLabel('Send file', { exact: true }).waitFor({timeout: 12000});
+      const route = await p.evaluate(async () => {
+        const pc = window.links.at(-1);
+        const stats = await pc.getStats();
+        const transport = [...stats.values()].find((v) => v.type === 'transport');
+        const pair = stats.get(transport.selectedCandidatePairId);
+        return [pc.getTransceivers().length, pc.getConfiguration().iceTransportPolicy,
+          stats.get(pair.localCandidateId).candidateType,
+          stats.get(pair.remoteCandidateId).candidateType];
+      });
+      assert.deepEqual(route, relay ? [0, 'relay', 'relay', 'relay'] : [0, 'all', 'host', 'host']);
+    }
+    guestFiles = false;
+    assert.equal(requests.length, beforeGuest + 6);
+    // A new request from the organizer cannot replace the private pairing.
+    await requestSharing(a, 'Tree');
+    await a.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
+    assert.equal(await button(b, 'Allow sharing').count(), 0);
+    for (const r of requests.slice(beforeGuest)) {
+      if (!r.data.includes('.')) continue;
+      const packet = atob(r.data.split('.')[1]);
+      assert.doesNotMatch(packet, /Cousin|Private Oak|My host|River|Tree|Sky|guest-only/);
+      assert.match(JSON.parse(packet)[0], /^[a-f0-9]{64}$/);
+    }
+    const privateFile = {
+      name: 'guest-only.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(65553, 29),
+    };
+    const selectGuestFile = () => c.getByLabel('Send file', {exact:true}).setInputFiles(privateFile);
+    await selectGuestFile();
+    await click(b, 'Decline file');
+    await c.getByText('File declined.').waitFor({timeout:5000});
+    await selectGuestFile();
+    await button(b, 'Accept file').waitFor({timeout:5000});
+    assert.equal(await button(a, 'Accept file').count(), 0);
+    assert.doesNotMatch(await privateBox(a).innerText(), /guest-only|Cousin/);
+    await click(b, 'Accept file');
+    const guestDownload = b.getByRole('link', {name:'Download file'});
+    await guestDownload.waitFor({timeout:6000});
+    await click(c, 'Stop sharing');
+    await button(b, 'Close files').waitFor({timeout:6000});
+    const downloading = b.waitForEvent('download', {timeout:6000});
+    await guestDownload.click();
+    const file = await downloading;
+    const guestBytes = fs.readFileSync(await file.path());
+    assert.equal(file.suggestedFilename(), privateFile.name);
+    assert.ok(guestBytes.equals(privateFile.buffer));
+    await click(b, 'Close files');
+    for (const p of pages) assert.doesNotMatch(await chatLog(p).innerText(), /guest-only|Cousin/);
+    assert.deepEqual(savedBy, [0]);
+    await field(b, 'Message everyone').fill('Back with everyone');
+    await click(b, 'Send to group');
+    for (const p of pages)
+      await chatLog(p).getByText('Back with everyone').waitFor({timeout:6000});
     // A dead transport with no departure frame cannot identify a leaver.
-    await c.evaluate(() => window.links.at(-1).close());
+    await c.evaluate(() => window.chatLink.close());
     for (const p of [a, b]) {
       await p
         .getByText(/The group connection was lost/)
@@ -3281,7 +3431,7 @@ test(
           media: false,
         }),
     );
-    assert.equal(await attemptCount(), 10);
+    assert.equal(await attemptCount(), 12);
     // A fresh group every time. Contact labels and aliases must not go to
     // the operator even if both Homes have selected the family server.
     async function privateReview(decline, interrupt = false) {
@@ -3437,12 +3587,29 @@ test(
         .getByText('A private introduction')
         .waitFor({ timeout: 6000 });
     assert.deepEqual(await counts(), calls);
+    // A signed automatic review produces a new roster. The previous file
+    // connection must be gone. Leaving chat must close even a fresh one.
+    guestFiles = true;
+    for (const [p, alias, local] of [[b, 'Lichen', 'Cousin Elm'], [c, 'Branch', 'Cousin Oak']]) {
+      assert.equal(await p.getByLabel('Send file', { exact: true }).count(), 0);
+      await requestSharing(p, alias);
+      await click(p, local);
+      await click(p, 'Connect for files');
+    }
+    for (const p of [b, c])
+      await p.getByLabel('Send file', { exact: true }).waitFor({timeout:12000});
+    guestFiles = false;
+    await selectGuestFile();
+    await button(b, 'Accept file').waitFor({timeout:6000});
     // On organizer loss the guests may still choose to keep the received
     // text privately. Never include an unsent draft or create an automatic copy.
     await field(c, 'Message everyone').fill('private unsent draft');
     await click(a, 'Leave group chat');
     for (const p of [b, c]) {
       await p.getByText(/Pebble left the group/).waitFor({ timeout: 6000 });
+      assert.equal(await button(p, 'Accept file').count(), 0);
+      assert.equal(await p.getByLabel('Send file', {exact:true}).count(), 0);
+      await p.waitForFunction(() => window.links.at(-1).connectionState === 'closed', null, {timeout:5000});
       assert.equal(await chatLog(p).count(), 0);
       assert.equal(await field(p, 'Message everyone').count(), 0);
       assert.equal(await p.getByText('A private introduction').count(), 0);
@@ -3542,8 +3709,12 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    assert.equal(await attemptCount(), 26);
-    assert.equal(requests.length, 52);
+    // Two new peer connections for each of the two guest-only sessions.
+    assert.equal(await attemptCount(), 30);
+    assert.equal(requests.length, 64);
+    t.diagnostic('VISIT_GUEST_FILES ' + JSON.stringify({
+      bytes: guestBytes.length, closed: true,
+    }));
     assert.deepEqual(await counts(), calls);
     assert.deepEqual(errors, []);
     t.diagnostic(

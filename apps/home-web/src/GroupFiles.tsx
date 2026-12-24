@@ -1,3 +1,5 @@
+import { GuestFiles } from './GuestFiles';
+import type { GuestRoute } from './groupRoom';
 import { deferUntilOpen } from './channelOpen';
 import {
   createContext,
@@ -29,10 +31,12 @@ type Share = {
 // can see the invitation. Never use the organizer to forward file data.
 export function GroupFiles({
   peers,
+  guest,
   names,
   token,
 }: {
   peers: ReadonlyMap<number, RTCPeerConnection>;
+  guest?: GuestRoute;
   names: string[];
   token: string;
 }) {
@@ -41,6 +45,7 @@ export function GroupFiles({
   const active = useRef<Share | undefined>(undefined);
   const [share, show] = useState<Share>();
   const [choosing, choose] = useState(false);
+  const [other, select] = useState<number>();
   const [notice, report] = useState('');
 
   function release(s: Share) {
@@ -124,10 +129,12 @@ export function GroupFiles({
     };
     channel.onmessage = ({ data }) => {
       if (!live(s)) return;
-      if (!(
-        (s.phase === 'waiting' && data === 'approved') ||
-        (s.phase === 'confirming' && data === 'ready')
-      ))
+      if (
+        !(
+          (s.phase === 'waiting' && data === 'approved') ||
+          (s.phase === 'confirming' && data === 'ready')
+        )
+      )
         return finish(s, 'Sharing request closed.');
       clearTimeout(s.timer);
       channel.onmessage = null;
@@ -144,12 +151,15 @@ export function GroupFiles({
   }
   useLayoutEffect(() => {
     for (const [seat, pc] of peers)
-      pc.ondatachannel = ({ channel }) => start(seat, channel, true);
+      pc.ondatachannel = ({ channel }) => {
+        if (other !== undefined) channel.close();
+        else start(seat, channel, true);
+      };
     return () => {
       for (const pc of peers.values()) pc.ondatachannel = null;
       if (active.current) release(active.current);
     };
-  }, [peers]);
+  }, [peers, other]);
   function ask(seat: number) {
     if (active.current) return;
     try {
@@ -171,12 +181,22 @@ export function GroupFiles({
   return (
     <section className="visit-picker" aria-label="Private files">
       {notice && <p role="status">{notice}</p>}
-      {!share ? (
+      {guest && other !== undefined ? (
+        <GuestFiles
+          route={guest}
+          other={other}
+          alias={names[other]!}
+          token={token}
+          destination={destination}
+          back={() => select(undefined)}
+        />
+      ) : !share ? (
         choosing ? (
           <>
             <p>
-              Only you and the selected person will see the files. Guests can
-              share with the organizer.
+              Only you and the selected person will see the files.
+              {guest &&
+                ' To share with another guest, both of you need each other saved with Meet now.'}
             </p>
             <button onClick={() => choose(false)}>Cancel</button>
             {[...peers.keys()].map((seat) => (
@@ -184,6 +204,25 @@ export function GroupFiles({
                 Share with {names[seat]}
               </button>
             ))}
+            {guest &&
+              guest.contacts.length > 0 &&
+              names.map(
+                (name, seat) =>
+                  seat > 0 &&
+                  seat !== guest.seat && (
+                    <button
+                      key={seat}
+                      onClick={() => {
+                        if (active.current) return;
+                        choose(false);
+                        report('');
+                        select(seat);
+                      }}
+                    >
+                      Share with {name}
+                    </button>
+                  ),
+              )}
           </>
         ) : (
           <button onClick={() => choose(true)}>Share privately</button>
