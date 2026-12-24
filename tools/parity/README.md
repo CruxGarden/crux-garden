@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Check Garden visits
 
+AC-garden-visits-15 holds the local open event on live Chromium data channels. Check that an expired approval stays expired and two simultaneous sharing requests still require the guest to approve. Before local open, keep file controls, private comparison and chat unavailable. Afterward verify all 65,541 bytes and no file channel at the third Home. The [browser fixture](../home-runtime/peer-contacts.test.cjs) reports channel labels and counts only for this check.
+
 AC-garden-visits-14 keeps the private review route through [group chat](../../apps/home-desktop/README.md#chat-as-a-group). Check a guest leaving, a broken transport and the organizer leaving separately. Confirm that only one guest saves and reopens a local copy without an unsent draft. The strict web check exercises direct connections. Run check-visit-relay separately for the fixed relay address, blank credentials and blocked connection until reentry.
 
 AC-garden-visits-13 runs [private review](../../apps/home-desktop/README.md#review-a-group-together) with three isolated personal Homes. Exercise withdrawal, decline, a fresh unanimous comparison and separate chat approval. Require the VISIT_PRIVATE_REVIEW result, zero pasted codes, no media and delivery of group text. Check the signed meeting descriptions for accidental alias disclosure. Run the separate relay checks before claiming relay coverage.

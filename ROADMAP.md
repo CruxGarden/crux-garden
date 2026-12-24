@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Simultaneous sharing requests](apps/home-desktop/README.md#share-privately-during-group-chat).** If both people request a private file exchange, the guest gets one approval prompt. Fixed an intermittent failure when approval arrived before the sender’s connection was ready. TV users can leave an installation in progress without the next OK launching a game. Android rechecks Calendar access after interruptions. Four synthetic Homes tested loss of the organizer followed by the primary gateway in the separate family room trial. No release.
+
 **December 24 · [Group chat after a disconnect](apps/home-desktop/README.md#chat-as-a-group).** Home can now tell a deliberate departure from a dropped connection when the leave notice arrives. The people still at their screens can save the last 100 messages locally before leaving. Private review keeps the direct route or relay address for chat and asks for fresh credentials. Also fixed a wrong game launching after repeated TV refreshes, Calendar deadlines crossed during slow reads and capture loss in the separate group recovery trial. Tested on isolated Homes. No public release.
 
 **December 24 · [Private group review](apps/home-desktop/README.md#review-a-group-together).** Three isolated personal Homes reviewed names, checked nine digits and joined text chat without copying invitation or reply codes. Saved contacts need the same family meeting server and must opt in for each step. Manual review remains available. Also fixed clipped TV install labels, late Calendar counts on iPhone and drive recovery when one backup date is damaged. Branch tests only. Separate households and physical devices remain unverified.
@@ -1768,6 +1770,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-15.** In the bundled personal browser, [private approval, comparison and chat](docs/adr/0114-garden-visits.md#decision) now wait for the local connection to open. Simultaneous requests still require consent. A third Home received no file channel. The [four-Home trial](tools/home-runtime/family-room/README.md#rehearse-a-whole-gateway-failure) kept three guests connected after losing the organizer and then the primary gateway on both Direct and Hosted routes. Recovery stopped if membership was uncertain.
+
+Next, remove the trial’s dependence on the harness confirming primary process exit. Prove an isolated primary cannot keep a competing room alive when a standby takes over. Keep consent, mute and camera state intact and fail closed without a confirmed roster. Installed Home still ends the group on organizer loss. Verify the two-household path, hardware TV controls and native phone visits separately.
 
 **December 24 · AC-garden-visits-14.** The bundled personal browser now [keeps the private review route](docs/adr/0114-garden-visits.md#decision), distinguishes voluntary departures when delivered and lets remaining owners keep received text after organizer loss. Direct and family relay tests covered a guest leaving, a broken link and the organizer leaving. A fresh review is still required for another chat. In the [separate group trial](tools/home-runtime/family-room/README.md#come-back-to-a-group-call), a lost device stops every media copy through a host move or reconnect. [TV selection](docs/adr/0112-tv-clients.md#decision) and [Calendar handoff](docs/adr/0104-home-installation.md#calendar-handoff-validation) also have new regression tests.
 

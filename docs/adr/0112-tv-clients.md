@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Leaving installation progress](../../apps/home-desktop/garden-view/CompanionPanel.qml).** A viewer who presses Left to browse again keeps focus in the list even if installation succeeds or fails while another window is active. The next OK opens details. Only transfer focus to Open or Check again when the viewer stayed on progress. Regressions live in the [TV game tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · [Returning to a game](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Preserve the selected installed game ID across multiple incomplete or empty Steam and Heroic scans. When it returns, restore that row even if the order changed. When it is still missing, require a new selection before OK can launch anything. A different ID with an identical display title is a different game.
 
 **December 24 · [Compact TV controls](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Wrap install status and launch text even at 224 × 160. [Regression tests](../../apps/home-desktop/tests/tst_heroic.qml) cover a new install and one already pending. Preserve owner approval and a deliberate launch after installation.

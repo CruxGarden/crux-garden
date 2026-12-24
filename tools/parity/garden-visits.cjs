@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -87,6 +87,8 @@ const chat = [...result.stdout.matchAll(/^# VISIT_CHAT (.+)$/gm)];
 if (chat.length !== 1) throw Error('Missing group chat result');
 const calls = [...result.stdout.matchAll(/^# VISIT_CALLS (.+)$/gm)];
 if (calls.length !== 1) throw Error('Missing group call result');
+const earlyPackets = [...result.stdout.matchAll(/^# VISIT_EARLY_PACKETS (.+)$/gm)];
+if (earlyPackets.length !== 1) throw Error('Missing early packet result');
 const reviewRoute = [...result.stdout.matchAll(/^# VISIT_REVIEW_ROUTE (.+)$/gm)];
 if (reviewRoute.length !== 1) throw Error('Missing group route and recovery result');
 const privateReview = [...result.stdout.matchAll(/^# VISIT_PRIVATE_REVIEW (.+)$/gm)];
@@ -111,5 +113,6 @@ process.stdout.write(
     'group-files': JSON.parse(groupFiles[0][1]),
     'private-review': JSON.parse(privateReview[0][1]),
     'review-route': JSON.parse(reviewRoute[0][1]),
+    'early-packets': JSON.parse(earlyPackets[0][1]),
   }),
 );

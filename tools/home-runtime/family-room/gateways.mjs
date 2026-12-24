@@ -55,6 +55,7 @@ export async function startGateways(contacts, secure = false) {
     standby.origin = origin;
     let canRegister = !Object.keys(contacts).length;
     const forgotten = new Set();
+    const lostRevocations = new Set();
     return {
       origin,
       gateway,
@@ -79,11 +80,17 @@ export async function startGateways(contacts, secure = false) {
       revoke(id) {
         forgotten.add(id);
         delete invites[id];
+        if (lostRevocations.delete(id)) return;
         standby.revoke(id);
         willow.revoke(id);
         if (child.connected) child.send({ revoke: id }, () => {});
       },
       close,
+      // A crashed Home cannot necessarily tell either gateway it left.
+      // Drop only the harness's next notification, never the socket loss.
+      loseNextRevocation(id) {
+        lostRevocations.add(id);
+      },
       freezePrimary() {
         return child.kill('SIGSTOP');
       },

@@ -1260,6 +1260,45 @@ Item {
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvLeaveInstallProgress_data() {
+            return [{tag:"installed",success:true},
+                    {tag:"installed just before Left",success:true,early:true},
+                    {tag:"installation failed",success:false},
+                    {tag:"installation failed while away",success:false,away:true}]
+        }
+        function test_tvLeaveInstallProgress(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=320
+                window.height=240
+                session.held="steam"
+                tv()
+                panel.choose(3)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("companion_steam")
+                keyClick(Qt.Key_Right)
+                focused("companionStatus")
+                if (data.early) session.finishInstall(data.success)
+                keyClick(Qt.Key_Left)
+                if (data.away) root.active=false
+                if (!data.early) session.finishInstall(data.success)
+                root.active=true
+                wait(0)
+                // OK on a launcher chooses the action. It must not run it.
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(session.installs,1)
+                compare(session.status,data.success ? "ready" : "installFailed")
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                compare(control("companionOpen").text,data.success ? "Open Steam" : "Check again")
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvFirstLaunchHelp_data() { return test_tvInstall_data() }
         function test_tvFirstLaunchHelp(data) {
             const window=root.Window.window,session=root.appHandoff

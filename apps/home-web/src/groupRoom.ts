@@ -1,3 +1,4 @@
+import { deferUntilOpen } from './channelOpen';
 // Personal Home owns the review and signs exact descriptions. No owner
 // credential, saved label or review capability goes onto a data channel.
 import { codeLimit, gather, messageLimit, visitCode } from './gardenPeer';
@@ -232,6 +233,8 @@ export class GroupRoom {
         this.end();
       }
     };
+    // The organizer can send ready followed immediately by room traffic.
+    if (seat === 0) deferUntilOpen(channel, () => this.end(), 4, 96 * 1024);
     return link;
   }
   private description(payload: string) {

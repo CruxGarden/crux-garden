@@ -2888,6 +2888,67 @@ test(
       await chatLog(p).getByText('Welcome back').waitFor({ timeout: 6000 });
     // A guest and the organizer can use their existing link privately.
     // A third Home cannot see a request, filename or bytes.
+    // Chromium can deliver a remote packet before the local open event.
+    // Hold just that event on a real SCTP link, without delaying its peer.
+    const earlyPackets = [];
+    async function holdOpen(p, target) {
+      await p.evaluate((target) => {
+        window.earlyPacket = false;
+        window.heldTarget = target;
+        window.openHeld = false;
+        const proto = RTCPeerConnection.prototype;
+        const create = proto.createDataChannel;
+        proto.createDataChannel = function (...args) {
+          const channel = create.apply(this, args);
+          if (args[0] !== target) return channel;
+          proto.createDataChannel = create;
+          const state = Object.getOwnPropertyDescriptor(
+            RTCDataChannel.prototype,
+            'readyState',
+          ).get;
+          Object.defineProperty(channel, 'readyState', {
+            configurable: true,
+            get() {
+              const value = state.call(this);
+              return value === 'open' ? 'connecting' : value;
+            },
+          });
+          channel.addEventListener(
+            'open',
+            (e) => {
+              e.stopImmediatePropagation();
+              window.openHeld = true;
+            },
+            { once: true, capture: true },
+          );
+          channel.addEventListener(
+            'message',
+            () => {
+              window.earlyPacket = true;
+            },
+            { once: true },
+          );
+          window.resumeLink = () => {
+            delete channel.readyState;
+            if (channel.readyState !== 'open')
+              throw Error('Channel closed before local open');
+            channel.dispatchEvent(new Event('open'));
+          };
+          return channel;
+        };
+      }, target);
+    }
+    const early = (p) =>
+      p.waitForFunction(() => window.openHeld && window.earlyPacket, null, {
+        timeout: 12000,
+      });
+    const resume = async (p) => {
+      const label = await p.evaluate(() => {
+        window.resumeLink();
+        return window.heldTarget;
+      });
+      earlyPackets.push(label);
+    };
     const privateBox = (p) => p.getByRole('region', { name: 'Private files' });
     const requestSharing = async (p, name) => {
       await click(p, 'Share privately');
@@ -2911,11 +2972,51 @@ test(
     await requestSharing(b, 'River');
     await click(a, 'Decline sharing');
     await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
+    // Even an actual approval must not survive its local deadline.
+    await holdOpen(a, 'crux-private-files-1');
     await requestSharing(a, 'Tree');
+    await click(b, 'Allow sharing');
+    await early(a);
+    await a.evaluate(() => (Date.now = () => window.trueClock() + 61000));
+    await resume(a);
+    await a.getByText('Sharing request expired.').waitFor({ timeout: 6000 });
+    await a.evaluate(() => (Date.now = window.trueClock));
+    await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
+    assert.equal(await a.getByLabel('Send file', { exact: true }).count(), 0);
+    // Both people request at once. Hold incoming requests until both are
+    // waiting, then deliver the organizer's request to the guest first.
+    for (const p of [a, b])
+      await p.evaluate(() => {
+        for (const link of window.links) {
+          if (!link.ondatachannel || link.connectionState !== 'connected')
+            continue;
+          const accept = link.ondatachannel;
+          link.ondatachannel = (event) => {
+            link.ondatachannel = accept;
+            window.deliverRequest = () => accept.call(link, event);
+          };
+        }
+      });
+    await holdOpen(a, 'crux-private-files-1');
+    await requestSharing(a, 'Tree');
+    await requestSharing(b, 'River');
+    for (const p of [a, b])
+      await p.waitForFunction(() => !!window.deliverRequest, null, {
+        timeout: 6000,
+      });
+    for (const p of [b, a]) await p.evaluate(() => window.deliverRequest());
+    assert.equal(await button(a, 'Allow sharing').count(), 0);
     await button(b, 'Allow sharing').waitFor({ timeout: 6000 });
     for (const p of pages)
       assert.equal(await p.getByLabel('Send file', { exact: true }).count(), 0);
     await click(b, 'Allow sharing');
+    await early(a);
+    assert.equal(await a.getByLabel('Send file', { exact: true }).count(), 0);
+    await resume(a);
+    for (const p of [a, b])
+      await p
+        .getByLabel('Send file', { exact: true })
+        .waitFor({ timeout: 6000 });
     const bytes = Buffer.alloc(65541, 37);
     const shareFile = async (p) => {
       const pick = p.getByLabel('Send file', { exact: true });
@@ -3043,6 +3144,11 @@ test(
       await click(b, 'Receive private invitation');
       await click(a, 'Start private review');
       await click(c, 'Receive private invitation');
+      if (!interrupt && !decline) {
+        await early(b);
+        assert.equal(await b.getByLabel('Group comparison').count(), 0);
+        await resume(b);
+      }
       for (const p of pages) {
         await p.getByLabel('Group comparison').waitFor({ timeout: 16000 });
         assert.equal(await digits(p), await digits(a));
@@ -3114,6 +3220,7 @@ test(
     }
     await privateReview(false, true);
     await privateReview(true);
+    await holdOpen(b, 'private-review');
     await privateReview(false);
     const beforeChat = await attemptCount();
     const beforeSignals = requests.length;
@@ -3150,9 +3257,13 @@ test(
     }
     assert.equal(await attemptCount(), beforeChat);
     assert.equal(requests.length, beforeSignals);
+    await holdOpen(b, 'group-text');
     await click(a, relay ? 'Host via relay' : 'Host direct chat');
     for (const p of [b, c])
       await click(p, relay ? 'Join via relay' : 'Join direct chat');
+    await early(b);
+    assert.equal(await chatLog(b).count(), 0);
+    await resume(b);
     for (const p of pages) await chatLog(p).waitFor({ timeout: 12000 });
     await field(b, 'Message everyone').fill('A private introduction');
     await click(b, 'Send to group');
@@ -3198,6 +3309,14 @@ test(
       await click(p, 'Back to visit');
       await click(p, 'Groups');
     }
+    t.diagnostic(
+      'VISIT_EARLY_PACKETS ' +
+        JSON.stringify({
+          labels: earlyPackets,
+          delivered: received.length,
+          observers: await c.evaluate(() => window.privateChannels),
+        }),
+    );
     t.diagnostic(
       'VISIT_REVIEW_ROUTE ' +
         JSON.stringify({

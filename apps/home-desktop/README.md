@@ -125,7 +125,7 @@ Use the personal browser on each Home. Start with three people on the same netwo
 
 Use the same build on each Home. An organizer and one guest can share without leaving the conversation. For two guests to share with each other, open a [two-person visit](#visit-family).
 
-1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**.
+1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**. If you both ask at once, the guest still needs to choose **Allow sharing**. Wait until **Send file** appears.
 2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. Each file can be up to 16 MiB.
 3. Download the file or choose **Save to Files**. Check the destination and select **Save file** to keep it on your Home. Other people and apps with access to that folder may see it.
 4. Choose **Stop sharing** to continue chatting. If the sender stops first, you can still download the completed file before selecting **Close files**. Leaving chat clears unsaved files.

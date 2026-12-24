@@ -1,0 +1,85 @@
+"""Run with the Android Parity SDK environment. No pairing, network or real phone."""
+import importlib.util
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location("android", ROOT / "tools/parity/android-trial.py")
+android = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(android)
+call = android.call
+app = android.PACKAGE
+
+
+def tree():
+    return [n.attrib for n in android.hierarchy().iter("node") if n.get("package") == app]
+
+
+def tap(label):
+    target = next(n for n in tree() if n["text"].lower() == label.lower() and n["enabled"] == "true")
+    x, y, u, v = map(int, re.findall(r"\d+", target["bounds"]))
+    call("shell", "input", "tap", str((x + u) // 2), str((y + v) // 2))
+    time.sleep(.35)
+
+
+def check(out):
+    if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
+        raise RuntimeError("Could not install test APK")
+    for mode in ("start", "menu", "stop", "still shared"):
+        call("shell", "am", "force-stop", app)
+        call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial")
+        time.sleep(1)
+        tap("Timer" if mode == "start" else "Private timer")
+        if mode in ("stop", "still shared"):
+            tap("Stop timer")
+        confirm = "start timer" if mode == "start" else "stop timer"
+        assert any(n["text"].lower() == confirm and n["enabled"] == "true" for n in tree())
+        call("shell", "cmd", "statusbar", "expand-notifications")
+        try:
+            time.sleep(1)
+            windows = call("shell", "dumpsys", "window", "displays")
+            assert any("mCurrentFocus" in s and "NotificationShade" in s for s in windows.splitlines())
+            activities = call("shell", "dumpsys", "activity", "activities")
+            assert any("ResumedActivity" in s and app in s for s in activities.splitlines())
+            if mode != "still shared":
+                call("shell", "run-as", app, "touch", "files/denied")
+        finally:
+            call("shell", "cmd", "statusbar", "collapse")
+        time.sleep(1.5)
+        labels = [n["text"] for n in tree()]
+        assert confirm not in [label.lower() for label in labels], mode
+        if mode == "still shared":
+            assert "Private timer" in labels and "Ask Gyro" in labels
+        else:
+            assert "Private timer" not in labels and any("Allow Calendar" in label for label in labels)
+            call("shell", "run-as", app, "rm", "-f", "files/denied")
+        print("Calendar interruption passed:", mode, flush=True)
+    log = call("logcat", "-d", "-s", "CalendarProbe:I")
+    reads = [s.split("CalendarProbe: ")[-1] for s in log.splitlines() if "CalendarProbe: " in s]
+    assert reads and all(s.startswith("list ") for s in reads)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="calendar-focus-") as temp:
+        work = Path(temp)
+        project = work / "apps/home-android"
+        shutil.copytree(ROOT / "apps/home-android", project)
+        for name in ("home-desktop/garden-view/sample.json", "home-scene/plasma.frag",
+                     "home-scene/lighting.json", "home-scene/solar.json"):
+            dest = work / "apps" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / "apps" / name, dest)
+        trial = project / "trial"
+        (trial / "HomeLink.kt").unlink()
+        shutil.copyfile(project / "tests/CalendarFocusTrial.kt", trial / "GardenTrial.kt")
+        manifest = trial / "AndroidManifest.xml"
+        text = "\n".join(line for line in manifest.read_text().splitlines() if "uses-permission" not in line)
+        manifest.write_text(text.replace("<application ", '<application android:debuggable="true" '))
+        subprocess.run([trial / "build", work / "build"], cwd=work, check=True)
+        # Reuse the Parity runner's disposable emulator identity and cleanup.
+        android.check = check
+        android.trial(work, work)

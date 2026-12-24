@@ -1,3 +1,4 @@
+import { deferUntilOpen } from './channelOpen';
 // A temporary data-only link between two saved contacts. The family server
 // sees their signed connection descriptions. Only the link carries aliases.
 import { ContactSession, type Contact } from './VisitContacts';
@@ -43,7 +44,10 @@ export class ReviewLink {
     window.clearTimeout(this.timer);
     window.removeEventListener('pagehide', this.lost);
     this.session.close();
-    this.channel?.close();
+    if (this.channel) {
+      this.channel.onopen = this.channel.onmessage = null;
+      this.channel.close();
+    }
     this.pc?.close();
     this.buffer = [];
     this.reader?.('');
@@ -111,6 +115,7 @@ export class ReviewLink {
         }
       })();
     };
+    deferUntilOpen(channel, this.lost, 2, 1024);
     const apply = async (code: string, type: 'offer' | 'answer') => {
       const [kind, payload, proof, ...extra] = code.split('.');
       if (

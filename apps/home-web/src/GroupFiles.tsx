@@ -1,3 +1,4 @@
+import { deferUntilOpen } from './channelOpen';
 import {
   createContext,
   useContext,
@@ -44,7 +45,11 @@ export function GroupFiles({
 
   function release(s: Share) {
     clearTimeout(s.timer);
-    s.channel.onclose = s.channel.onerror = s.channel.onmessage = null;
+    s.channel.onopen =
+      s.channel.onclose =
+      s.channel.onerror =
+      s.channel.onmessage =
+        null;
     s.channel.close();
     if (active.current === s) active.current = undefined;
   }
@@ -71,7 +76,6 @@ export function GroupFiles({
   }
   function start(seat: number, channel: RTCDataChannel, incoming: boolean) {
     if (
-      active.current ||
       channel.label !== label ||
       !channel.ordered ||
       channel.maxRetransmits !== null ||
@@ -79,6 +83,21 @@ export function GroupFiles({
     ) {
       channel.close();
       return;
+    }
+    const prior = active.current;
+    if (prior) {
+      // Crossed requests on the same link keep the organizer's channel.
+      // A guest must still approve it, even if they also asked to share.
+      if (
+        !incoming ||
+        seat !== 0 ||
+        prior.seat !== seat ||
+        prior.phase !== 'waiting'
+      ) {
+        channel.close();
+        return;
+      }
+      release(prior);
     }
     const s: Share = {
       serial: ++serial.current,
@@ -117,6 +136,8 @@ export function GroupFiles({
       flushSync(() => show({ ...s }));
       if (!incoming) send(s, 'ready');
     };
+    if (!incoming)
+      deferUntilOpen(channel, () => finish(s, 'Sharing request closed.'), 1, 8);
     choose(false);
     report('');
     show({ ...s });

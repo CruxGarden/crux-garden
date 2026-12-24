@@ -41,6 +41,8 @@ C.Popup {
     readonly property string status: appHandoff?.status || ""
     readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
+    // Only hand off to Open or Check again while the viewer is still
+    // waiting on the original installation row.
     property string progressClient:""
     // Leaving an installing Games row remembers only its ID. Resolve it
     // against the current catalog and recheck the status on the next visit.
@@ -496,7 +498,7 @@ C.Popup {
                 if (!panel.host.active) {
                     // Browsing during a check is different from watching an
                     // installation, which can finish while Home is inactive.
-                    browsingLauncher=onLauncher && !panel.installing
+                    browsingLauncher=onLauncher && panel.progressClient!==panel.client
                     panel.reviewingInstall=false
                 } else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
                 // A window switch while browsing must not turn the next OK
@@ -887,6 +889,8 @@ C.Popup {
                             width:list.width
                             chosen:index===panel.current
                             Accessible.checked:chosen
+                            // Returning from progress with Left is a new selection.
+                            onFocusChanged:if (!focus && panel.progressClient===modelData) panel.progressClient=""
                             onClicked:{
                                 panel.choose(index)
                                 if (television && (action.visible || (panel.installing && panel.narrow))) showDetails()

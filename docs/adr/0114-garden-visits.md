@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Opening a channel](../../apps/home-web/src/channelOpen.ts).** A browser can receive data while it still reports that its end of the channel is connecting. Hold the first file approval, private review packets or initial guest chat traffic until the local open handler runs. Limit both count and size. Keep the original deadlines and recheck membership and consent through the original handlers. Drop pending messages when the listener changes or the link closes. When requests cross on one link, only a guest waiting for that organizer can replace their outgoing request with a fresh prompt. A request never counts as approval. Keep any other session or completed download intact.
+
 **December 24 · [Keep the reviewed route](../../apps/home-web/src/FamilyRelay.tsx).** Carry only the direct choice or validated local TURN address from private review into chat setup. Ask separately for chat and for fresh relay credentials. A different route needs fresh review. A manual comparison has no prior network route. The family meeting server remains optional and independent.
 
 **[Leaving group chat](../../apps/home-web/src/groupRoom.ts).** Only the explicit Leave action sends a departure notice. A guest can only leave as itself. The organizer derives the guest’s place from its admitted link and forwards that number to other guests. Stop media immediately, allow at most one second for the ordered data channel to close, and report connection loss without naming a person if the notice is missing. These notices are best effort. The organizer still relays group text and departure information.

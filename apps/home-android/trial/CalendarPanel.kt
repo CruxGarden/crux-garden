@@ -593,6 +593,11 @@ internal class CalendarPanel(
         return dialog
     }
 
+    // The notification shade can cover a confirmation without pausing
+    // Home. Drop actionable dialogs and recheck Calendar on return.
+    // Schedule editors can still open their own pickers.
+    private fun presentReview(dialog: AlertDialog) = present(dialog).also(::watchReview)
+
     private fun actions(item: JSONObject) {
         val title = item.getString("title")
         fun change(op: String) {
@@ -611,15 +616,19 @@ internal class CalendarPanel(
         if (item.getBoolean("due")) options["Snooze 10 min"] = "snooze"
         if (!timer && item.has("revision")) options["Edit schedule"] = "edit"
         if (!timer || !item.getBoolean("due")) options[cancel] = "cancel"
-        present(AlertDialog.Builder(host).setTitle(title)
-            .setItems(options.keys.toTypedArray()) { _, index ->
+        presentReview(AlertDialog.Builder(host).setTitle(title)
+            .setItems(options.keys.toTypedArray()) { dialog, index ->
+                if (dialog !in dialogs) return@setItems
+                dialog.dismiss()
                 val op = options.values.elementAt(index)
                 if (op == "edit") compose(item)
                 else if (op == "cancel") {
-                    present(AlertDialog.Builder(host).setTitle("$cancel?")
+                    presentReview(AlertDialog.Builder(host).setTitle("$cancel?")
                         .setMessage(if (item.getString("repeat") == "none") title else "Stop all future occurrences of $title?")
                         .setNegativeButton("Keep", null)
-                        .setPositiveButton(cancel) { _, _ -> change(op) }.create())
+                        .setPositiveButton(cancel) { confirmation, _ ->
+                            if (confirmation in dialogs) change(op)
+                        }.create())
                 } else change(op)
             }.setNegativeButton("Back", null).create())
     }
@@ -663,10 +672,11 @@ internal class CalendarPanel(
         fields.addView(TextView(host).apply {
             text = "Visual alert while Calendar is open. No sound or background alarm."
         })
-        val dialog = present(AlertDialog.Builder(host).setTitle("New timer")
+        val dialog = presentReview(AlertDialog.Builder(host).setTitle("New timer")
             .setView(ScrollView(host).apply { addView(fields) })
             .setNegativeButton("Cancel", null).setPositiveButton("Start timer", null).create())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (dialog !in dialogs || !dialog.isShowing) return@setOnClickListener
             wheels.clearFocus()
             val duration = hours.value * 3600 + minutes.value * 60 + seconds.value
             if (duration !in 1..86400) {
@@ -686,13 +696,12 @@ internal class CalendarPanel(
 
     private fun confirmTimer(seconds: Int) {
         notice.text = ""
-        val confirmation = present(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
+        presentReview(AlertDialog.Builder(host).setTitle("Start timer for ${timerDuration(seconds)}?")
             .setMessage("Visual alert while Calendar is open. No sound or background alarm.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Start timer") { dialog, _ ->
                 if (dialog in dialogs) startTimer(seconds)
             }.create())
-        watchReview(confirmation)
     }
 
     private fun startTimer(seconds: Int) {
