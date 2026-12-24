@@ -29,8 +29,8 @@ const script = buildSync({
         },
         detach() { root.unmount(); },
       });
-      window.render = (destination) => root.render(
-        <PeerFiles channel={window.channel} destination={destination} />
+      window.render = (destination, token) => root.render(
+        <PeerFiles channel={window.channel} destination={destination} token={token} />
       );
       window.render();
     `,
@@ -277,4 +277,68 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
     ['accept', 'received'],
   );
   await button('Dismiss').click();
+});
+
+test('a delayed local read cannot offer a file after cancellation, disconnect or a stale review', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    const file = {
+      id: 'item',
+      name: 'photo.jpg',
+      size: 3,
+      path: 'Private folder',
+      folder: false,
+    };
+    const view = {
+      items: [file],
+      title: 'Files',
+      folder: 'root',
+      revision: 'one',
+      start: 0,
+      total: 1,
+      limit: 96,
+    };
+    // Keep the response alive even after AbortController.abort().
+    window.fetch = async (url, init) => {
+      if (url !== '/api/visit-file') throw Error('Unexpected destination');
+      const input = JSON.parse(init.body);
+      if (input.op === 'list') return Response.json(view);
+      return new Promise((resolve) => {
+        window.respond = (status) => {
+          window.respond = null;
+          resolve(
+            new Response(new Uint8Array(3), {
+              status,
+              headers: { 'content-type': 'application/octet-stream' },
+            }),
+          );
+        };
+      });
+    };
+    window.render(undefined, 'owner');
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  for (const action of ['cancel', 'stale', 'disconnect']) {
+    await button('Choose from Files').click();
+    await button('photo.jpg').click();
+    await button('Offer file').click();
+    await page.waitForFunction(() => !!window.respond);
+    if (action === 'cancel') await button('Cancel offer').click();
+    if (action === 'disconnect') {
+      await page.evaluate(() => channel.dispatchEvent(new Event('close')));
+      await button('Cancel offer').waitFor({ state: 'detached' });
+    }
+    await page.evaluate(
+      (status) => window.respond(status),
+      action === 'stale' ? 409 : 200,
+    );
+    if (action === 'stale') {
+      await page.getByText(/Nothing was offered/).waitFor();
+      await button('Close Files').click();
+    }
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+    );
+    assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  }
 });

@@ -834,6 +834,52 @@ dialog.visit {
   align-items: center;
   gap: 0.6rem;
 }
+.visit-picker,
+.visit-picker form,
+.visit-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.visit-picker {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: var(--field);
+  border-radius: var(--corner);
+}
+.visit-picker form,
+.visit-choices {
+  width: 100%;
+}
+.visit .visit-picker form {
+  margin-top: 0;
+}
+.visit-picker input {
+  background: var(--panel);
+}
+.visit-picker p {
+  margin-block: 0.4rem;
+}
+.visit-picker button {
+  margin-block: 0;
+}
+.visit-picker input { flex: 1; }
+.visit-choices {
+  max-height: min(30vh, 16rem);
+  overflow-y: auto;
+}
+.visit-choices button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  text-align: start;
+  gap: 0.5rem;
+  white-space: normal;
+}
+.visit-choices bdi { overflow-wrap: anywhere; }
 .visit-heading {
   justify-content: space-between;
 }

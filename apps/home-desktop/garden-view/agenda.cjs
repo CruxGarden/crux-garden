@@ -387,14 +387,15 @@ function createAgenda({ db, profile, now = Date.now }) {
       // Never advance a schedule to satisfy a sound request. Only an
       // already committed delivery still due on this owner qualifies.
       const current = now();
-      const due = new Map(
-        state.items
-          .filter((s) => s.due && s.kind === 'reminder')
-          .map((s) => [s.id, s.at]),
-      );
-      // Keep each receipt through the playback window, or longer while
-      // still due in case Home's clock moves back. Both sets are bounded.
-      const active = new Set(due.values());
+      const due = new Map();
+      const active = new Set();
+      for (const item of state.items) {
+        if (item.kind !== 'reminder') continue;
+        // After a clock correction, another reminder for a played instant
+        // can still be pending. Keep its receipt, but only allow due claims.
+        active.add(item.at);
+        if (item.due) due.set(item.id, item.at);
+      }
       for (const at of played)
         if (!active.has(at) && (at > current || current - at > alertWindowMs))
           played.delete(at);

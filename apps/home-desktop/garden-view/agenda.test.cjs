@@ -426,6 +426,35 @@ test('quit omits a pending save for an instant already played before a clock rol
   assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000 + 1]);
 });
 
+test('an intervening timer cannot erase a dismissed chime after a clock correction', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  const claim = ({ id, at }) => run({ op: 'chime', deadlines: [{ id, at }] });
+  await run(reminder);
+  at(friday);
+  const { due: [first] } = await run(tick);
+  assert.deepEqual(await claim(first), { play: true });
+  await run({ op: 'dismiss', id: first.id });
+
+  at(friday - minute);
+  await run({ ...reminder, title: 'Later save' });
+  const { items: [pending, next] } = await run({ ...reminder, at: friday + 1 });
+  await run({ op: 'timer', seconds: 10, nonce: '1234567890123-1' });
+  const timerAt = friday - minute + 10000;
+  at(timerAt);
+  const { due: [timer] } = await run(tick);
+  assert.deepEqual(await claim(timer), { play: true });
+
+  // Neither the quit plan nor an active client may replay the first instant.
+  assert.deepEqual(await quitDeadlines(timerAt), [friday / 1000 + 1]);
+  at(friday);
+  await run(tick);
+  assert.deepEqual(await claim(pending), { play: false });
+  at(friday + 1);
+  assert.deepEqual(await claim(next), { play: false });
+  await run(tick);
+  assert.deepEqual(await claim(next), { play: true });
+});
+
 test('quit does not replay a delivery at the cutoff or after a clock reversal', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);

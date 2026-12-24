@@ -274,6 +274,7 @@ function blobStore(runtime, dir, state) {
     return {
       read: async (key) => read(key),
       preview: { read: async (key) => read(key, maxPreviewBytes) },
+      visit: { read: async (key) => read(key, 16 * 1024 * 1024) },
       // Media libraries never hand out a writable path or materialize
       // a player copy. Small packed files are verified in memory.
       async mediaPrefix({ fingerprint, size }) {

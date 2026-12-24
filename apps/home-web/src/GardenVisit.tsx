@@ -466,6 +466,7 @@ export function Visit({
         (ready || endedOnOwner) && (
           <PeerFiles
             channel={active.files}
+            token={token}
             destination={destination}
             ended={endedOnOwner}
           />

@@ -3353,6 +3353,42 @@ async function openFiles(
         const detail = await atlas.detail(branch.window.focus);
         return { ...branch, detail, revision };
       },
+      // One reviewed original, never a note, an old version or a folder.
+      async visitOriginal(cruxId, reviewed, name, size) {
+        if (reviewed !== revision || visibleUntil !== undefined) return;
+        const atlas = await projection();
+        const item = await atlas.detail(cruxId);
+        if (
+          !item ||
+          item.garden ||
+          item.note ||
+          item.version ||
+          item.file !== 'original' ||
+          item.title !== name ||
+          item.size !== size ||
+          !(await atlas.visibleOriginal(cruxId))
+        )
+          return;
+        const expected = await db.fileContentHead(cruxId);
+        if (!expected) return;
+        const { bytes } = await db.readFileContent(
+          { cruxId, expected, path: 'original' },
+          store.visit,
+        );
+        if (
+          !bytes ||
+          bytes.length !== size ||
+          !(await atlas.visibleOriginal(cruxId))
+        )
+          return;
+        const head = await db.fileContentHead(cruxId);
+        if (
+          revision === reviewed &&
+          head?.root === expected.root &&
+          head?.revision === expected.revision
+        )
+          return bytes;
+      },
       async browserPreview(cruxId, expected) {
         // Reuse Atlas visibility, head checks and bounded reads. Never pass
         // the inspector itself, or let the HTTP client choose an operation.

@@ -2454,7 +2454,22 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   assert.equal(first.shelf.ids.length, 96);
   assert.equal(last.shelf.ids.length, 12);
   assert.ok(last.shelf.ids.every((x) => !first.shelf.ids.includes(x)));
+  const list = { op: 'list', folder: parent, start: 0, query: '' };
+  const choices = await request('visit-file', list);
+  const more = await request('visit-file', { ...list, start: 96 });
+  assert.equal(choices.parent, root);
+  assert.deepEqual(
+    choices.items.map((file) => file.id),
+    first.shelf.ids,
+  );
+  assert.deepEqual(
+    more.items.map((file) => file.id),
+    last.shelf.ids,
+  );
+  assert(!JSON.stringify(choices).includes(source));
+  assert(!JSON.stringify(choices).includes('Body '));
   const id = last.shelf.ids[0];
+  await request('visit-file', { ...list, folder: id }, 409);
   const input = {
     op: 'syncTags',
     text: 'Dawn, #dawn',
@@ -2466,6 +2481,23 @@ test('browser shelves and Atlas use bounded authenticated reads, preserve tags a
   await request('shelf', input, 409);
   const filtered = await request('shelf?query=%23dawn');
   assert.deepEqual(filtered.shelf.ids, [id]);
+  const tagged = await request('visit-file', { ...list, query: '#dawn' });
+  assert.deepEqual(
+    tagged.items.map((item) => item.id),
+    [id],
+  );
+  const file = more.items[0];
+  await request(
+    'visit-file',
+    {
+      op: 'read',
+      id,
+      revision: more.revision,
+      name: file.name,
+      size: file.size,
+    },
+    409,
+  );
   const graph = await request('atlas?id=' + id);
   assert.equal(graph.detail.id, id);
   assert.deepEqual(graph.detail.tags, ['dawn']);
@@ -6157,6 +6189,43 @@ test('Files preview serves only current local originals and never extends a phon
   const read = (url) => fetch(origin + url, { headers });
   const item = row('Map.html');
   const link = path(item);
+  const share = (body, auth = headers) =>
+    fetch(origin + '/api/visit-file', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const list = { op: 'list', folder: id, start: 0, query: '' };
+  const selection = {
+    op: 'read',
+    revision,
+    id: item,
+    name: 'Map.html',
+    size: Buffer.byteLength(originals['Map.html']),
+  };
+  assert.equal((await share(list, {})).status, 401);
+  for (const body of [list, selection])
+    assert.equal((await call('/api/visit-file', token, body)).status, 403);
+  assert.equal((await read('/api/visit-file')).status, 405);
+  const choices = await (await share(list)).json();
+  assert.equal(choices.revision, revision);
+  assert.ok(
+    choices.items.some((i) => i.id === item && i.size === selection.size),
+  );
+  assert.doesNotMatch(JSON.stringify(choices), /secret text/);
+  assert.equal((await share({ ...selection, path: 'original' })).status, 400);
+  assert.equal((await share({ ...selection, size: 16777217 })).status, 400);
+  for (const patch of [
+    { name: 'Other' },
+    { size: 0 },
+    { id },
+    { revision: start.revision },
+  ])
+    assert.equal((await share({ ...selection, ...patch })).status, 409);
+  const copy = await share(selection);
+  assert.equal(copy.headers.get('cache-control'), 'no-store');
+  assert.equal(copy.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(await copy.text(), originals['Map.html']);
   assert.equal((await read(link)).status, 200);
   assert.equal((await fetch(origin + link)).status, 401);
   assert.equal((await call(link, token)).status, 403);
@@ -6185,6 +6254,11 @@ test('Files preview serves only current local originals and never extends a phon
   assert.ifError(trash.error);
   assert.equal((await read(link)).status, 409);
   assert.equal((await read(path(item, trash.revision))).status, 404);
+  assert.equal((await share(selection)).status, 409);
+  assert.equal(
+    (await share({ ...selection, revision: trash.revision })).status,
+    409,
+  );
 });
 
 test('Browser history can only reverse unbroken edits in the same local tab', async (t) => {

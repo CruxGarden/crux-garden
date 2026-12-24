@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Send from Files during a visit](apps/home-desktop/README.md#visit-family).** The personal Home browser now lets you choose an imported file from a folder or find it by name or tag. Review the original, then offer it. The other person must accept before receiving bytes. A direct visit and a private loopback relay both returned the exact saved file to the sender without another import. Up to 16 MiB per file. No general browsing permission, group attachments or shared TV file access.
+
+**TV, Calendar and Android.** The launcher keeps focus on the selected app when the catalog reloads in the background. Returning to Home after Back no longer replays the selected title in the regression tests. An intervening timer no longer causes duplicate playback or a duplicate shutdown notification after a clock correction. The Android withdrawal check also interrupts enabled timer and light confirmations. It requires fresh approval before sending anything.
+
 **December 23 · [Chat during paired calls](tools/home-runtime/family-room/README.md#chat-during-a-paired-call).** Three disposable Homes exchanged messages during a group call. Each participant chooses whether to read and send. A late reader receives no earlier messages. After a route change or loss of the host, participants must reopen chat. The family gateway can read the text and keeps no history. This runs in the development trial only. Household internet calls, actual TV testing and integration with Home remain open.
 
 **TV, reminders and Android.** Switching windows during the first game scan preserves the selected control. When results arrive, focus moves to the games only if the user is still waiting there. The desktop can retry a missed timer read while minimized or saving. A delayed Android approval is discarded if access changes while the screen is busy. The [installer check](os/poc/README.md#check-home-before-making-an-installer) now distinguishes a slow resumed import from a stalled one.
@@ -1696,6 +1700,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Choose from Files](apps/home-desktop/README.md#visit-family).** In a two-Home browser visit the sender can browse folders and search Files by name or tag without leaving the conversation. A single imported file can travel both ways without a manual export. The personal [owner](apps/home-desktop/garden-view/visit-files.cjs) checks the reviewed version before an offer. Retain the 16 MiB limit. Larger transfers with pause and resume, TV consent from the owner and group attachments still need design and testing.
 
 **December 23 · [Paired call chat](tools/home-runtime/family-room/chat.test.mjs).** Verified typed messages, TV quick replies and a fresh opt-in after direct and hosted route changes and after standby takeover. Keep this separate from the saved conversation between two Homes. Next verify the full visit from the Home interface, including who can see a message and what happens when a household leaves or loses its network.
 

@@ -60,6 +60,10 @@ The invitation and reply contain session descriptions, including connectivity in
 
 ## Data and controls
 
+**December 23 · [Sending an original from Files](../../apps/home-desktop/garden-view/visit-files.cjs).** Only the personal owner browser can ask the loopback service for a page of local folder and file choices or one reviewed original. Recheck the Files revision, ID, title, byte count, visible membership and content head before replying. Reject folders, note bodies, versions, Trash, path arguments and originals over 16 MiB. Mark replies private to the current request with no caching. A changed revision requires a new review. Cancelling or leaving discards a delayed result.
+
+**Offer file** lets the browser prepare a copy and send its name, size and a temporary transfer ID over the existing visit. Send bytes only after acceptance. Keep the selection, search terms, path, local IDs and owner credentials off the peer channel. The TV client, phone grants and group call trial receive no new permissions.
+
 **December 23 · [Group call chat](../../tools/home-runtime/family-room/chat.mjs).** In the paired trial, use the existing authenticated family gateway. Disclose that it can read messages before anyone opts in. Derive the sender from the live session. Bind each send to the active route, the opened chat and the exact reader list. A reader change invalidates drafts. Reject stale sends and sends to disconnected or congested readers. Keep up to 50 lines in each open screen's memory. No gateway archive, replay or offline queue. Clear chat on exit or a route change. This grants no media, Files or household control permissions.
 
 **December 23 · Receiving a file.** Accepting a transfer keeps at most one completed file up to 16 MiB in the personal browser. The sender receives a transfer receipt. Local choices stay private. A completed file survives loss of the connection until dismissal, reset or closing the visit. Drop partial bytes on disconnect. Never open or import a file automatically.

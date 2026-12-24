@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import { VisitPicker } from './VisitPicker';
+
 const limit = 16 * 1024 * 1024;
 const chunk = 16 * 1024;
 const highWater = 256 * 1024;
@@ -128,15 +130,18 @@ function ReceivedFile({
 // direction can own the binary messages between accept and finish.
 export function PeerFiles({
   channel,
+  token,
   destination,
   ended,
 }: {
   channel: RTCDataChannel;
+  token?: string;
   destination?: FileDestination;
   ended?: boolean;
 }) {
   const choose = useRef<(file: File) => void>(() => {});
   const [open, setOpen] = useState(false);
+  const [picking, pick] = useState(false);
   const [out, showOut] = useState<Row>();
   const [received, showIn] = useState<Row>();
 
@@ -148,6 +153,7 @@ export function PeerFiles({
     channel.binaryType = 'arraybuffer';
     channel.bufferedAmountLowThreshold = highWater / 2;
     setOpen(channel.readyState === 'open');
+    pick(false);
     showOut(undefined);
     showIn(undefined);
 
@@ -162,6 +168,7 @@ export function PeerFiles({
       showIn({ text });
     }
     function closed() {
+      pick(false);
       setOpen(false);
       if (outgoing) endSend('File transfer interrupted.');
       if (incoming && !incoming.url) endReceipt('File transfer interrupted.');
@@ -396,7 +403,7 @@ export function PeerFiles({
   if (ended && !download) return null;
   return (
     <div className="peer-files">
-      {!ended && (
+      {!ended && !picking && (
         <label>
           Send file · up to 16 MiB
           <input
@@ -411,7 +418,23 @@ export function PeerFiles({
           />
         </label>
       )}
-      {!ended && out && (
+      {token &&
+        open &&
+        !ended &&
+        !out?.cancel &&
+        (picking ? (
+          <VisitPicker
+            token={token}
+            valid={valid}
+            close={() => pick(false)}
+            offer={(file) => choose.current(file)}
+          />
+        ) : (
+          <button type="button" onClick={() => pick(true)}>
+            Choose from Files
+          </button>
+        ))}
+      {!ended && !picking && out && (
         <div>
           <span role="status">{out.text}</span>
           {out.cancel && (

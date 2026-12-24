@@ -564,6 +564,7 @@ async function startHome(
         '/api/devices',
         '/api/account',
         '/api/visits',
+        '/api/visit-file',
         '/api/drop',
         '/api/files',
         '/api/preview',
@@ -739,7 +740,8 @@ async function startHome(
       }
     }
     const visits = path === '/api/visits';
-    if (visits) {
+    const visitFile = path === '/api/visit-file';
+    if (visits || visitFile) {
       if (phone || !personal || tv) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -774,6 +776,13 @@ async function startHome(
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visitFile) {
+        if (queue || uploading) return send(409);
+        const result = await run(() =>
+          require('./visit-files.cjs').visitFile(owner, input),
+        );
+        return send(...result);
       }
       if (visits) {
         const [status, result] = visitHistory(directory, owner.profile, input);

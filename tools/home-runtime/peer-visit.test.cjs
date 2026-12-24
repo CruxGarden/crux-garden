@@ -333,6 +333,37 @@ test(
       assert.ifError(exported.error);
       assert(fs.readFileSync(destination).equals(payload));
       await button(b, 'Dismiss').click();
+      // The receiving Home can now offer the saved original back without
+      // exporting a copy or sharing a folder. Browsing is local to that Home.
+      const originalReads = [];
+      b.on('request', (request) => {
+        if (
+          request.url().endsWith('/api/visit-file') &&
+          request.postDataJSON().op === 'read'
+        )
+          originalReads.push(request.postDataJSON().id);
+      });
+      await button(b, 'Choose from Files').click({ timeout: 5000 });
+      await b.getByLabel('Find a file').fill('sample.bin');
+      await button(b, 'Find').click();
+      await button(b, 'sample.bin').click();
+      await button(b, 'Cancel offer').click();
+      assert.equal(await button(a, 'Accept file').count(), 0);
+      assert.equal(originalReads.length, 0);
+      await button(b, 'sample.bin').click();
+      await button(b, 'Offer file').click();
+      await button(a, 'Accept file').waitFor();
+      assert.deepEqual(originalReads, [
+        savedFiles.rows.find((row) => row.title === file.name).id,
+      ]);
+      await button(a, 'Accept file').click();
+      const returned = a.waitForEvent('download');
+      await a.getByRole('link', { name: 'Download file' }).click();
+      const returnCopy = fs.readFileSync(await (await returned).path());
+      assert(returnCopy.equals(payload));
+      await button(a, 'Dismiss').click();
+      await b.getByText('File delivered.').waitFor();
+      assert.deepEqual(await Promise.all([copies(a), copies(b)]), localCopies);
       let camerasBeforeConsent = 0;
       const afterSwitch = [];
       const afterCameraLoss = [];
@@ -503,6 +534,7 @@ test(
             homes: origins.size,
             bytes: payload.length,
             localCopies,
+            offeredFromFiles: returnCopy.length,
             route: relay ? 'relay' : 'direct',
             receipts,
             camerasBeforeConsent,
@@ -527,8 +559,8 @@ test('history stays within its personal Home and survives service restart', asyn
     const home = await startHome(process.env.HOME_RUNTIME, dir, config);
     const { origin, hash } = new URL(home.url);
     try {
-      await run((input, access = hash.slice(1)) =>
-        fetch(origin + '/api/visits', {
+      await run((input, access = hash.slice(1), path = '/api/visits') =>
+        fetch(origin + path, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -563,5 +595,9 @@ test('history stays within its personal Home and survives service restart', asyn
   for (const mode of ['demo', 'device'])
     await local(mode, { [mode]: true }, async (request) => {
       assert.equal((await request(list)).status, 403);
+      assert.equal(
+        (await request(list, undefined, '/api/visit-file')).status,
+        403,
+      );
     });
 });

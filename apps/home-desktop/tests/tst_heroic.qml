@@ -1997,6 +1997,62 @@ Item {
                 if (data.games) compare(root.played,"2")
             } finally { root.gardenNavPartners=original }
         }
+        function test_tvLauncherRefreshAway_data() {
+            return [{tag:"moved while away",moved:true},
+                    {tag:"same row after return",played:true},
+                    {tag:"early return after Back",moved:true,played:true,early:true}]
+        }
+        function test_tvLauncherRefreshAway(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                tv()
+                for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                if (data.played) {
+                    root.installed=[{id:"1",title:"Oak",installed:true},{id:"2",title:"Fir",installed:true}]
+                    keyClick(Qt.Key_Right)
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    focused("tvGames")
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    compare(root.played,"2")
+                    session.exitClient()
+                    focused("tvGames")
+                    keyClick(Qt.Key_Escape)
+                }
+                focused("companion_steam")
+                root.active=false
+                root.gardenNavPartners={games:data.moved ? ["gog","heroic","steam"] : original.games.slice(0,4)}
+                if (!data.early) wait(0)
+                root.active=true
+                keyClick(Qt.Key_Select)
+                compare(session.launches,data.played ? 1 : 0)
+                focused("companionOpen")
+                if (data.played) {
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Down)
+                    focused("tvGames")
+                    compare(control("tvGames").currentIndex,1)
+                }
+            } finally { root.gardenNavPartners=original }
+        }
+        function test_tvLauncherMoveScroll() {
+            const window=root.Window.window,original=root.gardenNavPartners
+            const w=window.width,h=window.height
+            try {
+                window.width=260
+                window.height=182
+                tv()
+                for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                focused("companion_steam")
+                fullyVisible("companion_steam")
+                const previous=control("companion_steam").y
+                root.gardenNavPartners={games:["gog","gogLibrary","heroic","retroarch","steam"]}
+                tryVerify(()=>control("companion_steam").y>previous)
+                focused("companion_steam")
+                fullyVisible("companion_steam")
+            } finally { root.gardenNavPartners=original;window.width=w;window.height=h }
+        }
         function test_tvFirstScanFocus_data() {
             const cases=[]
             for (const row of test_tvInstalledGames_data()) {

@@ -377,6 +377,25 @@ def connected(runtime, screen):
             time.sleep(.4)
         raise ValueError('Calendar count did not update in ' + mode)
 
+    def interrupt_review():
+        call('shell', 'cmd', 'statusbar', 'expand-notifications')
+        try:
+            deadline = time.monotonic() + 8
+            while True:
+                windows = call('shell', 'dumpsys', 'window', 'displays')
+                if any('mCurrentFocus' in line and 'NotificationShade' in line for line in windows.splitlines()):
+                    break
+                if time.monotonic() >= deadline:
+                    raise ValueError('Shade did not take window focus')
+                time.sleep(.25)
+            activities = call('shell', 'dumpsys', 'activity', 'activities')
+            if not any('ResumedActivity' in line and PACKAGE in line for line in activities.splitlines()):
+                raise ValueError('Expected Home to stay resumed behind the shade')
+        finally:
+            call('shell', 'cmd', 'statusbar', 'collapse')
+        time.sleep(2)
+        return wait_for_text('Ask Gyro')
+
     def revoked_review(owner, timer):
         name = 'timer' if timer else 'light'
         title = 'Calendar' if timer else 'Smart Home'
@@ -408,30 +427,29 @@ def connected(runtime, screen):
         draft = wait_for_text('Fern')
         if not any(n['class'] == 'android.widget.EditText' and n['text'] == 'Fern' for n in draft):
             raise ValueError('Review field did not retain the draft')
-        call('shell', 'cmd', 'statusbar', 'expand-notifications')
-        try:
-            deadline = time.monotonic() + 8
-            while True:
-                windows = call('shell', 'dumpsys', 'window', 'displays')
-                if any('mCurrentFocus' in line and 'NotificationShade' in line for line in windows.splitlines()):
-                    break
-                if time.monotonic() >= deadline:
-                    raise ValueError('Shade did not take window focus')
-                time.sleep(.25)
-            activities = call('shell', 'dumpsys', 'activity', 'activities')
-            if not any('ResumedActivity' in line and PACKAGE in line for line in activities.splitlines()):
-                raise ValueError('Expected Home to stay resumed behind the shade')
-        finally:
-            call('shell', 'cmd', 'statusbar', 'collapse')
-        time.sleep(2)
-        returned = wait_for_text('Ask Gyro')
+        returned = interrupt_review()
         if any(n['class'] == 'android.widget.EditText' or n['text'].lower() in ('fern', 'review') for n in returned):
             raise ValueError('Gyro retained the draft after losing window focus')
 
-        action('Ask Gyro')
-        action('Timer request' if timer else 'Light request')
-        call('shell', 'input', 'text', 'Set%sa%sone-hour%stimer' if timer else 'Turn%son%sthe%sStudy%slight')
-        action('Review')
+        def submit(words):
+            action('Ask Gyro')
+            action('Timer request' if timer else 'Light request')
+            call('shell', 'input', 'text', words.replace(' ', '%s'))
+            action('Review')
+
+        # Interrupt an actual confirmation as well as the draft. The owner
+        # holds only the later one-hour or switch-on proposal for withdrawal.
+        submit('Set a two-hour timer' if timer else 'Turn off the Study light')
+        question = 'Start timer for 2 hours?' if timer else 'Turn off Study?'
+        confirm = 'Start timer' if timer else 'Turn off'
+        proposed = wait_for_text(question)
+        if not any(n['text'].lower() == confirm.lower() and n['enabled'] == 'true' for n in proposed):
+            raise ValueError('Expected a usable confirmation before interrupting')
+        returned = interrupt_review()
+        if any(n['text'].lower() in (question.lower(), confirm.lower()) for n in returned):
+            raise ValueError('Gyro retained a confirmation after losing window focus')
+
+        submit('Set a one-hour timer' if timer else 'Turn on the Study light')
         owner.step(name + '-held')
         call('shell', 'input', 'keyevent', 'KEYCODE_HOME')
         owner.step(name + '-revoke')

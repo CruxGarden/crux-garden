@@ -72,12 +72,6 @@ C.Popup {
         if (!opened || !tvSelection) return
         const row=choices.indexOf(tvSelection)
         if (row<0 || (setupClient && row!==current)) { close(); return }
-        // The repeater replaces even an unchanged row. Restore its focus
-        // only if no other control received the next D-pad press.
-        if (options.itemAt(current)?.focus) Qt.callLater(()=>{
-            if (panel.opened && panel.host.active && view.Window.window?.activeFocusItem===view.parent)
-                options.itemAt(panel.current)?.forceActiveFocus(Qt.TabFocusReason)
-        })
         current=row
     }
     // A display hint only. The owner selects the app on the trusted console.
@@ -791,11 +785,26 @@ C.Popup {
                 height:Math.max(list.height,details.y+details.height)
                 Column {
                     id:list
+                    onPositioningComplete:if (television && options.itemAt(panel.current)?.activeFocus)
+                        Qt.callLater(view.revealFocus)
                     width:panel.narrow ? body.width : 202
                     visible:panel.games; spacing:5
                     Repeater {
                         id:options
                         model:panel.games ? panel.choices : []
+                        // Rebuilding the catalog destroys even an unchanged
+                        // launcher row. Carry its focus into the replacement
+                        // before Home can move OK to Open or Play on return.
+                        property bool restoreFocus:false
+                        onItemRemoved:(index,item)=>{
+                            if (item.modelData===panel.tvSelection) restoreFocus=panel.opened && item.focus
+                        }
+                        onItemAdded:(index,item)=>{
+                            if (restoreFocus && item.modelData===panel.tvSelection) {
+                                restoreFocus=false
+                                item.focus=true
+                            }
+                        }
                         Choice {
                             required property string modelData
                             required property int index
