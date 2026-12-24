@@ -82,7 +82,8 @@ Item {
         function test_remoteFromStartOver_data() {
             return [{ tag: "play", key: Qt.Key_MediaPlay },
                     { tag: "stop", key: Qt.Key_MediaStop },
-                    { tag: "rewind", key: Qt.Key_AudioRewind }]
+                    { tag: "rewind", key: Qt.Key_AudioRewind },
+                    { tag: "forward to end", key: Qt.Key_AudioForward }]
         }
         function test_remoteFromStartOver(data) {
             const player = open("original.mp4", 5000)
@@ -98,6 +99,53 @@ Item {
             tryCompare(findChild(loader.item, "mediaBack"), "activeFocus", true)
             keyClick(Qt.Key_Select)
             compare(root.original, null)
+        }
+        function test_seekToEnd_data() {
+            return [{ tag: "stopped movie", file: "original.mp4" },
+                    { tag: "paused movie timeline", file: "original.mp4", paused: true },
+                    { tag: "playing audio", file: "original.wav", playing: true },
+                    { tag: "audio remote", file: "original.wav", remote: true }]
+        }
+        function test_seekToEnd(data) {
+            const player = open(data.file, 5000)
+            tryCompare(player, "position", 5000)
+            const play = findChild(loader.item, "mediaPlay")
+            if (data.playing || data.paused) {
+                keyClick(Qt.Key_Select)
+                tryVerify(() => player.position > 5000)
+            }
+            if (data.paused) {
+                keyClick(Qt.Key_Select)
+                tryCompare(player, "playbackState", MediaPlayer.PausedState)
+                keyClick(Qt.Key_Down)
+            }
+            const control = data.paused ? findChild(loader.item, "mediaSeek") : play
+            tryCompare(control, "activeFocus", true)
+            keyClick(data.paused ? Qt.Key_Right : Qt.Key_PageDown)
+            tryCompare(player, "position", player.duration)
+            compare(play.text, "Replay")
+            verify(!findChild(loader.item, "mediaRestart").visible)
+            compare(root.saved, 0)
+            verify(root.flushed)
+            verify(control.activeFocus)
+            keyClick(data.remote ? Qt.Key_MediaPlay : Qt.Key_Select)
+            tryVerify(() => player.position > 0 && player.position < 5000)
+            compare(player.playbackState, MediaPlayer.PlayingState)
+            verify(control.activeFocus)
+            keyClick(Qt.Key_Escape)
+            compare(root.original, null)
+        }
+        function test_seekBackFromEnd() {
+            const player = open("original.mp4", 5000)
+            tryCompare(player, "position", 5000)
+            keyClick(Qt.Key_PageDown)
+            tryCompare(player, "position", player.duration)
+            keyClick(Qt.Key_Left)
+            tryCompare(player, "position", player.duration - 10000)
+            compare(root.saved, player.position)
+            compare(findChild(loader.item, "mediaPlay").text, "Resume")
+            keyClick(Qt.Key_Select)
+            tryVerify(() => player.position > player.duration - 10000)
         }
         function test_stopBeforePlay() {
             const player = open("original.wav", 5000)

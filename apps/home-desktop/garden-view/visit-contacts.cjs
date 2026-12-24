@@ -12,6 +12,7 @@ const {
 const fs = require('node:fs');
 const { join } = require('node:path');
 const { firstMarker, finishLink } = require('./first-start.cjs');
+const { createMeeting } = require('./visit-meeting.cjs');
 const { syncDirectory } = require('./object-store.cjs');
 const {
   check,
@@ -60,6 +61,8 @@ function validProof(proof) {
 function visitContacts(directory, profile, meeting) {
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
+  // Keep one cancellation handle per saved relationship for this session.
+  const configured = new Map();
   function discard(id) {
     clearTimeout(pending.get(id)?.timer);
     pending.delete(id);
@@ -78,8 +81,8 @@ function visitContacts(directory, profile, meeting) {
     }
     folder(root);
     privatePath(root);
-    function read(key) {
-      const file = join(root, key);
+    function read(key, suffix = '') {
+      const file = join(root, key + suffix);
       if (!stat(file)) return;
       finishLink(file);
       privatePath(file);
@@ -88,18 +91,48 @@ function visitContacts(directory, profile, meeting) {
         (fd, size) => {
           const entry = JSON.parse(readAt(fd, size).toString('utf8'));
           if (entry.profile !== profile) return;
-          check(entry.id === key && nameOk(entry.name));
+          check(
+            entry.id === key &&
+              (suffix ? idOk(entry.setup) : nameOk(entry.name)),
+          );
           return entry;
         },
         4096,
       );
+    }
+    function connection(key) {
+      if (meeting) return; // A launcher-managed Home uses its fixed server.
+      if (configured.has(key)) return configured.get(key);
+      const entry = read(key, '.meeting');
+      if (!entry) return;
+      const server = createMeeting(entry.origin, entry.token);
+      check(server);
+      const result = { server, setup: entry.setup };
+      configured.set(key, result);
+      return result;
+    }
+    function removeConnection(key) {
+      const file = join(root, key + '.meeting');
+      configured.get(key)?.server.cancel(key);
+      configured.delete(key);
+      if (stat(file)) {
+        finishLink(file);
+        fs.unlinkSync(file);
+        syncDirectory(root);
+      }
     }
     function list() {
       const items = [];
       for (const key of fs.readdirSync(root)) {
         if (!idOk(key)) continue;
         const item = read(key);
-        if (item) items.push({ id: key, name: item.name });
+        if (!item) continue;
+        const local = connection(key);
+        items.push({
+          id: key,
+          name: item.name,
+          ...(local && { meeting: local.server.origin, setup: local.setup }),
+        });
       }
       return items;
     }
@@ -154,10 +187,34 @@ function visitContacts(directory, profile, meeting) {
     }
     const item = read(id);
     if (!item) return [404];
-    if (op === 'exchange' && meeting && disconnected)
-      return meeting.exchange(item, input, disconnected);
+    if (op === 'attachMeeting' && fields === 4) {
+      if (meeting || connection(id)) return [409];
+      const { origin, token } = input;
+      if (!createMeeting(origin, token)) return [400];
+      const setup = randomBytes(16).toString('hex');
+      firstMarker(
+        join(root, id + '.meeting'),
+        JSON.stringify({ profile, id, setup, origin, token }),
+      );
+      return [200, { setup, meeting: origin }];
+    }
+    if (op === 'removeMeeting' && fields === 3) {
+      if (!idOk(input.setup) || connection(id)?.setup !== input.setup)
+        return [409];
+      removeConnection(id);
+      return [200, { ok: true }];
+    }
+    if (op === 'exchange' && disconnected) {
+      // A stale tab may never redirect codes to a newly chosen server.
+      const local = connection(id);
+      const { setup, ...request } = input;
+      if (local?.setup !== setup) return [409];
+      const target = meeting ?? local?.server;
+      return target ? target.exchange(item, request, disconnected) : [400];
+    }
     if (op === 'forget' && fields === 2) {
       meeting?.cancel(id);
+      removeConnection(id);
       fs.unlinkSync(join(root, id));
       syncDirectory(root);
       return [200, { ok: true }];

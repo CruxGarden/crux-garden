@@ -97,9 +97,10 @@ internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: 
         val remaining = at - now
         val delay = when {
             remaining in 1L..15_000L -> minOf(15_000L, remaining + 100)
-            // A resume read can spend several seconds in transit. Once a
-            // fresh read starts after this deadline it cannot cross it again.
-            remaining <= 0 && (remaining > -1_000L || at > requestStartedAt) -> 1_000L
+            // Home can still see a pending item when a check starts just
+            // after the phone's deadline. A slow reply must not consume
+            // that window. The next read starts at least a second later.
+            remaining <= 0 && at > requestStartedAt - 1_000L -> 1_000L
             else -> continue
         }
         // One read covers all crossed deadlines. Keep the newest for the retry window.

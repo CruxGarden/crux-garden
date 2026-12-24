@@ -28,15 +28,30 @@ async function visitBrowser(t, split, which) {
 
   return browser;
 }
+const drains = new WeakMap();
 async function limitRequests(page, origin, split, errors) {
+  const forwarding = new Set();
+  let stopping = false;
+  drains.set(page, async () => {
+    stopping = true;
+    await Promise.all(forwarding);
+  });
   await page.route('**/*', async (route) => {
+    if (stopping) return route.abort();
     const request = new URL(route.request().url());
     // Only the owner's HTTP UI goes through the test driver. WebRTC
     // runs inside the isolated network with the original ICE candidates.
-    if (split && request.origin === origin && request.protocol === 'http:')
-      return route.fulfill({
-        response: await route.fetch({ maxRedirects: 0 }),
-      });
+    if (split && request.origin === origin && request.protocol === 'http:') {
+      const response = route
+        .fetch({ maxRedirects: 0 })
+        .then((result) => route.fulfill({ response: result }));
+      forwarding.add(response);
+      try {
+        return await response;
+      } finally {
+        forwarding.delete(response);
+      }
+    }
     if (request.origin === origin || request.protocol === 'blob:')
       return route.continue();
     errors.push('unexpected remote request');
@@ -44,11 +59,11 @@ async function limitRequests(page, origin, split, errors) {
   });
 }
 // Closing a context during route.fetch can destroy its cookie store before
-// the loopback response returns. Keep a deny rule while waiting for handlers.
+// the loopback response returns. The same handler must stay in place
+// through teardown. A second context handler can race a handled route.
 async function closeVisitPage(page) {
   if (page.isClosed()) return;
-  await page.context().route('**/*', (route) => route.abort());
-  await page.unrouteAll({ behavior: 'wait' });
+  await drains.get(page)?.();
   await page.close();
 }
 async function closeVisitBrowser(browser) {

@@ -58,9 +58,12 @@ To exchange codes again, choose the person under **Saved contacts** before creat
 
 After a first visit, two saved contacts can skip copying codes if both personal Homes use the same private [family meeting server](../../tools/parity/README.md#family-meeting-server). You can always exchange codes manually instead.
 
-1. Open **Visit → Saved contacts** on each Home and choose one another. Check the server address shown. The server can see connection codes, network addresses and when the same pair meets.
-2. If you need **Family relay**, enable it separately for this visit. Both people choose **Meet now** within 45 seconds. Choose **Cancel meeting** to stop waiting.
-3. Compare the eight digits with each other before choosing **Numbers match**. A call or a file still needs separate acceptance.
+1. On both computers, open **Visit → Saved contacts** and choose each other.
+2. The first time, choose **Set up Meet now** and pick the private JSON file from the person running your family server. Confirm the address with them before choosing **Use this server**. Keep the file private and outside your Garden. If you already see **Meet now**, check the address there.
+3. If you need **Family relay**, enable it separately for this visit. Both people choose **Meet now** within 45 seconds. Choose **Cancel meeting** to stop waiting.
+4. Compare the eight digits before choosing **Numbers match**. Accept each call or file separately.
+
+The server can see connection codes, network addresses and when the same pair meets. **Remove Meet now** clears this contact’s server setting on this computer. Forgetting the contact clears it too. Neither action disconnects an established visit or revokes copies of the file. If a computer uses a server configured at launch, ask the operator to change it.
 
 If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. There’s no background ringing.
 
@@ -72,8 +75,7 @@ Use two computers running the personal Home preview. For example, put one on hom
 2. If you have a reachable TURN server that your family runs or trusts, open **Family relay** on each computer before creating or joining a fresh invitation. Enable it for this visit. Each person enters their own server address, user and password locally. Never send a Home address bar, relay password or screenshot of a code to a public channel.
 3. A plain `turn:` address without a transport tries UDP and TCP on the same server. An explicit `?transport=udp` or `?transport=tcp` limits that choice. Home uses a `turns:` address as entered. If the server supplies no route, the code may still work directly. **Start over** closes this attempt and clears the relay fields.
 4. Allow up to 30 seconds after **Connect**. Compare the digits again. Check **Direct** or **Via relay** on both screens. Send a message each way, decline one file, accept another and try both audio and video. End the call and leave the visit.
-
-5. Save one another during a confirmed visit. Leave, restart both Homes and put one computer on a different network. Select each other in **Saved contacts**. Exchange new codes and compare again. Check that both screens show **Saved contact verified** with the right local name. Confirm that a new message arrives and that neither microphone nor camera starts on its own.
+5. Save one another during a confirmed visit. Leave, restart both Homes and put one computer on a different network. Select each other in **Saved contacts**. Exchange new codes or choose **Meet now** on both computers, then compare again. Check that both screens show **Saved contact verified** with the right local name. Confirm that a new message arrives and that neither microphone nor camera starts on its own.
 
 Home has no default relay or public directory. If neither path works, you need another reachable network or a working family relay. The shared TV session does not open the private owner browser.
 

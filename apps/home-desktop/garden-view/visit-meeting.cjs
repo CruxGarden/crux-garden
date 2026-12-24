@@ -1,5 +1,5 @@
 // Personal owner only. A contact can never choose where Home sends codes.
-// Read once at startup. No credential or local contact label goes to a browser.
+// The owner API never returns the credential or accepts a URL during exchange.
 'use strict';
 const { createHash } = require('node:crypto');
 const { isAbsolute } = require('node:path');
@@ -7,6 +7,11 @@ const fs = require('node:fs');
 const { withInput, readAt } = require('./home-backup-profile.cjs');
 
 function familyMeeting(file) {
+  const config = readMeetingFile(file);
+  if (config) return createMeeting(config.origin, config.token);
+}
+
+function readMeetingFile(file) {
   if (!file || !isAbsolute(file)) return;
   try {
     const { origin, token } = withInput(
@@ -22,6 +27,15 @@ function familyMeeting(file) {
       },
       4096,
     );
+    return { origin, token };
+  } catch {
+    return;
+  }
+}
+
+function createMeeting(origin, token) {
+  try {
+    if (typeof origin !== 'string' || origin.length > 300) return;
     const url = new URL(origin);
     if (
       url.origin !== origin ||
@@ -114,4 +128,4 @@ function validCode(data) {
     /^crux-return-1\.[A-Za-z0-9+/]+={0,2}\.[A-Za-z0-9_-]{86}$/.test(data)
   );
 }
-module.exports = { familyMeeting };
+module.exports = { familyMeeting, createMeeting, readMeetingFile };

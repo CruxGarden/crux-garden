@@ -67,6 +67,7 @@ test(
       local: Array(32).fill('AA').join(':'),
       remote: Array(32).fill('BB').join(':'),
     });
+    const meetingToken = randomBytes(32).toString('base64url');
     let cruxId, snapshotId, contact;
     try {
       // The restored profile keeps the same ID. A copied contact would
@@ -79,6 +80,15 @@ test(
       const card = publicKey.export({ format: 'jwk' }).x;
       assert.equal(contacts({ op: 'save', id: offer.id, card })[0], 200);
       assert.equal(contacts(proofRequest(offer.id))[0], 200);
+      assert.equal(
+        contacts({
+          op: 'attachMeeting',
+          id: offer.id,
+          origin: 'https://meeting.invalid',
+          token: meetingToken,
+        })[0],
+        200,
+      );
       contact = JSON.parse(
         fs.readFileSync(join(directory, 'visit-contacts', offer.id), 'utf8'),
       );
@@ -153,6 +163,7 @@ test(
     assert.notEqual(repeat.id, result.id);
     const original = join(directory, 'visit-contacts', contact.id);
     assert.ok(fs.readFileSync(original).includes(contact.own.d));
+    assert.ok(fs.readFileSync(original + '.meeting').includes(meetingToken));
     for (const folder of [src, directory])
       fs.rmSync(folder, { recursive: true });
     const dest = join(mount ? volume : root, 'restored');
@@ -170,6 +181,7 @@ test(
         contact.own.d,
         contact.own.x,
         contact.peer,
+        meetingToken,
       ])
         assert.ok(
           !bytes.includes(value),

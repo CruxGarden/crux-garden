@@ -76,7 +76,64 @@ function meetingServer(token, timeout = 45000) {
   return server;
 }
 
-module.exports = { meetingServer };
+// The operator can provision both Homes without putting a credential on a
+// command line. File mode requires a private directory on the trusted host.
+function configureMeeting(args) {
+  if (!args.length) return meetingServer(process.env.CRUX_MEETING_TOKEN);
+  const {
+    createMeeting,
+    readMeetingFile,
+  } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
+  const {
+    folder,
+  } = require('../../apps/home-desktop/garden-view/home-backup-profile.cjs');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const [command, file, origin] = args;
+  if (!file || !path.isAbsolute(file)) throw Error();
+  const dir = folder(path.dirname(file));
+  const info = fs.statSync(dir);
+  if (
+    process.platform !== 'win32' &&
+    (info.uid !== process.getuid() || info.mode & 0o077)
+  )
+    throw Error();
+  if (command === '--create' && args.length === 3) {
+    const token = require('node:crypto').randomBytes(32).toString('hex');
+    if (!createMeeting(origin, token) || !origin.startsWith('https://'))
+      throw Error();
+    fs.writeFileSync(file, JSON.stringify({ origin, token }), {
+      mode: 0o600,
+      flag: 'wx',
+      flush: true,
+    });
+    return;
+  }
+  if (command === '--serve' && args.length === 2) {
+    const config = readMeetingFile(file);
+    if (
+      config &&
+      createMeeting(config.origin, config.token) &&
+      config.origin.startsWith('https://')
+    )
+      return meetingServer(config.token);
+  }
+  throw Error();
+}
+
+module.exports = { meetingServer, configureMeeting };
 if (require.main === module) {
-  meetingServer(process.env.CRUX_MEETING_TOKEN).listen(8774, '127.0.0.1');
+  try {
+    const server = configureMeeting(process.argv.slice(2));
+    if (server) server.listen(8774, '127.0.0.1');
+    else
+      console.log(
+        'Created the private family server file. Share it only with trusted owners.',
+      );
+  } catch {
+    console.error(
+      'Use --create /private/path/family.json https://your-server or --serve /private/path/family.json. Use a private directory and a new filename when creating.',
+    );
+    process.exitCode = 1;
+  }
 }

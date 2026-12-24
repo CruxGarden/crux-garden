@@ -16,6 +16,8 @@ FocusScope {
     readonly property bool failed:photo ? still.status===Image.Error :
         player.error!==MediaPlayer.NoError || player.mediaStatus===MediaPlayer.InvalidMedia
     readonly property bool playing:player.playbackState===MediaPlayer.PlayingState
+    readonly property bool atEnd:player.mediaStatus===MediaPlayer.EndOfMedia ||
+        (player.seekable && player.duration>0 && player.position>=player.duration)
     property var session:typeof fileSession!=="undefined" ? fileSession : null
     property bool privateView:typeof gardenNav!=="undefined" && !!gardenNav?.privateAtlas
     readonly property var bookmark:!privateView && !photo && media?.playback
@@ -47,13 +49,21 @@ FocusScope {
         if (!position.enabled) return
         restored=true
         const target=Math.max(0,Math.min(player.duration,ms))
+        // Seeking to the exact duration can leave the backend playing
+        // without another frame or an EndOfMedia notification.
+        const end=target===player.duration
+        if (end && atEnd && !playing) return
+        if (end && playing) player.stop()
         player.setPosition(target)
-        remember(target===player.duration ? 0 : target)
+        remember(end ? 0 : target,end)
     }
     function seek(delta) { seekTo(player.position+delta) }
     function toggle() {
         if (playing) player.pause()
-        else player.play()
+        else {
+            if (atEnd && player.seekable) player.setPosition(0)
+            player.play()
+        }
     }
     Component.onCompleted:{
         restorePosition()
@@ -78,7 +88,7 @@ FocusScope {
         } else if (event.key===Qt.Key_MediaTogglePlayPause || event.key===Qt.Key_Space) {
             if (!event.isAutoRepeat) toggle()
         } else if (event.key===Qt.Key_MediaPlay) {
-            if (!event.isAutoRepeat && !playing) player.play()
+            if (!event.isAutoRepeat && !playing) toggle()
         } else if (event.key===Qt.Key_MediaPause) {
             if (!event.isAutoRepeat && playing) player.pause()
         } else if (event.key===Qt.Key_MediaStop) {
@@ -118,7 +128,7 @@ FocusScope {
         id:restart; objectName:"mediaRestart"; text:"Start over"
         x:viewer.width-viewer.pad-width; y:viewer.pad; width:120
         visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
-            player.position>0 && player.mediaStatus!==MediaPlayer.EndOfMedia
+            player.position>0 && !viewer.atEnd
         // Remote transport keys can hide Start over while it still owns
         // focus. Keep Up available for Back through the playback button.
         onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
@@ -186,7 +196,7 @@ FocusScope {
         height:44; y:parent.height-height-viewer.pad
         Action {
             id:play; objectName:"mediaPlay"
-            text:viewer.playing ? "Pause" : player.mediaStatus===MediaPlayer.EndOfMedia ? "Replay" :
+            text:viewer.playing ? "Pause" : viewer.atEnd ? "Replay" :
                 player.position>0 ? "Resume" : "Play"
             onClicked:viewer.toggle()
             KeyNavigation.up:back

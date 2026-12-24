@@ -113,6 +113,18 @@ fun main() {
     check(calendarPoll(recheck, listOf(elapsed), recheck) == CalendarPoll(15_000))
     check(calendarPoll(recheck, listOf(elapsed, later), recheck) == CalendarPoll(5_600, later))
 
+    // The phone starts its scheduled check 100 ms after the deadline.
+    // Home still sees the timer pending and the response takes 1.1 seconds.
+    val deadlineAt = now - 1_200
+    val started = deadlineAt + 100
+    check(calendarPoll(now, listOf(deadlineAt), started) == CalendarPoll(1_000, deadlineAt))
+    check(calendarPoll(now, listOf(later, deadlineAt), started) == CalendarPoll(1_000, deadlineAt))
+    // An earlier check for another item covers both. Once the original
+    // deadline was already a second old at submission, stop rechecking it.
+    check(calendarPoll(now, listOf(deadlineAt, now + 300), started) == CalendarPoll(400, now + 300))
+    check(calendarPoll(now, listOf(deadlineAt), deadlineAt + 1_000) == CalendarPoll(15_000))
+    check(calendarPoll(now + 1_000, listOf(deadlineAt, later), now + 1_000) == CalendarPoll(5_600, later))
+
     val timeout = java.net.SocketTimeoutException()
     check(resumed.mayRetry("list", timeout, recheck))
     check(!resumed.mayRetry("list", timeout, elapsed + 15_001))

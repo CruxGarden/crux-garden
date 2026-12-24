@@ -650,10 +650,17 @@ AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on b
 
 Optional administrator setup for two personal Home previews. A reachable server must be under family control. An operator can see connection codes, addresses and repeated visits. This service does not replace TURN. The default trial needs no server or credential.
 
-1. From the checkout on a trusted host, run Node 22 with `node tools/home-runtime/visit-meeting.cjs`. Supply `CRUX_MEETING_TOKEN` via the service environment, using a fresh private 32-byte value encoded as 64 hexadecimal characters. The process binds only to `127.0.0.1:8774`.
-2. Use an HTTPS reverse proxy with a trusted certificate. Forward only POST `/v1/meet` to that listener, including authorization and content length. Allow a minute for a response and propagate disconnects. Keep request bodies, authorization and identifying metadata out of logs. Never publish a Home API port. There are at most 32 waiting slots, each lasting up to 45 seconds. Unmatched codes are discarded.
-3. On both personal computers, keep a private JSON file outside the Garden and backups with fields `origin` (the exact HTTPS origin, no path or trailing slash) and `token` (the shared value). Use real paths, owner-only permissions (0600 on Unix) and an owner-only folder. Set `CRUX_FAMILY_MEETING_FILE` to the absolute file path in each Home launcher environment and restart. Only local loopback fixtures may use plain HTTP on 127.0.0.1.
-4. Follow [Meet now](../../apps/home-desktop/README.md#meet-now). Remove the launcher setting and restart to disable it. Rotate the token on the family server and participating computers to withdraw a computer's access to that server. Forgetting a contact removes that local relationship separately.
+1. On the trusted host, prepare an owner-only directory outside the checkout, Garden, web root and backups. Use mode 0700 on Unix. With Node 22 in this checkout, substitute your private absolute path and exact HTTPS origin (no trailing slash) in both commands.
+
+   ```sh
+   node tools/home-runtime/visit-meeting.cjs --create /private/path/family.json https://meet.example.org
+   node tools/home-runtime/visit-meeting.cjs --serve /private/path/family.json
+   ```
+
+   Create generates a random credential once and refuses to overwrite a file. Serve binds only to `127.0.0.1:8774`. Keep the file private (0600 on Unix).
+2. Put a trusted HTTPS reverse proxy in front. Forward only POST `/v1/meet`, including authorization and content length. Allow a minute for a response and propagate disconnects. Keep request bodies, authorization and identifying metadata out of logs. Never publish a Home API port. The server drops unmatched codes after 45 seconds and holds up to 32 waiting requests.
+3. Transfer the file privately to both trusted owners. Follow [Meet now](../../apps/home-desktop/README.md#meet-now) for each saved contact. To withdraw a computer’s access, issue a new file, restart the server with it, and replace the setup on the remaining computers. Removing a local setting alone leaves copies of the credential valid.
+4. Existing operators can still use `CRUX_MEETING_TOKEN` with no flags. The JSON fields are `origin` and `token`. A valid `CRUX_FAMILY_MEETING_FILE` absolute path in the Home launcher takes precedence across all contacts. Removing it and restarting reveals any previously saved individual settings. Plain HTTP on 127.0.0.1 is reserved for local fixtures.
 
 ## Check Garden visits
 

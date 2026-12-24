@@ -13,6 +13,7 @@ import {
 import { PeerFiles, type FileDestination } from './PeerFiles';
 import {
   ContactSession,
+  MeetingSetup,
   SaveContact,
   VisitContacts,
   type Contact,
@@ -261,6 +262,12 @@ export function Visit({
                 <button onClick={() => select(undefined)}>
                   Clear selection
                 </button>
+                <MeetingSetup
+                  key={selected.id}
+                  token={token}
+                  contact={selected}
+                  update={select}
+                />
               </>
             ) : (
               <VisitContacts token={token} select={select} />

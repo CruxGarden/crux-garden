@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Set up Meet now](apps/home-desktop/README.md#meet-now).** In the personal Home browser, each owner can now pick a private file for a saved contact, check the server address and enable return visits without changing the launcher. Saving it makes no outside request. Both people still choose Meet now and compare digits. The [family operator](tools/parity/README.md#family-meeting-server) needs a reachable HTTPS service. First visits use codes. No directory, background ringing or default relay.
+
+**TV and Android.** After seeking to the end, OK or Play replays from zero. Rewinding instead keeps the chosen position. Android checks Home again after a slow pending reply near a timer deadline. This covers foreground and resume. Closed-app alerts and physical devices remain open.
+
 **December 23 · [Meet now](apps/home-desktop/README.md#meet-now).** Saved contacts in two personal Home browsers can now meet without copying another invitation. Both choose the other person and press Meet now within 45 seconds. Both still compare digits and approve calls and files separately. It takes a first manual visit and an administrator who runs a private [meeting server](tools/parity/README.md#family-meeting-server) and configures both Homes. This server sees signaling and network metadata. A separate TURN relay may be needed. Everything stays off by default.
 
 **Living room and reminders.** A game scan or Jellyfin status update can no longer take OK from the approval dialog on top. In the [group trial](tools/home-runtime/family-room/README.md#ring-a-saved-group), Cancel keeps focus and leaving a pending owner review cancels setup for everyone. iOS Calendar rechecks a recent pending deadline after a second, then makes room for later alerts. This covers foreground and resume. Closed-app alarms remain a separate requirement.
@@ -1724,6 +1728,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Owner setup](docs/adr/0114-garden-visits.md#decision).** Two isolated personal Homes configured the server in the UI, restarted, verified each other, chatted, called with synthetic audio and video, and shared an exact file. Local direct and approved UDP and TCP relay paths passed. Keep AC-garden-visits-2 and 3 open for [independent households](apps/home-desktop/README.md#try-two-different-networks), address changes, no viable route and private approval from the couch. The shared TV and multi-person rooms are still separate trials.
 
 **December 23 · [Family meeting server](docs/adr/0114-garden-visits.md#decision).** Two saved personal Homes can deliberately meet again. Verified text, consented audio and video, and an exact file both directly and through a local UDP relay. Confirmed a private local HTTPS proxy path. The first visit still uses codes. Keep AC-garden-visits-3 open. Next simplify owner configuration, verify split TCP with Meet now, then cover the real two-network walkthrough, TV entry with private owner approval, and installed group calls. No hosted directory or incoming rings in personal Home.
 

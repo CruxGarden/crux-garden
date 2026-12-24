@@ -897,6 +897,7 @@ dialog.visit {
 .visit .peer-files > div {
   margin-top: 1rem;
 }
+.visit bdi { overflow-wrap: anywhere; }
 .visit textarea {height: auto;}
 .visit textarea,
 .visit input {

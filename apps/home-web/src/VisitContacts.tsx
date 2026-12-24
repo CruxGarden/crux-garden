@@ -1,6 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
-export type Contact = { id: string; name: string; meeting?: string };
+export type Contact = {
+  id: string;
+  name: string;
+  meeting?: string;
+  setup?: string;
+};
 type Card = { id: string; card: string };
 export type ContactState =
   | 'offered'
@@ -54,6 +59,7 @@ export class ContactSession {
       {
         op: 'exchange',
         id: this.selected.id,
+        setup: this.selected.setup,
         phase,
         attempt: this.attempt,
         data,
@@ -175,6 +181,150 @@ export class ContactSession {
   }
 }
 
+type FamilyFile = { origin: string; token: string };
+
+async function readFamilyFile(file: File): Promise<FamilyFile> {
+  if (file.size > 4096) throw Error();
+  const data = JSON.parse(await file.text());
+  const { origin, token } = data;
+  if (
+    Object.keys(data).length !== 2 ||
+    typeof origin !== 'string' ||
+    origin.length > 300 ||
+    typeof token !== 'string' ||
+    !/^[A-Za-z0-9_-]{43,128}$/.test(token)
+  )
+    throw Error();
+  const url = new URL(origin);
+  if (
+    url.origin !== origin ||
+    (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+  )
+    throw Error();
+  return { origin, token };
+}
+
+export function MeetingSetup({
+  token,
+  contact,
+  update,
+}: {
+  token: string;
+  contact: Contact;
+  update: (c: Contact) => void;
+}) {
+  const [open, show] = useState(false);
+  const [busy, wait] = useState(false);
+  const [candidate, preview] = useState<FamilyFile>();
+  const [error, report] = useState('');
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const { id, name, meeting, setup } = contact;
+  if (meeting && !setup) return null;
+  function reset() {
+    preview(undefined);
+    report('');
+    show(false);
+  }
+  async function choose(file: File) {
+    wait(true);
+    preview(undefined);
+    report('');
+    try {
+      const config = await readFamilyFile(file);
+      if (mounted.current) preview(config);
+    } catch {
+      report('Choose a valid family server file from someone you trust.');
+    } finally {
+      wait(false);
+    }
+  }
+  async function save() {
+    if (busy || (!setup && !candidate)) return;
+    if (
+      setup &&
+      !window.confirm(
+        'Remove Meet now for ' +
+          name +
+          ' on this Home? You can still exchange codes manually.',
+      )
+    )
+      return;
+    wait(true);
+    try {
+      const result = await request<Pick<Contact, 'meeting' | 'setup'>>(
+        token,
+        setup
+          ? { op: 'removeMeeting', id, setup }
+          : { op: 'attachMeeting', id, ...candidate },
+      );
+      if (mounted.current) {
+        reset();
+        update({ id, name, meeting: result.meeting, setup: result.setup });
+      }
+    } catch {
+      report(
+        'Could not update Meet now. Reopen Saved contacts to check this Home.',
+      );
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      {setup ? (
+        <button disabled={busy} onClick={() => void save()}>
+          Remove Meet now
+        </button>
+      ) : !open ? (
+        <button onClick={() => show(true)}>Set up Meet now</button>
+      ) : (
+        <>
+          <p>
+            Choose the private file from your family’s server operator. Keep it
+            outside Files. You can still visit with codes.
+          </p>
+          <input
+            type="file"
+            accept=".json,application/json"
+            aria-label="Family server file"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (file) void choose(file);
+            }}
+          />
+          {candidate && (
+            <>
+              <p role="status">
+                Use <bdi>{candidate.origin}</bdi> for visits with{' '}
+                <bdi>{name}</bdi>? Check the address with your family first. The
+                operator can see connection codes, network addresses and when
+                you meet. Home only contacts the server when you choose Meet
+                now.
+              </p>
+              <button disabled={busy} onClick={() => void save()}>
+                Use this server
+              </button>
+            </>
+          )}
+          <button disabled={busy} onClick={reset}>
+            Cancel setup
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
 export function VisitContacts({
   token,
   select,
@@ -204,7 +354,12 @@ export function VisitContacts({
         token,
         { op: 'list' },
       );
-      setItems(data.items.map((item) => ({ ...item, meeting: data.meeting })));
+      setItems(
+        data.items.map((item) => ({
+          ...item,
+          meeting: data.meeting ?? item.meeting,
+        })),
+      );
     } catch {
       report(true);
     } finally {

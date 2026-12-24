@@ -187,13 +187,13 @@ test(
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
     const errors = [];
-    const { meetingFile, server } = await family(t);
+    const { origin, token, server } = await family(t);
     let requests = 0;
     server.on('request', () => {
       requests++;
     });
-    async function open(id, changeNetwork, meet) {
-      const home = await start(id, meet ? { meetingFile } : {});
+    async function open(id, changeNetwork) {
+      const home = await start(id);
       const network = changeNetwork && split;
       const client = network
         ? await visitBrowser(t, network, id === 'rowan' ? 'a' : 'b')
@@ -206,6 +206,24 @@ test(
       });
       p.setDefaultTimeout(9000);
       p.on('pageerror', (e) => errors.push(e.name));
+      const trace = [];
+      p.on('response', (response) => {
+        if (new URL(response.url()).pathname !== '/api/visit-contacts') return;
+        const { op, phase } = response.request().postDataJSON();
+        const action = op === 'exchange' ? phase : op;
+        if (
+          [
+            'ready',
+            'offer',
+            'answer',
+            'open',
+            'seal',
+            'check',
+            'prove',
+          ].includes(action)
+        )
+          trace.push(action + '-' + response.status());
+      });
       await limitRequests(p, new URL(home.url).origin, network, errors);
       await p.addInitScript((relayOnly) => {
         window.applied = 0;
@@ -213,6 +231,14 @@ test(
           constructor(config) {
             super(config);
             window.pc = this;
+          }
+          close() {
+            this.ended ??= [
+              this.signalingState,
+              this.iceConnectionState,
+              this.connectionState,
+            ];
+            super.close();
           }
           setRemoteDescription(description) {
             window.applied++;
@@ -234,7 +260,7 @@ test(
       await p.goto(home.url.replace('#', '#visit:'));
       // The dialog mounts after the first shelf read, independently of document load.
       await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
-      return { p, home };
+      return { p, home, trace };
     }
     const labels = ['Fern away', 'Rowan at home'];
     const attempts = relay
@@ -243,9 +269,7 @@ test(
     for (const visit of attempts) {
       const returning = visit !== 'first';
       const homes = await Promise.all(
-        ['rowan', 'fern'].map((id) =>
-          open(id, returning && !!relay, visit === 'meet'),
-        ),
+        ['rowan', 'fern'].map((id) => open(id, returning && !!relay)),
       );
       const [a, b] = homes.map((h) => h.p);
       if (returning)
@@ -372,18 +396,46 @@ test(
           const states = await Promise.all(
             [a, b].map((page) =>
               page
-                .evaluate(() =>
-                  [
-                    window.pc?.signalingState,
-                    window.pc?.iceConnectionState,
-                    window.pc?.connectionState,
-                  ].join('/'),
-                )
+                .evaluate(() => {
+                  const pc = window.pc;
+                  const message =
+                    document.querySelector('dialog.visit [role="alert"]')
+                      ?.textContent || '';
+                  const category =
+                    [
+                      'Couldn’t meet',
+                      'The invitation could not be exchanged',
+                      'Could not verify',
+                      'No working route',
+                      'This invitation is invalid',
+                      'This reply is invalid',
+                      'The other Garden left',
+                      'No direct route',
+                      'Could not create',
+                      'The invitation expired',
+                    ].find((prefix) => message.startsWith(prefix)) || 'unknown';
+                  return [
+                    category,
+                    window.applied,
+                    ...(pc?.ended || [
+                      pc?.signalingState,
+                      pc?.iceConnectionState,
+                      pc?.connectionState,
+                    ]),
+                  ].join('/');
+                })
                 .catch(() => 'unavailable'),
             ),
           );
           throw Error(
-            'Contact ' + visit + ' comparison failed ' + states.join(' '),
+            'Contact ' +
+              visit +
+              ' comparison failed after ' +
+              requests +
+              ' meeting requests ' +
+              states.join(' ') +
+              ' ' +
+              homes.map((h) => h.trace.join(',')).join(' '),
           );
         }
         if (returning && relay) {
@@ -444,6 +496,49 @@ test(
           await b.getByText('Save contact', { exact: true }).count(),
           0,
         );
+        if (visit === 'return') {
+          for (const [i, { p, home }] of homes.entries()) {
+            await p.goto('about:blank');
+            await p.goto(home.url.replace('#', '#visit:'));
+            await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
+            await button(p, 'Saved contacts').click();
+            await button(p, labels[i]).click();
+            await button(p, 'Set up Meet now').click();
+            const choose = (value) =>
+              p.getByLabel('Family server file').setInputFiles({
+                name: 'private.json',
+                mimeType: 'application/json',
+                buffer: Buffer.from(JSON.stringify(value)),
+              });
+            await choose({ origin: 'http://untrusted.invalid', token });
+            await p.getByText(/Choose a valid family server file/).waitFor();
+            assert.equal(await button(p, 'Use this server').count(), 0);
+            await choose({ origin, token });
+            await p.getByText(origin, { exact: true }).waitFor();
+            assert.ok(
+              !(await p.locator('dialog.visit').innerText()).includes(token),
+            );
+            await button(p, 'Cancel setup').click();
+            assert.equal(
+              (await home.api({ op: 'list' })).items[0].meeting,
+              undefined,
+            );
+            await button(p, 'Set up Meet now').click();
+            await choose({ origin, token });
+            await button(p, 'Use this server').click();
+            await button(p, 'Meet now').waitFor();
+            if (!i) {
+              p.once('dialog', (d) => d.accept());
+              await button(p, 'Remove Meet now').click();
+              await button(p, 'Set up Meet now').click();
+              assert.equal(await button(p, 'Meet now').count(), 0);
+              await choose({ origin, token });
+              await button(p, 'Use this server').click();
+              await button(p, 'Meet now').waitFor();
+            }
+            assert.equal(requests, 0);
+          }
+        }
         if (visit === 'meet') {
           // All of these actions must still require fresh consent. The
           // meeting server is finished before even the first message.
@@ -675,3 +770,142 @@ test(
     assert.equal(count, 1);
   },
 );
+
+test(
+  'meeting settings stay with one contact and a stale screen cannot send or remove',
+  { timeout: 15000 },
+  async (t) => {
+    const { origin, token, server, meetingFile } = await family(t);
+    const start = setup(t);
+    const a = await start('a');
+    const one = await a.api({ op: 'offer', name: 'One' });
+    const other = await a.api({ op: 'offer', name: 'Two' });
+    const { id } = one;
+    await a.api({ op: 'save', id, card: other.card });
+    await a.api({ op: 'save', id: other.id, card: one.card });
+    const attach = { op: 'attachMeeting', id, origin, token };
+    const list = { op: 'list' };
+    let requests = 0;
+    server.on('request', () => requests++);
+    assert.equal((await a.request(attach, 'wrong')).status, 401);
+    for (const bad of [
+      'https://bad.invalid/',
+      'https://name@bad.invalid',
+      'http://bad.invalid',
+      'file:///x',
+      null,
+    ])
+      assert.equal((await a.request({ ...attach, origin: bad })).status, 400);
+    assert.equal((await a.request({ ...attach, token: 'bad' })).status, 400);
+    const config = await a.api(attach);
+    assert.deepEqual(Object.keys(config).sort(), ['meeting', 'setup']);
+    assert.equal(config.meeting, origin);
+    assert.match(config.setup, /^[0-9a-f]{32}$/);
+    const file = join(a.dir, 'visit-contacts', id + '.meeting');
+    if (process.platform !== 'win32')
+      assert.equal(fs.statSync(file).mode & 0o077, 0);
+    assert.equal((await a.request(attach)).status, 409);
+    await a.close();
+    const b = await start('a');
+    const items = (await b.api(list)).items;
+    assert.deepEqual(
+      items.find((x) => x.id === id),
+      { id, name: 'One', ...config },
+    );
+    assert.deepEqual(
+      items.find((x) => x.id === other.id),
+      { id: other.id, name: 'Two' },
+    );
+    const ready = {
+      op: 'exchange',
+      id,
+      phase: 'ready',
+      data: '1'.repeat(32),
+      attempt: '',
+    };
+    assert.equal((await b.request(ready)).status, 409);
+    const stale = { ...ready, setup: config.setup };
+    const remove = { op: 'removeMeeting', id, setup: config.setup };
+    assert.equal((await b.request({ ...stale, id: other.id })).status, 409);
+    assert.equal(requests, 0);
+    const seen = new Promise((resolve) =>
+      server.once('request', (req, res) => resolve(res)),
+    );
+    const wait = b.request(stale);
+    const res = await seen;
+    const ended = new Promise((resolve) => res.once('close', resolve));
+    await b.api(remove);
+    assert.equal((await wait).status, 502);
+    await ended;
+    assert.ok(!fs.existsSync(file));
+    const fresh = await b.api(attach);
+    assert.notEqual(fresh.setup, config.setup);
+    assert.equal((await b.request(remove)).status, 409);
+    assert.equal((await b.request(stale)).status, 409);
+    await b.close();
+    const c = await start('a', { meetingFile });
+    assert.equal(
+      (await c.request({ ...stale, setup: fresh.setup })).status,
+      409,
+    );
+    assert.equal((await c.request({ ...attach, id: other.id })).status, 409);
+    await c.api({ op: 'forget', id });
+    assert.ok(!fs.existsSync(file));
+    assert.equal(requests, 1);
+  },
+);
+
+test('the operator can issue a private server file once and serve without revealing its key', async (t) => {
+  const { configureMeeting } = require('./visit-meeting.cjs');
+  const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'operator-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'family.json');
+  const run = () =>
+    require('node:child_process').spawnSync(
+      process.execPath,
+      [
+        require.resolve('./visit-meeting.cjs'),
+        '--create',
+        file,
+        'https://family.invalid',
+      ],
+      { encoding: 'utf8' },
+    );
+  assert.throws(() => configureMeeting(['--create', file, 'http://127.0.0.1']));
+  assert.ok(!fs.existsSync(file));
+  const created = run();
+  assert.equal(created.status, 0);
+  const { origin, token } = JSON.parse(fs.readFileSync(file));
+  assert.equal(origin, 'https://family.invalid');
+  assert.ok(/^[0-9a-f]{64}$/.test(token));
+  const duplicate = run();
+  assert.equal(duplicate.status, 1);
+  for (const proc of [created, duplicate])
+    assert.ok(!(proc.stdout + proc.stderr).includes(token));
+  const server = configureMeeting(['--serve', file]);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const send = (side) =>
+    fetch('http://127.0.0.1:' + server.address().port + '/v1/meet', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token,
+      },
+      body: JSON.stringify({ room: 'a'.repeat(64), side, data: String(side) }),
+    }).then((r) => r.json());
+  assert.deepEqual(await Promise.all([send(0), send(1)]), [
+    { data: '1' },
+    { data: '0' },
+  ]);
+  if (process.platform !== 'win32') {
+    fs.chmodSync(file, 0o644);
+    assert.throws(() => configureMeeting(['--serve', file]));
+    fs.chmodSync(file, 0o600);
+    fs.chmodSync(dir, 0o755);
+    assert.throws(() => configureMeeting(['--serve', file]));
+  }
+});
