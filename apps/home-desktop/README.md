@@ -206,6 +206,19 @@ For a TV running a **different browser profile on this same computer**, you can 
 3. The TV shows only that someone is asking. Use the arrows and OK to choose **Decline visit** or **Ask owner**. Only the private window can accept, compare numbers and authorize media.
 4. **Revoke TV link** disconnects just the display. While still waiting you can issue a new link. **Cancel request** stops the whole wait. An expired link, a reload or the owner’s decision ends TV access.
 
+### Use a family pass
+
+If your family has set up a relay, you can use it for a visit between two personal Homes without typing a server address, username or password. A relay is a computer that forwards encrypted traffic if the two Homes cannot talk directly. Each person needs a different private pass from the [same family relay](../../tools/parity/README.md#family-relay-trial).
+
+1. Open **Visit**. If you have already saved the person, choose them under **Saved contacts**.
+2. Choose **Use a family pass**. Open your private pass file. Compare the displayed address with your family before continuing. Keep the file private and outside Files.
+3. Choose **Use for this visit** or **Remember for** the selected person. When both Homes have set up [Meet now](#meet-now), choose that person and **Meet now** on each computer. Otherwise exchange the usual private invitation and reply. Compare the digits either way.
+4. After confirmation, look for **Direct** or **Via relay**. You still decide whether to answer a call, turn on a camera or accept a file.
+
+Enabling a pass contacts that server when you start connecting, even if the direct route works. The operator can observe network addresses and timing. Select **Connection details** to see the expiry or remove the saved setting. Forgetting a contact also removes their setting on your Home. For a lost file, ask the person running the relay to revoke your pass. Removing a local setting alone leaves the pass usable elsewhere.
+
+This is a two-person preview. Starting a visit still requires two active Homes. The relay does not ring an unattended TV. Groups still use separate route approval.
+
 ### Try two different networks
 
 Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. A saved person must allow a request in advance. A closed Home or standalone TV cannot receive it.

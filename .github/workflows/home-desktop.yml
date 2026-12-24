@@ -101,6 +101,7 @@ jobs:
           node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
           node --test tools/home-runtime/peer-tv.test.cjs
           tools/home-runtime/check-visit-relay
+          tools/home-runtime/check-family-relay
           tools/home-runtime/check-visit-networks
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

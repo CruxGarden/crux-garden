@@ -34,6 +34,36 @@ const nameOk = (value) =>
   !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value);
 const fingerprint = (s) =>
   typeof s === 'string' && /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(s);
+function validRelay(pass) {
+  if (
+    !pass ||
+    typeof pass !== 'object' ||
+    Object.keys(pass).length !== 5 ||
+    pass.format !== 'crux-family-relay-1' ||
+    !idOk(pass.user) ||
+    typeof pass.credential !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(pass.credential) ||
+    typeof pass.address !== 'string' ||
+    pass.address.length > 265 ||
+    !Number.isSafeInteger(pass.expires) ||
+    pass.expires * 1000 <= Date.now() ||
+    pass.expires * 1000 > Date.now() + 90 * 86400000 + 60000
+  )
+    return false;
+  const address = pass.address;
+  const local = /^turn:127\.0\.0\.1:([1-9]\d{0,4})\?transport=tcp$/.exec(
+    address,
+  );
+  if (local) return Number(local[1]) <= 65535;
+  const tls = /^turns:([a-zA-Z0-9.-]{1,253}):([1-9]\d{0,4})$/.exec(address);
+  if (!tls || Number(tls[2]) > 65535) return false;
+  const labels = tls[1].split('.');
+  return (
+    labels.length > 1 &&
+    /^[a-zA-Z]/.test(labels.at(-1)) &&
+    labels.every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))
+  );
+}
 function privatePath(path) {
   const info = stat(path);
   check(
@@ -112,7 +142,9 @@ function visitContacts(directory, profile, meeting, displays) {
           if (entry.profile !== profile) return;
           check(
             entry.id === key &&
-              (suffix === '.meeting' ? idOk(entry.setup) : nameOk(entry.name)),
+              (suffix === '.meeting' || suffix === '.relay'
+                ? idOk(entry.setup)
+                : nameOk(entry.name)),
           );
           return entry;
         },
@@ -157,9 +189,17 @@ function visitContacts(directory, profile, meeting, displays) {
         const item = read(key);
         if (!item) continue;
         const local = connection(key);
+        const relay = read(key, '.relay');
         items.push({
           id: key,
           name: item.name,
+          ...(relay && {
+            relay: {
+              setup: relay.setup,
+              address: relay.pass.address,
+              expires: relay.pass.expires,
+            },
+          }),
           ...(local && { meeting: local.server.origin, setup: local.setup }),
         });
       }
@@ -216,6 +256,39 @@ function visitContacts(directory, profile, meeting, displays) {
     }
     const item = read(id);
     if (!item) return [404];
+    // Individual relay credentials never enter contact cards, visit codes,
+    // group reviews, list replies or meeting-server requests. Only this
+    // personal Home can load a previously approved grant at connection time.
+    if (op === 'attachRelay' && fields === 3) {
+      const { pass } = input;
+      if (!validRelay(pass)) return [400];
+      if (read(id, '.relay')) return [409];
+      const setup = randomBytes(16).toString('hex');
+      firstMarker(
+        join(root, id + '.relay'),
+        JSON.stringify({ profile, id, setup, pass }),
+      );
+      return [200, { setup, address: pass.address, expires: pass.expires }];
+    }
+    function removeRelay() {
+      const file = join(root, id + '.relay');
+      if (stat(file)) {
+        finishLink(file);
+        fs.unlinkSync(file);
+        syncDirectory(root);
+      }
+    }
+    if ((op === 'useRelay' || op === 'removeRelay') && fields === 3) {
+      const stored = read(id, '.relay');
+      if (!stored || !idOk(input.setup) || stored.setup !== input.setup)
+        return [409];
+      if (op === 'removeRelay') {
+        removeRelay();
+        return [200, { ok: true }];
+      }
+      if (!validRelay(stored.pass)) return [410];
+      return [200, stored.pass];
+    }
     if (op === 'attachMeeting' && fields === 4) {
       if (meeting || connection(id)) return [409];
       const { origin, token } = input;
@@ -260,6 +333,7 @@ function visitContacts(directory, profile, meeting, displays) {
     if (op === 'forget' && fields === 2) {
       meeting?.cancel(id);
       removeConnection(id);
+      removeRelay();
       fs.unlinkSync(join(root, id));
       syncDirectory(root);
       reviews.revoke(id);

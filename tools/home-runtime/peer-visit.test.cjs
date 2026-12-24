@@ -200,7 +200,17 @@ test(
         assert.equal(await a.getByLabel('Relay password').count(), 0);
         assert.equal(await a.evaluate(() => window.probe.peers[0].signalingState), 'closed');
       }
-      if (relay)
+      const passes = process.env.CG_PASS_FIXTURE;
+      if (passes) {
+        assert(relay && !split);
+        for (const [page,side] of [[a,'a'],[b,'b']]) {
+          await button(page,'Use a family pass').click();
+          await page.getByLabel('Family connection pass').setInputFiles(join(passes,side+'.family-relay'));
+          await button(page,'Use for this visit').click();
+          await page.getByText(/Family connection ready/).waitFor();
+          assert.equal(await page.getByLabel('Relay password').count(),0);
+        }
+      } else if (relay)
         for (const page of [a, b]) {
           await page.getByText('Family relay', { exact: true }).click();
           await page.getByLabel('Allow a relay for this visit').check();
@@ -212,7 +222,10 @@ test(
         }
       await button(a, 'Create invitation').click();
       const code = await a.getByLabel('Your invitation').inputValue();
-      if (relay)
+      if (passes) {
+        const pass=JSON.parse(fs.readFileSync(join(passes,'a.family-relay'),'utf8'));
+        for(const field of [pass.user,pass.credential])assert(!atob(code.split('.')[1]).includes(field));
+      } else if (relay)
         assert(
           !atob(code.split('.')[1]).includes(process.env.CG_VISIT_FIXTURE_PASS),
         );

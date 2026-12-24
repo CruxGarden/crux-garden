@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# A closed relay with two individual grants. No published ports or public DNS.
+set -euo pipefail
+: "${HOME_RUNTIME:?Point HOME_RUNTIME at a freshly built Home service}"
+cd "$(dirname "$0")"
+umask 077
+work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
+pid=
+cleanup() {
+  if [[ -n "$pid" ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/grants"
+(cd visit-relay && go test -mod=readonly ./cmd/family-relay && go build -mod=readonly -o "$work/relay" ./cmd/family-relay)
+node --test family-pass.test.cjs
+"$work/relay" --listen 127.0.0.1:0 --grants "$work/grants" >"$work/ready" &
+pid=$!
+for _ in {1..100}; do
+  if [[ -s "$work/ready" ]]; then break; fi
+  sleep .1
+done
+read -r state CG_TEST_RELAY <"$work/ready"
+[[ $state == ready && $CG_TEST_RELAY =~ ^127\.0\.0\.1:[0-9]+$ ]]
+export CG_TEST_RELAY CG_PASS_FIXTURE="$work"
+for side in a b; do
+  node family-pass.cjs issue-family "$work/grants" "turn:$CG_TEST_RELAY?transport=tcp" "$work/$side.family-relay" >"$work/$side.id"
+done
+node --test --test-name-pattern 'two Homes visit' peer-visit.test.cjs
+node --test --test-name-pattern 'private family pass|two personal Homes' peer-contacts.test.cjs

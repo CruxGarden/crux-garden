@@ -554,7 +554,7 @@ test(
         const local = stats.get(pair.localCandidateId);
         return [local.candidateType, local.relayProtocol];
       });
-      assert.deepEqual(actual, ['relay', split ? 'tcp' : 'udp']);
+      assert.deepEqual(actual, ['relay', split || passes ? 'tcp' : 'udp']);
     }
     const press = async (tv, label) => {
       const target = tv.getByRole('button', {
@@ -581,6 +581,18 @@ test(
       }
       throw Error('Missing TV action ' + label);
     };
+    const passes = process.env.CG_PASS_FIXTURE;
+    async function usePass(p, i, remember) {
+      await button(p, 'Use a family pass').click();
+      await p
+        .getByLabel('Family connection pass')
+        .setInputFiles(join(passes, (i === 0 ? 'a' : 'b') + '.family-relay'));
+      await button(
+        p,
+        remember ? 'Remember for ' + labels[i] : 'Use for this visit',
+      ).click();
+      await p.getByText(/Family connection ready/).waitFor();
+    }
     const labels = ['Fern away', 'Rowan at home'];
     const attempts = relay
       ? ['first', 'return', 'meet']
@@ -597,7 +609,12 @@ test(
           await button(p, 'Saved contacts').click();
           await button(p, labels[i]).click();
         }
-      if (returning && relay)
+      if (returning && passes) {
+        for (const [i, p] of [a, b].entries()) {
+          if (visit === 'return') await usePass(p, i, false);
+          else await p.getByText(/Family connection ready/).waitFor();
+        }
+      } else if (returning && relay)
         for (const page of [a, b]) {
           await page.getByText('Family relay', { exact: true }).click();
           await page.getByLabel('Allow a relay for this visit').check();
@@ -676,7 +693,8 @@ test(
           await button(b, 'Saved contacts').click();
           await button(b, labels[1]).click();
           assert.ok((await paste.inputValue()).replace(/\s/g, '') === code);
-          if (relay)
+          if (passes) await b.getByText(/Family connection ready/).waitFor();
+          else if (relay)
             assert.ok(
               await b.getByLabel('Allow a relay for this visit').isChecked(),
             );
@@ -819,6 +837,7 @@ test(
             await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
             await button(p, 'Saved contacts').click();
             await button(p, labels[i]).click();
+            if (passes) await usePass(p, i, true);
             await button(p, 'Set up Meet now').click();
             const choose = (value) =>
               p.getByLabel('Family server file').setInputFiles({
@@ -1273,7 +1292,9 @@ test(
               await p.evaluate(() => {
                 window.pc = undefined;
               });
-              if (relay) {
+              if (passes)
+                await p.getByText(/Family connection ready/).waitFor();
+              else if (relay) {
                 await p.getByText('Family relay', { exact: true }).click();
                 await p.getByLabel('Allow a relay for this visit').check();
                 await p.getByLabel('Relay address').fill('turn:' + relay);
@@ -3392,5 +3413,111 @@ test(
           attempts,
         }),
     );
+  },
+);
+
+test(
+  'a private family pass follows just the chosen contact through restart and removal',
+  { timeout: 30000 },
+  async (t) => {
+    const start = setup(t);
+    const a = await start('pass');
+    const first = await a.api({ op: 'offer', name: 'Family' });
+    const second = await a.api({ op: 'offer', name: 'Friend' });
+    const id = first.id;
+    await a.api({ op: 'save', id, card: second.card });
+    await a.api({ op: 'save', id: second.id, card: first.card });
+    const pass = {
+      format: 'crux-family-relay-1',
+      user: 'b'.repeat(32),
+      credential: 'c'.repeat(64),
+      address: 'turns:family.invalid:443',
+      expires: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const attach = { op: 'attachRelay', id, pass };
+    assert.equal((await a.request(attach, 'wrong')).status, 401);
+    for (const bad of [
+      { address: 'turn:192.168.1.1:3478' },
+      { address: 'turns:guest@family.invalid:443' },
+      { address: 'turns:family.invalid:0' },
+      { expires: 1 },
+      { credential: '' },
+      { other: 'x' },
+    ]) {
+      assert.equal(
+        (await a.request({ ...attach, pass: { ...pass, ...bad } })).status,
+        400,
+      );
+    }
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const errors = [];
+    const pick = async (home) => {
+      const p = await browser.newPage({
+        viewport: { width: 390, height: 820 },
+        reducedMotion: 'reduce',
+      });
+      p.setDefaultTimeout(5000);
+      p.on('pageerror', (e) => errors.push(e.name));
+      await limitRequests(p, new URL(home.url).origin, false, errors);
+      await p.goto(home.url.replace('#', '#visit:'));
+      await p
+        .getByRole('button', { name: 'Saved contacts', exact: true })
+        .click();
+      await p.getByRole('button', { name: 'Family', exact: true }).click();
+      return p;
+    };
+    const p = await pick(a);
+    await p.getByText('Use a family pass', { exact: true }).click();
+    const select = (data) =>
+      p.getByLabel('Family connection pass').setInputFiles({
+        name: 'family.family-relay',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(data)),
+      });
+    await select({ ...pass, expires: 0 });
+    await p.getByText(/invalid or expired. Ask your family/).waitFor();
+    await select(pass);
+    await p
+      .getByText(/Check turns:family.invalid|with your family/)
+      .first()
+      .waitFor();
+    assert(!(await a.api({ op: 'list' })).items.some((x) => x.relay));
+    await p.getByRole('button', { name: 'Remember for Family' }).click();
+    await p.getByText(/Family connection ready/).waitFor();
+    assert(!(await p.locator('body').innerText()).includes(pass.credential));
+    await p.close();
+    await a.close();
+    const b = await start('pass');
+    const list = await b.api({ op: 'list' });
+    const config = list.items.find((x) => x.id === id).relay;
+    assert.deepEqual(Object.keys(config).sort(), [
+      'address',
+      'expires',
+      'setup',
+    ]);
+    assert(!list.items.find((x) => x.id === second.id).relay);
+    assert(!JSON.stringify(list).includes(pass.credential));
+    const q = await pick(b);
+    await q.getByText(/Family connection ready/).waitFor();
+    const use = { op: 'useRelay', id, setup: config.setup };
+    assert.deepEqual(await b.api(use), pass);
+    assert.equal((await b.request({ ...use, id: second.id })).status, 409);
+    assert.equal((await b.request(attach)).status, 409);
+    const path = join(b.dir, 'visit-contacts', id + '.relay');
+    if (process.platform !== 'win32')
+      assert.equal(fs.statSync(path).mode & 0o077, 0);
+    await b.api({ ...use, op: 'removeRelay' });
+    assert(!fs.existsSync(path));
+    await b.api(attach);
+    assert.equal((await b.request(use)).status, 409);
+    assert.equal((await b.request({ ...use, op: 'removeRelay' })).status, 409);
+    await q
+      .getByRole('button', { name: 'Create invitation', exact: true })
+      .click();
+    await q.getByText(/Family connection unavailable/).waitFor();
+    await b.api({ op: 'forget', id });
+    assert(!fs.existsSync(path));
+    assert.deepEqual(errors, []);
   },
 );

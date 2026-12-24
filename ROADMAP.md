@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Family passes](apps/home-desktop/README.md#use-a-family-pass).** A personal Home can now remember a private relay pass for one saved contact. Tested two isolated Homes exchanging messages, files and calls over the [family relay](tools/parity/README.md#family-relay-trial). No typed TURN credentials after setup. The operator still has to run a reachable service. This is not yet a one-button installation or a public release.
+
 **December 24 · [Pause a file transfer](apps/home-desktop/README.md#send-a-large-file).** During a large transfer either person can pause. If both pause, both must resume within 15 minutes. Tested direct and relay transfers locally. A dropped connection still requires a new offer. Also fixed incomplete TV installs and stale iPhone access during a stalled refresh. A three-person trial switched call control with unanimous approval. That switch is still a local experiment. No public release.
 
 **December 24 · [Large file sharing](apps/home-desktop/README.md#send-a-large-file).** Removed the 16 MiB transfer cap from personal visits and private group sharing. A direct WebRTC test delivered 4 GiB plus seven bytes between local browsers. A separate Home service test verified that size by full checksum after saving and reading back. Direct disk saves need browser picker support. Temporary browser storage has a quota. Also fixed TV game selection after returning from another shelf, cleared interrupted Android reminder editors and tested competing standby gateways locally. No public release.
@@ -1774,6 +1776,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Family-operated relay](docs/adr/0114-garden-visits.md#decision).** Each Home can import an individual pass once or remember it by contact. First proof with two active Homes, a real TURN process and no usable direct candidates. Existing group approval and manual relay inputs remain separate. A relay is software. It can run on a family-controlled computer that both parties can reach, including a relative’s machine with its owner’s approval. Contacts are never volunteered.
+
+**Goal for grandparents.** A family organizer should set up connectivity once. A caller should select a person and press Call. A recipient should see who is calling and choose whether to answer. Make the distinction between operating a server and joining a call disappear from everyday use while preserving deliberate setup and media consent. Next build an opt-in host setup inside Home, with external reachability and capacity checks, per-Home renewal and revocation, private invitations and an honest unavailable state. Keep invitations separate from microphone or camera consent. No router or firewall changes without owner approval. If no family host is reachable, discuss an optional Crux-operated service before implementation. No automatic external fallback.
 
 **December 24 · [Large transfer controls](docs/adr/0114-garden-visits.md#decision).** The personal two-Home browser and private group sharing use the same per-file pause controls. They work during a live visit. Keep cancellation immediate, preserve outstanding bytes and do not resume after disconnection without consent. Next test sustained transfers between different networks, including actual file pickers and slow disks.
 

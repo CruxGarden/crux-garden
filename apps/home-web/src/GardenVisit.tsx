@@ -11,6 +11,7 @@ import {
 } from './gardenPeer';
 import { PeerFiles, type FileDestination } from './PeerFiles';
 import {
+  contactRequest,
   ContactSession,
   VisitRequest,
   type Arrival,
@@ -25,6 +26,11 @@ import { watchController } from './visitController';
 import { GroupDestination } from './GroupFiles';
 import { VisitGroups } from './VisitGroups';
 import { useFamilyRelay } from './FamilyRelay';
+import {
+  FamilyConnection,
+  connection,
+  type RelayPass,
+} from './FamilyConnection';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -113,6 +119,8 @@ export function Visit({
   const [delivered, acknowledge] = useState(0);
   const [selected, select] = useState<Contact>();
   const [contactState, setContactState] = useState<ContactState>();
+  const [pass, choosePass] = useState<RelayPass>();
+  const setupRequest = useRef<AbortController | undefined>(undefined);
   const family = useFamilyRelay(false);
   const { useRelay, enableRelay } = family;
   const [interruption, announce] = useState('');
@@ -128,6 +136,7 @@ export function Visit({
     const el = dialog.current!;
     el.showModal();
     function exit() {
+      setupRequest.current?.abort();
       peer.current?.close();
       leave();
     }
@@ -159,6 +168,7 @@ export function Visit({
       stopController();
       window.removeEventListener('pagehide', exit);
       peer.current?.close();
+      setupRequest.current?.abort();
       el.close();
     };
   }, []);
@@ -167,6 +177,8 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    setupRequest.current?.abort();
+    choosePass(undefined);
     setDisplay(undefined);
     peer.current?.close();
     peer.current = null;
@@ -182,6 +194,7 @@ export function Visit({
     set({ state: 'choose' });
   }
   function relaySelection() {
+    if (selected?.relay || pass) return undefined;
     const relay = family.read();
     if (relay === null) {
       set({
@@ -192,8 +205,8 @@ export function Visit({
     }
     return relay;
   }
-  function start(code?: string, meeting = false, arrival?: Arrival) {
-    const relay = relaySelection();
+  async function start(code?: string, meeting = false, arrival?: Arrival) {
+    let relay = relaySelection();
     if (relay === null) return;
     enableRelay(false);
     announce('');
@@ -204,6 +217,41 @@ export function Visit({
     acknowledge(0);
     fail(false);
     set({ state: 'preparing' });
+    choosePass(undefined);
+    setupRequest.current?.abort();
+    const request = new AbortController();
+    setupRequest.current = request;
+    if (
+      (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+      token &&
+      (selected?.relay || pass)
+    ) {
+      try {
+        const saved = selected?.relay;
+        const config =
+          pass ??
+          (await contactRequest<RelayPass>(
+            token,
+            { op: 'useRelay', id: selected!.id, setup: saved!.setup },
+            AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
+          ));
+        if (request.signal.aborted) return;
+        if (
+          saved &&
+          (config.address !== saved.address || config.expires !== saved.expires)
+        )
+          throw Error();
+        relay = connection(config);
+      } catch {
+        if (!request.signal.aborted)
+          set({
+            state: 'error',
+            value:
+              'Family connection unavailable. Check the saved pass or ask your family for a new one.',
+          });
+        return;
+      }
+    }
     try {
       const active = new GardenPeer(
         (next) => {
@@ -313,7 +361,12 @@ export function Visit({
                     Visiting <bdi>{selected.name}</bdi>. Ask them to choose you
                     in Saved contacts.
                   </p>
-                  <button onClick={() => select(undefined)}>
+                  <button
+                    onClick={() => {
+                      choosePass(undefined);
+                      select(undefined);
+                    }}
+                  >
                     Clear selection
                   </button>
                   <MeetingSetup
@@ -326,15 +379,36 @@ export function Visit({
                 </>
               ) : (
                 <>
-                  <VisitContacts token={token} select={select} />
-                  {!useRelay && !code && (
+                  <VisitContacts
+                    token={token}
+                    select={(person) => {
+                      if (person?.relay) {
+                        choosePass(undefined);
+                        enableRelay(false);
+                      }
+                      select(person);
+                    }}
+                  />
+                  {!useRelay && !pass && !code && (
                     <button onClick={() => set({ state: 'groups' })}>
                       Groups
                     </button>
                   )}
                 </>
               ))}
-            {family.fields}
+            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+              token &&
+              !useRelay && (
+                <FamilyConnection
+                  key={selected?.id ?? 'new'}
+                  token={token}
+                  contact={selected}
+                  update={select}
+                  temporary={pass}
+                  choose={choosePass}
+                />
+              )}
+            {!selected?.relay && !pass && family.fields}
             {selected?.meeting && !removing && !code && (
               <>
                 <p>

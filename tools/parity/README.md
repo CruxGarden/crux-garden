@@ -662,6 +662,25 @@ Optional administrator setup for two personal Home previews. A reachable server 
 3. Transfer the file privately to both trusted owners. Follow [Meet now](../../apps/home-desktop/README.md#meet-now) for each saved contact. To withdraw a computer’s access, issue a new file, restart the server with it, and replace the setup on the remaining computers. Removing a local setting alone leaves copies of the credential valid.
 4. Existing operators can still use `CRUX_MEETING_TOKEN` with no flags. The JSON fields are `origin` and `token`. A valid `CRUX_FAMILY_MEETING_FILE` absolute path in the Home launcher takes precedence across all contacts. Removing it and restarting reveals any previously saved individual settings. Plain HTTP on 127.0.0.1 is reserved for local fixtures.
 
+## Family relay trial
+
+This is an operator tool in the source tree. Home does not install a public service. It covers a two-Home visit. [Meet now](#family-meeting-server) handles introductions separately. The [room trial](../home-runtime/family-room/README.md) forwards group media in a different process.
+
+**Isolated verification.** On macOS or Linux, use Node 22, Go, the freshly built Home runtime and Chromium from the Visit checks below. Set `HOME_RUNTIME` to the kit’s runtime folder. Run `tools/home-runtime/check-family-relay` from the repository root. It builds a private loopback server, issues different grants to two Homes, suppresses direct candidates in the test browser, exercises a visit, then verifies a saved connection after restart. It deletes the temporary grants and stops the server on exit.
+
+**How the operator runs a private trial.** Start with a dedicated owner-only directory outside the checkout, Home data, shared storage and backups. Use absolute paths and mode 0700. Replace the example path and address. The example domain is not a live server.
+
+```sh
+node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turns:relay.example.org:443 /private/family/first.family-relay
+node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turns:relay.example.org:443 /private/family/second.family-relay
+(cd tools/home-runtime/visit-relay && go run -mod=readonly ./cmd/family-relay --grants /private/family/grants)
+```
+
+- The [issuer](../home-runtime/family-pass.cjs) creates the final grants directory if needed. Each command prints only a revocation ID. Keep the IDs and give each person only their own [pass](../../apps/home-desktop/README.md#use-a-family-pass) through a trusted private channel. Use `issue` for 24 hours or `issue-family` for 90 days. Files have mode 0600. Never share the grants directory.
+- Use `node tools/home-runtime/family-pass.cjs revoke /private/family/grants ID` with the printed ID. The running relay checks grants every second and closes revoked sessions. Replacement needs a fresh file, approval and removal of the old local setting.
+- The server listens only at `127.0.0.1:8775`. An internet trial needs a reachable, separately managed TLS TCP proxy with a trusted certificate for the name in the passes. Forward the decrypted TURN stream to this listener only. An HTTP meeting proxy alone cannot do this. Never expose the Home API. No TLS proxy or router change is performed here.
+- One relay process serves one family. It allows up to 16 allocations per pass and 128 simultaneous connections including pending authentication. It routes only between its own virtual ports. There is no bandwidth cap or pass renewal service. Test actual remote reachability, certificate handling, slow connections, overload and revocation before considering deployment. No public hosting has been provisioned.
+
 ## Check Garden visits
 
 AC-garden-visits-1 also holds the first disk write on the direct path. Pause on both screens, release the write and resume just the sender. Check that the recipient still controls its pause, then resume there and compare every byte. [File checks](../home-runtime/peer-files.test.cjs) use a controlled channel for pending reads, bounded credit and the pause deadline. The relay case still transfers a small file.

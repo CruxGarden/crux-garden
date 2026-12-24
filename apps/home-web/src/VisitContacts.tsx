@@ -6,6 +6,7 @@ export type Contact = {
   name: string;
   meeting?: string;
   setup?: string;
+  relay?: { setup: string; address: string; expires: number };
 };
 type Card = { id: string; card: string };
 export type ContactState =
@@ -684,7 +685,7 @@ export function MeetingSetup({
       );
       if (mounted.current) {
         reset();
-        update({ id, name, meeting: result.meeting, setup: result.setup });
+        update({ ...contact, meeting: result.meeting, setup: result.setup });
       }
     } catch {
       report(
