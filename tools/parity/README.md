@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Family relay trial
 
+**Interrupted large files.** Run `node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs` with the Visit browser dependencies. This [desktop workflow test](../../.github/workflows/home-desktop.yml) drops two direct WebRTC sessions, checks a changed source and a cancelled retry, counts the final payload and verifies the completed digest. The disk pickers point to an isolated browser filesystem. Native picker prompts and power loss are outside this test.
+
 **Check access from another network.** After configuring the TLS service below, use `issue-short` in place of `issue-family` to give a trusted tester a ten-minute pass. It grants normal relay access for that time. Keep the revocation ID. Have them follow [Check a connection](../../apps/home-desktop/README.md#check-a-connection) from a different network. Revoke the pass when done. A successful test verifies a return trip between two relay allocations from the tester’s browser. It cannot certify available bandwidth, all provider combinations or future availability.
 
 This is an operator tool in the source tree. Home does not install a public service. It covers a two-Home visit. [Meet now](#family-meeting-server) handles introductions separately. The [room trial](../home-runtime/family-room/README.md) forwards group media in a different process.

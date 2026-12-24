@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Continue an interrupted transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** In the personal Home browser choose Save with recovery for a large file. After a disconnect, reconnect and re-offer the original. Choose Continue from disk. Home checks the saved bytes and sends only the rest. Supported file pickers and a fresh approval are required. No automatic restart or public release.
+
 **December 24 · [Connection health](apps/home-desktop/README.md#check-a-connection).** In personal Home choose Apps → Visit family → Connection health. Check the browser, try a direct-only visit or test an approved family relay. A working local test cannot establish internet reachability. No new public service. Outside-household verification and guided hosting remain open.
 
 **December 24 · [Family passes](apps/home-desktop/README.md#use-a-family-pass).** A personal Home can now remember a private relay pass for one saved contact. Tested two isolated Homes exchanging messages, files and calls over the [family relay](tools/parity/README.md#family-relay-trial). No typed TURN credentials after setup. The operator still has to run a reachable service. This is not yet a one-button installation or a public release.
@@ -1778,6 +1780,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Disk recovery](docs/adr/0114-garden-visits.md#decision).** The first recovery path works in the shared browser file component for streams over 16 MiB. Direct and relay-only trials recovered an interrupted synthetic video, preserved earlier progress on cancellation and refused a changed prefix. Next verify OS pickers, actual home networks, device sleep and a grouped private transfer. A crash-safe transfer queue, synchronized folders and unattended delivery remain separate work.
 
 **December 24 · [Network checks](docs/adr/0114-garden-visits.md#decision).** Personal two-Home visits offer a local data echo, a direct-only mode that skips saved passes, an optional address helper for that visit, and a relay-only round trip with an approved family pass. Keep manual codes usable entirely on a LAN. Show the actual selected route. Never infer that a router is incompatible from one failure.
 

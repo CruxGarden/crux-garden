@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Continue an interrupted transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** In the personal Home browser choose Save with recovery for a large file. After a disconnect, reconnect and re-offer the original. Choose Continue from disk. Home checks the saved bytes and sends only the rest. Supported file pickers and a fresh approval are required. No automatic restart or public release.
+
 **December 24 · [Connection health](apps/home-desktop/README.md#check-a-connection).** In personal Home choose Apps → Visit family → Connection health. Check the browser, try a direct-only visit or test an approved family relay. A working local test cannot establish internet reachability. No new public service. Outside-household verification and guided hosting remain open.
 
 **December 24 · [Family passes](apps/home-desktop/README.md#use-a-family-pass).** A personal Home can now remember a private relay pass for one saved contact. Tested two isolated Homes exchanging messages, files and calls over the [family relay](tools/parity/README.md#family-relay-trial). No typed TURN credentials after setup. The operator still has to run a reachable service. This is not yet a one-button installation or a public release.
@@ -1972,6 +1974,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · [Recovery test](tools/home-runtime/peer-disk.test.cjs).** Added explicit disk recovery to [PeerFiles](apps/home-web/src/PeerFiles.tsx). The receiving browser needs both disk pickers. Latest direct and loopback-only UDP TURN rehearsals each used five fresh connections, a 17 MiB plus 19 byte synthetic file, two dropped visits, one changed byte in a rejected source and a cancelled retry. Verified the actual remaining byte count and a full final SHA-256 match. The direct rehearsal is in desktop CI. The TURN rehearsal used a scratch fixture. The 14 file checks, family relay suite, TV isolation and consent test, 38 desktop Python tests and clean npm verification passed. No real user files, cross-household proof or native permission prompts. Check a real disk picker and available copy space before recommending this for irreplaceable files.
 
 **December 24 · [Visit diagnostics](apps/home-web/src/ConnectionHealth.tsx).** The personal browser can now run a bounded [data echo](apps/home-web/src/connectionCheck.ts) with no server or only the chosen family relay. Direct only skips a saved pass, refuses incoming relay candidates and allows a manually entered STUN address for that visit. The operator can issue a ten-minute pass with normal relay rights. [Instructions](tools/parity/README.md#family-relay-trial). A caller using a different network must check the operator’s server. No automatic router configuration, hosted relay, or proof of cross-provider reachability.
 

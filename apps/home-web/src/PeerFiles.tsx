@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+import {
+  canRecover,
+  validPrefix,
+  prefixDigest,
+  recoveryFile,
+  keepPrefix,
+} from './visitRecovery';
 import { VisitPicker } from './VisitPicker';
 
 import {
@@ -42,7 +49,11 @@ function pauseLabel(pause: Pause | undefined, peer: string) {
     return pause.local ? 'Paused by both' : 'Paused by ' + peer;
   return 'Paused by you';
 }
+type Recovery = 'new' | 'continue';
 type Incoming = Offer & {
+  recovery?: AbortController;
+  initial?: number;
+  verification?: (value: string) => void;
   pause?: Pause;
   credited: number;
   chunks?: ArrayBuffer[];
@@ -69,7 +80,7 @@ type Outgoing = {
   blocks: ReturnType<typeof sourceBlocks>;
   acknowledged: number;
   offset: number;
-  phase: 'waiting' | 'sending' | 'sent';
+  phase: 'waiting' | 'checking' | 'checked' | 'sending' | 'sent';
   reading: boolean;
 };
 type Row = {
@@ -78,6 +89,7 @@ type Row = {
   cancel?: () => void;
   accept?: (direct: boolean) => void;
   disk?: boolean;
+  recover?: (mode: Recovery) => void;
   confirming?: boolean;
   paused?: boolean;
   toggle?: () => void;
@@ -222,10 +234,13 @@ export function PeerFiles({
   const [picking, pick] = useState(false);
   const [out, showOut] = useState<Row>();
   const [received, showIn] = useState<Row>();
+  const [checkpoint, reportCheckpoint] = useState('');
   const [download, showDownload] = useState<Download>();
 
   useLayoutEffect(() => {
     void sweepTransfers();
+    let mounted = true;
+    reportCheckpoint('');
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
     // A completed download can coexist with one offer's metadata. Until
@@ -259,23 +274,64 @@ export function PeerFiles({
           .finally(sink.discard);
     }
     function endReceipt(text: string) {
+      incoming?.recovery?.abort();
       abortSink(incoming?.sink);
       clearTimeout(receiveTimer);
       incoming = undefined;
       showIn({ text });
     }
+    function interruptReceipt() {
+      const item = incoming;
+      if (!item) return;
+      if (!item.recovery || !item.sink || !item.chunks || item.finishing)
+        return endReceipt('File transfer interrupted.');
+      item.recovery.abort();
+      clearTimeout(receiveTimer);
+      incoming = undefined;
+      // Freeze credit immediately. Queued writes now stop, and only fully
+      // committed batches before the interruption count toward recovery.
+      if (mounted) reportCheckpoint('Saving progress… Keep this window open.');
+      void keepPrefix(
+        item.sink,
+        item.size,
+        item.written,
+        item.initial ?? 0,
+      ).then((n) => {
+        if (mounted)
+          reportCheckpoint(
+            n
+              ? 'Saved ' +
+                  n.toLocaleString() +
+                  ' bytes. Ask for the same file again and choose Continue from disk.'
+              : 'No new progress saved. Check the file on disk before trying again.',
+          );
+      });
+      showIn({
+        text: 'Transfer interrupted. Check the file on disk before continuing.',
+      });
+    }
     function closed() {
       pick(false);
       setOpen(false);
       if (outgoing) endSend('File transfer interrupted.');
-      if (incoming) endReceipt('File transfer interrupted.');
+      interruptReceipt();
     }
     function control(
       type: string,
       id: string,
-      file?: Source,
-      written?: number,
-      pause?: number,
+      {
+        file,
+        written,
+        pause,
+        digest,
+        interrupted,
+      }: {
+        file?: Source;
+        written?: number;
+        pause?: number;
+        digest?: string;
+        interrupted?: true;
+      } = {},
     ) {
       try {
         if (channel.readyState !== 'open') throw Error();
@@ -288,13 +344,23 @@ export function PeerFiles({
             written,
             pause: file && file.size > memoryThreshold ? 1 : pause,
             stream: file && file.size > memoryThreshold ? 1 : undefined,
+            recovery:
+              file && file.size > memoryThreshold && crypto.subtle
+                ? 1
+                : undefined,
+            digest,
+            interrupted,
           }),
         );
       } catch {
         closed();
       }
     }
-    function cancelSend(item: Outgoing, text = 'Send cancelled.') {
+    function cancelSend(
+      item: Outgoing,
+      text = 'Send cancelled.',
+      interrupted?: true,
+    ) {
       if (outgoing !== item) return;
       // Once finish is queued, the other Garden may already have the file.
       if (item.phase === 'sent') {
@@ -302,7 +368,7 @@ export function PeerFiles({
         return;
       }
       endSend(text);
-      control('cancel', item.id);
+      control('cancel', item.id, { interrupted });
     }
     function cancelReceipt(item: Incoming, text = 'Receipt cancelled.') {
       if (incoming !== item) return;
@@ -358,7 +424,7 @@ export function PeerFiles({
     function armSend(item: Outgoing) {
       clearTimeout(sendTimer);
       sendTimer = window.setTimeout(
-        () => cancelSend(item, 'Send timed out.'),
+        () => cancelSend(item, 'Send timed out.', true),
         held(item.pause) ? pauseTimeout : 60_000,
       );
     }
@@ -402,7 +468,7 @@ export function PeerFiles({
         reading: false,
       };
       sending(outgoing, 'Waiting for acceptance · ' + file.name);
-      control('offer', outgoing.id, file);
+      control('offer', outgoing.id, { file });
     };
 
     async function pump() {
@@ -451,7 +517,12 @@ export function PeerFiles({
     function armReceipt(item: Incoming) {
       clearTimeout(receiveTimer);
       receiveTimer = window.setTimeout(
-        () => cancelReceipt(item, 'Receipt timed out.'),
+        () => {
+          if (incoming !== item) return;
+          if (!item.recovery) return cancelReceipt(item, 'Receipt timed out.');
+          interruptReceipt();
+          control('stop', item.id);
+        },
         held(item.pause) ? pauseTimeout : 60_000,
       );
     }
@@ -482,10 +553,35 @@ export function PeerFiles({
         item.written - item.credited >= highWater
       ) {
         item.credited += highWater;
-        control('written', item.id, undefined, item.credited);
+        control('written', item.id, { written: item.credited });
       }
     }
-    async function accept(offer: Incoming, direct: boolean) {
+    async function checkSaved(item: Outgoing, count: number) {
+      item.phase = 'checking';
+      sending(item, 'Checking saved progress…');
+      sendTimer = window.setTimeout(
+        () => cancelSend(item, 'Progress check timed out.'),
+        pauseTimeout,
+      );
+      try {
+        const digest = await prefixDigest(
+          item.blocks,
+          count,
+          item.controller.signal,
+        );
+        if (item !== outgoing) return;
+        item.offset = item.acknowledged = count;
+        item.phase = 'checked';
+        control('prefix', item.id, { written: count, digest });
+      } catch {
+        cancelSend(item, 'Couldn’t check the original file.');
+      }
+    }
+    async function accept(
+      offer: Incoming,
+      direct: boolean,
+      recover?: Recovery,
+    ) {
       if (completed || incoming !== offer || offer.chunks || offer.preparing)
         return;
       if (offer.size > memoryThreshold) {
@@ -497,16 +593,63 @@ export function PeerFiles({
           cancel: () => cancelReceipt(offer),
         });
         try {
-          const sink = await openSink(offer.name, direct, offer.size);
-          if (incoming !== offer) return abortSink(sink);
-          offer.sink = sink;
+          if (recover) {
+            offer.recovery = new AbortController();
+            const signal = offer.recovery.signal;
+            const { snapshot, sink } = await recoveryFile(
+              offer.name,
+              offer.size,
+              recover === 'continue',
+              signal,
+            );
+            if (incoming !== offer) return abortSink(sink);
+            offer.sink = sink;
+            if (snapshot.size) {
+              offer.initial = snapshot.size;
+              showIn({
+                text: 'Checking saved progress…',
+                cancel: () => cancelReceipt(offer),
+              });
+              receiveTimer = window.setTimeout(
+                () => cancelReceipt(offer, 'Progress check timed out.'),
+                pauseTimeout,
+              );
+              const proof = new Promise<string>((resolve, reject) => {
+                signal.addEventListener('abort', () => reject(Error()), {
+                  once: true,
+                });
+                offer.verification = resolve;
+              });
+              const blocks = sourceBlocks(snapshot, signal);
+              const local = prefixDigest(blocks, snapshot.size, signal).finally(
+                () => blocks.return(undefined),
+              );
+              control('check', offer.id, { written: snapshot.size });
+              const [expected, actual] = await Promise.all([proof, local]);
+              if (incoming !== offer) return;
+              if (actual !== expected)
+                return cancelReceipt(
+                  offer,
+                  'The saved part differs from the original. Choose the matching file or start again.',
+                );
+              offer.offset = offer.written = offer.credited = snapshot.size;
+            }
+          } else {
+            const sink = await openSink(offer.name, direct, offer.size);
+            if (incoming !== offer) return abortSink(sink);
+            offer.sink = sink;
+          }
           offer.writing = Promise.resolve();
         } catch {
           cancelReceipt(
             offer,
-            direct
-              ? 'Save cancelled or unavailable.'
-              : 'Temporary storage unavailable. Check free space or save directly to disk.',
+            recover === 'new'
+              ? 'Choose a new, empty file for recovery.'
+              : recover
+                ? 'Choose the unfinished file saved by Home. Check write permission and free space.'
+                : direct
+                  ? 'Save cancelled or unavailable.'
+                  : 'Temporary storage unavailable. Check free space or save directly to disk.',
           );
           return;
         }
@@ -514,13 +657,10 @@ export function PeerFiles({
       offer.chunks = [];
       armReceipt(offer);
       showReceipt(offer);
-      control(
-        'accept',
-        offer.id,
-        undefined,
-        undefined,
-        offer.pause ? 1 : undefined,
-      );
+      control('accept', offer.id, {
+        written: offer.initial,
+        pause: offer.pause ? 1 : undefined,
+      });
     }
     function flush(item: Incoming) {
       const sink = item.sink;
@@ -634,6 +774,9 @@ export function PeerFiles({
       let packet: Partial<Offer> & {
         type?: string;
         stream?: number;
+        recovery?: number;
+        digest?: string;
+        interrupted?: boolean;
         pause?: number;
         written?: number;
       };
@@ -682,16 +825,31 @@ export function PeerFiles({
               ? ' · Accept uses temporary browser storage.'
               : ''),
           disk: size > memoryThreshold && canSaveDirect(),
+          recover:
+            size > memoryThreshold && packet.recovery === 1 && canRecover()
+              ? (mode) => void accept(offer, true, mode)
+              : undefined,
           accept: (direct) => void accept(offer, direct),
           cancel: () => cancelReceipt(offer, 'File declined.'),
         });
+      } else if (
+        type === 'prefix' &&
+        item?.id === id &&
+        item.verification &&
+        packet.written === item.initial &&
+        typeof packet.digest === 'string' &&
+        /^[a-f0-9]{64}$/.test(packet.digest)
+      ) {
+        item.verification(packet.digest);
+        item.verification = undefined;
       } else if (
         (type === 'pause-send' || type === 'resume-send') &&
         item?.id === id
       ) {
         changePause(item, false, type === 'pause-send');
       } else if (type === 'cancel' && item?.id === id) {
-        endReceipt('Sender cancelled.');
+        if (packet.interrupted === true && item.recovery) interruptReceipt();
+        else endReceipt('Sender cancelled.');
       } else if (type === 'finish' && item?.id === id && item.chunks) {
         if (!item.finishing) void finish(item);
       } else if (outgoing?.id === id) {
@@ -712,14 +870,28 @@ export function PeerFiles({
           void pump();
         } else if (type === 'pause-receipt' || type === 'resume-receipt') {
           changePause(send, false, type === 'pause-receipt');
-        } else if (type === 'accept' && send.phase === 'waiting') {
+        } else if (
+          type === 'check' &&
+          send.phase === 'waiting' &&
+          send.file.size > memoryThreshold &&
+          validPrefix(packet.written, send.file.size)
+        ) {
+          void checkSaved(send, packet.written);
+        } else if (
+          type === 'accept' &&
+          ((send.phase === 'waiting' && packet.written === undefined) ||
+            (send.phase === 'checked' && packet.written === send.offset))
+        ) {
           send.phase = 'sending';
           if (send.file.size > memoryThreshold && packet.pause === 1)
             send.pause = { local: false, remote: false };
           sending(send, 'Sending · ' + send.file.name);
           armSend(send);
           void pump();
-        } else if (type === 'decline' && send.phase === 'waiting')
+        } else if (
+          type === 'decline' &&
+          ['waiting', 'checking', 'checked'].includes(send.phase)
+        )
           endSend('File declined.');
         else if (type === 'stop') endSend('Recipient cancelled.');
         else if (type === 'received' && send.phase === 'sent')
@@ -734,6 +906,7 @@ export function PeerFiles({
     channel.addEventListener('close', closed);
     channel.addEventListener('error', closed);
     return () => {
+      mounted = false;
       channel.removeEventListener('open', opened);
       channel.removeEventListener('message', message);
       channel.removeEventListener('bufferedamountlow', pump);
@@ -742,20 +915,23 @@ export function PeerFiles({
       clearTimeout(sendTimer);
       clearTimeout(receiveTimer);
       stopSource();
-      abortSink(incoming?.sink);
+      const receiving = incoming?.id;
+      interruptReceipt();
       if (completed) {
         URL.revokeObjectURL(completed.url);
         completed.discard?.();
       }
-      if (incoming) control('stop', incoming.id);
-      if (outgoing && outgoing.phase !== 'sent') control('cancel', outgoing.id);
+      if (receiving) control('stop', receiving);
+      if (outgoing && outgoing.phase !== 'sent')
+        control('cancel', outgoing.id, { interrupted: true });
       outgoing = incoming = undefined;
     };
   }, [channel]);
 
-  if (ended && !download) return null;
+  if (ended && !download && !checkpoint) return null;
   return (
     <div className="peer-files">
+      {checkpoint && <p role="status">{checkpoint}</p>}
       {!ended && !picking && (
         <label>
           Send file
@@ -816,6 +992,32 @@ export function PeerFiles({
               download &&
               ' · Dismiss the previous file before accepting this one.'}
           </span>
+          {received.recover && received.accept && (
+            <details>
+              <summary>Keep progress if disconnected</summary>
+              <p>
+                Save to a new file. If the visit drops, leave the unfinished
+                file on disk and ask the sender to offer the original again.
+                Continue shares the saved length with the sender and checks the
+                saved bytes before adding more. Only open the file after
+                completion.
+              </p>
+              <button
+                type="button"
+                disabled={!!download}
+                onClick={() => received.recover?.('new')}
+              >
+                Save with recovery
+              </button>
+              <button
+                type="button"
+                disabled={!!download}
+                onClick={() => received.recover?.('continue')}
+              >
+                Continue from disk
+              </button>
+            </details>
+          )}
           {received.disk && received.accept && (
             <button
               type="button"

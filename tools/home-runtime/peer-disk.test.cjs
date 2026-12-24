@@ -237,3 +237,156 @@ test(
     );
   },
 );
+
+// Separate peer connections and pages for every offer. Only the native
+// pickers are substituted. The receiver's disk survives across visits.
+test(
+  'a fresh visit checks the saved bytes before sending only the missing suffix',
+  { timeout: 90000 },
+  async (t) => {
+    const browser = await chromium.launch({
+      args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+    });
+    t.after(() => browser.close());
+    const contexts = await Promise.all(
+      [0, 1].map(() =>
+        browser.newContext({ permissions: ['local-network-access'] }),
+      ),
+    );
+    const errors = [];
+    const size = 17 * 1024 * 1024 + 19;
+    const original = Buffer.alloc(size, 87);
+    original[1234] = 66;
+    original[size - 1] = 72;
+    const expected = require('node:crypto')
+      .createHash('sha256')
+      .update(original)
+      .digest('hex');
+    const batch = 256 * 1024;
+    async function offer(mode) {
+      const [a, b] = await Promise.all(
+        contexts.map(async (ctx) => {
+          const page = await ctx.newPage();
+          page.on('pageerror', (err) => errors.push(err.name));
+          page.setDefaultTimeout(15000);
+          await page.route('**/*', (r) =>
+            r.request().url() === 'http://localhost/'
+              ? r.fulfill({ contentType: 'text/html', body: '<body></body>' })
+              : r.abort(),
+          );
+          await page.goto('http://localhost/');
+          await page.addScriptTag({ content: script });
+          return page;
+        }),
+      );
+      const describe = (p, sdp) =>
+        p.evaluate(async (desc) => {
+          if (desc) await pc.setRemoteDescription(desc);
+          await pc.setLocalDescription();
+          if (pc.iceGatheringState !== 'complete')
+            await new Promise(
+              (r) =>
+                (pc.onicegatheringstatechange = () => {
+                  if (pc.iceGatheringState === 'complete') r();
+                }),
+            );
+          return pc.localDescription.toJSON();
+        }, sdp);
+      const answer = await describe(b, await describe(a));
+      await a.evaluate((desc) => pc.setRemoteDescription(desc), answer);
+      for (const p of [a, b])
+        await p.waitForFunction(() => channel.readyState === 'open');
+      await b.evaluate(async (mode) => {
+        const root = await navigator.storage.getDirectory();
+        window.target = await root.getFileHandle('family.mov', {
+          create: true,
+        });
+        window.showSaveFilePicker = async () => target;
+        window.showOpenFilePicker = async () => [target];
+        window.received = 0;
+        channel.addEventListener('message', ({ data }) => {
+          if (typeof data === 'string') return;
+          window.received += data.byteLength;
+          if (
+            (mode === 'drop' || mode === 'again') &&
+            window.received >= 2 * 1024 * 1024
+          )
+            channel.close();
+          if (mode === 'cancel' && window.received >= 1024 * 1024)
+            Array.from(document.querySelectorAll('button'))
+              .find((el) => el.textContent === 'Cancel receipt')
+              ?.click();
+        });
+      }, mode);
+      const prior = await b.evaluate(async () => (await target.getFile()).size);
+      const bytes = Buffer.from(original);
+      if (mode === 'mismatch') bytes[1234]++;
+      await a
+        .getByLabel('Send file')
+        .setInputFiles({
+          name: 'family.mov',
+          mimeType: 'video/quicktime',
+          buffer: bytes,
+        });
+      await b.getByText('Keep progress if disconnected').click();
+      assert.equal(await b.evaluate(() => window.received), 0);
+      await b
+        .getByText(
+          mode === 'drop' ? 'Save with recovery' : 'Continue from disk',
+          { exact: true },
+        )
+        .click();
+      if (mode === 'drop' || mode === 'again') {
+        await b.waitForFunction(() => channel.readyState === 'closed');
+        await b.evaluate(async (minimum) => {
+          const limit = performance.now() + 5000;
+          while ((await target.getFile()).size <= minimum) {
+            if (performance.now() > limit) throw Error('No saved prefix');
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+        }, prior);
+      } else if (mode === 'cancel') {
+        await b.getByText('Receipt cancelled.').waitFor();
+        await a.getByText('Recipient cancelled.').waitFor();
+      } else if (mode === 'mismatch') {
+        await b.getByText(/saved part differs/).waitFor();
+        await a.getByText('File declined.').waitFor();
+      } else {
+        await a.getByText('File delivered.').waitFor();
+        await b.getByText(/Saved to disk/).waitFor();
+      }
+      const result = await b.evaluate(async () => {
+        const file = await target.getFile();
+        const hash = await crypto.subtle.digest(
+          'SHA-256',
+          await file.arrayBuffer(),
+        );
+        return {
+          size: file.size,
+          bytes: window.received,
+          digest: Array.from(new Uint8Array(hash), (b) =>
+            b.toString(16).padStart(2, '0'),
+          ).join(''),
+        };
+      });
+      await Promise.all([a.close(), b.close()]);
+      return result;
+    }
+    const part = await offer('drop');
+    assert.ok(
+      part.size >= batch && part.size < size && part.size % batch === 0,
+    );
+    assert.deepEqual(await offer('mismatch'), { ...part, bytes: 0 });
+    const stopped = await offer('cancel');
+    assert.equal(stopped.size, part.size);
+    assert.equal(stopped.digest, part.digest);
+    const second = await offer('again');
+    assert.ok(second.size > part.size && second.size % batch === 0);
+    assert.deepEqual(await offer('resume'), {
+      size,
+      bytes: size - second.size,
+      digest: expected,
+    });
+    assert.deepEqual(errors, []);
+  },
+);

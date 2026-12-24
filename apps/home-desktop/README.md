@@ -128,7 +128,18 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 - For a large video, choose **Save directly to disk** when available. Pick a destination with enough free space. This saves one copy there without importing it into Home. The drive's maximum file size still applies.
 - To review the download before importing, choose **Accept file**. Large files use temporary browser storage. You can **Download file** or use **Save to Files** and confirm the folder. Allow space for temporary and saved copies. Private browsing can run out of storage even when the disk has room.
 - During a large transfer, choose **Pause send** or **Pause receipt**. A little data already on its way can still arrive. Choose **Resume send** or **Resume receipt** within 15 minutes. If both of you paused, you each need to resume. The receipt control disappears once the last part can already be on its way.
-- Keep both visits open until delivery finishes. If disconnected during a transfer, offer the file again. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
+- Keep both visits open until delivery finishes. After a disconnect the sender must offer the file again. The default choices restart at the beginning. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
+
+### Continue an interrupted video or other large file
+
+For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
+
+1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. Leave Home open while it saves progress if the connection drops.
+2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Allow the browser to write that file.
+3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
+4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
+
+Recovery saves complete 256 KiB blocks after a connection loss. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
 
 ### Share privately during group chat
 
