@@ -5,6 +5,8 @@ import {
   contactRequest as request,
 } from './VisitContacts';
 
+import { GroupReview } from './GroupReview';
+
 type Group = {
   id: string;
   name: string;
@@ -18,6 +20,7 @@ export function VisitGroups({
   token: string;
   back: (person?: Contact) => void;
 }) {
+  const [checking, check] = useState<Group | 'invitation'>();
   const [groups, setGroups] = useState<Group[]>();
   const [people, setPeople] = useState<Contact[]>([]);
   const [draft, edit] = useState<string[]>();
@@ -83,6 +86,19 @@ export function VisitGroups({
       throw Error('404');
     back(person);
   }
+  if (checking)
+    return (
+      <GroupReview
+        token={token}
+        group={checking === 'invitation' ? undefined : checking}
+        contacts={people}
+        back={() => {
+          check(undefined);
+          setGroups(undefined);
+          void act(refresh);
+        }}
+      />
+    );
   return (
     <section className="visit-groups" aria-label="Groups">
       <button onClick={() => back()} disabled={busy} autoFocus>
@@ -195,6 +211,22 @@ export function VisitGroups({
           >
             New group
           </button>
+          <button
+            disabled={busy}
+            onClick={() =>
+              void act(async () => {
+                const saved = await loadContacts(token);
+                if (!saved.length)
+                  return report(
+                    'Save the organizer as a contact before reviewing an invitation.',
+                  );
+                setPeople(saved);
+                check('invitation');
+              })
+            }
+          >
+            I have an invitation
+          </button>
           {groups.length === 0 ? (
             <p>No groups yet.</p>
           ) : (
@@ -211,16 +243,6 @@ export function VisitGroups({
                 <strong>
                   <bdi>{g.name}</bdi>
                 </strong>
-                <button
-                  disabled={busy}
-                  aria-label={'Remove ' + g.name}
-                  onClick={() => {
-                    report('');
-                    review(g);
-                  }}
-                >
-                  Remove
-                </button>
               </div>
               {g.members.map((m) => (
                 <button
@@ -231,6 +253,19 @@ export function VisitGroups({
                   Visit <bdi>{m.name}</bdi>
                 </button>
               ))}
+              <button disabled={busy} onClick={() => check(g)}>
+                Review group
+              </button>
+              <button
+                disabled={busy}
+                aria-label={'Remove ' + g.name}
+                onClick={() => {
+                  report('');
+                  review(g);
+                }}
+              >
+                Remove
+              </button>
             </div>
           ))}
         </>

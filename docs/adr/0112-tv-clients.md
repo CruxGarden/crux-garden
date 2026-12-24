@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Returning during installation.** When a pending installation in another launcher takes focus on reopening Games, preserve the running game separately for its own launcher. On the next manual scan in that launcher, match by game ID. Never start a scan or game automatically. Closing the panel, opening another app or removing the launcher clears this temporary selection. See the [controller tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Resume after browsing Home.** On TV, keep the running Steam or Heroic game ID when leaving the launcher panel and opening it again. After Resume and exit, restore that game on the next manual scan of the same launcher. If the game is gone, leave OK inactive until the viewer chooses a game. [Controller tests](../../apps/home-desktop/tests/tst_heroic.qml) cover identical titles, a changed library and switching launchers.
 
 **December 24 · Retry after a client failure.** If a selected Steam or Heroic game exits with an error, **Try again** refreshes the same library and locates that game by ID. If the game has disappeared, wait for a new selection. A direct launcher failure keeps the launcher retry. See the [controller checks](../../apps/home-desktop/tests/tst_heroic.qml).

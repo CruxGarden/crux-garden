@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Check Garden visits
 
+AC-garden-visits-7 runs [group review](../../apps/home-desktop/README.md#review-a-group-together) in three personal Homes. It checks the wrong recipient, two approvals, a duplicate reply, decline, cancellation, hidden codes after expiry and no media or peer connection. The dashboard receives counts, a decline flag and the stale request status. Exclude aliases, codes, digits and contact identifiers. The independent TV and internet checks remain open.
+
 AC-garden-visits-6 uses three temporary Homes and a narrow personal browser. It saves [a private group](../../apps/home-desktop/README.md#groups), restarts, rejects a stale selection and chooses a single person by controller. Check that the connection count stays zero, group removal keeps contacts and forgetting a member removes the group. Only counts reach the dashboard. This check covers the address book. Group calling still runs in the isolated trial.
 
 AC-garden-visits-5 opens the [one-time TV link](../../apps/home-desktop/README.md#let-a-separate-browser-review-one-request) in an independent browser profile on loopback. Check successful claim, rejected replay, explicit revocation, a new claim and private review with no background alert or owner API access from the TV. The [runner](garden-visits.cjs) executes the direct and saved-contact test files in sequence. Both Homes still run concurrently inside each test. On a failed comparison report only fixed stage names, connection states and counts. Keep private codes and network details out of the log.

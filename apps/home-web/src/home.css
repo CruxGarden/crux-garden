@@ -898,6 +898,8 @@ dialog.visit {
   margin-top: 1rem;
 }
 .visit bdi { overflow-wrap: anywhere; }
+.visit-groups { padding: 0.3rem; border-radius: 0; }
+.visit-groups .visit-number { font-size: clamp(1.25rem, 7vw, 2rem); margin-inline: 0; }
 .visit-groups .visit-picker > *, .visit-groups .visit-choices > * {
   min-width: 0;
   max-width: 100%;

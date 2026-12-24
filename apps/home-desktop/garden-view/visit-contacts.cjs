@@ -14,6 +14,7 @@ const { join } = require('node:path');
 const { firstMarker, finishLink } = require('./first-start.cjs');
 const { createMeeting } = require('./visit-meeting.cjs');
 const { visitGroups } = require('./visit-groups.cjs');
+const { visitReviews } = require('./visit-review.cjs');
 const { syncDirectory } = require('./object-store.cjs');
 const {
   check,
@@ -59,7 +60,22 @@ function validProof(proof) {
     Buffer.from(proof, 'base64url').toString('base64url') === proof
   );
 }
+function signProof(item, message) {
+  const key = createPrivateKey({ format: 'jwk', key: item.own });
+  check(key.asymmetricKeyType === 'ed25519');
+  return sign(null, message, key).toString('base64url');
+}
+function checkProof(item, message, proof) {
+  return verify(
+    null,
+    message,
+    publicKey(item.peer),
+    Buffer.from(proof, 'base64url'),
+  );
+}
+
 function visitContacts(directory, profile, meeting, displays) {
+  const reviews = visitReviews({ idOk, validProof, signProof, checkProof });
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
   // Keep one cancellation handle per saved relationship for this session.
@@ -104,8 +120,13 @@ function visitContacts(directory, profile, meeting, displays) {
       );
     }
     const groups = visitGroups({ root, profile, read, idOk, nameOk });
-    if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup')
-      return groups.command(input);
+    if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup') {
+      const result = groups.command(input);
+      if (op === 'removeGroup' && result[0] === 200) reviews.revoke(id);
+      return result;
+    }
+    const review = reviews.command(input, groups, read);
+    if (review) return review;
     if (!exists && op !== 'offer')
       return op === 'list' ? [200, { items: [] }] : [404];
     function connection(key) {
@@ -225,25 +246,17 @@ function visitContacts(directory, profile, meeting, displays) {
       removeConnection(id);
       fs.unlinkSync(join(root, id));
       syncDirectory(root);
+      reviews.revoke(id);
       groups.forget(id);
       return [200, { ok: true }];
     }
     const { local, remote, proof } = input;
     function issue(message) {
-      const key = createPrivateKey({ format: 'jwk', key: item.own });
-      check(key.asymmetricKeyType === 'ed25519');
-      return [200, { proof: sign(null, message, key).toString('base64url') }];
+      return [200, { proof: signProof(item, message) }];
     }
     function confirm(message) {
       if (!validProof(proof)) return [400];
-      return verify(
-        null,
-        message,
-        publicKey(item.peer),
-        Buffer.from(proof, 'base64url'),
-      )
-        ? [200, { ok: true }]
-        : [403];
+      return checkProof(item, message, proof) ? [200, { ok: true }] : [403];
     }
     // Authenticate the entire remote description before WebRTC learns its
     // addresses. Bind a reply to the signed offer. Never store either code.

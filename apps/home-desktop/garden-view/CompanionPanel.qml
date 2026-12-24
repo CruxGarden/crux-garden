@@ -85,6 +85,7 @@ C.Popup {
         // The handoff already owns a client during the opening animation.
         // Keep the row in sync before onOpened gives it the remote.
         if (!visible || !tvSelection) return
+        if (pendingGameReturn && !choices.includes(pendingGameReturn.client)) pendingGameReturn=null
         const row=choices.indexOf(tvSelection)
         if (row<0 || (setupClient && row!==current)) { close(); return }
         current=row
@@ -131,7 +132,11 @@ C.Popup {
     // closed this panel and returned through a different shelf.
     readonly property string runningClient:television ? appHandoff?.runningClient || "" : ""
     property string runningGameId:""
-    onRunningClientChanged:runningGameId=""
+    property var pendingGameReturn:null
+    onRunningClientChanged:{
+        runningGameId=""
+        if (runningClient) pendingGameReturn=null
+    }
     readonly property string runningName:labels[runningClient] || "App"
     readonly property bool tvReady:status==="ready" || status==="returned"
     readonly property bool listing:television && checkedGames && hasLibrary
@@ -401,9 +406,12 @@ C.Popup {
         tvSelection=television ? choices[current] : ""
         appHandoff.select(role,client)
         resumeVisit=running
-        // Resume can open on another shelf or a pending installation.
-        // Only the same launcher can restore the ID on its next manual scan.
-        if (resumeVisit && games && client===playing) retryGameId=runningGameId
+        // A pending installation keeps its row after Resume. Hold the game
+        // separately until the viewer returns to its own launcher.
+        if (resumeVisit && games && runningGameId && choices.includes(playing)) {
+            if (client===playing) retryGameId=runningGameId
+            else pendingGameReturn={client:playing,id:runningGameId}
+        }
         open()
     }
     function choose(i) {
@@ -418,6 +426,10 @@ C.Popup {
             if (television) tvSelection=choices[i]
             if (returnInstallClient===client) returnInstallClient=""
             appHandoff.select(role,client)
+            if (pendingGameReturn?.client===client) {
+                if (tvReady) retryGameId=pendingGameReturn.id
+                pendingGameReturn=null
+            }
             swap.replay()
         }
         options.itemAt(i)?.forceActiveFocus(Qt.TabFocusReason)
@@ -505,6 +517,7 @@ C.Popup {
     }
     onClosed:{
         tvSelection=""
+        pendingGameReturn=null
         forgetGames()
         if (returnHome) {
             returnHome=false

@@ -257,7 +257,7 @@ test(
     assert.equal(await p.getByText(/Visiting Fern/).count(), 0);
     await create();
     // A held controller button cannot select the next person or start
-    // their meeting. Move from New group, past Remove, to the first member.
+    // their meeting. Move past the invitation button to the first member.
     await p.getByRole('button', { name: 'Visit Fern' }).waitFor();
     await p.getByRole('button', { name: 'New group' }).focus();
     await p.evaluate(standardPad);
@@ -327,7 +327,16 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
   for (const mode of ['device', 'demo']) {
     const blocked = await start(mode, { [mode]: true });
     assert.equal((await blocked.request(list)).status, 403);
-    for (const op of ['createGroup', 'removeGroup', 'listGroups'])
+    for (const op of [
+      'createGroup',
+      'removeGroup',
+      'listGroups',
+      'beginReview',
+      'inspectReview',
+      'answerReview',
+      'collectReview',
+      'cancelReview',
+    ])
       assert.equal((await blocked.request({ op })).status, 403);
   }
   const x = await a.api({ op: 'offer', name: 'At home' });
@@ -2058,5 +2067,229 @@ test(
     await b.api({ op: 'forget', id: y.id });
     assert.equal((await b.request(decide(last.review))).status, 404);
     assert.equal((await pending).status, 502);
+  },
+);
+
+test(
+  'three personal Homes privately review one group without starting media',
+  { timeout: 90000 },
+  async (t) => {
+    const start = setup(t);
+    const homes = await Promise.all(
+      ['ash', 'oak', 'elm'].map((id) => start(id)),
+    );
+    const [host, ...others] = homes;
+    const members = [];
+    for (const [i, other] of others.entries()) {
+      const a = await host.api({
+        op: 'offer',
+        name: ['Private Oak', 'Private Elm'][i],
+      });
+      const b = await other.api({ op: 'offer', name: 'My host' });
+      await host.api({ op: 'save', id: a.id, card: b.card });
+      await other.api({ op: 'save', id: b.id, card: a.card });
+      members.push(a.id);
+    }
+    await host.api({ op: 'createGroup', name: 'Private family', members });
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const errors = [];
+    const button = (p, name) => p.getByRole('button', { name, exact: true });
+    const click = (p, name) => button(p, name).click({ timeout: 7000 });
+    let active;
+    const pages = await Promise.all(
+      homes.map(async (home) => {
+        const p = await browser.newPage({
+          viewport: { width: 375, height: 660 },
+          reducedMotion: 'reduce',
+          deviceScaleFactor: 0.35,
+        });
+        await limitRequests(p, new URL(home.url).origin, false, errors);
+        p.on('pageerror', (e) => errors.push(e.name));
+        p.on('request', (r) => {
+          if (new URL(r.url()).pathname !== '/api/visit-contacts') return;
+          const body = r.postDataJSON();
+          if (body.op === 'collectReview') active = body.review;
+          if (['ring', 'exchange', 'attachMeeting', 'seal'].includes(body.op))
+            errors.push('unexpected connection');
+        });
+        await p.addInitScript(() => {
+          window.attempts = 0;
+          window.RTCPeerConnection = class {
+            constructor() {
+              window.attempts++;
+              throw Error('no call');
+            }
+          };
+          navigator.mediaDevices.getUserMedia = async () => {
+            window.attempts++;
+            throw Error('no capture');
+          };
+        });
+        await p.goto(home.url.replace('#', '#visit:'));
+        await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
+        await click(p, 'Groups');
+        return p;
+      }),
+    );
+    const [a, b, c] = pages;
+    const digits = (p) => p.getByLabel('Group comparison').innerText();
+    async function open() {
+      await click(a, 'Review group');
+      for (const [i, label] of [
+        'Your alias',
+        'Alias for Private Oak',
+        'Alias for Private Elm',
+      ].entries()) {
+        const field = a.getByLabel(label, { exact: true });
+        assert.equal(await field.inputValue(), '');
+        await field.fill(['River', 'Tree', 'Sky'][i]);
+      }
+      assert.ok(await button(a, 'Create invitations').isDisabled());
+      await a.getByLabel('I approve sharing these aliases').check();
+      await click(a, 'Create invitations');
+      const values = await Promise.all(
+        ['Private Oak', 'Private Elm'].map((person) =>
+          a
+            .getByRole('textbox', {
+              name:
+                'Invitation for ' +
+                person +
+                (person === 'Private Oak' ? ' · Tree' : ' · Sky'),
+              exact: true,
+            })
+            .inputValue(),
+        ),
+      );
+      assert.ok(values.every(Boolean) && values[0] !== values[1]);
+      assert.ok(
+        await a.getByLabel('Group comparison').evaluate((el) => {
+          const r = el.getBoundingClientRect(),
+            panel = el.closest('section').getBoundingClientRect();
+          return r.top >= panel.top && r.bottom <= panel.bottom;
+        }),
+        'Comparison must be visible immediately after approving aliases',
+      );
+      return values;
+    }
+    const inspect = async (p, code) => {
+      await p
+        .getByRole('textbox', { name: 'Group invitation', exact: true })
+        .fill(code);
+      await click(p, 'Check invitation');
+    };
+    async function answer(p, code, yes) {
+      await inspect(p, code);
+      assert.ok((await digits(p)) === (await digits(a)));
+      const shown = await p.locator('dialog.visit[open]').innerText();
+      assert.ok(!shown.includes('Private'));
+      for (const word of ['River', 'Tree', 'Sky'])
+        assert.ok(shown.includes(word));
+      assert.ok(await button(p, 'Approve group').isDisabled());
+      if (yes)
+        await p.getByLabel('I checked everyone and all nine digits').check();
+      await click(p, yes ? 'Approve group' : 'Decline group');
+      return p
+        .getByRole('textbox', { name: 'Your group reply', exact: true })
+        .inputValue();
+    }
+    async function collect(reply) {
+      await a
+        .getByRole('textbox', { name: 'Group reply', exact: true })
+        .fill(reply);
+      const checked = a.waitForResponse(
+        (r) =>
+          new URL(r.url()).pathname === '/api/visit-contacts' &&
+          r.request().postDataJSON().op === 'collectReview',
+      );
+      await click(a, 'Check reply');
+      return checked;
+    }
+    const [oak, elm] = await open();
+    for (const p of [b, c]) {
+      await click(p, 'I have an invitation');
+      await click(p, 'My host');
+    }
+    await inspect(b, elm);
+    await b.getByRole('alert').waitFor();
+    assert.equal(await b.getByLabel('Group comparison').count(), 0);
+    const first = await answer(b, oak, true);
+    await collect(first);
+    await a.getByText('1 of 2 approved', { exact: true }).waitFor();
+    assert.equal((await collect(first)).status(), 409);
+    await a.getByRole('alert').waitFor();
+    const second = await answer(c, elm, true);
+    const accepted = await (await collect(second)).json();
+    assert.equal(accepted.state, 'ready');
+    assert.equal(accepted.approved, others.length);
+    await a
+      .getByText('Everyone approved this list.', { exact: true })
+      .waitFor();
+    for (const p of pages) {
+      assert.ok(
+        await p.evaluate(
+          () =>
+            document.querySelector('dialog').scrollWidth <=
+            document.querySelector('dialog').clientWidth,
+        ),
+      );
+      await click(p, 'Back to Groups');
+    }
+    const [newOak] = await open();
+    await click(b, 'I have an invitation');
+    await click(b, 'My host');
+    const declined = await (
+      await collect(await answer(b, newOak, false))
+    ).json();
+    assert.equal(declined.state, 'declined');
+    await a.getByText('Group declined.', { exact: true }).waitFor();
+    await click(a, 'Back to Groups');
+    const [freshOak] = await open();
+    await click(b, 'Back to Groups');
+    await click(b, 'I have an invitation');
+    await click(b, 'My host');
+    const fresh = await answer(b, freshOak, true);
+    await collect(fresh);
+    await a.getByText('1 of 2 approved', { exact: true }).waitFor();
+    const cancelled = a.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/visit-contacts' &&
+        r.request().postDataJSON().op === 'cancelReview',
+    );
+    await click(a, 'Back to Groups');
+    assert.ok((await cancelled).ok());
+    assert.ok(active);
+    const stale = await host.request({
+      op: 'collectReview',
+      review: active,
+      reply: fresh,
+    });
+    assert.equal(stale.status, 410);
+    // Simulate returning to the owner window after the five-minute deadline.
+    await open();
+    await a.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 301000;
+    });
+    await a
+      .getByText('Review ended. Ask for new invitations.', { exact: true })
+      .waitFor({ timeout: 7000 });
+    const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
+    assert.equal(codesAfterExpiry, 0);
+    let attempts = 0;
+    for (const p of pages) attempts += await p.evaluate(() => window.attempts);
+    assert.equal(attempts, 0);
+    assert.deepEqual(errors, []);
+    t.diagnostic(
+      'VISIT_REVIEW ' +
+        JSON.stringify({
+          homes: pages.length,
+          approvals: accepted.approved,
+          declined: declined.state === 'declined',
+          codesAfterExpiry,
+          cancelled: stale.status,
+          attempts,
+        }),
+    );
   },
 );

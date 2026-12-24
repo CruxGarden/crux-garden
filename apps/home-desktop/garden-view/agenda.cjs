@@ -329,7 +329,10 @@ function createAgenda({ db, profile, now = Date.now }) {
   // Remember the instant independently of item IDs and dismissal.
   const played = new Set();
   let dueOnOpen;
-  async function execute(input, allowed, onCommit) {
+  async function execute(
+    input,
+    { allowed = () => true, onCommit, closing = false },
+  ) {
     check(allowed(), 'Calendar access ended.');
     check(
       input &&
@@ -370,9 +373,15 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
-    // Read before the first tick advances anything. After a clock rollback
-    // a delivery from the last session can cross its deadline again on quit.
-    dueOnOpen ??= new Set(state.items.filter((s) => s.due).map((s) => s.id));
+    // The OS may already have alerted while Home was closed, leaving
+    // those deliveries pending on disk. Remember what was due at the
+    // first read before a clock rollback can cross the same times again.
+    // A shutdown-only read must still recover deadlines during the drain.
+    dueOnOpen ??= new Set(
+      state.items
+        .filter((s) => s.due || (!closing && s.at <= stamp))
+        .map((s) => s.id),
+    );
     if (input.op === 'chime') {
       const { deadlines } = input;
       check(
@@ -476,16 +485,19 @@ function createAgenda({ db, profile, now = Date.now }) {
   }
   // Concurrent timer and button calls on the same owner must not race.
   let tail = Promise.resolve();
-  function run(input, allowed = () => true, onCommit) {
-    const result = tail.then(() => execute(input, allowed, onCommit));
+  function enqueue(input, options) {
+    const result = tail.then(() => execute(input, options));
     tail = result.catch(() => {});
     return result;
+  }
+  function run(input, allowed, onCommit) {
+    return enqueue(input, { allowed, onCommit });
   }
   // Private owner shutdown only. The last read can mark a reminder due
   // while listeners close or writes drain. Preserve that delivery unless
   // an active client already claimed it. Never replay an earlier reminder.
   async function quitDeadlines(requestedAt) {
-    const { items } = await run({ op: 'tick' });
+    const { items } = await enqueue({ op: 'tick' }, { closing: true });
     const current = now();
     const since =
       time(requestedAt) &&

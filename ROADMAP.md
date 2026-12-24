@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Group review](apps/home-desktop/README.md#review-a-group-together).** Personal Homes can compare one list and approve or decline signed invitations with private copy and paste. Approval ends with a result for the organizer. Group calling still runs in isolation. Fixed a repeated reminder after a clock correction and restored the correct game when a different launcher has a pending installation.
+
 **December 24 · [Private groups](apps/home-desktop/README.md#groups).** Personal Home can remember a group of two to seven saved contacts and prepare a private visit with one member. Nobody is contacted automatically. Group calls remain in the isolated trial. The TV now remembers the Steam or Heroic game after browsing Home. Running desktop Calendar recovers a stalled refresh when focus changes.
 
 **December 24 · [Visit with a controller](apps/home-desktop/README.md#visit-family).** The focused personal Visit and the TV trial support the D-pad, Select and Back. Release buttons when you change screens. In the [isolated group trial](tools/home-runtime/family-room/README.md#share-a-file-with-one-person), two people on a Direct call can agree to share, then approve each file. A third participant stays out of the exchange. Group calls are still outside installed Home.
@@ -1754,6 +1756,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-7.** [Personal group review](docs/adr/0114-garden-visits.md#decision) covers explicit agreement on an alias list between independent Homes. Next, connect willing participants to the same private room with fresh, one-use admission after everyone approves. Bind each seat to the verified contact and check membership again. Keep shared displays, file offers, routes and media opt-in. Delivering invitations without copy and paste needs a private channel that keeps aliases off the meeting server. Verify actual internet and TV use separately. Other fixes cover [a pending installation during Resume](docs/adr/0112-tv-clients.md#decision) and [reminder deduplication across restart](docs/adr/0104-home-installation.md#calendar-handoff-validation).
 
 **December 24 · AC-garden-visits-6.** [Local groups](docs/adr/0114-garden-visits.md#decision) are available to the personal owner in the bundled web client. Next, introduce each saved member privately and require each owner's approval for the same group before admitting anyone. Keep individual route, microphone, camera and file approvals separate. The [ring trial](tools/home-runtime/family-room/README.md#ring-a-saved-group) uses synthetic identities. Separate TVs and real household networks remain open. See [TV resume](docs/adr/0112-tv-clients.md#decision) and [desktop Calendar](docs/adr/0104-home-installation.md#calendar-handoff-validation) for the other fixes.
 

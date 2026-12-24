@@ -2972,13 +2972,19 @@ Item {
                     {tag:"Steam game removed",index:3,removed:true},
                     {tag:"Steam to Heroic",index:3,switchClient:true},
                     {tag:"Heroic installing",index:3,pending:true},
+                    {tag:"Steam after Heroic finished",index:3,pending:true,backToGame:true},
+                    {tag:"Steam game removed during Heroic setup",index:3,pending:true,backToGame:true,removed:true},
+                    {tag:"Steam while Heroic installs",index:3,pending:true,backToGame:true,installing:true},
+                    {tag:"Steam removed and readded",index:3,pending:true,backToGame:true,replaced:true},
+                    {tag:"Heroic launched first",index:3,pending:true,backToGame:true,otherLaunch:true},
                     {tag:"Heroic crash",index:2,crash:true}]
         }
         function test_tvReopenGame(data) {
             const session=root.appHandoff
             root.installed=[{id:"1",title:"Oak",installed:true},{id:"8",title:"Fir",installed:true}]
+            if (data.pending) session.installingClient="heroic"
             tv()
-            if (data.pending) { session.installingClient="heroic"; panel.choose(2) }
+            if (data.pending) panel.choose(2)
             panel.choose(data.index)
             const client=panel.client
             keyClick(Qt.Key_Right)
@@ -3007,13 +3013,35 @@ Item {
             keyClick(Qt.Key_Select)
             compare(session.resumptions,1)
             root.active=false
-            if (data.pending) session.finishInstall(true)
+            if (data.pending && !data.installing) session.finishInstall(true)
             session.exitClient(!data.crash)
             root.active=true
             focused("companion_"+(data.pending ? "heroic" : client))
             compare(panel.runningGameId,"")
             compare(root.requests,1)
             compare(session.launches,1)
+            if (data.replaced) {
+                const original=root.gardenNavPartners
+                try {
+                    root.gardenNavPartners={games:original.games.filter(id=>id!=="steam")}
+                    focused("companion_heroic")
+                } finally { root.gardenNavPartners=original }
+                focused("companion_heroic")
+            }
+            if (data.otherLaunch) {
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Select)
+                compare(session.runningClient,"heroic")
+                session.exitClient()
+                focused("companionOpen")
+                keyClick(Qt.Key_Left)
+                focused("companion_heroic")
+            }
+            if (data.backToGame) {
+                keyClick(Qt.Key_Down)
+                focused("companion_steam")
+                if (data.installing) compare(session.installingClient,"heroic")
+            }
             if (data.switchClient) {
                 keyClick(Qt.Key_Up)
                 focused("companion_heroic")
@@ -3028,12 +3056,22 @@ Item {
             tryCompare(session,"status","ready")
             wait(0)
             const games=control("tvGames")
-            compare(games.currentIndex,data.removed ? -1 : data.switchClient || data.pending ? 0 : 2)
+            const restore=data.backToGame ? !data.replaced && !data.otherLaunch : !data.switchClient && !data.pending
+            compare(games.currentIndex,data.removed ? -1 : restore ? 2 : 0)
             if (data.removed) {
                 focused("companionStatus")
                 keyClick(Qt.Key_Select)
             } else focused("tvGames")
-            compare(session.launches,1)
+            compare(session.launches,data.otherLaunch ? 2 : 1)
+            if (data.installing) {
+                keyClick(Qt.Key_Back)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tv()
+                focused("companion_heroic")
+                verify(panel.installing)
+                session.finishInstall(true)
+            }
         }
         function test_tvResumeAcrossShelves() {
             const session=root.appHandoff

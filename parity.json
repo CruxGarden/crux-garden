@@ -88,7 +88,7 @@
       "feature": "garden-visits",
       "level": "ui",
       "target": "web",
-      "environment": "Two separate Home services and Chromium contexts using synthetic cameras and microphones",
+      "environment": "Two or three isolated Home services and Chromium profiles with synthetic media",
       "command": ["node", "tools/parity/garden-visits.cjs"]
     },
     {

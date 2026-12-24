@@ -56,7 +56,7 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     }
     return groups;
   }
-  function resolve(ids) {
+  function resolve(ids, project = ({ id, name }) => ({ id, name })) {
     const members = [];
     const peers = new Set();
     for (const id of ids) {
@@ -65,7 +65,7 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
       // The same contact card under two labels still represents one peer.
       if (typeof item.peer !== 'string' || peers.has(item.peer)) return [400];
       peers.add(item.peer);
-      members.push({ id, name: item.name });
+      members.push(project(item));
     }
     return [200, members];
   }
@@ -116,7 +116,15 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     for (const group of records({ skipDamaged: true }))
       if (group.members.includes(contact)) remove(group.id);
   }
-  return { command, forget };
+  // Service-internal only. Resolve the exact saved order before signing
+  // a review and again before counting any reply.
+  function roster(id) {
+    const group = lookup(id);
+    if (!group) return;
+    const [, contacts] = resolve(group.members, (item) => item);
+    return contacts;
+  }
+  return { command, forget, roster };
 }
 
 module.exports = { visitGroups };

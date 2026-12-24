@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -81,11 +81,14 @@ const link = [...result.stdout.matchAll(/^# VISIT_LINK (.+)$/gm)];
 if (link.length !== 1) throw Error('Missing one-time TV link result');
 const groups = [...result.stdout.matchAll(/^# VISIT_GROUPS (.+)$/gm)];
 if (groups.length !== 1) throw Error('Missing private group result');
+const review = [...result.stdout.matchAll(/^# VISIT_REVIEW (.+)$/gm)];
+if (review.length !== 1) throw Error('Missing private group review result');
 process.stdout.write(
   JSON.stringify({
     direct: JSON.parse(samples[0][1]),
     'saved-display': JSON.parse(screen[0][1]),
     'tv-link': JSON.parse(link[0][1]),
     groups: JSON.parse(groups[0][1]),
+    review: JSON.parse(review[0][1]),
   }),
 );

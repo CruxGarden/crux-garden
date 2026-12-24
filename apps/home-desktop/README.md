@@ -82,6 +82,17 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 
 **Remove** deletes just the group. Forgetting a contact removes every group that includes them. Groups stay on this computer and are excluded from backups.
 
+### Review a group together
+
+Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. This checks agreement on who is in the group. It ends with a result on the organizer’s screen. It won’t ring a TV or start a call.
+
+1. **Organizer** — Choose **Visit → Groups → Review group**. Give everyone a different alias, including yourself. Approve sharing these names and choose **Create invitations**. Send each person only their own code through a private channel. **Anyone who sees a code can read the aliases.**
+2. **Guests** — Under **Visit → Groups**, choose **I have an invitation**. Pick the organizer, paste your code and select **Check invitation**.
+3. **Everyone** — Compare all names, your assigned places and the nine digits together over a separate trusted channel. If anything differs, decline. Otherwise each guest confirms the comparison and selects **Approve group**.
+4. **Guests** — Send the reply code privately to the organizer, including when declining. **Organizer** — Paste each reply and select **Check reply**. A decline ends the review as soon as you check it.
+
+Keep the organizer’s window open. Invitations expire after five minutes. To stop early choose **Back to Groups**. Messages already sent stay with their recipients. Start again with fresh codes if needed.
+
 ### Meet now
 
 After a first visit, two saved contacts can skip copying codes if both personal Homes use the same private [family meeting server](../../tools/parity/README.md#family-meeting-server). You can always exchange codes manually instead.

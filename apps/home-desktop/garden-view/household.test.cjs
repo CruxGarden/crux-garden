@@ -1438,6 +1438,45 @@ test('opted-in shutdown keeps deadlines crossed during the final drain exactly o
   ]);
 });
 
+test('reopening after a quit alert cannot export that same timer after a clock rollback', async (t) => {
+  const at = Date.UTC(2026, 11, 24, 9);
+  let clock = at - 60000;
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => clock }),
+  );
+  const { native, restart, quit } = await fixture(t);
+  const slots = (...offsets) => offsets.map((seconds) => at / 1000 + seconds);
+  await native('agenda', { op: 'timer', seconds: 60, nonce: '1234567890123-1' });
+  for (const offset of [1000, 3000, 9000])
+    await native('agenda', { op: 'add', title: 'Private', kind: 'reminder', at: at + offset });
+  assert.deepEqual(await quit(true, clock), slots(0, 1, 3, 9));
+
+  // The OS can deliver the first two slots without changing the saved
+  // schedule. Home learns that they are due on its first ordinary read.
+  clock = at + 1000;
+  await restart();
+  assert.equal((await native('agenda', { op: 'tick' })).count, 2);
+  const { due } = await native('agenda', list);
+  const { id, occurrence } = due.find((item) => item.at === at + 1000);
+  await native('agenda', { op: 'snooze', id, occurrence, at: at + 4000 });
+
+  // After a clock correction the next shutdown crosses the old timer,
+  // a new reminder and the snooze. Keep both fresh deliveries and the
+  // future slot. The earlier timer must stay in Calendar without replay.
+  clock = at - 1000;
+  assert.equal((await native('agenda', { op: 'tick' })).count, 1);
+  const cutoff = clock;
+  clock = at + 4500;
+  assert.deepEqual(await quit(true, cutoff), slots(3, 4, 9));
+  await restart();
+  assert.deepEqual(
+    (await native('agenda', list)).due.map((item) => item.at),
+    [at, at + 3000, at + 4000],
+  );
+});
+
 test('private pipe returns only the requested alarm instants at EOF', async t => {
   const {native,quit,dir}=await fixture(t);
   const at=Date.now()+3600000;

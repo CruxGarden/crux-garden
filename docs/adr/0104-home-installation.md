@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 24 · Restart after a closed-app reminder.** The OS can alert without updating Home’s SQLite record. [Calendar](../../apps/home-desktop/garden-view/agenda.cjs) remembers items already due at the first regular read so a later clock correction and exit cannot export those deliveries again. Preserve the original due item, new deadlines and snoozes. An initial read during shutdown still captures deadlines crossed while closing. See the [restart tests](../../apps/home-desktop/garden-view/household.test.cjs).
+
 **December 24 · A change before focus loss.** With timer sounds enabled, a change can start a Calendar refresh just before switching away. If the list stalls for five seconds, [Home](../../apps/home-desktop/garden-view/Household.qml) retries once, reading deadlines only while hidden. Preserve writes and ignore stale replies. [Tests](../../apps/home-desktop/tests/tst_household.qml) require a pending timer before a chime. A timer already due on first discovery stays silent. This check requires a running Home.
 
 **December 23 · Relaunch after a clock change.** The [owner](../../apps/home-desktop/garden-view/agenda.cjs) remembers which reminders were due on the first read. Crossing an old deadline again while quitting must not create another system wakeup. Committing a snooze or reschedule with a new pending occurrence clears that exclusion. See the [persisted schedule check](../../apps/home-desktop/garden-view/household.test.cjs).
