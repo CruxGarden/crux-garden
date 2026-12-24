@@ -32,6 +32,7 @@ const replies = [
   'ending',
   'reviewAudio',
   'reviewVideo',
+  'waitingControls',
   'decliningCall',
 ];
 const actions = [
@@ -208,7 +209,10 @@ function privateScreen(test = false, otherBusy = () => false) {
   }
   function live(entry) {
     if (!entry || entry !== current) return false;
-    if (entry.key ? !entry.call.active() : entry.until() || entry.absent()) {
+    if (
+      entry.handoff?.remote() ||
+      (entry.key ? !entry.call.active() : entry.until() || entry.absent())
+    ) {
       close(entry);
       return false;
     }
@@ -245,7 +249,20 @@ function privateScreen(test = false, otherBusy = () => false) {
           listen(
             socket,
             (word) => {
-              if (!live(entry) || !entry.key) return stop();
+              if (!live(entry)) return stop();
+              // Only a reply to a poll may advance the shared display. Always
+              // show the waiting stage, even if approval beat the first poll.
+              if (entry.handoff) {
+                if (word !== 'poll') return stop();
+                if (!entry.key || !entry.handoff.shown) {
+                  entry.handoff.shown = true;
+                  entry.handoff.remote = deadline(8000);
+                  socket.write('waitingControls\n');
+                  return;
+                }
+                entry.handoff = undefined;
+              }
+              if (!entry.key) return stop();
               if (word === 'watch' && entry.controls && !entry.watch) {
                 entry.watch = true;
                 return;
@@ -353,6 +370,10 @@ function privateScreen(test = false, otherBusy = () => false) {
         close(e);
         return [200, { state: 'closed' }];
       }
+      if (action === 'sync' && size === 3 && e.handoff && !e.key) {
+        e.absent = deadline(8000);
+        return [200, { state: 'waitingControls' }];
+      }
       if (e.approved) return [409];
       if (action === 'sync' && size === 3) {
         e.absent = deadline(8000);
@@ -375,7 +396,7 @@ function privateScreen(test = false, otherBusy = () => false) {
         (packet) => {
           if (!packet.offer) return close(e);
           e.key = packet.key;
-          e.socket.write(packet.stage + '\n');
+          if (!e.handoff) e.socket.write(packet.stage + '\n');
         },
         otherBusy,
         8000,
@@ -389,6 +410,37 @@ function privateScreen(test = false, otherBusy = () => false) {
       (e.key && (action === 'start' || modes.includes(action)))
     )
       return [409];
+    if (
+      e.handoff &&
+      !e.key &&
+      (op !== 'tvControl' ||
+        action !== 'start' ||
+        (input.video && !e.handoff.video))
+    )
+      return [409];
+    if (
+      op === 'tvRequest' &&
+      (action === 'keepAudio' || action === 'keepVideo')
+    ) {
+      const video = action === 'keepVideo';
+      const result = e.call.owner(
+        {
+          ...input,
+          op: 'callRequest',
+          action: video ? 'confirmVideo' : 'confirmAudio',
+        },
+        true,
+      );
+      if (result[0] !== 200) return result;
+      // Retain only the verified socket. Neither the original request ID
+      // nor the old display grant can control this call.
+      e.key = undefined;
+      e.id = randomBytes(16).toString('hex');
+      e.handoff = { video, remote: deadline(8000), shown: false };
+      e.until = deadline(60000);
+      e.absent = deadline(8000);
+      return [200, { state: 'confirmed', nextId: e.id }];
+    }
     const result = e.call.owner({
       ...input,
       op: op === 'tvRequest' ? 'callRequest' : 'callDisplay',
@@ -420,7 +472,14 @@ function privateScreen(test = false, otherBusy = () => false) {
   // attached here cannot subsequently be used as a call controller.
   function attach(id, stage, active, action) {
     const e = current;
-    if (!live(e) || e.id !== id || !e.approved || e.key || otherBusy())
+    if (
+      !live(e) ||
+      e.id !== id ||
+      !e.approved ||
+      e.key ||
+      e.handoff ||
+      otherBusy()
+    )
       return false;
     e.key = randomBytes(16).toString('hex');
     let absent = deadline(8000);
@@ -551,6 +610,7 @@ function television(notify, display, test = false) {
           e.controls = ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(
             stage,
           );
+          e.stage = stage;
           e.video = stage.endsWith('Video');
           e.until = deadline(8000);
           socket.setTimeout(8000, stop);
@@ -603,6 +663,31 @@ function television(notify, display, test = false) {
             return;
           }
           if (!e.pending || !replies.includes(stage)) return stop();
+          if (stage === 'waitingControls') {
+            if (
+              e.pending !== 'poll' ||
+              !['reviewAudio', 'reviewVideo', 'waitingControls'].includes(
+                e.stage,
+              )
+            )
+              return stop();
+            if (e.stage !== 'waitingControls')
+              e.canVideo = e.stage === 'reviewVideo';
+          } else if (e.stage === 'waitingControls') {
+            if (
+              e.pending !== 'poll' ||
+              !['live', 'muted', 'liveVideo', 'mutedVideo'].includes(stage) ||
+              (stage.endsWith('Video') && !e.canVideo)
+            )
+              return stop();
+            e.controls = true;
+            e.video = stage.endsWith('Video');
+          } else if (
+            !e.controls &&
+            ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(stage)
+          )
+            return stop();
+          e.stage = stage;
           if (!stage.endsWith('Video') && e.video) {
             e.video = false;
             if (e.frames)
@@ -632,7 +717,7 @@ function television(notify, display, test = false) {
       !actions.includes(action)
     )
       return close(e);
-    e.pending = true;
+    e.pending = action;
     e.socket.write(action + '\n');
   }
   return { link, control, close };

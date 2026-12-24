@@ -81,6 +81,8 @@ public:
 
         const bool stageChanged=phase!=next;
         const bool notify=busy() || stageChanged;
+        // Keep the reviewed media limit across repeated waiting polls.
+        if (stageChanged) waitingForVideo=next=="waitingControls" && phase=="reviewVideo";
         phase=next;
         pending.clear();
         if (!queued.isEmpty()) {
@@ -120,6 +122,7 @@ private:
     QElapsedTimer elapsed;
     qint64 until=0;
     QString key,phase="closed",pending,queued;
+    bool waitingForVideo=false;
     QList<QByteArray> retired;
 
     // Ignore delayed duplicate offers without keeping old grant credentials.
@@ -154,6 +157,9 @@ private:
     bool validReply(const QString &next) const {
         if (pending=="poll") {
             if (next==phase) return true;
+            // Request approval alone never permits a live call action.
+            if (phase=="reviewAudio" || phase=="reviewVideo") return next=="waitingControls";
+            if (phase=="waitingControls") return audioStage(next) || (waitingForVideo && videoStage(next));
             // The owner may toggle mute while switching to audio. Once the
             // switch is acknowledged, this grant can never return to video.
             if (videoStage(phase)) return callStage(next);
@@ -201,6 +207,7 @@ private:
         retire(id);
         timer.stop();
         phase="closed";
+        waitingForVideo=false;
         key.clear();
         queued.clear();
         pending.clear();

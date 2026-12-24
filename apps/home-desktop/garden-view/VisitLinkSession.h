@@ -55,12 +55,19 @@ public:
     QObject* preview() { return &local; }
     QString cameraState() const { return cameraPhase; }
     QString cameraDigits() const { return cameraCode; }
-    void downgrade() {
-        videoAllowed=false;
-        stopCamera();
+    // Only native, validated display transitions reach this method. A
+    // request can become a call once. Audio cannot upgrade on this link.
+    void displayChanged(const QString &stage) {
+        if (!linked()) return;
+        if (controls==Pending && stage=="waitingControls") controls=Waiting;
+        else if (controls==Waiting) controls=controlsFor(stage);
+        else if (controls==Video && stage!="mutingVideo" && controlsFor(stage)!=Video) {
+            controls=Audio;
+            stopCamera();
+        }
     }
     Q_INVOKABLE void requestCamera() {
-        if (!linked() || !watching || !started || !videoAllowed || !cameraPhase.isEmpty() ||
+        if (!linked() || !watching || !started || controls!=Video || !cameraPhase.isEmpty() ||
             (!micPhase.isEmpty() && micPhase!="live") || !post) return;
         if (!recent() || !post({{"id",id},{"action","requestCamera"}})) return cancel();
         cameraPhase="waiting";
@@ -71,13 +78,13 @@ public:
     // A verified request authorizes a private preview only. The camera
     // cannot send until another local choice after seeing the framing.
     Q_INVOKABLE void previewCamera() {
-        if (!linked() || !videoAllowed || cameraPhase!="compare" || cameraCode.isEmpty()) return;
+        if (!linked() || controls!=Video || cameraPhase!="compare" || cameraCode.isEmpty()) return;
         if (!cameraChoice() || !recent() || !local.sink()) return cancel();
         cameraCode.clear();
         cameraPhase="preview";
         auto frame=[this,attempt=id](const QByteArray &bytes) {
             if (id!=attempt || !camera->active()) return;
-            if (!linked() || !videoAllowed || !recent() || !cameraHeartbeat.isActive()) return cancel();
+            if (!linked() || controls!=Video || !recent() || !cameraHeartbeat.isActive()) return cancel();
             const auto data=QString::fromLatin1(bytes.toBase64());
             if (cameraPhase=="preview") {
                 if (!cameraChoice()) return cancel();
@@ -95,7 +102,7 @@ public:
         emit changed();
     }
     Q_INVOKABLE void shareCamera() {
-        if (!linked() || !videoAllowed || cameraPhase!="preview" || !local.active()) return;
+        if (!linked() || controls!=Video || cameraPhase!="preview" || !local.active()) return;
         if (!cameraChoice() || !recent() || !cameraHeartbeat.isActive() || !camera->active()) return cancel();
         camera->discardPreview();
         cameraExpiry.stop();
@@ -146,7 +153,7 @@ public:
     bool requested() const { return watching; }
     bool receiving() const { return started; }
     Q_INVOKABLE void watch() {
-        if (!linked() || watching || !post) return;
+        if (!linked() || (controls!=Audio && controls!=Video) || watching || !post) return;
         if (!post({{"id",id},{"action","watch"}})) return cancel();
         watching=true;
         emit changed();
@@ -160,7 +167,7 @@ public:
         micExpiry.stop();
         heartbeat.stop();
         clearCamera();
-        videoAllowed=false;
+        controls=Pending;
         micPhase.clear();
         comparison.clear();
         lastFrame=0;
@@ -182,13 +189,13 @@ public:
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
         reset();
     }
-    void receive(const QJsonObject &packet,bool display,bool videoCall=false) {
+    void receive(const QJsonObject &packet,bool display,const QString &stage={}) {
         if (id.isEmpty() || packet.value("id").toString()!=id) return;
         const auto next=packet.value("state").toString();
         if (next=="compareCamera") {
             const auto value=packet.value("code").toString();
             static const QRegularExpression digitsOnly("^[0-9]{8}$");
-            if (!linked() || !watching || !display || !videoAllowed || cameraPhase!="waiting" ||
+            if (!linked() || !watching || !display || controls!=Video || cameraPhase!="waiting" ||
                 !cameraChoice() || packet.size()!=3 || value.size()!=8 || !digitsOnly.match(value).hasMatch())
                 return cancel();
             cameraCode=value;
@@ -233,7 +240,7 @@ public:
             if (value.size()!=8 || !format.match(value).hasMatch()) return cancel();
             digits=value;
         } else if (phase=="compare" && next=="ready" && display) {
-            videoAllowed=videoCall;
+            controls=controlsFor(stage);
             digits.clear();
         } else return cancel();
         phase=next;
@@ -242,6 +249,13 @@ public:
 signals:
     void changed();
 private:
+    enum Controls { Pending, Waiting, Audio, Video };
+    static Controls controlsFor(const QString &stage) {
+        if (stage=="liveVideo" || stage=="mutedVideo") return Video;
+        if (stage=="live" || stage=="muted") return Audio;
+        if (stage=="waitingControls") return Waiting;
+        return Pending;
+    }
     void clearCamera() {
         camera->stop();
         cameraExpiry.stop();
@@ -277,7 +291,7 @@ private:
     QTimer micExpiry,heartbeat;
     std::unique_ptr<VisitMicrophone> mic;
     VisitPlayback output,local;
-    bool videoAllowed=false;
+    Controls controls=Pending;
     QString cameraPhase,cameraCode;
     qint64 cameraRequestedAt=0;
     QTimer cameraExpiry,cameraHeartbeat;

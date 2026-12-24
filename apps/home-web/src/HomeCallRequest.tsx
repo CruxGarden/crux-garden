@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { releaseTV, waitForTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 
@@ -15,15 +16,20 @@ export function HomeCallRequest({
   decline,
 }: {
   token: string;
-  approve: (kind: Kind) => void;
+  approve: (
+    kind: Kind,
+    nextId: string | undefined,
+    startWaiting: typeof waitForTV,
+  ) => boolean;
   incoming?: Incoming;
   decline: () => void;
 }) {
   const [tv, setTV] = useState(false);
+  const [keep, setKeep] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const lease = useRef<{
     stop: () => void;
-    confirm: (kind: Kind) => void;
+    confirm: (kind: Kind, keep: boolean) => void;
   } | null>(null);
   useLayoutEffect(() => {
     const leave = () => lease.current?.stop();
@@ -37,6 +43,7 @@ export function HomeCallRequest({
   function start(linked?: string) {
     if (lease.current) return;
     setTV(!!linked);
+    setKeep(false);
     const id = linked || crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
@@ -50,12 +57,13 @@ export function HomeCallRequest({
       id,
       action,
     });
-    function stop(next: Phase = 'idle') {
+    function stop(next: Phase = 'idle', retired = false) {
       if (signal.aborted) return;
       controller.abort();
       window.clearTimeout(timer);
       lease.current = null;
       setPhase(next);
+      if (retired) return;
       void contactRequest(
         token,
         packet('stop'),
@@ -65,25 +73,51 @@ export function HomeCallRequest({
     let choice: Kind | undefined;
     let confirming = false;
     async function step(
-      action: 'start' | Incoming | 'sync' | 'confirmAudio' | 'confirmVideo',
+      action:
+        | 'start'
+        | Incoming
+        | 'sync'
+        | 'confirmAudio'
+        | 'confirmVideo'
+        | 'keepAudio'
+        | 'keepVideo',
     ) {
-      const approval = action === 'confirmAudio' || action === 'confirmVideo';
+      const keeping = action === 'keepAudio' || action === 'keepVideo';
+      const approval =
+        keeping || action === 'confirmAudio' || action === 'confirmVideo';
       if (signal.aborted) return;
       if (expired()) return stop('lost');
       const sent = performance.now();
+      let unclaimed: string | undefined;
       try {
-        const { state } = await contactRequest<{ state: string }>(
+        // Let a sent keep request report its new ID even after cancellation
+        // so the waiting link can be revoked without starting a call.
+        const timeout = AbortSignal.timeout(4000);
+        const { state, nextId } = await contactRequest<{
+          state: string;
+          nextId?: string;
+        }>(
           token,
           packet(action),
-          AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+          keeping ? timeout : AbortSignal.any([signal, timeout]),
         );
+        if (keeping) {
+          if (
+            typeof nextId !== 'string' ||
+            !/^[0-9a-f]{32}$/.test(nextId) ||
+            nextId === id
+          )
+            throw Error();
+          unclaimed = nextId;
+        }
         // A poll can finish while the owner consumes the grant.
         if (signal.aborted || confirming !== approval) return;
         if (expired() || performance.now() - sent >= 4000) throw Error();
         if (approval) {
-          if (!choice || state !== 'confirmed') throw Error();
-          stop();
-          approve(choice);
+          if (!choice || state !== 'confirmed' || (keeping && document.hidden))
+            throw Error();
+          stop('idle', keeping);
+          if (approve(choice, unclaimed, waitForTV)) unclaimed = undefined;
           return;
         }
         if (incoming && state === 'declined' && !choice) {
@@ -104,16 +138,28 @@ export function HomeCallRequest({
         timer = window.setTimeout(() => void step('sync'), 400);
       } catch {
         if (confirming === approval) stop('lost');
+      } finally {
+        if (unclaimed) releaseTV(token, unclaimed);
       }
     }
     lease.current = {
       stop,
-      confirm(kind) {
+      confirm(kind, keep) {
         if (signal.aborted || confirming || kind !== choice) return;
         confirming = true;
         window.clearTimeout(timer);
         setPhase('confirming');
-        void step(kind === 'audio' ? 'confirmAudio' : 'confirmVideo');
+        if (linked && keep) {
+          if (document.hidden) return stop('lost');
+          document.addEventListener(
+            'visibilitychange',
+            () => {
+              if (document.hidden) stop('lost');
+            },
+            { signal },
+          );
+          void step(kind === 'audio' ? 'keepAudio' : 'keepVideo');
+        } else void step(kind === 'audio' ? 'confirmAudio' : 'confirmVideo');
       },
     };
     setPhase('starting');
@@ -177,6 +223,16 @@ export function HomeCallRequest({
                       ? 'Open Apps → Visit family in Home to review the call.'
                       : 'Open Apps → Visit family in Home to choose audio or video.'}
           </p>
+          {tv && kind && (
+            <label>
+              <input
+                type="checkbox"
+                checked={keep}
+                onChange={(event) => setKeep(event.target.checked)}
+              />
+              Keep this TV linked for this call
+            </label>
+          )}
           <button type="button" onClick={() => lease.current?.stop()}>
             {incoming ? 'Stop review' : 'Cancel request'}
           </button>
@@ -184,7 +240,7 @@ export function HomeCallRequest({
             <button
               type="button"
               key={kind}
-              onClick={() => lease.current?.confirm(kind)}
+              onClick={() => lease.current?.confirm(kind, keep)}
             >
               {incoming
                 ? kind === 'audio'

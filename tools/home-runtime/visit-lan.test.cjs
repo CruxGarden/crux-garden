@@ -116,6 +116,123 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  async function hold(t, video = false) {
+    const screen = await fixture(t);
+    const { send, setup, offer } = screen;
+    const request = { op: 'tvRequest' };
+    const mode = video ? 'Video' : 'Audio';
+    await send('approve', { code: setup.code });
+    await send(video ? 'start' : 'incomingBoth', request);
+    const act = await offer(video ? 'chooseCall' : 'incomingBoth');
+    await send('keep' + mode, request, 409);
+    assert.equal(await act('request' + mode), 'review' + mode);
+    await send(video ? 'keepAudio' : 'keepVideo', request, 409);
+    await send('keep' + mode, { ...request, extra: true }, 400);
+    const { state, nextId: id } = await send('keep' + mode, request);
+    assert.equal(state, 'confirmed');
+    assert.match(id, /^[a-f0-9]{32}$/);
+    await send('keep' + mode, request, 410);
+    await send('stop', {}, 410);
+    await send('start', { ...request, id }, 409);
+    await send('start', { op: 'tvPlayback', id }, 403);
+    return {
+      ...screen,
+      act,
+      id,
+      control: { op: 'tvControl', id, muted: false, video },
+    };
+  }
+  test('keeping the same TV requires fresh controls, never upgrades an audio answer', async (t) => {
+    const { act, send, id, setup, tv, control, closed } = await hold(t);
+    assert.equal(await act('poll'), 'waitingControls');
+    assert.deepEqual(await send('sync', { id }), { state: 'waitingControls' });
+    tv.visitLink({ id: setup.id, action: 'watch' });
+    assert.equal(await act('poll'), 'waitingControls');
+    await send('start', { ...control, video: true }, 409);
+    assert.deepEqual(await send('start', control), { state: 'linked' });
+    assert.equal(await act('poll'), 'live');
+    assert.deepEqual(await send('sync', control), { state: 'linked' });
+    await send('start', { op: 'tvPlayback', id }, 403);
+    assert.equal(await act('mute'), 'muting');
+    assert.equal((await send('sync', control)).state, 'mute');
+    await send('stop', { id });
+    await closed();
+  });
+  test('even immediate controls approval shows the waiting state before video, playback stays off', async (t) => {
+    const { act, send, id, setup, tv, control, closed } = await hold(t, true);
+    await send('start', { ...control, muted: true });
+    assert.equal(await act('poll'), 'waitingControls');
+    assert.equal(await act('poll'), 'mutedVideo');
+    await send('start', { op: 'tvPlayback', id }, 403);
+    tv.visitLink({ id: setup.id, action: 'watch' });
+    await next(async () => (await send('sync', control)).watch);
+    await send('start', { op: 'tvPlayback', id });
+    await send('allowCamera', { op: 'tvPlayback', id }, 403);
+    await send('stop', { id });
+    await closed();
+  });
+  test('disconnecting a waiting TV cannot affect another call on the same screen', async (t) => {
+    const { act, send, id, control, enter, offer, closed } = await hold(
+      t,
+      true,
+    );
+    assert.equal(await act('poll'), 'waitingControls');
+    await send('stop', { id });
+    await closed();
+    const fresh = nonce();
+    const { address } = await send('start', { id: fresh, host });
+    const setup = await enter(address);
+    await next(
+      async () => (await send('sync', { id: fresh })).state === 'compare',
+    );
+    await send('approve', { id: fresh, code: setup.code });
+    await send('start', control, 410);
+    await send('stop', { id }, 410);
+    await send('start', { ...control, id: fresh, video: false });
+    const current = await offer('live');
+    await send('sync', control, 410);
+    assert.equal(await current('poll'), 'live');
+    await send('stop', { id: fresh });
+    await closed();
+  });
+  test('a TV cannot issue call commands while waiting for permission', async (t) => {
+    const { act, send, control } = await hold(t, true);
+    assert.equal(await act('poll'), 'waitingControls');
+    assert.equal(await act('end'), 'closed');
+    await send('start', control, 410);
+  });
+  test('Back cancels the waiting TV and blocks late controls', async (t) => {
+    const { act, send, control } = await hold(t);
+    assert.equal(await act('poll'), 'waitingControls');
+    assert.equal(await act('leave'), 'closed');
+    await next(async () => {
+      try {
+        await send('sync', { id: control.id }, 410);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    await send('start', control, 410);
+  });
+  for (const lost of ['owner', 'screen', 'neither'])
+    test(
+      'waiting TV expires when absent or after one minute, missing ' + lost,
+      async (t) => {
+        const { act, send, id, control, closed } = await hold(t);
+        let now = Date.now();
+        t.mock.method(Date, 'now', () => now);
+        for (let i = 0; i < (lost === 'neither' ? 8 : 1); ++i) {
+          now += 7000;
+          if (lost !== 'owner') await send('sync', { id });
+          if (lost !== 'screen')
+            assert.equal(await act('poll'), 'waitingControls');
+        }
+        now += 5000;
+        await send('start', control, 410);
+        await closed();
+      },
+    );
   test('camera approval is separate, video only and forwards just the latest fresh picture', async (t) => {
     const { setup, send, tv, offer, status, closed } = await fixture(t);
     const media = { op: 'tvPlayback' };

@@ -103,7 +103,7 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
-        wasCall=callControls
+        wasCall=callControls || stage==="waitingControls"
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
@@ -112,7 +112,7 @@ C.Popup {
     onCameraChanged: if (visible && opened) reset()
     onMicChanged: if (visible && opened) reset()
     onStageChanged: if (visible) {
-        if (stage!=="closed") wasCall=callControls
+        if (stage!=="closed") wasCall=callControls || stage==="waitingControls"
         reset()
     }
     onBusyChanged: if (visible && busy && !cancel.focus) reset()
@@ -305,6 +305,7 @@ C.Popup {
                         case "decliningCall": return "Declining call…"
                         case "reviewAudio": return "Audio call requested"
                         case "reviewVideo": return "Video call requested"
+                        case "waitingControls": return "Waiting for TV controls"
                         case "live": return "Call in progress"
                         case "liveVideo": return "Video call in progress"
                         case "mutedVideo": return "Video call · Microphone muted"
@@ -351,6 +352,7 @@ C.Popup {
                         case "decliningCall": return "Waiting for the computer to confirm."
                         case "reviewAudio":
                         case "reviewVideo": return "Waiting for the owner to approve on the computer. Press Back to withdraw."
+                        case "waitingControls": return "Only the computer can allow controls when the call connects. Back disconnects the TV without hanging up."
                         case "closed": return panel.wasCall ?
                             "The call may still be active. Check the browser on the computer." :
                             "Continue in Home on the computer."
@@ -451,6 +453,7 @@ C.Popup {
                 text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
+                     panel.stage==="waitingControls" ? "Disconnect TV" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }

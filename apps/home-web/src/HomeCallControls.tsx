@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { receiveCamera } from './visitCamera';
 import { receiveMicrophone } from './visitMicrophone';
 import { canSendPlayback, sendPlayback } from './visitPlayback';
+import type { WaitingTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 
@@ -9,6 +10,7 @@ import { contactRequest } from './VisitContacts';
 // An old response can neither affect a later call nor enable capture.
 export function HomeCallControls({
   token,
+  waiting,
   mic,
   remote,
   setOnTV,
@@ -17,6 +19,7 @@ export function HomeCallControls({
   apply,
 }: {
   token: string;
+  waiting?: WaitingTV;
   mic: MediaStreamTrack;
   remote: MediaStream;
   setOnTV: (playing: boolean) => void;
@@ -27,6 +30,7 @@ export function HomeCallControls({
   video: () => boolean;
   apply: (action: 'mute' | 'audio' | 'end') => void;
 }) {
+  const details = useRef<HTMLDetailsElement>(null);
   const [tv, setTV] = useState(false);
   const [phase, setPhase] = useState<'off' | 'starting' | 'linked' | 'lost'>(
     'off',
@@ -383,7 +387,31 @@ export function HomeCallControls({
           Stop TV playback
         </button>
       )}
-      <details>
+      {waiting && (
+        <div>
+          <p>
+            Let the linked TV mute you, turn off video or end this call.
+            Playback and TV devices need separate approval.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              if (release.current || mic.readyState !== 'live')
+                return waiting.stop();
+              const id = waiting.take();
+              if (!id) return;
+              if (details.current) details.current.open = true;
+              connect(id);
+            }}
+          >
+            Allow linked TV controls
+          </button>
+          <button type="button" onClick={waiting.stop}>
+            Disconnect TV
+          </button>
+        </div>
+      )}
+      <details ref={details} hidden={!!waiting}>
         <summary>
           {phase === 'linked' ? 'Home app controls on' : 'Home app controls'}
         </summary>

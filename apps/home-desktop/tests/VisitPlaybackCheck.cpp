@@ -235,7 +235,16 @@ int main(int argc,char **argv) {
     link.start("192.168.1.10:45678");
     const auto attempt=last.value("id");
     link.receive({{"id",attempt},{"state","compare"},{"code","00012345"}},false);
-    link.receive({{"id",attempt},{"state","ready"}},true,true);
+    link.receive({{"id",attempt},{"state","ready"}},true,"chooseCall");
+    link.displayChanged("reviewVideo");
+    link.watch();
+    CHECK(!link.requested());
+    link.displayChanged("waitingControls");
+    link.displayChanged("waitingControls");
+    link.watch();
+    CHECK(!link.requested());
+    link.displayChanged("liveVideo");
+    CHECK(!link.requested() && capture->opens==0 && lens->opens==0);
     QQuickView view;
     view.rootContext()->setContextProperty("testLink",&link);
     view.setSource(QUrl("qrc:/test/PlaybackScene.qml"));
@@ -309,6 +318,11 @@ int main(int argc,char **argv) {
     press(Qt::Key_Return);
     CHECK(link.cameraState()=="live" && waitFor([&]{return sentFrames>0;}));
     CHECK(last.value("action")=="camera" && capture->running);
+    link.displayChanged("mutingVideo");
+    link.displayChanged("mutedVideo");
+    CHECK(lens->running);
+    link.displayChanged("muted");
+    CHECK(!lens->running && capture->running && link.cameraState()=="stopped");
     press(Qt::Key_Back);
     CHECK(!capture->running && !lens->running);
     link.receive(compare,true);
@@ -325,7 +339,11 @@ int main(int argc,char **argv) {
     const auto retry=last.value("id");
     CHECK(retry!=attempt);
     link.receive({{"id",retry},{"state","compare"},{"code","00012345"}},false);
-    link.receive({{"id",retry},{"state","ready"}},true);
+    link.receive({{"id",retry},{"state","ready"}},true,"incomingBoth");
+    link.displayChanged("reviewAudio");
+    link.displayChanged("waitingControls");
+    link.displayChanged("muted");
+    link.displayChanged("liveVideo"); // A late stage cannot upgrade this link.
     link.watch();
     auto fresh=msg;
     fresh.insert("id",retry);
@@ -349,7 +367,7 @@ int main(int argc,char **argv) {
     link.start("192.168.1.10:45678");
     const auto third=last.value("id");
     link.receive({{"id",third},{"state","compare"},{"code","00012345"}},false);
-    link.receive({{"id",third},{"state","ready"}},true,true);
+    link.receive({{"id",third},{"state","ready"}},true,"mutedVideo");
     link.watch();
     fresh.insert("id",third);
     fresh.insert("received",QDateTime::currentMSecsSinceEpoch());

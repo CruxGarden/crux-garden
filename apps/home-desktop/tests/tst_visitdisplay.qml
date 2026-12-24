@@ -90,7 +90,7 @@ Item {
         }
         function test_close_data() {
             return ["idle","prepared","asking","waiting","request","review","live","muting","muted",
-                    "chooseCall","reviewAudio","reviewVideo",
+                    "chooseCall","reviewAudio","reviewVideo","waitingControls",
                     "incomingAudio","incomingVideo","incomingBoth","decliningCall",
                     "liveVideo","mutingVideo","mutedVideo","switching","ending","closed","unknown"]
                 .map(stage=>({tag:stage}))
@@ -320,6 +320,51 @@ Item {
             keyClick(Qt.Key_Back)
             exited()
             compare(service.actions,["request"+data.tag])
+        }
+        function test_waitForControls_data() {
+            return ["Back","expired","dialog","window","pointer"].map(tag=>({tag}))
+        }
+        function test_waitForControls(data) {
+            display.link=link
+            show("reviewVideo")
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            service.stage="waitingControls"
+            focused("Status")
+            const text=item("Status").Accessible.name
+            verify(text.includes("Waiting for TV controls") && text.includes("computer"))
+            verify(text.includes("Back") && text.includes("without hanging up"))
+            verify(!item("Watch").visible && !item("End").visible && !item("Mute").visible)
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            compare(item("Close").text,"Disconnect TV")
+            if (data.tag!=="Back") {
+                const close=item("Close")
+                if (data.tag==="pointer") {
+                    waitForRendering(close)
+                    mousePress(close)
+                    verify(close.pressed)
+                } else if (data.tag==="dialog") {
+                    notice.open()
+                    tryCompare(notice,"activeFocus",true)
+                } else if (data.tag==="window") root.active=false
+                service.stage=data.tag==="expired" ? "closed" : "liveVideo"
+                if (data.tag==="pointer") mouseRelease(close)
+                else if (data.tag==="dialog") {
+                    verify(notice.activeFocus)
+                    notice.close()
+                } else if (data.tag==="window") root.active=true
+                focused("Status")
+                keyClick(Qt.Key_Select)
+                compare(service.exits,0)
+                if (data.tag==="expired") verify(item("Status").Accessible.name.includes("may still be active"))
+                else verify(item("Watch").visible && item("Mute").visible)
+            }
+            verify(!link.requested && !display.picture && !display.speaking && !display.sharing)
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,[])
         }
         function test_incomingCall_data() {
             const rows=[]
@@ -659,7 +704,7 @@ Item {
             return [{tag:"request",first:"Decline",second:"Ask"},{tag:"live",first:"Mute",second:"End"},
                     {tag:"chooseCall",first:"RequestAudio",second:"RequestVideo"},
                     {tag:"incomingBoth",first:"RequestAudio",second:"RequestVideo",third:"DeclineCall"},
-                    {tag:"mutedVideo",first:"Audio",second:"End"}]
+                    {tag:"mutedVideo",first:"Audio",second:"End"},{tag:"waitingControls",first:"Close"}]
         }
         function test_shortScreen(data) {
             const window=root.Window.window,w=window.width,h=window.height
@@ -689,6 +734,16 @@ Item {
                 }
                 for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
                 visible(data.first)
+                if (data.tag==="waitingControls") {
+                    service.stage="muted"
+                    focused("Status")
+                    tryCompare(view,"contentY",0)
+                    keyClick(Qt.Key_Select)
+                    compare(service.actions,[])
+                    keyClick(Qt.Key_Back)
+                    exited()
+                    return
+                }
                 keyClick(Qt.Key_Down)
                 visible(data.second)
                 if (data.third) { keyClick(Qt.Key_Down); visible(data.third) }

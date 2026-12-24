@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { HomeCallControls } from './HomeCallControls';
+import type { waitForTV, WaitingTV } from './waitingTV';
 import { HomeCallRequest } from './HomeCallRequest';
 import { CallScreen, openScreen, isOpen, type Display } from './CallScreen';
 declare const __TV_PROBE__: boolean;
@@ -26,6 +27,7 @@ type Call = {
   localReady?: boolean;
   remoteReady?: boolean;
   cameraLost?: boolean;
+  waiting?: WaitingTV;
 };
 
 function stop(stream?: MediaStream) {
@@ -103,6 +105,7 @@ export function PeerCall({
   const [onTV, setOnTV] = useState(false);
   const [remote, setRemote] = useState<MediaStream>();
   const attempts = useRef(0);
+  const renderedAttempt = attempts.current;
   const [focusedAttempt, focusAttempt] = useState<number>();
   const focused =
     call?.phase === 'connected' && (tv || focusedAttempt === call.attempt);
@@ -138,6 +141,7 @@ export function PeerCall({
     setPrepared(undefined);
     if (!active) return;
     show(null);
+    active.waiting?.stop();
     tvCamera.current?.();
     tvInput.current?.();
     window.clearTimeout(timeout.current);
@@ -165,6 +169,36 @@ export function PeerCall({
       phase: incomingId ? 'incoming' : 'outgoing',
     });
     timeout.current = window.setTimeout(() => finish('Call timed out.'), 60000);
+  }
+
+  // Follow this attempt across the outgoing and connecting call objects.
+  // A later call may have the same peer-supplied ID.
+  useLayoutEffect(() => () => current.current?.waiting?.stop(), [controlToken]);
+  function retainTV(nextId: string, startWaiting: typeof waitForTV) {
+    const active = current.current;
+    if (
+      !controlToken ||
+      !active ||
+      active.waiting ||
+      (active.phase !== 'outgoing' && active.phase !== 'connecting')
+    )
+      return false;
+    const { attempt } = active;
+    const waiting = startWaiting(
+      controlToken,
+      nextId,
+      () =>
+        current.current?.attempt === attempt && channel.readyState === 'open',
+      () => {
+        const latest = current.current;
+        if (latest?.waiting !== waiting) return;
+        delete latest.waiting;
+        setCall({ ...latest });
+      },
+    );
+    active.waiting = waiting;
+    setCall({ ...active });
+    return true;
   }
 
   function connect(active: Call) {
@@ -440,6 +474,15 @@ export function PeerCall({
             )}
           </div>
           <div className="call-actions">
+            {call.waiting && call.phase !== 'connected' && (
+              <button
+                type="button"
+                key="waiting-tv"
+                onClick={call.waiting.stop}
+              >
+                Disconnect TV
+              </button>
+            )}
             {mic && (
               <button
                 key={tvInput.current ? 'tv-input' : 'computer-input'}
@@ -510,6 +553,7 @@ export function PeerCall({
             <HomeCallControls
               key={call.attempt}
               token={controlToken}
+              waiting={call.waiting}
               mic={mic}
               remote={remote}
               setOnTV={setOnTV}
@@ -623,9 +667,13 @@ export function PeerCall({
                   )
                     finish('Call declined.', 'decline');
                 }}
-                approve={(kind) => {
-                  if (current.current !== call || channel.readyState !== 'open')
-                    return;
+                approve={(kind, nextId, startWaiting) => {
+                  if (
+                    current.current !== call ||
+                    channel.readyState !== 'open' ||
+                    attempts.current !== renderedAttempt
+                  )
+                    return false;
                   if (!call) ring(kind);
                   else if (
                     call.phase === 'incoming' &&
@@ -636,6 +684,8 @@ export function PeerCall({
                       call,
                       kind === 'audio' && call.kind === 'video',
                     );
+                  else return false;
+                  return !nextId || retainTV(nextId, startWaiting);
                 }}
               />
             )}

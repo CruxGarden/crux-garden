@@ -293,15 +293,23 @@ Give permission again for each call.
 2. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
 3. On the TV open **Apps → Visit family**. Use the arrows and OK or a keyboard to enter the address exactly as shown, including the colon and port. Choose **Connect**.
 4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or two minutes of waiting ends setup.
-5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. Each link covers only the step selected in the browser. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
+5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
-Press **Back** to stop using the remote. A call already in progress continues on the computer. To switch from ringing to requesting a call or to controlling a live call, link again. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
+Press **Back** to stop using the remote. A call already in progress continues on the computer. After ringing someone, link again to request a call. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
+
+### Keep the TV linked for one call
+
+1. Request audio or video with the TV remote. On the computer, check **Keep this TV linked for this call** before starting or answering. Leave it unchecked to disconnect the TV after your decision.
+2. Keep the page visible. When the call connects, choose **Allow linked TV controls** on the computer within one minute of your first approval. You can skip typing the address and digits again. This lets the TV mute you, switch to audio or hang up.
+3. To keep the call on the computer, choose **Disconnect TV** while waiting. You can also press **Back** on the TV. If the link expires, the call can continue. You can link again during the call.
+
+Sound, picture and devices each need separate choices. A new call always needs a new link.
 
 ### Play a call on the TV
 
 **Development preview for a call with one saved person.** Use a compatible Chromium browser on your personal Home computer. Anyone in the room will be able to hear the other person and see their video. Check with them first.
 
-1. Start or answer the call on the computer. During the call, open **Home app controls** and [link the TV](#link-a-crux-garden-tv-on-your-network). A link you used to ring someone ends before this step.
+1. If you already [allowed linked TV controls](#keep-the-tv-linked-for-one-call), go to step 2. Otherwise, during a call on the computer, open **Home app controls** and [link the TV](#link-a-crux-garden-tv-on-your-network).
 2. On the TV select **Play on this TV**. The TV waits for permission.
 3. On the computer choose **Play call on TV**. Keep the browser tab visible. The other person’s sound moves to the TV and their video appears there during a video call. The computer’s microphone stays in use until you explicitly switch. The TV receives no view of your desktop or messages.
 4. Press **Back** on the remote or choose **Stop TV playback** on the computer, even in **Focus call**. Sound returns to the computer and the TV disconnects. **End call** hangs up for both of you.

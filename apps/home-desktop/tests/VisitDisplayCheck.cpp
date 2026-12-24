@@ -32,7 +32,7 @@ int main(int argc,char **argv) {
     screen.start("192.168.1.20:45678");
     const auto third=last.value("id");
     screen.receive({{"id",third},{"state","compare"},{"code","12345678"}},false);
-    screen.receive({{"id",third},{"state","ready"}},true);
+    screen.receive({{"id",third},{"state","ready"}},true,"live");
     CHECK(screen.linked() && screen.code().isEmpty());
     screen.watch();
     CHECK(screen.requested() && !screen.receiving() && last.value("action")=="watch");
@@ -118,12 +118,14 @@ int main(int argc,char **argv) {
     session.leave();
     CHECK(take(a,"leave") && state("closed"));
 
-    // A request alone can never operate a call, even after a review.
+    // A reviewed request must wait for a separate control approval, on
+    // two distinct polls. The TV keeps the same private pipe key.
     for (const bool video:{false,true}) {
         const QString id=video ? a.left(31)+"1" : a.left(31)+"2";
         const QString action=video ? "requestVideo" : "requestAudio";
         const QString review=video ? "reviewVideo" : "reviewAudio";
         offer(id,review);
+        offer(id,"waitingControls");
         CHECK(state("closed"));
         offer(id,"chooseCall");
         CHECK(state("chooseCall"));
@@ -138,17 +140,51 @@ int main(int argc,char **argv) {
         CHECK(take(id,action));
         reply(id,video ? "reviewAudio" : "reviewVideo");
         reply(id,"live");
+        reply(id,"waitingControls");
         CHECK(state("chooseCall",true));
         reply(id,review);
+        reply(id,"waitingControls");
         CHECK(state(review));
         session.act(action);
         session.act("end");
         CHECK(sent.isEmpty() && take(id,"poll",2500));
         reply(id,"liveVideo");
+        reply(id,"live");
+        reply(id,"muted");
+        reply(id,"mutedVideo");
         reply(id,"chooseCall");
         offer(id,"live");
         CHECK(state(review));
         reply(id,review);
+        CHECK(take(id,"poll",2500));
+        reply(b,"waitingControls");
+        session.receive({{"key",id},{"stage","waitingControls"},{"offer",false}});
+        CHECK(state(review));
+        reply(id,"waitingControls");
+        reply(id,"live");
+        CHECK(state("waitingControls"));
+        CHECK(take(id,"poll",2500));
+        reply(id,"waitingControls");
+        CHECK(take(id,"poll",2500));
+        for (const auto *invalid:{"requestAudio","requestVideo","mute","audio","end","watch","poll"})
+            session.act(invalid);
+        offer(id,"live");
+        reply(b,"live");
+        for (const auto *invalid:{"reviewAudio","reviewVideo","incomingBoth","muting","ending"})
+            reply(id,invalid);
+        if (!video) {
+            reply(id,"liveVideo");
+            reply(id,"mutedVideo");
+        }
+        CHECK(state("waitingControls") && sent.isEmpty());
+        const QString approved=video ? "mutedVideo" : "live";
+        reply(id,approved);
+        CHECK(state(approved) && sent.isEmpty());
+        CHECK(take(id,"poll",2500));
+        reply(id,"waitingControls");
+        reply(id,review);
+        CHECK(state(approved));
+        reply(id,approved);
         if (video) reply(id,"closed");
         else {
             session.leave();
@@ -187,9 +223,22 @@ int main(int argc,char **argv) {
             session.act("declineCall");
             session.act("requestVideo");
             CHECK(state(next) && sent.isEmpty());
-            if (stage=="incomingBoth" && action=="declineCall") {
+            if (stage=="incomingBoth" && action!="declineCall") {
+                CHECK(take(id,"poll",2500));
+                reply(id,"waitingControls");
+                CHECK(state("waitingControls") && take(id,"poll",2500));
+                if (action=="requestAudio") {
+                    reply(id,"liveVideo");
+                    CHECK(state("waitingControls"));
+                    session.leave();
+                    CHECK(take(id,"leave"));
+                } else session.reset();
+                reply(id,"live");
+                CHECK(state("closed") && sent.isEmpty());
+            } else if (stage=="incomingBoth") {
                 CHECK(take(id,"poll",2500));
                 reply(id,"live");
+                reply(id,"waitingControls");
                 reply(id,"incomingBoth");
                 CHECK(state("decliningCall"));
                 reply(id,"decliningCall");

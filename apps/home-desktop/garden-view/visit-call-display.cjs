@@ -68,7 +68,7 @@ function callDisplay(offer, requestActive, lifetime) {
       current.pending === 'mute' ? 'muting' : current.muted ? 'muted' : 'live';
     return current.video ? mic + 'Video' : mic;
   }
-  function owner(input) {
+  function owner(input, retainSocket = false) {
     if (!offer) return [403];
     const { id, action, muted, video } = input;
     const request = input.op === 'callRequest';
@@ -124,7 +124,8 @@ function callDisplay(offer, requestActive, lifetime) {
         const expected =
           action === 'confirmAudio' ? 'requestAudio' : 'requestVideo';
         if (current.pending !== expected) return [409];
-        close();
+        // Always retire the request, even when the caller keeps its transport.
+        close(!retainSocket);
         return [200, { state: 'confirmed' }];
       }
       // A downgrade is permanent. Never let stale state enable another route.
