@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
+
 **December 24 · [Private files between guests](apps/home-desktop/README.md#share-privately-during-group-chat).** Two guests in a group can select each other and share a file privately in their personal Home browsers. Both need a saved contact with Meet now. The organizer receives neither files nor filenames. TV games now recover from a missing launcher and iPhone distinguishes a changed light from lost access. Isolated checks only. No release.
 
 **December 24 · [Family passes for groups](apps/home-desktop/README.md#family-passes-for-groups).** Each personal Home can choose its own private pass instead of typing relay credentials. Three isolated Homes tested group review, chat, calls and a private three-file transfer through one loopback relay. A real family network still needs a reachable relay host and TLS setup. Fedora Home now retries reminder cleanup when the previous session is still saving. No release.
@@ -1984,6 +1986,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · Two personal Homes resumed multi-gigabyte videos.** See the [video test recipe](tools/parity/README.md#multi-gigabyte-video-recovery) and [user steps](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file). Run both cases with ample scratch space. Each generates a silent 1080p source. Start new browser processes for each retry and reselect the same file after the saved-byte notice. The direct case closes the sender’s peer connection twice. The relay case simulates unavailable direct routes, checks both selected TURN candidates, kills the loopback TCP relay and starts a new one with fresh passes. Check every saved prefix on disk and final SHA-256. No user data, external service, physical picker or WAN.
+
+**Measured.** MOV 5,876,594,513 bytes, saved 1,080,557,568 then 4,302,307,328. Final payload 1,574,287,185 bytes. MP4 2,398,446,641 bytes, saved 1,075,576,832. Final payload 1,322,869,809 bytes. Payload counts exclude connection setup and verification. The same files also passed an earlier trial with different offsets. Recovery depends on a live receiver long enough to commit partial data and enough free space for the browser’s working copy.
+
+**Other verification.** Node 22 clean installs and root verify, 36 TV, transfer and recovery checks, the smaller changed-source and cancellation test, and published Parity web visits 13/13. The [317dbf5 desktop job](https://github.com/CruxGarden/crux-garden/actions/runs/51617471631) failed the identical-name group test. Its test server had a shorter timeout than the allowed gathering window and the browser lacked the LAN grant used by other visit fixtures. Exact cause unconfirmed. Use the normal deadline, isolated document and LAN permission. Assert a valid signed offer was verified before refusal, cancel the waiting peer and require a successful matching round too. Five isolated repeats passed. Check the next GitHub run. TV controller checks used synthetic devices. The installed shared shell still excludes personal Visit. No merge or deployment.
 
 **December 24 · Guests can share privately.** [ADR 0114](docs/adr/0114-garden-visits.md) covers the separate, authenticated link for two saved guests. Choose Share privately, the group alias, the saved contact and Connect for files on both Homes within 45 seconds. Both must already use the same Meet now server. Keep contact and route consent separate from the group alias. Leaving stops offers and transfers. Save accepted downloads before leaving.
 

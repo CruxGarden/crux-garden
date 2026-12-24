@@ -2102,7 +2102,9 @@ test(
 // changes. The signed descriptions must disagree before remote ICE starts.
 test('guests cannot cross private file connections between identically named groups',
   { timeout: 60000 }, async (t) => {
-    const { origin, token } = await family(t, 5000);
+    // Use the real meeting window. A five-second test deadline could
+    // expire while the other side is still gathering candidates (up to six).
+    const { origin, token } = await family(t);
     const start = setup(t);
     const homes = [await start('first'), await start('second')];
     const offers = await Promise.all(homes.map((home) =>
@@ -2114,14 +2116,22 @@ test('guests cannot cross private file connections between identically named gro
       bundle: true, globalName: 'review', write: false,
     }).outputFiles[0].text;
     const errors = [];
+    let verified = 0;
     const pages = await Promise.all(homes.map(async (home, i) => {
       const { id } = offers[i];
       await home.api({ op: 'save', id, card: offers[1 - i].card });
       const settings = await home.api({ op: 'attachMeeting', id, origin, token });
-      const p = await browser.newPage();
+      // Match the three-Home test's headless LAN permission. This test
+      // needs the real contact API and RTC, without the unrelated Home UI.
+      const p = await browser.newPage({ permissions: ['local-network-access'] });
       const url = new URL(home.url);
       await limitRequests(p, url.origin, false, errors);
+      await p.route(url.origin + '/', r => r.fulfill({ contentType: 'text/html', body: '<body></body>' }));
       await p.goto(url.origin);
+      p.on('response', r => {
+        if (r.ok() && new URL(r.url()).pathname === '/api/visit-contacts' &&
+            r.request().postDataJSON().op === 'open') verified++;
+      });
       await p.evaluate(script + ';window.TrialLink = review.ReviewLink;');
       await p.evaluate(({ key, contact }) => {
         window.owner = key;
@@ -2137,7 +2147,7 @@ test('guests cannot cross private file connections between identically named gro
     }));
     const expires = Date.now() + 60000;
     async function pair(crossed) {
-      return Promise.all(pages.map((p, i) => {
+      const results = pages.map((p, i) => {
         const code = Buffer.from(JSON.stringify([
           (crossed && i ? 'b' : 'a').repeat(32), expires,
           ['Host', 'A', 'B'], i + 1, 'already reviewed',
@@ -2152,13 +2162,26 @@ test('guests cannot cross private file connections between identically named gro
             return false;
           }
         }, { code, i });
-      }));
+      });
+      if (crossed) {
+        // The recipient rejects the authenticated offer before answering.
+        // Cancel the waiting initiator instead of timing out the server.
+        assert.equal(await Promise.race(results), false);
+        assert.equal(verified, 1, 'A signed offer must reach verification');
+        await Promise.all(pages.map(p => p.evaluate(() => window.link.close())));
+      }
+      return Promise.all(results);
     }
-    for (const crossed of [true, false]) {
+    for (const crossed of [false, true]) {
+      verified = 0;
       assert.deepEqual(await pair(crossed), [!crossed, !crossed]);
+      assert.equal(verified, crossed ? 1 : 2);
       for (const p of pages) {
         assert.equal(await p.evaluate(() => window.applied), crossed ? 0 : 1);
-        await p.evaluate(() => window.link.close());
+        await p.evaluate(() => {
+          window.link.close();
+          window.applied = 0;
+        });
       }
     }
     assert.deepEqual(errors, []);

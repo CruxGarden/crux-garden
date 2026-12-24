@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Large video recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** Two isolated personal Homes resumed a 5.88 GB MOV across two direct connection drops and a 2.40 GB MP4 after a family relay shutdown. Full SHA-256 checks matched. Recovery requires a new visit, a new offer and choosing the partial file. Calls entirely inside the TV app remain a release requirement. No release.
+
 **December 24 · [Private files between guests](apps/home-desktop/README.md#share-privately-during-group-chat).** Two guests in a group can select each other and share a file privately in their personal Home browsers. Both need a saved contact with Meet now. The organizer receives neither files nor filenames. TV games now recover from a missing launcher and iPhone distinguishes a changed light from lost access. Isolated checks only. No release.
 
 **December 24 · [Family passes for groups](apps/home-desktop/README.md#family-passes-for-groups).** Each personal Home can choose its own private pass instead of typing relay credentials. Three isolated Homes tested group review, chat, calls and a private three-file transfer through one loopback relay. A real family network still needs a reachable relay host and TLS setup. Fedora Home now retries reminder cleanup when the previous session is still saving. No release.
@@ -1790,6 +1792,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · Interrupted family videos.** The [repeatable test](tools/home-runtime/peer-video.test.cjs) uses two real Home services and fresh Chromium processes. Preserve progress with Save with recovery and resume with Continue from disk. Direct and family relay recovery passed locally. Still test physical file pickers, independent internet connections and slow storage. Power loss and automatic background resumption remain outside this result.
+
+**Calls from the couch.** Keep [AC-garden-visits-2](parity/features/garden-visits.json) open. The goal is to call a saved person or group from the installed TV app, answer with audio or video by explicit choice, mute, switch off camera, hang up and return Home using only the remote. Keep private history and file offers off the shared display. Today’s [connected TV window](apps/home-desktop/README.md#show-a-call-on-a-connected-tv) and [group window](apps/home-desktop/README.md#group-calls-on-a-connected-tv) still use a personal computer for approval. The independent Fedora TV test is a separate prototype.
 
 **December 24 · Private guest transfers.** [Two guests](apps/home-web/src/GuestFiles.tsx) can now exchange files without leaving chat. Both select a saved contact, confirm the route and connect. The recipient reviews each file. The [same group test](tools/home-runtime/peer-contacts.test.cjs) covers direct, manual relay and family passes. The relay operator can observe addresses and timing. Still needed are easier family setup, real household network and large video tests, physical TV checks and native client coverage. Repeat group call startup under load because two local TCP trials stalled before sharing.
 
