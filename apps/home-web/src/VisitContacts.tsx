@@ -1,0 +1,246 @@
+import { useState } from 'react';
+
+export type Contact = { id: string; name: string };
+type Card = { id: string; card: string };
+export type ContactState =
+  | 'offered'
+  | 'pending'
+  | 'saved'
+  | 'duplicate'
+  | 'failed'
+  | 'expired';
+
+async function request<T>(token: string, input: object): Promise<T> {
+  const response = await fetch('/api/visit-contacts', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw Error(String(response.status));
+  return response.json();
+}
+
+// The only contact data carried inside the visit is a per-relationship
+// public key or a proof over this visit's two fresh certificate fingerprints.
+export class ContactSession {
+  private own?: Card;
+  private other?: string;
+  private closed = false;
+  private saving = false;
+  private timer?: number;
+  constructor(
+    private token: string,
+    readonly selected: Contact | undefined,
+    private change: (s: ContactState) => void,
+  ) {}
+  async proof(local: string, remote: string) {
+    const { proof } = await request<{ proof: string }>(this.token, {
+      op: 'prove',
+      id: this.selected!.id,
+      local,
+      remote,
+    });
+    return proof;
+  }
+  async verify(local: string, remote: string, proof: string) {
+    await request(this.token, {
+      op: 'check',
+      id: this.selected!.id,
+      local,
+      remote,
+      proof,
+    });
+  }
+  async offer(name: string, send: (data: string) => void) {
+    if (this.closed || this.saving || this.selected) return;
+    this.saving = true;
+    this.change('pending');
+    try {
+      const offer = await request<Card>(this.token, { op: 'offer', name });
+      if (this.closed) {
+        this.cancel(offer);
+        return;
+      }
+      this.own = offer;
+      send('k:' + offer.card);
+      this.timer = window.setTimeout(() => {
+        this.close();
+        this.change('expired');
+      }, 300000);
+      await this.commit();
+    } catch (error) {
+      if (this.closed) return;
+      if (!this.own && error instanceof Error && error.message === '409') {
+        this.saving = false;
+        this.change('duplicate');
+        return;
+      }
+      this.close();
+      this.change('failed');
+    }
+  }
+  receive(card: string) {
+    if (
+      this.closed ||
+      this.other ||
+      this.selected ||
+      !/^[a-zA-Z0-9_-]{43}$/.test(card)
+    )
+      return;
+    this.other = card;
+    if (!this.saving) this.change('offered');
+    void this.commit();
+  }
+  private async commit() {
+    if (this.closed || !this.own || !this.other) return;
+    const { id } = this.own;
+    this.own = undefined;
+    window.clearTimeout(this.timer);
+    try {
+      await request(this.token, { op: 'save', id, card: this.other });
+      if (!this.closed) this.change('saved');
+    } catch {
+      if (!this.closed) this.change('failed');
+    }
+  }
+  private cancel(card: Card) {
+    void request(this.token, { op: 'cancel', id: card.id }).catch(() => {});
+  }
+  close() {
+    this.closed = true;
+    window.clearTimeout(this.timer);
+    if (this.own) this.cancel(this.own);
+    this.own = undefined;
+  }
+}
+
+export function VisitContacts({
+  token,
+  select,
+}: {
+  token: string;
+  select: (c?: Contact) => void;
+}) {
+  const [items, setItems] = useState<Contact[]>();
+  const [busy, wait] = useState(false);
+  const [error, report] = useState(false);
+  async function load(forget?: Contact) {
+    if (busy) return;
+    if (
+      forget &&
+      !window.confirm(
+        'Forget ' +
+          forget.name +
+          ' on this Home? Saved conversations stay here.',
+      )
+    )
+      return;
+    wait(true);
+    report(false);
+    try {
+      if (forget) await request(token, { op: 'forget', id: forget.id });
+      const data = await request<{ items: Contact[] }>(token, { op: 'list' });
+      setItems(data.items);
+    } catch {
+      report(true);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <>
+      {!items ? (
+        <button disabled={busy} onClick={() => void load()}>
+          Saved contacts
+        </button>
+      ) : (
+        <>
+          <p>
+            {items.length
+              ? 'Both people must choose each other before exchanging fresh codes.'
+              : 'To add a contact, connect first and choose Save contact on both Homes.'}
+          </p>
+          {items.map((item) => (
+            <div key={item.id}>
+              <button disabled={busy} onClick={() => select(item)}>
+                {item.name}
+              </button>{' '}
+              <button
+                aria-label={'Forget ' + item.name}
+                disabled={busy}
+                onClick={() => void load(item)}
+              >
+                Forget
+              </button>
+            </div>
+          ))}
+          <button disabled={busy} onClick={() => setItems(undefined)}>
+            Hide contacts
+          </button>
+        </>
+      )}
+      {error && <p role="alert">Could not update contacts on this Home.</p>}
+    </>
+  );
+}
+
+export function SaveContact({
+  state,
+  save,
+}: {
+  state?: ContactState;
+  save: (name: string) => void;
+}) {
+  const [name, rename] = useState('');
+  if (state === 'saved')
+    return <p role="status">Contact saved on this Home.</p>;
+  if (state === 'pending')
+    return (
+      <p role="status">
+        Waiting for the other Home to save you. Leave the visit to cancel.
+      </p>
+    );
+  if (state === 'expired' || state === 'failed')
+    return (
+      <p role="alert">
+        Contact not saved. Start a new visit to try again with a unique name.
+      </p>
+    );
+  return (
+    <>
+      {state === 'offered' && (
+        <p role="status">The other Home would like to save you as a contact.</p>
+      )}
+      {state === 'duplicate' && (
+        <p role="alert">
+          That contact name is already in use. Choose another name.
+        </p>
+      )}
+      <details>
+        <summary>Save contact</summary>
+        <p>
+          Both people choose Save within five minutes. Your name for this Home
+          stays here. This lets you recognize each other on future visits. No
+          access to files, calls or devices is granted.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) save(name.trim());
+          }}
+        >
+          <input
+            aria-label="Contact name"
+            value={name}
+            maxLength={64}
+            onChange={(e) => rename(e.target.value)}
+          />
+          <button disabled={!name.trim()}>Save this contact</button>
+        </form>
+      </details>
+    </>
+  );
+}

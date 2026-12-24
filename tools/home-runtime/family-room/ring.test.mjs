@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openTrial } from './trial.mjs';
@@ -92,17 +92,41 @@ async function press(p, current, target) {
 }
 
 test(
-  'three TVs save a group, restart, decline, then ring and join with separate media choices',
+  'three owners save a group, then the TVs restart, decline and join with separate media choices',
   { timeout: 60000 },
   async (t) => {
     const profiles = profilesFor(t);
     const saved = await launch(profiles, 'save');
     try {
-      for (const p of saved.pages) {
-        await button(p, 'Save group').waitFor();
+      for (const tv of saved.pages) {
+        await tv.locator('#decline').waitFor();
+        assert.equal(await tv.locator('output,video').count(), 0);
+        assert.equal(await button(tv, 'Save group').count(), 0);
         assert.equal(
-          await p.locator('output').innerText(),
-          await saved.pages[0].locator('output').innerText(),
+          await tv.evaluate(() => typeof window.ownerTrial),
+          'undefined',
+        );
+      }
+      const owners = await Promise.all(pair.map((id) => saved.trial.owner(id)));
+      const code = await owners[0].locator('output').innerText();
+      for (const [i, p] of owners.entries()) {
+        assert.equal(await p.locator('output').innerText(), code);
+        assert.equal(
+          await p.evaluate(() => typeof window.proveVisit),
+          'undefined',
+        );
+        assert.equal(
+          await p.evaluate(() => typeof window.contactTrial),
+          'undefined',
+        );
+        const tv = saved.pages[i];
+        assert.deepEqual(
+          await tv.evaluate(() => window.contactTrial('review')),
+          { id: pair[i], privateSetup: true },
+        );
+        assert.equal(
+          await tv.evaluate((c) => window.contactTrial('confirm', c), code),
+          null,
         );
         await press(p, 'Cancel', 'Save group');
       }
@@ -250,6 +274,86 @@ test(
       }
     }
     // A fresh process must honor the third Home's local choice.
+    await assert.rejects(
+      openTrial(true, { pair, profiles, mode: 'ring' }),
+      /Contact setup failed/,
+    );
+  },
+);
+
+test(
+  'a private owner can withdraw a pending ring without answering, and only that Home loses permission',
+  { timeout: 40000 },
+  async (t) => {
+    const profiles = profilesFor(t);
+    const setup = await openTrial(true, { pair, profiles, mode: 'save' });
+    try {
+      for (const id of pair)
+        await press(await setup.owner(id), 'Cancel', 'Save group');
+      assert.equal(await setup.saved, true);
+    } finally {
+      await setup.close();
+    }
+    function permissions() {
+      return pair.map((id) => {
+        const { ringGroup, known } = JSON.parse(
+          readFileSync(join(profiles[id], 'trial.json'), 'utf8'),
+        );
+        return { ringGroup, known };
+      });
+    }
+    const before = permissions();
+    const { trial, pages } = await launch(profiles, 'ring');
+    try {
+      const owners = await Promise.all(pair.map((id) => trial.owner(id)));
+      const owner = owners[1];
+      await owner.evaluate(() =>
+        localStorage.setItem('private-note', 'owner only'),
+      );
+      for (const page of [...pages, owners[0], owners[2]]) {
+        assert.equal(
+          await page.evaluate(() => localStorage.getItem('private-note')),
+          null,
+        );
+      }
+      const [caller, tv, third] = pages;
+      assert.deepEqual(await tv.evaluate(() => window.contactTrial('review')), {
+        id: 'Fern',
+        waiting: true,
+      });
+      for (const action of ['history', 'stopRinging', 'forget'])
+        assert.equal(
+          await tv.evaluate((a) => window.contactTrial(a), action),
+          null,
+        );
+      await press(caller, 'Cancel', 'Ring group');
+      await tv.getByText('Rowan is calling').waitFor();
+      const code = await tv.locator('output').innerText();
+      await press(caller, 'Cancel', 'Codes match');
+      await press(third, 'Decline', 'Codes match');
+      assert.equal(
+        await owner.evaluate((c) => window.ownerTrial('confirm', c), code),
+        null,
+      );
+      assert.equal(await owner.locator('output,video,[role=log]').count(), 0);
+      await press(owner, 'Keep', 'Stop ringing');
+      await owner.getByText('Ringing permission removed').waitFor();
+      for (const p of pages) {
+        await p.getByText('Connection cancelled').waitFor();
+        assert.equal(await p.locator('output,video').count(), 0);
+        assert.equal(
+          await p.evaluate((c) => window.contactTrial('confirm', c), code),
+          null,
+        );
+      }
+      assert.equal(trial.room.members.size, 0);
+      for (const id of pair) assert.throws(() => trial.invite(id));
+      assert.deepEqual(trial.errors, []);
+    } finally {
+      await trial.close();
+    }
+    before[1].ringGroup = null;
+    assert.deepEqual(permissions(), before);
     await assert.rejects(
       openTrial(true, { pair, profiles, mode: 'ring' }),
       /Contact setup failed/,

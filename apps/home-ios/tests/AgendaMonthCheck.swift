@@ -28,6 +28,34 @@ import Foundation
     precondition(entries[date(3, 9)] == [start - 1])
     precondition(entries[march.selected] == [start, end - 1])
     precondition(entries[date(3, 11)] == [end])
+    // The same task was renamed and snoozed across midnight on the short day.
+    // Another schedule reuses its previous title. Only Home's ID can identify it.
+    let task = HomeAgenda.Item(id: "fern", title: "Water seedlings", kind: "task",
+      condition: "always", missed: "latest", at: end + 300_000, occurrence: end - 300_000,
+      revision: 5, timerSeconds: nil, due: false, repeat: "daily")
+    let other = HomeAgenda.Item(id: "other", title: "Water plants", kind: "task",
+      condition: "always", missed: "latest", at: end, occurrence: end,
+      revision: 0, timerSeconds: nil, due: false, repeat: "none")
+    let agenda = HomeAgenda(items: [other, task], history: [])
+    func link(_ state: String, _ occurrence: Int64, id: String = "fern") -> HomeAgenda.Item? {
+      let event = HomeAgenda.Record(id: id, title: "Water plants", state: state,
+        kind: "task", at: start, occurrence: occurrence)
+      return agenda.delivery(for: event)
+    }
+    for state in ["completed", "dismissed", "skipped"] {
+      precondition(link(state, start) == task)
+      precondition(link(state, task.occurrence) == nil)
+      precondition(link(state, end) == nil)
+      precondition(link(state, start, id: "removed") == nil)
+    }
+    for state in ["snoozed", "due"] {
+      guard let current = link(state, task.occurrence) else { preconditionFailure("Missing " + state) }
+      precondition(current == task && march.day(current.at) == date(3, 11))
+      precondition(link(state, start) == nil)
+      precondition(link(state, end) == nil)
+    }
+    precondition(link("cancelled", start) == nil)
+    precondition(link("cancelled", task.occurrence) == nil)
     let observed = [9, 10, 11].map { entries[date(3, $0)]?.count ?? 0 }
     precondition(march.scheduleDate(now: date(1, 10, 16)) == date(3, 10, 17))
     func allowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {

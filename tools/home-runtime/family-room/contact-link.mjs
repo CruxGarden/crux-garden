@@ -375,6 +375,14 @@ export async function contactLink(
     for (const socket of sockets) socket.destroy();
     return new Promise((resolve) => server.close(resolve));
   }
+  function stopRinging() {
+    if (mode !== 'ring' || closed || !reviewed) return false;
+    // Keep pinned identities. Only this Home's permission to ring changes.
+    save(data.known, null);
+    withdrawn = true;
+    rang = confirmed = ready = false;
+    return true;
+  }
   function forget() {
     confirmed = ready = false;
     const known = { ...data.known };
@@ -389,6 +397,7 @@ export async function contactLink(
     review,
     ring,
     receiveRing,
+    stopRinging,
     confirm,
     seal,
     remember,

@@ -31,10 +31,12 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 Run `npm start -- 3 --ring` in this directory. Add `--standby` to offer an optional backup. Keep the whole trial on this machine.
 
-1. Compare the names and all nine digits on every screen. Choose **Save group** on each within two minutes. This lets Rowan ring this exact group during the trial. It grants no media access. The test Homes and their browser windows restart.
-2. On Rowan choose **Ring group**. Other screens initially show only their own name. Each Home verifies the caller directly before displaying **Rowan is calling**. The first selected action is **Decline**.
+1. Compare the names and all nine digits in the three private owner windows. Each owner chooses **Save group** within two minutes. A TV alone cannot grant permission. This lets Rowan ring this exact group during the trial. It grants no media access. The test Homes and their browser windows restart.
+2. On the Rowan TV choose **Ring group**. The other TVs initially show only their own name. Each Home verifies the caller directly before displaying **Rowan is calling**. The first selected action is **Decline**.
 3. Compare the new code on every screen. The invitation gateways and call keys have changed. Choose **Codes match** everywhere within 30 seconds of ringing and before the two-minute introduction expires. A decline or missed ring ends this attempt for everyone.
 4. Choose a route and whether to join on each screen. The microphone starts off. Allowing a backup, joining with video and opening chat each require a separate choice. Try **Forget group** to withdraw this Home's permission.
+
+Before everyone answers, try **Stop ringing** in one owner window. This cancels the call for everyone, including TVs that already answered, and revokes that owner's permission for future rings. Their saved contacts stay intact. The trial supplies separate owner windows in place of real owner authentication.
 
 The [ring checks](ring.test.mjs) use disposable identities and exercise a restart, timeout, decline, an accepted call and withdrawal. A private directory per simulated Home retains its test identity, contact fingerprints and approved group between restarts. Normal CLI exit removes the directories. A forced shutdown may leave temporary files. There is no background listener on a real TV.
 

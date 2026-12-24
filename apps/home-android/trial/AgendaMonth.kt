@@ -12,6 +12,19 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 
+internal data class AgendaDelivery(val title: String, val occurrence: Long, val at: Long)
+
+// A snooze keeps its original occurrence, even if the delivery crosses
+// midnight. Finished occurrences can only link to a later one from Home.
+internal fun Map<String, AgendaDelivery>.deliveryFor(id: String, state: String, occurrence: Long): AgendaDelivery? {
+    val item = this[id] ?: return null
+    return when (state) {
+        "skipped", "completed", "dismissed" -> item.takeIf { it.occurrence > occurrence }
+        "snoozed", "due" -> item.takeIf { it.occurrence == occurrence }
+        else -> null
+    }
+}
+
 /** Only group the actual deliveries returned by Home. A snooze can change the
  * day of delivery without changing the recurrence identity. */
 internal class AgendaMonth(

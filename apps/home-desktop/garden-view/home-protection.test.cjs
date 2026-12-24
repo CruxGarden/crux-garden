@@ -9,7 +9,7 @@ const { homeAccount } = require('./home-account.cjs');
 const runtime = process.env.HOME_RUNTIME;
 
 test(
-  'scheduled backups retry a disconnected drive, reject stale callbacks and stop at quit',
+  'daily backups catch up after sleep, retry a disconnected drive and respect Stop',
   { skip: !runtime },
   async (t) => {
     const { startHome } = require(join(runtime, 'home.cjs'));
@@ -23,10 +23,25 @@ test(
     const owner = await startHome(runtime, directory);
     t.after(() => owner.close());
     const timers = [];
+    const minute = 60000;
+    const hour = 60 * minute;
+    const day = 24 * hour;
+    let wall = Date.UTC(2026, 0, 1);
+    let elapsed = 0;
+    // A suspended laptop can pass the displayed backup time without
+    // advancing the clock used by its pending timeout.
+    function advance(wallTime, awakeTime = wallTime) {
+      wall += wallTime;
+      elapsed += awakeTime;
+      const pending = timers.at(-1);
+      if (pending.delay <= awakeTime) pending.fire();
+    }
     const vault = protection({
       directory,
       runtime,
       ai: false,
+      now: () => wall,
+      monotonic: () => elapsed,
       account: homeAccount(() => assert.fail('Unexpected network request')),
       setTimer: (fire, delay) => {
         const timer = { fire, delay };
@@ -60,20 +75,27 @@ test(
     await assert.rejects(vault.command(input), /progress/);
     assert.equal((await finish()).daily, 'drive');
     assert.equal(count(), 1);
-    assert.equal(timers[0].delay, 86400000);
+    assert.equal((await status()).next, wall + day);
     fs.renameSync(path, missing);
-    timers[0].fire();
-    assert.match((await finish()).result.error, /original drive/);
-    assert.equal(timers[1].delay, 3600000);
+    advance(3 * day, minute);
+    const missed = await finish();
+    assert.equal(missed.next, wall + hour, 'Retry one hour after waking');
+    assert.match(missed.result.error, /original drive/);
     assert.equal(fs.existsSync(path), false);
+
     fs.renameSync(missing, path);
-    timers[1].fire();
-    assert.equal((await finish()).daily, 'drive');
+    advance(hour - 5000);
+    assert.equal((await status()).busy, false);
+    assert.equal(timers.at(-1).delay, 5000);
+    advance(2 * hour, 5000);
+    const resumed = await finish();
+    assert.equal(resumed.daily, 'drive');
+    assert.equal(resumed.next, wall + day);
     assert.equal(count(), 2);
     timers[0].fire();
     assert.equal((await status()).busy, false);
     await vault.command({ op: 'stopDaily', revision });
-    timers[2].fire();
+    advance(day);
     assert.equal((await status()).busy, false);
     await vault.command(input);
     await vault.command({ op: 'cancel', revision });
@@ -82,10 +104,16 @@ test(
     await vault.command(input);
     await finish();
 
-    // A Stop daily backups request from an open panel can race the
-    // scheduled start. Finish that copy, but never arm the next one.
+    // A rollback must not postpone the next copy past 24 hours of
+    // elapsed time. The panel should show the adjusted deadline.
+    advance(-day, day - 1000);
+    assert.equal((await status()).next, wall + 1000);
+    assert.equal((await status()).busy, false);
+
+    // A Stop request can race the scheduled start. Finish that copy
+    // without arming the next one.
     const started = timers.at(-1);
-    started.fire();
+    advance(1000);
     const stopping = await vault.command({ op: 'stopDaily', revision });
     assert.equal(stopping.busy, true);
     assert.equal((await finish()).daily, undefined);
@@ -97,7 +125,7 @@ test(
     await finish();
     fs.renameSync(path, missing);
     const failed = timers.at(-1);
-    failed.fire();
+    advance(day);
     await vault.command({ op: 'stopDaily', revision });
     const stopped = await finish();
     assert.match(stopped.result.error, /original drive/);
@@ -108,7 +136,7 @@ test(
     await vault.command(input);
     await finish();
     await vault.close();
-    timers.at(-1).fire();
+    advance(day);
     assert.equal((await status()).daily, undefined);
     assert.equal(count(), 6);
   },

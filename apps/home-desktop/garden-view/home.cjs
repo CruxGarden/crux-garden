@@ -361,6 +361,7 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
+  const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(directory, owner.profile);
   if (personal) account ??= require('./home-account.cjs').homeAccount();
   const vault = personal && require('./home-protection.cjs').protection({
     account, directory, runtime, ai: !!personalOpenAI,
@@ -564,6 +565,7 @@ async function startHome(
         '/api/devices',
         '/api/account',
         '/api/visits',
+        '/api/visit-contacts',
         '/api/visit-file',
         '/api/drop',
         '/api/files',
@@ -741,7 +743,8 @@ async function startHome(
     }
     const visits = path === '/api/visits';
     const visitFile = path === '/api/visit-file';
-    if (visits || visitFile) {
+    const visitContact = path === '/api/visit-contacts';
+    if (visits || visitFile || visitContact) {
       if (phone || !personal || tv) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -776,6 +779,11 @@ async function startHome(
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visitContact) {
+        if (!contacts || phone) return send(403);
+        const [status, result] = contacts(input);
+        return send(status, JSON.stringify(result), 'application/json');
       }
       if (visitFile) {
         if (queue || uploading) return send(409);

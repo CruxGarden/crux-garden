@@ -80,7 +80,7 @@ export async function introduce(
     ringDeadline = Infinity;
   let phase = 'pending',
     closing;
-  function stop() {
+  function stop(withdrawAt) {
     if (phase === 'closed') return closing;
     const graceful = phase === 'ready';
     phase = 'closed';
@@ -89,9 +89,15 @@ export async function introduce(
     incoming.resolve(false);
     result.resolve(false);
     for (const id of ids) server.revoke(id);
+    // Fence all answers immediately. Keep only the withdrawing worker
+    // alive until its local profile write is acknowledged.
+    const receipt = homes.get(withdrawAt)?.ask('stopRinging');
     closing = Promise.all(
-      [...homes.values()].map((home) => home.close(graceful)),
-    );
+      [...homes].map(async ([id, home]) => {
+        if (id === withdrawAt) await receipt;
+        await home.close(graceful);
+      }),
+    ).then(() => receipt);
     return closing;
   }
   async function forget(id, erase = false) {
@@ -243,6 +249,40 @@ export async function introduce(
     }
     return true;
   }
+  // Only the harness can create a private owner context for a fixed Home.
+  // This page gets no invitation, signing capability or participant actions.
+  function attachOwner(id, page) {
+    if ((!saveOnly && !needsRing) || !homes.has(id) || phase !== 'pending')
+      throw Error('No saved group review');
+    page.once('close', () => {
+      if (saveOnly && phase === 'pending') void stop();
+    });
+    return page.exposeBinding(
+      'ownerTrial',
+      async ({ frame }, action, value) => {
+        if (
+          frame !== page.mainFrame() ||
+          new URL(frame.url()).origin !== server.origin
+        )
+          return null;
+        if (action === 'wait') return await result.promise;
+        if (phase !== 'pending') return null;
+        if (action === 'review')
+          return {
+            id,
+            saveOnly,
+            callerName: ids[0],
+            code: saveOnly ? codes.get(id) : undefined,
+            others: ids.filter((peer) => id !== peer),
+          };
+        if (needsRing && action === 'stopRinging')
+          return (await stop(id)) === true;
+        if (saveOnly && action === 'confirm') return decide(id, value);
+        if (saveOnly && action === 'cancel') await stop();
+        return null;
+      },
+    );
+  }
   function attach(id, page, invite) {
     if (!homes.has(id) || retired.has(id) || phase === 'closed')
       throw Error('Unknown contact');
@@ -259,6 +299,12 @@ export async function introduce(
           retired.has(id)
         )
           return null;
+        if (saveOnly) {
+          if (action === 'review') return { id, privateSetup: true };
+          if (action === 'wait') return { saved: await result.promise };
+          if (action === 'cancel') await stop();
+          return null;
+        }
         if (action === 'ring') return ring(id);
         if (action === 'incoming') {
           if (
@@ -282,8 +328,6 @@ export async function introduce(
               : { id, waiting: true };
           return {
             id,
-            saveOnly,
-            callerName: ids[0],
             code: codes.get(id),
             others: ids.filter((peer) => id !== peer),
           };
@@ -307,7 +351,6 @@ export async function introduce(
         }
         if (action === 'confirm') return decide(id, value);
         if (action === 'wait' && (await result.promise) && phase === 'ready') {
-          if (saveOnly) return { saved: true };
           return {
             invitation: invite(),
             urls: links.get(id),
@@ -320,6 +363,7 @@ export async function introduce(
   }
   return {
     attach,
+    attachOwner,
     saved: saveOnly ? result.promise : undefined,
     // Test harness only. No browser binding can stop a Home process.
     crashOrganizer() {

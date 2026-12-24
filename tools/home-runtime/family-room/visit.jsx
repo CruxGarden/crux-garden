@@ -132,6 +132,108 @@ function Chat({ call, chat, id }) {
   );
 }
 
+// This context only reviews permission to ring. It never starts a session.
+function OwnerReview() {
+  const [group, show] = useState(null);
+  const [status, report] = useState('Checking group');
+  const [pending, setPending] = useState(false);
+  const finished = useRef(false);
+  const sky = lightingAt(new Date().getHours());
+  function end(message) {
+    finished.current = true;
+    show(null);
+    report(message);
+  }
+  useEffect(() => {
+    async function begin() {
+      const review = await window.ownerTrial('review');
+      if (!review) return end('Review ended');
+      show(review);
+      report(review.saveOnly ? 'Compare codes with each owner' : 'Saved group');
+      const accepted = await window.ownerTrial('wait');
+      if (finished.current) return;
+      if (review.saveOnly) end(accepted ? 'Group saved' : 'Setup cancelled');
+      else end(accepted ? 'Codes matched on every TV' : 'Call cancelled');
+    }
+    void begin().catch(() => end('Review ended'));
+  }, []);
+  useLayoutEffect(() => {
+    if (group) document.querySelector('#decline').focus();
+    else document.querySelector('[role="status"]').focus();
+  }, [group]);
+  function cancel() {
+    if (group.saveOnly) void window.ownerTrial('cancel');
+    end(group.saveOnly ? 'Setup cancelled' : 'Ringing allowed');
+  }
+  async function decide() {
+    if (group.saveOnly) {
+      setPending(true);
+      report('Waiting for other owners');
+      await window.ownerTrial('confirm', group.code);
+    } else {
+      end('Stopping ringing');
+      const stopped = await window.ownerTrial('stopRinging');
+      end(stopped ? 'Ringing permission removed' : 'Could not confirm removal');
+    }
+  }
+  return (
+    <main
+      className="room"
+      data-light={sky.nearest}
+      style={surfaceStyle(sky, 'Clear')}
+      onKeyDown={(e) => {
+        if (!group) return;
+        if (e.key === 'Escape') cancel();
+        if (e.key.startsWith('Arrow')) moveFocus(e.key);
+        if (e.repeat && ['Enter', ' '].includes(e.key)) e.preventDefault();
+      }}
+    >
+      <h1>Private owner review</h1>
+      <div role="status" tabIndex={-1}>
+        {status}
+      </div>
+      {group && (
+        <div className="invite">
+          <h2>
+            {group.id} with {group.others.join(', ')}
+          </h2>
+          {group.saveOnly ? (
+            <>
+              <p>
+                Compare all nine digits in person or over a separate trusted
+                call.
+              </p>
+              <output>{group.code}</output>
+              <p>
+                Allow {group.callerName} to ring this group on {group.id} during
+                this trial? Saving won’t start a call.
+              </p>
+            </>
+          ) : (
+            <p>
+              {group.callerName} can ring this group. Stop ringing to cancel
+              this attempt and prevent future rings on {group.id}. Your contacts
+              stay saved.
+            </p>
+          )}
+          <div className="buttons">
+            <button id="decline" onClick={cancel}>
+              {group.saveOnly ? 'Cancel' : 'Keep'}
+            </button>
+            <button
+              className="primary"
+              disabled={pending}
+              onClick={() => void decide()}
+            >
+              {group.saveOnly ? 'Save group' : 'Stop ringing'}
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
 function Visit() {
   const [view, set] = useState({ status: 'Connecting', peers: [] });
   const [review, setReview] = useState(null);
@@ -170,11 +272,13 @@ function Visit() {
         if (!group || done) return cancel();
         setReview(group);
         set({
-          status: group.caller
-            ? group.caller === group.id
-              ? 'Ringing'
-              : group.caller + ' is calling'
-            : 'Compare codes',
+          status: group.privateSetup
+            ? 'Waiting for owner approval'
+            : group.caller
+              ? group.caller === group.id
+                ? 'Ringing'
+                : group.caller + ' is calling'
+              : 'Compare codes',
           peers: [],
         });
         control = await window.contactTrial('wait');
@@ -347,7 +451,7 @@ function Visit() {
           </button>
         </div>
       )}
-      {review && (review.dial || review.waiting) && (
+      {review && (review.dial || review.waiting || review.privateSetup) && (
         <div className="invite" key="waiting">
           <h2>{review.dial ? review.others.join(', ') : review.id}</h2>
           <p>
@@ -384,11 +488,8 @@ function Visit() {
           </p>
           <output>{review.code}</output>
           <p>
-            {review.saveOnly
-              ? 'If the codes match, save this group and allow ' +
-                review.callerName +
-                ' to ring it during this trial. This won’t start a call.'
-              : 'Everyone chooses audio and video separately. No access to files or home controls.'}
+            Everyone chooses audio and video separately. No access to files or
+            home controls.
           </p>
           <div className="buttons">
             <button
@@ -408,7 +509,7 @@ function Visit() {
                 void window.contactTrial('confirm', review.code);
               }}
             >
-              {review.saveOnly ? 'Save group' : 'Codes match'}
+              Codes match
             </button>
           </div>
         </div>
@@ -625,4 +726,6 @@ function Visit() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<Visit />);
+createRoot(document.getElementById('root')).render(
+  window.ownerTrial ? <OwnerReview /> : <Visit />,
+);

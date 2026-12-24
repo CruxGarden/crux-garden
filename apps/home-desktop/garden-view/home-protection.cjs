@@ -28,6 +28,7 @@ function protection({
   runtime,
   ai,
   now = Date.now,
+  monotonic = () => performance.now(),
   setTimer = setTimeout,
 }) {
   let drive,
@@ -37,6 +38,11 @@ function protection({
     result,
     schedule,
     closed = false;
+  // The wall clock catches sleep on systems where timers pause. Keep
+  // the elapsed deadline too so a clock rollback cannot defer a copy.
+  function dueAt(entry, wall) {
+    return Math.min(entry.next, wall + Math.ceil(entry.until - monotonic()));
+  }
   function status() {
     return {
       email: account.email(),
@@ -50,7 +56,7 @@ function protection({
       operation: running?.op,
       progress: running?.progress,
       result,
-      next: schedule?.next,
+      next: schedule && dueAt(schedule, now()),
       daily: schedule?.destination,
     };
   }
@@ -81,17 +87,28 @@ function protection({
     running.controller.abort();
     running.worker?.postMessage({ cancel: true });
   }
-  function arm(destination, passphrase, day = 86400000) {
+  function arm(destination, passphrase, delay = 86400000) {
     stopDaily();
-
     const identity = account.identity();
-    schedule = { destination, identity, passphrase, next: now() + day };
-    const entry = schedule;
-    schedule.timer = setTimer(() => {
-      if (schedule !== entry) return;
-      const saved = schedule;
+    const entry = {
+      destination,
+      identity,
+      passphrase,
+      next: now() + delay,
+      until: monotonic() + delay,
+    };
+    schedule = entry;
+    function checkDue() {
+      if (schedule !== entry || closed) return;
+      const wall = now();
+      const left = dueAt(entry, wall) - wall;
+      if (left > 0) {
+        entry.timer = setTimer(checkDue, Math.min(left, 60000));
+        entry.timer.unref?.();
+        return;
+      }
+      // Even after several missed days only one backup is due.
       schedule = undefined;
-      if (!saved || closed) return;
       if (
         destination === 'cloud' &&
         (!identity || identity !== account.identity())
@@ -103,9 +120,15 @@ function protection({
         arm(destination, passphrase, 900000);
         return;
       }
-      start({ op: 'backup', daily: true, automatic: true, ...saved });
-    }, day);
-    schedule.timer.unref?.();
+      start({
+        op: 'backup',
+        daily: true,
+        automatic: true,
+        destination,
+        passphrase,
+      });
+    }
+    checkDue();
   }
   async function perform(
     job,

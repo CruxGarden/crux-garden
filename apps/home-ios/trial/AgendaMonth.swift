@@ -1,5 +1,44 @@
 import Foundation
 
+struct HomeAgenda: Decodable {
+  struct Item: Decodable, Identifiable, Equatable {
+    let id, title, kind, condition, missed: String
+    let at, occurrence: Int64
+    let revision: Int64?
+    let timerSeconds: Int?
+    let due: Bool
+    let `repeat`: String
+
+    var snoozed: Bool { !due && at != occurrence }
+  }
+
+  struct Record: Decodable {
+    let id, title, state, kind: String
+    let at, occurrence: Int64
+  }
+
+  let items: [Item]
+  let history: [Record]
+
+  // The phone's clock can prompt a read. Only Home decides what is due.
+  var dueItems: [Item] { items.filter(\.due) }
+  var nextDeadline: Int64? { items.lazy.filter { !$0.due }.map(\.at).min() }
+
+  // A snooze keeps its original occurrence, even if the delivery crosses
+  // midnight. Finished occurrences can only link to a later one from Home.
+  func delivery(for event: Record) -> Item? {
+    guard let item = items.first(where: { $0.id == event.id }) else { return nil }
+    switch event.state {
+    case "skipped", "completed", "dismissed":
+      return item.occurrence > event.occurrence ? item : nil
+    case "snoozed", "due":
+      return item.occurrence == event.occurrence ? item : nil
+    default:
+      return nil
+    }
+  }
+}
+
 // Group only the active deliveries Home returned. Their "at" values include
 // snoozes. The owner alone advances recurring schedules in its own zone.
 struct AgendaMonth {

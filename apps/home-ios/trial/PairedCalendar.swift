@@ -4,38 +4,6 @@ struct CalendarIssue: Error, Decodable {
   let error: String
 }
 
-struct HomeAgenda: Decodable {
-  struct Item: Decodable, Identifiable, Equatable {
-    let id, title, kind, condition, missed: String
-    let at, occurrence: Int64
-    let revision: Int64?
-    let timerSeconds: Int?
-    let due: Bool
-    let `repeat`: String
-
-    var snoozed: Bool { !due && at != occurrence }
-  }
-
-  struct Record: Decodable {
-    let id, title, state, kind: String
-    let at, occurrence: Int64
-  }
-
-  let items: [Item]
-  let history: [Record]
-
-  // The phone's clock can prompt a read. Only Home decides what is due.
-  var dueItems: [Item] { items.filter(\.due) }
-  var nextDeadline: Int64? { items.lazy.filter { !$0.due }.map(\.at).min() }
-
-  // Home may have renamed, snoozed or cancelled the series since it skipped.
-  // Only link to a later occurrence that is actually in this snapshot.
-  func nextDelivery(after event: Record) -> Item? {
-    guard event.state == "skipped" else { return nil }
-    return items.first { $0.id == event.id && $0.occurrence > event.occurrence }
-  }
-}
-
 struct TimerReview: Decodable {
   let seconds: Int
   var valid: Bool { (1...86_400).contains(seconds) }
@@ -575,14 +543,19 @@ struct PairedCalendar: View {
         Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
         Text(event.kind.capitalized + " · Scheduled for " + timestamp(event.occurrence))
           .font(.footnote).foregroundStyle(style.color(\.quiet))
-        if let next = snapshot.nextDelivery(after: event) {
-          Text("Next · " + (next.title == event.title ? "" : next.title + " · ") + timestamp(next.at))
-            .font(.subheadline)
+        if let delivery = snapshot.delivery(for: event) {
+          if delivery.at != event.occurrence || delivery.title != event.title {
+            let label = delivery.occurrence == event.occurrence ? "Delivery" : "Next"
+            let renamed = delivery.title == event.title ? "" : delivery.title + " · "
+            Text(label + " · " + renamed + timestamp(delivery.at)).font(.subheadline)
+          }
           Button("View in Month") {
-            selectedDay = Date(timeIntervalSince1970: Double(next.at) / 1000)
+            guard phase == .active, timelineView == .activity,
+              agenda?.delivery(for: event) == delivery else { return }
+            selectedDay = Date(timeIntervalSince1970: Double(delivery.at) / 1000)
             timelineView = .month
           }.buttonStyle(PlasmaButton(style: style))
-            .accessibilityHint(next.title + " · " + timestamp(next.at))
+            .accessibilityValue(delivery.title + " · " + timestamp(delivery.at))
         }
       }
     }

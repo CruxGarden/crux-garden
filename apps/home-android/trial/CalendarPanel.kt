@@ -447,13 +447,12 @@ internal class CalendarPanel(
         timelineFilter.visibility = if (timelineFilter.text.isEmpty()) GONE else VISIBLE
         timelineFilter.stateDescription = if (dueOnly) "Showing due items" else null
         skippedHint.visibility = if (skippedOnly) VISIBLE else GONE
-        // A recurring schedule can be renamed or snoozed. Only offer a later
-        // occurrence from this snapshot, never a title match or a guessed date.
-        val byId = if (skipped.isEmpty()) emptyMap() else current.associateBy { it.getString("id") }
-        fun nextDelivery(row: JSONObject): JSONObject? {
-            if (row.optString("state") != "skipped") return null
-            return byId[row.getString("id")]?.takeIf { it.getLong("occurrence") > row.getLong("occurrence") }
+        val deliveries = if (!inHistory) emptyMap() else current.associate {
+            it.getString("id") to AgendaDelivery(it.getString("title"), it.getLong("occurrence"), it.getLong("at"))
         }
+        fun delivery(row: JSONObject) = if (deliveries.isEmpty()) null else deliveries.deliveryFor(
+            row.getString("id"), row.getString("state"), row.getLong("occurrence")
+        )
         monthHeader.removeAllViews()
         monthHeader.visibility = if (timeline == Timeline.MONTH) VISIBLE else GONE
         val rows = if (timeline == Timeline.MONTH) {
@@ -480,7 +479,7 @@ internal class CalendarPanel(
             override fun getCount() = rows.size
             override fun getItem(i: Int) = rows[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun isEnabled(i: Int) = !inHistory || nextDelivery(getItem(i)) != null
+            override fun isEnabled(i: Int) = !inHistory || delivery(getItem(i)) != null
             override fun areAllItemsEnabled() = !inHistory
             override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
                 val row = getItem(i)
@@ -540,23 +539,27 @@ internal class CalendarPanel(
                     }
                     visibility = if (text.isEmpty()) GONE else VISIBLE
                 }
-                val next = nextDelivery(row)
+                val target = delivery(row)
+                val destination = target?.let { format.format(Date(it.at)) }
                 (line.getChildAt(5) as TextView).apply {
                     text = when {
-                        next != null -> "Next · " +
-                            (if (row.getString("title") == next.getString("title")) "" else next.getString("title") + " · ") +
-                            format.format(Date(next.getLong("at")))
+                        target != null && (target.at != occurrence || target.title != row.getString("title")) -> {
+                            val label = if (target.occurrence == occurrence) "Delivery" else "Next"
+                            val renamed = if (target.title == row.getString("title")) "" else target.title + " · "
+                            "$label · $renamed$destination"
+                        }
                         row.optString("missed") == "skip" -> "Skip if more than a minute late"
                         else -> ""
                     }
                     visibility = if (text.isEmpty()) GONE else VISIBLE
                 }
                 line.getChildAt(6).apply {
-                    visibility = if (next == null) GONE else VISIBLE
-                    if (next == null) setOnClickListener(null)
+                    visibility = if (target == null) GONE else VISIBLE
+                    contentDescription = target?.let { "View in Month for ${it.title}, $destination" }
+                    if (target == null) setOnClickListener(null)
                     else setOnClickListener {
                         if (active && !writing && inHistory && agenda === data) {
-                            selectedDay = AgendaMonth(selectedDay).day(next.getLong("at"))
+                            selectedDay = AgendaMonth(selectedDay).day(target.at)
                             show(Timeline.MONTH)
                         }
                     }

@@ -46,6 +46,14 @@ If a camera disconnects during video and both Homes support switching to audio, 
 
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
 
+### Save a contact
+
+On a first visit, compare the numbers and confirm as usual. Each person opens **Save contact**, enters a private name and chooses **Save this contact** within five minutes. Look for **Contact saved on this Home** on both screens. Leaving cancels a pending request.
+
+Next time, **both people** choose one another under **Saved contacts** before exchanging fresh codes. Each Home checks the other's saved identity before showing the eight digits. Compare the digits again. If verification fails, check the selected names with the other person through a trusted channel. Stop if you can't explain the change.
+
+**Forget** removes this Home's copy. Saved conversations stay separate. Anyone using the unlocked personal Home session can use its contacts. Contact identities stay on this computer outside Home backups. Saving does not allow someone to ring your TV or access your microphone, camera, files or household devices.
+
 ### Try two different networks
 
 Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. You cannot ring a saved contact from installed Home yet.

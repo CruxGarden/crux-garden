@@ -1,3 +1,5 @@
+import type { ContactSession } from './VisitContacts';
+
 // This is a single visit. Neither a Home credential nor a personal device
 // grant belongs in an invitation. Exchange descriptions outside Home.
 const prefix = 'crux-visit-1.';
@@ -5,6 +7,8 @@ const lifetime = 5 * 60_000;
 export const codeLimit = 64 * 1024;
 export const messageLimit = 2000;
 const confirmation = 'confirm';
+const contactError =
+  'Could not verify the saved contact. Check that you both selected each other and exchange new codes.';
 const noRoute =
   'No working route. Check both Homes are online, then try a new visit on a shared network or with a family relay.';
 const candidate = /^a=candidate:/m;
@@ -18,6 +22,7 @@ function description(
   description: RTCSessionDescriptionInit;
   voiceOnly: boolean;
   receipts: boolean;
+  contact?: 'available' | 'return';
 } {
   if (!code.startsWith(prefix) || code.length > codeLimit) throw Error();
   const data = JSON.parse(atob(code.slice(prefix.length)));
@@ -39,6 +44,10 @@ function description(
     description: { type, sdp: data.sdp },
     voiceOnly: data.voiceOnly === true,
     receipts: data.receipts === true,
+    contact:
+      data.contact === 'available' || data.contact === 'return'
+        ? data.contact
+        : undefined,
   };
 }
 
@@ -75,7 +84,7 @@ function gather(pc: RTCPeerConnection) {
 
 // Compare the fingerprints of these two sessions out of band before exposing
 // any messaging, media or file controls. This does not create a saved contact.
-async function comparison(pc: RTCPeerConnection) {
+function fingerprintsOf(pc: RTCPeerConnection) {
   const ids = [pc.localDescription, pc.remoteDescription].map((desc) => {
     const fingerprints = new Set(
       Array.from(
@@ -84,8 +93,11 @@ async function comparison(pc: RTCPeerConnection) {
       ),
     );
     if (fingerprints.size !== 1) throw Error();
-    return [...fingerprints][0];
+    return [...fingerprints][0]!.toUpperCase();
   });
+  return ids as [string, string];
+}
+async function comparison(ids: string[]) {
   const hash = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(ids.sort().join(' ')),
@@ -131,6 +143,7 @@ export class GardenPeer {
     emit: (event: VisitEvent) => void,
     relay?: RTCIceServer,
     private status?: (notice: string) => void,
+    private contacts?: ContactSession,
   ) {
     this.emit = emit;
     this.requestedRelay = !!relay;
@@ -161,7 +174,16 @@ export class GardenPeer {
       c.onclose = c.onerror = () => this.fail();
     }
     this.text.onmessage = ({ data }) => {
-      if (data === confirmation && !this.remote) {
+      if (
+        this.contacts?.selected &&
+        typeof data === 'string' &&
+        data.startsWith('p:')
+      ) {
+        if (this.remoteProof || !/^p:[a-zA-Z0-9_-]{86}$/.test(data))
+          return this.fail(contactError);
+        this.remoteProof = data.slice(2);
+        void this.checkProof();
+      } else if (data === confirmation && !this.remote) {
         this.remote = true;
         if (this.local) this.connected();
       } else if (this.local && this.remote && typeof data === 'string') {
@@ -216,8 +238,41 @@ export class GardenPeer {
   get supportsVoiceOnly() {
     return this.voiceOnly;
   }
+  private remoteProof?: string;
+  private signed = false;
+  private verifying = false;
+  private contactEnabled = false;
+  get canSaveContact() {
+    return this.contactEnabled && !this.contacts?.selected;
+  }
+  saveContact(name: string) {
+    if (this.closed || !this.local || !this.remote || !this.canSaveContact)
+      return;
+    void this.contacts?.offer(name, (data) => this.text.send(data));
+  }
+  private async checkProof() {
+    if (!this.signed || this.closed || this.verifying || !this.remoteProof)
+      return;
+    this.verifying = true;
+    try {
+      await this.contacts!.verify(...fingerprintsOf(this.pc), this.remoteProof);
+      if (!this.closed) await this.showComparison();
+    } catch {
+      this.fail(contactError);
+    }
+  }
+  private async showComparison() {
+    window.clearTimeout(this.connectingTimer);
+    this.digits = await comparison(fingerprintsOf(this.pc));
+    if (!this.closed) this.emit({ state: 'compare', value: this.digits });
+  }
   private async applyCode(code: string, type: RTCSdpType) {
     const remote = description(code, type);
+    if (!!this.contacts?.selected !== (remote.contact === 'return')) {
+      this.fail(contactError);
+      throw Error();
+    }
+    this.contactEnabled = !!this.contacts && !!remote.contact;
     this.voiceOnly = remote.voiceOnly;
     this.receipts = remote.receipts;
     await this.pc.setRemoteDescription(remote.description);
@@ -246,10 +301,21 @@ export class GardenPeer {
     this.comparing = true;
     window.clearTimeout(this.connectingTimer);
     try {
-      this.digits = await comparison(this.pc);
-      if (!this.closed) this.emit({ state: 'compare', value: this.digits });
+      if (this.contacts?.selected) {
+        this.connectingTimer = window.setTimeout(
+          () => this.fail(contactError),
+          15000,
+        );
+        this.emit({ state: 'connecting' });
+        const proof = await this.contacts.proof(...fingerprintsOf(this.pc));
+        if (this.closed) return;
+        this.text.send('p:' + proof);
+        this.signed = true;
+        return void this.checkProof();
+      }
+      await this.showComparison();
     } catch {
-      this.fail();
+      this.fail(this.contacts?.selected ? contactError : undefined);
     }
   }
   async start(invitation?: string) {
@@ -277,6 +343,12 @@ export class GardenPeer {
             sdp,
             until: this.expires,
             voiceOnly: true,
+            contact:
+              this.contacts && (invitation === undefined || this.contactEnabled)
+                ? this.contacts.selected
+                  ? 'return'
+                  : 'available'
+                : undefined,
             receipts: invitation === undefined || this.receipts,
           }),
         );
@@ -332,6 +404,10 @@ export class GardenPeer {
     return this.receipts ? this.sent : undefined;
   }
   private receiveText(data: string) {
+    if (this.canSaveContact && data.startsWith('k:')) {
+      this.contacts?.receive(data.slice(2));
+      return;
+    }
     if (this.receipts && data.startsWith('a:')) {
       if (this.delivered >= this.sent || data !== 'a:' + (this.delivered + 1))
         return this.fail();
@@ -378,6 +454,7 @@ export class GardenPeer {
   }
   close() {
     this.closed = true;
+    this.contacts?.close();
     window.clearTimeout(this.connectingTimer);
     clearTimeout(this.deadline);
     this.clearInterruption();

@@ -30,6 +30,8 @@ async function handle(action, data) {
       return service.ring();
     case 'receiveRing':
       return service.receiveRing();
+    case 'stopRinging':
+      return service.stopRinging();
     case 'confirm':
       return service.confirm(data);
     case 'seal':

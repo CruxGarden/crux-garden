@@ -8,6 +8,13 @@ import {
   type VisitEvent,
 } from './gardenPeer';
 import { PeerFiles, type FileDestination } from './PeerFiles';
+import {
+  ContactSession,
+  SaveContact,
+  VisitContacts,
+  type Contact,
+  type ContactState,
+} from './VisitContacts';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -58,6 +65,8 @@ export function Visit({
   const [copied, copy] = useState('');
   const [lines, log] = useState<(Line & { sequence?: number })[]>([]);
   const [delivered, acknowledge] = useState(0);
+  const [selected, select] = useState<Contact>();
+  const [contactState, setContactState] = useState<ContactState>();
   const [useRelay, enableRelay] = useState(false);
   const [interruption, announce] = useState('');
   const [route, showRoute] = useState('');
@@ -91,6 +100,8 @@ export function Visit({
   function startOver() {
     peer.current?.close();
     peer.current = null;
+    select(undefined);
+    setContactState(undefined);
     change('');
     copy('');
     announce('');
@@ -134,6 +145,9 @@ export function Visit({
         },
         relay,
         announce,
+        (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
+          ? new ContactSession(token, selected, setContactState)
+          : undefined,
       );
       peer.current = active;
       void active.start(code);
@@ -207,6 +221,21 @@ export function Visit({
             Exchange codes privately with someone you trust. They can include
             network addresses. No access to your Garden is granted.
           </p>
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+            token &&
+            (selected ? (
+              <>
+                <p>
+                  Visiting <bdi>{selected.name}</bdi>. Ask them to choose you in
+                  Saved contacts.
+                </p>
+                <button onClick={() => select(undefined)}>
+                  Clear selection
+                </button>
+              </>
+            ) : (
+              <VisitContacts token={token} select={select} />
+            ))}
           <details>
             <summary>Family relay</summary>
             <p>
@@ -355,6 +384,11 @@ export function Visit({
             Compare these digits with the other person by phone or in person. If
             they differ, close this window.
           </p>
+          {selected && (
+            <p>
+              Saved contact verified · <bdi>{selected.name}</bdi>
+            </p>
+          )}
           <strong className="visit-number">{event.value}</strong>
           {event.state === 'compare' ? (
             <button className="primary" onClick={() => active?.confirm()}>
@@ -376,6 +410,11 @@ export function Visit({
           )}
           <button onClick={startOver}>Start over</button>
         </>
+      )}
+      {ready && selected && (
+        <p>
+          Visiting <bdi>{selected.name}</bdi>
+        </p>
       )}
       {ready && (
         <PeerCall
@@ -410,6 +449,15 @@ export function Visit({
           ))}
         </div>
       )}
+      {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+        token &&
+        ready &&
+        active.canSaveContact && (
+          <SaveContact
+            state={contactState}
+            save={(name) => active.saveContact(name)}
+          />
+        )}
       {endedOnOwner && draft.trim() && (
         <label>
           Unsent draft

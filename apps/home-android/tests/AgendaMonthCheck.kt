@@ -26,6 +26,25 @@ fun main() {
     check(entries[march.selected.minusDays(1)] == listOf(start - 1))
     check(entries[march.selected] == listOf(start, end - 1))
     check(entries[march.selected.plusDays(1)] == listOf(end))
+
+    // The renamed task's snooze crossed midnight. Another schedule has its old title.
+    val task = AgendaDelivery("Water seedlings", end - 300_000, end + 300_000)
+    val deliveries = mapOf("other" to AgendaDelivery("Water plants", end, end), "fern" to task)
+    for (state in listOf("completed", "dismissed", "skipped")) {
+        check(deliveries.deliveryFor("fern", state, start) == task)
+        check(deliveries.deliveryFor("fern", state, task.occurrence) == null)
+        check(deliveries.deliveryFor("fern", state, end) == null)
+        check(deliveries.deliveryFor("removed", state, start) == null)
+    }
+    for (state in listOf("snoozed", "due")) {
+        val current = deliveries.deliveryFor("fern", state, task.occurrence)
+        check(current == task && march.day(current.at) == LocalDate.of(2024, 3, 11))
+        check(deliveries.deliveryFor("fern", state, start) == null)
+        check(deliveries.deliveryFor("fern", state, end) == null)
+    }
+    check(deliveries.deliveryFor("fern", "cancelled", start) == null)
+    check(deliveries.deliveryFor("fern", "cancelled", task.occurrence) == null)
+
     val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone).toInstant().toEpochMilli()
     check(march.scheduleDate(defaultTime - 3_600_000) ==
         march.selected.atTime(17, 0).atZone(zone).toInstant().toEpochMilli())

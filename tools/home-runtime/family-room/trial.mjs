@@ -55,12 +55,31 @@ export async function openTrial(
     throw e;
   }
   const errors = [];
-  async function participant(id, invitation = pair ? null : server.invite(id)) {
+  // browser.newPage gives each screen its own disposable context. Neither
+  // navigation nor any URL parameter can upgrade a TV into an owner.
+  async function screen() {
     const page = await browser.newPage({
       viewport: { width: 1100, height: 680 },
       reducedMotion: 'reduce',
     });
     page.setDefaultTimeout(18000);
+    page.on('pageerror', (e) => errors.push(e.name));
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname === '127.0.0.1') return route.continue();
+      errors.push('unexpected network request');
+      return route.abort();
+    });
+    return page;
+  }
+  async function owner(id) {
+    const page = await screen();
+    await introduction.attachOwner(id, page);
+    await page.goto(server.origin);
+    return page;
+  }
+  async function participant(id, invitation = pair ? null : server.invite(id)) {
+    const page = await screen();
     if (introduction)
       await introduction.attach(
         id,
@@ -81,13 +100,6 @@ export async function openTrial(
       if (introduction) return introduction.prove(id, url, nonce, request);
       return homes.get(id).prove(url, nonce, request);
     });
-    page.on('pageerror', (e) => errors.push(e.name));
-    await page.route('**/*', (route) => {
-      const url = new URL(route.request().url());
-      if (url.hostname === '127.0.0.1') return route.continue();
-      errors.push('unexpected network request');
-      return route.abort();
-    });
     await page.goto(server.origin + '/#' + (invitation ?? ''));
     return page;
   }
@@ -99,6 +111,7 @@ export async function openTrial(
   return {
     ...server,
     participant,
+    owner,
     errors,
     close,
     browser,
@@ -140,15 +153,15 @@ if (
       });
       try {
         console.log(
-          'Compare the codes and choose Save group on every screen. The test Homes will reopen.',
+          'Compare the codes and choose Save group in each private owner window. The test Homes will reopen.',
         );
-        await Promise.all(ids.map((id) => setup.participant(id)));
+        await Promise.all(ids.map((id) => setup.owner(id)));
         if (!(await Promise.race([setup.saved, stop.promise]))) return;
       } finally {
         await setup.close();
       }
       console.log(
-        'Choose Ring group on Rowan. Compare the new codes on all screens.',
+        'Choose Ring group on Rowan. Compare the new codes on all TVs. Each owner can stop ringing before everyone answers.',
       );
     }
     const trial = await openTrial(false, {
@@ -158,6 +171,7 @@ if (
       pair: pair ? ids : undefined,
     });
     try {
+      if (ring) await Promise.all(ids.map((id) => trial.owner(id)));
       for (const id of ids) await trial.participant(id);
       console.log(
         'Choose Audio only or Join with video in each window. Rowan can move the call. Close all windows or press Ctrl+C to finish.',

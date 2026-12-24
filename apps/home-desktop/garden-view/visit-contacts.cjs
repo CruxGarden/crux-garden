@@ -1,0 +1,187 @@
+// Personal Home only. One Ed25519 identity per relationship. Never send the
+// contact list, private keys, labels or a stable Home ID to the other browser.
+'use strict';
+const {
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  verify,
+} = require('node:crypto');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { firstMarker, finishLink } = require('./first-start.cjs');
+const { syncDirectory } = require('./object-store.cjs');
+const {
+  check,
+  folder,
+  hex,
+  readAt,
+  stat,
+  withInput,
+} = require('./home-backup-profile.cjs');
+
+const idOk = (value) =>
+  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const nameOk = (value) =>
+  typeof value === 'string' &&
+  value.length <= 64 &&
+  !!value.trim() &&
+  !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value);
+const fingerprint = (s) =>
+  typeof s === 'string' && /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(s);
+function privatePath(path) {
+  const info = stat(path);
+  check(
+    process.platform === 'win32' ||
+      (info.uid === BigInt(process.getuid()) && !(info.mode & 0o077n)),
+  );
+}
+function publicKey(x) {
+  check(
+    typeof x === 'string' &&
+      /^[A-Za-z0-9_-]{43}$/.test(x) &&
+      Buffer.from(x, 'base64url').toString('base64url') === x,
+  );
+  return createPublicKey({
+    format: 'jwk',
+    key: { kty: 'OKP', crv: 'Ed25519', x },
+  });
+}
+
+function visitContacts(directory, profile) {
+  // Unanswered offers expire in memory. Restart discards them too.
+  const pending = new Map();
+  function discard(id) {
+    clearTimeout(pending.get(id)?.timer);
+    pending.delete(id);
+  }
+  return function command(input) {
+    const { op, id } = input;
+    const fields = Object.keys(input).length;
+    check(hex(profile));
+    const base = folder(directory);
+    const root = join(base, 'visit-contacts');
+    if (!stat(root)) {
+      if (op === 'list') return [200, { items: [] }];
+      if (op !== 'offer') return [404];
+      fs.mkdirSync(root, { mode: 0o700 });
+      syncDirectory(base);
+    }
+    folder(root);
+    privatePath(root);
+    function read(key) {
+      const file = join(root, key);
+      if (!stat(file)) return;
+      finishLink(file);
+      privatePath(file);
+      return withInput(
+        file,
+        (fd, size) => {
+          const entry = JSON.parse(readAt(fd, size).toString('utf8'));
+          if (entry.profile !== profile) return;
+          check(entry.id === key && nameOk(entry.name));
+          return entry;
+        },
+        4096,
+      );
+    }
+    function list() {
+      const items = [];
+      for (const key of fs.readdirSync(root)) {
+        if (!idOk(key)) continue;
+        const item = read(key);
+        if (item) items.push({ id: key, name: item.name });
+      }
+      return items;
+    }
+    for (const [key, offer] of pending)
+      if (performance.now() >= offer.expires) discard(key);
+    if (op === 'list' && fields === 1) return [200, { items: list() }];
+    if (op === 'offer' && fields === 2 && nameOk(input.name)) {
+      if (pending.size >= 16) return [429];
+      const name = input.name.trim().normalize('NFC');
+      if (!nameOk(name)) return [400];
+      if (list().some((item) => item.name.toLowerCase() === name.toLowerCase()))
+        return [409];
+      const key = randomBytes(16).toString('hex');
+      const pair = generateKeyPairSync('ed25519');
+      pending.set(key, {
+        name,
+        privateKey: pair.privateKey,
+        expires: performance.now() + 300000,
+        timer: setTimeout(() => discard(key), 300000).unref(),
+      });
+      return [
+        200,
+        { id: key, card: pair.publicKey.export({ format: 'jwk' }).x },
+      ];
+    }
+    if (!idOk(id)) return [400];
+    if (op === 'save' && fields === 3) {
+      const offer = pending.get(id);
+      if (!offer) return [410];
+      discard(id);
+      const { name, privateKey } = offer;
+      const peer = publicKey(input.card).export({ format: 'jwk' }).x;
+      const own = privateKey.export({ format: 'jwk' });
+      if (
+        own.x === peer ||
+        list().some((item) => item.name.toLowerCase() === name.toLowerCase())
+      )
+        return [409];
+      firstMarker(
+        join(root, id),
+        JSON.stringify({ id, name, profile, own, peer }),
+      );
+      return [200, { ok: true }];
+    }
+    if (op === 'cancel' && fields === 2) {
+      discard(id);
+      return [200, { ok: true }];
+    }
+    const item = read(id);
+    if (!item) return [404];
+    if (op === 'forget' && fields === 2) {
+      fs.unlinkSync(join(root, id));
+      syncDirectory(root);
+      return [200, { ok: true }];
+    }
+    const { local, remote, proof } = input;
+    if (!fingerprint(local) || !fingerprint(remote) || local === remote)
+      return [400];
+    // Sign the exact fresh DTLS certificate pair, in sender-first order.
+    const message = (a, b) =>
+      Buffer.from(JSON.stringify(['Crux Garden Visit contact v1', a, b]));
+    if (op === 'prove' && fields === 4) {
+      const key = createPrivateKey({ format: 'jwk', key: item.own });
+      check(key.asymmetricKeyType === 'ed25519');
+      return [
+        200,
+        {
+          proof: sign(null, message(local, remote), key).toString('base64url'),
+        },
+      ];
+    }
+    if (
+      op === 'check' &&
+      fields === 5 &&
+      typeof proof === 'string' &&
+      /^[A-Za-z0-9_-]{86}$/.test(proof)
+    ) {
+      if (
+        !verify(
+          null,
+          message(remote, local),
+          publicKey(item.peer),
+          Buffer.from(proof, 'base64url'),
+        )
+      )
+        return [403];
+      return [200, { ok: true }];
+    }
+    return [400];
+  };
+}
+module.exports = { visitContacts };
