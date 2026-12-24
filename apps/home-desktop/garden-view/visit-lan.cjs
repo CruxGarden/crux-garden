@@ -52,11 +52,13 @@ const local = (ip, test) =>
   test
     ? ip === '127.0.0.1'
     : isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
-function code(socket) {
+function code(socket, purpose = 'control') {
   if (socket.alpnProtocol !== protocol) throw Error();
   const bytes = socket.exportKeyingMaterial(
     4,
-    'EXPORTER-Crux-Visit-Control-v1',
+    purpose === 'microphone'
+      ? 'EXPORTER-Crux-Visit-Mic-v1'
+      : 'EXPORTER-Crux-Visit-Control-v1',
   );
   return String(bytes.readUInt32BE() % 100000000).padStart(8, '0');
 }
@@ -127,6 +129,22 @@ function playback(e, input) {
     return [200, { state: 'ready' }];
   }
   if (!e.frames) return [403];
+  // Verify the connection in the other direction before the TV can talk.
+  // The two screens derive their comparison digits independently.
+  if (action === 'allowMic') {
+    if (
+      size !== 3 ||
+      !e.requestedMic ||
+      e.requestedMic() ||
+      e.voice ||
+      e.transition
+    )
+      return [403];
+    e.voice = [];
+    e.micBudget = budget();
+    e.socket.write('compareMic\n');
+    return [200, { state: 'compareMic', code: code(e.socket, 'microphone') }];
+  }
   if (size !== (action === 'clear' ? 3 : 4) || !validFrame(action, data))
     return [400];
   // Keep control polling alive until the owner receives the pending
@@ -141,6 +159,15 @@ function playback(e, input) {
   if (e.socket.writableLength > 98304 || !e.frames(data?.length || 0))
     return [429];
   e.socket.write(action + ':' + (data || '') + '\n');
+  // Piggyback return speech only on audio acknowledgements. No polling
+  // loop or independent server, and no playback of a stale backlog.
+  if (action === 'audio' && e.voice?.length && !e.transition) {
+    const voice = e.voice
+      .splice(0)
+      .filter((frame) => !frame.old())
+      .map((frame) => frame.data);
+    if (voice.length) return [200, { state: 'sent', voice }];
+  }
   return [200, { state: 'sent' }];
 }
 
@@ -200,6 +227,29 @@ function privateScreen(test = false, otherBusy = () => false) {
                 entry.watch = true;
                 return;
               }
+              if (
+                word === 'requestMic' &&
+                entry.frames &&
+                !entry.requestedMic &&
+                !entry.transition
+              ) {
+                entry.requestedMic = deadline(45000);
+                return;
+              }
+              if (word.startsWith('voice:')) {
+                const data = word.slice(6);
+                if (
+                  !entry.voice ||
+                  data.length !== 3200 ||
+                  !validFrame('audio', data) ||
+                  !entry.micBudget(data.length)
+                )
+                  return stop();
+                if (entry.transition) return;
+                if (entry.voice.length === 3) entry.voice.shift();
+                entry.voice.push({ data, old: deadline(150) });
+                return;
+              }
               if (!actions.includes(word)) return stop();
               const reply = entry.call.control(entry.key, word);
               if (reply?.stage === 'ending' || reply?.stage === 'switching')
@@ -208,6 +258,7 @@ function privateScreen(test = false, otherBusy = () => false) {
               socket.write(reply.stage + '\n');
             },
             stop,
+            3206,
           );
           try {
             entry.code = code(socket);
@@ -300,6 +351,8 @@ function privateScreen(test = false, otherBusy = () => false) {
       }
       if (!input.video) e.video = false;
       if (e.watch) result[1].watch = true;
+      if (e.requestedMic && !e.requestedMic() && !e.voice && !e.transition)
+        result[1].requestMic = true;
     }
     return result;
   }
@@ -340,7 +393,7 @@ function television(notify, display, test = false) {
     if (e.key) display({ key: e.key, stage: 'closed' });
     notify({ id: e.id, state: failed && !e.key ? 'failed' : 'idle' });
   }
-  function link({ id, address, action }) {
+  function link({ id, address, action, data }) {
     if (!validId(id)) return;
     if (action === 'cancel' && id === session?.id) return close();
     if (
@@ -352,6 +405,26 @@ function television(notify, display, test = false) {
       if (session.until()) return close();
       session.frames = budget();
       session.socket.write('watch\n');
+      return;
+    }
+    if (id === session?.id && (action === 'requestMic' || action === 'voice')) {
+      const e = session;
+      if (!e.frames || e.until() || e.socket.writableLength > 9600)
+        return close(e);
+      if (action === 'requestMic' && !e.requestedMic) {
+        e.requestedMic = deadline(45000);
+        e.socket.write('requestMic\n');
+        return;
+      }
+      if (
+        action !== 'voice' ||
+        !e.micBudget ||
+        data?.length !== 3200 ||
+        !validFrame('audio', data) ||
+        !e.micBudget(data.length)
+      )
+        return close(e);
+      e.socket.write('voice:' + data + '\n');
       return;
     }
     if (action !== 'start') return;
@@ -400,6 +473,17 @@ function television(notify, display, test = false) {
           display({ key: e.key, stage, offer: true });
           if (session === e) notify({ id, state: 'ready' });
         } else {
+          if (stage === 'compareMic') {
+            if (!e.requestedMic || e.requestedMic() || e.micBudget)
+              return stop();
+            e.micBudget = budget();
+            notify({
+              id,
+              state: 'compareMic',
+              code: code(socket, 'microphone'),
+            });
+            return;
+          }
           if (stage.includes(':')) {
             if (!e.frames || !e.frames(stage.length)) return stop();
             const cut = stage.indexOf(':'),

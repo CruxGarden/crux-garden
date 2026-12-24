@@ -493,6 +493,7 @@ test(
       await button(page, 'Allow this TV once').click();
       const act = await tv.offer(stage);
       act.watch=()=>tv.tv.visitLink({id:setup.id,action:'watch'});
+      act.mic=(action,data)=>tv.tv.visitLink({id:setup.id,action,data});
       linkedStages.push(act.stage);
       assert.deepEqual(native.get(page).offers, []);
       return act;
@@ -1920,12 +1921,74 @@ test(
                 assert.equal(await localSound.evaluate(el=>el.muted),true);
                 observations.tvPlayback=Object.keys(counts).filter(kind=>counts[kind]>0);
                 assert.equal(await linked('poll'),'mutedVideo');
+                // The OS service and the private browser derive separate
+                // comparison digits for microphone permission. Until the
+                // owner agrees the sender still has the muted computer mic.
+                const input=()=>a.evaluate(()=>{
+                  const audio=window.pc.getSenders().find(s=>s.track?.kind==='audio');
+                  return [audio.track.id,audio.track.enabled];
+                });
+                const [original,enabled]=await input();
+                assert.equal(enabled,false);
+                assert.equal(await button(a,'Allow TV mic once').count(),0);
+                linked.mic('requestMic');
+                await button(a,'Allow TV mic once').waitFor();
+                assert.deepEqual(await input(),[original,false]);
+                await button(a,'Allow TV mic once').click();
+                const digits=a.locator('strong').filter({hasText:/^[0-9]{8}$/});
+                await digits.waitFor();
+                const check=tv.status.find(m=>m.state==='compareMic');
+                assert.ok(check);
+                assert.equal(check.code,await digits.innerText());
+                tv.status.splice(0);
+                assert.notEqual((await input())[0],original);
+                assert.equal(await a.getByText('TV microphone live.',{exact:false}).count(),0);
+                // Capture the simulated sender's first non-silent block.
+                await a.evaluate(()=>{
+                  const track=window.pc.getSenders().find(s=>s.track?.kind==='audio').track;
+                  const reader=new MediaStreamTrackProcessor({track}).readable.getReader();
+                  window.voiceHeard=false;
+                  void (async()=>{
+                    for(let i=0;i<150;i++){
+                      const {done,value}=await reader.read();
+                      if(done)break;
+                      const channel=new Float32Array(value.numberOfFrames);
+                      value.copyTo(channel,{planeIndex:0,format:'f32-planar'});
+                      value.close();
+                      if(channel.some(sample=>Math.abs(sample)>0.02)){
+                        window.voiceHeard=true;
+                        break;
+                      }
+                    }
+                    void reader.cancel();
+                  })().catch(()=>{});
+                });
+                // Observe the receiver too. These test bytes never touch
+                // either machine's physical audio devices.
+                const energy=()=>b.evaluate(async()=>{
+                  const stats=await window.pc.getStats();
+                  return [...stats.values()].find(stat=>stat.type==='inbound-rtp'&&stat.kind==='audio')?.totalAudioEnergy;
+                });
+                const prior=await energy();
+                assert.equal(typeof prior,'number');
+                const sample=Buffer.alloc(2400,32).toString('base64');
+                for(let n=0;n<7;n++){
+                  linked.mic('voice',sample);
+                  await new Promise(resolve=>setTimeout(resolve,50));
+                }
+                await a.waitForFunction(()=>window.voiceHeard);
+                for(let n=0;n<12 && (await energy())<=prior;n++)
+                  await new Promise(resolve=>setTimeout(resolve,50));
+                assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
+                await a.getByText('TV microphone live.',{exact:false}).waitFor();
+                observations.tvMicrophone=true;
                 await button(a,'Focus call').click();
                 await a.getByText('Playing on TV',{exact:true}).waitFor();
-                await button(a,'Stop TV playback').click();
+                await button(a,'Stop TV mic').click();
                 await tv.closed();
                 await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
                 await button(a,'Show visit').click();
+                assert.deepEqual(await input(),[original,false]);
                 assert.equal(await localSound.evaluate(el=>el.muted),false);
                 assert.equal(tv.status.length,0);
                 await button(a,'Unmute').click();
@@ -1989,10 +2052,22 @@ test(
                 assert.ok(samples.length>1);
                 assert.ok(samples.every(p=>p.audio && !p.video));
                 observations.tvAudioOnly=samples.every(p=>p.audio && !p.video);
+                // Drop the TV while approving an audio-only handoff from
+                // a live mic. Releasing a held press must never unmute it.
+                assert.deepEqual(await input(),[original,true]);
+                voiceRemote.mic('requestMic');
+                await button(a,'Allow TV mic once').click();
+                await digits.waitFor();
+                await button(a,'Stop TV mic').hover();
+                await a.mouse.down();
                 assert.equal(await voiceRemote('leave'),'closed');
                 await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
                 await a.waitForFunction(()=>document.querySelector('.call-picture audio')?.muted===false);
                 await button(b,'End call').waitFor();
+                await button(a,'Unmute').waitFor();
+                await a.mouse.up();
+                assert.deepEqual(await input(),[original,false]);
+                await button(a,'Unmute').click();
                 const last = await enable('live');
                 assert.equal(last('end'), 'ending');
                 for (const page of [a, b]) {

@@ -713,6 +713,12 @@ C.Popup {
                     anchors.right:parent.right
                     text:"Back"; centered:true
                     onClicked:panel.back()
+                    Keys.onDownPressed:e=>{
+                        // Down deliberately returns to the instructions even
+                        // before Resume is available. Keep OK off a late action.
+                        if (panel.running && view.waitingStep) panel.resumeFocus=view.waitingStep
+                        e.accepted=false
+                    }
                     KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
                         panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
                         panel.starting ? launchStatus :

@@ -1761,6 +1761,49 @@ Item {
                 fullyVisible("companionOpen")
             } finally { window.width=w; window.height=h }
         }
+        function test_tvReadBeforeResume_data() {
+            return [{tag:"Jellyfin exits"},
+                    {tag:"Jellyfin exits while away",warning:true,away:true},
+                    {tag:"Steam exits",game:true},
+                    {tag:"Resume appears",resume:true},
+                    {tag:"Steam warning clears",game:true,warning:true,resume:true}]
+        }
+        function test_tvReadBeforeResume(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=224
+                window.height=160
+                tv(data.game ? "games" : "films")
+                if (data.game) { panel.choose(3); keyClick(Qt.Key_Right) }
+                if (data.warning) session.resumeProblem="Guide is unavailable. Quit the app to return to Home."
+                keyClick(Qt.Key_Select)
+                compare(session.launches,1)
+                verify(!session.canResume)
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                keyClick(Qt.Key_Down)
+                focused(data.warning ? "resumeProblem" : "companionRunningStatus")
+                if (data.away) root.active=false
+                if (data.resume) {
+                    session.resumeProblem=""
+                    session.canResume=true
+                } else session.exitClient()
+                root.active=true
+                wait(0)
+                keyClick(Qt.Key_Select)
+                compare(session.launches,1)
+                compare(session.resumptions,0)
+                if (data.resume) {
+                    focused("companionRunningStatus")
+                    keyClick(Qt.Key_Down)
+                    focused("companionResume")
+                    keyClick(Qt.Key_Select)
+                    compare(session.resumptions,1)
+                } else if (data.game) focused("companionOpen")
+                else tryCompare(panel,"visible",false)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvReadResume_data() {
             return [
                 {tag:"warning remains",focus:"resumeProblem"},

@@ -116,6 +116,59 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  test('TV microphone needs playback, a fresh request and explicit owner approval', async (t) => {
+    const { setup, send, tv, offer, status, closed } = await fixture(t);
+    const media = { op: 'tvPlayback' };
+    const control = { op: 'tvControl', video: false, muted: true };
+    const link = (action, data) => tv.visitLink({ id: setup.id, action, data });
+    await send('approve', { code: setup.code });
+    await send('start', control);
+    await offer('muted');
+    await send('allowMic', media, 403);
+    link('watch');
+    await next(async () => (await send('sync', control)).watch);
+    await send('start', media);
+    const sample = Buffer.alloc(2400, 49).toString('base64');
+    const play = () => send('audio', { ...media, data: sample });
+    await play();
+    assert.equal((await next(() => status.shift())).state, 'media');
+    await send('allowMic', media, 403);
+    link('requestMic');
+    await next(async () => (await send('sync', control)).requestMic);
+    await send('allowMic', { ...media, id: nonce() }, 410);
+    await send('allowMic', { ...media, data: 'unexpected' }, 403);
+    const grant = await send('allowMic', media);
+    assert.match(grant.code, /^[0-9]{8}$/);
+    assert.deepEqual(await next(() => status.shift()), {
+      id: setup.id,
+      state: 'compareMic',
+      code: grant.code,
+    });
+    await send('allowMic', media, 403);
+    assert.equal((await play()).voice, undefined);
+    link('voice', sample);
+    const frames = await next(async () => (await play()).voice);
+    assert.deepEqual(frames, [sample]);
+    assert.equal((await play()).voice, undefined);
+    link('voice', sample);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal((await play()).voice, undefined);
+    link('voice', 'AAAA');
+    await closed();
+    await send('allowMic', media, 410);
+  });
+  test('an unapproved microphone packet retires the TV connection', async (t) => {
+    const { setup, send, tv, offer, closed } = await fixture(t);
+    await send('approve', { code: setup.code });
+    await send('start', { op: 'tvControl', video: false, muted: true });
+    await offer('muted');
+    tv.visitLink({
+      id: setup.id,
+      action: 'voice',
+      data: Buffer.alloc(2400).toString('base64'),
+    });
+    await closed();
+  });
   for (const video of [false, true])
     test(
       'playback requires a live call and both screens, video=' + video,

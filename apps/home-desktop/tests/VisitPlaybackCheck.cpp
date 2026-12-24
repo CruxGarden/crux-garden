@@ -13,6 +13,26 @@
     return 1; \
 } } while (false)
 
+struct MemoryInput final : VisitMicrophone::Capture {
+    int opens=0;
+    bool running=false;
+    QByteArray data;
+    QByteArray open(const QAudioFormat &,qsizetype) override {
+        ++opens;
+        if (opens>1) return {};
+        running=true;
+        return currentId();
+    }
+    QByteArray currentId() const override { return "test"; }
+    qint64 available() const override { return data.size(); }
+    QByteArray read(qsizetype n) override {
+        const auto bytes=data.left(n);
+        data.remove(0,n);
+        return bytes;
+    }
+    void close() override { running=false; }
+};
+
 struct MemoryOutput final : VisitPlayback::Audio {
     QAudioFormat format;
     qsizetype capacity=0;
@@ -179,7 +199,12 @@ int main(int argc,char **argv) {
     audio(packet);
     CHECK(!speaker->running && speaker->queued.isEmpty() && failures==2);
     window.hide();
-    VisitLinkSession link;
+    auto input=std::make_unique<MemoryInput>();
+    auto *capture=input.get();
+    VisitLinkSession link(std::make_unique<VisitMicrophone>(std::move(input)));
+    link.requestMic();
+    link.confirmMic();
+    CHECK(capture->opens==0);
     QJsonObject last;
     link.post=[&](QJsonObject msg) { last=msg; return true; };
     link.start("192.168.1.10:45678");
@@ -214,10 +239,54 @@ int main(int argc,char **argv) {
     CHECK(!hasPicture());
     link.receive(msg,true);
     CHECK(waitFor(hasPicture));
+    CHECK(capture->opens==0);
+    press(Qt::Key_Down);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(last.value("action")=="requestMic" && link.micState()=="waiting");
+    link.confirmMic();
+    CHECK(!capture->running && capture->opens==0);
+    const QJsonObject compare{{"state","compareMic"},{"id",attempt},{"code","00034177"}};
+    link.receive(compare,true);
+    CHECK(link.micDigits()=="00034177" && !capture->running);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(capture->running && capture->opens==1 && link.micState()=="live");
+    capture->data=QByteArray(2400,'X');
+    CHECK(waitFor([&]{return last.value("action")=="voice";}));
+    CHECK(last.value("data")==encoded(QByteArray(2400,'X')));
     press(Qt::Key_Back);
+    CHECK(!capture->running);
+    link.receive(compare,true);
+    link.confirmMic();
+    CHECK(capture->opens==1);
+
     CHECK(waitFor([&]{return view.rootObject()->property("closed").toBool();}));
     CHECK(!link.requested() && !link.receiving() && last.value("action")=="cancel");
     link.receive(msg,true);
     CHECK(!link.receiving() && !hasPicture());
+    // An old approval cannot unlock a replacement session. An unplugged
+    // source must end the grant and explain why, without opening another.
+    link.start("192.168.1.10:45678");
+    const auto retry=last.value("id");
+    CHECK(retry!=attempt);
+    link.receive({{"id",retry},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",retry},{"state","ready"}},true);
+    link.watch();
+    auto fresh=msg;
+    fresh.insert("id",retry);
+    fresh.insert("received",QDateTime::currentMSecsSinceEpoch());
+    link.receive(fresh,true);
+    link.requestMic();
+    link.receive(compare,true);
+    link.confirmMic();
+    CHECK(capture->opens==1 && link.micState()=="waiting");
+    auto grant=compare;
+    grant.insert("id",retry);
+    link.receive(grant,true);
+    link.confirmMic();
+    QCoreApplication::processEvents();
+    CHECK(capture->opens==2 && !capture->running && last.value("action")=="cancel");
+    CHECK(link.state()=="micUnavailable" && !link.receiving() && link.micDigits().isEmpty());
     return 0;
 }

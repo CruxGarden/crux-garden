@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Reading exit instructions](../../apps/home-desktop/garden-view/CompanionPanel.qml).** On a short screen, Down from Back means the player chose to read the instructions. Keep focus there when Resume appears or the launcher exits. Otherwise OK can switch windows or relaunch a game the player just left.
+
 **December 24 · [Game exit during panel close](../../apps/home-desktop/tests/tst_heroic.qml).** Capture the launcher and game ID when Games starts closing. The player can exit before the animation finishes. The final close callback must preserve that return target even if the running game has disappeared by then.
 
 **December 24 · [Resume directly from Home](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Remember both the launcher's identity and the running game ID when Games closes. A Guide and Resume round trip can finish without another panel ever opening. Keep owner setup priority and require a new selection if the title disappears.

@@ -97,6 +97,7 @@ export function PeerCall({
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
+  const tvInput = useRef<(() => void) | null>(null);
   const [onTV, setOnTV] = useState(false);
   const [remote, setRemote] = useState<MediaStream>();
   const attempts = useRef(0);
@@ -135,6 +136,7 @@ export function PeerCall({
     setPrepared(undefined);
     if (!active) return;
     show(null);
+    tvInput.current?.();
     window.clearTimeout(timeout.current);
     stop(active.local);
     for (const { sender, receiver } of [audio, video]) {
@@ -189,8 +191,9 @@ export function PeerCall({
       !active.local
     )
       return;
+    tvInput.current?.();
     // This is permanent for this call. Release the camera before sending
-    // the request and leave the current mic track and mute state alone.
+    // the request. A TV input retires and leaves the computer muted.
     // Keep remote navigation in the call when a focused video action goes
     // away. Never pull focus out of the chat or another control.
     if (document.activeElement?.hasAttribute('data-video-control'))
@@ -380,7 +383,11 @@ export function PeerCall({
         {onTV && <span>Playing on TV</span>}
         {focused && mic && (
           <span>
-            {mic.enabled ? 'Mic on' : 'Muted'}
+            {tvInput.current
+              ? 'Computer muted'
+              : mic.enabled
+                ? 'Mic on'
+                : 'Muted'}
             {camera && (camera.enabled ? ' · Camera on' : ' · Camera paused')}
           </span>
         )}
@@ -421,8 +428,21 @@ export function PeerCall({
           </div>
           <div className="call-actions">
             {mic && (
-              <button ref={micButton} type="button" onClick={() => toggle(mic)}>
-                {mic.enabled ? 'Mute' : 'Unmute'}
+              <button
+                key={tvInput.current ? 'tv-input' : 'computer-input'}
+                ref={micButton}
+                type="button"
+                onClick={() => {
+                  if (tvInput.current) tvInput.current();
+                  else if (current.current?.attempt === call.attempt)
+                    toggle(mic);
+                }}
+              >
+                {tvInput.current
+                  ? 'Stop TV mic'
+                  : mic.enabled
+                    ? 'Mute'
+                    : 'Unmute'}
               </button>
             )}
             {camera && (
@@ -467,6 +487,36 @@ export function PeerCall({
               mic={mic}
               remote={remote}
               setOnTV={setOnTV}
+              useInput={(track, disconnect, failed) => {
+                const active = current.current;
+                if (
+                  !active ||
+                  active.attempt !== call.attempt ||
+                  active.phase !== 'connected' ||
+                  active.local?.getAudioTracks()[0] !== mic ||
+                  mic.readyState !== 'live' ||
+                  tvInput.current ||
+                  audio.sender.track !== mic
+                )
+                  throw Error();
+                mic.enabled = false;
+                tvInput.current = disconnect;
+                setCall({ ...active });
+                // Queue swaps on this sender. A stale resolution must never
+                // install a track on a replacement call or re-enable the mic.
+                void audio.sender.replaceTrack(track).catch(failed);
+                return () => {
+                  if (tvInput.current !== disconnect) return;
+                  tvInput.current = null;
+                  if (current.current !== active) return;
+                  mic.enabled = false;
+                  setCall({ ...active });
+                  void audio.sender.replaceTrack(mic).catch(() => {
+                    if (current.current === active)
+                      finish('Couldn’t restore the microphone. Call ended.');
+                  });
+                };
+              }}
               video={() =>
                 !!supportsVoiceOnly && current.current?.kind === 'video'
               }

@@ -220,6 +220,7 @@ public:
         });
         screen.post=[this](const QJsonObject &packet) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;
+            if (packet.value("action")=="voice" && child.bytesToWrite()>9600) return false;
             const auto line=QJsonDocument(QJsonObject{{"visitLink",packet}}).toJson(QJsonDocument::Compact)+'\n';
             return child.write(line)==line.size();
         };

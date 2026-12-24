@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { receiveMicrophone } from './visitMicrophone';
 import { canSendPlayback, sendPlayback } from './visitPlayback';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
@@ -10,6 +11,7 @@ export function HomeCallControls({
   mic,
   remote,
   setOnTV,
+  useInput,
   video,
   apply,
 }: {
@@ -17,6 +19,11 @@ export function HomeCallControls({
   mic: MediaStreamTrack;
   remote: MediaStream;
   setOnTV: (playing: boolean) => void;
+  useInput: (
+    track: MediaStreamTrack,
+    stop: () => void,
+    fail: () => void,
+  ) => () => void;
   video: () => boolean;
   apply: (action: 'mute' | 'audio' | 'end') => void;
 }) {
@@ -26,6 +33,9 @@ export function HomeCallControls({
   );
   const [asked, setAsked] = useState(false);
   const [sending, setSending] = useState(false);
+  const [requestMic, setRequestMic] = useState(false);
+  const [comparison, setComparison] = useState('');
+  const allow = useRef<(() => void) | null>(null);
   const begin = useRef<(() => void) | null>(null);
   const release = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => release.current?.(), [token, mic]);
@@ -48,6 +58,10 @@ export function HomeCallControls({
     let timer: number;
     let stop: (() => void) | undefined;
     let watchdog: number | undefined;
+    let voice: ReturnType<typeof receiveMicrophone> | undefined;
+    let restore: (() => void) | undefined;
+    let live = false;
+    let timeout: number | undefined;
     function lost() {
       if (signal.aborted) return;
       close();
@@ -73,11 +87,40 @@ export function HomeCallControls({
         }
         expectAudio();
         const post = (action: string, data?: string) =>
-          contactRequest<{ state: string }>(
+          contactRequest<{ state: string; voice?: string[]; code?: string }>(
             token,
             { op: 'tvPlayback', id, action, data },
             AbortSignal.any([signal, AbortSignal.timeout(1400)]),
           );
+        // Only a local click can switch the outgoing track. Leave the
+        // computer muted when the link ends, even if the TV never starts.
+        allow.current = async () => {
+          if (signal.aborted || voice || document.hidden) return;
+          try {
+            voice = receiveMicrophone(lost);
+            setRequestMic(false);
+            restore = useInput(
+              voice.track,
+              () => {
+                close();
+                setPhase('off');
+              },
+              lost,
+            );
+            const grant = await post('allowMic');
+            if (signal.aborted) return;
+            if (
+              grant.state !== 'compareMic' ||
+              !grant.code ||
+              !/^[0-9]{8}$/.test(grant.code)
+            )
+              throw Error();
+            setComparison(grant.code);
+            timeout = window.setTimeout(lost, 45000);
+          } catch {
+            lost();
+          }
+        };
         const ready = post('start').then(({ state }) => {
           if (state !== 'ready') throw Error();
         });
@@ -103,6 +146,21 @@ export function HomeCallControls({
             if (!signal.aborted && 'audio' in frame) {
               setOnTV(true);
               expectAudio();
+              if (reply.voice) {
+                if (
+                  !voice ||
+                  reply.voice.length > 3 ||
+                  performance.now() - created > 250
+                )
+                  throw Error();
+                if (!live) {
+                  live = true;
+                  setComparison('live');
+                }
+                window.clearTimeout(timeout);
+                timeout = window.setTimeout(lost, 1500);
+                for (const frame of reply.voice) voice.feed(frame);
+              }
             }
           },
           lost,
@@ -112,7 +170,7 @@ export function HomeCallControls({
       op: linked ? 'tvControl' : 'callDisplay',
       action,
       id,
-      muted: !mic.enabled,
+      muted: !mic.enabled && !live,
       video: video(),
     });
     function close() {
@@ -120,6 +178,12 @@ export function HomeCallControls({
       controller.abort();
       begin.current = null;
       stop?.();
+      window.clearTimeout(timeout);
+      allow.current = null;
+      voice?.stop();
+      restore?.();
+      setComparison('');
+      setRequestMic(false);
       window.clearTimeout(watchdog);
       setOnTV(false);
       setSending(false);
@@ -138,9 +202,10 @@ export function HomeCallControls({
       if (signal.aborted) return;
       const sent = Date.now();
       try {
-        const { state, watch } = await contactRequest<{
+        const { state, watch, requestMic } = await contactRequest<{
           state: string;
           watch?: boolean;
+          requestMic?: boolean;
         }>(
           token,
           packet(action),
@@ -154,9 +219,15 @@ export function HomeCallControls({
           apply('end');
           return;
         }
+        if (state === 'mute' && voice) {
+          close();
+          setPhase('off');
+          return;
+        }
         if (state === 'mute' || state === 'audio') apply(state);
         else if (state !== 'linked') throw Error();
         if (linked && watch) setAsked(true);
+        if (linked && !voice) setRequestMic(!!requestMic);
         setPhase('linked');
         // Acknowledge only the observed track state, never a requested state.
         timer = window.setTimeout(
@@ -179,6 +250,33 @@ export function HomeCallControls({
 
   return (
     <>
+      {sending && requestMic && (
+        <div>
+          <p>
+            The TV wants to use its microphone for this call. Use headphones on
+            the TV to prevent echo. Your computer’s microphone will stay muted
+            until you unmute it.
+          </p>
+          <button type="button" onClick={() => allow.current?.()}>
+            Allow TV mic once
+          </button>
+          <button type="button" onClick={disconnect}>
+            Decline and disconnect TV
+          </button>
+        </div>
+      )}
+      {comparison && (
+        <p role="status">
+          {comparison === 'live' ? (
+            'TV microphone live. Camera stays here.'
+          ) : (
+            <>
+              Check these digits on your TV before turning on its mic.{' '}
+              <strong>{comparison}</strong>
+            </>
+          )}
+        </p>
+      )}
       {sending && (
         <button type="button" onClick={disconnect}>
           Stop TV playback
@@ -192,7 +290,7 @@ export function HomeCallControls({
           {phase === 'linked'
             ? tv
               ? sending
-                ? 'Playing on the TV. Your microphone and camera stay here. Keep this page visible.'
+                ? 'Playing on the TV. Keep this page visible.'
                 : 'TV controls are on. Use the remote to select “Play on this TV”, then approve here.'
               : 'Open Apps → Visit family in Home. Your call stays here.'
             : video()

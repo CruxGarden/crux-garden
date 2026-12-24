@@ -31,8 +31,14 @@ Item {
             property var sink:null
             property bool active:false
         }
+        property string state:"ready"
+        property string micState:""
+        property string micDigits:"00345178"
+        function requestMic() { micState="waiting" }
+        function confirmMic() { micState="live" }
+        function silence() { micState="stopped" }
         function watch() { requested=true }
-        function cancel() { requested=false; receiving=false; player.active=false }
+        function cancel() { micState=""; requested=false; receiving=false; player.active=false }
     }
     VisitDisplay { id:display; host:root; session:service }
     C.Popup { id:notice; modal:true; focus:true; width:150; height:80 }
@@ -126,6 +132,61 @@ Item {
                 compare(service.exits,1)
             }
             verify(!link.receiving && !link.requested && !display.picture)
+            compare(service.actions,[])
+        }
+        function test_missingMic() {
+            display.link=link
+            show("live")
+            link.state="micUnavailable"
+            service.stage="closed"
+            verify(item("Status").Accessible.name.includes("TV mic unavailable"))
+            verify(!item("AskMic").visible)
+            keyClick(Qt.Key_Down)
+            focused("Close")
+            link.state="ready"
+        }
+        function test_microphone_data() {
+            return [{tag:"Back"},{tag:"popup"},{tag:"window"},{tag:"mute"},{tag:"decline"}]
+        }
+        function test_microphone(data) {
+            display.link=link
+            show("muted")
+            verify(!item("AskMic").visible)
+            link.requested=true
+            link.receiving=true
+            keyClick(Qt.Key_Down)
+            focused("AskMic")
+            keyClick(Qt.Key_Select)
+            compare(link.micState,"waiting")
+            verify(!item("ConfirmMic").visible)
+            link.micState="compare"
+            focused("Status")
+            verify(item("Status").Accessible.name.includes(link.micDigits))
+            keyClick(Qt.Key_Select)
+            compare(link.micState,"compare")
+            if (data.tag==="decline") {
+                keyClick(Qt.Key_Back)
+                exited()
+                compare(link.micState,"")
+                return
+            }
+            keyClick(Qt.Key_Down)
+            focused("ConfirmMic")
+            keyClick(Qt.Key_Select)
+            compare(link.micState,"live")
+            verify(findChild(display.background,"visitMicLive").visible)
+            verify(!item("ConfirmMic").visible)
+            verify(!item("Mute").visible)
+            if(data.tag==="mute") {
+                keyClick(Qt.Key_Down)
+                focused("MuteTV")
+                keyClick(Qt.Key_Select)
+            } else if(data.tag==="window") root.active=false
+            else if(data.tag==="popup") notice.open()
+            else keyClick(Qt.Key_Back)
+            tryCompare(display,"visible",false)
+            compare(link.micState,"")
+            verify(!link.requested)
             compare(service.actions,[])
         }
         function test_closeCallControls_data() {

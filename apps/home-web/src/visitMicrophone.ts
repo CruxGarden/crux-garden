@@ -1,0 +1,104 @@
+const rate = 24000;
+const samples = 1200;
+const lead = 0.04;
+const maxDelay = 0.25;
+
+// Created in the owner's approval click. The only destination is a new
+// outgoing call track. Never open a capture device or monitor it locally.
+export function receiveMicrophone(fail: () => void): {
+  track: MediaStreamTrack;
+  feed: (data: string) => void;
+  stop: () => void;
+} {
+  const options = { sampleRate: rate, sinkId: { type: 'none' } };
+  const context = new AudioContext(options);
+  const sources = new Set<AudioBufferSourceNode>();
+  let output: MediaStreamAudioDestinationNode;
+  let track: MediaStreamTrack | undefined;
+  let next: number | undefined;
+  let stopped = false;
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    window.removeEventListener('pagehide', failed);
+    context.onstatechange = null;
+    track?.stop();
+    for (const source of sources) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    sources.clear();
+    void context.close().catch(() => {});
+  }
+
+  function failed() {
+    if (stopped) return;
+    stop();
+    fail();
+  }
+
+  function feed(data: string) {
+    if (stopped) return;
+    try {
+      // Exactly 2,400 bytes fill 800 base64 groups with no padding.
+      if (
+        typeof data !== 'string' ||
+        data.length !== 3200 ||
+        /[^A-Za-z0-9+/]/.test(data) ||
+        track?.readyState !== 'live'
+      )
+        return failed();
+
+      // Allow brief arrival jitter. Keep contiguous packets on the audio
+      // clock and restart after a small underrun without replaying sound.
+      const now = context.currentTime;
+      const start = next !== undefined && next > now ? next : now + lead;
+      const end = start + samples / rate;
+      // Bound retained nodes too if the main thread is late processing ended events.
+      if (
+        (next !== undefined && now - next > maxDelay) ||
+        end - now > maxDelay ||
+        sources.size >= 6
+      )
+        return failed();
+
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      const pcm = new DataView(bytes.buffer);
+      const buffer = context.createBuffer(1, samples, rate);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < samples; i++)
+        channel[i] = pcm.getInt16(i * 2, true) / 32768;
+
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(output);
+      source.onended = () => {
+        source.disconnect();
+        sources.delete(source);
+      };
+      source.start(start);
+      sources.add(source);
+      next = end;
+    } catch {
+      failed();
+    }
+  }
+
+  try {
+    output = context.createMediaStreamDestination();
+    track = output.stream.getAudioTracks()[0];
+    if (!track) throw Error();
+    output.channelCount = 1;
+    context.onstatechange = () => {
+      if (context.state !== 'running') failed();
+    };
+    window.addEventListener('pagehide', failed);
+    void context.resume().catch(failed);
+    return { track, feed, stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}

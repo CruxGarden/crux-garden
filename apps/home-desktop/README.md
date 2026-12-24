@@ -284,7 +284,7 @@ Give permission again for each call.
 
 ### Link a Crux Garden TV on your network
 
-**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. Sound and video start on the computer. You can [play the call on the TV](#play-a-call-on-the-tv) after a second approval. The microphone and camera stay on the computer. To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
+**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. Sound and video start on the computer. You can [play the call on the TV](#play-a-call-on-the-tv) after a second approval. The computer supplies the camera. You can [use the TV microphone](#talk-from-the-tv) with separate permission. To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
 
 1. In your personal Home browser, choose a saved person and the action you want.
    - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).
@@ -303,10 +303,21 @@ Press **Back** to stop using the remote. A call already in progress continues on
 
 1. Start or answer the call on the computer. During the call, open **Home app controls** and [link the TV](#link-a-crux-garden-tv-on-your-network). A link you used to ring someone ends before this step.
 2. On the TV select **Play on this TV**. The TV waits for permission.
-3. On the computer choose **Play call on TV**. Keep the browser tab visible. The other person’s sound moves to the TV and their video appears there during a video call. Stay near the computer’s microphone and camera. The TV receives no view of your desktop or messages.
+3. On the computer choose **Play call on TV**. Keep the browser tab visible. The other person’s sound moves to the TV and their video appears there during a video call. The computer’s microphone stays in use until you explicitly switch. The TV receives no view of your desktop or messages.
 4. Press **Back** on the remote or choose **Stop TV playback** on the computer, even in **Focus call**. Sound returns to the computer and the TV disconnects. **End call** hangs up for both of you.
 
 If you hide the tab, lose the TV connection or switch from video to audio during playback, check the call on your computer. To play it on the TV again, link and approve it again. If the browser reports that playback is unavailable, keep the call on the computer.
+
+### Talk from the TV
+
+**Development preview for one-to-one calls.** Start with [playback on the TV](#play-a-call-on-the-tv). You need a microphone connected to the computer running Crux Garden OS. Use headphones on that device to prevent echo. The camera stays on the personal computer.
+
+1. On the TV select **Request TV mic**. The microphone is still off.
+2. On the personal computer choose **Allow TV mic once**. This mutes the computer’s microphone. To refuse, choose **Decline and disconnect TV**.
+3. Compare the new eight digits on both screens. If they differ, press **Back** on the TV. If they match and everyone nearby agrees, select **Digits match · Start TV mic** within 45 seconds of the request. The TV shows **TV mic live** while the room can be heard.
+4. Press **Back** on the TV or choose **Stop TV mic** on the computer. The TV disconnects. The call continues on the computer with its microphone muted. Select **Unmute** there when you’re ready to speak.
+
+If the microphone disconnects, check it and link the TV again. Reconnecting never turns a microphone back on. Speakerphone echo cancellation and physical input compatibility still need testing.
 
 ### Let a separate browser review one request
 
