@@ -103,6 +103,7 @@ C.Popup {
     readonly property bool linked:host.linked
     onLinkedChanged: if (!linked) {
         calendarDirty=false
+        retryChangeRead=false
         pollId=""
         // A foreground list can arm Calendar too. Retire its request ID
         // along with a background poll before accepting replies on Retry.
@@ -129,6 +130,7 @@ C.Popup {
     property int serial: 0
     property int dueCount: 0
     property string pollId: ""
+    property bool retryChangeRead:false
     property double lastPollAt:0
     readonly property bool busy: request!==""
     readonly property real u: television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
@@ -220,6 +222,13 @@ C.Popup {
         if (!linked) return
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
+        // A change signal carries no deadline. Retry its read once while
+        // there is no known due time to trigger the usual deadline check.
+        if (retryChangeRead && allowTimerSounds && !latestAlert(now) &&
+            (!lastPollAt || (pollId && age>=5000))) {
+            readDeadlines()
+            return
+        }
         if (calendar && busy) {
             // A foreground list can still be in flight when a game takes
             // focus. Its 22s UI timeout exceeds the 15s alert window. Retire
@@ -296,6 +305,7 @@ C.Popup {
         if (value.op!=="status") lightReview=null
         if (calendar) {
             pollId=""
+            retryChangeRead=false
             newerDeadlines=false
             writeItem=value.id || ""
             writePollAt=0
@@ -400,22 +410,23 @@ C.Popup {
         if (calendar && busy) {
             // A remote timer can start and expire before this request
             // returns. Arm it privately and keep the full refresh queued.
-            if (allowTimerSounds && !pollId) readDeadlines()
+            if (allowTimerSounds && !pollId) readDeadlines(true)
             return
         }
         calendarDirty=false
-        refreshDue()
+        refreshDue(true)
     }
-    function refreshDue() {
+    function refreshDue(changed=false) {
         // A slow device request must not consume a reminder’s chime window.
         if (!linked || !session || (calendar && busy)) return
         if (visible && calendar && !adding && host.visible && host.active!==false) {
             send({op:"list"})
             return
         }
-        readDeadlines()
+        readDeadlines(changed)
     }
-    function readDeadlines() {
+    function readDeadlines(changed=false) {
+        retryChangeRead=changed
         lastPollAt=Date.now()
         pollId="household-"+(++serial)
         if (!session.household(pollId,"agenda",{op:"tick"})) {
@@ -433,6 +444,7 @@ C.Popup {
             if (!panel.linked) return
             // A pending background reply predates the save or cancellation.
             panel.pollId=""
+            panel.retryChangeRead=false
             panel.calendarDirty=true
             Qt.callLater(panel.refreshCalendar)
         }
@@ -447,6 +459,7 @@ C.Popup {
             if (id && id===panel.pollId) {
                 panel.pollId=""
                 if (!result.error && Number.isInteger(result.count) && result.count>=0) {
+                    panel.retryChangeRead=false
                     if (panel.calendar && panel.busy) panel.newerDeadlines=true
                     panel.dueCount=result.count
                     panel.updateTimers(result.timers || [],Date.now(),result.timerAt,result.reminders || [])

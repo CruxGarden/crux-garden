@@ -78,17 +78,16 @@ internal abstract class HouseholdPanel(
         accessCheck.watch({ complete ->
             Thread {
                 val result = runCatching {
-                    val reply = owner.call(grant.path, JSONObject().put("op", grant.op))
-                    grant.allowed(reply::opt)
+                    owner.call(grant.path, JSONObject().put("op", grant.op))
                 }
                 val status = (result.exceptionOrNull() as? HomeLink.Failure)?.status
-                val refused = status == 401 || status == 403
+                val allowed = grant.observe(status, result.getOrNull()?.let { it::opt }, upload)
                 host.runOnUiThread {
                     // A late refusal still ends the original Files badge opt-in.
-                    if (refused) onRefusal(status)
+                    if (status == 401 || status == 403) onRefusal(status)
                     if (!active || host.isFinishing || host.isDestroyed) return@runOnUiThread
                     // A transport failure leaves the original operation pending.
-                    complete(if (refused) false else result.getOrNull())
+                    complete(allowed)
                 }
             }.start()
         }, upload, denied)

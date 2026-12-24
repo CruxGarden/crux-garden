@@ -27,6 +27,16 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Chat during a paired call
+
+Run `npm start -- 3 --pair --standby` with the setup above. Match the codes, approve Willow as standby on all three screens and join with **Audio only**. Use test text only. The family gateway can read the messages, even when the audio goes directly between Homes.
+
+1. Choose **Open chat** on two screens. Check the names next to **To**, type a message and press **Send**.
+2. Open chat on the third screen. It starts empty. Changing the audience also clears unfinished drafts. On a TV remote choose **Hello** or **Sound check**, then **Send**.
+3. Press Back to close chat and stay in the call. Moving the call to a new route also closes chat. Each person can reopen it once connected.
+
+Each open screen keeps at most 50 lines in memory. Each message can contain up to 512 characters. There is no saved group transcript or replay. Run `node --test chat.test.mjs` to [check the audience and recovery](chat.test.mjs) with simulated participants, including a host failure. This trial is separate from the personal browser visit.
+
 ### Come back to a group call
 
 Run `npm start -- 3 --pair --standby` from this directory. Compare the codes on all three screens and join via **Hosted**. In Rowan, choose **Leave**. The others stay in the call. Within a minute, use an arrow and Select on **Ask to return**. Both remaining callers must choose **Allow Rowan** within 30 seconds. Rowan then has 30 seconds to choose a connection and join. The test microphone and standby both start off. No camera starts without a new choice.

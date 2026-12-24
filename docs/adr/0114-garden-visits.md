@@ -60,6 +60,8 @@ The invitation and reply contain session descriptions, including connectivity in
 
 ## Data and controls
 
+**December 23 · [Group call chat](../../tools/home-runtime/family-room/chat.mjs).** In the paired trial, use the existing authenticated family gateway. Disclose that it can read messages before anyone opts in. Derive the sender from the live session. Bind each send to the active route, the opened chat and the exact reader list. A reader change invalidates drafts. Reject stale sends and sends to disconnected or congested readers. Keep up to 50 lines in each open screen's memory. No gateway archive, replay or offline queue. Clear chat on exit or a route change. This grants no media, Files or household control permissions.
+
 **December 23 · Receiving a file.** Accepting a transfer keeps at most one completed file up to 16 MiB in the personal browser. The sender receives a transfer receipt. Local choices stay private. A completed file survives loss of the connection until dismissal, reset or closing the visit. Drop partial bytes on disconnect. Never open or import a file automatically.
 
 The recipient can download the file or review its name and the current writable Files folder. A separate **Save file** action imports those bytes with the owner's ordinary revision-checked import. Invalidate the review if the destination, path, revision or availability changes. A lost reply requires checking Files before another import. The new copy follows the folder's existing access and backup rules. No peer receives a Files grant or owner token. No Files or transcript controls on the TV trial.

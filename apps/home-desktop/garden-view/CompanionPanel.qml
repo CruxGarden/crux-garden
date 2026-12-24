@@ -443,11 +443,15 @@ C.Popup {
                 else if (panel.opened && panel.approved) appHandoff.checkHeldOffer(true)
                 // A window switch while browsing must not turn the next OK
                 // into Open or Play. An actual client exit still restores the title.
-                const browsing=panel.listing && panel.tvReady &&
+                const browsing=panel.tvReady &&
                     (tvGames.focus || scan.focus || action.focus || options.itemAt(panel.current)?.focus)
                 // Keep OK on Owner setup or View installation instead of Check again.
                 const onSetup=setupButton.visible && setupButton.focus
-                if (!browsing && !onSetup) panel.followTVState()
+                // A scan may have finished while Home was inactive. Deliver
+                // its result only if focus stayed on the waiting view.
+                if (panel.host.active && panel.listing && panel.status==="ready" && view.focus)
+                    panel.focusGames()
+                else if (!browsing && !onSetup) panel.followTVState()
                 if (panel.host.active && panel.opened) Qt.callLater(view.revealFocus)
                 return
             }

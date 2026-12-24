@@ -67,7 +67,13 @@ export function session(invitation, update, control, requestReturn) {
     if (!deadline && socket.readyState === WebSocket.OPEN)
       socket.send(JSON.stringify(data));
   };
+  function closeChat() {
+    if (!state.chat) return;
+    if (!ended) send({ type: 'chatClose', key: state.chat.key });
+    patch({ chat: null });
+  }
   function draw() {
+    if (!current) closeChat();
     patch({
       // Keep people in their original places when subscriptions arrive out of order.
       peers: current
@@ -122,6 +128,7 @@ export function session(invitation, update, control, requestReturn) {
       members: msg.members,
       controller: new AbortController(),
     };
+    closeChat();
     pending = candidate;
     patch({
       status: current ? 'Changing connection' : 'Connecting',
@@ -210,6 +217,7 @@ export function session(invitation, update, control, requestReturn) {
           status: 'Reconnecting · Media paused',
           changing: true,
           suspended: true,
+          chat: null,
           question: null,
         });
       }
@@ -267,6 +275,21 @@ export function session(invitation, update, control, requestReturn) {
             send({ type: 'lost', epoch: msg.keptEpoch });
         }
         return;
+      }
+      if (state.chat && state.chat.key === msg.key) {
+        const chat = state.chat;
+        if (msg.type === 'chatClosed') closeChat();
+        if (msg.type === 'chatReaders')
+          patch({ chat: { ...chat, ids: msg.ids, audience: msg.audience } });
+        if (msg.type === 'chatRejected')
+          patch({ chat: { ...chat, failed: true } });
+        if (msg.type === 'chatLine') {
+          const lines = [
+            ...chat.lines.slice(-49),
+            { from: msg.from, body: msg.body },
+          ];
+          patch({ chat: { ...chat, lines } });
+        }
       }
       if (msg.type === 'returnRequest' && !removing)
         patch({ question: { id: msg.id, key: msg.key } });
@@ -342,6 +365,47 @@ export function session(invitation, update, control, requestReturn) {
       });
       approvedBackup = allowBackup === true && !!backupUrl;
       send({ type: 'join', video, policy, approvedBackup });
+    },
+    openChat() {
+      if (
+        !control ||
+        ended ||
+        !current ||
+        state.chat ||
+        deadline ||
+        pending ||
+        removing ||
+        socket.readyState !== WebSocket.OPEN
+      )
+        return;
+      const key = crypto.randomUUID();
+      patch({ chat: { key, ids: [], lines: [] } });
+      send({ type: 'chatOpen', epoch: current.epoch, key });
+    },
+    closeChat,
+    message(audience, body) {
+      if (
+        !audience ||
+        state.chat?.audience !== audience ||
+        ended ||
+        !current ||
+        deadline ||
+        pending ||
+        removing ||
+        socket.readyState !== WebSocket.OPEN ||
+        !body.trim() ||
+        body.length > 512
+      )
+        return false;
+      send({
+        type: 'chatSend',
+        epoch: current.epoch,
+        key: state.chat.key,
+        audience,
+        body,
+      });
+      patch({ chat: { ...state.chat, failed: false } });
+      return true;
     },
     mute() {
       if (ended || !source || (deadline && state.muted)) return;

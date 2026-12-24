@@ -90,3 +90,26 @@ main.room {
   font-variant-numeric: tabular-nums;
   word-spacing: 0.18em;
 }
+.call-chat {
+  display: grid;
+  gap: 0.6em;
+  padding: 1rem;
+  background: var(--panel);
+  border-radius: var(--corner);
+}
+.call-chat [role='log'] {
+  max-height: 22vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.call-chat input {
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 14rem;
+  padding: 0.65em 1em;
+  font: inherit;
+  color: var(--ink);
+  background: var(--field);
+  border: none;
+  border-radius: var(--pill);
+}

@@ -827,6 +827,59 @@ Item {
                 "remote-timer-during-cancel":[pendingAtChime,root.changes.length,root.claims,bell.count]
             }))
         }
+        function test_externalTimerReadLost_data() {
+            return [{tag:"minimized"},{tag:"saving",save:true},{tag:"error",save:true,error:true}]
+        }
+        function test_externalTimerReadLost(row) {
+            panel.present("calendar")
+            ready()
+            root.visible=false
+            root.holdPoll=true
+            if (row.save) {
+                root.holdCancel=true
+                panel.send({op:"cancel",id:"other",occurrence:Date.now()})
+            }
+            const request=panel.request
+            // A phone starts a short timer. Its first notification carries
+            // no deadline, so the normal armed-timer retry cannot find it.
+            root.calendarChanged()
+            tryVerify(()=>panel.pollId!=="")
+            const first=panel.pollId
+            compare(root.polls,1)
+            const at=Date.now()-100
+            const sent=at-12000
+            panel.alertCutoff=sent-1000
+            panel.lastPollAt=sent
+            if (row.error) root.householdReply(first,{error:"Unavailable"})
+            else {
+                panel.calendarPulse(sent+4999)
+                compare(root.polls,1)
+            }
+            const retried=sent+(row.error ? 1000 : 5000)
+            panel.calendarPulse(retried)
+            compare(root.polls,2)
+            const retry=panel.pollId
+            verify(retry!=="" && retry!==first)
+            panel.lastPollAt=retried
+            panel.calendarPulse(sent+11000)
+            compare(root.polls,2)
+            root.householdReply(retry,{count:0,timers:[timer("phone",at)]})
+            root.householdReply(first,{count:0})
+            compare(panel.armedTimers.phone,at)
+            compare(root.claims,0)
+            panel.calendarPulse()
+            compare(root.polls,3)
+            root.householdReply(panel.pollId,{count:1,timers:[timer("phone",at,true)]})
+            compare(root.claimed,[{id:"phone",at}])
+            compare(bell.count,1)
+            compare(panel.request,request)
+            compare(root.changes.length,row.save?1:0)
+            root.holdPoll=false
+            if (row.save) root.householdReply(request,{items:[],due:[],history:[]})
+            tryCompare(panel,"calendarDirty",false)
+            tryCompare(panel,"pollId","")
+            compare(root.claims,1)
+        }
         function test_externalSaveWhilePolling() {
             root.visible=false
             root.holdPoll=true

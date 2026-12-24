@@ -9,7 +9,9 @@ import { synthetic } from './synthetic';
 // Follow rendered rows, including a wrapped invitation or a second row of tiles.
 // Stop at the edges so holding an arrow cannot wrap onto a different action.
 function moveFocus(key) {
-  const buttons = [...document.querySelectorAll('.room button:enabled')];
+  const buttons = [
+    ...document.querySelectorAll('.room button:enabled, .room input:enabled'),
+  ];
   const active = document.activeElement;
   if (!buttons.includes(active)) {
     document.querySelector('#decline, #mute, #return')?.focus();
@@ -64,6 +66,72 @@ function Tile({ id, stream, remove }) {
   );
 }
 
+function Composer({ call, audience }) {
+  const [text, setText] = useState('');
+  return (
+    <form
+      className="buttons"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (call.message(audience, text)) setText('');
+      }}
+    >
+      <button type="button" onClick={() => setText('Hello!')}>
+        Hello
+      </button>
+      <button type="button" onClick={() => setText('Can you hear me?')}>
+        Sound check
+      </button>
+      <input
+        autoComplete="off"
+        aria-label="Message"
+        placeholder="Message"
+        maxLength={512}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button disabled={!text.trim()}>Send</button>
+    </form>
+  );
+}
+
+function Chat({ call, chat, id }) {
+  const log = useRef(null);
+  useLayoutEffect(() => {
+    log.current.scrollTop = log.current.scrollHeight;
+  }, [chat.lines]);
+  const others = chat.ids.filter((name) => name !== id);
+  return (
+    <section className="call-chat" aria-label="Call chat">
+      <div className="buttons">
+        <span>
+          {others.length
+            ? 'To ' + others.join(', ')
+            : 'Waiting for another person to open chat.'}
+        </span>
+        <button autoFocus id="close-chat" onClick={call.closeChat}>
+          Close chat
+        </button>
+      </div>
+      <div role="log" aria-label="Call messages" ref={log}>
+        {chat.lines.map(({ from, body }, index) => (
+          <div key={index}>
+            <strong>{from === id ? 'You' : from}</strong> <bdi>{body}</bdi>
+          </div>
+        ))}
+      </div>
+      {chat.failed && (
+        <span role="alert">
+          Message not sent. Check who is here and try again.
+        </span>
+      )}
+      {others.length > 0 && (
+        <Composer key={chat.audience} call={call} audience={chat.audience} />
+      )}
+    </section>
+  );
+}
+
 function Visit() {
   const [view, set] = useState({ status: 'Connecting', peers: [] });
   const [review, setReview] = useState(null);
@@ -107,6 +175,10 @@ function Visit() {
         setForget(false);
         return;
       }
+      if (document.querySelector('#close-chat')) {
+        conn.current?.closeChat();
+        return;
+      }
       if (conn.current) conn.current.leave();
       else if (!done) {
         cancel();
@@ -126,6 +198,21 @@ function Visit() {
         e.preventDefault();
         end();
         return;
+      }
+      if (e.target instanceof HTMLInputElement) {
+        const field = e.target;
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+        // Keep normal text editing. A remote can move to Send at the
+        // right edge and back to the suggested messages at the left.
+        if (
+          !['ArrowUp', 'ArrowDown'].includes(e.key) &&
+          !(
+            e.key === 'ArrowRight' &&
+            field.selectionStart === field.value.length
+          ) &&
+          !(e.key === 'ArrowLeft' && field.selectionEnd === 0)
+        )
+          return;
       }
       if (['Enter', ' ', 'Select'].includes(e.key)) {
         // Native buttons handle keyboard activation. Some remotes send Select.
@@ -162,7 +249,7 @@ function Visit() {
     // Keep the same person focused across updates. If their tile disappears,
     // return to Manage people instead of selecting the next Remove button.
     const active = document.activeElement;
-    if (active.matches('.room button:enabled')) {
+    if (active.matches('.room button:enabled, .room input:enabled')) {
       active.scrollIntoView({ block: 'nearest' });
     } else if (review || view.returning)
       document.querySelector('#decline')?.focus();
@@ -407,6 +494,21 @@ function Visit() {
             )}
             <button onClick={() => call.leave()}>Leave</button>
           </div>
+          {window.contactTrial &&
+            view.host &&
+            !view.changing &&
+            !view.suspended &&
+            (view.chat ? (
+              <Chat call={call} chat={view.chat} id={view.id} />
+            ) : (
+              <div className="buttons">
+                <button onClick={call.openChat}>Open chat</button>
+                <span>
+                  The family gateway can read chat. Closing chat or changing
+                  connections clears it.
+                </span>
+              </div>
+            ))}
           {view.owner && (
             <div className="buttons">
               <span>Move call</span>
@@ -457,7 +559,14 @@ function Visit() {
           </div>
         ) : (
           <div className="buttons">
-            <button onClick={() => setForget(true)}>Forget group</button>
+            <button
+              onClick={() => {
+                call.closeChat();
+                setForget(true);
+              }}
+            >
+              Forget group
+            </button>
           </div>
         ))}
     </main>

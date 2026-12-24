@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SupervisedRoom } from './supervisor.mjs';
+import { callChat } from './chat.mjs';
 import { returnControl } from './return-control.mjs';
 import { verified } from './contacts.mjs';
 import { startHost } from './host.mjs';
@@ -108,6 +109,7 @@ export async function startTrial({
     for (const seat of sessions.values()) end(seat, 1011);
   });
   const returns = returnControl(room, sessions);
+  const chat = secure ? callChat(room, sessions) : null;
   // Someone may already have permission and still be choosing media.
   // Close that prompt as soon as the people who agreed are no longer here.
   function dropReviews() {
@@ -115,6 +117,7 @@ export async function startTrial({
   }
   // Only a fully committed roster with unanimous permission gets a standby.
   function withdraw() {
+    chat?.reset();
     returns.changed();
     dropReviews();
     if (!backup) return;
@@ -122,6 +125,7 @@ export async function startTrial({
     room.broadcast({ type: 'standby' });
   }
   room.onCommit = (epoch) => {
+    chat?.reset();
     dropReviews();
     returns.settled();
     if (!backup) return;
@@ -288,6 +292,7 @@ export async function startTrial({
         // Only a broken transport gets a grace period. A departure or
         // removal revokes the seat immediately, including during the gap.
         seat.ws = null;
+        chat?.reset();
         returns.changed();
         dropReviews();
         seat.expires = performance.now() + 5000;
@@ -411,7 +416,9 @@ export async function startTrial({
           }
           const { id } = seat;
           if (seat.ws !== ws || sessions.get(id) !== seat) return reject();
-          if (msg.type === 'returnVote') {
+          if (['chatOpen', 'chatClose', 'chatSend'].includes(msg.type)) {
+            chat?.receive(seat, msg);
+          } else if (msg.type === 'returnVote') {
             returns.vote(seat, msg);
           } else if (msg.type === 'pong') {
             if (!outstanding || msg.check !== outstanding) return;

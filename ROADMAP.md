@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Chat during paired calls](tools/home-runtime/family-room/README.md#chat-during-a-paired-call).** Three disposable Homes exchanged messages during a group call. Each participant chooses whether to read and send. A late reader receives no earlier messages. After a route change or loss of the host, participants must reopen chat. The family gateway can read the text and keeps no history. This runs in the development trial only. Household internet calls, actual TV testing and integration with Home remain open.
+
+**TV, reminders and Android.** Switching windows during the first game scan preserves the selected control. When results arrive, focus moves to the games only if the user is still waiting there. The desktop can retry a missed timer read while minimized or saving. A delayed Android approval is discarded if access changes while the screen is busy. The [installer check](os/poc/README.md#check-home-before-making-an-installer) now distinguishes a slow resumed import from a stalled one.
+
 **December 23 · [Receive a file on Home](apps/home-desktop/README.md#visit-family).** The personal browser can save a completed transfer into the current Files folder, even after the sender disconnects. Acceptance and import are separate choices. [Call controls](apps/home-web/src/PeerCall.tsx) reset on each invitation. Reproduced a held audio answer carrying over to a new video request, then verified that both held Space and mouse release now request zero captures. The [direct and relay test](tools/home-runtime/peer-visit.test.cjs) verified matching exported bytes, zero copies on the sender, one on the receiver, receipts, local text history and release of all synthetic tracks.
 
 **TV, Calendar and iPhone.** The [TV launcher](apps/home-desktop/garden-view/CompanionPanel.qml) follows the chosen app and game through a catalog reorder and closes if the app disappears. [Calendar](apps/home-desktop/garden-view/agenda.cjs) keeps Monday's fresh reminder during its grace minute after a Friday snooze expires. [Paired iOS](apps/home-ios/trial/LinkedHome.swift) checks the reviewed appliance deadline again at server trust. Five requests held past expiry sent zero body bytes in an isolated TLS fixture. This cannot recall data already submitted.
@@ -1692,6 +1696,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Paired call chat](tools/home-runtime/family-room/chat.test.mjs).** Verified typed messages, TV quick replies and a fresh opt-in after direct and hosted route changes and after standby takeover. Keep this separate from the saved conversation between two Homes. Next verify the full visit from the Home interface, including who can see a message and what happens when a household leaves or loses its network.
 
 **December 23 · [Save to Files](apps/home-desktop/README.md#visit-family).** The personal browser keeps completed incoming transfers available after a disconnect and supports an explicit, local, reviewed import. [Two temporary Homes](tools/home-runtime/peer-visit.test.cjs) verify a byte-exact export on the receiver and no import on the sender. [Incoming calls](tools/home-runtime/peer-call.test.cjs) require a new press if the invitation changes. Still open are persistent contacts across households, shared TV identity and the group trial's transition to the product.
 

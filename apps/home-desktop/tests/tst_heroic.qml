@@ -1997,6 +1997,46 @@ Item {
                 if (data.games) compare(root.played,"2")
             } finally { root.gardenNavPartners=original }
         }
+        function test_tvFirstScanFocus_data() {
+            const cases=[]
+            for (const row of test_tvInstalledGames_data()) {
+                for (const step of ["launcher","scan","results","empty","back"])
+                    cases.push({tag:row.tag+" "+step,client:row,step:step})
+            }
+            return cases
+        }
+        function test_tvFirstScanFocus(data) {
+            const session=root.appHandoff
+            root.installed=data.step==="empty" ? [] : [{id:"1",title:"Oak",installed:true}]
+            session.deferLibrary=true
+            tv()
+            for (let i=0;i<data.client.moves;i++) keyClick(Qt.Key_Down)
+            if (data.step==="launcher") {
+                switchWindows()
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                focused("companionOpen")
+                return
+            }
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused(data.client.scan)
+            if (data.step==="scan") switchWindows()
+            keyClick(Qt.Key_Select)
+            compare(session.launches,0)
+            compare(root.requests,1)
+            compare(session.status,"checking")
+            if (data.step==="back") keyClick(Qt.Key_Up)
+            root.active=false
+            session.finishLibrary()
+            wait(0)
+            root.active=true
+            const expected=data.step==="empty" ? data.client.scan :
+                data.step==="back" ? "companionBack" : "tvGames"
+            focused(expected)
+            compare(session.launches,0)
+            compare(root.played,"")
+        }
         function test_tvInstalledGameControls_data() {
             const cases=[]
             for (const row of test_tvInstalledGames_data()) {

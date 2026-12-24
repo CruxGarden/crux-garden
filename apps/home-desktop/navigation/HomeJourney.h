@@ -44,11 +44,19 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         if (value.isError()) qWarning() << value.toString();
         return !value.isError();
     };
-    const auto wait = [&](auto ready) {
+    const auto wait = [&](auto ready, const char *stage="navigation", const int *progress=nullptr) {
         QElapsedTimer deadline;
         deadline.start();
-        while (deadline.elapsed() < 30000) {
+        qint64 limit=30000;
+        int last=progress ? *progress : 0;
+        while (deadline.elapsed() < limit) {
             QCoreApplication::processEvents();
+            // Only the large resumed copy gets more time under emulation.
+            // Repeated progress or a stalled owner cannot keep this alive.
+            if (progress && *progress>last) {
+                last=*progress;
+                limit=qMin<qint64>(90000,deadline.elapsed()+30000);
+            }
             // Cold starts under emulation can outlast the opening notice.
             // Only the original hello may finish within this wait's deadline.
             if (nav.openingDelayed()) {
@@ -59,7 +67,8 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             if (!nav.busy() && ready()) return true;
             QThread::msleep(5);
         }
-        qWarning() << "Navigation check failed" << nav.error() << nav.route()
+        qWarning() << "Navigation check failed" << stage << deadline.elapsed() << "ms" << "progress" << last
+                   << nav.error() << nav.route()
                    << "busy" << nav.busy() << "shown" << window->property("shownTab")
                    << "target" << window->property("activeTab") << "visibility" << window->property("tabVisibility")
                    << "flight" << window->property("flight") << "staged" << window->property("stagedTab");
@@ -2111,14 +2120,29 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
         };
         const auto checkReceipt=[&](int copied,int remaining){
             ui.property("showTransfer").callWithInstance(ui,{0});
-            if (!wait([&]{return readyDialog() && receipt().isObject();})) return false;
+            if (!wait([&]{return readyDialog() && receipt().isObject();},"transfer receipt")) return false;
             if (receipt().property("verified").toInt()!=copied ||
                 receipt().property("remaining").toInt()!=remaining ||
                 receipt().property("stopped").toBool()!=(remaining>0)) return false;
-            return migrationButton("dismissMigration") && wait(transferClosed);
+            return migrationButton("dismissMigration") && wait(transferClosed,"close transfer receipt");
         };
-        key(Qt::Key_Return);
-        if (!wait(transferClosed) || !checkReceipt(256,0)) return 240;
+        {
+            // Rechecking 1..100 precedes the remaining verified file count.
+            // Scope these signals to this one transfer, never a later import.
+            int progress=0;
+            QObject resumed;
+            QObject::connect(&files,&FileSession::rechecking,&resumed,[&](int percent){
+                if (percent>progress && percent<=100) progress=percent;
+            });
+            QObject::connect(&files,&FileSession::progress,&resumed,[&](int done,int total){
+                // The inventory also includes folders. Compare against the
+                // owner's total, not the number of files on the receipt.
+                if (done>checkpoint && done<=total) progress=qMax(progress,100+done);
+            });
+            key(Qt::Key_Return);
+            if (!wait(transferClosed,"resume 256 files",&progress)) return 240;
+        }
+        if (!checkReceipt(256,0)) return 240;
         observed.insert("resume-check",true);
 
         // A local storage failure should offer Resume on the remote without
@@ -2135,11 +2159,11 @@ static int checkHomeNavigation(QQmlApplicationEngine &engine, QQuickWindow *wind
             {"space",QVariantMap{{"available",100},{"required",2048}}}}));
         ui.property("openMigration").callWithInstance(ui);
         if (!wait([&]{return paused() && focused("confirmMigration") &&
-            window->activeFocusItem()->property("text").toString()=="Resume";})) return 240;
+            window->activeFocusItem()->property("text").toString()=="Resume";},"storage recovery focus")) return 240;
         ui.setProperty("job",QJSValue::NullValue);
         ui.setProperty("notice","");
         ui.setProperty("oneDriveConnected",priorConnection);
-        if (!QMetaObject::invokeMethod(reviewPopup,"close") || !wait(transferClosed)) return 240;
+        if (!QMetaObject::invokeMethod(reviewPopup,"close") || !wait(transferClosed,"close storage recovery")) return 240;
         observed.insert("cloud-space-resume",true);
 
         // Inject only a disposable report and owner signals. Expiry does

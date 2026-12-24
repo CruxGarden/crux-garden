@@ -2,23 +2,26 @@ package garden.crux.home
 
 import java.io.OutputStream
 import java.util.concurrent.CancellationException
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** A one-shot review or confirmed device change. A new visit never revives an old upload. */
 internal class ReviewUpload(
     private val until: Long = Long.MAX_VALUE,
     private val now: () -> Long = System::currentTimeMillis
 ) {
-    private val pending = AtomicBoolean(true)
+    private enum class State { WAITING, CANCELLED, CLAIMED }
+    private val state = AtomicReference(State.WAITING)
 
-    fun cancel() { pending.set(false) }
+    fun cancel() { state.compareAndSet(State.WAITING, State.CANCELLED) }
+
+    val claimed get() = state.get() == State.CLAIMED
 
     fun send(bytes: ByteArray, connect: () -> OutputStream) {
-        if (!pending.get() || now() >= until) throw CancellationException()
+        if (state.get() != State.WAITING || now() >= until) throw CancellationException()
         // Getting the stream can block through the TLS handshake. Claim this one upload
         // after it returns. Cancellation cannot retract bytes already handed to the stream.
         connect().use { stream ->
-            if (now() >= until || !pending.compareAndSet(true, false))
+            if (now() >= until || !state.compareAndSet(State.WAITING, State.CLAIMED))
                 throw CancellationException()
             stream.write(bytes)
         }
@@ -29,13 +32,21 @@ internal class ReviewUpload(
 internal sealed class PendingGrant(val path: String, val op: String) {
     object Calendar : PendingGrant("/api/agenda", "list")
 
-    // A write can itself advance the revision. A proposal cannot.
-    class Devices(val until: Long, val reviewed: String?) : PendingGrant("/api/lights", "status")
+    class Devices(val until: Long, val reviewed: String, val writing: Boolean) : PendingGrant("/api/lights", "status")
 
-    fun allowed(field: (String) -> Any?) = when (this) {
-        Calendar -> true
-        is Devices -> field("connected") == true && field("until") == until &&
-            (reviewed == null || field("revision") == reviewed)
+    // Run on the permission worker. A stalled UI must not let a connection
+    // open and send a request after Home has already denied it.
+    fun observe(status: Int?, field: ((String) -> Any?)?, upload: ReviewUpload?): Boolean? {
+        val allowed = when {
+            status == 401 || status == 403 -> false
+            field == null -> null // A transport error tells us nothing about permission.
+            this is Devices -> field("connected") == true && field("until") == until &&
+                // A submitted change can advance the revision. An unsent one cannot.
+                (field("revision") == reviewed || (writing && upload?.claimed == true))
+            else -> true
+        }
+        if (allowed == false) upload?.cancel()
+        return allowed
     }
 }
 

@@ -53,19 +53,40 @@ fun main() {
 private fun pendingAccess() {
     val calendar = PendingGrant.Calendar
     check(calendar.path == "/api/agenda" && calendar.op == "list")
-    check(calendar.allowed { error("A permission check cannot use a schedule") })
+    check(calendar.observe(null, { error("A permission check cannot use a schedule") }, null) == true)
+    check(calendar.observe(403, null, null) == false)
     val until = 1_800_000_000_000L
-    val review = PendingGrant.Devices(until, "shown")
-    val write = PendingGrant.Devices(until, null)
+    val review = PendingGrant.Devices(until, "shown", writing = false)
+    val write = PendingGrant.Devices(until, "shown", writing = true)
     val status = mapOf("connected" to true, "until" to until, "revision" to "shown")
+    val updated = status + ("revision" to "updated")
     for (grant in listOf(review, write)) {
         check(grant.path == "/api/lights" && grant.op == "status")
-        check(grant.allowed(status::get))
-        check(!grant.allowed((status + ("until" to until + 1))::get))
-        check(!grant.allowed((status + ("connected" to false))::get))
+        // Hold the connection until the worker sees Home's response, but
+        // do not run any UI callback before the upload resumes.
+        fun blocked(code: Int?, reply: Map<String, Any>?) {
+            val upload = ReviewUpload(until) { until - 1 }
+            val output = ByteArrayOutputStream()
+            val result = runCatching {
+                upload.send(byteArrayOf(1)) {
+                    check(grant.observe(code, reply?.let { it::get }, upload) == false)
+                    output
+                }
+            }
+            check(result.exceptionOrNull() is CancellationException && output.size() == 0)
+            check(!upload.claimed && grant.observe(null, updated::get, upload) == false)
+        }
+        blocked(401, null)
+        blocked(403, null)
+        blocked(null, status + ("until" to until + 1))
+        blocked(null, status + ("connected" to false))
+        blocked(null, updated)
+        val live = ReviewUpload(until) { until - 1 }
+        check(grant.observe(500, null, live) == null)
+        check(grant.observe(null, status::get, live) == true)
+        live.send(byteArrayOf(1)) { ByteArrayOutputStream() }
+        check(grant.observe(null, updated::get, live) == (grant === write))
     }
-    val updated = status + ("revision" to "updated")
-    check(!review.allowed(updated::get) && write.allowed(updated::get))
 
     // Hold the original request and drive the panel timer without sleeping.
     // A lost poll or a valid status must not complete or replay the request.
