@@ -34,7 +34,7 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     );
   }
 
-  function ask(url, nonce, msg, finish) {
+  function ask(url, nonce, msg, finish, progress) {
     const pass = passes.get(msg.id);
     if (
       !pass ||
@@ -51,6 +51,7 @@ export function returnControl(room, sessions, now = () => performance.now()) {
       key: randomBytes(16).toString('hex'),
       id: msg.id,
       finish,
+      progress,
       votes: new Set(),
       deadline: now() + 30000,
       timer: setTimeout(clear, 30000),
@@ -58,6 +59,7 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     // Leaving rebuilds the route for the remaining callers. Wait until it
     // commits so a fast remote press is not lost during that transition.
     if (room.current && !room.pending) settled();
+    else progress?.(true);
     return true;
   }
 
@@ -72,6 +74,7 @@ export function returnControl(room, sessions, now = () => performance.now()) {
       deadline: question.deadline,
     };
     if (!valid(question.snapshot)) return clear();
+    question.progress?.(false);
     room.broadcast({
       type: 'returnRequest',
       id: question.id,
@@ -99,6 +102,11 @@ export function returnControl(room, sessions, now = () => performance.now()) {
     valid,
     cancel(finish) {
       if (question?.finish === finish) clear();
+    },
+    changing() {
+      // Existing votes name the previous route. A fresh request that
+      // has not reached the voters yet can wait for a stable route.
+      if (question?.snapshot) clear();
     },
     changed() {
       clear();

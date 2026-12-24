@@ -22,30 +22,60 @@ int main() {
     int sent=0;
     bool audible=false;
     const auto clock=[&] { return wall; };
+    const auto active=[] { return true; };
     const auto send=[&](bool sound) {
         ++sent;
         audible|=sound;
         if (sent==1) wall=122;
     };
-    const auto wait=delayed.dispatch(clock,send);
+    const auto wait=delayed.dispatch(clock,active,send);
     wall+=wait/1000;
-    delayed.dispatch(clock,send);
-    delayed.dispatch(clock,send);
+    delayed.dispatch(clock,active,send);
+    delayed.dispatch(clock,active,send);
     if (sent!=2 || audible || wait!=0 || delayed.next()!=180) return 10;
 
     wall=179;
-    if (delayed.dispatch(clock,send)!=1000 || sent!=2) return 13;
+    if (delayed.dispatch(clock,active,send)!=1000 || sent!=2) return 13;
 
     // Simulate resuming seven seconds after expiry. Windows relative
     // waits exclude sleep, so the original timeout may still be pending.
     Queue sleeping{{250},250,true};
     wall=100;
-    const auto timeout=sleeping.dispatch(clock,send);
+    const auto timeout=sleeping.dispatch(clock,active,send);
     if (sent!=2 || timeout!=5000) return 11;
     wall=257+timeout/1000;
-    sleeping.dispatch(clock,send);
-    sleeping.dispatch(clock,send);
+    sleeping.dispatch(clock,active,send);
+    sleeping.dispatch(clock,active,send);
     if (sent!=3 || !audible || sleeping.next()) return 12;
+
+    // Pause between observing a due slot and submitting to the shell.
+    // A newer reminder crossed before submission shares a single alert.
+    struct Pause { Second first, resumed, other; int expected; Second next; };
+    for (const auto pause : {Pause{100,116,180,0,180}, Pause{100,115,180,1,180},
+                             Pause{100,99,180,0,100}, Pause{116,115,180,0,180},
+                             Pause{100,108,107,1,200}, Pause{100,119,118,1,200}}) {
+        Queue interrupted{{100,pause.other,200},100,false};
+        int deliveries=0;
+        wall=pause.first;
+        const auto check=[&] { wall=pause.resumed; return true; };
+        bool rang=false;
+        const auto submit=[&](bool sound) { ++deliveries; rang|=sound; };
+        interrupted.dispatch(clock,check,submit);
+        if (deliveries!=pause.expected || rang || interrupted.next()!=pause.next) return 14;
+        interrupted.dispatch(clock,active,submit);
+        if (deliveries!=pause.expected || rang) return 15;
+        if (pause.next==100) {
+            wall=100;
+            interrupted.dispatch(clock,active,submit);
+            interrupted.dispatch(clock,active,submit);
+            if (deliveries!=1 || rang || interrupted.next()!=pause.other) return 16;
+        }
+    }
+    // A verified reopen during the check retires this tray.
+    Queue cancelled{{100,102},100,true};
+    wall=100;
+    const auto reopened=[&] { wall=102; return false; };
+    if (cancelled.dispatch(clock,reopened,send)!=0 || sent!=3) return 17;
 #ifdef _WIN32
     // A separate event per check. Never use the installed app's signal or shell.
     const auto name=L"Local\\CruxGarden.Test."+std::to_wstring(GetCurrentProcessId());

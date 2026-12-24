@@ -362,9 +362,14 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
+  const displays = personal && !tv && require('./visit-display.cjs').visitDisplays();
   const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
-    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile),
+    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays,
   );
+  if (displays) {
+    assets.set('/visit-display', [readFileSync(join(runtime, 'web', 'display.html')), 'text/html; charset=utf-8']);
+    assets.set('/display.js', [readFileSync(join(runtime, 'web', 'display.js')), 'text/javascript']);
+  }
   if (personal) account ??= require('./home-account.cjs').homeAccount();
   const vault = personal && require('./home-protection.cjs').protection({
     account, directory, runtime, ai: !!personalOpenAI,
@@ -549,6 +554,16 @@ async function startHome(
         (req.headers.origin !== undefined && req.headers.origin !== origin))
     )
       return send(403);
+    // Never dispatch display credentials to the owner or device API.
+    if (!phone && displays && path.startsWith('/visit-control/')) {
+      if (req.method !== 'POST' || req.url !== path || req.headers.origin !== origin ||
+          req.headers['transfer-encoding'] || Number(req.headers['content-length']) !== 0)
+        return send(403);
+      const result = displays.viewer(path.slice('/visit-control/'.length), req.headers.authorization);
+      return result ? send(200, JSON.stringify(result), 'application/json') : send(403);
+    }
+    if (!phone && path === '/visit-display')
+      res.setHeader('Permissions-Policy', 'camera=(), microphone=(), display-capture=()');
     if (!phone && req.method === 'GET' && assets.has(req.url))
       return send(200, ...assets.get(req.url));
     if (phone) {

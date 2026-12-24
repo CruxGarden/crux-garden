@@ -54,6 +54,8 @@ Each open screen keeps at most 50 lines in memory. Each message can contain up t
 
 ### Come back to a group call
 
+Changing hosts cancels votes and approved device choices tied to the previous host. A new return request during the switch shows **Waiting for the call to reconnect**. If the move fails but the original host stays connected, everyone there can still vote. The 30 seconds include time spent waiting for the route. The returning person can cancel throughout.
+
 Run `npm start -- 3 --pair --standby` from this directory. Compare the codes on all three screens and join via **Hosted**. In Rowan, choose **Leave**. The others stay in the call. Within a minute, use an arrow and Select on **Ask to return**. Both remaining callers must choose **Allow Rowan** within 30 seconds. Rowan then has 30 seconds to choose a connection and join. The test microphone and standby both start off. No camera starts without a new choice.
 
 Repeat with one person declining. The request ends while the remaining call continues. Removing a guest or forgetting the group prevents return. A brief control interruption still follows the existing reconnect policy. This [exercise](return.test.mjs) requires the original page, Home process and primary gateway. It does not cover restarting a lost Home into a live room.

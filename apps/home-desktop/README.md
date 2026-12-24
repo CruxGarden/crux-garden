@@ -106,6 +106,15 @@ Use a TV as an extended display. Keep the personal Home window on your private s
 
 This uses the computer’s browser and devices. A standalone Crux Garden OS TV cannot yet receive these requests.
 
+### Let a separate browser review one request
+
+For a TV running a **different browser profile on this same computer**, you can keep the personal browser entirely off the TV. This option ends at the visit decision. Use the [connected TV window](#receive-a-visit-request-on-a-connected-tv) for calls.
+
+1. Choose a saved person, then **Allow one request → Visit on a TV → Create TV link**.
+2. Copy the **One-time TV link** into a fresh private window of the other browser on this computer. Keep the personal window open. The link works once. Do not share your personal Home address or send either link to another person.
+3. The TV shows only that someone is asking. Use the arrows and OK to choose **Decline visit** or **Ask owner**. Only the private window can accept, compare numbers and authorize media.
+4. **Revoke TV link** disconnects just the display. While still waiting you can issue a new link. **Cancel request** stops the whole wait. An expired link, a reload or the owner’s decision ends TV access.
+
 ### Try two different networks
 
 Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. A saved person must allow a request in advance. A closed Home or standalone TV cannot receive it.

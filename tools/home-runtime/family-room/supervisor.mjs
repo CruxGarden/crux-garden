@@ -51,7 +51,9 @@ export class SupervisedRoom extends Membership {
       const { message, id } = packet;
       if (message.type === 'prepare') {
         this.serial = message.epoch;
+        const firstOffer = !this.pending;
         this.pending = { epoch: message.epoch, host: message.host };
+        if (firstOffer) this.onRouteChanging?.();
       } else if (message.type === 'commit') {
         this.current = {
           epoch: message.epoch,
@@ -60,7 +62,7 @@ export class SupervisedRoom extends Membership {
           ids: [...this.members.keys()],
         };
         this.pending = null;
-      } else if (message.type === 'abort') this.pending = null;
+      } else if (message.type === 'abort') this.abortMove();
       else if (message.type === 'clear' || message.type === 'clearActive')
         this.clearCurrent();
       if (id) this.members.get(id)?.send(message);
@@ -93,6 +95,11 @@ export class SupervisedRoom extends Membership {
         if (err && this.worker === child) child.kill('SIGKILL');
       });
   }
+  abortMove() {
+    if (!this.pending) return;
+    this.pending = null;
+    if (this.current?.ids.length === this.members.size) this.onRouteKept?.();
+  }
   restore() {
     if (this.stopped) return;
     ++this.revision;
@@ -101,7 +108,7 @@ export class SupervisedRoom extends Membership {
       this.broadcast({ type: 'abort', epoch: this.pending.epoch });
       if (this.current?.ids.length === this.members.size)
         this.broadcast({ type: 'notice', text: 'Connected' });
-      this.pending = null;
+      this.abortMove();
     }
     this.running = false;
     clearTimeout(this.deadline);

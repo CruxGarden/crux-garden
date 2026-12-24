@@ -58,7 +58,7 @@ function validProof(proof) {
     Buffer.from(proof, 'base64url').toString('base64url') === proof
   );
 }
-function visitContacts(directory, profile, meeting) {
+function visitContacts(directory, profile, meeting, displays) {
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
   // Keep one cancellation handle per saved relationship for this session.
@@ -69,6 +69,7 @@ function visitContacts(directory, profile, meeting) {
   }
   return function command(input, disconnected) {
     const { op, id } = input;
+    if (op === 'display' && displays) return displays.owner(input);
     const fields = Object.keys(input).length;
     check(hex(profile));
     const base = folder(directory);
@@ -210,7 +211,7 @@ function visitContacts(directory, profile, meeting) {
       const { setup, ...request } = input;
       if (local?.setup !== setup) return [409];
       const target = meeting ?? local?.server;
-      return target ? target[op](item, request, disconnected) : [400];
+      return target ? target[op](item, request, disconnected, displays) : [400];
     }
     if (op === 'forget' && fields === 2) {
       meeting?.cancel(id);

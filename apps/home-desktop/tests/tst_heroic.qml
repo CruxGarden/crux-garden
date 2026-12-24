@@ -2363,8 +2363,8 @@ Item {
         function test_tvRefreshReturn_data() {
             const cases=[]
             for (const client of test_tvInstalledGames_data()) {
-                for (const retry of [false,true]) {
-                    const tag=client.tag+(retry ? " retry" : "")
+                for (const retry of ["","changed","failed"]) {
+                    const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
                 }
             }
@@ -2383,16 +2383,31 @@ Item {
             keyClick(Qt.Key_Select)
             compare(root.played,"8")
             root.active=false
-            session.exitClient()
+            const onResume=data.retry==="failed" && panel.steam
+            if (onResume) {
+                session.guideAvailable=true
+                session.canResume=true
+                root.active=true
+                focused("companionResume")
+            }
+            session.exitClient(data.retry!=="failed")
             root.active=true
-            focused("tvGames")
-            if (data.retry) {
-                // The native launch check rejects a changed or missing game.
+            if (onResume) {
+                focused("companionStatus")
+                keyClick(Qt.Key_Select)
+                compare(session.resumptions,0)
+                compare(root.requests,1)
+                keyClick(Qt.Key_Down)
+            }
+            if (data.retry!=="failed") focused("tvGames")
+            if (data.retry==="changed") {
                 session.deferLaunch=true
                 keyClick(Qt.Key_Select)
                 compare(session.status,"starting")
                 session.status="changed"
                 session.deferLaunch=false
+            }
+            if (data.retry) {
                 focused("companionOpen")
                 compare(control("companionOpen").text,"Try again")
                 compare(panel.titles.length,0)
@@ -2409,6 +2424,7 @@ Item {
             session.deferLibrary=true
             keyClick(Qt.Key_Select)
             compare(session.status,"checking")
+            compare(root.requests,2)
             // Also cover a reply received while Home is inactive.
             if (panel.steam) root.active=false
             session.finishLibrary()
@@ -2837,8 +2853,14 @@ Item {
             keyClick(Qt.Key_Down)
             focused(data.title ? "tvGames" : "companionOpen")
             if (data.title) compare(control("tvGames").currentIndex,1)
-            if (data.crash) compare(control("companionOpen").text,"Try again")
-            else {
+            if (data.crash) {
+                // Opening the launcher directly has no game to recover.
+                compare(control("companionOpen").text,"Try again")
+                keyClick(Qt.Key_Select)
+                compare(control("companionOpen").text,"Open Steam")
+                compare(root.requests,0)
+                compare(session.launches,1)
+            } else {
                 keyClick(Qt.Key_Select)
                 compare(session.launches,2)
                 compare(root.launched,data.id)

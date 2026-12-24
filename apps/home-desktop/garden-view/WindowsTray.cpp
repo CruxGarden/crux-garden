@@ -121,9 +121,9 @@ void run() {
     restart=RegisterWindowMessageW(L"TaskbarCreated");
     const auto stop=session.handle();
     ULONGLONG finishing=0;
-    while (IsWindow(window) && session.active()) {
-        const auto nextWait=pending.dispatch(now,[&](bool sound) {
-            if (!session.active()) return;
+    const auto active=[] { return session.active(); };
+    while (IsWindow(window) && active()) {
+        const auto nextWait=pending.dispatch(now,active,[&](bool sound) {
             icon.uFlags=NIF_INFO | NIF_REALTIME;
             icon.dwInfoFlags=NIIF_INFO | NIIF_RESPECT_QUIET_TIME | (sound ? 0 : NIIF_NOSOUND);
             lstrcpynW(icon.szInfoTitle,L"Crux Garden",64);

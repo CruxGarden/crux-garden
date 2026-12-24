@@ -110,6 +110,7 @@ export function session(invitation, update, control, requestReturn) {
     source?.stop();
     patch({
       ended: true,
+      returning: false,
       standbyReady: false,
       stream: null,
       status: reason,
@@ -293,6 +294,13 @@ export function session(invitation, update, control, requestReturn) {
           patch({ chat: { ...chat, lines } });
         }
       }
+      if (msg.type === 'returnProgress' && requestReturn && !state.id)
+        patch({
+          returning: true,
+          status: msg.waitingForRoute
+            ? 'Waiting for the call to reconnect'
+            : 'Waiting for everyone',
+        });
       if (msg.type === 'returnRequest' && !removing)
         patch({ question: { id: msg.id, key: msg.key } });
       if (msg.type === 'returnClosed' && state.question?.key === msg.key)
@@ -308,6 +316,7 @@ export function session(invitation, update, control, requestReturn) {
           id: msg.id,
           owner: msg.owner,
           status: 'Ready',
+          returning: false,
           backupOffered: !!backupUrl,
         });
       }

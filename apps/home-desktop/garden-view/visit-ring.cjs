@@ -18,17 +18,22 @@ const valid = (value) =>
 function rings(post, active, idle) {
   const pending = new Map();
   function discard(id) {
+    pending.get(id)?.screen?.close();
     clearTimeout(pending.get(id)?.timer);
     pending.delete(id);
   }
-  async function ring(item, input, disconnected) {
-    const { id, action, review } = input;
+  async function ring(item, input, disconnected, displays) {
+    const { id, action, review, waitId } = input;
+    const scoped = waitId !== undefined;
+    if (scoped && (action !== 'wait' || !valid(waitId) || !displays))
+      return [400];
     const deciding = ['accept', 'decline', 'dismiss'].includes(action);
     const caller = action === 'ask';
     if (
       deciding
         ? Object.keys(input).length !== 4 || !valid(review)
-        : Object.keys(input).length !== 3 || (!caller && action !== 'wait')
+        : Object.keys(input).length !== (scoped ? 4 : 3) ||
+          (!caller && action !== 'wait')
     )
       return [400];
     if (active.has(id)) return [409];
@@ -42,13 +47,16 @@ function rings(post, active, idle) {
         return [410];
     }
     const controller = new AbortController();
-    active.set(id, controller);
+
     const keys = [item.own.x, item.peer].sort();
     const side = keys[0] === item.own.x ? 0 : 1;
     const requester = caller ? side : 1 - side;
     const waiting = action === 'wait';
     const limit = waiting ? 300000 : deciding ? 10000 : 90000;
     const until = Date.now() + limit;
+    const screen = scoped ? displays.begin(waitId, until) : undefined;
+    if (scoped && !screen) return [409];
+    active.set(id, controller);
     const signal = AbortSignal.any([
       disconnected,
       controller.signal,
@@ -129,7 +137,9 @@ function rings(post, active, idle) {
         if (waiting) {
           const review = nonce(),
             expires = Math.min(until, Date.now() + 30000);
+          screen?.ready(expires);
           pending.set(id, {
+            screen,
             review,
             attempt,
             expires,
@@ -142,12 +152,15 @@ function rings(post, active, idle) {
           return [200, { review, expires }];
         }
       }
+      // A TV refusal can reach this service just before the private
+      // computer clicks Accept. Don't sign an approval in that race.
+      const answer = current?.screen?.declined() ? 'decline' : action;
       const decision = await prove(
         'decision',
-        caller ? 'pending' : action,
+        caller ? 'pending' : answer,
         caller ? ['accept', 'decline'] : ['pending'],
       );
-      if (action === 'decline' || decision === 'decline')
+      if (answer === 'decline' || decision === 'decline')
         return [200, { declined: true }];
       // The requester must still be present after receiving the approval.
       // Never exchange connection codes on an abandoned invitation.
@@ -158,6 +171,7 @@ function rings(post, active, idle) {
       controller.abort();
       return [502];
     } finally {
+      if (screen && pending.get(id)?.screen !== screen) screen.close();
       if (active.get(id) === controller) active.delete(id);
     }
   }

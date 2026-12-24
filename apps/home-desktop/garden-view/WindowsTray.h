@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 namespace WindowsTray {
 using Second = std::int64_t;
 struct Queue {
+    static constexpr Second maxAge=15;
     std::vector<Second> times;
     Second earliest = 0;
     bool sound = false;
@@ -22,7 +24,7 @@ struct Queue {
         auto first=times.begin();
         bool fresh=false;
         while (first!=times.end() && *first<=now) {
-            fresh=*first>=now-15;
+            fresh=*first>=now-maxAge;
             ++first;
         }
         times.erase(times.begin(),first);
@@ -32,9 +34,20 @@ struct Queue {
     // Consume before notifying, even if the shell suppresses the alert.
     // A slow shell call can span another deadline. Use the wall clock
     // after it returns to compute the next message-loop wait in ms.
-    template<class Clock,class Notify>
-    unsigned dispatch(Clock now,Notify notify) {
-        if (take(now())) notify(sound);
+    template<class Clock,class Active,class Notify>
+    unsigned dispatch(Clock now,Active active,Notify notify) {
+        const auto observed=now();
+        if (const auto due=next(); due && due<=observed) {
+            // The machine may sleep while checking whether Home reopened.
+            // Claim all deadlines reached before the actual submission once.
+            if (!active()) return 0;
+            const auto current=now();
+            // A rollback may defer a still-fresh slot but cannot revive one
+            // that already expired before the check.
+            if (current<observed)
+                times.erase(times.begin(),std::lower_bound(times.begin(),times.end(),observed-maxAge));
+            if (take(current)) notify(sound);
+        }
         const auto target=next();
         if (!target) return 0;
         const Second delay=target-now();

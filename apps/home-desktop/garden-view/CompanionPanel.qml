@@ -161,6 +161,7 @@ C.Popup {
         if (television && status==="installFailed") return "Couldn’t confirm that "+labels[client]+" is installed. Check again or ask the owner to review setup."
         if (checkInstall) return "Couldn’t confirm installation. Check again or ask the owner to review setup."
         if (status==="unavailable") return "Home is unavailable. Reconnect and try again."
+        if (status==="failed" && retryGameId) return "Couldn’t play this game in "+labels[client]+". Choose Try again to refresh the list."
         if (status==="failed") return "Couldn’t open "+labels[client]+". Check your installation."
         if (status==="missing") {
             if (television && !store) return "Ask the owner to approve or install the "+(client==="jellyfin" ? "Jellyfin Desktop" : labels[client])+" system Flatpak, then check again."
@@ -325,10 +326,11 @@ C.Popup {
         if (status==="installing" || status==="starting" || status==="running") setupClient=""
         showingSetup=false
         reviewingInstall=false
-        // If Play fails its library recheck, Try again must match the same
-        // game. Discard the stale rows and keep only the ID for that scan.
-        if (status==="changed") forgetGames(titles[tvGames.currentIndex]?.id)
-        else if (retry || approved || installing) forgetGames()
+        // A failed Play or an unexpected client exit must recheck the same
+        // game. During the scan, retry can still reflect the prior failure.
+        if (status==="changed" || (status==="failed" && fromTitle))
+            forgetGames(titles[tvGames.currentIndex]?.id)
+        else if (status!=="checking" && (retry || approved || installing)) forgetGames()
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {
@@ -928,7 +930,8 @@ C.Popup {
                                 panel.status==="changed" : panel.status!=="checking")
                             onClicked:{
                                 if (panel.approved) panel.reviewInstall()
-                                else if (panel.status==="changed") panel.refreshGames()
+                                else if (panel.status==="changed" || (panel.status==="failed" && panel.retryGameId))
+                                    panel.refreshGames()
                                 else if (panel.retry) {
                                     panel.forgetGames()
                                     appHandoff.select(panel.role,panel.client)

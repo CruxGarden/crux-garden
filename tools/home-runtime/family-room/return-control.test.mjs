@@ -95,6 +95,7 @@ test('withdrawal, cancellation, loss of control and route changes each stop a pe
     (f) => f.controller.revoke('Fern'),
     (f) => f.controller.cancel(f.finish),
     (f) => f.controller.changed(),
+    (f) => f.controller.changing(),
     (f) => {
       f.room.current = { ...f.room.current };
       f.controller.settled();
@@ -111,4 +112,21 @@ test('withdrawal, cancellation, loss of control and route changes each stop a pe
     assert.deepEqual(f.decisions, [null]);
     assert.equal(f.notices.at(-1).type, 'returnClosed');
   }
+});
+
+test('waiting through a move never extends the return vote deadline', (t) => {
+  const f = fixture(t);
+  f.room.pending = { host: 'Willow' };
+  assert.ok(f.ask());
+  f.controller.changing();
+  assert.equal(f.notices.length, 0);
+  f.advance(29000);
+  f.room.pending = null;
+  f.controller.settled();
+  assert.equal(f.notices[0].type, 'returnRequest');
+  f.vote(0);
+  f.advance(1000);
+  f.vote(1);
+  assert.deepEqual(f.decisions, [null]);
+  assert.equal(f.notices.at(-1).type, 'returnClosed');
 });

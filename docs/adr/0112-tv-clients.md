@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Retry after a client failure.** If a selected Steam or Heroic game exits with an error, **Try again** refreshes the same library and locates that game by ID. If the game has disappeared, wait for a new selection. A direct launcher failure keeps the launcher retry. See the [controller checks](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Catalog changes during entry.** Reconcile the selected client as soon as the [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) becomes visible, including before the opening transition finishes. If a client moves, follow its identity. If the client disappears, close the panel and return focus to its tile. An already accepted installation continues. [Qt cases](../../apps/home-desktop/tests/tst_heroic.qml) cover both outcomes.
 
 **December 24 · Game changed during launch.** When the launcher rejects stale game details, keep the requested game ID for one recheck in the same launcher. Drop the stale list. On **Try again**, restore the matching ID or leave focus on the explanation. Switching launchers clears the ID. See the [TV retry checks](../../apps/home-desktop/tests/tst_heroic.qml).

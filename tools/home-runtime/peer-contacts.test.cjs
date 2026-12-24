@@ -451,17 +451,18 @@ test(
                       ?.textContent || '';
                   const category =
                     [
-                      'Couldn’t meet',
-                      'The invitation could not be exchanged',
-                      'Could not verify',
-                      'No working route',
-                      'This invitation is invalid',
-                      'This reply is invalid',
-                      'The other Garden left',
-                      'No direct route',
-                      'Could not create',
-                      'The invitation expired',
-                    ].find((prefix) => message.startsWith(prefix)) || 'unknown';
+                      ['Couldn’t meet', 'meet'],
+                      ['The invitation could not be exchanged', 'exchange'],
+                      ['Could not verify', 'proof'],
+                      ['No working route', 'route'],
+                      ['This invitation is invalid', 'invite'],
+                      ['This reply is invalid', 'reply'],
+                      ['The other Garden left', 'left'],
+                      ['No direct route', 'direct'],
+                      ['Could not create', 'create'],
+                      ['The invitation expired', 'expired'],
+                    ].find(([prefix]) => message.startsWith(prefix))?.[1] ||
+                    'unknown';
                   return [
                     category,
                     window.applied,
@@ -474,6 +475,9 @@ test(
                 })
                 .catch(() => 'unavailable'),
             ),
+          );
+          t.diagnostic(
+            'CONTACT_STATE ' + [visit, requests, ...states].join(' '),
           );
           throw Error(
             'Contact ' +
@@ -1046,8 +1050,6 @@ test(
               document.hasFocus = () => false;
             });
             await button(b, 'Allow one request').click();
-            await button(b, 'Alert me in the background').click();
-            await button(b, 'Turn off alert').waitFor();
             const showTV = async () => {
               await b.getByText('Visit on a TV', { exact: true }).click();
               const [screen] = await Promise.all([
@@ -1088,6 +1090,122 @@ test(
               if (!dismissed.isClosed()) await dismissed.waitForEvent('close');
               await button(b, 'Cancel request').waitFor();
             }
+            if (!relay) {
+              // An independent TV profile has no owner URL, opener, contact
+              // store or media permissions. A claim works exactly once.
+              const claims = [];
+              let ownerRequests = 0;
+              function observe(page) {
+                page.on('request', (r) => {
+                  if (new URL(r.url()).pathname.startsWith('/api/'))
+                    ownerRequests++;
+                });
+                page.on('response', (r) => {
+                  if (new URL(r.url()).pathname === '/visit-control/claim')
+                    claims.push(r.status());
+                });
+              }
+              async function openLink() {
+                await b.getByText('Visit on a TV', { exact: true }).click();
+                await button(b, 'Create TV link').click();
+                const url = await b.getByLabel('One-time TV link').inputValue();
+                const display = await browser.newPage();
+                display.setDefaultTimeout(7000);
+                const local = new URL(b.url()).origin;
+                assert.ok(url.startsWith(local + '/visit-display#'));
+                assert.equal(display.context() === b.context(), false);
+                await limitRequests(display, local, false, errors);
+                observe(display);
+                const response = await display.goto(url);
+                assert.match(
+                  response.headers()['permissions-policy'],
+                  /camera=\(\), microphone=\(\)/,
+                );
+                await b.getByText('TV browser connected.').waitFor();
+                await display.getByText('Waiting for a visit').waitFor();
+                assert.ok(
+                  await display.evaluate(
+                    () =>
+                      !location.hash &&
+                      !window.opener &&
+                      !sessionStorage.length &&
+                      !localStorage.length,
+                  ),
+                );
+                assert.equal(
+                  await display
+                    .locator('input,textarea,video,audio,canvas')
+                    .count(),
+                  0,
+                );
+                return { display, url };
+              }
+              const closed = /TV link closed/;
+              const { display, url } = await openLink();
+              const replay = await browser.newPage();
+              observe(replay);
+              await limitRequests(
+                replay,
+                new URL(b.url()).origin,
+                false,
+                errors,
+              );
+              await replay.goto(url);
+              await replay.getByText(closed).waitFor({ timeout: 4000 });
+              await closeVisitPage(replay);
+              await button(b, 'Revoke TV link').click();
+              await display.getByText(closed).waitFor();
+              const revoked = await display.getByText(closed).isVisible();
+              await closeVisitPage(display);
+              await button(b, 'Cancel request').waitFor();
+              const { display: receiver } = await openLink();
+              await button(a, 'Ask to visit').click();
+              await receiver.getByText('Incoming visit request').waitFor();
+              const contents = await receiver.locator('body').innerText();
+              for (const secret of [
+                ...labels,
+                origin,
+                token,
+                'Accept visit',
+                'Numbers match',
+                'Hello again',
+              ])
+                assert.ok(!contents.includes(secret));
+              assert.ok(
+                await button(b, 'Decline visit').evaluate(
+                  (el) => el === document.activeElement,
+                ),
+              );
+              await press(receiver, 'Ask owner');
+              await b
+                .getByText('Someone on the TV wants to accept this visit.')
+                .waitFor();
+              for (const page of [a, b])
+                assert.equal(await page.evaluate(() => !!window.pc), false);
+              await button(b, 'Decline visit').click();
+              await receiver.getByText(closed).waitFor();
+              assert.deepEqual(claims, [200, 403, 200]);
+              assert.equal(ownerRequests, 0);
+              t.diagnostic(
+                'VISIT_LINK ' +
+                  JSON.stringify({
+                    claims,
+                    revoked,
+                    ownerRequests,
+                    alerts: await b.evaluate(() => window.alerts.length),
+                    closed: await receiver.getByText(closed).isVisible(),
+                  }),
+              );
+              await closeVisitPage(receiver);
+              await a.getByText('Visit declined.').waitFor();
+              assert.deepEqual(
+                await b.evaluate(() => [window.alerts.length, window.prompts]),
+                [0, 0],
+              );
+              await button(b, 'Allow one request').click();
+            }
+            await button(b, 'Alert me in the background').click();
+            await button(b, 'Turn off alert').waitFor();
             const firstScreen = split ? undefined : await showTV();
             await button(a, 'Ask to visit').click();
             await button(b, 'Decline visit').waitFor();
@@ -1571,17 +1689,80 @@ test(
     const renewed = new Promise((resolve) =>
       server.once('request', () => server.once('request', resolve)),
     );
-    const listening = b.api(wait);
+    const waitId = require('node:crypto').randomBytes(16).toString('hex');
+    const owner = (action) => ({ op: 'display', waitId, action });
+    const control = async (action, key, origin) =>
+      fetch(new URL('/visit-control/' + action, b.url), {
+        method: 'POST',
+        headers: {
+          Authorization: 'Display ' + key,
+          Origin: origin ?? new URL(b.url).origin,
+        },
+      });
+    assert.notEqual((await b.request(owner('link'))).status, 200);
+    const listening = b.api({ ...wait, waitId });
     await renewed;
+    const { link } = await b.api(owner('link'));
+    assert.ok(/^[a-f0-9]{32}$/.test(link));
+    assert.equal(
+      (await control('claim', link, 'https://other.invalid')).status,
+      403,
+    );
+    const { ticket } = await (await control('claim', link)).json();
+    assert.ok(ticket && ticket !== link);
+    assert.equal((await control('claim', link)).status, 403);
+    assert.equal((await b.request({ op: 'list' }, ticket)).status, 401);
+    assert.equal((await control('accept', ticket)).status, 403);
+    assert.equal((await control('decline', ticket)).status, 403);
+    assert.deepEqual(await (await control('poll', ticket)).json(), {
+      stage: 'waiting',
+    });
+    await b.api(owner('stop'));
+    assert.equal((await control('poll', ticket)).status, 403);
+    const nextLink = await b.api(owner('link'));
+    const { ticket: active } = await (
+      await control('claim', nextLink.link)
+    ).json();
     const asking = a.api(ask);
     const first = await listening;
     assert.deepEqual(Object.keys(first).sort(), ['expires', 'review']);
+    assert.deepEqual(await (await control('poll', active)).json(), {
+      stage: 'request',
+    });
+    assert.deepEqual(await (await control('ask', active)).json(), {
+      stage: 'review',
+    });
+    assert.deepEqual(await b.api(owner('check')), { state: 'ask' });
+    assert.equal((await control('accept', active)).status, 403);
+    assert.ok(!wire.join('').includes(waitId));
     assert.equal((await b.request(wait)).status, 409);
     assert.equal((await b.request(decide('0'.repeat(32)))).status, 410);
     assert.deepEqual(await b.api(decide(first.review, 'decline')), {
       declined: true,
     });
     assert.deepEqual(await asking, { declined: true });
+    assert.equal((await control('poll', active)).status, 403);
+    assert.equal((await b.request(owner('link'))).status, 410);
+    // The owner may click Accept before the next browser poll. A decline
+    // already received by Home must win, even if the link is then revoked.
+    async function onDisplay() {
+      const started = new Promise((resolve) => server.once('request', resolve));
+      const waiting = b.api({ ...wait, waitId });
+      await started;
+      const invitation = await b.api(owner('link'));
+      const { ticket } = await (await control('claim', invitation.link)).json();
+      const response = a.request(ask);
+      return { ticket, response, review: await waiting };
+    }
+    const racing = await onDisplay();
+    assert.deepEqual(await (await control('decline', racing.ticket)).json(), {
+      stage: 'closed',
+    });
+    await b.api(owner('stop'));
+    assert.deepEqual(await b.api(decide(racing.review.review)), {
+      declined: true,
+    });
+    assert.deepEqual(await (await racing.response).json(), { declined: true });
     const next = a.api(ask);
     const second = await b.api(wait);
     assert.notEqual(first.review, second.review);
@@ -1619,10 +1800,11 @@ test(
       [502, 502],
     );
     // Simulate waking after the deadline before the cleanup timer runs.
-    const late = a.request(ask);
-    const expired = await b.api(wait);
+    const { response: late, review: expired, ticket: old } = await onDisplay();
     const clock = t.mock.method(Date, 'now', () => expired.expires + 1);
     try {
+      assert.equal((await control('poll', old)).status, 403);
+      assert.equal((await control('decline', old)).status, 403);
       assert.equal((await b.request(decide(expired.review))).status, 410);
     } finally {
       clock.mock.restore();

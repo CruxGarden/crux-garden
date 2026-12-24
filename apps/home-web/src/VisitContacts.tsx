@@ -212,6 +212,45 @@ export function VisitRequest({
   const pending = useRef<Review | undefined>(undefined);
   const [asked, askOwner] = useState(false);
   const [notify, alerts] = useState(false);
+  const [waitId, identify] = useState<string>();
+  const [link, setLink] = useState('');
+  const [linked, setLinked] = useState(false);
+  const [linkBusy, working] = useState(false);
+  const operation = useRef<AbortController | null>(null);
+  function clearLink() {
+    operation.current?.abort();
+    operation.current = null;
+    setLink('');
+    setLinked(false);
+    working(false);
+    askOwner(false);
+  }
+  async function linkTV(action: 'link' | 'stop') {
+    if (!waitId || linkBusy) return;
+    operation.current?.abort();
+    const controller = new AbortController();
+    operation.current = controller;
+    working(true);
+    try {
+      const result = await request<{ link?: string }>(
+        token,
+        { op: 'display', waitId, action },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (action === 'stop') clearLink();
+      else if (result.link)
+        setLink(location.origin + '/visit-display#' + result.link);
+      tell('');
+    } catch {
+      if (!controller.signal.aborted)
+        tell(
+          'Could not update the TV link. Cancel this request to end TV access.',
+        );
+    } finally {
+      if (!controller.signal.aborted) working(false);
+    }
+  }
   async function alertOnce() {
     const listening = current.current;
     try {
@@ -239,7 +278,8 @@ export function VisitRequest({
   const [seconds, tick] = useState(0);
   function stop(message: string) {
     pending.current = undefined;
-    askOwner(false);
+    clearLink();
+    identify(undefined);
     alerts(false);
     current.current?.abort();
     current.current = null;
@@ -251,6 +291,7 @@ export function VisitRequest({
   useEffect(
     () => () => {
       current.current?.abort();
+      operation.current?.abort();
       busy(false);
       // Release this exact review locally without sending another signal.
       const review = pending.current?.review;
@@ -316,6 +357,10 @@ export function VisitRequest({
     if (review && Date.now() >= review.expires)
       return stop('Visit request expired.');
     if (action === 'decline') closeTV();
+    const id =
+      action === 'wait' ? crypto.randomUUID().replaceAll('-', '') : undefined;
+    identify(id);
+    clearLink();
     const controller = new AbortController();
     current.current = controller;
     busy(true);
@@ -331,6 +376,7 @@ export function VisitRequest({
           setup: contact.setup,
           action,
           review: review?.review,
+          waitId: id,
         },
         controller.signal,
       );
@@ -351,6 +397,64 @@ export function VisitRequest({
         stop('No visit started. Try again or exchange codes privately.');
     }
   }
+  // Read the viewer's choice only while this exact wait is active. The
+  // display has no way to accept or cause an exchange on the owner's behalf.
+  useEffect(() => {
+    if (!waitId || !link || linkBusy) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer = 0;
+    async function poll() {
+      try {
+        const { state } = await request<{ state: string }>(
+          token,
+          { op: 'display', waitId, action: 'check' },
+          signal,
+        );
+        if (signal.aborted || pending.current !== review) return;
+        if (state === 'closed') return clearLink();
+        setLinked(state !== 'waiting');
+        if (review && state === 'decline') return void choose('decline');
+        if (review && state === 'ask') askOwner(true);
+        timer = window.setTimeout(poll, 750);
+      } catch {
+        if (!signal.aborted)
+          tell('TV unavailable. Continue here or cancel the request.');
+      }
+    }
+    void poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [token, waitId, link, linkBusy, review]);
+  const linkControls = link && (
+    <>
+      {linked ? (
+        <p role="status">
+          {asked
+            ? 'Someone on the TV wants to accept this visit.'
+            : 'TV browser connected.'}
+        </p>
+      ) : (
+        <label>
+          One-time TV link
+          <input
+            readOnly
+            value={link}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </label>
+      )}
+      <button
+        type="button"
+        disabled={linkBusy}
+        onClick={() => void linkTV('stop')}
+      >
+        Revoke TV link
+      </button>
+    </>
+  );
   function closeTV() {
     askOwner(false);
     setDisplay(undefined);
@@ -375,13 +479,20 @@ export function VisitRequest({
             </button>
           </>
         )}
+        {linkControls}
+        {notice && <p role="status">{notice}</p>}
         <p role="alert">
           <bdi>{contact.name}</bdi> would like to visit. Accept to exchange
           connection codes through <bdi>{contact.meeting}</bdi>, then compare
           numbers. Microphone and camera stay off.
         </p>
         <p role="timer">{seconds} seconds left</p>
-        <button autoFocus onClick={() => void choose('decline')}>
+        {/* A new review must not reuse the previous Cancel button's focus. */}
+        <button
+          key={review.review}
+          autoFocus
+          onClick={() => void choose('decline')}
+        >
           Decline visit
         </button>
         <button onClick={() => void choose('accept')}>Accept visit</button>
@@ -398,42 +509,56 @@ export function VisitRequest({
               : 'Replying to '}
           <bdi>{contact.name}</bdi>…
         </p>
-        {display ? (
-          <>
-            <VisitScreen
-              view={display}
-              stage={phase === 'wait' ? 'waiting' : 'connecting'}
-              close={closeTV}
-            />
-            <button type="button" onClick={closeTV}>
-              Close TV window
-            </button>
-          </>
-        ) : (
-          phase === 'wait' && (
-            <details>
-              <summary>Visit on a TV</summary>
-              <p>
-                Move the new window to your extended display. Viewers can
-                decline this request or ask you to approve it here. After
-                verification, they can request one call within a minute.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    setDisplay(openScreen());
-                    tell('');
-                  } catch {
-                    tell('Allow pop-ups for this Home or continue here.');
-                  }
-                }}
-              >
-                Show request on TV
+        {linkControls ||
+          (display ? (
+            <>
+              <VisitScreen
+                view={display}
+                stage={phase === 'wait' ? 'waiting' : 'connecting'}
+                close={closeTV}
+              />
+              <button type="button" onClick={closeTV}>
+                Close TV window
               </button>
-            </details>
-          )
-        )}
+            </>
+          ) : (
+            phase === 'wait' && (
+              <details>
+                <summary>Visit on a TV</summary>
+                <p>
+                  Move the new window to your extended display. Viewers can
+                  decline this request or ask you to approve it here. After
+                  verification, they can request one call within a minute.
+                </p>
+                <button
+                  type="button"
+                  disabled={linkBusy}
+                  onClick={() => {
+                    try {
+                      setDisplay(openScreen());
+                      tell('');
+                    } catch {
+                      tell('Allow pop-ups for this Home or continue here.');
+                    }
+                  }}
+                >
+                  Show request on TV
+                </button>
+                <p>
+                  For a separate browser on this computer, paste a one-time link
+                  there. It can only decline or ask you about this request. The
+                  link ends at your decision.
+                </p>
+                <button
+                  type="button"
+                  disabled={linkBusy}
+                  onClick={() => void linkTV('link')}
+                >
+                  Create TV link
+                </button>
+              </details>
+            )
+          ))}
         {phase === 'wait' &&
           typeof Notification !== 'undefined' &&
           (notify ? (
@@ -444,7 +569,11 @@ export function VisitRequest({
             </button>
           ))}
         {notice && <p role="status">{notice}</p>}
-        <button autoFocus onClick={() => stop('Request stopped.')}>
+        <button
+          key="cancel-request"
+          autoFocus
+          onClick={() => stop('Request stopped.')}
+        >
           Cancel request
         </button>
       </>

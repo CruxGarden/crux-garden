@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 24 · [One-time TV link](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** In a personal Home browser select a saved contact, **Allow one request → Visit on a TV → Create TV link**. A separate private browser on this same computer can decline the request or ask the owner. The owner can revoke the link while leaving the wait open. The display receives no identity, owner session, files or media. For a call on an extended display use **Show request on TV** instead.
+
+**Desktop and group progress.** Steam and Heroic retry the selected game after a client error. Windows Calendar rechecks the clock before submitting a reminder. The [isolated group trial](tools/home-runtime/family-room/README.md#come-back-to-a-group-call) invalidates votes during a host move and lets new requests continue if the original host stays. The group trial still runs outside installed Home.
+
 **December 24 · [Receive a request on a connected TV](apps/home-desktop/README.md#receive-a-visit-request-on-a-connected-tv).** In a personal Home browser choose **Allow one request → Visit on a TV → Show request on TV**. A viewer can decline or ask the owner. Only the private window can accept, compare numbers and approve a call. Keep the same display through verification, ask for an audio-only answer, mute and hang up. **Continue on computer** and TV timeout leave a still-current invitation available privately. This requires a second display on the same computer.
 
 **Reliability.** The [group trial](tools/home-runtime/family-room/README.md) keeps microphone mute and camera pause independent through control loss and host changes. In Home, the TV launcher follows a selected client if its row moves during the opening animation. Fedora’s opt-in Calendar handoff checks deadlines again after waiting for a lock and publishing the schedule.
@@ -1938,6 +1942,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 24 · Local TV review and reliability.** See [ADR 0114](docs/adr/0114-garden-visits.md#decision), [game retry](docs/adr/0112-tv-clients.md#decision) and [Windows tray](docs/adr/0104-home-installation.md#windows-calendar-tray-on-quit). Use the [strict web Visit check](tools/parity/README.md#check-garden-visits) with a freshly built Home runtime. The new independent browser entry needs both display.js and display.html. A review’s Decline button needs a distinct React key or the prior Cancel button can steal focus.
+
+**Tests.** Clean Node 22 npm ci and verify passed. The three strict Visit web criteria passed from a clean bundle and the dashboard rendered. Local coverage also included 788 Home service checks, 38 desktop Python, 48 audit and distribution, 37 bundled web, 23 additional peer, one TV browser and four UDP relay checks. Used a temporary HTTPS meeting proxy and a separate loopback TCP relay trial with direct candidates filtered. These do not verify independent internet connections.
+
+**Other checks.** All 221 Qt companion checks and 82 isolated family room tests passed. Synthetic group checks covered a successful move, failed move, withdrawal and controller restart. On macOS the Windows tray was exercised against a fake Win32 shell with a synthetic clock. Native Windows notifications, games, sleep, physical TVs and real families remain untested.
+
+**CI and next steps.** [2420b18 desktop](https://github.com/CruxGarden/crux-garden/actions/runs/51525224198) failed at saved-contact comparison, skipping packages. Baseline passed locally four times. The failure’s cause is unconfirmed. The Parity adapter now isolates the two browser suites from each other and allows fixed contact failure categories through its log filter. Inspect this push’s source job, split-network tests and both platform builds. The [2420b18 installer run](https://github.com/CruxGarden/crux-garden/actions/runs/51525224080) passed x86-64 while ARM64 continued. Both [0519ecc installers and ARM disk](https://github.com/CruxGarden/crux-garden/actions/runs/51521151687) passed. The next TV step needs separate, explicit owner approval on an OS device. Keep the personal and paired Files APIs closed to display credentials. No public release.
 
 An **Atlas visit** records one stop in a pane's history with enough private state to return to the focused object. Several visits can refer to the same destination.
 

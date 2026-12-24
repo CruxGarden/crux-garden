@@ -24,6 +24,8 @@ test('Parity preserves the visit failure category and omits private data', (t) =
     `require('node:test')('comparison', (t) => {
       t.diagnostic('VISIT_STATE unavailable unavailable invitationsecret');
       t.diagnostic('${diagnostic}');
+      t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable secret');
+      t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable');
       throw Error('replysecret 1234 5678');
     });`,
   );
@@ -39,13 +41,14 @@ test('Parity preserves the visit failure category and omits private data', (t) =
         feature: 'garden-visits',
         level: 'ui',
         target: 'web',
-        tests: ['direct', 'saved-display'],
+        tests: ['direct', 'saved-display', 'tv-link'],
       }),
     },
   );
   assert.equal(result.status, 1);
   assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
-  assert.doesNotMatch(result.stderr, /invitationsecret|replysecret|1234 5678/);
+  assert.ok(result.stderr.includes('meet 7 route/1/stable/failed/failed unavailable'));
+  assert.doesNotMatch(result.stderr, /secret|1234 5678/);
 });
 
 // Two independent local services, ephemeral profiles, synthetic media. Only

@@ -128,14 +128,29 @@ for (const name of ['lib', 'prebuilds', 'LICENSE', 'package.json'])
 const client = await build({
   external: ['/*.ttf', '/mark.png'],
   loader: { '.frag': 'text' },
-  entryPoints: ['apps/home-web/src/main.tsx'],
+  entryPoints: {
+    home: 'apps/home-web/src/main.tsx',
+    display: 'apps/home-web/src/visit-display.tsx',
+  },
   bundle: true,
   metafile: true,
   jsx: 'automatic',
   minify: true,
   target: 'es2022',
-  outfile: join(web, 'home.js'),
+  outdir: web,
 });
+if (
+  /\/api\/|sessionStorage|localStorage|getUserMedia|RTCPeerConnection/.test(
+    readFileSync(join(web, 'display.js'), 'utf8'),
+  )
+)
+  throw Error('Unexpected owner or media capability in the visit display');
+writeFileSync(join(web, 'display.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crux Garden visit</title><link rel="stylesheet" href="/home.css">
+<script defer src="/display.js"></script></head>
+<body><main class="call-screen"></main><div id="display"></div></body></html>`);
 cpSync('apps/home-web/index.html', join(web, 'index.html'));
 cpSync(join(kit, 'tv/mark.png'), join(web, 'mark.png'));
 const fonts = join(kit, 'plasma-src/plasma-native/qml/fonts');

@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 24 · [One-time TV link](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** In a personal Home browser select a saved contact, **Allow one request → Visit on a TV → Create TV link**. A separate private browser on this same computer can decline the request or ask the owner. The owner can revoke the link while leaving the wait open. The display receives no identity, owner session, files or media. For a call on an extended display use **Show request on TV** instead.
+
+**Desktop and group progress.** Steam and Heroic retry the selected game after a client error. Windows Calendar rechecks the clock before submitting a reminder. The [isolated group trial](tools/home-runtime/family-room/README.md#come-back-to-a-group-call) invalidates votes during a host move and lets new requests continue if the original host stays. The group trial still runs outside installed Home.
+
 **December 24 · [Receive a request on a connected TV](apps/home-desktop/README.md#receive-a-visit-request-on-a-connected-tv).** In a personal Home browser choose **Allow one request → Visit on a TV → Show request on TV**. A viewer can decline or ask the owner. Only the private window can accept, compare numbers and approve a call. Keep the same display through verification, ask for an audio-only answer, mute and hang up. **Continue on computer** and TV timeout leave a still-current invitation available privately. This requires a second display on the same computer.
 
 **Reliability.** The [group trial](tools/home-runtime/family-room/README.md) keeps microphone mute and camera pause independent through control loss and host changes. In Home, the TV launcher follows a selected client if its row moves during the opening animation. Fedora’s opt-in Calendar handoff checks deadlines again after waiting for a lock and publishing the schedule.
@@ -1744,6 +1748,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-5 verified for a second browser profile on loopback.** [The one-use link](docs/adr/0114-garden-visits.md#decision) is scoped to one owner-initiated wait. Tested duplicate claims, controller input, separate revocation, clock expiry and a TV decline arriving before private acceptance. AC-garden-visits-2 and AC-garden-visits-3 remain open. Next, exercise an independently authorized receiver on the OS console and use separate networks to verify address changes. Keep owner decisions and media permission separate.
 
 **December 24 · AC-garden-visits-4 verified for the personal web client.** The [published Parity check](tools/parity/README.md#check-garden-visits) measures a return visit with a controller on an extended display. The test restarts both local Homes, verifies private approval, moves from a visit request to one call and checks the actual sender at mute. The separate three-person trial kept audio quiet and video black at both receivers through a change of host. AC-garden-visits-2 and AC-garden-visits-3 remain open. A standalone OS TV, independent internet connections and installed group calling need their own evidence.
 

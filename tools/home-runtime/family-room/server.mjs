@@ -122,6 +122,11 @@ export async function startTrial({
   // A replacement route can stall. Dismiss votes and approved media
   // choices as soon as the connection they reviewed is gone.
   room.onRouteLost = cancelReturns;
+  room.onRouteChanging = () => {
+    returns.changing();
+    dropReviews();
+  };
+  room.onRouteKept = returns.settled;
   // Only a fully committed roster with unanimous permission gets a standby.
   function withdraw() {
     chat?.reset();
@@ -404,7 +409,14 @@ export async function startTrial({
                 finishReturn = null;
                 seat.timer = setTimeout(reject, 30000);
               };
-              if (!returns.ask(url, nonce, msg, finishReturn)) return reject();
+              const progress = (waitingForRoute) => {
+                if (ws.readyState === ws.OPEN)
+                  ws.send(
+                    JSON.stringify({ type: 'returnProgress', waitingForRoute }),
+                  );
+              };
+              if (!returns.ask(url, nonce, msg, finishReturn, progress))
+                return reject();
               return;
             }
             const invite = tickets.get(msg.invitation);

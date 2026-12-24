@@ -14,7 +14,7 @@ const together = (page, count) =>
     count,
   );
 
-async function group(t, standby) {
+async function group(t, standby, policy = standby ? 'Hosted' : 'Direct') {
   const trial = await openTrial(true, { pair, standby });
   t.after(async () => {
     await trial.close();
@@ -24,7 +24,7 @@ async function group(t, standby) {
   for (const p of pages) await button(p, 'Codes match').click();
   for (const p of pages) {
     if (standby) await button(p, 'Allow Willow to take over').click();
-    await button(p, standby ? 'Hosted' : 'Direct').click();
+    await button(p, policy).click();
     if (p === pages[0]) {
       await button(p, 'Test mic off').click();
       await button(p, 'Join with video').click();
@@ -173,3 +173,76 @@ for (const approved of [false, true]) {
     },
   );
 }
+
+async function continuingCall(t) {
+  const [a, b, c] = await group(t, false, 'Hosted');
+  const epoch = await a.locator('main').getAttribute('data-epoch');
+  await button(c, 'Leave').click();
+  for (const p of [a, b]) {
+    await p.waitForFunction(
+      (prior) =>
+        Number(document.querySelector('main').dataset.epoch) > Number(prior),
+      epoch,
+    );
+    await together(p, 2);
+  }
+  return [a, b, c];
+}
+
+async function holdMove(owner) {
+  await owner.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && JSON.parse(data).type === 'ready') {
+        WebSocket.prototype.send = send;
+        const { epoch } = JSON.parse(data);
+        window.failMove = () =>
+          send.call(this, JSON.stringify({ type: 'failed', epoch }));
+        return;
+      }
+      return send.call(this, data);
+    };
+  });
+  const previous = await owner.locator('main').getAttribute('data-host');
+  await button(owner, previous === 'Willow' ? 'Birch' : 'Willow').click();
+  await owner.waitForFunction(() => !!window.failMove);
+}
+
+test('a host move withdraws approved camera choices while the replacement is still pending', async (t) => {
+  const [a, b, c] = await continuingCall(t);
+  await button(c, 'Ask to return').click();
+  await button(a, 'Allow Ash').click();
+  await button(b, 'Allow Ash').click();
+  await button(c, 'Hosted').click();
+  assert.ok(await button(c, 'Join with video').isEnabled());
+  await holdMove(a);
+  await c.getByText('Invitation closed').waitFor({ timeout: 4000 });
+  assert.equal(await c.locator('video,button').count(), 0);
+  await a.evaluate(() => window.failMove());
+  await a.getByText(/Still on the previous connection/).waitFor();
+  assert.equal(await c.locator('video,button').count(), 0);
+});
+
+test('a fresh return during a failed host move gets a vote on the retained route', async (t) => {
+  const [a, b, c] = await continuingCall(t);
+  await holdMove(a);
+  await button(c, 'Ask to return').click();
+  await c
+    .getByText('Waiting for the call to reconnect')
+    .waitFor({ timeout: 4000 });
+  assert.ok(await button(c, 'Cancel').isEnabled());
+  assert.equal(await button(a, 'Allow Ash').count(), 0);
+  await a.evaluate(() => window.failMove());
+  await a.getByText(/Still on the previous connection/).waitFor();
+  await button(a, 'Allow Ash').waitFor({ timeout: 4000 });
+  await c.getByText('Waiting for everyone').waitFor({ timeout: 4000 });
+  await button(a, 'Allow Ash').click();
+  assert.equal(await button(c, 'Audio only').count(), 0);
+  await button(b, 'Allow Ash').click();
+  await button(c, 'Hosted').click();
+  await button(c, 'Audio only').click();
+  for (const p of [a, b, c]) {
+    await together(p, 3);
+    assert.equal(await p.locator('main').getAttribute('data-host'), 'Birch');
+  }
+});
