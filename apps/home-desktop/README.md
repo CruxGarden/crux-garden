@@ -284,7 +284,7 @@ Give permission again for each call.
 
 ### Link a Crux Garden TV on your network
 
-**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. **The picture, sound, microphone and camera stay on the computer.** To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
+**Preview on the development branch.** Use a TV running Crux Garden OS as a remote for a saved person on your personal Home computer. Keep both on the same private network. Sound and video start on the computer. You can [play the call on the TV](#play-a-call-on-the-tv) after a second approval. The microphone and camera stay on the computer. To see the call on an extended display, use the [TV window](#show-a-call-on-a-connected-tv).
 
 1. In your personal Home browser, choose a saved person and the action you want.
    - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).
@@ -296,6 +296,17 @@ Give permission again for each call.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. Each link covers only the step selected in the browser. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
 Press **Back** to stop using the remote. A call already in progress continues on the computer. To switch from ringing to requesting a call or to controlling a live call, link again. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
+
+### Play a call on the TV
+
+**Development preview for a call with one saved person.** Use a compatible Chromium browser on your personal Home computer. Anyone in the room will be able to hear the other person and see their video. Check with them first.
+
+1. Start or answer the call on the computer. During the call, open **Home app controls** and [link the TV](#link-a-crux-garden-tv-on-your-network). A link you used to ring someone ends before this step.
+2. On the TV select **Play on this TV**. The TV waits for permission.
+3. On the computer choose **Play call on TV**. Keep the browser tab visible. The other person’s sound moves to the TV and their video appears there during a video call. Stay near the computer’s microphone and camera. The TV receives no view of your desktop or messages.
+4. Press **Back** on the remote or choose **Stop TV playback** on the computer, even in **Focus call**. Sound returns to the computer and the TV disconnects. **End call** hangs up for both of you.
+
+If you hide the tab, lose the TV connection or switch from video to audio during playback, check the call on your computer. To play it on the TV again, link and approve it again. If the browser reports that playback is unavailable, keep the call on the computer.
 
 ### Let a separate browser review one request
 

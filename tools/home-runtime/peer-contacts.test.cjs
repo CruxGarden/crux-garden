@@ -492,6 +492,7 @@ test(
       await page.getByLabel('Eight digits on your TV').fill(setup.code);
       await button(page, 'Allow this TV once').click();
       const act = await tv.offer(stage);
+      act.watch=()=>tv.tv.visitLink({id:setup.id,action:'watch'});
       linkedStages.push(act.stage);
       assert.deepEqual(native.get(page).offers, []);
       return act;
@@ -1890,8 +1891,43 @@ test(
                 const linked = await linkTV(a,tv,'liveVideo');
                 assert.equal(await linked('mute'),'mutingVideo');
                 await button(a,'Unmute').waitFor();
-                await button(a,'Disconnect Home controls').click();
+                assert.equal(await button(a,'Play call on TV').count(),0);
+                linked.watch();
+                await button(a,'Play call on TV').waitFor();
+                assert.equal(tv.status.length,0);
+                await button(a,'Play call on TV').click();
+                const localSound = a.locator('.call-picture [aria-label="Other Garden"]');
+                const counts={audio:0,video:0};
+                for(let pass=0;pass<40;pass++){
+                  await new Promise(r=>setTimeout(r,100));
+                  for(const msg of tv.status.splice(0)){
+                    assert.equal(msg.state,'media');
+                    if(msg.audio){
+                      const bytes=Buffer.from(msg.audio,'base64');
+                      assert.equal(bytes.length,2400);
+                      if (bytes.some(byte=>byte)) ++counts.audio;
+                    } else if(msg.video) {
+                      const bytes=Buffer.from(msg.video,'base64');
+                      assert.ok(bytes.length>12 && bytes.length<=49152);
+                      assert.equal(bytes.readUInt16BE(),0xffd8);
+                      assert.equal(bytes.readUInt16BE(bytes.length-2),0xffd9);
+                      ++counts.video;
+                    } else assert.equal(msg.clear,true);
+                  }
+                  if(counts.audio>=4 && counts.video>=2) break;
+                }
+                assert.ok(counts.audio>=4 && counts.video>=2,JSON.stringify(counts));
+                assert.equal(await localSound.evaluate(el=>el.muted),true);
+                observations.tvPlayback=Object.keys(counts).filter(kind=>counts[kind]>0);
+                assert.equal(await linked('poll'),'mutedVideo');
+                await button(a,'Focus call').click();
+                await a.getByText('Playing on TV',{exact:true}).waitFor();
+                await button(a,'Stop TV playback').click();
                 await tv.closed();
+                await a.getByText('Playing on TV',{exact:true}).waitFor({state:'detached'});
+                await button(a,'Show visit').click();
+                assert.equal(await localSound.evaluate(el=>el.muted),false);
+                assert.equal(tv.status.length,0);
                 await button(a,'Unmute').click();
                 await button(a,'Mute').waitFor();
                 assert.deepEqual(offers, []);
@@ -1940,6 +1976,23 @@ test(
                 assert.equal(second('leave'), 'closed');
                 await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
                 await button(b, 'End call').waitFor();
+                // A new audio-only grant must start silent on the TV.
+                // Leaving from that screen must return sound to the owner.
+                const voiceRemote=await linkTV(a,tv,'live');
+                voiceRemote.watch();
+                await button(a,'Play call on TV').waitFor();
+                assert.equal(tv.status.length,0);
+                await button(a,'Play call on TV').click();
+                await a.waitForFunction(()=>document.querySelector('.call-picture audio')?.muted);
+                await new Promise(resolve=>setTimeout(resolve,350));
+                const samples=tv.status.splice(0);
+                assert.ok(samples.length>1);
+                assert.ok(samples.every(p=>p.audio && !p.video));
+                observations.tvAudioOnly=samples.every(p=>p.audio && !p.video);
+                assert.equal(await voiceRemote('leave'),'closed');
+                await a.getByText('Home controls disconnected. Your call continues here.').waitFor();
+                await a.waitForFunction(()=>document.querySelector('.call-picture audio')?.muted===false);
+                await button(b,'End call').waitFor();
                 const last = await enable('live');
                 assert.equal(last('end'), 'ending');
                 for (const page of [a, b]) {

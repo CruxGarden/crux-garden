@@ -148,7 +148,7 @@
      ]
 +    // The private browser can authorise one request without exposing its owner session.
 +    VisitDisplay {
-+        id: visitRemote
++        id: visitRemote; link: win.visitOnTV ? fileSession.visitLink : null
 +        host: win
 +        session: win.canVisit ? fileSession.visitControls : null
 +    }

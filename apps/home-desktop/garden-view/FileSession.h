@@ -215,6 +215,9 @@ class FileSession final : public QObject {
     Q_PROPERTY(bool localModel READ localModel NOTIFY modelChanged)
 public:
     explicit FileSession(QString dir) : directory(dir), lock(dir+"/owner.lock") {
+        connect(&display,&VisitDisplaySession::changed,this,[this] {
+            if (screen.linked() && !display.available()) screen.cancel();
+        });
         screen.post=[this](const QJsonObject &packet) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;
             const auto line=QJsonDocument(QJsonObject{{"visitLink",packet}}).toJson(QJsonDocument::Compact)+'\n';

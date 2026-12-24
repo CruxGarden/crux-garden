@@ -65,19 +65,83 @@ function deadline(ms) {
     time = performance.now();
   return () => Date.now() - wall >= ms || performance.now() - time >= ms;
 }
-// Only one fixed vocabulary word in flight. Never deserialize network JSON
-// as an owner, file or display command.
-function listen(socket, receive, stop) {
+// Controls remain fixed words in both directions. A live, linked TV may
+// also receive bounded audio or picture records. Never accept remote JSON,
+// executable commands, file names or URLs on this channel.
+function listen(socket, receive, stop, limit = 32) {
   let buffer = '';
   socket.on('data', (data) => {
     buffer += data.toString('latin1');
-    if (buffer.length > 32 || !/^[a-zA-Z]*\n?$/.test(buffer)) return stop();
-    if (!buffer.endsWith('\n')) return;
-    const word = buffer.slice(0, -1);
-    buffer = '';
-    receive(word);
+    let end;
+    while ((end = buffer.indexOf('\n')) !== -1) {
+      if (!end || end > limit) return stop();
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      receive(line);
+      if (socket.destroyed) return;
+    }
+    if (buffer.length > limit) stop();
   });
   socket.on('error', stop).on('end', stop).on('close', stop);
+}
+function validFrame(kind, data) {
+  if (kind === 'clear') return data === undefined;
+  if (
+    typeof data !== 'string' ||
+    !data.length ||
+    data.length % 4 ||
+    data.length > 65536 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+  )
+    return false;
+  const bytes = Buffer.from(data, 'base64');
+  if (bytes.toString('base64') !== data) return false;
+  if (kind === 'audio') return bytes.length <= 4800 && bytes.length % 2 === 0;
+  return (
+    kind === 'video' &&
+    bytes.length >= 4 &&
+    bytes.readUInt16BE() === 0xffd8 &&
+    bytes.readUInt16BE(bytes.length - 2) === 0xffd9
+  );
+}
+function budget() {
+  let since = performance.now(),
+    count = 0,
+    bytes = 0;
+  return (length) => {
+    if (performance.now() - since >= 1000) {
+      since = performance.now();
+      count = bytes = 0;
+    }
+    bytes += length;
+    return ++count <= 64 && bytes <= 1200000;
+  };
+}
+function playback(e, input) {
+  if (!e.watch || !e.controls) return [403];
+  const { action, data } = input;
+  const size = Object.keys(input).length;
+  if (action === 'start' && size === 3) {
+    if (e.frames) return [409];
+    e.frames = budget();
+    return [200, { state: 'ready' }];
+  }
+  if (!e.frames) return [403];
+  if (size !== (action === 'clear' ? 3 : 4) || !validFrame(action, data))
+    return [400];
+  // Keep control polling alive until the owner receives the pending
+  // command. Rejecting an in-flight frame would retire the call grant
+  // before the browser could switch both cameras off or hang up.
+  if (
+    e.transition === 'ending' ||
+    (e.transition === 'switching' && action === 'video')
+  )
+    return [200, { state: 'skipped' }];
+  if (action === 'video' && !e.video) return [403];
+  if (e.socket.writableLength > 98304 || !e.frames(data?.length || 0))
+    return [429];
+  e.socket.write(action + ':' + (data || '') + '\n');
+  return [200, { state: 'sent' }];
 }
 
 function privateScreen(test = false, otherBusy = () => false) {
@@ -131,9 +195,15 @@ function privateScreen(test = false, otherBusy = () => false) {
           listen(
             socket,
             (word) => {
-              if (!live(entry) || !entry.key || !actions.includes(word))
-                return stop();
+              if (!live(entry) || !entry.key) return stop();
+              if (word === 'watch' && entry.controls && !entry.watch) {
+                entry.watch = true;
+                return;
+              }
+              if (!actions.includes(word)) return stop();
               const reply = entry.call.control(entry.key, word);
+              if (reply?.stage === 'ending' || reply?.stage === 'switching')
+                entry.transition = reply.stage;
               if (!reply || reply.stage === 'closed') return stop();
               socket.write(reply.stage + '\n');
             },
@@ -212,16 +282,26 @@ function privateScreen(test = false, otherBusy = () => false) {
       );
       return [200, { state: 'approved' }];
     }
+    if (op === 'tvPlayback') return playback(e, input);
     if (!e.approved || !['tvRequest', 'tvControl'].includes(op)) return [403];
     if (
       !e.call.owner ||
       (e.key && (action === 'start' || modes.includes(action)))
     )
       return [409];
-    return e.call.owner({
+    const result = e.call.owner({
       ...input,
       op: op === 'tvRequest' ? 'callRequest' : 'callDisplay',
     });
+    if (op === 'tvControl' && result[0] === 200 && action !== 'stop') {
+      if (action === 'start') {
+        e.controls = true;
+        e.video = input.video;
+      }
+      if (!input.video) e.video = false;
+      if (e.watch) result[1].watch = true;
+    }
+    return result;
   }
   // Bind a verified screen to one pending signed visit. A controller
   // attached here cannot subsequently be used as a call controller.
@@ -263,6 +343,17 @@ function television(notify, display, test = false) {
   function link({ id, address, action }) {
     if (!validId(id)) return;
     if (action === 'cancel' && id === session?.id) return close();
+    if (
+      action === 'watch' &&
+      id === session?.id &&
+      session.controls &&
+      !session.frames
+    ) {
+      if (session.until()) return close();
+      session.frames = budget();
+      session.socket.write('watch\n');
+      return;
+    }
     if (action !== 'start') return;
     close();
     const e = (session = { id, until: deadline(120000) });
@@ -300,18 +391,51 @@ function television(notify, display, test = false) {
           if (!modes.includes(stage)) return stop();
           clearTimeout(e.timer);
           e.key = randomBytes(16).toString('hex');
+          e.controls = ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(
+            stage,
+          );
+          e.video = stage.endsWith('Video');
           e.until = deadline(8000);
           socket.setTimeout(8000, stop);
           display({ key: e.key, stage, offer: true });
           if (session === e) notify({ id, state: 'ready' });
         } else {
+          if (stage.includes(':')) {
+            if (!e.frames || !e.frames(stage.length)) return stop();
+            const cut = stage.indexOf(':'),
+              kind = stage.slice(0, cut),
+              data = stage.slice(cut + 1);
+            if (
+              !validFrame(kind, kind === 'clear' && !data ? undefined : data) ||
+              (kind === 'video' && !e.video)
+            )
+              return stop();
+            notify({
+              id: e.id,
+              state: 'media',
+              received: Date.now(),
+              [kind]: data || true,
+            });
+            return;
+          }
           if (!e.pending || !replies.includes(stage)) return stop();
+          if (!stage.endsWith('Video') && e.video) {
+            e.video = false;
+            if (e.frames)
+              notify({
+                id: e.id,
+                state: 'media',
+                received: Date.now(),
+                clear: true,
+              });
+          }
           e.pending = false;
           e.until = deadline(8000);
           display({ key: e.key, stage });
         }
       },
       stop,
+      65542,
     );
   }
   function control({ key, action }) {

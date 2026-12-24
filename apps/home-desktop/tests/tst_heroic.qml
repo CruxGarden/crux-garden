@@ -3573,6 +3573,9 @@ Item {
         }
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
+                    {tag:"Steam exits while Games closes",index:3,closing:true},
+                    {tag:"Heroic exits while Games closes, game removed",index:2,closing:true,removed:true},
+                    {tag:"Steam exits while Games closes during setup",index:3,closing:true,pending:true,backToGame:true,installing:true},
                     {tag:"Steam resumed from Home",index:3,home:true},
                     {tag:"Heroic resumed from Home, game removed",index:2,home:true,removed:true},
                     {tag:"Steam resumed from Home during setup",index:3,home:true,pending:true,backToGame:true},
@@ -3640,7 +3643,19 @@ Item {
                 } finally { root.gardenNavPartners=catalog }
             }
             if (data.pending && !data.installing) session.finishInstall(true)
-            session.exitClient(!data.crash)
+            if (data.closing) {
+                // Guide returns to Home. The player exits during the Back animation.
+                session.canResume=true
+                root.active=true
+                focused("companionResume")
+                try {
+                    root.systemStill=false
+                    keyClick(Qt.Key_Back)
+                    verify(panel.visible && !panel.opened)
+                    session.exitClient()
+                    tryCompare(panel,"visible",false,1000)
+                } finally { root.systemStill=true }
+            } else session.exitClient(!data.crash)
             root.active=true
             if (data.media) {
                 focused("companionBack")
@@ -3653,7 +3668,7 @@ Item {
                 keyClick(Qt.Key_Back)
                 tryCompare(panel,"visible",false)
             }
-            if (data.media || data.home) {
+            if (data.media || data.home || data.closing) {
                 tv()
                 if (data.openMedia || data.dropLauncher) {
                     focused("companion_gog")

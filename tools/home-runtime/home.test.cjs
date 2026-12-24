@@ -2930,7 +2930,7 @@ test('a Files manager on a paired phone cannot control even one call invitation'
   });
   const { token } = await call('/api/pair', code, {});
   assert.ok(token);
-  for (const op of ['tvLink','tvControl','tvRequest','tvVisit'])
+  for (const op of ['tvLink','tvControl','tvRequest','tvVisit','tvPlayback'])
     assert.equal((await call('/api/visit-contacts', token, {op, action:'hosts'})).status,403);
   for (const action of ['start', 'incomingBoth', 'confirmVideo']) {
     const response = await call('/api/visit-contacts', token, {

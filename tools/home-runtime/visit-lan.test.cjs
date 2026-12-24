@@ -52,7 +52,14 @@ async function sharedTV(t) {
     },
     async closed() {
       assert.equal((await next(() => remote.shift())).stage, 'closed');
-      assert.equal((await next(() => status.shift())).state, 'idle');
+      // A final frame may already have crossed the socket when the
+      // owner disconnects. No frame may follow the idle notification.
+      await next(() => {
+        const message = status.shift();
+        if (!message || message.state === 'media') return false;
+        assert.equal(message.state, 'idle');
+        return true;
+      });
     },
     async offer(stage) {
       const packet = await next(() => remote.shift());
@@ -109,6 +116,69 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  for (const video of [false, true])
+    test(
+      'playback requires a live call and both screens, video=' + video,
+      async (t) => {
+        const { setup, send, tv, offer, status, closed } = await fixture(t);
+        const media = { op: 'tvPlayback' };
+        const control = { op: 'tvControl', video, muted: false };
+        await send('approve', { code: setup.code });
+        await send('start', media, 403);
+        await send('start', control);
+        const act = await offer(video ? 'liveVideo' : 'live');
+        await send('start', media, 403);
+        assert.equal((await send('sync', control)).watch, undefined);
+        tv.visitLink({ id: setup.id, action: 'watch' });
+        await next(async () => (await send('sync', control)).watch);
+        await send('audio', { ...media, data: 'AAA=' }, 403);
+        await send('start', { ...media, id: nonce() }, 410);
+        await send('start', media);
+        await send('start', media, 409);
+        await send('audio', { ...media, data: 'AA==' }, 400);
+        await send('audio', { ...media, data: 'AAAA'.repeat(1601) }, 400);
+        await send('video', { ...media, data: '////' }, 400);
+        await send('audio', { ...media, data: 'AAA=' });
+        const packet = await next(() => status.shift());
+        assert.ok(Number.isSafeInteger(packet.received));
+        assert.deepEqual(packet, {
+          id: setup.id,
+          state: 'media',
+          received: packet.received,
+          audio: 'AAA=',
+        });
+        await send('video', { ...media, data: '/9j/2Q==' }, video ? 200 : 403);
+        if (video) {
+          assert.equal((await next(() => status.shift())).video, '/9j/2Q==');
+          await send('clear', media);
+          assert.equal((await next(() => status.shift())).clear, true);
+        }
+        assert.equal(await act('mute'), video ? 'mutingVideo' : 'muting');
+        assert.equal((await send('sync', control)).state, 'mute');
+        control.muted = true;
+        await send('sync', control);
+        if (video) {
+          assert.equal(await act('audio'), 'switching');
+          assert.equal(
+            (await send('video', { ...media, data: '/9j/2Q==' })).state,
+            'skipped',
+          );
+          assert.equal((await next(() => status.shift())).clear, true);
+          assert.equal((await send('sync', control)).state, 'audio');
+          control.video = false;
+          await send('sync', control);
+        }
+        assert.equal(await act('end'), 'ending');
+        assert.equal(
+          (await send('audio', { ...media, data: 'AAA=' })).state,
+          'skipped',
+        );
+        assert.equal((await send('sync', control)).state, 'end');
+        await send('stop', control);
+        await closed();
+        await send('audio', { ...media, data: 'AAA=' }, 410);
+      },
+    );
   test('lost owner during setup expires the connection before a late approval', async (t) => {
     const { setup, send, status } = await fixture(t);
     const ahead = Date.now() + 9000;

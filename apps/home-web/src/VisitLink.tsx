@@ -144,7 +144,10 @@ export function VisitLink({
     );
   return (
     <div ref={container}>
-      <p>{purpose} Sound and video stay on this computer.</p>
+      <p>
+        {purpose} Sound and video stay here unless you approve playback
+        separately.
+      </p>
       {phase === 'network' && (
         <>
           <p>

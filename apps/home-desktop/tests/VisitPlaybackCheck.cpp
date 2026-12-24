@@ -1,0 +1,223 @@
+#include "../garden-view/VisitLinkSession.h"
+#include <QQuickView>
+#include <QQmlContext>
+
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QElapsedTimer>
+#include <QThread>
+#include <iostream>
+
+#define CHECK(test) do { if (!(test)) { \
+    std::cerr << "Visit playback check failed on line " << __LINE__ << ": " #test << std::endl; \
+    return 1; \
+} } while (false)
+
+struct MemoryOutput final : VisitPlayback::Audio {
+    QAudioFormat format;
+    qsizetype capacity=0;
+    int opens=0,writes=0;
+    bool running=false,unavailable=false,partial=false;
+    QByteArray queued;
+    bool open(const QAudioFormat &request,qsizetype limit) override {
+        ++opens;
+        format=request;
+        capacity=limit;
+        running=!unavailable;
+        return running;
+    }
+    qsizetype buffered() const override { return queued.size(); }
+    qint64 write(const QByteArray &data) override {
+        ++writes;
+        if (!running) return -1;
+        if (partial) return 1;
+        queued.append(data);
+        return data.size();
+    }
+    void reset() override { running=false; queued.clear(); }
+};
+
+static QByteArray picture(int width=640,int height=360,const char *format="JPEG") {
+    QImage image(width,height,QImage::Format_RGB32);
+    image.fill(Qt::green);
+    QBuffer buffer;
+    if (!buffer.open(QIODevice::WriteOnly) || !image.save(&buffer,format)) return {};
+    return buffer.data();
+}
+static QString encoded(const QByteArray &bytes) { return QString::fromLatin1(bytes.toBase64()); }
+
+// A legal JPEG comment fills the packet up to the requested boundary.
+static QByteArray padded(QByteArray jpeg,int length) {
+    const int count=length-jpeg.size()-2;
+    QByteArray extra("\xff\xfe",2);
+    extra.append(char(count>>8)).append(char(count&255)).append(QByteArray(count-2,' '));
+    jpeg.insert(2,extra);
+    return jpeg;
+}
+
+template<class F> static bool waitFor(F condition) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (elapsed.elapsed()<2500) {
+        QCoreApplication::processEvents();
+        if (condition()) return true;
+        QThread::msleep(5);
+    }
+    return false;
+}
+
+int main(int argc,char **argv) {
+    qputenv("QT_QPA_PLATFORM","offscreen");
+    qputenv("QT_QUICK_BACKEND","software");
+    qputenv("QT_QUICK_CONTROLS_STYLE","Basic");
+    QGuiApplication app(argc,argv);
+    QQuickWindow window;
+    window.setColor(Qt::black);
+    window.resize(320,180);
+    QQuickItem display(window.contentItem());
+    display.setSize({320,180});
+    window.show();
+    auto green=[&] {
+        const auto image=window.grabWindow();
+        return !image.isNull() && image.pixelColor(100,80).green()>220;
+    };
+    CHECK(waitFor([&]{ return window.isExposed(); }));
+    auto sink=std::make_unique<MemoryOutput>();
+    auto *speaker=sink.get();
+    VisitPlayback playback(std::move(sink));
+    const auto video=[&](const QByteArray &jpeg) { playback.receive({{"video",encoded(jpeg)}}); };
+    const auto audio=[&](const QByteArray &pcm) { playback.receive({{"audio",encoded(pcm)}}); };
+    int changes=0,failures=0;
+    QObject::connect(&playback,&VisitPlayback::activeChanged,[&]{ ++changes; });
+    QObject::connect(&playback,&VisitPlayback::unavailable,[&]{ ++failures; });
+    const auto jpeg=picture();
+    CHECK(!jpeg.isEmpty() && jpeg.size()<49152);
+    video(jpeg);
+    CHECK(!playback.active());
+    CHECK(playback.setProperty("sink",QVariant::fromValue(&display)));
+    CHECK(playback.sink()==&display);
+    CHECK(playback.metaObject()->indexOfMethod("receive(QJsonObject)")==-1);
+    CHECK(playback.metaObject()->indexOfMethod("reset()")==-1);
+    playback.receive({{"video",encoded(jpeg)},{"clear",true}});
+    playback.receive({{"video",encoded(jpeg)+"!!!!"}});
+    playback.receive({{"video",true}});
+    video(jpeg.chopped(2));
+    video(picture(641,360));
+    video(picture(640,361));
+    video(picture(40,40,"PNG"));
+    video(padded(jpeg,49153));
+    CHECK(!green() && !playback.active() && changes==0);
+    video(padded(jpeg,49152));
+    CHECK(playback.property("active").toBool() && waitFor(green));
+    video(picture(160,90));
+    CHECK(waitFor(green) && changes==1);
+    playback.receive({{"clear",false}});
+    playback.receive({{"clear","true"}});
+    playback.receive({{"clear",true},{"key","unexpected"}});
+    CHECK(green() && changes==1);
+
+    // No QAudioSink or physical device is constructed by this fixture.
+    const QByteArray packet(4800,'\0');
+    audio({});
+    audio(packet.chopped(1));
+    audio(packet+"xx");
+    playback.receive({{"audio",encoded(packet)},{"clear",true}});
+    playback.receive({{"audio","AAB="}});
+    playback.receive({{"audio","AAAA%%=="}});
+    CHECK(speaker->opens==0);
+    audio(packet);
+    CHECK(speaker->running && speaker->queued==packet && speaker->opens==1);
+    CHECK(speaker->format.sampleRate()==24000 && speaker->format.channelCount()==1 &&
+          speaker->format.sampleFormat()==QAudioFormat::Int16 && speaker->capacity==9600);
+    playback.receive({{"clear",true}});
+    CHECK(!playback.active() && !green() && changes==2);
+    CHECK(speaker->running && speaker->queued==packet);
+    audio(packet);
+    audio(packet);
+    CHECK(speaker->queued.size()==9600 && speaker->writes==2);
+    speaker->queued.remove(0,2);
+    audio(packet.left(2));
+    CHECK(speaker->queued.size()==9600 && speaker->writes==3);
+    video(jpeg);
+    playback.reset();
+    CHECK(!speaker->running && speaker->queued.isEmpty() && !playback.active());
+    CHECK(!green() && changes==4);
+
+    // Rebinding or destroying a QML output must never transfer the last frame.
+    video(jpeg);
+    {
+        QQuickItem other(window.contentItem());
+        other.setSize({320,180});
+        playback.setSink(&other);
+        CHECK(waitFor([&]{ return !green(); }) && !playback.active());
+        video(jpeg);
+        CHECK(playback.active() && waitFor(green));
+    }
+    CHECK(!playback.active() && playback.sink()==nullptr);
+    playback.setSink(&display);
+
+    audio(packet);
+    video(jpeg);
+    CHECK(waitFor([&]{ return !speaker->running && !playback.active(); }));
+    CHECK(!green() && speaker->queued.isEmpty());
+    audio(packet);
+    CHECK(speaker->running);
+    playback.reset();
+    speaker->unavailable=true;
+    const auto before=speaker->opens;
+    CHECK(failures==0);
+    video(jpeg);
+    CHECK(playback.active());
+    audio(packet);
+    audio(packet);
+    video(jpeg);
+    CHECK(failures==1 && !playback.active() && !green());
+    CHECK(!speaker->running && speaker->opens==before+1);
+    playback.reset();
+    speaker->unavailable=false;
+    speaker->partial=true;
+    audio(packet);
+    CHECK(!speaker->running && speaker->queued.isEmpty() && failures==2);
+    window.hide();
+    VisitLinkSession link;
+    QJsonObject last;
+    link.post=[&](QJsonObject msg) { last=msg; return true; };
+    link.start("192.168.1.10:45678");
+    const auto attempt=last.value("id");
+    link.receive({{"id",attempt},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",attempt},{"state","ready"}},true);
+    QQuickView view;
+    view.rootContext()->setContextProperty("testLink",&link);
+    view.setSource(QUrl("qrc:/test/PlaybackScene.qml"));
+    CHECK(view.status()==QQuickView::Ready);
+    view.show();
+    view.requestActivate();
+    CHECK(waitFor([&]{return view.isExposed() && view.rootObject()->property("ready").toBool();}));
+    auto press=[&](int key) {
+        QKeyEvent down(QEvent::KeyPress,key,Qt::NoModifier),up(QEvent::KeyRelease,key,Qt::NoModifier);
+        QCoreApplication::sendEvent(&view,&down);
+        QCoreApplication::sendEvent(&view,&up);
+        QCoreApplication::processEvents();
+    };
+    press(Qt::Key_Down);
+    press(Qt::Key_Down);
+    press(Qt::Key_Return);
+    CHECK(link.requested() && !link.receiving() && last.value("action")=="watch");
+    const QJsonObject msg{{"id",attempt},{"state","media"},{"video",encoded(jpeg)},
+                          {"received",QDateTime::currentMSecsSinceEpoch()}};
+    auto hasPicture=[&] {
+        const auto image=view.grabWindow();
+        if (image.isNull()) return false;
+        const auto rgb=image.pixelColor(image.width()/4,image.height()/2);
+        return rgb.green()>230 && rgb.red()<20 && rgb.blue()<20;
+    };
+    CHECK(!hasPicture());
+    link.receive(msg,true);
+    CHECK(waitFor(hasPicture));
+    press(Qt::Key_Back);
+    CHECK(waitFor([&]{return view.rootObject()->property("closed").toBool();}));
+    CHECK(!link.requested() && !link.receiving() && last.value("action")=="cancel");
+    link.receive(msg,true);
+    CHECK(!link.receiving() && !hasPicture());
+    return 0;
+}

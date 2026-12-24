@@ -564,6 +564,10 @@ C.Popup {
         if (games && installing) returnInstallClient=client
         if (running && fromTitle && client===runningClient && choices.includes(client))
             runningGameId=titles[tvGames.currentIndex]?.id || ""
+        // The player can exit during the closing animation or after Resume
+        // directly from Home. Remember the launcher and game before either.
+        if (games) pendingGameReturn=runningGameId && host.gardenNavPartners.games?.includes(runningClient)
+            ? {client:runningClient,id:runningGameId} : null
         resumeFocus=null
         setupClient=""
         showingSetup=false
@@ -574,10 +578,6 @@ C.Popup {
     }
     onClosed:{
         tvSelection=""
-        // Guide on Home can resume the game without opening another panel.
-        // Keep its launcher and ID together before the player can exit.
-        if (games) pendingGameReturn=runningGameId && host.gardenNavPartners.games?.includes(runningClient)
-            ? {client:runningClient,id:runningGameId} : null
         forgetGames()
         if (returnHome) {
             returnHome=false

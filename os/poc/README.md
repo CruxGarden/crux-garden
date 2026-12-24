@@ -27,9 +27,9 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
-**Development builds only.** Open **Apps → Visit family** on the TV and follow the [private computer and TV steps](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). The computer approves one step at a time. Keep both devices on the same private network. The TV can ring, decline or request a call. During a call it can mute, switch to audio or hang up. The call picture and sound still play on the computer.
+**Development builds only.** Open **Apps → Visit family** on the TV and follow the [private computer and TV steps](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). The computer approves one step at a time. Keep both devices on the same private network. The TV can ring, decline or request a call. During a call it can mute, switch to audio or hang up. You can also [play the other person’s voice and video on the TV](../../apps/home-desktop/README.md#play-a-call-on-the-tv) after approval on both screens. The computer still supplies the microphone and camera.
 
-For an installation check, try Back while entering the address and while the digits are visible. Try an incorrect code, start over and link. Verify the shared screen shows no contact names, messages or files. Disconnect the TV during a pending request and check the owner cannot approve the stale choice. During a live call, Back should release the controls and leave both callers connected.
+For an installation check, try Back while entering the address and while the digits are visible. Try an incorrect code, start over and link. Verify the shared screen shows no contact names, messages or files. Disconnect the TV during a pending request and check the owner cannot approve the stale choice. During a live call, choose **Play on this TV**. Check that nothing plays until the owner selects **Play call on TV**. Confirm the sound moves to the TV, the picture updates and an audio call shows no video. Press Back. The TV should go quiet, clear the picture and release the controls while the call continues on the computer. Repeat with the TV disconnected during playback. Check sound returns to the computer and the TV clears the last frame.
 
 ## Optional game and media clients on TV
 

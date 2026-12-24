@@ -23,6 +23,17 @@ Item {
         function act(action) { actions=actions.concat([action]); busy=true }
         function leave() { ++exits; stage="closed"; busy=false }
     }
+    QtObject {
+        id:link
+        property bool requested:false
+        property bool receiving:false
+        property QtObject player:QtObject {
+            property var sink:null
+            property bool active:false
+        }
+        function watch() { requested=true }
+        function cancel() { requested=false; receiving=false; player.active=false }
+    }
     VisitDisplay { id:display; host:root; session:service }
     C.Popup { id:notice; modal:true; focus:true; width:150; height:80 }
     TestCase {
@@ -40,6 +51,8 @@ Item {
             notice.close()
             display.close()
             tryCompare(display,"visible",false)
+            display.link=null
+            link.cancel()
             root.systemStill=true
         }
         function item(name) { return findChild(display.contentItem,"visit"+name) }
@@ -83,6 +96,37 @@ Item {
             keyClick(Qt.Key_Return)
             exited()
             compare(service.actions.length,0)
+        }
+        function test_linkedTV_data() {
+            return [{tag:"Back"},{tag:"window"},{tag:"another popup"}]
+        }
+        function test_linkedTV(data) {
+            display.link=link
+            show("liveVideo")
+            verify(!link.requested)
+            keyClick(Qt.Key_Down)
+            focused("Mute")
+            keyClick(Qt.Key_Down)
+            focused("Watch")
+            keyClick(Qt.Key_Select)
+            verify(link.requested)
+            verify(!item("Watch").visible)
+            verify(link.player.sink!==null)
+            link.receiving=true
+            link.player.active=true
+            tryCompare(display,"picture",true)
+            verify(display.movieWidth>0)
+            verify(display.availableWidth>150)
+            if (data.tag==="window") root.active=false
+            else if (data.tag==="another popup") notice.open()
+            else keyClick(Qt.Key_Back)
+            if(data.tag==="Back") exited()
+            else {
+                tryCompare(display,"visible",false)
+                compare(service.exits,1)
+            }
+            verify(!link.receiving && !link.requested && !display.picture)
+            compare(service.actions,[])
         }
         function test_closeCallControls_data() {
             return [{tag:"live",message:"Call in progress",first:"Mute"},

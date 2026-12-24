@@ -35,9 +35,11 @@ function stop(stream?: MediaStream) {
 export function Playback({
   stream,
   preview = false,
+  silent = false,
 }: {
   stream: MediaStream;
   preview?: boolean;
+  silent?: boolean;
 }) {
   const [blocked, setBlocked] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
@@ -62,7 +64,7 @@ export function Playback({
       <Media
         ref={player}
         aria-label={preview ? 'Your camera' : 'Other Garden'}
-        muted={preview}
+        muted={preview || silent}
         playsInline
       />
       {blocked && (
@@ -95,6 +97,7 @@ export function PeerCall({
   const current = useRef<Call | null>(null);
   const [call, setCall] = useState<Call | null>(null);
   const [notice, setNotice] = useState('');
+  const [onTV, setOnTV] = useState(false);
   const [remote, setRemote] = useState<MediaStream>();
   const attempts = useRef(0);
   const [focusedAttempt, focusAttempt] = useState<number>();
@@ -374,6 +377,7 @@ export function PeerCall({
     >
       <div className="call-state" role="status">
         <p>{focused && interruption ? interruption : status()}</p>
+        {onTV && <span>Playing on TV</span>}
         {focused && mic && (
           <span>
             {mic.enabled ? 'Mic on' : 'Muted'}
@@ -412,7 +416,7 @@ export function PeerCall({
       ) : (
         <>
           <div className="call-picture">
-            {remote && <Playback stream={remote} />}
+            {remote && <Playback stream={remote} silent={onTV} />}
             {camera && call.local && <Playback stream={call.local} preview />}
           </div>
           <div className="call-actions">
@@ -456,11 +460,13 @@ export function PeerCall({
       )}
       {!tv && (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && (
         <>
-          {controlToken && mic && call?.phase === 'connected' && (
+          {controlToken && mic && remote && call?.phase === 'connected' && (
             <HomeCallControls
               key={call.attempt}
               token={controlToken}
               mic={mic}
+              remote={remote}
+              setOnTV={setOnTV}
               video={() =>
                 !!supportsVoiceOnly && current.current?.kind === 'video'
               }

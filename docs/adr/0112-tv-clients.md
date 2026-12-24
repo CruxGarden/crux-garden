@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Game exit during panel close](../../apps/home-desktop/tests/tst_heroic.qml).** Capture the launcher and game ID when Games starts closing. The player can exit before the animation finishes. The final close callback must preserve that return target even if the running game has disappeared by then.
+
 **December 24 · [Resume directly from Home](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Remember both the launcher's identity and the running game ID when Games closes. A Guide and Resume round trip can finish without another panel ever opening. Keep owner setup priority and require a new selection if the title disappears.
 
 **December 24 · [Focus during approval](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Back must work while the panel opens. Keep other actions inactive until entry completes. If another dialog takes the remote during opening, closing or withdrawal of an installer offer, keep focus on that dialog. Restore the intended target only once the panel regains focus.

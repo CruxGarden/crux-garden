@@ -1,0 +1,216 @@
+type Frame = { audio: string } | { video: string } | { clear: true };
+
+// The window version of this API is available in Chromium. Home's CSP
+// disallows blob worklets. Never fall back to capturing a tab or device.
+type TrackProcessor = new <T extends AudioData | VideoFrame>(init: {
+  track: MediaStreamTrack;
+  maxBufferSize: number;
+}) => { readable: ReadableStream<T> };
+const Processor = (
+  globalThis as typeof globalThis & {
+    MediaStreamTrackProcessor?: TrackProcessor;
+  }
+).MediaStreamTrackProcessor;
+
+export function canSendPlayback() {
+  return (
+    typeof Processor === 'function' &&
+    typeof AudioContext === 'function' &&
+    typeof AudioData === 'function' &&
+    typeof VideoFrame === 'function'
+  );
+}
+
+function picture(canvas: HTMLCanvasElement, frame: VideoFrame) {
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const scale = Math.min(640 / frame.displayWidth, 360 / frame.displayHeight);
+  const w = frame.displayWidth * scale,
+    h = frame.displayHeight * scale;
+  ctx.clearRect(0, 0, 640, 360);
+  ctx.drawImage(frame, (640 - w) / 2, (360 - h) / 2, w, h);
+  const prefix = 'data:image/jpeg;base64,';
+  for (const quality of [0.68, 0.35, 0.12]) {
+    const url = canvas.toDataURL('image/jpeg', quality);
+    // 49,152 bytes is exactly 65,536 base64 characters.
+    if (url.startsWith(prefix) && url.length <= prefix.length + 65536)
+      return url.slice(prefix.length);
+  }
+  throw Error();
+}
+
+export function sendPlayback(
+  remote: MediaStream,
+  send: (frame: Frame) => Promise<void>,
+  fail: () => void,
+): () => void {
+  const [audio, extraAudio] = remote.getAudioTracks();
+  const [video, extraVideo] = remote.getVideoTracks();
+  const controller = new AbortController();
+  const { signal } = controller;
+  let context: AudioContext | undefined;
+  let output: MediaStreamTrack | undefined;
+  let sending = false;
+  let pending: { frame: Frame; at: number }[] = [];
+
+  function stop() {
+    if (signal.aborted) return;
+    controller.abort();
+    pending = [];
+    output?.stop();
+    void context?.close().catch(() => {});
+  }
+
+  function failed() {
+    if (signal.aborted) return;
+    stop();
+    fail();
+  }
+
+  function live(track: MediaStreamTrack) {
+    return (
+      track.enabled &&
+      track.readyState === 'live' &&
+      remote.getTrackById(track.id) === track
+    );
+  }
+
+  // One send in flight. Keep only the latest sound and picture behind
+  // it. A clear takes precedence and invalidates any unsent picture.
+  async function flush() {
+    if (sending) return;
+    sending = true;
+    try {
+      while (pending.length && !signal.aborted) {
+        const { frame, at } = pending.shift()!;
+        if (!audio || !live(audio)) throw Error();
+        if (!('clear' in frame) && performance.now() - at > 150) continue;
+        if ('video' in frame && (!video || !live(video) || video.muted))
+          continue;
+        await send(frame);
+      }
+    } catch {
+      failed();
+    } finally {
+      sending = false;
+    }
+  }
+
+  function offer(frame: Frame, at = performance.now()) {
+    if (signal.aborted) return;
+    const entry = { frame, at };
+    if ('clear' in frame) {
+      pending = pending.filter((p) => 'audio' in p.frame);
+      pending.unshift(entry);
+    } else {
+      // Replace in place so the faster track cannot starve the other.
+      const slot = pending.findIndex((p) =>
+        'audio' in frame ? 'audio' in p.frame : 'video' in p.frame,
+      );
+      if (slot < 0) pending.push(entry);
+      else pending[slot] = entry;
+    }
+    void flush();
+  }
+
+  async function read<T extends AudioData | VideoFrame>(
+    track: MediaStreamTrack,
+    consume: (frame: T) => void,
+  ) {
+    if (!Processor) throw Error();
+    const reader = new Processor<T>({
+      track,
+      maxBufferSize: 1,
+    }).readable.getReader();
+    signal.addEventListener(
+      'abort',
+      () => void reader.cancel().catch(() => {}),
+    );
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      try {
+        if (!signal.aborted) consume(value);
+      } finally {
+        value.close();
+      }
+    }
+  }
+
+  try {
+    if (
+      !canSendPlayback() ||
+      !audio ||
+      !live(audio) ||
+      extraAudio ||
+      extraVideo
+    )
+      throw Error();
+    audio.addEventListener('ended', failed, { signal });
+    window.addEventListener('pagehide', failed, { signal });
+
+    // Downmix and resample only this call's receiver. The destination is
+    // an internal stream, never the computer's speakers.
+    context = new AudioContext({ sampleRate: 24000 });
+    void context.resume().catch(failed);
+    const mono = context.createMediaStreamDestination();
+    mono.channelCount = 1;
+    context.createMediaStreamSource(new MediaStream([audio])).connect(mono);
+    output = mono.stream.getAudioTracks()[0]!;
+    const bytes = new Uint8Array(2400); // 50 ms of 24 kHz mono S16LE.
+    let used = 0;
+    let started = 0;
+    let cleared = false;
+    function clear() {
+      if (cleared) return;
+      cleared = true;
+      offer({ clear: true });
+    }
+    void read<AudioData>(output, (block) => {
+      if (!live(audio)) throw Error();
+      if (video && (!live(video) || video.muted)) clear();
+      if (block.sampleRate !== 24000 || block.numberOfChannels !== 1)
+        throw Error();
+      const now = performance.now();
+      if (now - started > 150) used = 0;
+      for (let offset = 0; offset < block.numberOfFrames; ) {
+        if (!used) started = now;
+        const count = Math.min(
+          block.numberOfFrames - offset,
+          (bytes.length - used) / 2,
+        );
+        block.copyTo(bytes.subarray(used), {
+          planeIndex: 0,
+          frameOffset: offset,
+          frameCount: count,
+          format: 's16',
+        });
+        used += count * 2;
+        offset += count;
+        if (used === bytes.length) {
+          offer({ audio: btoa(String.fromCharCode(...bytes)) }, started);
+          used = 0;
+        }
+      }
+    }).then(failed, failed);
+
+    if (video) {
+      video.addEventListener('ended', clear, { signal });
+      video.addEventListener('mute', clear, { signal });
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      let next = performance.now();
+      void read<VideoFrame>(video, (frame) => {
+        if (!live(video) || video.muted) return clear();
+        const now = performance.now();
+        if (now < next) return;
+        next = Math.max(now + 60, next + 1000 / 12);
+        cleared = false;
+        offer({ video: picture(canvas, frame) }, now);
+      }).then(clear, failed);
+    }
+  } catch {
+    queueMicrotask(failed);
+  }
+  return stop;
+}

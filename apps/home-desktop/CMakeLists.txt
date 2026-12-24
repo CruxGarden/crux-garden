@@ -149,7 +149,7 @@ if(HOME_GARDEN_VIEW)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${filesPatch}")
   execute_process(COMMAND "${GIT_EXECUTABLE}" apply --no-index --whitespace=error "${filesPatch}"
     WORKING_DIRECTORY "${scene}" COMMAND_ERROR_IS_FATAL ANY)
-  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/PearlField.h garden-view/GraphWarmup.h)
+  target_sources(crux-home PRIVATE garden-view/FileSession.h garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h garden-view/PearlField.h garden-view/GraphWarmup.h)
   set(HOME_FILES_API "" CACHE PATH "Development Files local runtime")
   if(HOME_FILES_API)
     find_program(FILES_NODE node REQUIRED)
@@ -373,8 +373,14 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
   target_link_libraries(home-retro-check PRIVATE Qt6::Core)
   add_executable(home-tv-focus-check EXCLUDE_FROM_ALL tests/TvFocusCheck.cpp)
   target_link_libraries(home-tv-focus-check PRIVATE Qt6::Core)
-  add_executable(home-visit-display-check EXCLUDE_FROM_ALL tests/VisitDisplayCheck.cpp garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h)
-  target_link_libraries(home-visit-display-check PRIVATE Qt6::Core)
+  add_executable(home-visit-display-check EXCLUDE_FROM_ALL tests/VisitDisplayCheck.cpp garden-view/VisitDisplaySession.h garden-view/VisitLinkSession.h garden-view/VisitPlayback.h)
+  target_link_libraries(home-visit-display-check PRIVATE Qt6::Quick Qt6::Multimedia)
+  add_executable(home-visit-playback-check EXCLUDE_FROM_ALL tests/VisitPlaybackCheck.cpp garden-view/VisitLinkSession.h garden-view/VisitPlayback.h)
+  target_link_libraries(home-visit-playback-check PRIVATE Qt6::Quick Qt6::Multimedia)
+  qt_add_resources(home-visit-playback-check playback_test PREFIX "/test" BASE "tests" FILES tests/PlaybackScene.qml)
+  qt_add_resources(home-visit-playback-check playback_scene PREFIX "/test" BASE "${scene}" FILES
+    "${scene}/VisitDisplay.qml" "${scene}/ControlFrost.qml" "${scene}/Palettes.js"
+    "${scene}/RouteTransition.qml" "${scene}/RouteMotion.qml")
   add_executable(home-tv-clients-check EXCLUDE_FROM_ALL tests/TvClientsCheck.cpp)
   target_link_libraries(home-tv-clients-check PRIVATE Qt6::Core)
   add_executable(home-steam-check EXCLUDE_FROM_ALL tests/SteamLibraryCheck.cpp)
@@ -412,10 +418,11 @@ if(HOME_SERVICE AND NOT HOME_DEVICE)
     COMMAND home-tv-focus-check
     COMMAND home-tv-clients-check
     COMMAND home-visit-display-check
+    COMMAND home-visit-playback-check
     COMMAND home-steam-check
     COMMAND home-client-check
     COMMAND home-library-check
     COMMAND home-kiwix-check
     COMMAND home-controller-check
-    DEPENDS home-visit-display-check home-backup-volumes-check home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
+    DEPENDS home-visit-display-check home-visit-playback-check home-backup-volumes-check home-tray-check home-tray-policy-check home-quit-plan-check home-tv-focus-check home-tv-clients-check home-speech-check home-retro-check home-steam-check home-controller-check home-client-check home-library-check home-kiwix-check)
 endif()

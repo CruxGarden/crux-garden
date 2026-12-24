@@ -9,13 +9,19 @@ C.Popup {
     objectName: "visitDisplay"
     required property var host
     required property var session
+    property var link: null
+    readonly property bool requested: link?.requested ?? false
+    readonly property bool watching: requested && (link?.receiving ?? false)
+    readonly property bool picture: watching && (link?.player?.active ?? false)
+    readonly property real room: parent.width/scale-24
+    readonly property real movieWidth: picture && room>590 ? room-Math.min(410,room*0.4) : 0
     readonly property string stage: session?.stage || "idle"
     readonly property bool busy: !!session?.busy
     readonly property bool videoControls: stage==="liveVideo" || stage==="mutedVideo"
     readonly property bool callControls: videoControls ||
         ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
     readonly property bool incoming: ["incomingAudio","incomingVideo","incomingBoth"].includes(stage)
-    readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,audioOnly,endCall,cancel]
+    readonly property var buttons: [ring,decline,ask,requestAudio,requestVideo,declineCall,mute,playHere,audioOnly,endCall,cancel]
     property Item returnTo: null
     property bool wasCall: false
     property int inputRevision: 0
@@ -27,12 +33,31 @@ C.Popup {
     closePolicy: C.Popup.NoAutoClose
     transformOrigin: Item.TopLeft
     scale: Math.max(1,Math.min(parent.width/960,parent.height/540))
-    width: Math.min(460,parent.width/scale-24)
+    width: movieWidth ? room : Math.min(460,room)
     padding: width<340 ? 12 : 24
-    height: Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
+    leftPadding: padding + movieWidth
+    height: Math.min(parent.height/scale-24,Math.max(body.implicitHeight,movieWidth*9/16)+topPadding+padding)
     x: (parent.width-width*scale)/2
     y: (parent.height-height*scale)/2
     background: Rectangle { color:panel.host.finishColors.panel; radius:panel.host.sky.sheetRadius }
+    Item {
+        id:movie
+        objectName:"visitMovie"
+        parent:panel.background
+        visible:panel.picture
+        x:panel.padding
+        width:panel.movieWidth ? panel.movieWidth-panel.padding : panel.availableWidth
+        height:panel.movieWidth ? panel.availableHeight : Math.min(width*9/16, (panel.parent?.height ?? 0)/panel.scale*0.35)
+        y:panel.padding
+    }
+    Binding {
+        target:panel.link?.player ?? null
+        property:"sink"
+        value:movie
+        when:!!panel.link?.player
+        restoreMode:Binding.RestoreNone
+    }
+    topPadding: padding+(picture && !movieWidth ? movie.height+8 : 0)
     enter: RouteTransition { entering:true }
     exit: RouteTransition { entering:false }
 
@@ -55,9 +80,17 @@ C.Popup {
         reset()
     }
     onBusyChanged: if (visible && busy && !cancel.focus) reset()
-    onActiveFocusChanged: if (opened && !activeFocus) reset()
+    onActiveFocusChanged: if (opened && !activeFocus) {
+        // Focus may move before aboutToHide. Defer the close until
+        // Qt has finished any exit already triggered by Back.
+        if (requested) Qt.callLater(function() {
+            if (panel.opened && !panel.activeFocus && panel.requested) panel.close()
+        })
+        else reset()
+    }
     onAboutToHide: {
         if (!activeFocus) returnTo=null
+        if (requested) link.cancel()
         session?.leave()
     }
     onClosed: {
@@ -72,13 +105,21 @@ C.Popup {
     Connections {
         target:panel.host
         function onActiveChanged() {
-            if (panel.visible && !panel.host.active) panel.reset()
+            if (panel.visible && !panel.host.active) {
+                if (panel.requested) panel.close()
+                else panel.reset()
+            }
         }
     }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) { close(); return }
         if (!session || busy) return
+        if (button===playHere) {
+            reset()
+            link.watch()
+            return
+        }
         reset()
         session.act(button.choice)
     }
@@ -219,6 +260,9 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:{
+                        if (panel.callControls && panel.requested) return panel.watching ?
+                            "Playing here. Your microphone and camera stay on the computer. Back returns the call there." :
+                            "Choose Play call on TV on the computer. Back cancels."
                         if (panel.callControls) return "The call stays in the browser. Back closes only these controls."+
                             (panel.videoControls ? " "+audioOnly.Accessible.description : "")
                         if (panel.busy) return "Checking the request…"
@@ -277,6 +321,12 @@ C.Popup {
                 choice:"mute"; text:"Mute"
             }
             Choice {
+                id:playHere; objectName:"visitWatch"
+                visible:!!panel.link && !panel.requested &&
+                    (panel.stage==="live" || panel.stage==="muted" || panel.videoControls)
+                choice:"watch"; text:"Play on this TV"
+            }
+            Choice {
                 id:audioOnly; objectName:"visitAudio"
                 visible:panel.videoControls
                 choice:"audio"; text:"Switch to audio"
@@ -289,7 +339,7 @@ C.Popup {
             }
             Choice {
                 id:cancel; objectName:"visitClose"
-                text:panel.callControls || panel.incoming ? "Close controls" :
+                text:panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
