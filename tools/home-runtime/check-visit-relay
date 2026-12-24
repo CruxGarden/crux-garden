@@ -26,3 +26,4 @@ done
 read -r CG_TEST_RELAY <"$work/address"
 export CG_TEST_RELAY
 node --test peer-visit.test.cjs
+node --test --test-name-pattern 'two personal Homes' peer-contacts.test.cjs

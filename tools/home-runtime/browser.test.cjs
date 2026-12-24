@@ -3000,8 +3000,8 @@ test('Files history reverses saved changes, preserves typing undo and stops at a
   t.diagnostic('FILES_UI ' + JSON.stringify({ 'local-history': result }));
 });
 
-test('Month view opens the next date from skipped activity without changing the agenda', async (t) => {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'home-skipped-'));
+async function activityCalendar(t) {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-activity-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = await startHome(process.env.HOME_RUNTIME, dir);
   t.after(() => home.close());
@@ -3025,6 +3025,60 @@ test('Month view opens the next date from skipped activity without changing the 
         value,
       })
     ).result;
+  return { home, agenda, page };
+}
+
+test('Month view follows active and finished deliveries from Activity', async (t) => {
+  const { home, agenda, page } = await activityCalendar(t);
+  const late = Date.now() - 3600000;
+  async function add(title, kind, repeat, at = late) {
+    const result = await agenda({ op: 'add', title, kind, repeat, at });
+    return result.items.find((item) => item.title === title);
+  }
+  async function act({ id, occurrence, revision }, op, extra = {}) {
+    return agenda({ op, id, occurrence, revision, ...extra });
+  }
+  await act(await add('Water', 'task', 'daily'), 'complete');
+  await act(await add('Feed', 'reminder', 'weekly'), 'dismiss');
+  await act(await add('One off', 'reminder', 'none'), 'dismiss');
+  await add('Due today', 'reminder', 'none');
+  const tea = await add('Tea', 'reminder', 'none', late - 86400000);
+  const saved = await act(tea, 'snooze', { seconds: 600 });
+  await act(
+    saved.items.find((item) => item.id === tea.id),
+    'edit',
+    { title: 'Afternoon tea' },
+  );
+  const before = await agenda({ op: 'list' });
+  await page.goto(home.url);
+  await page.getByRole('button', { name: /^Calendar/ }).click();
+  const dialog = page.getByRole('dialog');
+  const button = (name) => dialog.getByRole('button', { name, exact: true });
+  const row = (name) => dialog.locator('section').filter({
+    has: page.getByText(name, { exact: true }),
+  });
+  await button('Activity').click();
+  await row('One off').waitFor();
+  assert.equal(await button('View in Month').count(), 4);
+  assert.equal(await row('One off').getByRole('button').count(), 0);
+  for (const title of ['Water', 'Feed', 'Due today', 'Tea']) {
+    const target = title === 'Tea' ? 'Afternoon tea' : title;
+    const link = row(title).getByRole('button', { name: 'View in Month' });
+    const item = before.items.find((entry) => entry.title === target);
+    const date = await page.evaluate((at) => new Date(at).toLocaleString(), item.at);
+    assert.equal(await link.getAttribute('aria-description'), target + ' · ' + date);
+    await link.press('Enter');
+    await dialog
+      .locator('.calendar-month button[aria-pressed="true"]:focus')
+      .waitFor();
+    await row(target).waitFor();
+    await button('Activity').click();
+  }
+  assert.deepEqual(await agenda({ op: 'list' }), before);
+});
+
+test('Month view opens the next date from skipped activity without changing the agenda', async (t) => {
+  const { home, agenda, page } = await activityCalendar(t);
   const late = Date.now() - 3600000;
   await agenda({
     op: 'add',

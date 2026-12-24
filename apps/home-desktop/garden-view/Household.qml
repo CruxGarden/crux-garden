@@ -29,9 +29,9 @@ C.Popup {
     property bool skippedOnly: false
     onHistoryChanged: skippedOnly=false
     readonly property var skipped: history ? (agenda.history || []).filter(event=>event.state==="skipped") : []
-    readonly property var nextById: {
+    readonly property var deliveryById: {
         const upcoming={}
-        if (skipped.length && linked) for (const item of agenda.items || []) upcoming[item.id]=item
+        if (history && linked) for (const item of agenda.items || []) upcoming[item.id]=item
         return upcoming
     }
     function openOccurrence(stamp) {
@@ -783,11 +783,21 @@ C.Popup {
                         id:row
                         required property var modelData
                         width:body.width; spacing:5*panel.u
-                        readonly property var nextEvent: {
-                            if (!panel.history || modelData.state!=="skipped") return null
-                            const next=panel.nextById[modelData.id]
-                            return next && next.occurrence>modelData.occurrence ? next : null
+                        // Snoozing moves delivery without changing the occurrence.
+                        // A finished occurrence only links to a later one from Home.
+                        readonly property var delivery: {
+                            const item=panel.deliveryById[modelData.id]
+                            if (!item) return null
+                            switch (modelData.state) {
+                            case "completed": case "dismissed": case "skipped":
+                                return item.occurrence>modelData.occurrence ? item : null
+                            case "due": case "snoozed":
+                                return item.occurrence===modelData.occurrence ? item : null
+                            default: return null
+                            }
                         }
+                        readonly property string destination: delivery ?
+                            delivery.title+" · "+Qt.formatDateTime(new Date(delivery.at),"ddd d MMM yyyy, h:mm AP") : ""
                         Copy { width:parent.width; text:row.modelData.title }
                         Hint { width:parent.width; text:row.modelData.timerSeconds ?
                             panel.countdown(row.modelData.at)+" · "+Qt.formatDateTime(new Date(row.modelData.at),"ddd d MMM yyyy, h:mm AP") :
@@ -800,18 +810,20 @@ C.Popup {
                             text:visible ? "Originally scheduled for "+Qt.formatDateTime(new Date(row.modelData.occurrence),"ddd d MMM yyyy, h:mm AP") : ""
                         }
                         Hint {
-                            width:parent.width; visible:panel.history && row.modelData.state==="skipped"
+                            width:parent.width; visible:panel.history && Number.isFinite(row.modelData.occurrence)
                             text:visible ? "Scheduled for "+Qt.formatDateTime(new Date(row.modelData.occurrence),"ddd d MMM yyyy, h:mm AP") : ""
                         }
                         Hint {
-                            width:parent.width; visible:!!row.nextEvent
-                            text:row.nextEvent ? "Next · "+row.nextEvent.title+" · "+Qt.formatDateTime(new Date(row.nextEvent.at),"ddd d MMM yyyy, h:mm AP") : ""
+                            width:parent.width
+                            visible:!!row.delivery && (row.delivery.at!==row.modelData.occurrence ||
+                                row.delivery.title!==row.modelData.title)
+                            text:row.delivery ? (row.delivery.occurrence===row.modelData.occurrence ? "Delivery · " : "Next · ")+row.destination : ""
                         }
                         Action {
                             objectName:"viewNext_"+row.modelData.id
-                            text:"View in Month"; visible:!!row.nextEvent
-                            Accessible.name:text+" "+(row.nextEvent?.title || "")
-                            onClicked:if (row.nextEvent) panel.openOccurrence(row.nextEvent.at)
+                            text:"View in Month"; visible:!!row.delivery
+                            Accessible.name:text+" "+row.destination
+                            onClicked:if (row.delivery) panel.openOccurrence(row.delivery.at)
                         }
                         Strip {
                             width:parent.width; visible:!panel.history

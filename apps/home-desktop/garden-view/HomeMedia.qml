@@ -119,6 +119,10 @@ FocusScope {
         x:viewer.width-viewer.pad-width; y:viewer.pad; width:120
         visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
             player.position>0 && player.mediaStatus!==MediaPlayer.EndOfMedia
+        // Remote transport keys can hide Start over while it still owns
+        // focus. Keep Up available for Back through the playback button.
+        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
+            play.forceActiveFocus(Qt.TabFocusReason)
         KeyNavigation.down:play
         KeyNavigation.left:back
         onClicked:{

@@ -35,3 +35,4 @@ for _ in {1..100}; do
 done
 docker logs "$name-turn" 2>&1 | grep -q '^ready$' || { echo 'No test relay.' >&2; exit 1; }
 node --test --test-name-pattern 'two Homes visit' peer-visit.test.cjs
+node --test --test-name-pattern 'two personal Homes' peer-contacts.test.cjs

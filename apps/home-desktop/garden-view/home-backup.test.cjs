@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { createHash, randomBytes } = require('node:crypto');
+const { createHash, randomBytes, generateKeyPairSync } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { backup, restore, driveStore } = require('./home-backup.cjs');
 
@@ -24,10 +24,11 @@ function scratch(t) {
 }
 
 test(
-  'recover a populated Home on a different path without its original import, devices or grants',
+  'recover a populated Home without its original import, devices, grants or visit identities',
   { skip: !runtime || !fs.existsSync(join(runtime, 'home.cjs')) },
   async (t) => {
     const { startHome } = require(join(runtime, 'home.cjs'));
+    const { visitContacts } = require('./visit-contacts.cjs');
     const { root, directory, drive, mkdir } = scratch(t);
     // Optional disposable mounted volume supplied by check-removable.
     const mount = process.env.HOME_TEST_REMOVABLE;
@@ -60,8 +61,29 @@ test(
           value,
         })
         .then((reply) => reply.result);
-    let cruxId, snapshotId;
+    const proofRequest = (id) => ({
+      op: 'prove',
+      id,
+      local: Array(32).fill('AA').join(':'),
+      remote: Array(32).fill('BB').join(':'),
+    });
+    let cruxId, snapshotId, contact;
     try {
+      // The restored profile keeps the same ID. A copied contact would
+      // therefore let a second computer impersonate the original Home.
+      const contacts = visitContacts(directory, home.profile);
+      const name = 'Private fixture visitor';
+      const [status, offer] = contacts({ op: 'offer', name });
+      assert.equal(status, 200);
+      const { publicKey } = generateKeyPairSync('ed25519');
+      const card = publicKey.export({ format: 'jwk' }).x;
+      assert.equal(contacts({ op: 'save', id: offer.id, card })[0], 200);
+      assert.equal(contacts(proofRequest(offer.id))[0], 200);
+      contact = JSON.parse(
+        fs.readFileSync(join(directory, 'visit-contacts', offer.id), 'utf8'),
+      );
+      assert.ok(contact.own.d);
+
       await home.chat({ op: 'models', provider });
       assert.ok(
         (await home.chat({ op: 'connect', provider, model })).connected,
@@ -129,15 +151,39 @@ test(
     assert.equal(repeat.uploadedBytes, 0);
     assert.ok(repeat.reusedBytes >= input[1][1].length);
     assert.notEqual(repeat.id, result.id);
+    const original = join(directory, 'visit-contacts', contact.id);
+    assert.ok(fs.readFileSync(original).includes(contact.own.d));
     for (const folder of [src, directory])
       fs.rmSync(folder, { recursive: true });
     const dest = join(mount ? volume : root, 'restored');
     await restore({ ...job, id: result.id, directory: dest });
+    assert.ok(!fs.existsSync(join(dest, 'visit-contacts')));
+    for (const file of fs.readdirSync(dest, {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (!file.isFile()) continue;
+      const bytes = fs.readFileSync(join(file.parentPath, file.name));
+      for (const value of [
+        contact.id,
+        contact.name,
+        contact.own.d,
+        contact.own.x,
+        contact.peer,
+      ])
+        assert.ok(
+          !bytes.includes(value),
+          'Restored data contains a private visit record',
+        );
+    }
     const recovered = await startHome(runtime, dest, {
       access: () => 'drafts',
     });
     try {
       assert.equal(recovered.profile, home.profile);
+      const contacts = visitContacts(dest, recovered.profile);
+      assert.deepEqual(contacts({ op: 'list' }), [200, { items: [] }]);
+      assert.equal(contacts(proofRequest(contact.id))[0], 404);
       const history = await recovered.chat({ op: 'history' });
       assert.equal(history.topic.name, 'Fixture topic');
       assert.deepEqual(history.topic.turns, [

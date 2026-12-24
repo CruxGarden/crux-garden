@@ -50,6 +50,13 @@ function publicKey(x) {
   });
 }
 
+function validProof(proof) {
+  return (
+    typeof proof === 'string' &&
+    /^[A-Za-z0-9_-]{86}$/.test(proof) &&
+    Buffer.from(proof, 'base64url').toString('base64url') === proof
+  );
+}
 function visitContacts(directory, profile) {
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
@@ -149,38 +156,47 @@ function visitContacts(directory, profile) {
       return [200, { ok: true }];
     }
     const { local, remote, proof } = input;
+    function issue(message) {
+      const key = createPrivateKey({ format: 'jwk', key: item.own });
+      check(key.asymmetricKeyType === 'ed25519');
+      return [200, { proof: sign(null, message, key).toString('base64url') }];
+    }
+    function confirm(message) {
+      if (!validProof(proof)) return [400];
+      return verify(
+        null,
+        message,
+        publicKey(item.peer),
+        Buffer.from(proof, 'base64url'),
+      )
+        ? [200, { ok: true }]
+        : [403];
+    }
+    // Authenticate the entire remote description before WebRTC learns its
+    // addresses. Bind a reply to the signed offer. Never store either code.
+    if (op === 'seal' || op === 'open') {
+      const { code, invitation } = input;
+      if (
+        typeof code !== 'string' ||
+        code.length > 65536 ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(code) ||
+        (invitation !== null && !validProof(invitation))
+      )
+        return [400];
+      const message = Buffer.from(
+        JSON.stringify(['Crux Garden Visit invitation v1', invitation, code]),
+      );
+      if (op === 'seal' && fields === 4) return issue(message);
+      if (op === 'open' && fields === 5) return confirm(message);
+      return [400];
+    }
     if (!fingerprint(local) || !fingerprint(remote) || local === remote)
       return [400];
     // Sign the exact fresh DTLS certificate pair, in sender-first order.
     const message = (a, b) =>
       Buffer.from(JSON.stringify(['Crux Garden Visit contact v1', a, b]));
-    if (op === 'prove' && fields === 4) {
-      const key = createPrivateKey({ format: 'jwk', key: item.own });
-      check(key.asymmetricKeyType === 'ed25519');
-      return [
-        200,
-        {
-          proof: sign(null, message(local, remote), key).toString('base64url'),
-        },
-      ];
-    }
-    if (
-      op === 'check' &&
-      fields === 5 &&
-      typeof proof === 'string' &&
-      /^[A-Za-z0-9_-]{86}$/.test(proof)
-    ) {
-      if (
-        !verify(
-          null,
-          message(remote, local),
-          publicKey(item.peer),
-          Buffer.from(proof, 'base64url'),
-        )
-      )
-        return [403];
-      return [200, { ok: true }];
-    }
+    if (op === 'prove' && fields === 4) return issue(message(local, remote));
+    if (op === 'check' && fields === 5) return confirm(message(remote, local));
     return [400];
   };
 }

@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { visitBrowser, limitRequests } = require('./visit-fixtures.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -70,6 +70,38 @@ test('a contact is private to one Home and proofs apply to exactly one visit', a
     410,
   );
   assert.equal((await b.request({ op: 'forget', id: x.id })).status, 404);
+  const seal = {
+    op: 'seal',
+    id: x.id,
+    code: btoa('first offer'),
+    invitation: null,
+  };
+  const signed = await a.api(seal);
+  const open = { ...seal, id: y.id, op: 'open', proof: signed.proof };
+  await b.api(open);
+  assert.equal(
+    (await b.request({ ...open, code: btoa('different') })).status,
+    403,
+  );
+  const answer = {
+    ...seal,
+    id: y.id,
+    code: btoa('reply'),
+    invitation: signed.proof,
+  };
+  const reply = {
+    ...answer,
+    id: x.id,
+    op: 'open',
+    proof: (await b.api(answer)).proof,
+  };
+  await a.api(reply);
+  const later = await a.api({ ...seal, code: btoa('new visit') });
+  assert.equal(
+    (await a.request({ ...reply, invitation: later.proof })).status,
+    403,
+  );
+  assert.equal((await a.request({ ...reply, invitation: null })).status, 403);
   const fp = (byte) => Array(32).fill(byte).join(':');
   const prove = { op: 'prove', id: x.id, local: fp('AA'), remote: fp('BB') };
   const { proof } = await a.api(prove);
@@ -121,40 +153,82 @@ const button = (p, name) =>
   p.getByRole('dialog').getByRole('button', { name, exact: true });
 test(
   'two personal Homes save names privately and recognize a fresh visit after restart',
-  { timeout: 65000 },
+  { timeout: 150000 },
   async (t) => {
     const start = setup(t);
-    const browser = await chromium.launch({
-      args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
-    });
+    const split = process.env.CG_SPLIT_VISIT;
+    if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
+    const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
+    if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
+    const browser = await visitBrowser(t);
     t.after(() => browser.close());
     const errors = [];
-    async function open(id) {
+    async function open(id, changeNetwork) {
       const home = await start(id);
-      const p = await browser.newPage({
-        permissions: ['local-network-access'],
+      const network = changeNetwork && split;
+      const client = network
+        ? await visitBrowser(t, network, id === 'rowan' ? 'a' : 'b')
+        : browser;
+      if (network) t.after(() => client.close());
+      const p = await client.newPage({
+        permissions: ['local-network-access', 'camera', 'microphone'],
         reducedMotion: 'reduce',
         deviceScaleFactor: 0.35,
       });
       p.setDefaultTimeout(9000);
       p.on('pageerror', (e) => errors.push(e.name));
-      await p.route('**/*', (r) =>
-        new URL(r.request().url()).origin === new URL(home.url).origin
-          ? r.continue()
-          : r.abort(),
-      );
+      await limitRequests(p, new URL(home.url).origin, network, errors);
+      await p.addInitScript((relayOnly) => {
+        window.applied = 0;
+        window.RTCPeerConnection = class extends RTCPeerConnection {
+          constructor(config) {
+            super(config);
+            window.pc = this;
+          }
+          setRemoteDescription(description) {
+            window.applied++;
+            if (!relayOnly) return super.setRemoteDescription(description);
+            // The loopback-only test withholds direct candidates. Docker
+            // tests keep both signed descriptions intact on separate networks.
+            const sdp = description.sdp
+              .split('\r\n')
+              .filter(
+                (line) =>
+                  !line.startsWith('a=candidate:') ||
+                  line.includes(' typ relay'),
+              )
+              .join('\r\n');
+            return super.setRemoteDescription({ ...description, sdp });
+          }
+        };
+      }, !!changeNetwork && !split);
       await p.goto(home.url.replace('#', '#visit:'));
       return { p, home };
     }
     const labels = ['Fern away', 'Rowan at home'];
-    for (const visit of ['first', 'invalid', 'return']) {
+    const attempts = relay
+      ? ['first', 'return']
+      : ['first', 'altered', 'invalid', 'return'];
+    for (const visit of attempts) {
       const returning = visit !== 'first';
-      const homes = await Promise.all(['rowan', 'fern'].map(open));
+      const homes = await Promise.all(
+        ['rowan', 'fern'].map((id) => open(id, returning && !!relay)),
+      );
       const [a, b] = homes.map((h) => h.p);
       if (returning)
         for (const [i, p] of [a, b].entries()) {
           await button(p, 'Saved contacts').click();
           await button(p, labels[i]).click();
+        }
+      if (returning && relay)
+        for (const page of [a, b]) {
+          await page.getByText('Family relay', { exact: true }).click();
+          await page.getByLabel('Allow a relay for this visit').check();
+          await page.getByLabel('Relay address').fill('turn:' + relay);
+          await page.getByLabel('Relay user').fill('visit');
+          await page
+            .getByLabel('Relay password')
+            .fill(process.env.CG_VISIT_FIXTURE_PASS);
         }
       if (visit === 'invalid') {
         // Corrupt the proof on its way to the other Home. No comparison or chat there.
@@ -174,6 +248,22 @@ test(
       const code = await a.getByLabel('Your invitation').inputValue();
       for (const label of labels)
         assert.ok(!atob(code.split('.')[1]).includes(label));
+      if (visit === 'altered') {
+        const parts = code.split('.');
+        const contents = JSON.parse(atob(parts[1]));
+        contents.until -= 1000;
+        parts[1] = btoa(JSON.stringify(contents));
+        await b.getByPlaceholder('Paste invitation').fill(parts.join('.'));
+        await button(b, 'Join visit').click();
+        await b.getByText(/Could not verify the saved contact/).waitFor();
+        assert.equal(await b.evaluate(() => window.applied), 0);
+        assert.equal(await b.getByLabel('Your reply').count(), 0);
+        for (const { p, home } of homes) {
+          await p.close();
+          await home.close();
+        }
+        continue;
+      }
       await b.getByPlaceholder('Paste invitation').fill(code);
       await button(b, 'Join visit').click();
       const reply = await b.getByLabel('Your reply').inputValue();
@@ -190,7 +280,48 @@ test(
         continue;
       }
       for (const [i, p] of [a, b].entries()) {
-        await button(p, 'Numbers match').waitFor();
+        // Wait for the actual connection deadline. Log only the stage and
+        // state enums on failure, never invitation strings, names or digits.
+        try {
+          const result = await p
+            .locator('dialog.visit .visit-number, dialog.visit [role="alert"]')
+            .evaluate(
+              (el) => (el.matches('.visit-number') ? 'compare' : 'error'),
+              undefined,
+              { timeout: 32000 },
+            );
+          assert.equal(result, 'compare');
+          await button(p, 'Numbers match').waitFor();
+        } catch {
+          const states = await Promise.all(
+            [a, b].map((page) =>
+              page
+                .evaluate(() =>
+                  [
+                    window.pc?.signalingState,
+                    window.pc?.iceConnectionState,
+                    window.pc?.connectionState,
+                  ].join('/'),
+                )
+                .catch(() => 'unavailable'),
+            ),
+          );
+          throw Error(
+            'Contact ' + visit + ' comparison failed ' + states.join(' '),
+          );
+        }
+        if (returning && relay) {
+          const actual = await p.evaluate(async () => {
+            const stats = await window.pc.getStats();
+            const transport = [...stats.values()].find(
+              (s) => s.selectedCandidatePairId,
+            );
+            const pair = stats.get(transport.selectedCandidatePairId);
+            const local = stats.get(pair.localCandidateId);
+            return [local.candidateType, local.relayProtocol];
+          });
+          assert.deepEqual(actual, ['relay', split ? 'tcp' : 'udp']);
+        }
         if (returning)
           await p
             .getByText('Saved contact verified · ' + labels[i], { exact: true })

@@ -36,6 +36,27 @@ export class ContactSession {
     readonly selected: Contact | undefined,
     private change: (s: ContactState) => void,
   ) {}
+  private invitation: string | null = null;
+  async seal(code: string) {
+    const { proof } = await request<{ proof: string }>(this.token, {
+      op: 'seal',
+      id: this.selected!.id,
+      code,
+      invitation: this.invitation,
+    });
+    this.invitation ??= proof;
+    return proof;
+  }
+  async open(code: string, proof: string) {
+    await request(this.token, {
+      op: 'open',
+      id: this.selected!.id,
+      code,
+      invitation: this.invitation,
+      proof,
+    });
+    this.invitation ??= proof;
+  }
   async proof(local: string, remote: string) {
     const { proof } = await request<{ proof: string }>(this.token, {
       op: 'prove',

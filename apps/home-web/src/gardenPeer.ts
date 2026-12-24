@@ -3,6 +3,7 @@ import type { ContactSession } from './VisitContacts';
 // This is a single visit. Neither a Home credential nor a personal device
 // grant belongs in an invitation. Exchange descriptions outside Home.
 const prefix = 'crux-visit-1.';
+const returning = 'crux-return-1.';
 const lifetime = 5 * 60_000;
 export const codeLimit = 64 * 1024;
 export const messageLimit = 2000;
@@ -267,6 +268,26 @@ export class GardenPeer {
     if (!this.closed) this.emit({ state: 'compare', value: this.digits });
   }
   private async applyCode(code: string, type: RTCSdpType) {
+    if (this.contacts?.selected || code.startsWith(returning)) {
+      try {
+        const [kind, payload, proof, extra] = code.split('.');
+        if (
+          !this.contacts?.selected ||
+          code.length > codeLimit ||
+          kind + '.' !== returning ||
+          !payload ||
+          !proof ||
+          extra !== undefined
+        )
+          throw Error();
+        await this.contacts.open(payload, proof);
+        if (this.closed) throw Error();
+        code = prefix + payload;
+      } catch {
+        this.fail(contactError);
+        throw Error();
+      }
+    }
     const remote = description(code, type);
     if (!!this.contacts?.selected !== (remote.contact === 'return')) {
       this.fail(contactError);
@@ -335,23 +356,31 @@ export class GardenPeer {
         return this.fail(
           'No direct route available. Try another network or browser.',
         );
-      const value =
-        prefix +
-        btoa(
-          JSON.stringify({
-            type,
-            sdp,
-            until: this.expires,
-            voiceOnly: true,
-            contact:
-              this.contacts && (invitation === undefined || this.contactEnabled)
-                ? this.contacts.selected
-                  ? 'return'
-                  : 'available'
-                : undefined,
-            receipts: invitation === undefined || this.receipts,
-          }),
-        );
+      const payload = btoa(
+        JSON.stringify({
+          type,
+          sdp,
+          until: this.expires,
+          voiceOnly: true,
+          contact:
+            this.contacts && (invitation === undefined || this.contactEnabled)
+              ? this.contacts.selected
+                ? 'return'
+                : 'available'
+              : undefined,
+          receipts: invitation === undefined || this.receipts,
+        }),
+      );
+      let value = prefix + payload;
+      if (this.contacts?.selected) {
+        try {
+          value =
+            returning + payload + '.' + (await this.contacts.seal(payload));
+          if (this.closed) return;
+        } catch {
+          return this.fail(contactError);
+        }
+      }
       if (value.length > codeLimit) throw Error();
       this.emit({
         state: invitation === undefined ? 'invite' : 'reply',

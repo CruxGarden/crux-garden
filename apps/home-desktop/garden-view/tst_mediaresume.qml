@@ -79,6 +79,26 @@ Item {
             compare(root.flushed, true)
             compare(play.activeFocus, true)
         }
+        function test_remoteFromStartOver_data() {
+            return [{ tag: "play", key: Qt.Key_MediaPlay },
+                    { tag: "stop", key: Qt.Key_MediaStop },
+                    { tag: "rewind", key: Qt.Key_AudioRewind }]
+        }
+        function test_remoteFromStartOver(data) {
+            const player = open("original.mp4", 5000)
+            tryCompare(player, "position", 5000)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Right)
+            const restart = findChild(loader.item, "mediaRestart")
+            tryCompare(restart, "activeFocus", true)
+            loader.item.handlePlaybackKey({ key: data.key })
+            tryCompare(restart, "visible", false)
+            compare(findChild(loader.item, "mediaPlay").activeFocus, true)
+            keyClick(Qt.Key_Up)
+            tryCompare(findChild(loader.item, "mediaBack"), "activeFocus", true)
+            keyClick(Qt.Key_Select)
+            compare(root.original, null)
+        }
         function test_stopBeforePlay() {
             const player = open("original.wav", 5000)
             tryCompare(player, "position", 5000)

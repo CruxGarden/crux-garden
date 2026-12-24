@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Signed return visits](apps/home-desktop/README.md#save-a-contact).** Personal Home now checks a saved contact's signature before using the network addresses in their invitation or reply. Each reply belongs to one invitation. Both Homes still need fresh private codes, verification on the live connection and a number comparison. Two isolated owners met directly, restarted and exchanged a message via a private UDP relay. Restoring a backup preserves the profile without copying the ability to act as the original contact. Public downloads are unchanged.
+
+**TV and Calendar.** Play, Stop and rewind can hide Start over. The TV now moves focus to playback so Up reaches Back. Desktop and web join the phones in opening the current delivery or next recurrence from Calendar history, including a snooze after midnight. Physical remotes and screen readers remain untested.
+
 **December 23 · [Saved contacts in personal Home](apps/home-desktop/README.md#save-a-contact).** In Apps → Visit family, both owners can now save one another after confirming the numbers. Each owner picks a private name. On a return visit, both select the contact before exchanging fresh codes. Each Home checks a proof for this visit before showing the numbers. Forget removes the local identity and keeps saved conversations. This runs in the personal desktop browser on the feature branch. Installed TV ringing, automatic invitations and a real two-household internet test are still open.
 
 **TV, Calendar and backups.** In the [group trial](tools/home-runtime/family-room/README.md#ring-a-saved-group), a private owner window must authorize ringing. Withdrawing before the last TV answers cancels the call for all and preserves saved contacts. On iOS and Android, Calendar history links to the delivery Home reports, including a later recurrence and a snooze across midnight. With personal Home running, a daily backup missed during sleep catches up once on wake. Quitting clears the schedule.
@@ -1712,6 +1716,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Signed return invitations](docs/adr/0114-garden-visits.md#decision).** Direct to private UDP relay passed with test profiles. The Docker check now repeats a return on separate networks with TCP. Watch the result in CI. AC-garden-visits-3 still needs real households with changed addresses and the installed TV needs authenticated permission to ring. Keep first visits available without saving.
 
 **December 23 · Returning visits.** [Personal contact recognition](docs/adr/0114-garden-visits.md#decision) now survives two Home restarts. Keep AC-garden-visits-3 open. Next, test returning with changed network addresses, introduce an owner-approved way to ring a known Home, and connect the accepted visit to TV controls. Keep every call and file offer an explicit choice.
 

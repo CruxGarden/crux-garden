@@ -195,24 +195,48 @@ function Countdown({ at }: { at: number }) {
     </span>
   );
 }
-function SkippedDate({
+// A snooze moves delivery without changing the occurrence. Finished
+// occurrences can only link to a later one from Home, even after a rename.
+function deliveryFor(event: Entry, item?: Entry) {
+  if (!item) return;
+  switch (event.state) {
+    case 'completed':
+    case 'dismissed':
+    case 'skipped':
+      return item.occurrence > event.occurrence ? item : undefined;
+    case 'due':
+    case 'snoozed':
+      return item.occurrence === event.occurrence ? item : undefined;
+  }
+}
+function ActivityDate({
   event,
-  next,
+  delivery,
   jump,
 }: {
   event: Entry;
-  next?: Entry;
+  delivery?: Entry;
   jump: (at: number) => void;
 }) {
+  const destination =
+    delivery && delivery.title + ' · ' + new Date(delivery.at).toLocaleString();
   return (
     <>
       <p>Scheduled for {new Date(event.occurrence).toLocaleString()}</p>
-      {next && next.occurrence > event.occurrence && (
+      {delivery && (
         <>
-          <p>
-            Next · {next.title} · {new Date(next.at).toLocaleString()}
-          </p>
-          <button onClick={() => jump(next.at)}>View in Month</button>
+          {(delivery.at !== event.occurrence || delivery.title !== event.title) && (
+            <p>
+              {delivery.occurrence === event.occurrence ? 'Delivery' : 'Next'} ·{' '}
+              {destination}
+            </p>
+          )}
+          <button
+            aria-description={destination}
+            onClick={() => jump(delivery.at)}
+          >
+            View in Month
+          </button>
         </>
       )}
     </>
@@ -831,10 +855,10 @@ export function Household({ token }: { token: string }) {
                         {new Date(item.occurrence).toLocaleString()}
                       </p>
                     )}
-                    {history && item.state === 'skipped' && (
-                      <SkippedDate
+                    {history && (
+                      <ActivityDate
                         event={item}
-                        next={upcoming.get(item.id)}
+                        delivery={deliveryFor(item, upcoming.get(item.id))}
                         jump={(at) => {
                           focusMonth.current = true;
                           setDay(new Date(at));

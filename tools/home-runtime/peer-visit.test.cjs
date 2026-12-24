@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { visitBrowser, limitRequests } = require('./visit-fixtures.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -60,19 +60,7 @@ test(
     const browsers = [];
     async function launch() {
       if (!split && browsers.length) return browsers[0];
-      const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
-      let options = {};
-      if (split) {
-        const side = split + (browsers.length ? '-b' : '-a');
-        const downloadsPath = fs.mkdtempSync(join(tmpdir(), 'visit-downloads-'));
-        t.after(() => fs.rmSync(downloadsPath, { recursive: true, force: true }));
-        options = {
-          downloadsPath,
-          executablePath: join(__dirname, 'visit-browser'),
-          env: { ...process.env, CG_VISIT_SIDE: side, CG_VISIT_DOWNLOADS: downloadsPath },
-        };
-      } else args.push('--disable-features=WebRtcHideLocalIpsWithMdns');
-      const browser = await chromium.launch({ args, ...options });
+      const browser = await visitBrowser(t, split, browsers.length ? 'b' : 'a');
       browsers.push(browser);
       return browser;
     }
@@ -108,17 +96,7 @@ test(
       });
       page.setDefaultTimeout(9000);
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.route('**/*', async (route) => {
-        const request = new URL(route.request().url());
-        // Only the owner's HTTP UI goes through the test driver. WebRTC
-        // runs inside the isolated network with the original ICE candidates.
-        if (split && request.origin === url.origin && request.protocol === 'http:')
-          return route.fulfill({ response: await route.fetch({ maxRedirects: 0 }) });
-        if (request.origin === url.origin || request.protocol === 'blob:')
-          return route.continue();
-        errors.push('unexpected remote request');
-        return route.abort();
-      });
+      await limitRequests(page, url.origin, split, errors);
       await page.addInitScript((relayOnly) => {
         const probe = (window.probe = { tracks: [], peers: [] });
         window.RTCPeerConnection = class extends RTCPeerConnection {

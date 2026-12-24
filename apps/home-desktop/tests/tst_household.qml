@@ -359,7 +359,7 @@ Item {
             tryCompare(rows,"count",2)
             const skipped=rows.count
             let links=0
-            for (let i=0;i<rows.count;i++) if (rows.itemAt(i).nextEvent) ++links
+            for (let i=0;i<rows.count;i++) if (rows.itemAt(i).delivery) ++links
             keyClick(Qt.Key_Down)
             tryCompare(control("viewNext_walk"),"activeFocus",true)
             keyClick(Qt.Key_Return)
@@ -371,6 +371,60 @@ Item {
             const result=[skipped,links,rows.count]
             compare(result,[2,1,1])
             console.log("HOUSEHOLD_UI "+JSON.stringify({"skipped-month":result}))
+        }
+        function test_activityDelivery_data() {
+            return [
+                {tag:"snooze across midnight",state:"snoozed",offset:0},
+                {tag:"due again after snooze",state:"due",offset:0},
+                {tag:"completed task",state:"completed",offset:1},
+                {tag:"dismissed reminder",state:"dismissed",offset:7}
+            ]
+        }
+        function test_activityDelivery(data) {
+            const at=new Date(2032,2,1,0,6).getTime()
+            const occurrence=at-600000
+            const prior=new Date(2032,1,29-data.offset,23,56).getTime()
+            const kind=data.state==="completed"?"task":"reminder"
+            const event={id:"fern",kind,state:data.state,title:"Old title",at:prior,occurrence:prior}
+            const active={id:"fern",kind,title:"New title",at,occurrence,revision:2,
+                          due:data.state==="due",repeat:"daily",condition:"always",missed:"latest"}
+            root.activity=[event,Object.assign({},event,{id:"gone"})]
+            root.schedules=[active,Object.assign({},active,{id:"other",title:"Old title",at:prior})]
+            root.television=true
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("activity")
+            ready()
+            const link=control("viewNext_fern")
+            verify(link.visible)
+            verify(link.Accessible.name.indexOf("New title")>=0)
+            verify(!control("viewNext_gone").visible)
+            link.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            ready()
+            const rows=control("agendaRows")
+            tryCompare(rows,"count",1)
+            compare(rows.itemAt(0).modelData.id,"fern")
+            tryCompare(control("calendarDay_1"),"activeFocus",true)
+            panel.showCalendar("activity")
+            ready()
+            verify(control("viewNext_fern").visible)
+            root.linked=false
+            tryCompare(control("viewNext_fern"),"visible",false)
+            compare(root.changes,[])
+        }
+        function test_activityIgnoresStaleDelivery() {
+            const at=new Date(2032,2,1,9).getTime()
+            const states=["cancelled","completed","dismissed","snoozed","due"]
+            root.activity=states.map(state=>({id:state,state,kind:"task",title:"Fern",at,occurrence:at}))
+            root.schedules=states.map(id=>({id,kind:"task",title:"Fern",at:at+600000,
+                occurrence:["completed","dismissed"].includes(id)?at:at+600000,due:false,repeat:"daily"}))
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("activity")
+            ready()
+            for (const id of states) verify(!control("viewNext_"+id).visible)
+            compare(root.changes,[])
         }
         function test_snoozeFollowsHomeDate() {
             const occurrence=new Date(2032,1,29,23,56).getTime()
