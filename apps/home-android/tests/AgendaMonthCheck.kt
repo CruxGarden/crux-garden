@@ -90,6 +90,7 @@ fun main() {
     fun delay(vararg offsets: Long) = poll(*offsets).delay
 
     check(delay() == 15_000L)
+    check(calendarPoll(now, listOf(Long.MAX_VALUE), now) == CalendarPoll(15_000))
     check(delay(20_000, 14_999) == 15_000L)
     check(delay(9_000, 3_000, 8_000) == 3_100L)
     check(delay(1) == 101L)
@@ -132,7 +133,18 @@ fun main() {
     val deadline = poll(-2_000, 2_000, 9_000)
     check(deadline.deadline == now + 2_000)
     check(!poll().mayRetry("list", timeout, now + 15_000))
-    check(!poll(15_001).mayRetry("list", timeout, now + 16_000))
+    // A routine poll starts at +15 seconds. If it times out after a
+    // pending reminder crosses, allow a single fresh deadline check.
+    val routine = poll(70_000, 18_000, 30_000)
+    check(routine.delay == 15_000L)
+    check(!routine.mayRetry("list", timeout, now + 17_999))
+    check(routine.mayRetry("list", timeout, now + 19_000))
+    check(!routine.mayRetry("list", timeout, now + 19_000, listOf(now + 30_000)))
+    check(!routine.mayRetry("list", timeout, now + 33_001))
+    check(!routine.mayRetry("add", timeout, now + 19_000))
+    check(!routine.mayRetry("list", Exception("denied"), now + 19_000))
+    check(!poll(15_001).mayRetry("list", timeout, now + 15_000))
+    check(poll(15_001).mayRetry("list", timeout, now + 16_000))
     check(!deadline.mayRetry("list", timeout, now + 1_999))
     check(deadline.mayRetry("list", timeout, now + 2_100))
     check(deadline.mayRetry("list", java.net.ConnectException(), now + 3_100))

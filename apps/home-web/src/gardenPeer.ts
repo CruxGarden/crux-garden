@@ -149,6 +149,7 @@ export class GardenPeer {
   private remote = false;
   private closed = false;
   private comparing = false;
+  private applyingAnswer = false;
   private digits?: string;
   private expires = Date.now() + lifetime;
   private deadline?: number;
@@ -337,6 +338,7 @@ export class GardenPeer {
     if (
       this.closed ||
       this.comparing ||
+      this.applyingAnswer ||
       [this.text, this.calls, this.files].some((c) => c.readyState !== 'open')
     )
       return;
@@ -467,7 +469,12 @@ export class GardenPeer {
     this.connectingTimer = window.setTimeout(() => this.fail(noRoute), 30000);
     this.emit({ state: 'connecting' });
     try {
+      // The data channel events can race the browser's completion of the
+      // answer. Check the negotiated media only after both have settled.
+      this.applyingAnswer = true;
       await this.applyCode(reply, 'answer');
+      this.applyingAnswer = false;
+      void this.opened();
     } catch {
       this.fail('This reply is invalid or expired. Start a new visit.');
     }

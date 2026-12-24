@@ -340,7 +340,7 @@ Item {
                 }
                 verify(panel.showingSetup && panel.waitingForApproval)
                 focused("companionCheckApproval")
-                if (!data.away) verify(control("companionSetupFinish").text.includes("No approval yet"))
+                if (!data.away) verify(control("companionSetupFeedback").text.includes("No approval yet"))
                 if (data.late && !data.away) {
                     root.active=false
                     root.active=true
@@ -353,6 +353,56 @@ Item {
             }
             compare(session.installs,0)
             compare(session.launches,0)
+        }
+        function test_tvShortApprovalFeedback_data() {
+            return [{tag:"miss",area:"games",id:"steam"},
+                    {tag:"late miss",area:"films",id:"jellyfin",late:true},
+                    {tag:"automatic checks ended",area:"music",id:"jellyfin",ended:true}]
+        }
+        function test_tvShortApprovalFeedback(data) {
+            const session=root.appHandoff,window=root.Window.window
+            const w=window.width,h=window.height
+            function result(text) {
+                focused("companionCheckApproval")
+                fullyVisible("companionCheckApproval")
+                fullyVisible("companionSetupFeedback")
+                compare(control("companionSetupFeedback").text,text)
+                compare(control("companionCheckApproval").Accessible.description,text)
+            }
+            try {
+                window.width=260
+                window.height=data.ended ? 160 : 182
+                tv(data.area)
+                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                session.status="missing"
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                focused("companionSetupIntro")
+                const button=control("companionCheckApproval")
+                for (let i=0;i<12 && !button.activeFocus;i++) keyClick(Qt.Key_Down)
+                focused("companionCheckApproval")
+                tryCompare(session,"waiting",true,500)
+                session.replyToSetup()
+                if (data.ended) {
+                    panel.setupChecks=panel.setupCheckLimit
+                    result("Automatic checks ended.")
+                }
+                session.held=data.id
+                session.offer={valid:true,missing:!data.late,pending:data.late}
+                keyClick(Qt.Key_Select)
+                if (data.late) {
+                    compare(session.status,"checking")
+                    session.status="missing"
+                }
+                result(data.ended ? "No approval yet. Check manually." : "No approval yet.")
+                if (data.ended) verify(!session.waiting)
+                session.offer={valid:true}
+                keyClick(Qt.Key_Select)
+                focused("companionOpen")
+                verify(panel.approved && !panel.reviewingInstall)
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
         }
         function test_tvSetupReplyCovered_data() {
             return [{tag:"missing",target:"companionCheckApproval"},

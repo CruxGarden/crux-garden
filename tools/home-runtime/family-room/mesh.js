@@ -24,6 +24,7 @@ export function connectDirect({
   expected,
   onChange = () => {},
   onLost = () => {},
+  onShare,
   signal,
   send,
 }) {
@@ -103,6 +104,29 @@ export function connectDirect({
       const pc = new RTCPeerConnection({ iceServers: [] });
       const receivers = new Map();
       peers.set(remote, { pc, receivers, received: false });
+      if (onShare) {
+        // Negotiate SCTP with the original direct route. No file traffic
+        // uses this channel. Open a fresh ordered channel to just one peer
+        // for each exchange, without renegotiating the media connection.
+        const setup = pc.createDataChannel('file-setup', {
+          negotiated: true,
+          id: 0,
+        });
+        setup.onopen = setup.onclose = () => {
+          if (!stop.signal.aborted) onChange();
+        };
+        pc.ondatachannel = ({ channel }) => {
+          if (
+            stop.signal.aborted ||
+            channel.label !== 'family-files' ||
+            !channel.ordered ||
+            channel.maxRetransmits !== null ||
+            channel.maxPacketLifeTime !== null
+          )
+            return channel.close();
+          onShare(remote, channel);
+        };
+      }
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'failed' || pc.connectionState === 'closed')
           lost();
@@ -139,6 +163,17 @@ export function connectDirect({
     ready,
     close,
     receive,
+    canShare(remote) {
+      return !!onShare && peers.get(remote)?.pc.sctp?.state === 'connected';
+    },
+    share(remote) {
+      try {
+        return peers.get(remote).pc.createDataChannel('family-files');
+      } catch {
+        // A transport closing or out of channels cannot start an exchange.
+        return null;
+      }
+    },
     setMuted(muted) {
       if (!stop.signal.aborted) setStreamMuted(stream, muted);
     },

@@ -1,6 +1,6 @@
 // No Home token or owner bootstrap is available to the standalone TV trial.
 import { createRoot } from 'react-dom/client';
-import { Visit } from './GardenVisit';
+import { Visit, moveVisitFocus } from './GardenVisit';
 import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
 
@@ -34,18 +34,14 @@ document.addEventListener('keydown', (event) => {
     (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
   )
     return;
-  const controls = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      'dialog button:enabled,dialog summary,dialog input:enabled,dialog textarea:enabled',
-    ),
-  ).filter((e) => e.checkVisibility());
-  const current = controls.findIndex((e) => e === active);
-  const backwards = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
-  const next = current < 0 ? 0 : current + (backwards ? -1 : 1);
-  if (controls.length) {
-    event.preventDefault();
-    controls[(next + controls.length) % controls.length]?.focus();
-  }
+  const dialog =
+    document.querySelector<HTMLDialogElement>('dialog.visit[open]');
+  if (!dialog) return;
+  event.preventDefault();
+  moveVisitFocus(
+    dialog,
+    event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1,
+  );
 });
 root.render(
   <main

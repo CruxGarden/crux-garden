@@ -438,3 +438,76 @@ test('without a candidate Home emits no code and closes the peer', async (t) => 
   });
   assert.deepEqual(result, [['error'], 'closed']);
 });
+
+test('open channels cannot start a comparison until the answer settles', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(async () => {
+    window.a = makePeer();
+    window.b = makePeer();
+    await a.peer.start();
+    await b.peer.start(a.events.at(-1).value);
+    // Hold the browser's answer completion after the actual ICE handshake.
+    // The media direction may still be unavailable to the JS caller.
+    const apply = a.pc.setRemoteDescription.bind(a.pc);
+    const gate = new Promise((resolve) => {
+      window.releaseAnswer = resolve;
+    });
+    a.pc.setRemoteDescription = async (description) => {
+      await apply(description);
+      const media = a.pc.getTransceivers();
+      for (const t of media)
+        Object.defineProperty(t, 'currentDirection', {
+          value: null,
+          configurable: true,
+        });
+      await gate;
+      for (const t of media) delete t.currentDirection;
+    };
+    void a.peer.finish(b.events.at(-1).value);
+  });
+  await page.waitForFunction(
+    () =>
+      a.events.at(-1).state === 'error' ||
+      (b.events.at(-1).state === 'compare' &&
+        [a.peer.calls, a.peer.files, a.peer.text].every(
+          (c) => c.readyState === 'open',
+        )),
+  );
+  assert.equal(await page.evaluate(() => a.events.at(-1).state), 'connecting');
+  await page.evaluate(() => {
+    a.peer.confirm();
+    window.releaseAnswer();
+  });
+  await page.waitForFunction(() => a.events.at(-1).state === 'compare');
+  assert.ok(
+    await page.evaluate(
+      () =>
+        a.events.at(-1).value === b.events.at(-1).value &&
+        a.events.filter((e) => e.state === 'compare').length === 1 &&
+        a.pc.getSenders().every((s) => !s.track) &&
+        !a.peer.send('too soon'),
+    ),
+  );
+});
+
+test('a settled answer without two-way video still fails closed', async (t) => {
+  const page = await setup(t);
+  await page.evaluate(async () => {
+    window.a = makePeer();
+    window.b = makePeer();
+    await a.peer.start();
+    await b.peer.start(a.events.at(-1).value);
+    const media = a.pc.getTransceivers();
+    Object.defineProperty(media[1], 'currentDirection', { value: 'recvonly' });
+    void a.peer.finish(b.events.at(-1).value);
+  });
+  await page.waitForFunction(() => a.events.at(-1).state === 'error');
+  assert.ok(
+    await page.evaluate(
+      () =>
+        a.events.at(-1).value.includes('cannot negotiate') &&
+        !a.events.some((e) => e.state === 'compare') &&
+        a.pc.connectionState === 'closed',
+    ),
+  );
+});

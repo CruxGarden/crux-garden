@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { watchController } from '../../../apps/home-web/src/visitController';
+import { PeerFiles } from '../../../apps/home-web/src/PeerFiles';
 import { lightingAt, surfaceStyle } from '../../../apps/home-web/src/Plasma';
 import '../../../apps/home-web/src/home.css';
 import './visit.css';
@@ -10,7 +12,9 @@ import { synthetic } from './synthetic';
 // Stop at the edges so holding an arrow cannot wrap onto a different action.
 function moveFocus(key) {
   const buttons = [
-    ...document.querySelectorAll('.room button:enabled, .room input:enabled'),
+    ...document.querySelectorAll(
+      '.room button:enabled, .room input:enabled, .room a[download]',
+    ),
   ];
   const active = document.activeElement;
   if (!buttons.includes(active)) {
@@ -66,6 +70,56 @@ function Tile({ id, stream, remove, paused }) {
         )}
       </div>
     </div>
+  );
+}
+
+function FileSharing({ call, view }) {
+  const { files, filePeers, epoch } = view;
+  if (view.host !== 'Direct')
+    return <p>File sharing is only available on a Direct call.</p>;
+  if (!files)
+    return (
+      <div className="buttons" key={epoch}>
+        {filePeers.map((id) => (
+          <button key={id} onClick={() => call.shareFiles(id, epoch)}>
+            Share files with {id}
+          </button>
+        ))}
+      </div>
+    );
+  const { id, phase, stop, accept } = files;
+  return (
+    <section
+      key={files.key}
+      id="sharing"
+      aria-label={'File sharing with ' + id}
+    >
+      {phase === 'open' ? (
+        <>
+          <div className="buttons">
+            <span>
+              Sharing only with {id}. Download before closing or changing
+              connections.
+            </span>
+            <button onClick={stop}>Close sharing</button>
+          </div>
+          <PeerFiles channel={files.channel} />
+        </>
+      ) : phase === 'incoming' ? (
+        <div className="buttons">
+          <span role="status">
+            {id} wants to share files. Accept each file separately.
+          </span>
+          <button onClick={stop}>Decline sharing</button>
+          <button onClick={accept}>Allow sharing with {id}</button>
+        </div>
+      ) : (
+        <div className="buttons">
+          <span role="status">Waiting for {id} to allow file sharing.</span>
+          <button onClick={stop}>Cancel sharing</button>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -303,6 +357,14 @@ function Visit() {
         setForget(false);
         return;
       }
+      if (
+        document.querySelector('#sharing') &&
+        (!document.querySelector('#close-chat') ||
+          document.activeElement.closest('#sharing'))
+      ) {
+        conn.current?.closeFiles();
+        return;
+      }
       if (document.querySelector('#close-chat')) {
         conn.current?.closeChat();
         return;
@@ -324,10 +386,10 @@ function Visit() {
         return;
       if (['Escape', 'BrowserBack', 'GoBack'].includes(e.key)) {
         e.preventDefault();
-        end();
+        if (!e.repeat) end();
         return;
       }
-      if (e.target instanceof HTMLInputElement) {
+      if (e.target instanceof HTMLInputElement && e.target.type !== 'file') {
         const field = e.target;
         if (e.key === 'Enter' && e.repeat) e.preventDefault();
         // Keep normal text editing. A remote can move to Send at the
@@ -348,7 +410,10 @@ function Visit() {
         if (
           !e.repeat &&
           e.key === 'Select' &&
-          e.target instanceof HTMLButtonElement
+          e.target instanceof Element &&
+          e.target.matches(
+            'button:enabled, input[type=file]:enabled, a[download]',
+          )
         )
           e.target.click();
         return;
@@ -365,9 +430,23 @@ function Visit() {
         void window.contactTrial?.('cancel');
       }
     }
+    const stopController = watchController(
+      window,
+      (_, direction) => moveFocus(direction),
+      () => {
+        const target = document.activeElement;
+        if (
+          target?.matches('.room button:enabled, .room a[download]') &&
+          target.checkVisibility()
+        )
+          target.click();
+      },
+      end,
+    );
     addEventListener('pagehide', hide);
     addEventListener('keydown', key);
     return () => {
+      stopController();
       removeEventListener('pagehide', hide);
       removeEventListener('keydown', key);
       hide();
@@ -377,7 +456,11 @@ function Visit() {
     // Keep the same person focused across updates. If their tile disappears,
     // return to Manage people instead of selecting the next Remove button.
     const active = document.activeElement;
-    if (active.matches('.room button:enabled, .room input:enabled')) {
+    if (
+      active.matches(
+        '.room button:enabled, .room input:enabled, .room a[download]',
+      )
+    ) {
       active.scrollIntoView({ block: 'nearest' });
     } else if (review || view.returning)
       document.querySelector('#decline')?.focus();
@@ -679,6 +762,10 @@ function Visit() {
                 </span>
               </div>
             ))}
+          {window.contactTrial &&
+            view.host &&
+            !view.changing &&
+            !view.suspended && <FileSharing call={call} view={view} />}
           {view.owner && (
             <div className="buttons">
               <span>Move call</span>
@@ -732,6 +819,7 @@ function Visit() {
             <button
               onClick={() => {
                 call.closeChat();
+                call.closeFiles();
                 setForget(true);
               }}
             >

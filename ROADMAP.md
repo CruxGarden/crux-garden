@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 24 · [Visit with a controller](apps/home-desktop/README.md#visit-family).** The focused personal Visit and the TV trial support the D-pad, Select and Back. Release buttons when you change screens. In the [isolated group trial](tools/home-runtime/family-room/README.md#share-a-file-with-one-person), two people on a Direct call can agree to share, then approve each file. A third participant stays out of the exchange. Group calls are still outside installed Home.
+
+**TV setup and mobile reminders.** On a short screen the owner approval result stays beside **Check approval**. A slow refresh that fails just after a timer comes due now gets a single fresh read in an open iPhone or Android Calendar. Closed-app alerts remain a separate platform check.
+
 **December 24 · [One-time TV link](apps/home-desktop/README.md#let-a-separate-browser-review-one-request).** In a personal Home browser select a saved contact, **Allow one request → Visit on a TV → Create TV link**. A separate private browser on this same computer can decline the request or ask the owner. The owner can revoke the link while leaving the wait open. The display receives no identity, owner session, files or media. For a call on an extended display use **Show request on TV** instead.
 
 **Desktop and group progress.** Steam and Heroic retry the selected game after a client error. Windows Calendar rechecks the clock before submitting a reminder. The [isolated group trial](tools/home-runtime/family-room/README.md#come-back-to-a-group-call) invalidates votes during a host move and lets new requests continue if the original host stays. The group trial still runs outside installed Home.
@@ -1748,6 +1752,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [Controller and transfer boundaries](docs/adr/0114-garden-visits.md#decision).** Tested a controller in a personal Visit, the TV browser trial and a group. Tested a transfer between two out of three people, decline, removal and interrupted reads during a switch to hosted media. Keep the explicit per-file consent. Next connect a group to installed personal Homes with individual consent for each route. Verify a returning group, independent TV authorization and two household networks before describing internet calling as ready. A paired Files client still cannot grant a visit or appliance control. See [phone deadline handling](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone) and [owner setup](docs/adr/0112-tv-clients.md#single-installation-approval).
 
 **December 24 · AC-garden-visits-5 verified for a second browser profile on loopback.** [The one-use link](docs/adr/0114-garden-visits.md#decision) is scoped to one owner-initiated wait. Tested duplicate claims, controller input, separate revocation, clock expiry and a TV decline arriving before private acceptance. AC-garden-visits-2 and AC-garden-visits-3 remain open. Next, exercise an independently authorized receiver on the OS console and use separate networks to verify address changes. Keep owner decisions and media permission separate.
 

@@ -34,6 +34,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 24 · Slow foreground refresh.** A periodic list started at 15 seconds may fail just after an 18-second timer comes due. [Android](../../apps/home-android/trial/AgendaMonth.kt) and [iOS](../../apps/home-ios/trial/PairedCalendar.swift) keep the pending deadline through that read. Retry once after one second only when a transient failure crosses a still-eligible deadline. Preserve the foreground and access checks. Never retry a write, turn a phone clock into a due event, or keep a timer visible on refusal.
+
 **December 23 · Dismissal during a read.** An iOS Calendar list request submitted while the Files count is enabled may finish after leaving Calendar. A refusal still clears that original choice. A new opt-in has its own identity and survives the older reply. Keep writes, retries and Gyro reviews cancellable. See the [late reply checks](../../apps/home-ios/tests/CalendarDueCountCheck.swift).
 
 **December 23 · Hidden iPhone badge.** Hiding Files clears its [due count](../../apps/home-ios/trial/CalendarDueCount.swift) immediately. Allow a request already sent to finish reporting a refusal. Discard its count. Wait for that reply before another read and check that the view is still visible. A refusal ends that opt-in even if access has since returned. [Tests](../../apps/home-ios/tests/CalendarDueCountCheck.swift) interrupt a queued read twice. Explicit opt-out still cancels the pending task.

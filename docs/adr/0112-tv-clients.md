@@ -50,6 +50,8 @@ Some clients minimize, redirect to another instance or outlive a launcher. The t
 
 ## Single installation approval
 
+**December 24 · Checking from a short screen.** Keep the result and end of automatic polling beside **Check approval** and in its accessible description. Returning to earlier instructions can clear a missed check. Manual checks still need a valid owner approval and never extend it. See the [offscreen tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Held keys during approval.** While the [owner console](../../os/poc/approve-client) waits for the TV, suppress key echo to keep the cancellation instructions visible. Discard queued input when restoring the terminal on exit, including an interrupt. Ctrl+C still cancels. [Terminal tests](../../os/poc/test_approve_client.py) exercise both paths with isolated consoles.
 
 **December 23 · Catalog changes during review.** Remember the selected client even when an offer opens directly at Install. If that client changes or disappears, close the stale review and return focus to its original tile. Keep the review open for unrelated catalog changes. Covered by the [Qt checks](../../apps/home-desktop/tests/tst_heroic.qml).

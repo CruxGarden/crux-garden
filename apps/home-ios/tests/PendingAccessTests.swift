@@ -24,6 +24,18 @@ final class NavigationTests: XCTestCase {
     }
   }
 
+  @MainActor func testPollTimeoutCrossesDeadline() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--deadline", "--crossed-poll"]
+    app.launch()
+    defer { app.terminate() }
+    XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 25))
+    XCTAssertFalse(app.staticTexts["timerCountdown"].exists)
+    XCTAssertTrue(app.buttons["Show due (1)"].exists)
+  }
+
   @MainActor func testDeadlineTimeoutCrossesReminder() {
     continueAfterFailure = false
     let app = XCUIApplication()

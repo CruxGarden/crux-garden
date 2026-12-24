@@ -673,16 +673,27 @@ C.Popup {
                 }
                 GuideStep {
                     id:setupFinish; objectName:"companionSetupFinish"
-                    readonly property bool separate:height+setupGuide.spacing+setupCheck.height>view.height
+                    readonly property bool separate:height+setupGuide.spacing+setupCheck.height+
+                        (setupFeedback.visible ? setupFeedback.height+setupGuide.spacing : 0)>view.height
                     quiet:true
                     KeyNavigation.up:setupChoice
                     KeyNavigation.down:setupCheck
-                    text:(panel.setupMissed ? "No approval yet. " : "")+
-                         (panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "Choose Check approval to check again. ")+
+                    text:(panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "")+
                          "If tvsetup is unavailable, run sudo crux-approve-client and sign out on Ctrl+Alt+F2 when finished."
+                }
+                // Leaving Check approval stops polling and clears a miss. Show
+                // the result next to that button even on a short TV screen.
+                Ink {
+                    id:setupFeedback; objectName:"companionSetupFeedback"
+                    width:parent.width; visible:!!text
+                    horizontalAlignment:Text.AlignHCenter
+                    readonly property bool ended:panel.setupChecks>=panel.setupCheckLimit
+                    text:panel.setupMissed ? (ended ? "No approval yet. Check manually." : "No approval yet.") :
+                        ended ? "Automatic checks ended." : ""
                 }
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"
+                    Accessible.description:setupFeedback.text
                     width:parent.width; centered:true; chosen:true; text:"Check approval"
                     KeyNavigation.up:!setupGuide.stepped ? closeButton : setupFinish.separate ? setupFinish : setupChoice
                     onClicked:{

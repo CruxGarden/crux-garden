@@ -33,11 +33,20 @@ private actor FakeOwner {
   func deadlineRead(_ packet: [String: Any]) async throws -> HomeAgenda? {
     precondition(packet["op"] as? String == "list" && packet.count == 1)
     let now = Int64(Date().timeIntervalSince1970 * 1000)
-    if deadline == nil { deadline = now + 4000 }
+    let crossing = CommandLine.arguments.contains("--crossed-poll")
+    let seconds = crossing ? 18 : 4
+    let first = deadline == nil
+    if first { deadline = now + Int64(seconds) * 1000 }
     let at = deadline!
-    if now >= at {
+    if now >= at || (crossing && !first) {
       deadlineReads += 1
       precondition(deadlineReads <= 2)
+      if deadlineReads == 1 && crossing {
+        // The 15-second poll is still running when the timer expires.
+        precondition(now < at)
+        try await Task.sleep(for: .milliseconds(at - now + 1000))
+        throw URLError(.timedOut)
+      }
       if deadlineReads == 1 && CommandLine.arguments.contains("--second-reminder") {
         try await Task.sleep(for: .seconds(15))
         throw URLError(.timedOut)
@@ -53,7 +62,7 @@ private actor FakeOwner {
     }
     let item = HomeAgenda.Item(
       id: "short", title: "Garden timer", kind: "reminder", condition: "always",
-      missed: "latest", at: at, occurrence: at, revision: 0, timerSeconds: 4,
+      missed: "latest", at: at, occurrence: at, revision: 0, timerSeconds: seconds,
       due: deadlineReads == 2, repeat: "none")
     var items = [item]
     if CommandLine.arguments.contains("--second-reminder") {

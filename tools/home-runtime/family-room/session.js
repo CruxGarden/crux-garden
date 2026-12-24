@@ -72,8 +72,70 @@ export function session(invitation, update, control, requestReturn) {
     if (!ended) send({ type: 'chatClose', key: state.chat.key });
     patch({ chat: null });
   }
+  let exchangeNumber = 0;
+  function closeFiles(exchange = state.files) {
+    if (!exchange || exchange !== state.files) return;
+    clearTimeout(exchange.timer);
+    exchange.channel.close();
+    patch({ files: null });
+  }
+  function shareable(route, id) {
+    return (
+      control &&
+      !ended &&
+      !deadline &&
+      !removing &&
+      !pending &&
+      socket.readyState === WebSocket.OPEN &&
+      current === route &&
+      route?.link.canShare?.(id)
+    );
+  }
+  function exchange(route, id, channel, incoming) {
+    if (state.files || !shareable(route, id)) return channel.close();
+    const files = {
+      id,
+      channel,
+      key: ++exchangeNumber,
+      phase: incoming ? 'incoming' : 'waiting',
+    };
+    const expires = performance.now() + 30000;
+    const stop = () => closeFiles(files);
+    const accept = () => {
+      if (
+        state.files !== files ||
+        performance.now() >= expires ||
+        !shareable(route, id) ||
+        channel.readyState !== 'open'
+      )
+        return stop();
+      clearTimeout(files.timer);
+      channel.onmessage = null;
+      if (incoming) {
+        try {
+          channel.send('accepted');
+        } catch {
+          return stop();
+        }
+      }
+      files.phase = 'open';
+      patch({ files });
+    };
+    files.timer = setTimeout(stop, 30000);
+    files.stop = stop;
+    if (incoming) files.accept = accept;
+    channel.onmessage = ({ data }) => {
+      if (!incoming && data === 'accepted') accept();
+      else stop();
+    };
+    channel.onclose = channel.onerror = stop;
+    patch({ files });
+  }
   function draw() {
-    if (!current) closeChat();
+    if (!current) {
+      closeChat();
+      closeFiles();
+    }
     patch({
       // Keep people in their original places when subscriptions arrive out of order.
       peers: current
@@ -81,6 +143,9 @@ export function session(invitation, update, control, requestReturn) {
             .filter((m) => current.link.streams.has(m.id))
             .map((m) => [m.id, current.link.streams.get(m.id)])
         : [],
+      filePeers: current?.members
+        .filter(({ id }) => current.link.canShare?.(id))
+        .map(({ id }) => id),
       host: current?.host,
       epoch: current?.epoch,
     });
@@ -130,6 +195,7 @@ export function session(invitation, update, control, requestReturn) {
       controller: new AbortController(),
     };
     closeChat();
+    closeFiles();
     pending = candidate;
     patch({
       status: current ? 'Changing connection' : 'Connecting',
@@ -158,6 +224,9 @@ export function session(invitation, update, control, requestReturn) {
           ? connectDirect({
               ...options,
               id: state.id,
+              onShare: control
+                ? (id, channel) => exchange(candidate, id, channel, true)
+                : undefined,
               expected,
               send: (to, sdp) => send({ type: 'signal', epoch, to, sdp }),
             })
@@ -213,6 +282,7 @@ export function session(invitation, update, control, requestReturn) {
         deadline = setTimeout(() => leave('Connection closed'), 5000);
         pending?.controller.abort();
         pending = null;
+        closeFiles();
         setStreamMuted(source.stream, true);
         setVideoPaused(source.stream, true);
         patch({
@@ -379,6 +449,13 @@ export function session(invitation, update, control, requestReturn) {
       approvedBackup = allowBackup === true && !!backupUrl;
       send({ type: 'join', video, policy, approvedBackup });
     },
+    shareFiles(id, epoch) {
+      if (state.files || current?.epoch !== epoch || !shareable(current, id))
+        return;
+      const channel = current.link.share(id);
+      if (channel) exchange(current, id, channel, false);
+    },
+    closeFiles: () => closeFiles(),
     openChat() {
       if (
         !control ||

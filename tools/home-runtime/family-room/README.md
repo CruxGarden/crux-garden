@@ -1,6 +1,6 @@
 # Family room trial
 
-One call can start with two people, grow to eight test participants and move between a direct WebRTC mesh and two independent [LiveKit](https://github.com/livekit/livekit/releases/tag/v1.14.1) servers. Each participant runs in an isolated Chromium context. Playwright launches the browsers and sends single-use invitations. The controller and both servers run on one computer. No real household, Home account, microphone, camera, file transfer, recording or external relay is involved.
+One call can start with two people, grow to eight test participants and move between a direct WebRTC mesh and two independent [LiveKit](https://github.com/livekit/livekit/releases/tag/v1.14.1) servers. Each participant runs in an isolated Chromium context. Playwright launches the browsers and sends single-use invitations. The controller and both servers run on one computer. Use only disposable test files. The trial uses synthetic media and temporary identities. It has no connection to a real Home account or external relay.
 
 ## Run on a development machine
 
@@ -51,6 +51,17 @@ Run `npm start -- 3 --pair --standby` with the setup above. Match the codes, app
 3. Press Back to close chat and stay in the call. Moving the call to a new route also closes chat. Each person can reopen it once connected.
 
 Each open screen keeps at most 50 lines in memory. Each message can contain up to 512 characters. There is no saved group transcript or replay. Run `node --test chat.test.mjs` to [check the audience and recovery](chat.test.mjs) with simulated participants, including a host failure. This trial is separate from the personal browser visit.
+
+### Share a file with one person
+
+1. Run `npm start -- 3 --pair`. Check the names and nine digits together, then choose **Codes match** on each screen. Choose **Direct** and **Audio only** on all three.
+2. On Rowan choose **Share files with Birch**. Birch has 30 seconds to allow or decline. This opens a private exchange in the call. It gives neither person access to the other's folders.
+3. On Rowan choose **Send file** and select a disposable file up to 16 MiB. Birch sees the name and size. Choose **Decline file** once. Offer the file again, then choose **Accept file** and **Download file** on Birch. Willow should see neither the offer nor the contents.
+4. Choose **Close sharing** before leaving. Save the download first. A connection change ends the exchange and discards unsaved downloads. Hosted calls cannot transfer files. Moving back to Direct requires a new exchange.
+
+Use a keyboard or pointer for the system file picker. A standard controller can move with the D-pad, select buttons with the bottom face button and go back with the right face button. Release held buttons after changing windows. Back closes sharing or chat before leaving a call.
+
+Run `node --test files.test.mjs tv.test.mjs` for the [three-browser transfer checks](files.test.mjs) and [controller checks](tv.test.mjs). This group trial has no access to the personal Home file store. Use test data only.
 
 ### Come back to a group call
 

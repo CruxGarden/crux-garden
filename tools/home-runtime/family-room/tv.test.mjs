@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openTrial } from './trial.mjs';
+import { standardPad } from '../visit-fixtures.cjs';
 
 async function focused(page, label) {
   const button = page.getByRole('button', { name: label, exact: true });
@@ -37,6 +38,41 @@ async function connected(page, size) {
     size,
   );
 }
+
+test('controller navigation follows rows and needs a fresh press to join, unmute or leave', async (t) => {
+  const trial = await openTrial();
+  t.after(() => trial.close());
+  const page = await trial.participant('Rowan');
+  await page.locator('#decline').waitFor();
+  await page.evaluate(standardPad);
+  const hold = (button) => page.evaluate((index) => window.hold(index), button);
+  async function pressPad(button) {
+    await hold(-1);
+    await hold(button);
+  }
+  await hold(0);
+  await focused(page, 'Decline');
+  await pressPad(14);
+  await pressPad(12);
+  await focused(page, 'Auto');
+  await pressPad(15);
+  await pressPad(0);
+  await focused(page, 'Direct');
+  await pressPad(13);
+  await focused(page, 'Audio only');
+  await pressPad(0);
+  await connected(page, 1);
+  await hold(0);
+  await focused(page, 'Unmute');
+  await pressPad(0);
+  await focused(page, 'Mute');
+  await remote(page, 'BrowserBack', true);
+  await focused(page, 'Mute');
+  await pressPad(1);
+  await page.getByText('Visit ended').waitFor();
+  assert.equal(await page.locator('video').count(), 0);
+  assert.deepEqual(trial.errors, []);
+});
 
 test('remote consent requires a fresh activation and arrows follow the invitation rows', async (t) => {
   const trial = await openTrial();

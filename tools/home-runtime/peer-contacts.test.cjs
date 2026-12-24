@@ -1,4 +1,5 @@
 const {
+  standardPad,
   visitBrowser,
   limitRequests,
   closeVisitPage,
@@ -63,6 +64,50 @@ function setup(t) {
     return { close, url: home.url, api, request, dir };
   };
 }
+test('a controller operates only the focused personal Visit', async (t) => {
+  const home = await setup(t)('controller');
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const p = await browser.newPage({
+    reducedMotion: 'reduce',
+    deviceScaleFactor: 0.35,
+  });
+  const errors = [];
+  p.on('pageerror', (error) => errors.push(error.name));
+  await limitRequests(p, new URL(home.url).origin, false, errors);
+  await p.goto(home.url.replace('#', '#visit:'));
+  const dialog = p.locator('dialog.visit[open]');
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).focus();
+  await p.evaluate(standardPad);
+  await p.evaluate(async () => {
+    await window.hold(0);
+    await window.hold(-1);
+    await window.hold(1, false);
+    await window.hold(1);
+    await window.hold(-1);
+    await window.hold(13);
+  });
+  assert.equal(await dialog.locator(':focus').innerText(), 'Saved contacts');
+  await p.evaluate(async () => {
+    await window.hold(-1);
+    await window.hold(0);
+  });
+  await dialog.getByText(/To add a contact/).waitFor();
+  await p.evaluate(async () => {
+    await window.hold(-1);
+    await window.hold(1);
+  });
+  await dialog.waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Visit', exact: true }).focus();
+  await p.evaluate(async () => {
+    await window.hold(-1);
+    await window.hold(0);
+  });
+  assert.equal(await dialog.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('a contact is private to one Home and proofs apply to exactly one visit', async (t) => {
   const start = setup(t);
   const a = await start('a'),
@@ -668,25 +713,8 @@ test(
             // Script a standard controller on the secondary display only.
             // Ignore held presses on connection and while focus is elsewhere.
             await tv.bringToFront();
+            await tv.evaluate(standardPad, 1);
             await tv.evaluate(async () => {
-              const pad = {
-                mapping: 'standard',
-                connected: true,
-                buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
-              };
-              navigator.getGamepads = () => [pad];
-              let focused = true;
-              document.hasFocus = () => focused;
-              window.hold = async (index, active = true) => {
-                focused = active;
-                pad.buttons.forEach((button, i) => {
-                  button.pressed = i === index;
-                });
-                for (let i = 0; i < 3; i++)
-                  await new Promise((resolve) =>
-                    requestAnimationFrame(resolve),
-                  );
-              };
               await window.hold(1);
               await window.hold(-1);
               await window.hold(1, false);

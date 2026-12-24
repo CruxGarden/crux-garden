@@ -2,7 +2,7 @@ const { chromium } = require('playwright');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { join } = require('node:path');
-const fs = require('node:fs');
+const { standardPad } = require('./visit-fixtures.cjs');
 const assets = process.env.CG_TV_VISIT;
 
 test(
@@ -50,7 +50,36 @@ test(
           constructor(config) {
             super(config);
             window.peer = this;
+            this.channels = [];
           }
+          createDataChannel(...args) {
+            const channel = super.createDataChannel(...args);
+            this.channels.push(channel);
+            return channel;
+          }
+          snapshot() {
+            return [
+              this.signalingState,
+              this.iceGatheringState,
+              this.iceConnectionState,
+              this.connectionState,
+              this.sctp?.state || 'none',
+              ...this.channels.map((c) => c.readyState),
+              ...this.getTransceivers().map(
+                (t) => t.currentDirection || 'pending',
+              ),
+            ].join('/');
+          }
+          close() {
+            this.firstState ??= this.snapshot();
+            super.close();
+          }
+        };
+        // Snapshot before GardenPeer closes any of the three channels.
+        const close = RTCDataChannel.prototype.close;
+        RTCDataChannel.prototype.close = function () {
+          window.peer.firstState ??= window.peer.snapshot();
+          return close.call(this);
         };
         const devices = navigator.mediaDevices;
         const capture = devices.getUserMedia.bind(devices);
@@ -117,12 +146,20 @@ test(
           page
             .evaluate(() => {
               const pc = window.peer;
-              return [
-                pc.signalingState,
-                pc.iceConnectionState,
-                pc.connectionState,
-                pc.sctp?.state || 'none',
-              ].join('/');
+              const alert =
+                document.querySelector('[role="alert"]')?.textContent;
+              const reason = !alert
+                ? 'pending'
+                : alert.includes('No working route')
+                  ? 'route'
+                  : alert.includes('invalid or expired')
+                    ? 'code'
+                    : alert.includes('cannot negotiate')
+                      ? 'media'
+                      : alert.includes('invitation expired')
+                        ? 'expired'
+                        : 'lost';
+              return reason + '/' + (pc.firstState ?? pc.snapshot());
             })
             .catch(() => 'unavailable'),
         ),
@@ -155,9 +192,17 @@ test(
     // The recipient can answer a video invitation with just their voice.
     await select(b, 'Video call');
     await a.getByText('Incoming video call').waitFor();
-    await a.keyboard.press('ArrowUp');
+    // Connecting with Select held must not act on the default button.
+    await a.bringToFront();
+    await a.evaluate(standardPad);
+    const hold = (index) => a.evaluate((i) => window.hold(i), index);
+    await hold(0);
+    assert.equal(await a.locator(':focus').innerText(), 'Decline');
+    await hold(-1);
+    await hold(12);
     assert.equal(await a.locator(':focus').innerText(), 'Audio only');
-    await a.keyboard.press('Enter');
+    await hold(-1);
+    await hold(0);
     for (const page of [a, b]) {
       await page.getByText('Audio call connected').waitFor();
       assert.deepEqual(
@@ -165,6 +210,9 @@ test(
         ['audio'],
       );
     }
+    await hold(0);
+    assert.equal(await a.locator(':focus').innerText(), 'Mute');
+    await hold(-1);
     await select(a, 'End call');
     await b.getByText('Call ended.').waitFor();
     await select(b, 'Audio call');
@@ -238,7 +286,7 @@ test(
     assert.equal(await a.locator(':focus').innerText(), 'Unmute');
     assert.equal(await b.locator(':focus').innerText(), 'Mute');
     await select(a, 'Unmute');
-    await a.keyboard.press('Escape');
+    await hold(1);
     await a.waitForFunction(() => document.title === 'Visit ended');
     await b.getByRole('button', { name: 'Start over' }).waitFor();
     for (const page of [a, b]) {

@@ -22,6 +22,7 @@ import {
   type ContactState,
 } from './VisitContacts';
 import { VisitScreen, closeScreen, type Display } from './CallScreen';
+import { watchController } from './visitController';
 import { PeerCall } from './PeerCall';
 
 // The isolated TV probe has no owner session or filesystem actions.
@@ -65,6 +66,21 @@ function VisitCountdown({ until }: { until: number }) {
       {String(seconds % 60).padStart(2, '0')}
     </p>
   );
+}
+
+// Only the open Visit owns controller actions. Keyboard editing and Tab
+// stay native in Home. The TV trial also maps remote arrows to this order.
+export function moveVisitFocus(el: HTMLDialogElement, step: number) {
+  const stops = Array.from(
+    el.querySelectorAll<HTMLElement>(
+      'button:enabled,summary,input:enabled,textarea:enabled',
+    ),
+  ).filter(
+    (control) => control.checkVisibility() && !control.closest('[inert]'),
+  );
+  if (!stops.length) return;
+  const at = stops.findIndex((control) => control === document.activeElement);
+  stops[at < 0 ? 0 : (at + stops.length + step) % stops.length]?.focus();
 }
 
 export function Visit({
@@ -112,8 +128,32 @@ export function Visit({
       peer.current?.close();
       leave();
     }
+    const stopController = watchController(
+      window,
+      (step) => {
+        if (el.open) moveVisitFocus(el, step);
+      },
+      () => {
+        const target = document.activeElement;
+        if (
+          el.open &&
+          target instanceof HTMLElement &&
+          el.contains(target) &&
+          target.matches(
+            'button:enabled,summary,input[type=checkbox]:enabled',
+          ) &&
+          target.checkVisibility() &&
+          !target.closest('[inert]')
+        )
+          target.click();
+      },
+      () => {
+        if (el.open) exit();
+      },
+    );
     window.addEventListener('pagehide', exit);
     return () => {
+      stopController();
       window.removeEventListener('pagehide', exit);
       peer.current?.close();
       el.close();

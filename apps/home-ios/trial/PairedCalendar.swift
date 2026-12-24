@@ -162,24 +162,28 @@ struct PairedCalendar: View {
     return try await filesDue.observingGrant { try await request(packet) }
   }
 
-  // A lost deadline read would clear the open Calendar and stop polling.
-  // Retry only that read, within the same cancellable foreground task.
+  // A periodic list may still be in flight when a deadline arrives. Recover
+  // only after it crosses, within the same cancellable foreground task.
   private func readDeadline(_ deadline: Int64) async throws -> HomeAgenda? {
+    func canRetry() -> Bool {
+      let now = Int64(Date().timeIntervalSince1970 * 1000)
+      return !Task.isCancelled && phase == .active && nextDeadline?.at == deadline &&
+        agenda?.canRetryDeadline(deadline, now: now) == true
+    }
+
     do {
       return try await calendarRequest(["op": "list"])
     } catch let error as URLError {
       guard [.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .timedOut]
-        .contains(error.code) else { throw error }
+        .contains(error.code), canRetry() else { throw error }
       try await Task.sleep(for: .seconds(1))
-      let now = Int64(Date().timeIntervalSince1970 * 1000)
-      guard !Task.isCancelled, phase == .active, nextDeadline?.at == deadline,
-        agenda?.canRetryDeadline(deadline, now: now) == true else { throw error }
+      guard canRetry() else { throw error }
       return try await calendarRequest(["op": "list"])
     }
   }
 
   private func send(
-    _ packet: [String: Any] = ["op": "list"], quiet: Bool = false, deadline: Int64? = nil
+    _ packet: [String: Any] = ["op": "list"], quiet: Bool = false
   ) {
     guard phase == .active else { return }
     if polling && !quiet { pending?.cancel() }
@@ -194,7 +198,7 @@ struct PairedCalendar: View {
       do {
         let started = Int64(Date().timeIntervalSince1970 * 1000)
         let response: HomeAgenda?
-        if let deadline, quiet && !write {
+        if quiet && !write, let deadline = nextDeadline?.at {
           response = try await readDeadline(deadline)
         } else {
           response = try await calendarRequest(packet)
@@ -669,7 +673,7 @@ struct PairedCalendar: View {
       // An in-flight read or write may already have replaced the deadline.
       await pending?.value
       guard !Task.isCancelled, phase == .active, nextDeadline == next else { return }
-      send(quiet: true, deadline: next.at)
+      send(quiet: true)
     }
     // A task installed while the scene is inactive would keep that phase
     // across activation. Start each poll loop with a live Calendar visit.

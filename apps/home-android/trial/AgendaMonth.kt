@@ -85,7 +85,7 @@ internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision
 // check once more soon. A phone clock ahead of Home must not cause a tight loop.
 internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
     // Permission, certificate and malformed-response failures must surface
-    // immediately. Never retry an ordinary poll or any write.
+    // immediately. Never retry a write or a poll before the deadline.
     fun mayRetry(op: String, error: Throwable, now: Long, pending: Iterable<Long> = listOfNotNull(deadline)): Boolean {
         if (op != "list" || deadline == null) return false
         if (error !is SocketTimeoutException && error !is SocketException && error !is EOFException) return false
@@ -96,11 +96,12 @@ internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
 }
 
 internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long): CalendarPoll {
-    var poll = CalendarPoll(15_000L)
+    var poll = CalendarPoll(Long.MAX_VALUE)
     for (at in pending) {
+        if (at !in 0L..8_640_000_000_000_000L) continue // Outside Home’s date range.
         val remaining = at - now
         val delay = when {
-            remaining in 1L..15_000L -> minOf(15_000L, remaining + 100)
+            remaining > 0 -> remaining + 100
             // Home can still see a pending item when a check starts just
             // after the phone's deadline. A slow reply must not consume
             // that window. The next read starts at least a second later.
@@ -111,5 +112,7 @@ internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: 
         if (delay < poll.delay || (delay == poll.delay && at > (poll.deadline ?: Long.MIN_VALUE)))
             poll = CalendarPoll(delay, at)
     }
-    return poll
+    // Keep the next deadline even when a periodic list starts first. If
+    // that list fails after crossing it, the deadline still gets its check.
+    return CalendarPoll(minOf(15_000L, poll.delay), poll.deadline)
 }

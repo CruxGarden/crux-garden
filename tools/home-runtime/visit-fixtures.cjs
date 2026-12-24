@@ -77,7 +77,30 @@ async function closeVisitBrowser(browser) {
     await browser.close();
   }
 }
+// A newly connected standard controller starts with a held button.
+// Wait for animation frames instead of guessing how fast the UI polls.
+function standardPad(initial = 0) {
+  const pad = {
+    connected: true,
+    mapping: 'standard',
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === initial })),
+  };
+  let focused = true;
+  document.hasFocus = () => focused;
+  navigator.getGamepads = () => [pad];
+  window.dispatchEvent(new Event('gamepadconnected'));
+  window.hold = async (index, active = true) => {
+    focused = active;
+    pad.buttons.forEach((button, i) => {
+      button.pressed = i === index;
+    });
+    for (let i = 0; i < 3; i++)
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+  };
+}
+
 module.exports = {
+  standardPad,
   visitBrowser,
   limitRequests,
   closeVisitPage,
