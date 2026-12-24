@@ -1477,6 +1477,58 @@ test('reopening after a quit alert cannot export that same timer after a clock r
   );
 });
 
+test('a slow startup read leaves crossed alerts with the OS but keeps later reminders audible', async (t) => {
+  const at = Date.UTC(2026, 11, 24, 9);
+  let clock = at - 60000;
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => clock }),
+  );
+  const { native, web, restart, quit } = await fixture(t);
+  const add = (offset) =>
+    native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
+  await add(0);
+  await add(5000);
+  const { items } = await add(9000);
+  const slots = (...offsets) => offsets.map((seconds) => at / 1000 + seconds);
+  assert.deepEqual(await quit(true, clock), slots(0, 5, 9));
+
+  // The old OS plan remains armed until the first snapshot arrives.
+  // Suspend during the SQLite read, then correct the clock after waking.
+  clock = at - 100;
+  await restart();
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const get = prototype.get;
+  let finishAt = at + 1000;
+  t.mock.method(prototype, 'get', async function (sql, args) {
+    const row = await get.call(this, sql, args);
+    if (String(args?.[0]).startsWith('home:agenda:1:')) clock = finishAt;
+    return row;
+  });
+  const first = await native('agenda', { op: 'tick' });
+  clock = finishAt = at - 500;
+  const afterCorrection = await native('agenda', list);
+
+  // A second slow poll crosses a known pending reminder. This time Home
+  // owns the deadline. It must confirm the delivery and allow just one chime.
+  clock = at + 4900;
+  finishAt = at + 5100;
+  const latest = await web('agenda', { op: 'tick', alerts: true });
+  const claim = ({ id, at }) =>
+    native('agenda', { op: 'chime', deadlines: [{ id, at }] });
+  const firstClaim = await claim(items[0]);
+  const secondClaim = await claim(items[1]);
+  const plan = await quit(true, at - 500);
+  assert.deepEqual({
+    atOpen: first.count, afterCorrection: afterCorrection.due.length,
+    afterPoll: latest.count, firstClaim, secondClaim, plan,
+  }, {
+    atOpen: 1, afterCorrection: 1, afterPoll: 2,
+    firstClaim: { play: false }, secondClaim: { play: true }, plan: slots(9),
+  });
+});
+
 test('private pipe returns only the requested alarm instants at EOF', async t => {
   const {native,quit,dir}=await fixture(t);
   const at=Date.now()+3600000;

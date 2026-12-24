@@ -65,6 +65,8 @@ Run `node --test files.test.mjs tv.test.mjs` for the [three-browser transfer che
 
 ### Come back to a group call
 
+[Reconnect tests](reconnect.test.mjs) simulate losing a camera during a move between hosts and losing a microphone just before control resumes. The affected Home must show **Capture ended** and stop every copy of its tracks. The other two Homes must reconnect without the departed participant. These tests use synthetic tracks on loopback.
+
 Changing hosts cancels votes and approved device choices tied to the previous host. A new return request during the switch shows **Waiting for the call to reconnect**. If the move fails but the original host stays connected, everyone there can still vote. The 30 seconds include time spent waiting for the route. The returning person can cancel throughout.
 
 Run `npm start -- 3 --pair --standby` from this directory. Compare the codes on all three screens and join via **Hosted**. In Rowan, choose **Leave**. The others stay in the call. Within a minute, use an arrow and Select on **Ask to return**. Both remaining callers must choose **Allow Rowan** within 30 seconds. Rowan then has 30 seconds to choose a connection and join. The test microphone and standby both start off. No camera starts without a new choice.

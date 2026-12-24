@@ -358,14 +358,14 @@ C.Popup {
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
             const selectedId=panel.retryGameId || panel.titles[tvGames.currentIndex]?.id
-            panel.retryGameId=""
             panel.gameIndex=0
             panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
             if (television) {
-                // A refresh may reorder installed games or remove the last
-                // selection. Never put OK on a different title as a fallback.
+                // An empty or incomplete scan can be followed by another
+                // refresh. Keep the ID until it returns or a new game is chosen.
                 tvGames.currentIndex=selectedId ? panel.titles.findIndex(game=>game.id===selectedId) : 0
+                panel.retryGameId=tvGames.currentIndex<0 ? selectedId : ""
             } else if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
             else Qt.callLater(()=>panel.reveal(empty))
         }
@@ -1088,8 +1088,10 @@ C.Popup {
                                 return rowHeight>panel.viewportLimit && currentItem &&
                                     panel.pageText(tvGames,direction,currentItem.contentItem.font.pixelSize)
                             }
-                            onCurrentIndexChanged:if (activeFocus && rowHeight>panel.viewportLimit)
-                                view.contentY=mapToItem(body,0,0).y
+                            onCurrentIndexChanged:{
+                                if (currentIndex>=0) panel.retryGameId=""
+                                if (activeFocus && rowHeight>panel.viewportLimit) view.contentY=mapToItem(body,0,0).y
+                            }
                             onHeightChanged:if (activeFocus) Qt.callLater(showSelection)
                             onActiveFocusChanged:if (activeFocus) {
                                 if (needsChoice) currentIndex=0

@@ -91,27 +91,58 @@ export class GroupRoom {
     window.addEventListener('pagehide', this.leave);
   }
   private leave = () => this.end();
-  close = () => {
+  // Only the explicit Leave action announces a departure. Closing a window
+  // or losing a link isn't evidence that someone chose to leave.
+  leaveChat = () => this.shutdown(this.plan.seat);
+  close = () => this.shutdown();
+  private shutdown(departure?: number) {
     if (this.stopped.signal.aborted) return;
     this.stopped.abort();
     this.calls?.close();
     window.removeEventListener('pagehide', this.leave);
     this.relay = undefined;
     window.clearTimeout(this.deadline);
-    for (const { pc, channel } of this.links.values()) {
+    for (const [seat, { pc, channel }] of this.links) {
       pc.ondatachannel = pc.onconnectionstatechange = null;
       channel.onclose =
         channel.onerror =
         channel.onopen =
         channel.onmessage =
           null;
+      if (this.live && departure !== undefined && departure !== seat) {
+        // Media is already stopped. Give the ordered data channel a bounded
+        // chance to drain the final notice before closing its transport.
+        try {
+          this.write(
+            channel,
+            this.plan.seat === 0 ? 'left:' + departure : 'leave',
+          );
+          const timer = window.setTimeout(() => pc.close(), 1000);
+          channel.onclose = () => {
+            window.clearTimeout(timer);
+            pc.close();
+          };
+          channel.close();
+          continue;
+        } catch {
+          // Best effort. If this fails, the peer reports a lost connection.
+        }
+      }
       channel.close();
       pc.close();
     }
     this.links.clear();
-  };
+  }
+  private departed(seat: number) {
+    if (seat === this.plan.seat || !this.plan.names[seat]) throw Error();
+    this.shutdown(this.plan.seat === 0 ? seat : undefined);
+    this.update.ended(
+      this.plan.names[seat] +
+        ' left the group. Start a new review to chat again.',
+    );
+  }
   private end(
-    reason = 'Someone left or lost their connection. Start a new review to chat again.',
+    reason = 'The group connection was lost. Start a new review to chat again.',
   ) {
     if (this.stopped.signal.aborted) return;
     this.close();
@@ -166,6 +197,12 @@ export class GroupRoom {
         if (typeof data !== 'string') throw Error();
         // A guest's chat input is always framed as text. Only a live,
         // admitted participant can send typed call control messages.
+        // A guest can announce only its own exit. Only the organizer
+        // can tell a guest which other seat left.
+        if (this.live && seat !== 0 && data === 'leave')
+          return this.departed(seat);
+        if (this.live && seat === 0 && /^left:[0-9]$/.test(data))
+          return this.departed(Number(data.slice(5)));
         if (this.live && data.startsWith('call:')) {
           if (data.length > 96 * 1024) throw Error();
           this.calls?.receive(seat, JSON.parse(data.slice(5)));

@@ -2753,7 +2753,7 @@ test(
 
     await click(c, 'Leave group chat');
     for (const p of [a, b]) {
-      await p.getByText(/Someone left or lost/).waitFor({ timeout: 10000 });
+      await p.getByText(/Sky left the group/).waitFor({ timeout: 10000 });
       assert.equal(await chatLog(p).count(), 0);
       assert.equal(await field(p, 'Message everyone').count(), 0);
       await click(p, 'Leave group chat');
@@ -3000,11 +3000,15 @@ test(
       );
     }
     assert.deepEqual(await counts(), calls);
-    await click(c, 'Leave group chat');
+    // A dead transport with no departure frame cannot identify a leaver.
+    await c.evaluate(() => window.links.at(-1).close());
     for (const p of [a, b]) {
-      await p.getByText(/Someone left or lost/).waitFor({ timeout: 8000 });
+      await p
+        .getByText(/The group connection was lost/)
+        .waitFor({ timeout: 8000 });
       await click(p, 'Leave group chat');
     }
+    await click(c, 'Leave group chat');
     t.diagnostic(
       'VISIT_GROUP_MEETING ' +
         JSON.stringify({
@@ -3111,12 +3115,41 @@ test(
     await privateReview(false, true);
     await privateReview(true);
     await privateReview(false);
+    const beforeChat = await attemptCount();
+    const beforeSignals = requests.length;
     for (const p of pages) {
       const setup = p.getByLabel('Exchange chat codes automatically');
       assert.equal(await setup.isChecked(), false);
       await setup.check();
-      if (relay) await chooseRelay(p);
+      // A private review pins the route, without keeping relay secrets.
+      assert.equal(await p.getByLabel('Use only our family relay').count(), 0);
+      const role = p === a ? 'Host' : 'Join';
+      if (relay) {
+        assert.equal(await button(p, role + ' direct chat').count(), 0);
+        assert.equal(
+          await p.getByLabel('Relay address').inputValue(),
+          'turn:' + relay + '?transport=' + (split ? 'tcp' : 'udp'),
+        );
+        assert.ok(!(await p.getByLabel('Relay address').isEditable()));
+        for (const name of ['Relay user', 'Relay password'])
+          assert.ok(!(await p.getByLabel(name).inputValue()));
+        await click(p, role + ' via relay');
+        await p
+          .getByText('Enter your family relay user and password.')
+          .waitFor({ timeout: 3000 });
+        await p.getByLabel('Relay user').fill('visit');
+        await p
+          .getByLabel('Relay password')
+          .fill(process.env.CG_VISIT_FIXTURE_PASS);
+      } else {
+        assert.equal(await button(p, role + ' via relay').count(), 0);
+        await p
+          .getByText(/Use the same direct route for chat/)
+          .waitFor({ timeout: 3000 });
+      }
     }
+    assert.equal(await attemptCount(), beforeChat);
+    assert.equal(requests.length, beforeSignals);
     await click(a, relay ? 'Host via relay' : 'Host direct chat');
     for (const p of [b, c])
       await click(p, relay ? 'Join via relay' : 'Join direct chat');
@@ -3128,11 +3161,53 @@ test(
         .getByText('A private introduction')
         .waitFor({ timeout: 6000 });
     assert.deepEqual(await counts(), calls);
+    // On organizer loss the guests may still choose to keep the received
+    // text privately. Never include an unsent draft or create an automatic copy.
+    await field(c, 'Message everyone').fill('private unsent draft');
     await click(a, 'Leave group chat');
     for (const p of [b, c]) {
-      await p.getByText(/Someone left or lost/).waitFor({ timeout: 6000 });
+      await p.getByText(/Pebble left the group/).waitFor({ timeout: 6000 });
+      assert.equal(await chatLog(p).count(), 0);
+      assert.equal(await field(p, 'Message everyone').count(), 0);
+      assert.equal(await p.getByText('A private introduction').count(), 0);
+      if (p === c) {
+        await p
+          .getByText('Save conversation', { exact: true })
+          .click({ timeout: 3000 });
+        await field(p, 'Conversation name').fill('Interrupted visit');
+        await click(p, 'Save on this Home');
+        await p.getByText('Conversation saved.').waitFor({ timeout: 6000 });
+      }
       await click(p, 'Leave group chat');
     }
+    for (const p of pages) {
+      await click(p, 'Back to Visit');
+      await click(p, 'Saved conversations');
+      await click(p, 'Show saved conversations');
+      if (p === c) {
+        await click(p, 'Interrupted visit');
+        const saved = p.getByRole('log', { name: 'Saved messages' });
+        await saved.waitFor({ timeout: 6000 });
+        assert.deepEqual(await saved.locator('[dir=auto]').allTextContents(), [
+          'A private introduction',
+        ]);
+        p.once('dialog', (d) => d.accept());
+        await click(p, 'Delete conversation');
+      }
+      await p.getByText('No saved conversations.').waitFor({ timeout: 6000 });
+      await click(p, 'Back to visit');
+      await click(p, 'Groups');
+    }
+    t.diagnostic(
+      'VISIT_REVIEW_ROUTE ' +
+        JSON.stringify({
+          homes: pages.length,
+          locked: true,
+          copies: 1,
+          drafts: 0,
+          exits: ['guest', 'loss', 'organizer'],
+        }),
+    );
     t.diagnostic(
       'VISIT_PRIVATE_REVIEW ' +
         JSON.stringify({

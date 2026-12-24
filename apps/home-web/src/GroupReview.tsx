@@ -1,5 +1,5 @@
 import { ReviewLink } from './reviewLink';
-import { useFamilyRelay } from './FamilyRelay';
+import { useFamilyRelay, type ReviewedRoute } from './FamilyRelay';
 import { GroupChat, PrivateCode } from './GroupChat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Contact, contactRequest as request } from './VisitContacts';
@@ -38,6 +38,11 @@ export function GroupReview({
   const [sharing, share] = useState(false);
   const [confirmed, confirm] = useState(false);
   const [chat, enterChat] = useState(false);
+  const leaveChat = useRef<(() => void) | undefined>(undefined);
+  function joined(leave: () => void) {
+    leaveChat.current = leave;
+    enterChat(true);
+  }
   const [invitation, remember] = useState('');
   const [reply, answer] = useState('');
   const [approvals, record] = useState<number[]>([]);
@@ -49,6 +54,7 @@ export function GroupReview({
   const active = useRef(true);
   const pending = useRef<string | undefined>(undefined);
   const family = useFamilyRelay(true);
+  const [route, setRoute] = useState<ReviewedRoute>();
   const peers = group
     ? group.members.map((m) => contacts.find((c) => c.id === m.id))
     : [organizer];
@@ -192,6 +198,7 @@ export function GroupReview({
     if (relay === null)
       return report('Enter your family relay address, user and password.');
     report('');
+    setRoute(family.reviewedRoute());
     connect(true);
     const link = new ReviewLink(token, organizer, false, aborted);
     links.current = [link];
@@ -227,6 +234,7 @@ export function GroupReview({
     const relay = automatic ? family.read() : undefined;
     if (relay === null)
       return report('Enter your family relay address, user and password.');
+    const selectedRoute = automatic ? family.reviewedRoute() : undefined;
     const offer = await request<Issued>(token, {
       op: 'beginReview',
       id: group.id,
@@ -234,6 +242,9 @@ export function GroupReview({
     });
     pending.current = offer.review;
     if (!active.current) return cancel();
+    // Store the route that actually opened. A failed attempt may be
+    // followed by a manual retry while the form is still available.
+    setRoute(selectedRoute);
     issue(offer);
     if (automatic) {
       links.current = recipients.map(
@@ -331,7 +342,13 @@ export function GroupReview({
   );
   return (
     <section className="visit-groups" aria-label="Group review">
-      <button ref={heading} onClick={back}>
+      <button
+        ref={heading}
+        onClick={() => {
+          leaveChat.current?.();
+          back();
+        }}
+      >
         {chat ? 'Leave group chat' : 'Back to Groups'}
       </button>
       {!current && !failed && (
@@ -358,6 +375,7 @@ export function GroupReview({
           )}
           {issued && group && result === 'ready' && (
             <GroupChat
+              reviewed={route}
               token={token}
               plan={{
                 seat: 0,
@@ -368,7 +386,7 @@ export function GroupReview({
                 names,
                 expires: issued.expires,
               }}
-              onEnter={() => enterChat(true)}
+              onEnter={joined}
             />
           )}
         </>
@@ -385,6 +403,7 @@ export function GroupReview({
           )}
           {checked && confirmed && organizer && (
             <GroupChat
+              reviewed={route}
               token={token}
               plan={{
                 seat: checked.seat,
@@ -394,7 +413,7 @@ export function GroupReview({
                 names: checked.names,
                 expires: checked.expires,
               }}
-              onEnter={() => enterChat(true)}
+              onEnter={joined}
             />
           )}
         </>

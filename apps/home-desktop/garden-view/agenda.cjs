@@ -353,8 +353,8 @@ function createAgenda({ db, profile, now = Date.now }) {
       );
       return proposal;
     }
-    const stamp = now();
-    check(time(stamp), 'Invalid clock.');
+    const started = now();
+    check(time(started), 'Invalid clock.');
     const row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
     // Revocation runs independently while the storage owner is busy.
     // No asynchronous work between this check and submitting the write.
@@ -373,6 +373,14 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
+    // Storage can stall across a deadline. Include it in this poll, even
+    // on startup while the old OS schedule can still alert. A clock rollback
+    // cannot undo a deadline already reached when this read began. Keep
+    // timers and relative snoozes anchored to the original request.
+    const poll = ['list', 'tick', 'dueCount'].includes(input.op);
+    const observed = poll ? now() : started;
+    check(time(observed), 'Invalid clock.');
+    const stamp = Math.max(started, observed);
     // The OS can alert without updating Calendar. On the first ordinary
     // read, cover the delivery ID (including coalesced repeats) and the
     // exact instant, just as for a chime claimed while Home was running.
@@ -426,7 +434,6 @@ function createAgenda({ db, profile, now = Date.now }) {
       }
       return { play };
     }
-    const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     let changed = evaluate(state, stamp);
     if (input.op === 'timer') {
       const { seconds, nonce } = input;

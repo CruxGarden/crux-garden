@@ -21,8 +21,18 @@ export function session(invitation, update, control, requestReturn) {
     limit = { wall: Date.now() + ms, elapsed: performance.now() + ms, reason };
     silence = setTimeout(() => leave(reason), ms);
   }
+  // A hosted route keeps independent track clones. End every route if
+  // capture stops, even when a grant arrives before the ended event.
+  let captureTracks = [];
+  function captureEnded() {
+    leave('Capture ended');
+  }
   function active() {
     if (ended) return false;
+    if (captureTracks.some((track) => track.readyState === 'ended')) {
+      captureEnded();
+      return false;
+    }
     if (
       !limit ||
       (Date.now() < limit.wall && performance.now() < limit.elapsed)
@@ -186,6 +196,8 @@ export function session(invitation, update, control, requestReturn) {
       !state.changing &&
       state.peers.length >= 2;
     reset();
+    for (const track of captureTracks)
+      track.removeEventListener('ended', captureEnded);
     source?.stop();
     patch({
       ended: true,
@@ -449,6 +461,10 @@ export function session(invitation, update, control, requestReturn) {
       if (socket.readyState !== WebSocket.OPEN)
         return leave('Connection closed');
       source = capture(state.id);
+      captureTracks = source.stream.getTracks();
+      if (!active()) return;
+      for (const track of captureTracks)
+        track.addEventListener('ended', captureEnded);
       const camera = source.stream.getVideoTracks()[0];
       const video = !!camera;
       watchControl();

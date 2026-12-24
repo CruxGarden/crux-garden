@@ -4,6 +4,14 @@
 
 ## Decision
 
+**December 24 · [Keep the reviewed route](../../apps/home-web/src/FamilyRelay.tsx).** Carry only the direct choice or validated local TURN address from private review into chat setup. Ask separately for chat and for fresh relay credentials. A different route needs fresh review. A manual comparison has no prior network route. The family meeting server remains optional and independent.
+
+**[Leaving group chat](../../apps/home-web/src/groupRoom.ts).** Only the explicit Leave action sends a departure notice. A guest can only leave as itself. The organizer derives the guest’s place from its admitted link and forwards that number to other guests. Stop media immediately, allow at most one second for the ordered data channel to close, and report connection loss without naming a person if the notice is missing. These notices are best effort. The organizer still relays group text and departure information.
+
+After another participant leaves or a link breaks, remove the transcript from view, discard drafts and allow one last [local save](../../apps/home-web/src/GroupChat.tsx) of the last 100 messages. Keep any pending save in the same form. Leave or page hide discards the unsaved text. No automatic copies, file retention or media resumption.
+
+**[Separate recovery trial](../../tools/home-runtime/family-room/reconnect.test.mjs).** If a capture device ends during a move, stop all local and hosted tracks for that participant. Check the source tracks again before acting on a queued control grant. A grant may arrive before the device event. Test both a pending handoff and a paused reconnect with three simulated participants.
+
 **December 24 · [Optional private group review](../../apps/home-web/src/reviewLink.ts).** Before group chat, each saved pair can opt into a temporary data connection through a shared family meeting server. Separate the review exchange from ordinary return visits and chat setup. Sign the exact network description, attempt, organizer role and route. Require a fresh proof of both endpoint fingerprints before sending an invitation. The meeting server sees network descriptions and timing. Only the temporary link carries the names, invitation and reply.
 
 [Home](../../apps/home-desktop/garden-view/visit-review.cjs) rechecks membership before releasing each invitation and matches the reply to that link’s guest before recording a vote. Compare the entire roster and nine digits out of band. A decline or loss of a pending link stops the review. Close these links before starting chat. Retain the five-minute deadline, separate chat and media consent, explicit relay choice and manual option. No automatic route changes.

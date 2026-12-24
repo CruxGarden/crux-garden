@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · [Returning to a game](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Preserve the selected installed game ID across multiple incomplete or empty Steam and Heroic scans. When it returns, restore that row even if the order changed. When it is still missing, require a new selection before OK can launch anything. A different ID with an identical display title is a different game.
+
 **December 24 · [Compact TV controls](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Wrap install status and launch text even at 224 × 160. [Regression tests](../../apps/home-desktop/tests/tst_heroic.qml) cover a new install and one already pending. Preserve owner approval and a deliberate launch after installation.
 
 **December 24 · Distinguishing game editions.** Wrap the selected Steam or Heroic title. When it exceeds the viewport, Up and Down read the remaining lines before changing games. Keep the selected row in view after a shoulder jump, including when the next title changes row height. The [Qt test](../../apps/home-desktop/tests/tst_heroic.qml) covers the return from a game.

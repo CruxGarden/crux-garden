@@ -664,6 +664,8 @@ Optional administrator setup for two personal Home previews. A reachable server 
 
 ## Check Garden visits
 
+AC-garden-visits-14 keeps the private review route through [group chat](../../apps/home-desktop/README.md#chat-as-a-group). Check a guest leaving, a broken transport and the organizer leaving separately. Confirm that only one guest saves and reopens a local copy without an unsent draft. The strict web check exercises direct connections. Run check-visit-relay separately for the fixed relay address, blank credentials and blocked connection until reentry.
+
 AC-garden-visits-13 runs [private review](../../apps/home-desktop/README.md#review-a-group-together) with three isolated personal Homes. Exercise withdrawal, decline, a fresh unanimous comparison and separate chat approval. Require the VISIT_PRIVATE_REVIEW result, zero pasted codes, no media and delivery of group text. Check the signed meeting descriptions for accidental alias disclosure. Run the separate relay checks before claiming relay coverage.
 
 AC-garden-visits-11 and 12 repeat the [three-Home review](../home-runtime/peer-contacts.test.cjs) using a temporary loopback meeting server. Expect no requests before opt-in. Verify four signed descriptions and a message at every Home. Expire and decline requests, decline a file and transfer 65,541 bytes between one guest and the organizer. Check the third Home gets no private channel. Cancel a save, then confirm only the recipient uploads. Download after sharing stops and verify chat still works. The relay scripts repeat this with the chosen TURN route. No production service or real media is involved.

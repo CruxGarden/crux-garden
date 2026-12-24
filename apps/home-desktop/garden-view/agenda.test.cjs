@@ -16,7 +16,7 @@ const reminder = {
 const list = { op: 'list' },
   tick = { op: 'tick' };
 
-function fixture() {
+function fixture(afterRead) {
   const rows = new Map();
   let stamp = friday - minute,
     writes = 0,
@@ -24,6 +24,7 @@ function fixture() {
   const db = {
     async get(sql, [key]) {
       await new Promise((resolve) => setImmediate(resolve));
+      afterRead?.();
       return rows.has(key) ? { value: rows.get(key) } : undefined;
     },
     async putSetting(key, value) {
@@ -111,6 +112,29 @@ test('polls avoid writes, concurrent actions serialize and data is isolated per 
   at(friday - 10 * minute);
   assert.deepEqual(await run(list), results[1]);
   assert.equal(writes(), 4);
+});
+
+test('slow reads preserve timer and snooze start times and cover both clock edges', async () => {
+  let finish = friday - 30000;
+  const { run, at } = fixture(() => at(finish));
+  const timer = await run({ op: 'timer', seconds: 60, nonce: '1234-1' });
+  assert.equal(timer.items[0].at, friday);
+
+  // The deadline had already passed before the clock moved back.
+  at(friday);
+  finish = friday - 1000;
+  const { due: [{ id, occurrence, revision }] } = await run(list);
+  at(friday + 100);
+  finish = friday + 5000;
+  const snoozed = await run({ op: 'snooze', id, occurrence, revision, seconds: 600 });
+  const deadline = friday + 100 + 600000;
+  assert.equal(snoozed.items[0].at, deadline);
+
+  // A count read crossing the snooze must reflect its delivery immediately.
+  at(deadline - 100);
+  finish = deadline;
+  assert.deepEqual(await run({ op: 'dueCount' }), { count: 1 });
+  assert.deepEqual((await run(list)).history.map((row) => row.state), ['due']);
 });
 
 test('snooze survives restart, keeps the original occurrence and cannot advance the next one twice', async () => {

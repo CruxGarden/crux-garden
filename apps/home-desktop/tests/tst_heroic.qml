@@ -2540,6 +2540,10 @@ Item {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
                 }
+                for (const first of ["empty","missing"]) {
+                    const tag=client.tag+" "+first
+                    cases.push({tag:tag+" then restored",client,first},{tag:tag+" still missing",client,first,removed:true})
+                }
             }
             return cases
         }
@@ -2591,18 +2595,33 @@ Item {
                 focused(data.client.scan)
             }
             // Duplicate titles require matching the previous selection by ID.
-            root.installed=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
-                            {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},
-                            {id:"8",title:data.retry ? "Oak II" : "Oak",installed:!data.removed}]
+            const library=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
+                           {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},
+                           {id:"8",title:data.retry ? "Oak II" : "Oak",installed:!data.removed}]
+            if (data.first) {
+                // Refresh again without picking a replacement game.
+                root.installed=data.first==="empty" ? [] : library.slice(0,-1)
+                keyClick(Qt.Key_Select)
+                tryCompare(session,"status","ready")
+                if (data.first==="missing") {
+                    focused("companionStatus")
+                    keyClick(Qt.Key_Left)
+                    keyClick(Qt.Key_Right)
+                    keyClick(Qt.Key_Down)
+                } else verify(control("emptyGames").visible)
+                focused(data.client.scan)
+            }
+            root.installed=library
             session.deferLibrary=true
             keyClick(Qt.Key_Select)
             compare(session.status,"checking")
-            compare(root.requests,2)
+            compare(root.requests,data.first ? 3 : 2)
             // Also cover a reply received while Home is inactive.
             if (panel.steam) root.active=false
             session.finishLibrary()
             wait(0)
             root.active=true
+            compare(control("tvGames").currentIndex,data.removed ? -1 : 4)
             if (data.removed) {
                 focused("companionStatus")
                 fullyVisible("companionStatus")
@@ -2614,6 +2633,16 @@ Item {
             focused("tvGames")
             const games=control("tvGames")
             compare(games.currentIndex,data.removed ? 0 : 4)
+            if (data.first && data.removed) {
+                // The viewer chose Ash. A returning game must not take it back.
+                keyClick(Qt.Key_Up)
+                focused(data.client.scan)
+                root.installed=[{id:"8",title:"Alder",installed:true},library[0]]
+                keyClick(Qt.Key_Select)
+                session.finishLibrary()
+                focused("tvGames")
+                compare(games.currentIndex,1)
+            }
             tryVerify(()=>games.currentItem?.remoteFocus && games.currentItem.y>=games.contentY &&
                 games.currentItem.y+games.currentItem.height<=games.contentY+games.height)
             compare(session.launches,1)

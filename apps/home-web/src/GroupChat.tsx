@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GroupFiles } from './GroupFiles';
 import { GroupCallPanel } from './GroupCallPanel';
 import type { CallView } from './groupCalls';
-import { useFamilyRelay } from './FamilyRelay';
+import { useFamilyRelay, type ReviewedRoute } from './FamilyRelay';
 import { codeLimit, messageLimit } from './gardenPeer';
 import { SaveVisit, type Line } from './VisitHistory';
 import { GroupRoom, type RoomPlan } from './groupRoom';
@@ -87,11 +87,13 @@ function Paste({
 export function GroupChat({
   token,
   plan,
+  reviewed,
   onEnter,
 }: {
   token: string;
   plan: RoomPlan;
-  onEnter: () => void;
+  reviewed?: ReviewedRoute;
+  onEnter: (leave: () => void) => void;
 }) {
   const [started, begin] = useState(false);
   const [codes, setCodes] = useState<Record<number, string>>({});
@@ -109,10 +111,21 @@ export function GroupChat({
   const [automatic, choose] = useState(false);
   const server = plan.peers[0]?.meeting;
   const available = server && plan.peers.every((p) => p.meeting === server);
-  const family = useFamilyRelay(true);
+  const family = useFamilyRelay(true, reviewed);
   const [missing, warn] = useState(false);
 
-  useEffect(() => () => room.current?.close(), []);
+  useEffect(() => {
+    // Leave no recoverable text in a page restored from the browser cache.
+    const clear = () => {
+      edit('');
+      record([]);
+    };
+    window.addEventListener('pagehide', clear);
+    return () => {
+      window.removeEventListener('pagehide', clear);
+      room.current?.close();
+    };
+  }, []);
   useLayoutEffect(() => {
     if (started) title.current?.focus();
   }, [started, ready, problem]);
@@ -128,7 +141,6 @@ export function GroupChat({
       return false as const;
     }
     begin(true);
-    onEnter();
     room.current = new GroupRoom(
       token,
       plan,
@@ -153,8 +165,8 @@ export function GroupChat({
           record((prev) => [...prev.slice(-99), line]);
         },
         ended: (reason) => {
+          // Keep received lines for the owner's last chance to save.
           edit('');
-          record([]);
           setCodes({});
           showCall(undefined);
           fail(reason);
@@ -163,6 +175,7 @@ export function GroupChat({
       relay,
       automatic,
     );
+    onEnter(room.current.leaveChat);
     void room.current.open(offer);
   }
   return (
@@ -214,7 +227,9 @@ export function GroupChat({
               {family.fields}
               {missing && family.useRelay && (
                 <p role="alert">
-                  Enter your family relay address, user and password.
+                  {reviewed
+                    ? 'Enter your family relay user and password.'
+                    : 'Enter your family relay address, user and password.'}
                 </p>
               )}
               {host || automatic ? (
@@ -289,7 +304,7 @@ export function GroupChat({
               <p role="status">
                 Everyone is connected.{' '}
                 {family.useRelay ? 'Family relay.' : 'Direct.'} Only the last
-                100 messages appear. Save a copy here before anyone leaves.
+                100 messages appear. Save a copy before you leave.
               </p>
               {room.current?.calls && (
                 <GroupCallPanel
@@ -343,11 +358,17 @@ export function GroupChat({
                   token={token}
                 />
               )}
-              <SaveVisit token={token} lines={lines} />
             </>
           )}
         </>
       )}
+      {problem && lines.length > 0 && (
+        <p>
+          Save a copy on this Home before you leave. Leaving clears unsaved
+          messages. Some messages may not have reached everyone.
+        </p>
+      )}
+      <SaveVisit token={token} lines={lines} />
     </>
   );
 }

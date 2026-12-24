@@ -392,3 +392,108 @@ for (const standby of [false, true]) {
     },
   );
 }
+
+for (const handoff of [true, false]) {
+  test(
+    handoff
+      ? 'camera loss stops both hosted copies during a move'
+      : 'microphone loss before a queued resume grant cannot reopen hosted media',
+    { timeout: 45000 },
+    async (t) => {
+      const trial = await openTrial();
+      t.after(() => trial.close());
+      const owner = await trial.participant('Rowan');
+      const peer = await trial.participant('Ash');
+      const guest = await trial.participant('Fern');
+      const click = (page, name) =>
+        page.getByRole('button', { name, exact: true }).click();
+      await click(owner, 'Hosted');
+      await click(owner, 'Audio only');
+      await owner.getByText(/^Connected/).waitFor();
+      await click(peer, 'Audio only');
+      await peer.getByText(/^Connected/).waitFor();
+      await guest.evaluate(() => {
+        const clone = MediaStream.prototype.clone;
+        window.copies = [];
+        MediaStream.prototype.clone = function () {
+          const copy = clone.call(this);
+          window.copies.push(copy);
+          return copy;
+        };
+      });
+      await click(guest, 'Test mic off');
+      await click(guest, 'Join with video');
+      await guest.getByText(/^Connected/).waitFor();
+
+      if (handoff) {
+        // Keep the old route until the candidate is sending and receiving.
+        await guest.evaluate(() => {
+          const send = WebSocket.prototype.send;
+          WebSocket.prototype.send = function (data) {
+            if (
+              this.url.endsWith('/room') &&
+              JSON.parse(data).type === 'ready'
+            ) {
+              WebSocket.prototype.send = send;
+              window.held = true;
+              return;
+            }
+            return send.call(this, data);
+          };
+        });
+        await click(owner, 'Willow');
+        await guest.waitForFunction(() => window.held);
+      } else {
+        await holdResume(trial, guest, 'Fern');
+      }
+      const before = await guest.evaluate((handoff) => {
+        const source = document.querySelector(
+          'video[aria-label="You"]',
+        ).srcObject;
+        window.tracks = [source, ...window.copies].flatMap((s) =>
+          s.getTracks(),
+        );
+        const count = tracks.filter(
+          (t) => t.readyState === 'live' && t.enabled === handoff,
+        ).length;
+        if (handoff) {
+          const camera = source.getVideoTracks()[0];
+          camera.stop();
+          // stop() alone doesn't deliver the track-ended event from a device.
+          camera.dispatchEvent(new Event('ended'));
+        } else {
+          // Deliver the control reply before the queued device event.
+          source.getAudioTracks()[0].stop();
+          window.release();
+        }
+        return count;
+      }, handoff);
+      assert.equal(before, handoff ? 6 : 4);
+      if (!handoff)
+        await guest.waitForFunction(
+          () =>
+            tracks.some((t) => t.enabled) ||
+            tracks.every((t) => t.readyState === 'ended'),
+        );
+      assert.deepEqual(
+        await guest.evaluate(() =>
+          tracks.filter((t) => t.readyState === 'live').map((t) => t.kind),
+        ),
+        [],
+      );
+      await guest.getByText('Capture ended', { exact: true }).waitFor();
+      await until(() => trial.room.current?.ids.length === 2);
+      assert.deepEqual(trial.room.current.ids, ['Rowan', 'Ash']);
+      for (const page of [owner, peer])
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('[role=status]')
+              .textContent.startsWith('Connected') &&
+            document.querySelectorAll('video').length === 2 &&
+            !document.querySelector('video[aria-label="Fern"]'),
+        );
+      assert.deepEqual(trial.errors, []);
+    },
+  );
+}

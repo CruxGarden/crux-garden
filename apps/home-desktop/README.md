@@ -106,7 +106,9 @@ Keep everyone’s window open. You have five minutes from creating invitations t
 
 Use the personal browser on each Home. Start with three people on the same network. The organizer reads and forwards the messages. Each person can keep their own copy.
 
-**Exchange chat codes automatically** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using either method. After approval, everyone checks **Exchange chat codes automatically**, confirms the server address and chooses the same route. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
+**Exchange chat codes automatically** if the organizer and all guests have the same [family meeting server](#meet-now) set up for those contacts. First [review the group together](#review-a-group-together) using either method. After approval, everyone checks **Exchange chat codes automatically** and confirms the server address. Host and join within 45 seconds. The server can see connection addresses. You still need a separate relay if a direct connection is unavailable. If setup fails, start a fresh review.
+
+**Check the route before joining.** If you reviewed without copying codes, Home shows the same direct route or family relay address for chat. For a relay, enter your own username and password again. To switch routes, start a new review. If you reviewed manually, everyone must pick the same route before hosting or joining.
 
 **To exchange chat codes manually**, leave that box unchecked.
 
@@ -115,9 +117,9 @@ Use the personal browser on each Home. Start with three people on the same netwo
 3. Guests paste that second code under **Chat invitation**, select **Join direct chat** and send **Your chat reply** privately to the organizer.
 4. The organizer pastes each reply under the matching alias and chooses **Connect** for that person. Wait for everyone to connect. Type a message and choose **Send to group**.
 5. To keep the last 100 messages and aliases, choose **Save conversation**, give the copy a name and choose **Save on this Home**. Find it later in **Visit → Saved conversations**. Anyone with access to this owner session can read it.
-6. **Leave group chat** ends this session for everyone. Losing a connection can end it too. Unsaved text clears. Begin another review to reconnect.
+6. **Leave group chat** ends this session for everyone and clears your unsaved text. If someone else leaves or the connection drops, you can still choose **Save conversation** before leaving. Home discards unsent drafts. Start a fresh review to reconnect.
 
-**Across different networks** — If your family runs a TURN server, everyone must agree to use it. Before hosting or joining, open **Family relay**, choose **Use only our family relay** and enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
+**Across different networks** — If your family runs a TURN server, everyone must agree to use it. Choose **Family relay → Use only our family relay** when you first pick a route. Enter the exact same TURN address, including transport. Use your own credentials. Select **Host via relay** or **Join via relay**. The server can see addresses and timing. Home won’t switch routes automatically. If someone picks the wrong route, start again with new codes.
 
 ### Share privately during group chat
 
