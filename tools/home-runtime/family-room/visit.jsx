@@ -160,7 +160,7 @@ function OwnerReview() {
   useLayoutEffect(() => {
     if (group) document.querySelector('#decline').focus();
     else document.querySelector('[role="status"]').focus();
-  }, [group]);
+  }, [group, pending]);
   function cancel() {
     if (group.saveOnly) void window.ownerTrial('cancel');
     end(group.saveOnly ? 'Setup cancelled' : 'Ringing allowed');

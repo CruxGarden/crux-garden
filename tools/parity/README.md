@@ -646,7 +646,18 @@ require separate checks.
 
 AC-calendar-13 checks that Month suggests the right occurrence of 1:30 a.m. on both sides of the fall time change. Home must persist the two distinct instants. Use a disposable phone setup as above and run `python3 -B tools/parity/household_pair.py --calendar-hour ios` or the same command ending in `android`. This is a phone-to-Home test, separate from the standalone desktop and browser AC-calendar-12 test.
 
+## Family meeting server
+
+Optional administrator setup for two personal Home previews. A reachable server must be under family control. An operator can see connection codes, addresses and repeated visits. This service does not replace TURN. The default trial needs no server or credential.
+
+1. From the checkout on a trusted host, run Node 22 with `node tools/home-runtime/visit-meeting.cjs`. Supply `CRUX_MEETING_TOKEN` via the service environment, using a fresh private 32-byte value encoded as 64 hexadecimal characters. The process binds only to `127.0.0.1:8774`.
+2. Use an HTTPS reverse proxy with a trusted certificate. Forward only POST `/v1/meet` to that listener, including authorization and content length. Allow a minute for a response and propagate disconnects. Keep request bodies, authorization and identifying metadata out of logs. Never publish a Home API port. There are at most 32 waiting slots, each lasting up to 45 seconds. Unmatched codes are discarded.
+3. On both personal computers, keep a private JSON file outside the Garden and backups with fields `origin` (the exact HTTPS origin, no path or trailing slash) and `token` (the shared value). Use real paths, owner-only permissions (0600 on Unix) and an owner-only folder. Set `CRUX_FAMILY_MEETING_FILE` to the absolute file path in each Home launcher environment and restart. Only local loopback fixtures may use plain HTTP on 127.0.0.1.
+4. Follow [Meet now](../../apps/home-desktop/README.md#meet-now). Remove the launcher setting and restart to disable it. Rotate the token on the family server and participating computers to withdraw a computer's access to that server. Forgetting a contact removes that local relationship separately.
+
 ## Check Garden visits
+
+The two personal Homes test now reopens the same profiles with [Meet now](../../apps/home-desktop/README.md#meet-now). A temporary family meeting server matches the two owners. Check that it receives nothing before a click, drops cancelled waits, matches just the two sides and sees no further requests during text, synthetic audio and video calls or a byte-checked file transfer. Continue to check the selected media route. For the split test, the two browsers use separate networks while the owner services and test signaling server share loopback. This does not test a remote public endpoint.
 
 [Return visits](../home-runtime/peer-contacts.test.cjs) wrap both codes and paste the invitation before choosing a sender. Check that no peer starts early and that the relay selection survives. The [expiry cases](../home-runtime/peer-recovery.test.cjs) share the original deadline. The [two-Home test](../home-runtime/peer-visit.test.cjs) pauses Files polling across the first import, then checks a second save after disconnection. [File review](../home-runtime/peer-files.test.cjs) rejects stale destinations and duplicate submissions. At teardown stop new requests and drain forwarded owner requests before closing Playwright contexts.
 

@@ -30,6 +30,7 @@ const validText = (text: unknown): text is string =>
 function description(
   code: string,
   type: RTCSdpType,
+  meeting?: string,
 ): {
   until: number;
   description: RTCSessionDescriptionInit;
@@ -41,6 +42,7 @@ function description(
   const data = JSON.parse(atob(code.slice(prefix.length)));
   if (
     data.type !== type ||
+    data.meeting !== meeting ||
     typeof data.sdp !== 'string' ||
     !Number.isSafeInteger(data.until) ||
     data.until <= Date.now() ||
@@ -124,6 +126,7 @@ async function comparison(ids: string[]) {
 }
 
 export type VisitState =
+  | 'meeting'
   | 'preparing'
   | 'invite'
   | 'reply'
@@ -312,7 +315,7 @@ export class GardenPeer {
         throw Error();
       }
     }
-    const remote = description(code, type);
+    const remote = description(code, type, this.contacts?.meeting);
     if (!!this.contacts?.selected !== (remote.contact === 'return')) {
       this.fail(contactError);
       throw Error();
@@ -365,6 +368,17 @@ export class GardenPeer {
       this.fail(this.contacts?.selected ? contactError : undefined);
     }
   }
+  async meet() {
+    this.emit({ state: 'meeting' });
+    try {
+      const offer = await this.contacts!.meet();
+      if (!this.closed) await this.start(offer);
+    } catch {
+      this.fail(
+        'Couldn’t meet. Choose each other and try again, or exchange codes privately.',
+      );
+    }
+  }
   async start(invitation?: string) {
     try {
       if (invitation === undefined) {
@@ -387,6 +401,7 @@ export class GardenPeer {
           type,
           sdp,
           until: this.expires,
+          meeting: this.contacts?.meeting,
           voiceOnly: true,
           contact:
             this.contacts && (invitation === undefined || this.contactEnabled)
@@ -409,6 +424,28 @@ export class GardenPeer {
       }
       if (Date.now() >= this.expires) return this.expire();
       if (value.length > codeLimit) throw Error();
+      if (this.contacts?.meeting) {
+        try {
+          const answer = await this.contacts.deliver(
+            invitation === undefined,
+            value,
+          );
+          if (this.closed || this.comparing) return;
+          if (answer) await this.finish(answer);
+          else {
+            this.emit({ state: 'connecting' });
+            this.connectingTimer = window.setTimeout(
+              () => this.fail(noRoute),
+              30000,
+            );
+          }
+        } catch {
+          this.fail(
+            'The invitation could not be exchanged. Try again with a new visit.',
+          );
+        }
+        return;
+      }
       this.emit({
         state: invitation === undefined ? 'invite' : 'reply',
         relayUnavailable:

@@ -266,6 +266,7 @@ async function startHome(
     device = false,
     expectedProfile,
     tvHome,
+    meetingFile,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
@@ -361,7 +362,9 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
-  const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(directory, owner.profile);
+  const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
+    directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile),
+  );
   if (personal) account ??= require('./home-account.cjs').homeAccount();
   const vault = personal && require('./home-protection.cjs').protection({
     account, directory, runtime, ai: !!personalOpenAI,
@@ -782,7 +785,11 @@ async function startHome(
       }
       if (visitContact) {
         if (!contacts || phone) return send(403);
-        const [status, result] = contacts(input);
+        const disconnected = new AbortController();
+        res.once('close', () => disconnected.abort());
+        if (res.destroyed) return;
+        const [status, result] = await contacts(input, disconnected.signal);
+        if (res.destroyed) return;
         return send(status, JSON.stringify(result), 'application/json');
       }
       if (visitFile) {
@@ -1125,6 +1132,7 @@ if (require.main === module) {
   const policy = launchPolicy(process.argv.slice(3));
   const { device, dropboxId: clientId } = policy;
   startHome(__dirname, process.argv[2], {
+    meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],

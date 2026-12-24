@@ -38,11 +38,14 @@ private actor FakeOwner {
     if now >= at {
       deadlineReads += 1
       precondition(deadlineReads <= 2)
-      if deadlineReads == 1 || CommandLine.arguments.contains("--twice") {
+      if (deadlineReads == 1 && !CommandLine.arguments.contains("--pending")) ||
+        CommandLine.arguments.contains("--twice") {
         throw URLError(.networkConnectionLost)
       }
-      if CommandLine.arguments.contains("--denied") { return nil }
-      if CommandLine.arguments.contains("--removed") { return HomeAgenda(items: [], history: []) }
+      if deadlineReads == 2 {
+        if CommandLine.arguments.contains("--denied") { return nil }
+        if CommandLine.arguments.contains("--removed") { return HomeAgenda(items: [], history: []) }
+      }
     }
     let item = HomeAgenda.Item(
       id: "short", title: "Garden timer", kind: "reminder", condition: "always",
@@ -60,7 +63,13 @@ private actor FakeOwner {
     try? await Task.sleep(for: .seconds(35))
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
-    if CommandLine.arguments.contains("--deadline") { return try deadlineRead(packet) }
+    if CommandLine.arguments.contains("--deadline") {
+      let snapshot = try deadlineRead(packet)
+      if deadlineReads == 1 && CommandLine.arguments.contains("--pending") {
+        try await Task.sleep(for: .milliseconds(1100))
+      }
+      return snapshot
+    }
     if CommandLine.arguments.contains("--month-end") { return timer(packet) }
     if revoked {
       precondition(packet["op"] as? String == "list")

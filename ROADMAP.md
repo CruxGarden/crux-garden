@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 23 · [Meet now](apps/home-desktop/README.md#meet-now).** Saved contacts in two personal Home browsers can now meet without copying another invitation. Both choose the other person and press Meet now within 45 seconds. Both still compare digits and approve calls and files separately. It takes a first manual visit and an administrator who runs a private [meeting server](tools/parity/README.md#family-meeting-server) and configures both Homes. This server sees signaling and network metadata. A separate TURN relay may be needed. Everything stays off by default.
+
+**Living room and reminders.** A game scan or Jellyfin status update can no longer take OK from the approval dialog on top. In the [group trial](tools/home-runtime/family-room/README.md#ring-a-saved-group), Cancel keeps focus and leaving a pending owner review cancels setup for everyone. iOS Calendar rechecks a recent pending deadline after a second, then makes room for later alerts. This covers foreground and resume. Closed-app alarms remain a separate requirement.
+
 **December 23 · [Visits in personal Home](apps/home-desktop/README.md#visit-family).** A signed invitation can arrive before the recipient picks a contact. Pasting a wrapped code keeps the relay settings and waits for the named sender. Both screens show the time remaining on the original invitation. A second received file could fail to save after the other person left because Files polling had paused. Home now checks the writable folder and its path again before asking for confirmation. The owner still checks the reviewed revision on write. A missing confirmation never triggers a second upload.
 
 **TV and Android.** A Steam or Jellyfin exit leaves the approval dialog in control. If the RetroArch setup action disappears, OK on the visible status does nothing and Down reaches Check again. Android cancels unsent Calendar changes and Gyro timer reviews when leaving Calendar or observing permission loss. Restoring permission cannot restart a cancelled request. Already transmitted requests and unobserved permission changes remain outside this guard.
@@ -1720,6 +1724,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 23 · [Family meeting server](docs/adr/0114-garden-visits.md#decision).** Two saved personal Homes can deliberately meet again. Verified text, consented audio and video, and an exact file both directly and through a local UDP relay. Confirmed a private local HTTPS proxy path. The first visit still uses codes. Keep AC-garden-visits-3 open. Next simplify owner configuration, verify split TCP with Meet now, then cover the real two-network walkthrough, TV entry with private owner approval, and installed group calls. No hosted directory or incoming rings in personal Home.
 
 **December 23 · [Personal visits](apps/home-desktop/README.md#visit-family).** Choosing the contact after pasting a signed code, checking the remaining time and saving after a disconnect now work with two isolated Homes. Preserve the exact destination and require final confirmation after refreshing Files. Keep AC-garden-visits-3 open for real network checks and installed return visits without a manual code exchange. Group calling remains a separate trial.
 

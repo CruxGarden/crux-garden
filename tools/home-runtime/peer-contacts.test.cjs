@@ -11,6 +11,25 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 
+async function family(t, timeout) {
+  const { meetingServer } = require('./visit-meeting.cjs');
+  const token = require('node:crypto').randomBytes(32).toString('base64url');
+  const server = meetingServer(token, timeout);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const dir = fs.mkdtempSync(join(tmpdir(), 'meeting-test-'));
+  const meetingFile = join(fs.realpathSync(dir), 'config.json');
+  fs.writeFileSync(meetingFile, JSON.stringify({ origin, token }), {
+    mode: 0o600,
+  });
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  return { server, origin, token, meetingFile };
+}
+
 function setup(t) {
   const root = fs.mkdtempSync(join(tmpdir(), 'contact-pair-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -168,8 +187,13 @@ test(
     const browser = await visitBrowser(t);
     t.after(() => closeVisitBrowser(browser));
     const errors = [];
-    async function open(id, changeNetwork) {
-      const home = await start(id);
+    const { meetingFile, server } = await family(t);
+    let requests = 0;
+    server.on('request', () => {
+      requests++;
+    });
+    async function open(id, changeNetwork, meet) {
+      const home = await start(id, meet ? { meetingFile } : {});
       const network = changeNetwork && split;
       const client = network
         ? await visitBrowser(t, network, id === 'rowan' ? 'a' : 'b')
@@ -208,16 +232,20 @@ test(
         };
       }, !!changeNetwork && !split);
       await p.goto(home.url.replace('#', '#visit:'));
+      // The dialog mounts after the first shelf read, independently of document load.
+      await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
       return { p, home };
     }
     const labels = ['Fern away', 'Rowan at home'];
     const attempts = relay
-      ? ['first', 'return']
-      : ['first', 'altered', 'invalid', 'return'];
+      ? ['first', 'return', 'meet']
+      : ['first', 'altered', 'invalid', 'return', 'meet'];
     for (const visit of attempts) {
       const returning = visit !== 'first';
       const homes = await Promise.all(
-        ['rowan', 'fern'].map((id) => open(id, returning && !!relay)),
+        ['rowan', 'fern'].map((id) =>
+          open(id, returning && !!relay, visit === 'meet'),
+        ),
       );
       const [a, b] = homes.map((h) => h.p);
       if (returning)
@@ -250,48 +278,73 @@ test(
           };
         });
       }
-      await button(a, 'Create invitation').click();
-      const code = await a.getByLabel('Your invitation').inputValue();
-      for (const label of labels)
-        assert.ok(!atob(code.split('.')[1]).includes(label));
-      if (visit === 'altered') {
-        const parts = code.split('.');
-        const contents = JSON.parse(atob(parts[1]));
-        contents.until -= 1000;
-        parts[1] = btoa(JSON.stringify(contents));
-        await b.getByPlaceholder('Paste invitation').fill(parts.join('.'));
-        await button(b, 'Join visit').click();
-        await b.getByText(/Could not verify the saved contact/).waitFor();
-        assert.equal(await b.evaluate(() => window.applied), 0);
-        assert.equal(await b.getByLabel('Your reply').count(), 0);
-        for (const { p, home } of homes) {
-          await closeVisitPage(p);
-          await home.close();
-        }
-        continue;
-      }
-      const wrap = (value) =>
-        visit === 'return' ? value.replace(/.{72}/g, '$&\n  ') : value;
-      const paste = b.getByPlaceholder('Paste invitation');
-      await paste.fill(wrap(code));
-      if (visit === 'return') {
-        assert.equal(await button(b, 'Join visit').isEnabled(), false);
-        await b.getByText(/Choose the sender/).waitFor();
-        assert.equal(await b.evaluate(() => !!window.pc), false);
-        await button(b, 'Saved contacts').click();
-        await button(b, labels[1]).click();
-        assert.ok((await paste.inputValue()).replace(/\s/g, '') === code);
-        if (relay)
-          assert.ok(
-            await b.getByLabel('Allow a relay for this visit').isChecked(),
+      assert.equal(requests, 0);
+      if (visit === 'meet') {
+        if (!relay) {
+          // Closing the review must stop a pending wait at the family server.
+          const ended = new Promise((resolve) =>
+            server.once('request', (req, res) => res.once('close', resolve)),
           );
+          const started = new Promise((resolve) =>
+            server.once('request', resolve),
+          );
+          await button(a, 'Meet now').click();
+          await started;
+          await button(a, 'Cancel meeting').click();
+          await ended;
+          assert.equal(await a.evaluate(() => window.applied), 0);
+          await button(a, 'Saved contacts').click();
+          await button(a, labels[0]).click();
+        }
+        await button(a, 'Meet now').click();
+        await button(a, 'Cancel meeting').waitFor();
+        assert.equal(await a.evaluate(() => window.applied), 0);
+        await button(b, 'Meet now').click();
+      } else {
+        assert.equal(await button(a, 'Meet now').count(), 0);
+        await button(a, 'Create invitation').click();
+        const code = await a.getByLabel('Your invitation').inputValue();
+        for (const label of labels)
+          assert.ok(!atob(code.split('.')[1]).includes(label));
+        if (visit === 'altered') {
+          const parts = code.split('.');
+          const contents = JSON.parse(atob(parts[1]));
+          contents.until -= 1000;
+          parts[1] = btoa(JSON.stringify(contents));
+          await b.getByPlaceholder('Paste invitation').fill(parts.join('.'));
+          await button(b, 'Join visit').click();
+          await b.getByText(/Could not verify the saved contact/).waitFor();
+          assert.equal(await b.evaluate(() => window.applied), 0);
+          assert.equal(await b.getByLabel('Your reply').count(), 0);
+          for (const { p, home } of homes) {
+            await closeVisitPage(p);
+            await home.close();
+          }
+          continue;
+        }
+        const wrap = (value) =>
+          visit === 'return' ? value.replace(/.{72}/g, '$&\n  ') : value;
+        const paste = b.getByPlaceholder('Paste invitation');
+        await paste.fill(wrap(code));
+        if (visit === 'return') {
+          assert.equal(await button(b, 'Join visit').isEnabled(), false);
+          await b.getByText(/Choose the sender/).waitFor();
+          assert.equal(await b.evaluate(() => !!window.pc), false);
+          await button(b, 'Saved contacts').click();
+          await button(b, labels[1]).click();
+          assert.ok((await paste.inputValue()).replace(/\s/g, '') === code);
+          if (relay)
+            assert.ok(
+              await b.getByLabel('Allow a relay for this visit').isChecked(),
+            );
+        }
+        await button(b, 'Join visit').click();
+        const reply = await b.getByLabel('Your reply').inputValue();
+        if (visit === 'return')
+          for (const p of [a, b]) await p.getByRole('timer').waitFor();
+        await a.getByPlaceholder('Paste reply').fill(wrap(reply));
+        await button(a, 'Connect').click();
       }
-      await button(b, 'Join visit').click();
-      const reply = await b.getByLabel('Your reply').inputValue();
-      if (visit === 'return')
-        for (const p of [a, b]) await p.getByRole('timer').waitFor();
-      await a.getByPlaceholder('Paste reply').fill(wrap(reply));
-      await button(a, 'Connect').click();
       if (visit === 'invalid') {
         await b.getByText(/Could not verify the saved contact/).waitFor();
         assert.equal(await button(b, 'Numbers match').count(), 0);
@@ -359,6 +412,14 @@ test(
         (await a.locator('.visit-number').innerText()) ===
           (await b.locator('.visit-number').innerText()),
       );
+      if (visit === 'meet') {
+        assert.equal(requests, relay ? 6 : 7);
+        for (const p of [a, b]) {
+          assert.equal(await p.getByLabel('Your invitation').count(), 0);
+          assert.equal(await p.getByLabel('Your reply').count(), 0);
+          assert.equal(await p.getByRole('log').count(), 0);
+        }
+      }
       for (const p of [a, b]) await button(p, 'Numbers match').click();
       if (!returning) {
         for (const [i, p] of [a, b].entries()) {
@@ -383,15 +444,73 @@ test(
           await b.getByText('Save contact', { exact: true }).count(),
           0,
         );
-        await button(a, 'Leave visit').click();
-        await a.getByRole('button', { name: 'Visit', exact: true }).click();
-        await button(a, 'Saved contacts').click();
-        a.once('dialog', (d) => d.accept());
-        await button(a, 'Forget ' + labels[0]).click();
-        await a.getByText(/To add a contact/).waitFor();
-        assert.deepEqual(await homes[0].home.api({ op: 'list' }), {
-          items: [],
-        });
+        if (visit === 'meet') {
+          // All of these actions must still require fresh consent. The
+          // meeting server is finished before even the first message.
+          for (const [name, answer] of [
+            ['Audio', 'Accept'],
+            ['Video', 'Answer with video'],
+          ]) {
+            await button(a, name + ' call').click();
+            await button(b, answer).waitFor();
+            for (const p of [a, b]) {
+              assert.equal(
+                await p.evaluate(() =>
+                  window.pc.getSenders().some((s) => s.track),
+                ),
+                false,
+              );
+            }
+            await button(b, answer).click();
+            for (const p of [a, b]) {
+              await p.getByText(name + ' call connected').waitFor();
+              assert.deepEqual(
+                await p.evaluate(() =>
+                  window.pc
+                    .getSenders()
+                    .flatMap((s) => (s.track ? [s.track.kind] : []))
+                    .sort(),
+                ),
+                name === 'Audio' ? ['audio'] : ['audio', 'video'],
+              );
+              await p.waitForFunction((video) => {
+                const media = document.querySelector(
+                  '.peer-call [aria-label="Other Garden"]',
+                );
+                return (
+                  media &&
+                  media.currentTime > 0 &&
+                  (!video || media.videoWidth > 0)
+                );
+              }, name === 'Video');
+            }
+            await button(b, 'End call').click();
+            for (const p of [a, b]) await button(p, 'Audio call').waitFor();
+          }
+          const bytes = Buffer.from([0, 249, 1, 98]);
+          await b.getByLabel('Send file', { exact: true }).setInputFiles({
+            name: 'return.bin',
+            mimeType: 'application/octet-stream',
+            buffer: bytes,
+          });
+          await button(a, 'Accept file').waitFor();
+          const link = a.getByRole('link', { name: 'Download file' });
+          assert.equal(await link.count(), 0);
+          await button(a, 'Accept file').click();
+          const transfer = a.waitForEvent('download');
+          await link.click();
+          assert.ok(
+            fs.readFileSync(await (await transfer).path()).equals(bytes),
+          );
+          assert.equal(requests, relay ? 6 : 7);
+          await button(a, 'Leave visit').click();
+          await a.getByRole('button', { name: 'Visit', exact: true }).click();
+          await button(a, 'Saved contacts').click();
+          a.once('dialog', (d) => d.accept());
+          await button(a, 'Forget ' + labels[0]).click();
+          await a.getByText(/To add a contact/).waitFor();
+          assert.deepEqual((await homes[0].home.api({ op: 'list' })).items, []);
+        }
       }
       for (const { p, home } of homes) {
         await closeVisitPage(p);
@@ -435,5 +554,124 @@ test(
     await closing;
     assert.ok(open);
     assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  'a meeting point only exchanges two opposite sides and forgets cancelled or expired waits',
+  { timeout: 10000 },
+  async (t) => {
+    const { origin, token, server } = await family(t, 450);
+    const send = (side, data, options = {}) =>
+      fetch(origin + '/v1/meet', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+        },
+        body: JSON.stringify({ room: 'a'.repeat(64), side, data }),
+        ...options,
+      });
+    assert.equal(
+      (await send(0, 'x', { headers: { 'Content-Type': 'application/json' } }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await send(0, 'x', {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+            Origin: origin,
+          },
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await send(2, 'x')).status, 400);
+    assert.equal((await send(0, 'x'.repeat(66001))).status, 413);
+    const seen = () =>
+      new Promise((resolve) =>
+        server.once('request', (req, res) => resolve(res)),
+      );
+    const controller = new AbortController();
+    const request = seen();
+    const pending = send(0, 'old', { signal: controller.signal }).catch(
+      (e) => e.name,
+    );
+    const response = await request;
+    const closed = new Promise((done) => response.once('close', done));
+    controller.abort();
+    await closed;
+    assert.equal(await pending, 'AbortError');
+    assert.equal((await send(1, 'expired')).status, 408);
+    const fresh = seen();
+    const one = send(0, 'first');
+    await fresh;
+    assert.equal((await send(0, 'replacement')).status, 409);
+    const two = await send(1, 'second');
+    assert.equal(two.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await two.json(), { data: 'first' });
+    assert.deepEqual(await (await one).json(), { data: 'second' });
+  },
+);
+
+test(
+  'a meeting is private, optional, and forgetting a contact aborts a pending exchange',
+  { timeout: 15000 },
+  async (t) => {
+    const { origin, token, server, meetingFile } = await family(t);
+    const start = setup(t);
+    let count = 0;
+    server.on('request', () => count++);
+    fs.writeFileSync(
+      meetingFile,
+      JSON.stringify({ origin: 'http://example.invalid', token }),
+    );
+    const bad = await start('untrusted', { meetingFile });
+    const list = { op: 'list' };
+    const x = await bad.api({ op: 'offer', name: 'One' });
+    const y = await bad.api({ op: 'offer', name: 'Two' });
+    await bad.api({ op: 'save', id: x.id, card: y.card });
+    assert.equal((await bad.api(list)).meeting, undefined);
+    const ready = {
+      op: 'exchange',
+      phase: 'ready',
+      attempt: '',
+      id: x.id,
+      data: 'a'.repeat(32),
+    };
+    assert.equal((await bad.request(ready)).status, 400);
+    await bad.close();
+    fs.writeFileSync(meetingFile, JSON.stringify({ origin, token }));
+    for (const mode of ['demo', 'device']) {
+      const blocked = await start(mode, { meetingFile, [mode]: true });
+      assert.equal((await blocked.request(ready)).status, 403);
+    }
+    const a = await start('untrusted', { meetingFile });
+    assert.deepEqual(await a.api(list), {
+      items: [{ id: x.id, name: 'One' }],
+      meeting: origin,
+    });
+    assert.equal((await a.request(ready, 'wrong')).status, 401);
+    assert.equal((await a.request({ ...ready, origin })).status, 400);
+    assert.equal(
+      (await a.request({ ...ready, data: 'not-valid' })).status,
+      400,
+    );
+    assert.equal(count, 0);
+    const received = new Promise((resolve) =>
+      server.once('request', (req, res) => resolve(res)),
+    );
+    const pending = a.request(ready);
+    const response = await received;
+    const closed = new Promise((done) => response.once('close', done));
+    assert.equal((await a.request(ready)).status, 409);
+    await a.api({ op: 'forget', id: x.id });
+    assert.equal((await pending).status, 502);
+    await closed;
+    assert.equal((await a.request(ready)).status, 404);
+    assert.equal(count, 1);
   },
 );

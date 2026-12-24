@@ -281,6 +281,59 @@ test(
   },
 );
 
+for (const leave of ['Escape', 'reload']) {
+  test(
+    `a waiting owner's ${leave} cancels the pending group save on every Home`,
+    { timeout: 30000 },
+    async (t) => {
+      const profiles = profilesFor(t);
+      const trial = await openTrial(true, { pair, profiles, mode: 'save' });
+      try {
+        const [first, second, last] = await Promise.all(
+          pair.map((id) => trial.owner(id)),
+        );
+        const tv = await trial.participant(pair[2]);
+        await tv.getByText('Waiting for owner approval').waitFor();
+        const code = await last.locator('output').innerText();
+        for (const owner of [first, second]) {
+          await press(owner, 'Cancel', 'Save group');
+          await owner.getByText('Waiting for other owners').waitFor();
+        }
+        if (leave === 'reload') {
+          await first.reload();
+          await first.getByText('Review ended').waitFor({ timeout: 5000 });
+        } else {
+          assert.equal(
+            await first.evaluate(() => document.activeElement.id),
+            'decline',
+          );
+          await first.keyboard.press('Escape');
+          await first.getByText('Setup cancelled').waitFor();
+        }
+        for (const owner of [second, last])
+          await owner.getByText('Setup cancelled').waitFor();
+        await tv.getByText('Connection cancelled').waitFor();
+        assert.equal(await trial.saved, false);
+        assert.equal(
+          await last.evaluate((c) => window.ownerTrial('confirm', c), code),
+          null,
+        );
+        for (const id of pair) {
+          const { ringGroup, known } = JSON.parse(
+            readFileSync(join(profiles[id], 'trial.json'), 'utf8'),
+          );
+          assert.equal(ringGroup, undefined);
+          assert.deepEqual(known, {});
+          assert.throws(() => trial.invite(id));
+        }
+        assert.deepEqual(trial.errors, []);
+      } finally {
+        await trial.close();
+      }
+    },
+  );
+}
+
 test(
   'a private owner can withdraw a pending ring without answering, and only that Home loses permission',
   { timeout: 40000 },

@@ -50,9 +50,19 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 On a first visit, compare the numbers and confirm as usual. Each person opens **Save contact**, enters a private name and chooses **Save this contact** within five minutes. Look for **Contact saved on this Home** on both screens. Leaving cancels a pending request.
 
-Next time, choose the person under **Saved contacts** before creating a new invitation. The recipient can paste the code first, then choose the sender under **Saved contacts** and select **Join visit**. Both Homes need a version that supports signed return visits. Each checks the invitation or reply before trying the addresses in it, then verifies the other Home again over the live connection. Compare the digits again. If verification fails, check the selected names with the other person through a trusted channel. Stop if you can't explain the change.
+To exchange codes again, choose the person under **Saved contacts** before creating a new invitation. The recipient can paste the code first, then choose the sender under **Saved contacts** and select **Join visit**. Both Homes need a version that supports signed return visits. Each checks the invitation or reply before trying the addresses in it, then verifies the other Home again over the live connection. Compare the digits again. If verification fails, check the selected names with the other person through a trusted channel. Stop if you can't explain the change.
 
 **Forget** removes this Home's copy. Saved conversations stay separate. Anyone using the unlocked personal Home session can use its contacts. Contact identities stay on this computer outside Home backups. Saving does not allow someone to ring your TV or access your microphone, camera, files or household devices.
+
+### Meet now
+
+After a first visit, two saved contacts can skip copying codes if both personal Homes use the same private [family meeting server](../../tools/parity/README.md#family-meeting-server). You can always exchange codes manually instead.
+
+1. Open **Visit → Saved contacts** on each Home and choose one another. Check the server address shown. The server can see connection codes, network addresses and when the same pair meets.
+2. If you need **Family relay**, enable it separately for this visit. Both people choose **Meet now** within 45 seconds. Choose **Cancel meeting** to stop waiting.
+3. Compare the eight digits with each other before choosing **Numbers match**. A call or a file still needs separate acceptance.
+
+If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. There’s no background ringing.
 
 ### Try two different networks
 

@@ -254,9 +254,18 @@ export async function introduce(
   function attachOwner(id, page) {
     if ((!saveOnly && !needsRing) || !homes.has(id) || phase !== 'pending')
       throw Error('No saved group review');
-    page.once('close', () => {
-      if (saveOnly && phase === 'pending') void stop();
-    });
+    let reviewing = false;
+    if (saveOnly) {
+      function abandon() {
+        if (phase === 'pending') void stop();
+      }
+      page.once('close', abandon);
+      // A reload replaces the document without closing its owner window.
+      // A pending vote must not outlive the review that could cancel it.
+      page.on('framenavigated', (frame) => {
+        if (reviewing && frame === page.mainFrame()) abandon();
+      });
+    }
     return page.exposeBinding(
       'ownerTrial',
       async ({ frame }, action, value) => {
@@ -267,7 +276,8 @@ export async function introduce(
           return null;
         if (action === 'wait') return await result.promise;
         if (phase !== 'pending') return null;
-        if (action === 'review')
+        if (action === 'review') {
+          reviewing = true;
           return {
             id,
             saveOnly,
@@ -275,6 +285,7 @@ export async function introduce(
             code: saveOnly ? codes.get(id) : undefined,
             others: ids.filter((peer) => id !== peer),
           };
+        }
         if (needsRing && action === 'stopRinging')
           return (await stop(id)) === true;
         if (saveOnly && action === 'confirm') return decide(id, value);

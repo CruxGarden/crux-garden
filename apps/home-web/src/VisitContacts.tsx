@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export type Contact = { id: string; name: string };
+export type Contact = { id: string; name: string; meeting?: string };
 type Card = { id: string; card: string };
 export type ContactState =
   | 'offered'
@@ -10,9 +10,14 @@ export type ContactState =
   | 'failed'
   | 'expired';
 
-async function request<T>(token: string, input: object): Promise<T> {
+async function request<T>(
+  token: string,
+  input: object,
+  signal?: AbortSignal,
+): Promise<T> {
   const response = await fetch('/api/visit-contacts', {
     method: 'POST',
+    signal,
     headers: {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'application/json',
@@ -37,6 +42,37 @@ export class ContactSession {
     private change: (s: ContactState) => void,
   ) {}
   private invitation: string | null = null;
+  private exchangeAbort = new AbortController();
+  private attempt = '';
+  get meeting() {
+    return this.attempt || undefined;
+  }
+  private exchange(phase: 'ready' | 'offer' | 'answer', data: string) {
+    if (this.closed || !this.selected?.meeting) throw Error();
+    return request<{ side: 0 | 1; data: string }>(
+      this.token,
+      {
+        op: 'exchange',
+        id: this.selected.id,
+        phase,
+        attempt: this.attempt,
+        data,
+      },
+      this.exchangeAbort.signal,
+    );
+  }
+  async meet() {
+    const local = crypto.randomUUID().replaceAll('-', '');
+    const { side, data } = await this.exchange('ready', local);
+    this.attempt = side === 0 ? local + data : data + local;
+    if (side === 1) return (await this.exchange('offer', '')).data;
+    return undefined;
+  }
+  async deliver(inviting: boolean, code: string) {
+    await this.exchange(inviting ? 'offer' : 'answer', code);
+    if (inviting) return (await this.exchange('answer', '')).data;
+  }
+
   async seal(code: string) {
     const { proof } = await request<{ proof: string }>(this.token, {
       op: 'seal',
@@ -132,6 +168,7 @@ export class ContactSession {
   }
   close() {
     this.closed = true;
+    this.exchangeAbort.abort();
     window.clearTimeout(this.timer);
     if (this.own) this.cancel(this.own);
     this.own = undefined;
@@ -163,8 +200,11 @@ export function VisitContacts({
     report(false);
     try {
       if (forget) await request(token, { op: 'forget', id: forget.id });
-      const data = await request<{ items: Contact[] }>(token, { op: 'list' });
-      setItems(data.items);
+      const data = await request<{ items: Contact[]; meeting?: string }>(
+        token,
+        { op: 'list' },
+      );
+      setItems(data.items.map((item) => ({ ...item, meeting: data.meeting })));
     } catch {
       report(true);
     } finally {
@@ -181,7 +221,7 @@ export function VisitContacts({
         <>
           <p>
             {items.length
-              ? 'Both people must choose each other before exchanging fresh codes.'
+              ? 'Choose the person you want to visit. Ask them to choose you too.'
               : 'To add a contact, connect first and choose Save contact on both Homes.'}
           </p>
           {items.map((item) => (

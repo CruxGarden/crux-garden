@@ -48,13 +48,14 @@ async function setup(t, prepare) {
         super.close();
       }
     };
-    window.makePeer = (relay) => {
+    window.makePeer = (relay, contacts) => {
       const events = [],
         notices = [];
       const peer = new visit.GardenPeer(
         (event) => events.push(event),
         relay,
         (notice) => notices.push(notice),
+        contacts,
       );
       return { peer, events, notices, pc };
     };
@@ -157,6 +158,31 @@ test('a silent family relay does not prevent a direct visit', async (t) => {
     [],
   );
   assert.equal(await page.evaluate(() => b.peer.route()), 'Direct');
+});
+
+test('even an authenticated meeting offer cannot be reused manually or with a new meeting', async (t) => {
+  const page = await setup(t);
+  const results = await page.evaluate(async () => {
+    const sender = makePeer();
+    await sender.peer.start();
+    const data = JSON.parse(atob(sender.events[0].value.split('.')[1]));
+    sender.peer.close();
+    data.meeting = '1'.repeat(64);
+    data.contact = 'return';
+    const code = 'crux-return-1.' + btoa(JSON.stringify(data)) + '.' + 'A'.repeat(86);
+    const results = [];
+    for (const meeting of [undefined, '2'.repeat(64)]) {
+      let verified = false, applied = false;
+      const receiver = makePeer(undefined, {
+        selected: {}, meeting, close() {}, async open() { verified = true; },
+      });
+      receiver.pc.setRemoteDescription = async () => { applied = true; };
+      await receiver.peer.start(code);
+      results.push([verified, applied, receiver.events.at(-1).state]);
+    }
+    return results;
+  });
+  assert.deepEqual(results, [[true, false, 'error'], [true, false, 'error']]);
 });
 
 test('a late reply shares the original deadline and cannot extend the invitation', async (t) => {

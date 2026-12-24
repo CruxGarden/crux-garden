@@ -114,6 +114,7 @@ struct PairedCalendar: View {
   @State private var selectedDay = Date()
   @State private var cancellation: HomeAgenda.Item?
   @State private var notice = ""
+  @State private var nextDeadline: HomeAgenda.Deadline?
   @State private var polling = false
   @State private var pending: Task<Void, Never>?
   @State private var writing = false
@@ -131,6 +132,7 @@ struct PairedCalendar: View {
     polling = false
     writing = false
     agenda = nil
+    nextDeadline = nil
     unconfirmed = nil
     cancellation = nil
     notice = ""
@@ -170,7 +172,7 @@ struct PairedCalendar: View {
         .contains(error.code) else { throw error }
       try await Task.sleep(for: .seconds(1))
       let age = Date().timeIntervalSince1970 - Double(deadline) / 1000
-      guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == deadline,
+      guard !Task.isCancelled, phase == .active, nextDeadline?.at == deadline,
         (0...15).contains(age) else { throw error }
       return try await calendarRequest(["op": "list"])
     }
@@ -190,6 +192,7 @@ struct PairedCalendar: View {
     pending = Task { @MainActor in
       defer { if !Task.isCancelled { pending = nil; polling = false; writing = false } }
       do {
+        let started = Int64(Date().timeIntervalSince1970 * 1000)
         let response: HomeAgenda?
         if let deadline, quiet && !write {
           response = try await readDeadline(deadline)
@@ -202,6 +205,7 @@ struct PairedCalendar: View {
           return
         }
         agenda = response
+        nextDeadline = response.nextDeadline(started: started, now: Int64(Date().timeIntervalSince1970 * 1000))
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {
           if let op = packet["op"] as? String, op == "add" || op == "timer" { dueOnly = false }
@@ -658,15 +662,14 @@ struct PairedCalendar: View {
     }
     .onDisappear { clear() }
     .onChange(of: pending) { accessCheck.cancel() }
-    .task(id: agenda?.nextDeadline) {
-      guard let next = agenda?.nextDeadline else { return }
-      let remaining = Date(timeIntervalSince1970: Double(next) / 1000).timeIntervalSinceNow
-      do { try await Task.sleep(for: .seconds(max(0, remaining) + 0.2)) } catch { return }
-      // A read started just before the deadline can still report it pending.
-      // Wait for that request, then recheck only if the same deadline remains.
+    .task(id: nextDeadline) {
+      guard let next = nextDeadline else { return }
+      let remaining = Date(timeIntervalSince1970: Double(next.checkAt) / 1000).timeIntervalSinceNow
+      do { try await Task.sleep(for: .seconds(max(0, remaining))) } catch { return }
+      // An in-flight read or write may already have replaced the deadline.
       await pending?.value
-      guard !Task.isCancelled, phase == .active, agenda?.nextDeadline == next else { return }
-      send(quiet: true, deadline: next)
+      guard !Task.isCancelled, phase == .active, nextDeadline == next else { return }
+      send(quiet: true, deadline: next.at)
     }
     // A task installed while the scene is inactive would keep that phase
     // across activation. Start each poll loop with a live Calendar visit.

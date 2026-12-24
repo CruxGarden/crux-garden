@@ -218,6 +218,19 @@ Item {
                 return item.visible && item.height>0 && top>=-1 && top+item.height<=panel.contentItem.height+1
             },1000,name)
         }
+        function replyUnderDialog(reply) {
+            notice.open()
+            try {
+                tryCompare(notice,"activeFocus",true)
+                reply()
+                wait(0)
+                // OK belongs to the dialog, even after a queued focus change.
+                keyClick(Qt.Key_Select)
+                compare(root.appHandoff.launches,0)
+                compare(root.appHandoff.installs,0)
+                verify(notice.activeFocus && !panel.activeFocus)
+            } finally { notice.close() }
+        }
         function test_tvInstall_data() {
             return [
                 {tag:"Heroic",id:"heroic",area:"games",moves:2},
@@ -340,6 +353,33 @@ Item {
             }
             compare(session.installs,0)
             compare(session.launches,0)
+        }
+        function test_tvSetupReplyCovered_data() {
+            return [{tag:"missing",target:"companionCheckApproval"},
+                    {tag:"approved",target:"companionOpen"},
+                    {tag:"ready",target:"companionStatus"}]
+        }
+        function test_tvSetupReplyCovered(data) {
+            const session=root.appHandoff
+            tv("films")
+            session.status="missing"
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("companionCheckApproval")
+            session.held="jellyfin"
+            session.offer.pending=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            replyUnderDialog(()=>{ session.status=data.tag })
+            compare(session.status,data.tag)
+            verify(!panel.reviewingInstall)
+            focused(data.target)
+            fullyVisible(data.target)
+            if (data.tag==="approved") {
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                compare(session.installs,0)
+            }
         }
         function test_tvManualCheckAfterLimit() {
             const session=root.appHandoff
@@ -2153,6 +2193,8 @@ Item {
             for (const row of test_tvInstalledGames_data()) {
                 for (const step of ["launcher","scan","results","empty","back"])
                     cases.push({tag:row.tag+" "+step,client:row,step:step})
+                for (const step of ["results","empty","back"])
+                    cases.push({tag:row.tag+" "+step+" under dialog",client:row,step:step,covered:true})
             }
             return cases
         }
@@ -2178,10 +2220,15 @@ Item {
             compare(root.requests,1)
             compare(session.status,"checking")
             if (data.step==="back") keyClick(Qt.Key_Up)
-            root.active=false
-            session.finishLibrary()
-            wait(0)
-            root.active=true
+            if (data.covered) {
+                replyUnderDialog(()=>session.finishLibrary())
+                compare(root.requests,1)
+            } else {
+                root.active=false
+                session.finishLibrary()
+                wait(0)
+                root.active=true
+            }
             const expected=data.step==="empty" ? data.client.scan :
                 data.step==="back" ? "companionBack" : "tvGames"
             focused(expected)

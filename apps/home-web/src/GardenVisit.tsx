@@ -119,6 +119,7 @@ export function Visit({
     peer.current?.close();
     peer.current = null;
     select(undefined);
+    enableRelay(false);
     setContactState(undefined);
     change('');
     copy('');
@@ -128,7 +129,7 @@ export function Visit({
     acknowledge(0);
     set({ state: 'choose' });
   }
-  function start(code?: string) {
+  function start(code?: string, meeting = false) {
     let relay: RTCIceServer | undefined;
     if (useRelay) {
       const urls = relayUrls(url.current?.value.trim() || '');
@@ -168,7 +169,8 @@ export function Visit({
           : undefined,
       );
       peer.current = active;
-      void active.start(code);
+      if (meeting) void active.meet();
+      else void active.start(code);
     } catch {
       set({
         state: 'error',
@@ -308,6 +310,21 @@ export function Visit({
               </>
             )}
           </details>
+          {selected?.meeting && !code && (
+            <>
+              <p>
+                Choose Meet now on both Homes within 45 seconds.{' '}
+                <bdi>{selected.meeting}</bdi> can see connection codes and
+                network addresses. Use only a server your family trusts.
+              </p>
+              <button
+                className="primary"
+                onClick={() => start(undefined, true)}
+              >
+                Meet now
+              </button>
+            </>
+          )}
           <button className="primary" onClick={() => start()}>
             Create invitation
           </button>
@@ -404,6 +421,14 @@ export function Visit({
             Saved conversations
           </button>
         )}
+      {event.state === 'meeting' && (
+        <>
+          <p role="status">
+            Waiting for <bdi>{selected?.name}</bdi> to choose Meet now…
+          </p>
+          <button onClick={startOver}>Cancel meeting</button>
+        </>
+      )}
       {(event.state === 'preparing' || event.state === 'connecting') && (
         <p role="status">
           {event.state === 'preparing'

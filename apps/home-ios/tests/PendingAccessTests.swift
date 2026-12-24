@@ -1,6 +1,29 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
+  // A successful response can still show a pending timer if Home's clock
+  // trails the phone. Read it again before the next 15-second poll.
+  @MainActor func testPendingDeadline() {
+    continueAfterFailure = false
+    for outcome in ["--due", "--denied"] {
+      let app = XCUIApplication()
+      app.launchArguments = ["--deadline", "--pending", outcome]
+      app.launch()
+      defer { app.terminate() }
+      XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
+      if outcome == "--due" {
+        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 8))
+      } else {
+        let notice = app.staticTexts["calendarNotice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 8))
+        XCTAssertTrue(notice.label.contains("allow Calendar"))
+        XCTAssertFalse(app.staticTexts["Garden timer"].exists)
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+      }
+      XCTAssertFalse(app.staticTexts["timerCountdown"].exists)
+    }
+  }
+
   @MainActor func testCalendarDeadlineRecovery() {
     continueAfterFailure = false
     for outcome in ["--due", "--removed", "--denied", "--twice"] {

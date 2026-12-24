@@ -56,6 +56,30 @@ import Foundation
     }
     precondition(link("cancelled", start) == nil)
     precondition(link("cancelled", task.occurrence) == nil)
+
+    // Only the owner's due flag is authoritative. A phone clock ahead of
+    // Home must not keep polling the same item or mask a later deadline.
+    func checkAt(_ offsets: [Int64], started: Int64 = 0, due: Bool = false) -> HomeAgenda.Deadline? {
+      let items = offsets.map { delta in
+        HomeAgenda.Item(id: String(delta), title: "Tea", kind: "reminder",
+          condition: "always", missed: "latest", at: start + delta, occurrence: start + delta,
+          revision: 1, timerSeconds: 30, due: due, repeat: "none")
+      }
+      return HomeAgenda(items: items, history: []).nextDeadline(started: start + started, now: start)
+    }
+    precondition(checkAt([]) == nil)
+    precondition(checkAt([Int64.max - start, 300]) == .init(at: start + 300, checkAt: start + 500))
+    precondition(checkAt([300], due: true) == nil)
+    precondition(checkAt([-200]) == .init(at: start - 200, checkAt: start + 1000))
+    precondition(checkAt([-1200]) == nil)
+    precondition(checkAt([-1300], started: -1100) == .init(at: start - 1300, checkAt: start + 1000))
+    precondition(checkAt([-1200, 3000]) == .init(at: start + 3000, checkAt: start + 3200))
+    precondition(checkAt([-200, 300]) == .init(at: start + 300, checkAt: start + 500))
+    // A stalled resume read crossed two deadlines. One check covers both.
+    precondition(checkAt([-3000, -2500, 6000], started: -4000)
+      == .init(at: start - 2500, checkAt: start + 1000))
+    precondition(checkAt([-3000, -2500, 6000])
+      == .init(at: start + 6000, checkAt: start + 6200))
     let observed = [9, 10, 11].map { entries[date(3, $0)]?.count ?? 0 }
     precondition(march.scheduleDate(now: date(1, 10, 16)) == date(3, 10, 17))
     func allowed(_ date: Date, original: Int64?, fromMonth: Bool, now: Date) -> Bool {

@@ -57,14 +57,14 @@ function validProof(proof) {
     Buffer.from(proof, 'base64url').toString('base64url') === proof
   );
 }
-function visitContacts(directory, profile) {
+function visitContacts(directory, profile, meeting) {
   // Unanswered offers expire in memory. Restart discards them too.
   const pending = new Map();
   function discard(id) {
     clearTimeout(pending.get(id)?.timer);
     pending.delete(id);
   }
-  return function command(input) {
+  return function command(input, disconnected) {
     const { op, id } = input;
     const fields = Object.keys(input).length;
     check(hex(profile));
@@ -105,7 +105,11 @@ function visitContacts(directory, profile) {
     }
     for (const [key, offer] of pending)
       if (performance.now() >= offer.expires) discard(key);
-    if (op === 'list' && fields === 1) return [200, { items: list() }];
+    if (op === 'list' && fields === 1)
+      return [
+        200,
+        { items: list(), ...(meeting && { meeting: meeting.origin }) },
+      ];
     if (op === 'offer' && fields === 2 && nameOk(input.name)) {
       if (pending.size >= 16) return [429];
       const name = input.name.trim().normalize('NFC');
@@ -150,7 +154,10 @@ function visitContacts(directory, profile) {
     }
     const item = read(id);
     if (!item) return [404];
+    if (op === 'exchange' && meeting && disconnected)
+      return meeting.exchange(item, input, disconnected);
     if (op === 'forget' && fields === 2) {
+      meeting?.cancel(id);
       fs.unlinkSync(join(root, id));
       syncDirectory(root);
       return [200, { ok: true }];

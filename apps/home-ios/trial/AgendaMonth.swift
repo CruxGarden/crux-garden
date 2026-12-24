@@ -22,7 +22,33 @@ struct HomeAgenda: Decodable {
 
   // The phone's clock can prompt a read. Only Home decides what is due.
   var dueItems: [Item] { items.filter(\.due) }
-  var nextDeadline: Int64? { items.lazy.filter { !$0.due }.map(\.at).min() }
+
+  struct Deadline: Equatable {
+    let at, checkAt: Int64
+  }
+
+  // A successful list can still show a timer pending just after its deadline.
+  // Check once more after a second, then let later items take their turn if
+  // this phone's clock is ahead of Home. One list covers all elapsed items.
+  func nextDeadline(started: Int64, now: Int64) -> Deadline? {
+    var next: Deadline?
+    // Ignore timestamps outside the range Home can express as a JS Date.
+    for item in items where !item.due && item.at <= 8_640_000_000_000_000 {
+      let checkAt: Int64
+      if item.at > now {
+        checkAt = item.at + 200
+      } else if item.at > started - 1000 {
+        // Home evaluated the list near the start of the request. Its reply
+        // can arrive well outside this window, especially just after resume.
+        checkAt = now + 1000
+      } else {
+        continue
+      }
+      if let next, next.checkAt < checkAt || (next.checkAt == checkAt && next.at >= item.at) { continue }
+      next = Deadline(at: item.at, checkAt: checkAt)
+    }
+    return next
+  }
 
   // A snooze keeps its original occurrence, even if the delivery crosses
   // midnight. Finished occurrences can only link to a later one from Home.

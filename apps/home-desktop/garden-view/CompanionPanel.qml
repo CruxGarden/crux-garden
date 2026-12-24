@@ -225,7 +225,7 @@ C.Popup {
     }
     function focusTV() {
         if (!television || !opened || !host.active) return
-        if (showingSetup) { setupCheck.forceActiveFocus(Qt.TabFocusReason); return }
+        if (showingSetup) { setupCheck.focus=true; return }
         if (installing && games) options.itemAt(current)?.forceActiveFocus(Qt.TabFocusReason)
         else if (status==="starting") {
             view.contentY=0
@@ -284,12 +284,13 @@ C.Popup {
     }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
+    // Async replies set local focus so any dialog above keeps the remote.
     function focusAfterCheck(source) {
         const selection=client
         Qt.callLater(()=>{
             if (panel.opened && panel.host.active && panel.client===selection &&
-                source?.activeFocus && action.visible && action.enabled)
-                action.forceActiveFocus(Qt.TabFocusReason)
+                source?.focus && action.visible && action.enabled)
+                action.focus=true
         })
     }
     onRunningChanged:followTVState()
@@ -326,14 +327,14 @@ C.Popup {
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {
-            if (!closeButton.focus) clientStatus.forceActiveFocus(Qt.TabFocusReason)
+            if (!closeButton.focus) clientStatus.focus=true
             return
         }
         // Read status directly here and in focusTV. The starting binding can
         // still be stale when a quick Back needs to cancel a pending launch.
         if (interrupted || status==="starting" || launchStatus.focus ||
             status==="failed" || status==="changed") followTVState()
-        else if (view.activeFocus && status!=="checking") focusAfterCheck(view)
+        else if (view.focus && status!=="checking") focusAfterCheck(view)
     }
     onSelectedGameChanged:coreIndex=0
     Connections {
@@ -359,7 +360,7 @@ C.Popup {
     function focusGames() {
         if (!opened || !host.active || closeButton.focus || !listing || !tvReady) return
         const target=tvGames.visible ? tvGames : empty.separate ? empty : scan
-        target.forceActiveFocus(Qt.TabFocusReason)
+        target.focus=true
         reveal(target)
     }
     property int gameIndex:0

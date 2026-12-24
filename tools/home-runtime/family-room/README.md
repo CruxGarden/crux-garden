@@ -29,6 +29,8 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ### Ring a saved group
 
+While other owners are deciding, **Cancel** keeps keyboard focus after **Save group**. Escape, closing, reloading or navigating away from a pending owner review cancels setup for everyone. Repeat the review in all private windows to start again.
+
 Run `npm start -- 3 --ring` in this directory. Add `--standby` to offer an optional backup. Keep the whole trial on this machine.
 
 1. Compare the names and all nine digits in the three private owner windows. Each owner chooses **Save group** within two minutes. A TV alone cannot grant permission. This lets Rowan ring this exact group during the trial. It grants no media access. The test Homes and their browser windows restart.
