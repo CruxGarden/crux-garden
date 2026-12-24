@@ -13,7 +13,8 @@
         "tools/parity/probes/owner/",
         "tools/parity/household_qt.py",
         "tools/parity/probes/garden.h",
-        "tools/home-runtime/home.test.cjs"
+        "tools/home-runtime/home.test.cjs",
+        "tools/home-runtime/check-visit-pair.cjs"
       ]
     },
     "react": {
@@ -28,6 +29,7 @@
         "tools/parity/test_household_web.py",
         "tools/parity/probes/files/browser.cjs",
         "tools/home-runtime/browser.test.cjs",
+        "tools/home-runtime/visit-pair-browser.cjs",
         "tools/home-runtime/peer-visit.test.cjs",
         "tools/home-runtime/peer-files.test.cjs",
         "tools/home-runtime/peer-call.test.cjs",
@@ -65,6 +67,7 @@
     "apps/home-scene/",
     "tools/parity/probes.py",
     "tools/parity/garden-visits.cjs",
+    "tools/parity/visit_desktop.py",
     "tools/parity/palette.py",
     "tools/parity/probes/PanelColors.qml",
     "tools/parity/calendar.py",
@@ -84,6 +87,13 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "home-visits",
+      "level": "ui",
+      "target": "desktop",
+      "environment": "Two isolated personal Qt Homes with separate services and synthetic Chromium devices",
+      "command": ["python3", "-B", "tools/parity/visit_desktop.py"]
+    },
     {
       "feature": "garden-visits",
       "level": "ui",

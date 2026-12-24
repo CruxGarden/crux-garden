@@ -17,6 +17,7 @@ C.Popup {
     readonly property var buttons: [ring,decline,ask,mute,audioOnly,endCall,cancel]
     property Item returnTo: null
     property bool wasCall: false
+    property int inputRevision: 0
 
     parent: C.Overlay.overlay
     modal: true
@@ -37,6 +38,7 @@ C.Popup {
     // Set local focus only. A late reply must not take the remote from a
     // dialog that opened above this one, or turn a pending OK into a choice.
     function reset() {
+        ++inputRevision
         status.focus=true
         view.contentY=0
     }
@@ -88,6 +90,7 @@ C.Popup {
             view.contentY=item.y+item.height-view.height
     }
     function move(direction) {
+        ++inputRevision
         if (status.activeFocus && status.height>view.height) {
             const next=Math.max(0,Math.min(status.height-view.height,
                 view.contentY+direction*Math.max(1,view.height-host.sky.chatText)))
@@ -104,7 +107,8 @@ C.Popup {
         event.accepted=true
         if (key===Qt.Key_Escape || key===Qt.Key_Back || key===Qt.Key_Backspace) {
             if (!event.isAutoRepeat) close()
-        } else if (key===Qt.Key_Down || key===Qt.Key_Right) move(1)
+        } else if (!opened) return
+        else if (key===Qt.Key_Down || key===Qt.Key_Right) move(1)
         else if (key===Qt.Key_Up || key===Qt.Key_Left) move(-1)
         else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
             if (event.isAutoRepeat) return
@@ -127,7 +131,15 @@ C.Popup {
         horizontalPadding:12
         verticalPadding:12
         enabled:!choice || !panel.busy
-        onClicked:panel.choose(button)
+        // A pointer can stay down across a new grant, a covering dialog or
+        // remote navigation. A release must still belong to the same choice.
+        property int pressRevision: -1
+        onPressed:pressRevision=panel.inputRevision
+        onCanceled:pressRevision=-1
+        onClicked: {
+            if (pressRevision<0 || pressRevision===panel.inputRevision) panel.choose(button)
+            pressRevision=-1
+        }
         onActiveFocusChanged:if (activeFocus) panel.reveal()
         Keys.onPressed:event=>panel.handle(event)
         background:ControlFrost {
@@ -140,7 +152,8 @@ C.Popup {
     contentItem:Flickable {
         id:view
         clip:true
-        enabled:panel.opened && panel.host.active
+        // Back can cancel a request as soon as the panel starts opening.
+        enabled:panel.host.active
         boundsBehavior:Flickable.StopAtBounds
         contentWidth:width
         contentHeight:body.implicitHeight

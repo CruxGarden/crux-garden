@@ -109,6 +109,16 @@ int main(int argc, char **argv) {
     }
 #endif
     // Validate before Qt consumes arguments or another probe selects a profile.
+#ifdef HOME_VISIT_PAIR_CHECK
+    if (argc!=6 || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+        qgetenv("QT_QPA_PLATFORM")!="offscreen" ||
+        std::strcmp(argv[1],"--check-home-navigation") || std::strcmp(argv[2],"--check-companions") ||
+        std::strcmp(argv[3],"--ai-off") || std::strcmp(argv[4],"--silent") ||
+        std::strcmp(argv[5],"--check-visit-pair")) return 40;
+#else
+    for (int i=1; i<argc; ++i)
+        if (!std::strcmp(argv[i],"--check-visit-pair")) return 40;
+#endif
 #if defined(HOME_DEVICE) && defined(HOME_SERVICE)
     bool topicSeed=false, topicReopen=false;
 #endif

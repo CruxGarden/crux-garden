@@ -1,6 +1,12 @@
 #pragma once
 
 #include <cstdio>
+#ifdef HOME_VISIT_PAIR_CHECK
+#include <cerrno>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#endif
 #include <QColor>
 #include <QElapsedTimer>
 #include <QDir>

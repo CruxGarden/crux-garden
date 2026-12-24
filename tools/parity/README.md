@@ -692,6 +692,19 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+Run the [personal desktop visit](visit_desktop.py) on a Mac with Node 22, Python 3, Ninja, CMake and Qt 6.9.3 including Multimedia and Shader Tools. Set `QT_HOST` or `CMAKE_PREFIX_PATH` to the Qt installation. From the repository root run
+
+```sh
+npm ci
+npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
+npm run --silent parity -- check --feature home-visits --target desktop --level ui --strict
+```
+
+By default the runner prepares a Home source kit. To reuse the current build, set `HOME_VISIT_KIT` to its extracted source directory containing `runtime/home.cjs`. Use a fresh runtime from the revision under test. The runner builds a separate offscreen Release executable, checks that installation and ordinary launch fail, and removes its scratch directory on exit. Keep browser and Node debug logging off.
+
+AC-home-visits-1 runs two personal Qt apps with independent local Home services, two isolated Chromium profiles with synthetic microphones and cameras and a loopback meeting service. The fixture saves test contacts through each owner's API. Qt sends the request and asks for acceptance. Owners compare numbers and control capture in their browsers. Check fresh incoming media, remote mute, camera release, revocation, Back and hang-up. A second call must have no inherited remote. Decline then receive a document, compare its download, save it to Files separately and find it again. Only one Home saves and reopens the transcript. The report contains counts only. The shared TV and internet criteria remain separate in `garden-visits`.
+
 AC-garden-visits-4 also exercises [Home call controls](../../apps/home-desktop/README.md#control-a-call-from-the-home-app) in one synthetic video call between two Homes, using the same native command interface as Qt. Check explicit opt-in, mute with video still playing, owner revocation, both cameras stopping on downgrade, mute retention, private unmute, loss of the remote and hang-up without leaving chat. AC-garden-visits-5 requires a direct request shortcut on both sides with no browser link creation. Run the Release navigation check for Qt focus, owner acknowledgements and returning to Apps. The native fixture substitutes owner replies for media. The browser pair uses synthetic devices.
 
 AC-garden-visits-5 also checks handing unused links to the personal desktop in both directions with simulated native endpoints. Test stale links, HTTP attempts at native actions, an explicit ring and decline. Run `node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs` from the repository root for the installed owner's meeting transport. Use `check-companions` for the native session and the packaged personal Home with `--check-home-navigation --check-companions --ai-off --silent` for the [desktop request](../../apps/home-desktop/README.md#use-the-home-app-for-a-visit-request) against an isolated meeting fixture. AC-garden-visits-2 remains open for the shared TV.

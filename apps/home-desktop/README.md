@@ -268,6 +268,8 @@ For a one-to-one call with a saved person on a personal computer, keep the call 
 2. In the desktop app, open **Apps → Visit family**. Use the arrows and OK to **Mute**, **Switch to audio** if available, or **End call**. Switching to audio stops both cameras for this call. Only the private browser can unmute you.
 3. **Back** and **Close controls** leave the call running. You can also choose **Disconnect Home controls** in your browser. If the remote loses contact, check the browser to see whether the call is still active.
 
+If the request changes while you’re pressing a button, release it and choose again. This keeps a click intended for an earlier visit from affecting the next one. You can press **Back** as soon as the panel starts opening.
+
 Give permission again for each call. These controls are for personal Home. The shared Crux Garden OS screen still needs a way to verify the owner privately.
 
 ### Let a separate browser review one request

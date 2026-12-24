@@ -134,6 +134,9 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
     if (browser.count!=1 || browser.url!=expected || view.property("appIndex").toInt()!=count-1 ||
         view.property("preview").toInt()!=-1) return 130;
     qInfo()<<"Visit family keyboard navigation and local browser handoff passed";
+#ifdef HOME_VISIT_PAIR_CHECK
+#include "VisitPairCheck.inc"
+#else
 
     // Exercise the actual personal Home child and the rendered Apps panel.
     // Hold the first outbound request on loopback, without any real peer.
@@ -224,6 +227,7 @@ if (!call("showSection",{2}) || !settled(2)) return 71;
     if (!wait(closed,"leave call controls") || view.property("appIndex").toInt()!=count-1 ||
         browser.count!=1) return 148;
     qInfo()<<"Personal Home mute, switch to audio, owner acknowledgement, hang-up and return passed";
+#endif
 #endif
 }
 if (!call("visitView",{"games"}) || !wait(opened) || panel->property("client").toString()!="gog") return 71;

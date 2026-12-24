@@ -86,7 +86,8 @@ jobs:
           # The Visit checks need two owners running the same bundled Home.
           apps/home-desktop/source-kit "$RUNNER_TEMP/visits"
           node tools/home-runtime/build.mjs "$RUNNER_TEMP/visits/src"
-          export HOME_RUNTIME="$RUNNER_TEMP/visits/src/runtime"
+          export HOME_VISIT_KIT="$RUNNER_TEMP/visits/src"
+          export HOME_RUNTIME="$HOME_VISIT_KIT/runtime"
           # Paired UI trials need the local iPhone runtime and an accelerated
           # Android emulator. Keep untested directions visible on the dashboard.
           npm run --silent parity -- check --target desktop --target web --target ios --target android \

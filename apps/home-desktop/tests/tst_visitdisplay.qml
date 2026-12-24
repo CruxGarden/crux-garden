@@ -304,6 +304,41 @@ Item {
             exited()
             compare(service.actions.length,0)
         }
+        function test_backDuringEntry() {
+            root.systemStill=false
+            service.stage="asking"
+            display.open()
+            verify(display.visible && !display.opened)
+            keyClick(Qt.Key_Back)
+            exited()
+            compare(service.actions,[])
+        }
+        function test_interruptedClick_data() {
+            return ["newGrant","dialog","remote"].map(tag=>({tag}))
+        }
+        function test_interruptedClick(data) {
+            const replacement=data.tag==="newGrant"
+            show(replacement ? "prepared" : "live")
+            const button=item(replacement ? "Close" : "End")
+            waitForRendering(button)
+            mousePress(button)
+            verify(button.pressed)
+            if (replacement) {
+                service.stage="closed"
+                service.stage="prepared"
+            } else if (data.tag==="dialog") {
+                notice.open()
+                tryCompare(notice,"activeFocus",true)
+                notice.close()
+                tryCompare(display,"activeFocus",true)
+            } else keyClick(Qt.Key_Up)
+            mouseRelease(button)
+            compare(service.exits,0)
+            compare(service.actions,[])
+            mouseClick(button)
+            if (replacement) exited()
+            else compare(service.actions,["end"])
+        }
         function test_closeUnderDialog() {
             show("waiting")
             notice.open()

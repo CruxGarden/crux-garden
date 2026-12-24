@@ -177,6 +177,16 @@ qt_add_resources(crux-home faces PREFIX "/fonts" BASE "${fonts}"
   FILES "${fonts}/Outfit-Regular.ttf" "${fonts}/CormorantGaramond-Latin.ttf")
 # Developer builds can pin a throwaway Garden. Release builds never accept
 # a runtime path override or fall back to an existing personal installation.
+option(HOME_VISIT_PAIR_CHECK "Build only the isolated personal two-Home call check" OFF)
+if(HOME_VISIT_PAIR_CHECK)
+  if(HOME_DEVICE OR NOT HOME_SERVICE OR HOME_LOCAL_API OR HOME_GARDEN_TRIAL OR
+     HOME_PROJECT_CHECK OR HOME_MIGRATE_CHECK OR HOME_SETUP_CHECK OR
+     NOT (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    message(FATAL_ERROR "The two-Home check needs a dedicated personal Home service build on macOS or Linux")
+  endif()
+  target_compile_definitions(crux-home PRIVATE HOME_VISIT_PAIR_CHECK=1)
+  install(CODE "message(FATAL_ERROR \"Never install the two-Home test fixture\")")
+endif()
 option(HOME_PROJECT_CHECK "Build only the isolated TV project chat test" OFF)
 if(HOME_PROJECT_CHECK)
   if(NOT HOME_DEVICE OR NOT HOME_SERVICE OR

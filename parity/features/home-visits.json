@@ -1,0 +1,7 @@
+{
+  "title": "Control family visits in the personal Home app",
+  "goal": "Use the remote during a private visit between two desktop Homes. The owner chooses when to share and what to keep.",
+  "criteria": [
+    {"id":"AC-home-visits-1","level":"ui","require":["desktop"],"test":"personal-call","expect":"Two personal Qt Homes ring and verify, chat, receive video, mute and switch to audio with a controller. Revoke controls without dropping the call, hang up and get fresh audio consent. Decline and reoffer a file, verify its bytes, save it separately to Files and keep history on only one Home.","expected":{"calls":2,"fileBytes":56,"savedHistories":[1,0]}}
+  ]
+}
