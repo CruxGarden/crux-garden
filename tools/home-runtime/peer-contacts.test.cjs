@@ -3464,9 +3464,12 @@ test(
         Promise.all(
           window.media.map(async (pc) => {
             const stats = await pc.getStats();
-            const t = [...stats.values()].find(
+            const transports = [...stats.values()].filter(
               (s) => s.selectedCandidatePairId,
             );
+            if (pc.getConfiguration().bundlePolicy !== 'max-bundle' || transports.length !== 1)
+              throw Error('Expected one bundled media transport per peer');
+            const [t] = transports;
             const pair = stats.get(t.selectedCandidatePairId);
             const local = stats.get(pair.localCandidateId);
             const remote = stats.get(pair.remoteCandidateId);
@@ -3569,7 +3572,8 @@ test(
       const act = await tv.offer(stage);
       remoteStages.push(act.stage);
       await button(c, 'Disconnect TV').waitFor({ timeout: 5000 });
-      return { tv, act, watch: () => tv.tv.visitLink({ id: setup.id, action: 'watch' }) };
+      const input = (action, data) => tv.tv.visitLink({ id: setup.id, action, data });
+      return { tv, act, input, watch: () => input('watch') };
     }
     const remoteSound = (muted) => c.waitForFunction((quiet) => {
       const players = [...document.querySelectorAll('.group-tile [aria-label="Other Garden"]')];
@@ -3606,11 +3610,68 @@ test(
       }
       assert.fail('Missing group playback frames');
     }
+    // The third Home's original computer mic must go silent on both links
+    // before the TV sees comparison digits. Each other Home must hear the
+    // TV track through its own WebRTC receiver, never a local monitor.
+    async function handOverMic({ tv, act, input }) {
+      const allow = button(c, 'Allow TV mic once');
+      assert.equal(await allow.count(), 0);
+      input('requestMic');
+      await allow.waitFor({ timeout: 5000 });
+      const senderState = () => c.evaluate(() => {
+        const mic = window.captures.at(-1).getAudioTracks()[0];
+        const tracks = window.media.filter(pc => pc.connectionState === 'connected')
+          .map(pc => pc.getSenders().find(s => s.track?.kind === 'audio')?.track);
+        return [mic.enabled, tracks.length, tracks.every(t => t === mic), tracks.every(t => t && t === tracks[0])];
+      });
+      assert.deepEqual(await senderState(), [true, 2, true, true]);
+      await allow.click();
+      const digits = c.locator('strong').filter({ hasText: /^[0-9]{8}$/ });
+      await digits.waitFor({ timeout: 8000 });
+      assert.equal(tv.status.find(m => m.state === 'compareMic')?.code, await digits.innerText());
+      assert.equal(await act('poll'), 'groupMuted');
+      assert.deepEqual(await senderState(), [false, 2, false, true]);
+      assert.equal(await button(c, 'Unmute microphone').count(), 0);
+      const live = c.getByText('TV microphone live.', { exact: true });
+      assert.equal(await live.count(), 0);
+      const energy = () => Promise.all([a, b].map(page => page.evaluate(async () => {
+        const tile = [...document.querySelectorAll('.group-tile')].at(-1);
+        const track = tile.querySelector('audio').srcObject.getAudioTracks()[0];
+        const receiver = window.media.flatMap(pc => pc.getReceivers()).find(r => r.track === track);
+        const stats = await receiver.getStats();
+        return [...stats.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'audio')?.totalAudioEnergy;
+      })));
+      // Wait for queued computer audio to drain before measuring.
+      await new Promise(resolve => setTimeout(resolve, 350));
+      const prior = await energy();
+      assert.ok(prior.every(Number.isFinite));
+      const sample = Buffer.alloc(2400, 32).toString('base64');
+      for (let i = 0; i < 10; i++) {
+        input('voice', sample);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      await live.waitFor({ timeout: 2500 });
+      for (let i = 0; i < 12; i++) {
+        if ((await energy()).every((n, j) => n > prior[j])) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail('TV audio did not reach both other Homes');
+    }
+    async function restoredMic() {
+      await remoteSound(false);
+      await button(c, 'Unmute microphone').waitFor({ timeout: 5000 });
+      assert.ok(await c.evaluate(() => {
+        const mic = window.captures.at(-1).getAudioTracks()[0];
+        const active = window.media.filter(pc => pc.connectionState === 'connected');
+        return !mic.enabled && active.length === 2 &&
+          active.every(pc => pc.getSenders().some(s => s.track === mic));
+      }));
+      await connected();
+    }
     let screen;
     if (split) await selectControl('Turn camera off');
     else {
-      // This guest approves playback on the separate OS TV. It cannot
-      // capture or hang up on the rest of the group.
+      // Playback alone cannot enable a microphone or camera.
       await selectControl('Unmute microphone');
       screen = await linkGroupTV('groupLiveVideo');
       const { tv, act } = screen;
@@ -3684,12 +3745,12 @@ test(
       assert.ok(clear >= 0);
       tv.status.splice(0, clear + 1);
       await frames(tv, false);
+      await handOverMic(screen);
       const closed = await act('leave');
       assert.equal(closed, 'closed');
       remoteStages.push(closed);
       await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
-      await remoteSound(false);
-      await connected();
+      await restoredMic();
     }
     if (hostTV && guestTV) {
       await guestTV.evaluate(() => {
@@ -3704,7 +3765,7 @@ test(
     if (hostTV && guestTV)
       t.diagnostic(
         'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true, remoteStages }),
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, remoteStages }),
       );
     // Even a call-shaped string is delivered as ordinary text, and
     // chat remains available on the original links after ending a call.
@@ -3733,10 +3794,25 @@ test(
     }
 
     // A new call needs a fresh comparison. Leaving also releases the TV.
-    const lastTV = !split && await linkGroupTV('groupLive');
+    if (!split) {
+      const second = await linkGroupTV('groupLive');
+      await approvePlayback(second);
+      await frames(second.tv, false);
+      assert.equal(await button(c, 'Allow TV mic once').count(), 0);
+      assert.equal(await button(c, 'Mute microphone').count(), 1);
+      await handOverMic(second);
+      // Drop the socket without a Back command. Do not revive the
+      // computer microphone or end the call on any of the three Homes.
+      second.input('cancel');
+      await restoredMic();
+      await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
+    }
+    const lastTV = !split && await linkGroupTV('groupMuted');
     if (lastTV) {
       await approvePlayback(lastTV);
       await frames(lastTV.tv, false);
+      assert.equal(await button(c, 'Allow TV mic once').count(), 0);
+      assert.equal(await button(c, 'Unmute microphone').count(), 1);
     }
     await click(c, 'Leave group chat');
     if (lastTV) await lastTV.tv.closed();

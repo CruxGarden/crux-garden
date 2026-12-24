@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { canSendPlayback } from './visitPlayback';
+import { receiveMicrophone } from './visitMicrophone';
 import { sendGroupPlayback } from './groupPlayback';
 import type { GroupCalls } from './groupCalls';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 import { releaseTV } from './waitingTV';
 
-// The LAN remote can only reduce capture on this Home. Never serialize a
+// The LAN remote cannot start capture on this Home. Never serialize a
 // room, participant, track identifier or group call ID into a TV request.
 export function GroupTVControls({
   calls,
@@ -36,9 +37,13 @@ export function GroupTVControls({
   const [playback, setPlayback] = useState<
     'off' | 'requested' | 'starting' | 'playing'
   >('off');
+  const [input, setInput] = useState<
+    'off' | 'requested' | 'switching' | 'live' | { code: string }
+  >('off');
   const link = useRef<{
     stop: () => void;
     play: () => void;
+    allowMic: () => void;
     update: () => void;
   } | null>(null);
   const sources = useRef({ remote, cameraOff });
@@ -93,6 +98,12 @@ export function GroupTVControls({
     let watchdog: number | undefined;
     let sender: ReturnType<typeof sendGroupPlayback> | undefined;
     let requested = false;
+    let playing = false;
+    let micRequested = false;
+    let voice: ReturnType<typeof receiveMicrophone> | undefined;
+    let micTimer: number | undefined;
+    let switched = false;
+    let approvedAt: number | undefined;
     let last = Date.now();
     let tick = performance.now();
     const fresh = () =>
@@ -109,6 +120,9 @@ export function GroupTVControls({
       controller.abort();
       clearTimeout(timer);
       clearTimeout(watchdog);
+      clearTimeout(micTimer);
+      voice?.stop();
+      setInput('off');
       link.current = null;
       sender?.stop();
       setOnTV();
@@ -123,6 +137,27 @@ export function GroupTVControls({
     function expectAudio() {
       clearTimeout(watchdog);
       watchdog = window.setTimeout(stop, 2500);
+    }
+    // Create the return track in the approval click. It can carry only
+    // silence until every sender switches and the TV confirms the digits.
+    async function allowMic() {
+      if (!micRequested || !playing || voice || signal.aborted) return;
+      if (!fresh()) return stop();
+      setInput('switching');
+      micTimer = window.setTimeout(stop, 8000);
+      try {
+        voice = receiveMicrophone(stop);
+        voice.track.addEventListener('ended', stop, { signal });
+        if (
+          !(await calls.useTVMic(round, local, voice.track, signal)) ||
+          !fresh() ||
+          mic?.enabled !== false
+        )
+          return stop();
+        switched = true;
+      } catch {
+        stop();
+      }
     }
     function play() {
       if (signal.aborted || !requested || sender) return;
@@ -140,7 +175,7 @@ export function GroupTVControls({
         action: 'start' | 'audio' | 'video' | 'clear',
         data?: string,
       ) =>
-        contactRequest<{ state: string }>(
+        contactRequest<{ state: string; voice?: string[] }>(
           token,
           { op: 'tvGroupPlayback', id, action, data },
           AbortSignal.any([signal, AbortSignal.timeout(1400)]),
@@ -172,8 +207,26 @@ export function GroupTVControls({
             if (signal.aborted) return;
             if (reply.state !== 'sent' || !fresh()) return stop();
             if ('audio' in frame) {
+              playing = true;
               setPlayback('playing');
               expectAudio();
+              if (reply.voice !== undefined) {
+                if (
+                  !voice ||
+                  approvedAt === undefined ||
+                  mic?.enabled !== false ||
+                  !Array.isArray(reply.voice) ||
+                  !reply.voice.length ||
+                  reply.voice.length > 3 ||
+                  performance.now() - created > 250
+                )
+                  return stop();
+                if (created < approvedAt) return;
+                clearTimeout(micTimer);
+                micTimer = window.setTimeout(stop, 1500);
+                for (const packet of reply.voice) voice.feed(packet);
+                if (!signal.aborted) setInput('live');
+              }
             }
           },
           stop,
@@ -186,6 +239,7 @@ export function GroupTVControls({
     link.current = {
       stop,
       play,
+      allowMic,
       update() {
         if (!current()) return stop();
         sender?.update(sources.current.cameraOff);
@@ -207,12 +261,14 @@ export function GroupTVControls({
       const clock = performance.now();
       if (!fresh()) return stop();
       try {
-        const { state, watch } = await contactRequest<{
+        const sentState = packet(action);
+        const { state, watch, requestMic } = await contactRequest<{
           state: string;
           watch?: boolean;
+          requestMic?: boolean;
         }>(
           token,
-          packet(action),
+          sentState,
           AbortSignal.any([signal, AbortSignal.timeout(4000)]),
         );
         if (signal.aborted) return;
@@ -225,11 +281,44 @@ export function GroupTVControls({
         last = sent;
         tick = clock;
         if (state === 'mute') {
+          if (voice) return stop();
           if (mic?.enabled) calls.toggleMic();
         } else if (state === 'audio') {
           if (camera?.readyState === 'live') calls.stopCamera();
         } else if (state !== 'linked') return stop();
         if (signal.aborted) return;
+        // Serialize the grant with polling. A sync sent before the click
+        // must never count as acknowledgement of the computer mute.
+        if (!voice) {
+          micRequested = playing && requestMic === true;
+          setInput(micRequested ? 'requested' : 'off');
+        } else if (mic?.enabled !== false) return stop();
+        else if (
+          switched &&
+          approvedAt === undefined &&
+          sentState.muted &&
+          requestMic &&
+          state === 'linked'
+        ) {
+          const grant = await contactRequest<{ state: string; code?: string }>(
+            token,
+            { op: 'tvGroupPlayback', id, action: 'allowMic' },
+            AbortSignal.any([signal, AbortSignal.timeout(1400)]),
+          );
+          if (signal.aborted) return;
+          if (
+            !fresh() ||
+            mic?.enabled !== false ||
+            grant.state !== 'compareMic' ||
+            typeof grant.code !== 'string' ||
+            !/^[0-9]{8}$/.test(grant.code)
+          )
+            return stop();
+          approvedAt = performance.now();
+          clearTimeout(micTimer);
+          micTimer = window.setTimeout(stop, 45000);
+          setInput({ code: grant.code });
+        }
         if (
           action === 'sync' &&
           watch === true &&
@@ -279,13 +368,42 @@ export function GroupTVControls({
                 ? 'Starting TV playback…'
                 : 'Group call playing on TV.'}
             </p>
-            <button type="button" onClick={() => link.current?.stop()}>
-              Stop TV playback
+          </>
+        )}
+        {input === 'requested' && (
+          <>
+            <p>
+              The TV wants to use its microphone for everyone in this call. Use
+              headphones on the TV to prevent echo. This computer’s microphone
+              will stay muted until you unmute it.
+            </p>
+            <button type="button" onClick={() => link.current?.allowMic()}>
+              Allow TV mic once
             </button>
           </>
         )}
+        {input !== 'off' && input !== 'requested' && (
+          <>
+            <p role="status">
+              {input === 'live' ? (
+                'TV microphone live.'
+              ) : input === 'switching' ? (
+                'Switching microphones…'
+              ) : (
+                <>
+                  Check these digits on the TV before turning on its mic.{' '}
+                  <strong>{input.code}</strong>
+                </>
+              )}
+            </p>
+          </>
+        )}
         <button type="button" onClick={() => link.current?.stop()}>
-          Disconnect TV
+          {input !== 'off' && input !== 'requested'
+            ? 'Stop TV mic and disconnect'
+            : playback === 'starting' || playback === 'playing'
+              ? 'Stop TV playback'
+              : 'Disconnect TV'}
         </button>
         <p>Disconnecting leaves the group call running.</p>
       </>

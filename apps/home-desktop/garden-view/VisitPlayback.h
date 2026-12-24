@@ -56,9 +56,10 @@ public:
         virtual void reset()=0;
     };
     explicit VisitPlayback(QObject *parent=nullptr)
-        : VisitPlayback(std::make_unique<Speaker>(),parent) {}
+        : VisitPlayback(std::unique_ptr<Audio>{},parent) {}
     explicit VisitPlayback(std::unique_ptr<Audio> output,QObject *parent=nullptr)
         : QObject(parent),audio(std::move(output)) {
+        if (!audio) audio=std::make_unique<Speaker>();
         videoTimeout.setSingleShot(true);
         audioTimeout.setSingleShot(true);
         connect(&videoTimeout,&QTimer::timeout,this,&VisitPlayback::clearVideo);

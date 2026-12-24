@@ -6,6 +6,7 @@ export type CallView = {
   video: boolean;
   accepted?: number;
   local?: MediaStream;
+  tvMic?: boolean;
   remote: Map<number, MediaStream>;
   cameraOff: Set<number>;
 };
@@ -15,6 +16,7 @@ type Session = CallView & {
   prepared: Set<number>;
   arrived: Set<number>;
   mesh?: ReturnType<typeof connectGroupMesh>;
+  releaseMic?: () => void;
   deadline?: number;
   expires?: number;
 };
@@ -54,6 +56,7 @@ export class GroupCalls {
           video: s.video,
           accepted: this.seat === 0 ? s.choices.size : undefined,
           local: s.local,
+          tvMic: !!s.releaseMic,
           remote: new Map(s.remote),
           cameraOff: new Set(s.cameraOff),
         },
@@ -327,10 +330,82 @@ export class GroupCalls {
       else if (arg !== from) this.send(arg, [id, 'signal', from, desc]);
     }
   }
+  // The computer mic stays in the original stream, disabled even after
+  // revocation. A fresh private click is required to enable it again.
+  async useTVMic(
+    round: symbol,
+    local: MediaStream,
+    track: MediaStreamTrack,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const s = this.current;
+    const mesh = s?.mesh;
+    const [mic] = local.getAudioTracks();
+    if (
+      !s ||
+      !mesh ||
+      s.releaseMic ||
+      signal.aborted ||
+      document.hidden ||
+      !this.ownsCapture(round, local) ||
+      mic?.readyState !== 'live' ||
+      track === mic ||
+      track.kind !== 'audio' ||
+      track.readyState !== 'live' ||
+      Array.from(s.remote.values()).some((stream) =>
+        stream.getTracks().includes(track),
+      )
+    )
+      return false;
+
+    let installed = false;
+    let revoked = false;
+    const restore = async () => {
+      if (s !== this.current) return;
+      const restored = await mesh.replaceMic(track, mic);
+      if (s !== this.current) return;
+      if (!restored || local.getAudioTracks()[0] !== mic)
+        return this.end('Couldn’t restore the microphone. The call ended.');
+      s.releaseMic = undefined;
+      this.show(s);
+    };
+    const release = () => {
+      if (revoked) return;
+      revoked = true;
+      track.enabled = false;
+      mic.enabled = false;
+      signal.removeEventListener('abort', release);
+      track.removeEventListener('ended', release);
+      if (installed) void restore();
+    };
+    s.releaseMic = release;
+    signal.addEventListener('abort', release);
+    track.addEventListener('ended', release);
+    mic.enabled = false;
+    track.enabled = false;
+    this.show(s);
+    const replaced = await mesh.replaceMic(mic, track);
+    if (
+      !replaced ||
+      revoked ||
+      document.hidden ||
+      !this.ownsCapture(round, local) ||
+      local.getAudioTracks()[0] !== mic ||
+      mic.readyState !== 'live' ||
+      track.readyState !== 'live'
+    ) {
+      release();
+      await restore();
+      return false;
+    }
+    installed = true;
+    track.enabled = true;
+    return true;
+  }
   toggleMic() {
     const s = this.current;
     const mic = s?.local?.getAudioTracks()[0];
-    if (!s || !mic) return;
+    if (!s || !mic || s.releaseMic) return;
     mic.enabled = !mic.enabled;
     this.show(s);
   }
@@ -350,6 +425,7 @@ export class GroupCalls {
     const s = this.current;
     if (!s) return;
     this.current = undefined;
+    s.releaseMic?.();
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     stop(s.local);

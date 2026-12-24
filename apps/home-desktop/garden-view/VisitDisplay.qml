@@ -12,7 +12,7 @@ C.Popup {
     property var link: null
     readonly property bool requested: !!link?.requested
     readonly property bool watching: requested && (link?.receiving ?? false)
-    readonly property string mic: groupControls ? "" : link?.micState ?? ""
+    readonly property string mic: link?.micState ?? ""
     readonly property bool speaking: mic==="live"
     readonly property string camera: groupControls ? "" : link?.cameraState ?? ""
     readonly property bool previewing: camera==="preview"
@@ -26,6 +26,7 @@ C.Popup {
     readonly property bool callControls: videoControls ||
         ["live","muting","muted","mutingVideo","switching","ending"].includes(stage)
     readonly property bool groupVideo: stage==="groupLiveVideo" || stage==="groupMutedVideo"
+    readonly property bool groupMuted: stage==="groupMuted" || stage==="groupMutedVideo"
     readonly property bool groupControls: groupVideo ||
         ["groupLive","groupMuted","groupMuting","groupMutingVideo","groupSwitching"].includes(stage)
     readonly property bool incoming: ["incomingAudio","incomingVideo","incomingBoth"].includes(stage)
@@ -291,10 +292,11 @@ C.Popup {
                         if (panel.camera==="compare") return panel.link.cameraDigits
                         if (panel.camera==="waiting") return "TV camera off"
                         if (panel.previewing) return "Check the picture"
-                        if (panel.mic==="compare") return panel.link.micDigits
+                        if (panel.mic==="compare") return panel.groupControls && !panel.groupMuted ?
+                            "TV mic off" : panel.link.micDigits
                         if (panel.link?.state==="micUnavailable") return "TV mic unavailable"
                         if (panel.mic==="waiting") return "TV mic off"
-                        if (panel.speaking) return panel.videoControls ? "Video call" : "Audio call"
+                        if (panel.speaking) return panel.groupControls ? "Group call" : panel.videoControls ? "Video call" : "Audio call"
                         switch (panel.stage) {
                         case "prepared": return "Ready to visit"
                         case "asking": return "Waiting for a reply"
@@ -335,22 +337,27 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:{
-                        if (panel.groupControls && panel.requested) return panel.watching ?
-                            "Playing here. The TV mic and camera stay off. Back returns playback to the computer." :
-                            "Allow playback on the computer. Back cancels."
-                        if (panel.groupControls) return (panel.groupVideo ? audioOnly.Accessible.description+" " : "")+
-                            "The call stays on your computer. Back disconnects the TV."
                         if (panel.link?.state==="micUnavailable") return "Check your TV microphone, then link again. Your call continues on the computer with its microphone muted."
                         if (panel.link?.state==="cameraUnavailable") return "Check the TV camera, then link again. Check your call on the computer."
                         if (panel.camera==="waiting") return "Allow the TV camera on the computer. Back cancels."
                         if (panel.camera==="compare") return "Only preview if these digits match the computer. The picture stays on this TV until you share it."
                         if (panel.previewing) return "Make sure everyone in view agrees before you share."
                         if (panel.mic==="waiting") return "Allow this TV’s microphone on the computer. Back cancels."
+                        if (panel.mic==="compare" && panel.groupControls && !panel.groupMuted)
+                            return "Waiting for the computer to confirm its microphone is muted. Back cancels."
+                        if (panel.mic==="compare" && panel.groupControls)
+                            return "Use headphones. Start only if the digits match the computer. Everyone in the group will hear this room."
                         if (panel.mic==="compare") return "Use headphones to prevent echo. Only start if these digits match the computer. People near this TV will be heard."
                         if (panel.sharing) return "The other person can see this room. Back stops TV sharing."
+                        if (panel.speaking && panel.groupControls) return "The group can hear this room. Back stops TV sharing and leaves the computer mic muted."
                         if (panel.speaking) return "People near this TV can be heard. Back stops TV sharing."
                         if (panel.camera==="stopped") return "TV camera off. Check the computer."
                         if (panel.mic==="stopped") return "TV microphone off. Check the computer."
+                        if (panel.groupControls && panel.requested) return panel.watching ?
+                            "Playing here. The TV microphone is off. Back returns playback to the computer." :
+                            "Allow playback on the computer. Back cancels."
+                        if (panel.groupControls) return (panel.groupVideo ? audioOnly.Accessible.description+" " : "")+
+                            "The call stays on your computer. Back disconnects the TV."
                         if (panel.callControls && panel.requested) return panel.watching ?
                             "Playing here. Your microphone and camera stay on the computer. Back returns the call there." :
                             "Choose Play call on TV on the computer. Back cancels."
@@ -423,12 +430,13 @@ C.Popup {
             }
             Choice {
                 id:askMic; objectName:"visitAskMic"
-                visible:panel.callControls && panel.watching && !panel.mic && (!panel.camera || panel.sharing)
+                visible:(panel.callControls || panel.groupVideo || panel.stage==="groupLive" || panel.stage==="groupMuted") &&
+                    panel.watching && !panel.mic && (!panel.camera || panel.sharing)
                 choice:"askMic"; text:"Request TV mic"
             }
             Choice {
                 id:confirmMic; objectName:"visitConfirmMic"
-                visible:panel.callControls && panel.mic==="compare"
+                visible:(panel.callControls || panel.groupMuted) && panel.mic==="compare"
                 choice:"confirmMic"; text:"Digits match · Start TV mic"
             }
             Choice {

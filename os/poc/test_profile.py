@@ -248,6 +248,47 @@ echo "home $XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY ${DB
         (runtime / 'bus').symlink_to(runtime / 'other')
         self.assertEqual(launch(), [home + 'none'])
 
+    def test_dependency_layer_retries_mirror_lookup_only(self):
+        recipe = (HERE / 'Containerfile.deps').read_text()
+        # Run the actual build loop with no network, package manager or waits.
+        loop = recipe.split('    log=$(mktemp)', 1)[1].split('    python3 -IB', 1)[0]
+        commands = """
+set -eu
+extra=mesa-vulkan-drivers
+sleep() { echo "wait $1"; }
+dnf() {
+    echo "$*" >> attempts
+    if [ "$(wc -l < attempts)" -le "$failures" ]; then
+        echo "$problem" >&2
+        return 1
+    fi
+    echo installed
+}
+log=$(mktemp)""" + loop + 'echo finished'
+        mirror = 'Failed to download metadata (metalink: "https://example.invalid")'
+        for reason, failures, attempts, ok in (
+            (mirror, 0, 1, True), (mirror, 2, 3, True), (mirror, 3, 3, False),
+            ('Signature verification failed', 1, 1, False),
+            ('Package conflict', 1, 1, False),
+        ):
+            with self.subTest(reason=reason, failures=failures):
+                log = self.root / 'attempts'
+                log.write_text('')
+                result = subprocess.run(
+                    ['/bin/sh', '-c', commands], cwd=self.root, timeout=5,
+                    env=dict(PATH=os.defpath, TMPDIR=str(self.root),
+                             problem=reason, failures=str(failures)),
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+                self.assertEqual('finished' in result.stdout, ok)
+                calls = log.read_text().splitlines()
+                self.assertEqual(len(calls), attempts)
+                self.assertEqual(len(set(calls)), 1)
+                self.assertIn('noopenh264', calls[0])
+                self.assertIn('mesa-vulkan-drivers', calls[0])
+                self.assertEqual(result.stdout.splitlines()[:attempts-1],
+                                 ['wait 10', 'wait 20'][:attempts-1])
+
     def test_tv_image_has_optional_client_runtime_without_installing_apps(self):
         recipe = (HERE / 'Containerfile.deps').read_text()
         packages = recipe.split('dnf -y install', 1)[1].split(';', 1)[0].split()

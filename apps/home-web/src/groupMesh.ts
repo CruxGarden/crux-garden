@@ -14,6 +14,7 @@ type GroupMedia = {
 type Link = {
   pc: RTCPeerConnection;
   receivers: Map<string, RTCRtpReceiver>;
+  microphone?: RTCRtpSender;
   sent: boolean;
   received: boolean;
 };
@@ -230,11 +231,14 @@ export function connectGroupMesh({
     if (camera) watch(camera);
     for (const [to, incomingVideo] of cameras.entries()) {
       if (to === seat) continue;
-      const pc = new RTCPeerConnection(
-        relay
-          ? { iceServers: [relay], iceTransportPolicy: 'relay' }
-          : { iceServers: [] },
-      );
+      // One transport per pair. Separate audio and video gathering can
+      // exhaust the organizer's family pass on multi-interface computers
+      // before the second guest receives a usable relay candidate.
+      const pc = new RTCPeerConnection({
+        bundlePolicy: 'max-bundle',
+        iceServers: relay ? [relay] : [],
+        iceTransportPolicy: relay ? 'relay' : 'all',
+      });
       const link: Link = {
         pc,
         receivers: new Map(),
@@ -268,7 +272,7 @@ export function connectGroupMesh({
         },
         { signal },
       );
-      pc.addTrack(mic);
+      link.microphone = pc.addTrack(mic);
       // Only the lower seat creates the offer. The answerer's addTrack
       // reuses the matching transceiver when the offer arrives.
       if (seat < to) {
@@ -285,5 +289,44 @@ export function connectGroupMesh({
   } catch {
     fail();
   }
-  return { receive, close };
+  // Both tracks stay silent through the entire change. Never restore a
+  // sender while an earlier replacement on another peer is still pending.
+  async function replaceMic(from: MediaStreamTrack, to: MediaStreamTrack) {
+    if (
+      signal.aborted ||
+      !live ||
+      from.enabled ||
+      to.enabled ||
+      to.readyState !== 'live' ||
+      links.size !== cameras.length - 1
+    )
+      return false;
+    const senders = Array.from(links.values(), (link) => link.microphone);
+    return new Promise<boolean>((resolve) => {
+      const closed = () => finish(false);
+      // A hung replacement cannot safely be overtaken by a restore.
+      const timer = window.setTimeout(fail, 4000);
+      function finish(ok: boolean) {
+        window.clearTimeout(timer);
+        signal.removeEventListener('abort', closed);
+        resolve(ok);
+      }
+      signal.addEventListener('abort', closed);
+      void Promise.allSettled(
+        senders.map(async (sender) => {
+          if (!sender) throw Error();
+          if (sender.track === to) return; // Already restored on a failed peer.
+          if (sender.track !== from) throw Error();
+          await sender.replaceTrack(to);
+        }),
+      ).then((results) =>
+        finish(
+          results.every((result) => result.status === 'fulfilled') &&
+            senders.every((sender) => sender?.track === to) &&
+            to.readyState === 'live',
+        ),
+      );
+    });
+  }
+  return { receive, close, replaceMic };
 }

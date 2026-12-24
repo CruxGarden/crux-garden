@@ -36,7 +36,7 @@ struct MemoryInput final : VisitMicrophone::Capture {
     QByteArray data;
     QByteArray open(const QAudioFormat &,qsizetype) override {
         ++opens;
-        if (opens>1) return {};
+        if (opens==2) return {}; // Simulate one unavailable device on the personal retry.
         running=true;
         return currentId();
     }
@@ -385,8 +385,7 @@ int main(int argc,char **argv) {
     CHECK(lens->opens==2 && !lens->running && link.state()=="cameraUnavailable");
     CHECK(link.cameraDigits().isEmpty() && last.value("action")=="cancel");
 
-    // A group can play the other households on the TV. No input moves
-    // here, and losing our own video must not stop their picture or sound.
+    // Playing the other households never moves the inputs by itself.
     link.start("192.168.1.10:45678");
     const auto group=last.value("id");
     link.receive({{"id",group},{"state","compare"},{"code","00012345"}},false);
@@ -408,17 +407,33 @@ int main(int argc,char **argv) {
     CHECK(waitFor(hasPicture));
     media("audio",encoded(packet));
     CHECK(tvSpeaker->running && tvSpeaker->queued==packet);
+    press(Qt::Key_Down); // Mute on the computer
+    press(Qt::Key_Down); // Request TV mic
+    press(Qt::Key_Return);
+    CHECK(last.value("action")=="requestMic" && link.micState()=="waiting");
+    auto groupGrant=compare;
+    groupGrant.insert("id",group);
+    link.receive(groupGrant,true,"groupLiveVideo");
+    link.confirmMic(); // Comparison before the muted poll cannot open the device.
+    CHECK(link.micState()=="compare" && capture->opens==2);
     for (const QString stage:{"groupMutingVideo","groupMutedVideo","groupSwitching","groupMuted"}) {
         link.displayChanged(stage);
         CHECK(scene->setProperty("stage",stage));
-        link.requestMic();
-        link.confirmMic();
+        if (stage=="groupMutedVideo") {
+            CHECK(!capture->running);
+            press(Qt::Key_Down);
+            press(Qt::Key_Return);
+            CHECK(capture->running && link.micState()=="live");
+            capture->data=QByteArray(2400,'G');
+            CHECK(waitFor([&]{return last.value("action")=="voice";}));
+            CHECK(last.value("data")==encoded(QByteArray(2400,'G')));
+        }
         link.requestCamera();
         link.previewCamera();
         CHECK(link.receiving() && link.player()->property("active").toBool());
-        CHECK(link.micState().isEmpty() && link.cameraState().isEmpty() && last.value("action")=="watch");
+        CHECK(link.cameraState().isEmpty());
     }
-    CHECK(lens->opens==2 && capture->opens==2);
+    CHECK(lens->opens==2 && capture->opens==3 && capture->running);
     media("audio",encoded(packet));
     CHECK(tvSpeaker->writes==2 && tvSpeaker->opens==1);
     media("clear",true);
@@ -427,8 +442,29 @@ int main(int argc,char **argv) {
     CHECK(waitFor(hasPicture));
     press(Qt::Key_Back);
     CHECK(waitFor([&]{return scene->property("closed").toBool();}));
-    CHECK(last.value("action")=="cancel" && !link.linked() && !tvSpeaker->running && !hasPicture());
+    CHECK(last.value("action")=="cancel" && !link.linked() && !capture->running && !tvSpeaker->running && !hasPicture());
     media("audio",encoded(packet));
     CHECK(tvSpeaker->writes==2);
+
+    // Even when the owner was already muted, a relink needs fresh approval.
+    // If their microphone comes back, never transmit both inputs.
+    link.start("192.168.1.10:45678");
+    const auto relink=last.value("id");
+    link.receive({{"id",relink},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",relink},{"state","ready"}},true,"groupMuted");
+    link.watch();
+    link.receive({{"id",relink},{"state","media"},{"audio",encoded(packet)},
+                  {"received",QDateTime::currentMSecsSinceEpoch()}},true,"groupMuted");
+    link.requestMic();
+    link.receive(groupGrant,true,"groupMuted");
+    link.confirmMic();
+    CHECK(link.micState()=="waiting" && !capture->running && capture->opens==3);
+    groupGrant.insert("id",relink);
+    groupGrant.insert("code","00052180");
+    link.receive(groupGrant,true,"groupMuted");
+    link.confirmMic();
+    CHECK(capture->running && capture->opens==4);
+    link.displayChanged("groupLive");
+    CHECK(!capture->running && !link.linked() && last.value("action")=="cancel");
     return 0;
 }

@@ -133,8 +133,8 @@ function budget() {
   };
 }
 function playback(e, input) {
-  // Group playback has its own permission. It carries a remote mix,
-  // independent of this household's camera, and has no return channel.
+  // Group playback carries a remote mix independent of the local camera.
+  // Only a separately approved microphone may send anything back.
   const group = input.op === 'tvGroupPlayback';
   if (!e.watch || !(group ? e.group : e.controls)) return [403];
   const { action, data } = input;
@@ -144,7 +144,10 @@ function playback(e, input) {
     e.frames = budget();
     return [200, { state: 'ready' }];
   }
-  if (!e.frames || (group && !['audio', 'video', 'clear'].includes(action)))
+  if (
+    !e.frames ||
+    (group && !['audio', 'video', 'clear', 'allowMic'].includes(action))
+  )
     return [403];
   // Verify the connection in the other direction before the TV can talk.
   // The two screens derive their comparison digits independently.
@@ -165,6 +168,7 @@ function playback(e, input) {
   if (action === 'allowMic') {
     if (
       size !== 3 ||
+      (group && !e.muted) ||
       !e.requestedMic ||
       e.requestedMic() ||
       e.voice ||
@@ -287,7 +291,6 @@ function privateScreen(test = false, otherBusy = () => false) {
               }
               if (
                 word === 'requestMic' &&
-                !entry.group &&
                 entry.frames &&
                 !entry.requestedMic &&
                 !entry.transition
@@ -325,12 +328,14 @@ function privateScreen(test = false, otherBusy = () => false) {
                 const data = word.slice(6);
                 if (
                   !entry.voice ||
+                  (entry.group && !entry.micStarted && entry.requestedMic()) ||
                   data.length !== 3200 ||
                   !validFrame('audio', data) ||
                   !entry.micBudget(data.length)
                 )
                   return stop();
                 if (entry.transition) return;
+                entry.micStarted = true;
                 if (entry.voice.length === 3) entry.voice.shift();
                 entry.voice.push({ data, old: deadline(150) });
                 return;
@@ -484,11 +489,18 @@ function privateScreen(test = false, otherBusy = () => false) {
             ? 'groupDisplay'
             : 'callDisplay',
     });
-    if (op === 'tvGroup' && result[0] === 200 && action !== 'stop') {
+    if (result[0] !== 200 || action === 'stop' || op === 'tvRequest')
+      return result;
+    if (op === 'tvGroup') {
       if (action === 'start') e.group = true;
-      if (e.watch) result[1].watch = true;
-    }
-    if (op === 'tvControl' && result[0] === 200 && action !== 'stop') {
+      // Never keep two speaking routes open. Returning to the computer
+      // retires this socket, including any pending TV comparison.
+      if (e.voice && !input.muted) {
+        close(e);
+        return [409];
+      }
+      e.muted = input.muted;
+    } else {
       if (action === 'start') {
         e.controls = true;
         e.video = input.video;
@@ -505,10 +517,10 @@ function privateScreen(test = false, otherBusy = () => false) {
         !e.transition
       )
         result[1].requestCamera = true;
-      if (e.watch) result[1].watch = true;
-      if (e.requestedMic && !e.requestedMic() && !e.voice && !e.transition)
-        result[1].requestMic = true;
     }
+    if (e.watch) result[1].watch = true;
+    if (e.requestedMic && !e.requestedMic() && !e.voice && !e.transition)
+      result[1].requestMic = true;
     return result;
   }
   // A visit controller may only ring or review one signed request.
@@ -603,7 +615,7 @@ function television(notify, display, test = false) {
     }
     if (id === session?.id && (action === 'requestMic' || action === 'voice')) {
       const e = session;
-      if (e.group || !e.frames || e.until() || e.socket.writableLength > 9600)
+      if (!e.frames || e.until() || e.socket.writableLength > 9600)
         return close(e);
       if (action === 'requestMic' && !e.requestedMic) {
         e.requestedMic = deadline(45000);
@@ -613,11 +625,16 @@ function television(notify, display, test = false) {
       if (
         action !== 'voice' ||
         !e.micBudget ||
+        (e.group &&
+          !e.micStarted &&
+          (e.requestedMic() ||
+            !['groupMuted', 'groupMutedVideo'].includes(e.stage))) ||
         data?.length !== 3200 ||
         !validFrame('audio', data) ||
         !e.micBudget(data.length)
       )
         return close(e);
+      e.micStarted = true;
       e.socket.write('voice:' + data + '\n');
       return;
     }

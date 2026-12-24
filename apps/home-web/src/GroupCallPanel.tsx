@@ -156,7 +156,7 @@ export function GroupCallPanel({
           <button ref={first} onClick={() => calls.end()}>
             {view.phase === 'live' ? 'End group call' : 'Cancel group call'}
           </button>
-          {view.local && (
+          {view.local && !view.tvMic && (
             <button onClick={() => calls.toggleMic()}>
               {view.local.getAudioTracks()[0]?.enabled
                 ? 'Mute microphone'

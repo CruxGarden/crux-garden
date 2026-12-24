@@ -13,7 +13,7 @@ const script = buildSync({
 
 // Isolate signaling failures and delayed media without opening sockets or
 // asking for devices. The multi-Home browser test covers the real transport.
-test('each group media link requires one complete description on the agreed route', async (t) => {
+async function meshPage(t) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -44,7 +44,17 @@ test('each group media link requires one complete description on the agreed rout
         this.config = config;
         links.push(this);
       }
-      addTrack() {}
+      addTrack(track) {
+        const sender = {
+          track,
+          replaceTrack: async (next) => {
+            await this.before?.();
+            sender.track = next;
+          },
+        };
+        if (track.kind === 'audio') this.sender = sender;
+        return sender;
+      }
       addTransceiver() {}
       async setLocalDescription() {
         this.localDescription = description(
@@ -82,6 +92,8 @@ test('each group media link requires one complete description on the agreed rout
         this.dispatchEvent(new Event('connectionstatechange'));
       }
     };
+    window.makeMic = microphone;
+    window.offerDescription = () => description('offer', 'host');
     window.start = ({ seat = 2, relay = false, video = false, route } = {}) => {
       window.links = [];
       window.sent = [];
@@ -117,6 +129,11 @@ test('each group media link requires one complete description on the agreed rout
       applied: links.filter((pc) => pc.remote).length,
     });
   });
+  return { page, errors };
+}
+
+test('each group media link requires one complete description on the agreed route', async (t) => {
+  const { page, errors } = await meshPage(t);
   const result = () => page.evaluate(() => result());
   for (const kind of [
     'direct leak',
@@ -187,6 +204,7 @@ test('each group media link requires one complete description on the agreed rout
     await page.evaluate(() =>
       links.every(
         ({ config }) =>
+          config.bundlePolicy === 'max-bundle' &&
           config.iceTransportPolicy === 'relay' &&
           config.iceServers[0].urls === 'turn:family.invalid',
       ),
@@ -368,5 +386,218 @@ test(
       'clear',
       'red/red',
     ]);
+  },
+);
+
+test(
+  'one TV microphone switches every group sender or none, always restoring muted',
+  { timeout: 20000 },
+  async (t) => {
+    const { page, errors } = await meshPage(t);
+    const { text } = buildSync({
+      entryPoints: [join(__dirname, '../../apps/home-web/src/groupCalls.ts')],
+      bundle: true,
+      globalName: 'group',
+      write: false,
+    }).outputFiles[0];
+    await page.addScriptTag({ content: text });
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: {
+          getUserMedia: async () => local,
+        },
+      });
+      window.joinGroup = async () => {
+        window.links = [];
+        window.flow = true;
+        window.outgoing = 'host';
+        window.mic = makeMic();
+        window.local = new MediaStream([mic]);
+        const id = 'a'.repeat(36);
+        window.calls = new group.GroupCalls(
+          2,
+          3,
+          undefined,
+          (_to, [, action]) => {
+            if (action === 'arrived') calls.receive(0, [id, 'live']);
+          },
+          (next) => (window.view = next),
+        );
+        calls.receive(0, [id, 'invite', false]);
+        calls.answer(false);
+        calls.receive(0, [id, 'capture']);
+        await Promise.resolve();
+        calls.receive(0, [id, 'begin', [false, false, false]]);
+        for (const from of [0, 1])
+          calls.receive(0, [id, 'signal', from, offerDescription()]);
+      };
+      window.handoff = () => {
+        window.grant = new AbortController();
+        window.voice = makeMic();
+        return calls.useTVMic(view.round, local, voice, grant.signal);
+      };
+      window.snapshot = () => ({
+        original: view?.local === local && local.getAudioTracks()[0] === mic,
+        computer: mic.enabled,
+        tv: voice.enabled,
+        locked: view?.tvMic,
+        senders: links.map((link) =>
+          link.sender.track === voice
+            ? 'tv'
+            : link.sender.track === mic
+              ? 'computer'
+              : 'other',
+        ),
+      });
+    });
+    async function joinCall() {
+      await page.evaluate(() => joinGroup());
+      await page.clock.runFor(300);
+      assert.equal(await page.evaluate(() => view?.phase), 'live');
+    }
+    const muted = {
+      original: true,
+      computer: false,
+      tv: false,
+      locked: false,
+      senders: ['computer', 'computer'],
+    };
+    const active = { ...muted, tv: true, locked: true, senders: ['tv', 'tv'] };
+    const status = () => page.evaluate(() => snapshot());
+    const closed = () =>
+      page.evaluate(
+        () =>
+          !view &&
+          !voice.enabled &&
+          links.every((pc) => pc.connectionState === 'closed'),
+      );
+    await joinCall();
+    assert.equal(
+      await page.evaluate(() =>
+        calls.useTVMic(
+          Symbol(),
+          local,
+          makeMic(),
+          new AbortController().signal,
+        ),
+      ),
+      false,
+    );
+    assert.equal(await page.evaluate(() => mic.enabled), true);
+    // Delay one sender. Neither mic may transmit until everyone switches.
+    await page.evaluate(() => {
+      window.pending = Promise.withResolvers();
+      links[1].before = () => pending.promise;
+      window.ready = handoff();
+      calls.toggleMic();
+    });
+    assert.deepEqual(await status(), {
+      ...muted,
+      locked: true,
+      senders: ['tv', 'computer'],
+    });
+    assert.equal(
+      await page.evaluate(() => {
+        pending.resolve();
+        return ready;
+      }),
+      true,
+    );
+    assert.deepEqual(await status(), active);
+    // Even an explicit toggle must wait for the muted restoration to finish.
+    await page.evaluate(() => {
+      window.pending = Promise.withResolvers();
+      grant.abort();
+      calls.toggleMic();
+    });
+    assert.deepEqual(await status(), {
+      ...muted,
+      locked: true,
+      senders: ['computer', 'tv'],
+    });
+    await page.evaluate(() => pending.resolve());
+    assert.deepEqual(await status(), muted);
+    await page.evaluate(() => calls.toggleMic());
+    assert.equal(await page.evaluate(() => mic.enabled), true);
+
+    // Revoke during installation. A late sender must roll back too.
+    assert.equal(
+      await page.evaluate(() => {
+        window.pending = Promise.withResolvers();
+        const result = handoff();
+        grant.abort();
+        pending.resolve();
+        return result;
+      }),
+      false,
+    );
+    assert.deepEqual(await status(), muted);
+    // A partial rejection must not leave a TV track in any sender.
+    assert.equal(
+      await page.evaluate(() => {
+        links[1].before = () => {
+          throw Error('rejected');
+        };
+        return handoff();
+      }),
+      false,
+    );
+    assert.deepEqual(await status(), muted);
+    assert.equal(
+      await page.evaluate(() => {
+        delete links[1].before;
+        return handoff();
+      }),
+      true,
+    );
+    await page.evaluate(() => voice.dispatchEvent(new Event('ended')));
+    assert.deepEqual(await status(), muted);
+    assert.equal(await page.evaluate(() => handoff()), true);
+    await page.evaluate(() => {
+      links[0].connectionState = 'disconnected';
+      links[0].dispatchEvent(new Event('connectionstatechange'));
+    });
+    assert.deepEqual(await page.evaluate(() => [!!view, voice.enabled]), [
+      false,
+      false,
+    ]);
+
+    // Ending a call while a sender is pending cannot activate it later.
+    await joinCall();
+    await page.evaluate(() => {
+      window.pending = Promise.withResolvers();
+      links[0].before = () => pending.promise;
+      window.ready = handoff();
+      calls.end();
+    });
+    await joinCall();
+    assert.equal(
+      await page.evaluate(() => {
+        pending.resolve();
+        return ready;
+      }),
+      false,
+    );
+    assert.deepEqual(await status(), { ...muted, computer: true });
+    // If a restore cannot be verified, close every media connection.
+    assert.equal(await page.evaluate(() => handoff()), true);
+    await page.evaluate(() => {
+      links[1].before = () => {
+        throw Error('cannot restore');
+      };
+      grant.abort();
+    });
+    assert.ok(await closed());
+
+    // A hung browser replacement must not leave the computer locked indefinitely.
+    await joinCall();
+    await page.evaluate(() => {
+      links[0].before = () => new Promise(() => {});
+      window.ready = handoff();
+    });
+    await page.clock.runFor(4001);
+    assert.equal(await page.evaluate(() => ready), false);
+    assert.ok(await closed());
+    assert.deepEqual(errors, []);
   },
 );

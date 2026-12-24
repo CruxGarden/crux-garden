@@ -339,7 +339,7 @@ Item {
                 service.stage="groupMuted"
             }
             verify(display.picture && item("Status").Accessible.name.includes("Playing here"))
-            compare(display.buttons.filter(button=>button.visible).map(button=>button.objectName),["visitClose"])
+            compare(display.buttons.filter(button=>button.visible).map(button=>button.objectName),["visitAskMic","visitClose"])
             compare(item("Close").text,"Return to computer")
             if (data.tag==="groupMuted") root.active=false
             else keyClick(Qt.Key_Back)
@@ -347,6 +347,54 @@ Item {
             compare(service.exits,1)
             compare(service.actions,[])
             verify(!link.requested && !display.picture && !link.micState && !link.cameraState)
+        }
+        function test_groupMic_data() {
+            return ["Back","stop","cancel","focus","already muted"].map(tag=>({tag}))
+        }
+        function test_groupMic(data) {
+            display.link=link
+            const muted=data.tag==="already muted"
+            show(muted ? "groupMuted" : "groupLiveVideo")
+            link.requested=true
+            verify(!item("AskMic").visible)
+            link.receiving=true
+            keyClick(Qt.Key_Down)
+            if (!muted) keyClick(Qt.Key_Down)
+            focused("AskMic")
+            keyPress(Qt.Key_Return)
+            compare(link.micState,"waiting")
+            link.micState="compare"
+            if (!muted) {
+                verify(!item("ConfirmMic").visible)
+                verify(!item("Status").Accessible.name.includes(link.micDigits))
+                service.stage="groupMutedVideo"
+            }
+            keyRelease(Qt.Key_Return)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(link.micState,"compare")
+            const status=item("Status").Accessible.name
+            verify(status.includes(link.micDigits) && status.includes("group") && status.includes("headphones"))
+            verify(!item("AskCamera").visible && !item("Mute").visible)
+            if (data.tag!=="cancel") {
+                keyClick(Qt.Key_Down)
+                focused("ConfirmMic")
+                keyClick(Qt.Key_Select)
+                compare(link.micState,"live")
+                verify(findChild(display.background,"visitMicLive").visible)
+                verify(item("Status").Accessible.name.includes("group can hear this room"))
+                verify(!item("AskCamera").visible && !item("ConfirmMic").visible)
+            }
+            if (data.tag==="stop") {
+                keyClick(Qt.Key_Down)
+                focused("MuteTV")
+                keyClick(Qt.Key_Return)
+            } else if (data.tag==="focus") notice.open()
+            else keyClick(Qt.Key_Back)
+            tryCompare(display,"visible",false)
+            compare(service.exits,1)
+            compare(service.actions,[])
+            verify(!link.requested && !link.micState && !link.cameraState)
         }
         function test_groupHeldInput() {
             display.link=link

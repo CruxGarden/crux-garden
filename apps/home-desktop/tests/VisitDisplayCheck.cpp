@@ -51,7 +51,7 @@ int main(int argc,char **argv) {
     CHECK(!screen.receiving());
     screen.receive({{"id",third},{"state","idle"}},false);
     CHECK(!screen.linked());
-    // Group playback must be requested and never grants TV input.
+    // The TV cannot request a group mic before playback or a camera at all.
     screen.start("192.168.1.20:45678");
     const auto groupLink=last.value("id");
     screen.receive({{"id",groupLink},{"state","compare"},{"code","12345678"}},false);
@@ -59,11 +59,12 @@ int main(int argc,char **argv) {
     CHECK(screen.linked() && !screen.requested());
     screen.watch();
     CHECK(screen.requested() && !screen.receiving() && last.value("action")=="watch");
+    screen.requestMic();
+    CHECK(screen.micState().isEmpty() && last.value("action")=="watch");
     auto groupFrame=frame;
     groupFrame.insert("id",groupLink);
     groupFrame.insert("received",QDateTime::currentMSecsSinceEpoch());
     screen.receive(groupFrame,true,"groupLiveVideo");
-    screen.requestMic();
     screen.requestCamera();
     CHECK(screen.receiving() && screen.micState().isEmpty() && screen.cameraState().isEmpty());
     CHECK(last.value("action")=="watch");
