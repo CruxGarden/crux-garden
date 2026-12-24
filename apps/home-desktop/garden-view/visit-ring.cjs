@@ -1,0 +1,166 @@
+// A bounded, owner-initiated wait for one saved person. No peer addresses,
+// SDP, labels or media in this exchange. The existing family meeting server
+// only pairs two opaque requests, so an operator cannot authorize a visit.
+'use strict';
+const {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  randomBytes,
+  sign,
+  verify,
+} = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const nonce = () => randomBytes(16).toString('hex');
+const valid = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{32}$/.test(value);
+
+function rings(post, active, idle) {
+  const pending = new Map();
+  function discard(id) {
+    clearTimeout(pending.get(id)?.timer);
+    pending.delete(id);
+  }
+  async function ring(item, input, disconnected) {
+    const { id, action, review } = input;
+    const deciding = ['accept', 'decline', 'dismiss'].includes(action);
+    const caller = action === 'ask';
+    if (
+      deciding
+        ? Object.keys(input).length !== 4 || !valid(review)
+        : Object.keys(input).length !== 3 || (!caller && action !== 'wait')
+    )
+      return [400];
+    if (active.has(id)) return [409];
+    const current = pending.get(id);
+    if (deciding && (!current || review !== current.review)) return [410];
+    if (current) {
+      if (!deciding) return [409];
+      discard(id);
+      if (action === 'dismiss') return [200, { dismissed: true }];
+      if (Date.now() >= current.expires || performance.now() >= current.until)
+        return [410];
+    }
+    const controller = new AbortController();
+    active.set(id, controller);
+    const keys = [item.own.x, item.peer].sort();
+    const side = keys[0] === item.own.x ? 0 : 1;
+    const requester = caller ? side : 1 - side;
+    const waiting = action === 'wait';
+    const limit = waiting ? 300000 : deciding ? 10000 : 90000;
+    const until = Date.now() + limit;
+    const signal = AbortSignal.any([
+      disconnected,
+      controller.signal,
+      AbortSignal.timeout(limit),
+    ]);
+    function checkLive() {
+      signal.throwIfAborted();
+      if (Date.now() >= until) throw Error();
+    }
+    let attempt = current?.attempt ?? '';
+    async function send(phase, data, allowIdle = false) {
+      checkLive();
+      const room = createHash('sha256')
+        .update(
+          JSON.stringify(['visit-request-v1', keys, requester, phase, attempt]),
+        )
+        .digest('hex');
+      const result = await post(
+        room,
+        side,
+        data,
+        AbortSignal.any([signal, AbortSignal.timeout(50000)]),
+        allowIdle,
+      );
+      checkLive();
+      return result;
+    }
+    try {
+      // Only an ordinary empty wait can renew. Never retry a choice or an
+      // ambiguous network failure, and never spin on a rapid 408 response.
+      if (!deciding) {
+        while (true) {
+          const local = nonce();
+          const other = await send('hello', local, waiting);
+          if (other === idle && waiting) {
+            await delay(1000, undefined, { signal });
+            continue;
+          }
+          if (!valid(other) || other === local) throw Error();
+          attempt = side === 0 ? local + other : other + local;
+          break;
+        }
+      }
+      const privateKey = createPrivateKey({ key: item.own, format: 'jwk' });
+      const peerKey = createPublicKey({
+        key: { kty: 'OKP', crv: 'Ed25519', x: item.peer },
+        format: 'jwk',
+      });
+      function message(who, intent) {
+        return Buffer.from(
+          JSON.stringify([
+            'Crux Garden visit request v1',
+            keys,
+            requester,
+            attempt,
+            who,
+            intent,
+          ]),
+        );
+      }
+      async function prove(phase, intent, choices) {
+        const proof = sign(null, message(side, intent), privateKey).toString(
+          'base64url',
+        );
+        const data = await send(phase, proof);
+        if (typeof data !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(data))
+          throw Error();
+        const bytes = Buffer.from(data, 'base64url');
+        if (bytes.toString('base64url') !== data) throw Error();
+        const choice = choices.find((value) =>
+          verify(null, message(1 - side, value), peerKey, bytes),
+        );
+        if (!choice) throw Error();
+        return choice;
+      }
+      if (!deciding) {
+        await prove('intent', action, [caller ? 'wait' : 'ask']);
+        if (waiting) {
+          const review = nonce(),
+            expires = Math.min(until, Date.now() + 30000);
+          pending.set(id, {
+            review,
+            attempt,
+            expires,
+            until: performance.now() + 30000,
+            timer: setTimeout(
+              () => discard(id),
+              Math.max(0, expires - Date.now()),
+            ).unref(),
+          });
+          return [200, { review, expires }];
+        }
+      }
+      const decision = await prove(
+        'decision',
+        caller ? 'pending' : action,
+        caller ? ['accept', 'decline'] : ['pending'],
+      );
+      if (action === 'decline' || decision === 'decline')
+        return [200, { declined: true }];
+      // The requester must still be present after receiving the approval.
+      // Never exchange connection codes on an abandoned invitation.
+      await prove('receipt', 'received', ['received']);
+      checkLive();
+      return [200, { attempt, side }];
+    } catch {
+      controller.abort();
+      return [502];
+    } finally {
+      if (active.get(id) === controller) active.delete(id);
+    }
+  }
+  return { discard, ring, busy: (id) => pending.has(id) };
+}
+module.exports = { rings };

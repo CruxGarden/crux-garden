@@ -128,6 +128,55 @@ test('file offers require consent, bounded names and sizes, and complete bytes',
   );
 });
 
+test('a second offer waits for dismissal and fresh consent without replacing a download', async (t) => {
+  const page = await client(t);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const link = page.getByRole('link', { name: 'Download file' });
+  const first = { type: 'offer', id: 'aa'.repeat(18), name: 'one.txt', size: 1 };
+  const next = { ...first, id: 'bb'.repeat(18), name: 'two.txt' };
+  const extra = { ...first, id: 'cc'.repeat(18), name: 'three.txt' };
+  const packets = () => page.evaluate(() => channel.packets);
+  const bytes = () =>
+    link.evaluate(async (a) => [...new Uint8Array(await (await fetch(a.href)).arrayBuffer())]);
+  await page.evaluate((offer) => channel.receive(offer), first);
+  await button('Accept file').click();
+  await page.evaluate(([first, next]) => {
+    channel.receive(new Uint8Array([1]).buffer);
+    channel.receive({ type: 'finish', id: first.id });
+    channel.receive(next);
+  }, [first, next]);
+  const receipts = [
+    { type: 'accept', id: first.id },
+    { type: 'received', id: first.id },
+  ];
+  assert.deepEqual(await packets(), receipts);
+  await page.getByText(/two.txt.*Dismiss/).waitFor();
+  assert(await button('Accept file').isDisabled());
+  await page.evaluate(([next, extra]) => {
+    channel.receive(new Uint8Array([9]).buffer);
+    channel.receive({ type: 'finish', id: next.id });
+    channel.receive(extra);
+  }, [next, extra]);
+  receipts.push({ type: 'decline', id: extra.id });
+  assert.deepEqual(await packets(), receipts);
+  assert.equal(await link.getAttribute('download'), first.name);
+  assert.deepEqual(await bytes(), [1]);
+  await button('Dismiss').click();
+  assert.deepEqual(await packets(), receipts);
+  await button('Accept file').click();
+  await page.evaluate((id) => {
+    channel.receive(new Uint8Array([2]).buffer);
+    channel.receive({ type: 'finish', id });
+  }, next.id);
+  assert.equal(await link.getAttribute('download'), next.name);
+  assert.deepEqual(await bytes(), [2]);
+  assert.deepEqual(await packets(), [
+    ...receipts,
+    { type: 'accept', id: next.id },
+    { type: 'received', id: next.id },
+  ]);
+});
+
 for (const action of ['Space', 'mouse']) {
   test(`a replacement file cannot inherit a held ${action} press`, async (t) => {
     const page = await client(t);
@@ -300,6 +349,17 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
   });
   await page.getByText('Saving…').waitFor();
   assert(await button('Dismiss').isDisabled());
+  // Both sides can withdraw the next offer while this save is in flight.
+  const next = { type: 'offer', id: 'fa'.repeat(18), name: 'next.txt', size: 1 };
+  await page.evaluate((next) => channel.receive(next), next);
+  await button('Decline file').click();
+  await page.getByText('File declined.').waitFor();
+  await page.evaluate((next) => channel.receive(next), next);
+  await button('Decline file').waitFor();
+  await page.evaluate((id) => channel.receive({ type: 'cancel', id }), next.id);
+  await page.getByText('Sender cancelled.').waitFor();
+  assert.equal(await button('Accept file').count(), 0);
+  assert(await button('Dismiss').isDisabled());
   await page.evaluate(() => {
     pick('other', '4');
     release();
@@ -315,7 +375,7 @@ test('a received file cannot follow a stale folder review or retry an uncertain 
   ]);
   assert.deepEqual(
     await page.evaluate(() => channel.packets.map((p) => p.type)),
-    ['accept', 'received'],
+    ['accept', 'received', 'decline'],
   );
   await button('Dismiss').click();
 });

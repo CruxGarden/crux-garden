@@ -2,6 +2,10 @@
 
 ## TL;DR
 
+**December 24 · [Ask to visit](apps/home-desktop/README.md#ask-to-visit).** In the personal Home browser, a saved contact can now allow one request for up to five minutes. The other person asks, the recipient decides and both compare digits. The receiving panel stays open. A silent, optional browser alert omits names and messages. Both Homes need the same private family meeting server. A second file offer can wait while the recipient saves the first. Each file still needs approval.
+
+**TV and reminders.** Holding Return no longer scrolls the owner’s cancellation instructions off screen during a TV installation request. When registering Mac Calendar alerts on quit, Home rechecks each deadline after a pause and skips old or overlapping alerts.
+
 **December 24 · [Prepare a TV call](apps/home-desktop/README.md#show-a-call-on-a-connected-tv).** During a verified return visit, the owner can open a one-call window on an extended desktop before calling. Use a remote or standard controller to request audio or video, ask for an audio-only answer or decline. Only the private browser can approve placing or answering the call. This uses the computer’s devices. No contact list, chat or files appear on the TV. A standalone OS call from the couch and an actual visit over two internet connections remain open.
 
 **Other fixes.** A failed game launch now remembers the title by ID through **Try again**. A hidden Home window keeps the Calendar retry if the previous read started before the deadline. The [three-person trial](tools/home-runtime/family-room/return.test.mjs) dismisses rejoin votes and camera choices as soon as their route fails, even if recovery stalls. Installed group calls and alerts with Home closed remain open.
@@ -1736,6 +1740,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · [One request per wait](docs/adr/0114-garden-visits.md#decision).** A saved person can ask to visit while the receiving owner waits. Tested the personal browser flow with separate local services and temporary profiles. It preserves private confirmation, chat, separate call permission and approved relay choice. No incoming requests while closed. AC-garden-visits-2 and AC-garden-visits-3 remain open for independent household and living-room use. Group calling remains an isolated trial.
 
 **December 24 · [One-call TV requests](apps/home-web/src/CallScreen.tsx).** The personal Home client can now take a call request from a connected display after saved-contact verification. Owner approval and audio or video selection apply once. Keep AC-garden-visits-2 open for two independent TVs and the full controller journey. Keep AC-garden-visits-3 open for real households. The isolated group trial now cancels a pending return as soon as the approved route fails.
 

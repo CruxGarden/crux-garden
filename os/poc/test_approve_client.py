@@ -153,7 +153,10 @@ class OfferTests(unittest.TestCase):
     @contextmanager
     def owner_listener(self):
         tv = SimpleNamespace(pw_uid=UID, pw_gid=UID)
-        with patch.object(approval.pwd, 'getpwnam', return_value=tv), \
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        with os.fdopen(slave) as console, patch.object(approval.sys, 'stdin', console), \
+                patch.object(approval.pwd, 'getpwnam', return_value=tv), \
                 patch.object(approval, 'DIRECTORY') as directory, \
                 patch.object(approval.os, 'open', return_value=42), \
                 patch.object(approval.os, 'fstat', return_value=SimpleNamespace(st_uid=0, st_mode=0o750)), \
@@ -164,8 +167,38 @@ class OfferTests(unittest.TestCase):
                 patch.object(approval.socket, 'SO_PEERCRED', 17, create=True), \
                 patch.object(approval.secrets, 'token_hex', return_value=TOKEN.decode()), \
                 redirect_stdout(io.StringIO()) as screen:
-            yield SimpleNamespace(listener=socket.return_value.__enter__.return_value, close=close,
-                                  socket=socket.return_value, path=directory / 'offer', lock=lock, screen=screen)
+            yield SimpleNamespace(master=master, slave=slave, listener=socket.return_value.__enter__.return_value,
+                                  close=close, socket=socket.return_value, path=directory / 'offer', lock=lock, screen=screen)
+
+    def test_owner_handoff_keeps_instructions_visible_and_discards_queued_input(self):
+        for interrupt in (False, True):
+            with self.subTest(interrupt=interrupt), self.owner_listener() as owner:
+                original = termios.tcgetattr(owner.slave)
+                original[3] |= termios.ECHONL
+                termios.tcsetattr(owner.slave, termios.TCSANOW, original)
+
+                def accept():
+                    # A held Return can scroll the whole handoff away. A pasted
+                    # line must not reach a shell after the helper exits either.
+                    os.write(owner.master, b'\r' * 12 + b'exit\r')
+                    self.assertTrue(select.select([owner.slave], [], [], 1)[0])
+                    self.assertFalse(select.select([owner.master], [], [], 0)[0])
+                    self.assertTrue(termios.tcgetattr(owner.slave)[3] & termios.ISIG)
+                    if interrupt:
+                        raise KeyboardInterrupt()
+                    return Peer(INSTALL), None
+
+                owner.listener.accept.side_effect = accept
+                if interrupt:
+                    with self.assertRaises(KeyboardInterrupt), ExitStack() as lifetime:
+                        approval.offer('jellyfin', Mock(), lifetime)
+                else:
+                    with ExitStack() as lifetime:
+                        self.assertIsNotNone(approval.offer('jellyfin', Mock(), lifetime))
+                        # The accepted transaction is still running.
+                        self.assertFalse(termios.tcgetattr(owner.slave)[3] & (termios.ECHO | termios.ECHONL))
+                self.assertEqual(termios.tcgetattr(owner.slave), original)
+                self.assertFalse(select.select([owner.slave], [], [], 0)[0])
 
     def test_listener_setup_uses_only_time_left_after_consent(self):
         status, install = Peer(b'STATUS\n'), Peer(INSTALL)

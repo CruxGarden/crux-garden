@@ -20,6 +20,8 @@ signals:
 @interface CalendarCenter : NSObject
 @property BOOL grant;
 @property NSUInteger removals;
+@property qint64 now;
+@property qint64 resumeAt;
 @property (strong) NSMutableArray<UNNotificationRequest *> *requests;
 @property (strong) NSArray<NSString *> *cancelled;
 @end
@@ -31,6 +33,7 @@ signals:
 - (void)addNotificationRequest:(UNNotificationRequest *)request
          withCompletionHandler:(void (^)(NSError *))reply {
     [self.requests addObject:request];
+    if (self.resumeAt) self.now=self.resumeAt;
     reply(nil);
 }
 - (void)removePendingNotificationRequestsWithIdentifiers:(NSArray<NSString *> *)identifiers {
@@ -40,6 +43,9 @@ signals:
 @end
 
 static CalendarCenter *fixture;
+qint64 registrationSecond() {
+    return fixture.now ? fixture.now : QDateTime::currentSecsSinceEpoch();
+}
 UNUserNotificationCenter *alertCenter() {
     return (UNUserNotificationCenter *)fixture;
 }
@@ -113,6 +119,11 @@ int main(int argc,char **argv) {
                 // On a quick quit before Calendar takes ownership, a just-due
                 // slot may already have fired. Never replay it.
                 alerts.schedule({crossed},false,crossed-1);
+                // The previous plan still owns this second when it passes
+                // between preparing the replacement and retiring old slots.
+                fixture.now=stamp;
+                alerts.schedule({stamp},false);
+                fixture.now=0;
                 if (fixture.requests.count!=2 || fixture.removals!=2) return app.exit(17);
                 alerts.connectOwner(owner);
                 owner.setReady(true);
@@ -130,10 +141,39 @@ int main(int argc,char **argv) {
                     imminent.content.sound || imminent.content.userInfo.count) return app.exit(19);
                 alerts.schedule({crossed-30},false,crossed-31);
                 if (fixture.requests.count!=3) return app.exit(20);
+
+                // Sleep during the first submission. Never submit it again.
+                // A wake at +22 is exactly 15 seconds after +7. A deadline
+                // one second older must expire, even if a wake was deferred.
+                for (const int offset : {6,7,21}) {
+                    [fixture.requests removeAllObjects];
+                    fixture.now=stamp-10;
+                    fixture.resumeAt=stamp+20;
+                    QJsonArray deadlines{stamp,stamp+offset};
+                    if (offset==21) deadlines.append(stamp+22);
+                    deadlines.append(stamp+30);
+                    const bool sound=offset==7;
+                    alerts.schedule(deadlines,sound);
+                    const QList<qint64> expected=offset==6 ? QList<qint64>{stamp,stamp+30}
+                                                           : QList<qint64>{stamp,stamp+22,stamp+30};
+                    if (fixture.requests.count!=NSUInteger(expected.size())) return app.exit(22);
+                    for (int i=0;i<expected.size();++i) {
+                        auto request=fixture.requests[i];
+                        auto trigger=(UNCalendarNotificationTrigger *)request.trigger;
+                        if (trigger.nextTriggerDate.timeIntervalSince1970!=expected[i] ||
+                            ![request.identifier isEqual:fixture.cancelled[i]] ||
+                            trigger.repeats || (request.content.sound!=nil)!=sound ||
+                            request.content.userInfo.count || ![request.content.title isEqual:@"Crux Garden"] ||
+                            ![request.content.body isEqual:@"A timer or reminder is due."]) return app.exit(23);
+                    }
+                }
+                [fixture.requests removeAllObjects];
+                fixture.now=0;
+                fixture.resumeAt=0;
                 alerts.toggle();
             } else if (phase==2 && alerts.state()=="off") {
                 alerts.schedule(times,false);
-                app.exit(fixture.requests.count==3 ? 0 : 6);
+                app.exit(fixture.requests.count==0 ? 0 : 6);
             } else app.exit(7);
         });
         QTimer::singleShot(0,&alerts,&QuitAlerts::toggle);

@@ -13,6 +13,8 @@ import {
 import { PeerFiles, type FileDestination } from './PeerFiles';
 import {
   ContactSession,
+  VisitRequest,
+  type Arrival,
   MeetingSetup,
   SaveContact,
   VisitContacts,
@@ -78,6 +80,8 @@ export function Visit({
   const [event, set] = useState<VisitEvent | { state: 'choose' | 'history' }>({
     state: 'choose',
   });
+  const [removing, setRemoving] = useState(false);
+  const [requesting, setRequesting] = useState(false);
   const [input, change] = useState('');
   // Invitation codes must never appear as a message or a recovered draft.
   const [draft, setDraft] = useState('');
@@ -130,7 +134,7 @@ export function Visit({
     acknowledge(0);
     set({ state: 'choose' });
   }
-  function start(code?: string, meeting = false) {
+  function relaySelection() {
     let relay: RTCIceServer | undefined;
     if (useRelay) {
       const urls = relayUrls(url.current?.value.trim() || '');
@@ -142,10 +146,15 @@ export function Visit({
           value: 'Enter a TURN address, user and password from your own relay.',
         });
         enableRelay(false);
-        return;
+        return null;
       }
       relay = { urls, username, credential };
     }
+    return relay;
+  }
+  function start(code?: string, meeting = false, arrival?: Arrival) {
+    const relay = relaySelection();
+    if (relay === null) return;
     enableRelay(false);
     announce('');
     showRoute('');
@@ -166,7 +175,7 @@ export function Visit({
         relay,
         announce,
         (typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
-          ? new ContactSession(token, selected, setContactState)
+          ? new ContactSession(token, selected, setContactState, arrival)
           : undefined,
       );
       peer.current = active;
@@ -242,99 +251,118 @@ export function Visit({
       </div>
       {first && (
         <>
-          <p>
-            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
-              ? 'Talk, call or send a file between two Homes. Either person can save text on their own Home.'
-              : 'TV test · Camera and microphone are simulated. Use test messages only.'}
-          </p>
-          <p>
-            Exchange codes privately with someone you trust. They can include
-            network addresses. No access to your Garden is granted.
-          </p>
-          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
-            token &&
-            (selected ? (
+          <div hidden={requesting}>
+            <p>
+              {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) && token
+                ? 'Talk, call or send a file between two Homes. Either person can save text on their own Home.'
+                : 'TV test · Camera and microphone are simulated. Use test messages only.'}
+            </p>
+            <p>
+              Exchange codes privately with someone you trust. They can include
+              network addresses. No access to your Garden is granted.
+            </p>
+            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+              token &&
+              (selected ? (
+                <>
+                  <p>
+                    Visiting <bdi>{selected.name}</bdi>. Ask them to choose you
+                    in Saved contacts.
+                  </p>
+                  <button onClick={() => select(undefined)}>
+                    Clear selection
+                  </button>
+                  <MeetingSetup
+                    key={selected.id}
+                    token={token}
+                    contact={selected}
+                    update={select}
+                    removing={setRemoving}
+                  />
+                </>
+              ) : (
+                <VisitContacts token={token} select={select} />
+              ))}
+            <details>
+              <summary>Family relay</summary>
+              <p>
+                For separate households, Home can try a relay you run or trust.
+                Enabling it contacts that server even if a direct route wins.
+                The server can see network addresses. For plain TURN, Home tries
+                UDP and TCP on that server unless you specify one. Secure TURN
+                stays on TLS.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={useRelay}
+                  onChange={(e) => enableRelay(e.target.checked)}
+                />
+                Allow a relay for this visit
+              </label>
+              {useRelay && (
+                <>
+                  <label>
+                    Relay address
+                    <input
+                      ref={url}
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="turns:relay.example.org:443"
+                      maxLength={300}
+                    />
+                  </label>
+                  <label>
+                    Relay user
+                    <input ref={user} autoComplete="off" maxLength={256} />
+                  </label>
+                  <label>
+                    Relay password
+                    <input
+                      ref={password}
+                      type="password"
+                      autoComplete="off"
+                      maxLength={512}
+                    />
+                  </label>
+                </>
+              )}
+            </details>
+            {selected?.meeting && !removing && !code && (
               <>
                 <p>
-                  Visiting <bdi>{selected.name}</bdi>. Ask them to choose you in
-                  Saved contacts.
+                  Choose Meet now on both Homes within 45 seconds.{' '}
+                  <bdi>{selected.meeting}</bdi> can see connection codes and
+                  network addresses. Use only a server your family trusts.
                 </p>
-                <button onClick={() => select(undefined)}>
-                  Clear selection
+                <button
+                  className="primary"
+                  onClick={() => start(undefined, true)}
+                >
+                  Meet now
                 </button>
-                <MeetingSetup
-                  key={selected.id}
-                  token={token}
-                  contact={selected}
-                  update={select}
-                />
-              </>
-            ) : (
-              <VisitContacts token={token} select={select} />
-            ))}
-          <details>
-            <summary>Family relay</summary>
-            <p>
-              For separate households, Home can try a relay you run or trust.
-              Enabling it contacts that server even if a direct route wins. The
-              server can see network addresses. For plain TURN, Home tries UDP
-              and TCP on that server unless you specify one. Secure TURN stays
-              on TLS.
-            </p>
-            <label>
-              <input
-                type="checkbox"
-                checked={useRelay}
-                onChange={(e) => enableRelay(e.target.checked)}
-              />
-              Allow a relay for this visit
-            </label>
-            {useRelay && (
-              <>
-                <label>
-                  Relay address
-                  <input
-                    ref={url}
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="turns:relay.example.org:443"
-                    maxLength={300}
-                  />
-                </label>
-                <label>
-                  Relay user
-                  <input ref={user} autoComplete="off" maxLength={256} />
-                </label>
-                <label>
-                  Relay password
-                  <input
-                    ref={password}
-                    type="password"
-                    autoComplete="off"
-                    maxLength={512}
-                  />
-                </label>
               </>
             )}
-          </details>
-          {selected?.meeting && !code && (
-            <>
-              <p>
-                Choose Meet now on both Homes within 45 seconds.{' '}
-                <bdi>{selected.meeting}</bdi> can see connection codes and
-                network addresses. Use only a server your family trusts.
-              </p>
-              <button
-                className="primary"
-                onClick={() => start(undefined, true)}
-              >
-                Meet now
-              </button>
-            </>
+          </div>
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+            selected?.meeting &&
+            !removing &&
+            token &&
+            !code && (
+              <VisitRequest
+                key={selected.id}
+                token={token}
+                contact={selected}
+                busy={setRequesting}
+                canStart={() => relaySelection() !== null}
+                connect={(arrival) => start(undefined, true, arrival)}
+              />
+            )}
+          {!requesting && (
+            <button className="primary" onClick={() => start()}>
+              Create invitation
+            </button>
           )}
-          <button className="primary" onClick={() => start()}>
-            Create invitation
-          </button>
         </>
       )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
@@ -386,7 +414,7 @@ export function Visit({
             )}
         </>
       )}
-      {(first || event.state === 'invite') && (
+      {!requesting && (first || event.state === 'invite') && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -423,7 +451,8 @@ export function Visit({
       )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
         token &&
-        first && (
+        first &&
+        !requesting && (
           <button onClick={() => set({ state: 'history' })}>
             Saved conversations
           </button>
@@ -431,7 +460,7 @@ export function Visit({
       {event.state === 'meeting' && (
         <>
           <p role="status">
-            Waiting for <bdi>{selected?.name}</bdi> to choose Meet now…
+            Exchanging connection codes with <bdi>{selected?.name}</bdi>…
           </p>
           <button onClick={startOver}>Cancel meeting</button>
         </>

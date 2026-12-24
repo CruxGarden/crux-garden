@@ -41,21 +41,26 @@ struct QuitSchedule {
     QList<qint64> wakeups;
 };
 
-// The exported deadlines were still pending when Home closed the owner.
-// Leave at least one full second to register an OS wakeup. Merge collisions
-// but keep the original seconds for Fedora's stale check after sleep.
+// Leave at least one full second to register an OS wakeup. The 15-second
+// freshness window starts at the original deadline, even after a pause.
+inline qint64 quitWakeup(qint64 at,qint64 now) {
+    const auto wake=qMax(at,now+2);
+    return wake-at<=15 ? wake : 0;
+}
+
+// Merge collisions but keep the original deadlines for freshness checks.
 inline QuitSchedule prepareQuitSchedule(const QJsonArray &seconds,qint64 requested,qint64 now) {
     QuitSchedule plan;
-    const auto earliest=now+2;
     // A clock rollback can put the shutdown cutoff in the future.
     // Match the owner's fallback and keep deadlines after the new time.
     qint64 last=qMin(requested,now);
     for (const auto value:seconds) {
         const auto at=value.toInteger();
-        if (at<=last || at<earliest-15 || at>253402300799LL) continue;
+        if (at<=last || at>253402300799LL) continue;
+        const auto wake=quitWakeup(at,now);
+        if (!wake) continue;
         last=at;
         plan.deadlines.append(at);
-        const auto wake=qMax(at,earliest);
         if (plan.wakeups.isEmpty() || plan.wakeups.last()!=wake) plan.wakeups.append(wake);
     }
     return plan;

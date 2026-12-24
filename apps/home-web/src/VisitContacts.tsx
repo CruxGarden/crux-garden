@@ -8,12 +8,7 @@ export type Contact = {
 };
 type Card = { id: string; card: string };
 export type ContactState =
-  | 'offered'
-  | 'pending'
-  | 'saved'
-  | 'duplicate'
-  | 'failed'
-  | 'expired';
+  'offered' | 'pending' | 'saved' | 'duplicate' | 'failed' | 'expired';
 
 async function request<T>(
   token: string,
@@ -45,6 +40,7 @@ export class ContactSession {
     private token: string,
     readonly selected: Contact | undefined,
     private change: (s: ContactState) => void,
+    private arrival?: Arrival,
   ) {}
   private invitation: string | null = null;
   private exchangeAbort = new AbortController();
@@ -68,6 +64,12 @@ export class ContactSession {
     );
   }
   async meet() {
+    if (this.arrival) {
+      this.attempt = this.arrival.attempt;
+      if (this.arrival.side === 1)
+        return (await this.exchange('offer', '')).data;
+      return undefined;
+    }
     const local = crypto.randomUUID().replaceAll('-', '');
     const { side, data } = await this.exchange('ready', local);
     this.attempt = side === 0 ? local + data : data + local;
@@ -181,6 +183,222 @@ export class ContactSession {
   }
 }
 
+export type Arrival = { attempt: string; side: 0 | 1 };
+type Review = { review: string; expires: number };
+type Choice = 'ask' | 'wait' | 'accept' | 'decline';
+
+// This is a private owner action. Wait for one particular contact, only
+// while the panel is open. Do not construct a peer or gather routes yet.
+export function VisitRequest({
+  token,
+  contact,
+  busy,
+  connect,
+  canStart,
+}: {
+  token: string;
+  contact: Contact;
+  busy: (active: boolean) => void;
+  connect: (arrival: Arrival) => void;
+  canStart: () => boolean;
+}) {
+  const current = useRef<AbortController | null>(null);
+  const [phase, change] = useState<Choice>();
+  const pending = useRef<Review | undefined>(undefined);
+  const [notify, alerts] = useState(false);
+  async function alertOnce() {
+    const listening = current.current;
+    try {
+      const permission =
+        Notification.permission === 'default'
+          ? await Notification.requestPermission()
+          : Notification.permission;
+      if (
+        listening &&
+        listening === current.current &&
+        permission === 'granted'
+      ) {
+        alerts(true);
+        tell('');
+        return;
+      }
+    } catch {
+      /* Some webviews cannot request notification access. */
+    }
+    if (listening && listening === current.current)
+      tell('Alerts unavailable. Keep this window in view.');
+  }
+  const [review, show] = useState<Review>();
+  const [notice, tell] = useState('');
+  const [seconds, tick] = useState(0);
+  function stop(message: string) {
+    pending.current = undefined;
+    alerts(false);
+    current.current?.abort();
+    current.current = null;
+    change(undefined);
+    show(undefined);
+    busy(false);
+    tell(message);
+  }
+  useEffect(
+    () => () => {
+      current.current?.abort();
+      busy(false);
+      // Release this exact review locally without sending another signal.
+      const review = pending.current?.review;
+      if (review)
+        void request(token, {
+          op: 'ring',
+          id: contact.id,
+          setup: contact.setup,
+          action: 'dismiss',
+          review,
+        }).catch(() => {});
+    },
+    [token, contact.id, contact.setup, busy],
+  );
+  useEffect(() => {
+    if (!review) return;
+    let alert: Notification | undefined;
+    function clearAlert() {
+      alert?.close();
+      alert = undefined;
+    }
+    if (
+      notify &&
+      Date.now() < review.expires &&
+      (document.hidden || !document.hasFocus())
+    ) {
+      try {
+        alert = new Notification('Crux Garden', {
+          body: 'A visit request is waiting.',
+          silent: true,
+        });
+        alert.onclick = () => {
+          window.focus();
+          clearAlert();
+        };
+        window.addEventListener('focus', clearAlert);
+      } catch {
+        /* Review remains available in the private browser. */
+      }
+    }
+    const check = () => {
+      if (pending.current !== review) return;
+      const remaining = Math.ceil((review.expires - Date.now()) / 1000);
+      if (remaining <= 0) stop('Visit request expired.');
+      else tick(remaining);
+    };
+    check();
+    const timer = window.setInterval(check, 500);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', clearAlert);
+      clearAlert();
+    };
+  }, [review, notify]);
+  async function choose(action: Choice) {
+    if (
+      current.current ||
+      pending.current !== review ||
+      (!review && !canStart())
+    )
+      return;
+    pending.current = undefined;
+    if (review && Date.now() >= review.expires)
+      return stop('Visit request expired.');
+    const controller = new AbortController();
+    current.current = controller;
+    busy(true);
+    change(action);
+    show(undefined);
+    tell('');
+    try {
+      const result = await request<Review | Arrival | { declined: true }>(
+        token,
+        {
+          op: 'ring',
+          id: contact.id,
+          setup: contact.setup,
+          action,
+          review: review?.review,
+        },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if ('review' in result) {
+        current.current = null;
+        pending.current = result;
+        tick(Math.max(0, Math.ceil((result.expires - Date.now()) / 1000)));
+        show(result);
+      } else if ('declined' in result) {
+        stop('Visit declined.');
+      } else {
+        stop('');
+        connect(result);
+      }
+    } catch {
+      if (!controller.signal.aborted)
+        stop('No visit started. Try again or exchange codes privately.');
+    }
+  }
+  if (review)
+    return (
+      <>
+        <p role="alert">
+          <bdi>{contact.name}</bdi> would like to visit. Accept to exchange
+          connection codes through <bdi>{contact.meeting}</bdi>, then compare
+          numbers. Microphone and camera stay off.
+        </p>
+        <p role="timer">{seconds} seconds left</p>
+        <button autoFocus onClick={() => void choose('decline')}>
+          Decline visit
+        </button>
+        <button onClick={() => void choose('accept')}>Accept visit</button>
+      </>
+    );
+  if (phase)
+    return (
+      <>
+        <p role="status">
+          {phase === 'wait'
+            ? 'Waiting up to five minutes for '
+            : phase === 'ask'
+              ? 'Asking '
+              : 'Replying to '}
+          <bdi>{contact.name}</bdi>…
+        </p>
+        {phase === 'wait' &&
+          typeof Notification !== 'undefined' &&
+          (notify ? (
+            <button onClick={() => alerts(false)}>Turn off alert</button>
+          ) : (
+            <button onClick={() => void alertOnce()}>
+              Alert me in the background
+            </button>
+          ))}
+        {notice && <p role="status">{notice}</p>}
+        <button autoFocus onClick={() => stop('Request stopped.')}>
+          Cancel request
+        </button>
+      </>
+    );
+  return (
+    <>
+      <p>
+        Or allow one request from <bdi>{contact.name}</bdi> for five minutes.
+        Keep this window open. The other person chooses Ask to visit. Both
+        actions contact <bdi>{contact.meeting}</bdi>, which can see network
+        addresses and timing.
+      </p>
+      <button onClick={() => void choose('wait')}>Allow one request</button>
+      <button onClick={() => void choose('ask')}>Ask to visit</button>
+      {notice && <p role="status">{notice}</p>}
+    </>
+  );
+}
+
 type FamilyFile = { origin: string; token: string };
 
 async function readFamilyFile(file: File): Promise<FamilyFile> {
@@ -209,9 +427,11 @@ export function MeetingSetup({
   token,
   contact,
   update,
+  removing,
 }: {
   token: string;
   contact: Contact;
+  removing: (active: boolean) => void;
   update: (c: Contact) => void;
 }) {
   const [open, show] = useState(false);
@@ -257,6 +477,7 @@ export function MeetingSetup({
     )
       return;
     wait(true);
+    if (setup) removing(true);
     try {
       const result = await request<Pick<Contact, 'meeting' | 'setup'>>(
         token,
@@ -273,6 +494,7 @@ export function MeetingSetup({
         'Could not update Meet now. Reopen Saved contacts to check this Home.',
       );
     } finally {
+      if (setup) removing(false);
       wait(false);
     }
   }
@@ -307,8 +529,8 @@ export function MeetingSetup({
                 Use <bdi>{candidate.origin}</bdi> for visits with{' '}
                 <bdi>{name}</bdi>? Check the address with your family first. The
                 operator can see connection codes, network addresses and when
-                you meet. Home only contacts the server when you choose Meet
-                now.
+                you meet. Meet now, Ask to visit and Allow one request each
+                contact this server.
               </p>
               <button disabled={busy} onClick={() => void save()}>
                 Use this server

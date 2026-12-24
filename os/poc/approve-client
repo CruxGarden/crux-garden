@@ -178,6 +178,15 @@ def offer(key, recheck, lifetime):
             listener.listen(4)
             if boottime() >= deadline:
                 return None
+            # There are no more owner prompts. Keep a held Return from
+            # scrolling away the handoff, leave Ctrl+C enabled and discard
+            # queued lines before returning to a possible login shell.
+            console = sys.stdin.fileno()
+            original = termios.tcgetattr(console)
+            lifetime.callback(termios.tcsetattr, console, termios.TCSAFLUSH, original)
+            quiet = original.copy()
+            quiet[3] &= ~(termios.ECHO | termios.ECHONL)
+            termios.tcsetattr(console, termios.TCSAFLUSH, quiet)
             handoff = show_handoff(key)
             peer = serve(listener, tv.pw_uid, key, recheck, deadline, handoff)
             if peer is not None:

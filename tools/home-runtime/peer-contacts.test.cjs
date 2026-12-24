@@ -273,6 +273,18 @@ test(
       await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
       return { p, home, trace };
     }
+    async function checkRelay(p) {
+      const actual = await p.evaluate(async () => {
+        const stats = await window.pc.getStats();
+        const transport = [...stats.values()].find(
+          (s) => s.selectedCandidatePairId,
+        );
+        const pair = stats.get(transport.selectedCandidatePairId);
+        const local = stats.get(pair.localCandidateId);
+        return [local.candidateType, local.relayProtocol];
+      });
+      assert.deepEqual(actual, ['relay', split ? 'tcp' : 'udp']);
+    }
     const labels = ['Fern away', 'Rowan at home'];
     const attempts = relay
       ? ['first', 'return', 'meet']
@@ -450,16 +462,7 @@ test(
           );
         }
         if (returning && relay) {
-          const actual = await p.evaluate(async () => {
-            const stats = await window.pc.getStats();
-            const transport = [...stats.values()].find(
-              (s) => s.selectedCandidatePairId,
-            );
-            const pair = stats.get(transport.selectedCandidatePairId);
-            const local = stats.get(pair.localCandidateId);
-            return [local.candidateType, local.relayProtocol];
-          });
-          assert.deepEqual(actual, ['relay', split ? 'tcp' : 'udp']);
+          await checkRelay(p);
         }
         if (returning)
           await p
@@ -542,7 +545,29 @@ test(
             await button(p, 'Meet now').waitFor();
             if (!i) {
               p.once('dialog', (d) => d.accept());
+              // No requests via this server while removal is in flight.
+              await p.evaluate(() => {
+                const send = window.fetch;
+                window.fetch = async (...args) => {
+                  const result = await send(...args);
+                  if (args[1]?.body?.includes?.('removeMeeting')) {
+                    window.fetch = send;
+                    await new Promise((resolve) => {
+                      window.finishRemoval = resolve;
+                    });
+                  }
+                  return result;
+                };
+              });
               await button(p, 'Remove Meet now').click();
+              await p.waitForFunction(() => !!window.finishRemoval);
+              for (const name of [
+                'Allow one request',
+                'Ask to visit',
+                'Meet now',
+              ])
+                assert.equal(await button(p, name).count(), 0);
+              await p.evaluate(() => window.finishRemoval());
               await button(p, 'Set up Meet now').click();
               assert.equal(await button(p, 'Meet now').count(), 0);
               await choose({ origin, token });
@@ -612,13 +637,22 @@ test(
               throw Error('Missing TV action ' + label);
             };
             const idle = async () => {
-              for (const p of [a, b])
-                assert.equal(
+              for (const p of [a, b]) {
+                // stop() must be immediate. Chromium can briefly retain the
+                // ended track until replaceTrack(null) completes.
+                assert.ok(
                   await p.evaluate(() =>
-                    window.pc.getSenders().some((s) => s.track),
+                    window.pc
+                      .getSenders()
+                      .every((s) => !s.track || s.track.readyState === 'ended'),
                   ),
-                  false,
                 );
+                await p.waitForFunction(
+                  () => window.pc.getSenders().every((s) => !s.track),
+                  undefined,
+                  { timeout: 2000 },
+                );
+              }
             };
             let tv = await prepare();
             // Script a standard controller on the secondary display only.
@@ -938,6 +972,110 @@ test(
           );
           assert.equal(requests, relay ? 6 : 7);
           await button(a, 'Leave visit').click();
+          // The recipient can allow one verified request without racing
+          // Meet now. No new WebRTC endpoint until a private decision.
+          {
+            await b.keyboard.press('Escape');
+            for (const [i, p] of [a, b].entries()) {
+              await p
+                .getByRole('button', { name: 'Visit', exact: true })
+                .click();
+              await button(p, 'Saved contacts').click();
+              await button(p, labels[i]).click();
+              await p.evaluate(() => {
+                window.pc = undefined;
+              });
+              if (relay) {
+                await p.getByText('Family relay', { exact: true }).click();
+                await p.getByLabel('Allow a relay for this visit').check();
+                await p.getByLabel('Relay address').fill('turn:' + relay);
+                await p.getByLabel('Relay user').fill('visit');
+                await p
+                  .getByLabel('Relay password')
+                  .fill(process.env.CG_VISIT_FIXTURE_PASS);
+              }
+            }
+            // No native notifications or permission UI in this exercise.
+            await b.evaluate(() => {
+              window.alerts = [];
+              window.prompts = 0;
+              window.Notification = class {
+                static permission = 'default';
+                static async requestPermission() {
+                  window.prompts++;
+                  return 'granted';
+                }
+                constructor(title, settings) {
+                  this.entry = { title, settings, closed: false };
+                  window.alerts.push(this.entry);
+                }
+                close() {
+                  this.entry.closed = true;
+                }
+              };
+              document.hasFocus = () => false;
+            });
+            await button(b, 'Allow one request').click();
+            await button(b, 'Alert me in the background').click();
+            await button(b, 'Turn off alert').waitFor();
+            await button(a, 'Ask to visit').click();
+            await button(b, 'Decline visit').waitFor();
+            await b.waitForFunction(() => window.alerts.length === 1);
+            assert.deepEqual(await b.evaluate(() => window.alerts), [
+              {
+                title: 'Crux Garden',
+                settings: { body: 'A visit request is waiting.', silent: true },
+                closed: false,
+              },
+            ]);
+            for (const p of [a, b]) {
+              assert.equal(await p.evaluate(() => !!window.pc), false);
+              assert.equal(await p.getByRole('log').count(), 0);
+            }
+            assert.ok(
+              await button(b, 'Decline visit').evaluate(
+                (el) => document.activeElement === el,
+              ),
+            );
+            await button(b, 'Decline visit').click();
+            await a.getByText('Visit declined.').waitFor();
+            await b.waitForFunction(() => window.alerts[0].closed);
+            for (const p of [a, b])
+              assert.equal(await p.evaluate(() => !!window.pc), false);
+            await button(b, 'Allow one request').click();
+            await button(a, 'Ask to visit').click();
+            await button(b, 'Accept visit').click();
+            assert.deepEqual(
+              await b.evaluate(() => [window.alerts.length, window.prompts]),
+              [1, 1],
+            );
+            for (const p of [a, b])
+              await button(p, 'Numbers match').waitFor({ timeout: 32000 });
+            assert.equal(
+              await a.locator('.visit-number').innerText(),
+              await b.locator('.visit-number').innerText(),
+            );
+            for (const p of [a, b]) await button(p, 'Numbers match').click();
+            for (const p of [a, b]) {
+              await button(p, 'Video call').waitFor();
+              assert.equal(
+                await p.evaluate(() =>
+                  window.pc.getSenders().some((s) => s.track),
+                ),
+                false,
+              );
+            }
+            if (relay) for (const p of [a, b]) await checkRelay(p);
+            await b
+              .getByLabel('Visit message', { exact: true })
+              .fill('Thank you for visiting');
+            await button(b, 'Send').click();
+            await a
+              .getByRole('log')
+              .getByText('Thank you for visiting')
+              .waitFor();
+            await button(a, 'Leave visit').click();
+          }
           await a.getByRole('button', { name: 'Visit', exact: true }).click();
           await button(a, 'Saved contacts').click();
           a.once('dialog', (d) => d.accept());
@@ -1082,6 +1220,11 @@ test(
     for (const mode of ['demo', 'device']) {
       const blocked = await start(mode, { meetingFile, [mode]: true });
       assert.equal((await blocked.request(ready)).status, 403);
+      assert.equal(
+        (await blocked.request({ op: 'ring', id: x.id, action: 'wait' }))
+          .status,
+        403,
+      );
     }
     const a = await start('untrusted', { meetingFile });
     assert.deepEqual(await a.api(list), {
@@ -1179,6 +1322,12 @@ test(
     assert.ok(!fs.existsSync(file));
     const fresh = await b.api(attach);
     assert.notEqual(fresh.setup, config.setup);
+    for (const action of ['ask', 'wait'])
+      assert.equal(
+        (await b.request({ op: 'ring', id, action, setup: config.setup }))
+          .status,
+        409,
+      );
     assert.equal((await b.request(remove)).status, 409);
     assert.equal((await b.request(stale)).status, 409);
     await b.close();
@@ -1248,3 +1397,104 @@ test('the operator can issue a private server file once and serve without reveal
     assert.throws(() => configureMeeting(['--serve', file]));
   }
 });
+
+test(
+  'one ring needs a current review and withdrawal cancels the pending visit',
+  { timeout: 15000 },
+  async (t) => {
+    const { meetingFile, server } = await family(t, 700);
+    const start = setup(t);
+    const a = await start('a', { meetingFile }),
+      b = await start('b', { meetingFile });
+    const x = await a.api({ op: 'offer', name: 'Fern' }),
+      y = await b.api({ op: 'offer', name: 'Elm' });
+    await a.api({ op: 'save', id: x.id, card: y.card });
+    await b.api({ op: 'save', id: y.id, card: x.card });
+    const ask = { op: 'ring', id: x.id, action: 'ask' };
+    const wait = { op: 'ring', id: y.id, action: 'wait' };
+    const decide = (review, action = 'accept') => ({ ...wait, review, action });
+    const wire = [];
+    server.on('request', (req) =>
+      req.on('data', (chunk) => wire.push(chunk.toString())),
+    );
+    assert.equal((await b.request(decide('0'.repeat(32)))).status, 410);
+    assert.equal(
+      (await a.request({ ...ask, origin: 'https://invalid.example' })).status,
+      400,
+    );
+    assert.equal(wire.length, 0);
+    // A normal empty wait renews without a second click.
+    const renewed = new Promise((resolve) =>
+      server.once('request', () => server.once('request', resolve)),
+    );
+    const listening = b.api(wait);
+    await renewed;
+    const asking = a.api(ask);
+    const first = await listening;
+    assert.deepEqual(Object.keys(first).sort(), ['expires', 'review']);
+    assert.equal((await b.request(wait)).status, 409);
+    assert.equal((await b.request(decide('0'.repeat(32)))).status, 410);
+    assert.deepEqual(await b.api(decide(first.review, 'decline')), {
+      declined: true,
+    });
+    assert.deepEqual(await asking, { declined: true });
+    const next = a.api(ask);
+    const second = await b.api(wait);
+    assert.notEqual(first.review, second.review);
+    assert.equal((await b.request(decide(first.review))).status, 410);
+    const allowed = await b.api(decide(second.review));
+    const agreed = await next;
+    assert.equal(allowed.side, 1 - agreed.side);
+    assert.equal(allowed.attempt, agreed.attempt);
+    assert.match(allowed.attempt, /^[a-f0-9]{64}$/);
+    assert.equal((await b.request(decide(second.review))).status, 410);
+    for (const value of [
+      x.card,
+      y.card,
+      '"Fern"',
+      '"Elm"',
+      x.id,
+      y.id,
+      'crux-return-1.',
+    ])
+      assert.ok(!wire.join('').includes(value));
+    // A family server cannot create a review by substituting bogus intent.
+    const corrupt = (_, res) => {
+      const end = res.end;
+      res.end = function (body, ...rest) {
+        if (typeof body === 'string')
+          body = body.replace(/[a-zA-Z0-9_-]{86}/g, 'A'.repeat(86));
+        return end.call(this, body, ...rest);
+      };
+    };
+    server.on('request', corrupt);
+    const invalid = await Promise.all([a.request(ask), b.request(wait)]);
+    server.off('request', corrupt);
+    assert.deepEqual(
+      invalid.map((r) => r.status),
+      [502, 502],
+    );
+    // Simulate waking after the deadline before the cleanup timer runs.
+    const late = a.request(ask);
+    const expired = await b.api(wait);
+    const clock = t.mock.method(Date, 'now', () => expired.expires + 1);
+    try {
+      assert.equal((await b.request(decide(expired.review))).status, 410);
+    } finally {
+      clock.mock.restore();
+    }
+    assert.equal((await late).status, 502);
+    const abandoned = a.request(ask);
+    const offered = await b.api(wait);
+    assert.deepEqual(await b.api(decide(offered.review, 'dismiss')), {
+      dismissed: true,
+    });
+    assert.equal((await b.request(decide(offered.review))).status, 410);
+    assert.equal((await abandoned).status, 502);
+    const pending = a.request(ask);
+    const last = await b.api(wait);
+    await b.api({ op: 'forget', id: y.id });
+    assert.equal((await b.request(decide(last.review))).status, 404);
+    assert.equal((await pending).status, 502);
+  },
+);

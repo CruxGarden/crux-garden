@@ -355,6 +355,13 @@ test(
       assert.equal(await copies(b), 0);
       await button(b, 'Save to Files').click();
       await b.getByRole('dialog').getByText('Library', { exact: true }).waitFor();
+      // A new offer must not replace the first download or its save review.
+      const followUp = { ...file, name: 'next.bin', buffer: Buffer.from('next') };
+      await a.getByText('File delivered.').waitFor();
+      await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await button(b, 'Accept file').waitFor();
+      assert(await button(b, 'Accept file').isDisabled());
+      await a.getByText('Waiting for acceptance · next.bin').waitFor();
       // Simulate paused background polling across the first import. The
       // second review must refresh the folder even after the visitor leaves.
       await b.evaluate(() =>
@@ -374,6 +381,12 @@ test(
       });
       assert.ifError(exported.error);
       assert(fs.readFileSync(destination).equals(payload));
+      await button(b, 'Dismiss').click();
+      await button(b, 'Accept file').click();
+      await a.getByText('File delivered.').waitFor();
+      const nextDownload = b.waitForEvent('download');
+      await b.getByRole('link', { name: 'Download file' }).click();
+      assert(fs.readFileSync(await (await nextDownload).path()).equals(followUp.buffer));
       await button(b, 'Dismiss').click();
       // The receiving Home can now offer the saved original back without
       // exporting a copy or sharing a folder. Browsing is local to that Home.
@@ -506,6 +519,9 @@ test(
       });
       await button(b, 'Accept file').click();
       await button(b, 'Save to Files').waitFor();
+      await a.getByText('File delivered.').waitFor();
+      await a.getByLabel('Send file', { exact: true }).setInputFiles(followUp);
+      await button(b, 'Decline file').waitFor();
       // Lose a receipt right before the recipient leaves. The sender must
       // know delivery is uncertain, even though text actually arrived.
       await a.evaluate(() => {
@@ -522,6 +538,8 @@ test(
       await button(a, 'Leave visit').click();
       await button(b, 'Start over').waitFor();
       await b.getByText(/didn’t confirm every message/).waitFor();
+      assert.equal(await button(b, 'Accept file').count(), 0);
+      assert.equal(await button(b, 'Decline file').count(), 0);
       const log = b.getByRole('log', { name: 'Visit messages' });
       assert.equal(await log.getByText('See you soon').count(), 1);
       assert.equal(await log.getByText(/Delivery unknown/).count(), 1);

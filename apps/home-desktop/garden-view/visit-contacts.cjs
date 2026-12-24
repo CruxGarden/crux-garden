@@ -204,13 +204,13 @@ function visitContacts(directory, profile, meeting) {
       removeConnection(id);
       return [200, { ok: true }];
     }
-    if (op === 'exchange' && disconnected) {
+    if ((op === 'exchange' || op === 'ring') && disconnected) {
       // A stale tab may never redirect codes to a newly chosen server.
       const local = connection(id);
       const { setup, ...request } = input;
       if (local?.setup !== setup) return [409];
       const target = meeting ?? local?.server;
-      return target ? target.exchange(item, request, disconnected) : [400];
+      return target ? target[op](item, request, disconnected) : [400];
     }
     if (op === 'forget' && fields === 2) {
       meeting?.cancel(id);

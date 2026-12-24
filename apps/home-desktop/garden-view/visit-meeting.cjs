@@ -46,7 +46,35 @@ function createMeeting(origin, token) {
     )
       return;
     const active = new Map();
+    const idle = Symbol('idle');
+    async function post(room, side, data, signal, allowIdle = false) {
+      const response = await fetch(origin + '/v1/meet', {
+        method: 'POST',
+        redirect: 'error',
+        signal,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ room, side, data }),
+      });
+      if (allowIdle && response.status === 408) {
+        await response.body?.cancel();
+        return idle;
+      }
+      if (!response.ok || !response.body) throw Error();
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of response.body) {
+        if ((bytes += chunk.length) > 66000) throw Error();
+        chunks.push(chunk);
+      }
+      signal.throwIfAborted();
+      return JSON.parse(Buffer.concat(chunks)).data;
+    }
+    const requests = require('./visit-ring.cjs').rings(post, active, idle);
     function cancel(id) {
+      requests.discard(id);
       active.get(id)?.abort();
       active.delete(id);
     }
@@ -67,7 +95,7 @@ function createMeeting(origin, token) {
             (sending ? !validCode(data) : data !== ''))
       )
         return [400];
-      if (active.has(id)) return [409];
+      if (active.has(id) || requests.busy(id)) return [409];
       const controller = new AbortController();
       active.set(id, controller);
       const signal = AbortSignal.any([
@@ -81,25 +109,7 @@ function createMeeting(origin, token) {
         const room = createHash('sha256')
           .update(JSON.stringify([keys, phase, attempt]))
           .digest('hex');
-        const response = await fetch(origin + '/v1/meet', {
-          method: 'POST',
-          redirect: 'error',
-          signal,
-          headers: {
-            Authorization: 'Bearer ' + token,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ room, side, data }),
-        });
-        if (!response.ok || !response.body) throw Error();
-        const chunks = [];
-        let bytes = 0;
-        for await (const chunk of response.body) {
-          if ((bytes += chunk.length) > 66000) throw Error();
-          chunks.push(chunk);
-        }
-        signal.throwIfAborted();
-        const other = JSON.parse(Buffer.concat(chunks)).data;
+        const other = await post(room, side, data, signal);
         if (
           typeof other !== 'string' ||
           (start
@@ -117,7 +127,7 @@ function createMeeting(origin, token) {
         if (active.get(id) === controller) active.delete(id);
       }
     }
-    return { origin, exchange, cancel };
+    return { origin, exchange, cancel, ring: requests.ring };
   } catch {
     return;
   }

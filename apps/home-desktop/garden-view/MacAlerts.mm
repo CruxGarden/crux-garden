@@ -6,7 +6,11 @@
 
 #ifdef HOME_TEST_ALERT_CENTER
 extern UNUserNotificationCenter *alertCenter();
+extern qint64 registrationSecond();
 #else
+static qint64 registrationSecond() {
+    return QDateTime::currentSecsSinceEpoch();
+}
 static UNUserNotificationCenter *alertCenter() {
     return [UNUserNotificationCenter currentNotificationCenter];
 }
@@ -54,8 +58,11 @@ void QuitAlerts::toggle() {
 void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
     // A clean export may arrive before the first successful Calendar read.
     // Clear leftover slots even when this shorter plan has no deadlines.
+    const bool alreadyReclaimed=reclaimed;
     calendarReady();
     if (plan.wakeups.isEmpty()) return;
+    // During a quick relaunch the old slots may have fired before removal.
+    qint64 coveredThrough=alreadyReclaimed ? 0 : registrationSecond();
     auto calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
     calendar.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
     auto center=alertCenter();
@@ -65,7 +72,14 @@ void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
     if (sound) content.sound=[UNNotificationSound defaultSound];
     auto group=dispatch_group_create();
     int index=0;
-    for (const auto stamp : plan.wakeups) {
+    for (const auto value : plan.deadlines) {
+        const auto at=value.toInteger();
+        if (at<=coveredThrough) continue;
+        // Registration can pause across sleep. Recheck each unsent deadline
+        // using its original second and never retry an earlier submission.
+        const auto stamp=quitWakeup(at,registrationSecond());
+        if (!stamp) continue;
+        coveredThrough=stamp;
         auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
         auto parts=[calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay|
             NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:date];

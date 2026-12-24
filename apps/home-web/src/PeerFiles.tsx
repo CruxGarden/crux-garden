@@ -27,7 +27,12 @@ type Offer = { id: string; name: string; size: number };
 type Incoming = Offer & {
   chunks?: ArrayBuffer[];
   offset: number;
-  url?: string;
+};
+type Download = {
+  id: string;
+  file: File;
+  url: string;
+  dismiss: () => void;
 };
 type Outgoing = {
   id: string;
@@ -42,7 +47,6 @@ type Row = {
   cancel?: () => void;
   accept?: () => void;
   confirming?: boolean;
-  download?: { file: File; url: string; dismiss: () => void };
 };
 
 export type FileDestination = {
@@ -57,7 +61,7 @@ function ReceivedFile({
   download,
   destination,
 }: {
-  download: NonNullable<Row['download']>;
+  download: Download;
   destination?: FileDestination;
 }) {
   const [review, setReview] = useState<FileDestination>();
@@ -184,10 +188,14 @@ export function PeerFiles({
   const [picking, pick] = useState(false);
   const [out, showOut] = useState<Row>();
   const [received, showIn] = useState<Row>();
+  const [download, showDownload] = useState<Download>();
 
   useLayoutEffect(() => {
     let outgoing: Outgoing | undefined;
     let incoming: Incoming | undefined;
+    // A completed download can coexist with one offer's metadata. Until
+    // dismissal, the new offer can be declined but cannot receive bytes.
+    let completed: Download | undefined;
     let offerNumber = 0;
     let sendTimer: number, receiveTimer: number;
     channel.binaryType = 'arraybuffer';
@@ -196,6 +204,7 @@ export function PeerFiles({
     pick(false);
     showOut(undefined);
     showIn(undefined);
+    showDownload(undefined);
 
     function endSend(text: string) {
       clearTimeout(sendTimer);
@@ -211,7 +220,7 @@ export function PeerFiles({
       pick(false);
       setOpen(false);
       if (outgoing) endSend('File transfer interrupted.');
-      if (incoming && !incoming.url) endReceipt('File transfer interrupted.');
+      if (incoming) endReceipt('File transfer interrupted.');
     }
     function control(type: string, id: string, file?: File) {
       try {
@@ -234,7 +243,7 @@ export function PeerFiles({
       control('cancel', item.id);
     }
     function cancelReceipt(item: Incoming, text = 'Receipt cancelled.') {
-      if (incoming !== item || item.url) return;
+      if (incoming !== item) return;
       endReceipt(text);
       control(item.chunks ? 'stop' : 'decline', item.id);
     }
@@ -348,7 +357,12 @@ export function PeerFiles({
         return;
       const { type, id, name, size } = packet;
       if (type === 'offer') {
-        if (incoming || size === undefined || !valid(name, size)) {
+        if (
+          incoming ||
+          completed?.id === id ||
+          size === undefined ||
+          !valid(name, size)
+        ) {
           control('decline', id);
           return;
         }
@@ -360,14 +374,14 @@ export function PeerFiles({
           offerKey: ++offerNumber,
           text: name + ' · ' + size.toLocaleString() + ' bytes',
           accept: () => {
-            if (incoming !== offer || offer.chunks || offer.url) return;
+            if (completed || incoming !== offer || offer.chunks) return;
             offer.chunks = [];
             receiving(offer);
             control('accept', id);
           },
           cancel: () => cancelReceipt(offer, 'File declined.'),
         });
-      } else if (type === 'cancel' && item?.id === id && !item.url) {
+      } else if (type === 'cancel' && item?.id === id) {
         endReceipt('Sender cancelled.');
       } else if (type === 'finish' && item?.id === id && item.chunks) {
         if (item.offset !== item.size) {
@@ -376,29 +390,31 @@ export function PeerFiles({
         }
         clearTimeout(receiveTimer);
         let file: File;
+        let url: string;
         try {
           file = new File(item.chunks, item.name, {
             type: 'application/octet-stream',
           });
-          item.url = URL.createObjectURL(file);
+          url = URL.createObjectURL(file);
         } catch {
           cancelReceipt(item, 'Couldn’t prepare download.');
           return;
         }
         item.chunks = undefined;
-        showIn({
-          text: item.name,
-          download: {
-            url: item.url,
-            file,
-            dismiss() {
-              if (incoming !== item || !item.url) return;
-              URL.revokeObjectURL(item.url);
-              incoming = undefined;
-              showIn(undefined);
-            },
+        incoming = undefined;
+        showIn(undefined);
+        completed = {
+          id,
+          file,
+          url,
+          dismiss() {
+            if (completed?.url !== url) return;
+            URL.revokeObjectURL(url);
+            completed = undefined;
+            showDownload(undefined);
           },
-        });
+        };
+        showDownload(completed);
         control('received', id);
       } else if (outgoing?.id === id) {
         const send = outgoing;
@@ -432,14 +448,13 @@ export function PeerFiles({
       channel.removeEventListener('error', closed);
       clearTimeout(sendTimer);
       clearTimeout(receiveTimer);
-      if (incoming?.url) URL.revokeObjectURL(incoming.url);
-      else if (incoming) control('stop', incoming.id);
+      if (completed) URL.revokeObjectURL(completed.url);
+      if (incoming) control('stop', incoming.id);
       if (outgoing && outgoing.phase !== 'sent') control('cancel', outgoing.id);
       outgoing = incoming = undefined;
     };
   }, [channel]);
 
-  const download = received?.download;
   if (ended && !download) return null;
   return (
     <div className="peer-files">
@@ -484,11 +499,26 @@ export function PeerFiles({
           )}
         </div>
       )}
-      {received && (
+      {download && (
+        <div key={download.url}>
+          <span role="status">{download.file.name}</span>
+          <ReceivedFile download={download} destination={destination} />
+        </div>
+      )}
+      {!ended && received && (
         <div key={received.offerKey}>
-          <span role="status">{received.text}</span>
+          <span role="status">
+            {received.text}
+            {received.accept &&
+              download &&
+              ' · Dismiss the previous file before accepting this one.'}
+          </span>
           {received.accept && (
-            <button type="button" onClick={received.accept}>
+            <button
+              type="button"
+              disabled={!!download}
+              onClick={received.accept}
+            >
               Accept file
             </button>
           )}
@@ -496,13 +526,6 @@ export function PeerFiles({
             <button type="button" onClick={received.cancel}>
               {received.accept ? 'Decline file' : 'Cancel receipt'}
             </button>
-          )}
-          {download && (
-            <ReceivedFile
-              key={download.url}
-              download={download}
-              destination={destination}
-            />
           )}
         </div>
       )}

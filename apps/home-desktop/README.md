@@ -40,6 +40,8 @@ To share something already in your Library, use **Choose from Files** during the
 
 To keep an incoming file on your Home, open a writable folder in **Files** before starting **Visit**. Choose **Accept file**, then **Save to Files**. Home checks that the folder is still available. Check the name and folder and choose **Save file**. If you’re unsure whether it saved, check Files before importing another copy. Anyone with access to that folder may see the copy. For a browser download instead, choose **Download file**. If the other person disconnects, a completed file stays available until you dismiss it, start over or close the visit. A partial transfer needs a new offer.
 
+If another file arrives while you’re saving the first, you can see its name and size. Save or download the first, choose **Dismiss**, then choose **Accept file** for the next one. You can decline the next offer at any time. Each file needs its own approval.
+
 When both Homes support it, choose **Audio only** on an incoming video call to talk without opening either camera. In the isolated TV test, the remote starts on **Decline**. Press Up once for **Audio only**, twice for **Answer with video**. During video, **Pause video** temporarily hides your picture. **Switch to audio** releases both cameras and keeps each microphone as it was. To use video again, end the call and start a new one.
 
 If a camera disconnects during video and both Homes support switching to audio, the call continues with both cameras off. Muted microphones stay muted. Losing a microphone ends the call.
@@ -81,11 +83,22 @@ After a first visit, two saved contacts can skip copying codes if both personal 
 
 The server can see connection codes, network addresses and when the same pair meets. **Remove Meet now** clears this contact’s server setting on this computer. Forgetting the contact clears it too. Neither action disconnects an established visit or revokes copies of the file. If a computer uses a server configured at launch, ask the operator to change it.
 
-If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. There’s no background ringing.
+If you don’t see **Meet now**, check that you selected a contact, the invitation field is empty and this Home has a meeting server configured. A meeting server introduces two Homes. You might still need a TURN relay for the connection. For a longer wait, use **Allow one request** below.
+
+### Ask to visit
+
+If you’ve [set up Meet now](#meet-now) together, you can take turns instead of clicking at the same time.
+
+1. Both people open **Visit → Saved contacts**, choose each other and check the server address. Choose **Family relay** separately if needed.
+2. On the receiving Home, choose **Allow one request**. Leave the panel open for up to five minutes. **Alert me in the background** optionally shows a silent browser alert if you switch windows. It omits names and messages.
+3. On the other Home, choose **Ask to visit**. The recipient has up to 30 seconds to **Accept visit** or **Decline visit**. The request ends when the wait expires. Close the panel to stop waiting.
+4. Compare the eight digits on both screens and choose **Numbers match** to start chatting. Accepting a visit leaves the microphone and camera off. Each file or call needs another choice.
+
+Both buttons contact the family server. Its operator can see network addresses and timing. Home only sends connection codes for this request after acceptance. There’s no always-on listener. If the request expires or either browser sleeps, start again.
 
 ### Try two different networks
 
-Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. You cannot ring a saved contact from installed Home yet.
+Use two computers running the personal Home preview. For example, put one on home Wi-Fi and the other on a phone hotspot with Wi-Fi disconnected on the phone. Use a test file and agree on a private way to exchange the codes. This is a manual trial. A saved person must allow a request in advance. A closed Home or standalone TV cannot receive it.
 
 1. Try the steps above with **Family relay** off. If both screens show **Connected · Direct**, check messages, a small file and a call. This can fail when routers block a direct path.
 2. If you have a reachable TURN server that your family runs or trusts, open **Family relay** on each computer before creating or joining a fresh invitation. Enable it for this visit. Each person enters their own server address, user and password locally. Never send a Home address bar, relay password or screenshot of a code to a public channel.
