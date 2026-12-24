@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { openScreen, type Display } from './CallScreen';
+import { GroupScreen } from './GroupScreen';
 import { Playback } from './PeerCall';
 import type { GroupCalls, CallView } from './groupCalls';
 
@@ -42,6 +44,16 @@ export function GroupCallPanel({
   names: string[];
   relay: boolean;
 }) {
+  const [lease, setLease] = useState<{ display: Display; expires: number }>();
+  const [blocked, report] = useState(false);
+  function open() {
+    try {
+      setLease({ display: openScreen(), expires: Date.now() + 60000 });
+      report(false);
+    } catch {
+      report(true);
+    }
+  }
   const first = useRef<HTMLButtonElement>(null);
   const section = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -68,41 +80,57 @@ export function GroupCallPanel({
   );
   return (
     <section className="group-call" ref={section} aria-label="Group call">
-      {!view ? (
+      {lease && (
+        <GroupScreen
+          calls={calls}
+          seat={seat}
+          view={view}
+          lease={lease}
+          dismiss={() => setLease(undefined)}
+        />
+      )}
+      {!view || view.phase === 'invite' ? (
         <>
-          {notice && <p role="status">{notice}</p>}
-          {seat === 0 ? (
-            <>
-              {consent}
-              <button onClick={() => calls.invite(false)}>
-                Invite everyone · Microphone
-              </button>
-              <button onClick={() => calls.invite(true)}>
-                Invite everyone · Mic and camera
-              </button>
-            </>
+          {view ? (
+            <p role="status">
+              {names[0]} invited everyone to{' '}
+              {view.video ? 'a video' : 'an audio'} call.
+            </p>
           ) : (
-            <p>The organizer can invite everyone to a call.</p>
+            notice && <p role="status">{notice}</p>
           )}
-        </>
-      ) : view.phase === 'invite' ? (
-        <>
-          <p role="status">
-            {names[0]} invited everyone to {view.video ? 'a video' : 'an audio'}{' '}
-            call.
-          </p>
-          {consent}
-          <button ref={first} onClick={() => calls.end()}>
-            Decline call
-          </button>
-          <button onClick={() => calls.answer(false)}>
-            Join with microphone
-          </button>
-          {view.video && (
-            <button onClick={() => calls.answer(true)}>
-              Join with mic and camera
+          {view || seat === 0
+            ? consent
+            : !lease && <p>The organizer can invite everyone to a call.</p>}
+          {view && (
+            <button ref={first} onClick={() => calls.end()}>
+              Decline call
             </button>
           )}
+          {!lease &&
+            (view ? (
+              <>
+                <button onClick={() => calls.answer(false)}>
+                  Join with microphone
+                </button>
+                {view.video && (
+                  <button onClick={() => calls.answer(true)}>
+                    Join with mic and camera
+                  </button>
+                )}
+              </>
+            ) : (
+              seat === 0 && (
+                <>
+                  <button onClick={() => calls.invite(false)}>
+                    Invite everyone · Microphone
+                  </button>
+                  <button onClick={() => calls.invite(true)}>
+                    Invite everyone · Mic and camera
+                  </button>
+                </>
+              )
+            ))}
         </>
       ) : (
         <>
@@ -153,6 +181,21 @@ export function GroupCallPanel({
             })}
           </div>
         </>
+      )}
+      {!lease && (!view || view.phase === 'invite') && (
+        <details>
+          <summary>Second screen</summary>
+          <p>
+            Move the call window to an extended TV display. Audio plays on this
+            computer. Approve one call here within a minute.
+          </p>
+          <button type="button" onClick={open}>
+            Open group TV window
+          </button>
+          {blocked && (
+            <p role="alert">Allow pop-ups for this Home or continue here.</p>
+          )}
+        </details>
       )}
     </section>
   );

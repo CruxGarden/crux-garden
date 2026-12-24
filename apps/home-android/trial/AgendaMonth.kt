@@ -95,7 +95,7 @@ internal data class CalendarPoll(val delay: Long, val deadline: Long? = null) {
     }
 }
 
-internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long): CalendarPoll {
+internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long = now): CalendarPoll {
     var poll = CalendarPoll(Long.MAX_VALUE)
     for (at in pending) {
         if (at !in 0L..8_640_000_000_000_000L) continue // Outside Home’s date range.

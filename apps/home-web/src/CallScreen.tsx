@@ -72,7 +72,7 @@ type Controls = {
   end: () => void;
 };
 
-function Picture({ track }: { track: MediaStreamTrack }) {
+export function Picture({ track }: { track: MediaStreamTrack }) {
   const player = useRef<HTMLVideoElement>(null);
   const [blocked, flag] = useState(false);
   function play() {
@@ -99,7 +99,7 @@ function Picture({ track }: { track: MediaStreamTrack }) {
   );
 }
 
-function FullScreen({ surface }: { surface: HTMLElement }) {
+export function FullScreen({ surface }: { surface: HTMLElement }) {
   const doc = surface.ownerDocument;
   const [full, setFull] = useState(doc.fullscreenElement === surface);
   const [failed, report] = useState(false);
@@ -252,7 +252,7 @@ export function closeScreen(view?: Display) {
 
 // Listening, verification and the live call can use the same window.
 // Release input listeners between stages without closing the display.
-function useScreenControls(view: Display | undefined, end: () => void) {
+export function useScreenControls(view: Display | undefined, end: () => void) {
   const endRef = useRef(end);
   useLayoutEffect(() => {
     endRef.current = end;

@@ -2903,6 +2903,59 @@ Item {
             tryCompare(panel,"visible",false,500)
             tryCompare(sourceTile,"activeFocus",true)
         }
+        function test_tvScanWhileBrowsing_data() {
+            return [{tag:"Steam row"},
+                    {tag:"Heroic status",heroic:true,details:true},
+                    {tag:"Steam row under dialog",covered:true},
+                    {tag:"Heroic empty library",heroic:true,empty:true},
+                    {tag:"Steam moved after reply",lateMove:true},
+                    {tag:"Heroic refresh",heroic:true,refresh:true}]
+        }
+        function test_tvScanWhileBrowsing(data) {
+            const session=root.appHandoff
+            root.installed=data.empty ? [] : [{id:"1",title:"Oak",installed:true},{id:"2",title:"Fir",installed:true}]
+            tv()
+            panel.choose(data.heroic ? 2 : 3)
+            const row="companion_"+panel.client
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            if (data.refresh) {
+                keyClick(Qt.Key_Select)
+                focused("tvGames")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Back)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+            }
+            session.deferLibrary=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            keyClick(Qt.Key_Up)
+            focused("companionBack")
+            // A reply can arrive before or after returning to the launcher,
+            // including while a different dialog has the remote.
+            if (data.lateMove) session.finishLibrary()
+            keyClick(Qt.Key_Down)
+            if (data.details) keyClick(Qt.Key_Right)
+            if (data.covered) replyUnderDialog(()=>session.finishLibrary())
+            else if (!data.lateMove) session.finishLibrary()
+            wait(0)
+            const target=control(data.details ? "companionStatus" : row)
+            const retained=target.activeFocus
+            keyClick(Qt.Key_Select)
+            compare(session.launches,0)
+            compare(root.requests,data.refresh ? 2 : 1)
+            verify(retained)
+            if (data.details) keyClick(Qt.Key_Down)
+            focused("companionOpen")
+            keyClick(Qt.Key_Down)
+            focused(data.heroic ? "scanHeroic" : "scanSteam")
+            if (!data.empty) {
+                keyClick(Qt.Key_Down)
+                focused("tvGames")
+                compare(control("tvGames").currentIndex,data.refresh ? 1 : 0)
+            }
+        }
         function test_tvBackDuringLibraryCheck() {
             const session=root.appHandoff
             session.deferLibrary=true

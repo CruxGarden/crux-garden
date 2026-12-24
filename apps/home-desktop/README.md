@@ -118,6 +118,18 @@ Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the s
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
 
+### Group calls on a connected TV
+
+Use **Extend** in your computer’s display settings. Mirroring would show the private chat on the TV. Keep the personal Home window visible on your computer while connecting.
+
+1. In [group chat](#chat-as-a-group), expand **Second screen** and choose **Open group TV window**. Move just that window to the TV. You can do this before an invitation or while answering one.
+2. On the TV, use the arrows and OK to request audio or video. Guests can wait here for an invitation. The organizer can request a new call.
+3. On the computer, check the group, the route and the requested devices. Choose **Start** or **Join** for that choice within a minute. If the window expires, open it again. Grant device access on the computer.
+4. Other cameras appear on the TV. Sound plays once through your computer’s audio output. Select the TV as the audio output on the computer if needed.
+5. On the TV, use **Mute** or **Turn camera off**. Only the private computer can unmute. After approval, **Back** or closing the TV window ends that call for everyone. Chat stays on the computer.
+
+Each call needs a new window and approval. A separate browser linked for visit requests cannot show group video.
+
 ### Meet now
 
 After a first visit, two saved contacts can skip copying codes if both personal Homes use the same private [family meeting server](../../tools/parity/README.md#family-meeting-server). You can always exchange codes manually instead.

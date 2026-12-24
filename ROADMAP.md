@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Group calls on a connected TV](apps/home-desktop/README.md#group-calls-on-a-connected-tv).** The personal browser can open a call window on an extended display. A TV can request audio or video. Only the private computer can approve the devices for this call. Simulated displays passed. Also fixed delayed Steam and Heroic results moving focus, and both phones missing a deadline after a manual Calendar refresh timed out. Physical TV, closed-phone notifications and independent household networks remain open.
+
 **December 24 · [Group calls in Home](apps/home-desktop/README.md#call-the-group).** The personal browser can now move from group text into a microphone or video call and back to text. Three independent test Homes connected directly and via a family relay. Each person chose their own devices. Forwarding and host changes are still separate experiments. Physical TV and internet checks remain open. Fixed TV focus on return and duplicate Fedora alerts after a slow save.
 
 **December 24 · [Personal group chat](apps/home-desktop/README.md#chat-as-a-group).** Three temporary Homes exchanged messages directly and through an explicitly chosen family TURN relay. One guest saved, reopened and deleted a private transcript. Leave ends the chat for everyone. Fixed a TV focus trap during launcher checks and a missed short timer in a hidden browser tab.
@@ -1760,6 +1762,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 24 · AC-garden-visits-10.** [Group calls on an extended TV](docs/adr/0114-garden-visits.md#decision) now use a private owner decision and one call per window. Tested three isolated Homes, two TV windows, microphone-only participation in video, controller mute and Back, camera stop, interrupted setup and retained group chat. The private screen must stay visible during setup. Established calls survive a hidden tab. The independent TV request link still cannot approve or carry media.
+
+Next, reduce the private copying required to bring a trusted group back together. Keep each person's roster review, per-call media choice and network choice. Test the independent control path before integrating forwarding and host changes. Keep [TV navigation](docs/adr/0112-tv-clients.md#decision) and the [phone Calendar](docs/adr/0106-home-pairing.md#calendar-on-a-personal-phone) under regression checks. Full native visits, separate household networks and a controller-only physical walkthrough remain unverified.
 
 **December 24 · AC-garden-visits-9.** [Personal group calls](apps/home-desktop/README.md#call-the-group) use the chat’s existing membership and route. A separate invitation and individual media choices are required each time. Tested with three temporary Homes and synthetic cameras and microphones. Anyone can end the call and continue typing. Leaving chat clears the room. A [single-tab exercise](tools/home-runtime/peer-group-size.test.cjs) also covers four mixed participants and eight audio participants. This does not measure real upload capacity or TV performance.
 

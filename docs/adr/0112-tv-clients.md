@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 24 · Leaving a game scan.** A pending Steam or Heroic scan can finish after someone moves to Back, the launcher list or details. Wait for the status and library replies and move to the results only if the waiting view still has focus. Otherwise retain the current destination. Avoid directing the next OK to a game or another scan. See [controller coverage](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 24 · Return to a launcher check.** Remember when a person switched away while browsing the launcher list. If a check finishes in the background, keep focus on that choice on return. The first OK finds the appropriate control. A second deliberate action is needed to launch, retry or review an install. Preserve the existing return to the selected game after actual play. See the [controller tests](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 24 · Pending launcher checks.** Right, Select or Down from the last launcher can reach a read-only status while Home checks an app. Up reaches Back. A delayed reply must never turn a held OK into Open or Install. Move deliberately to the action after the result appears. See [controller regressions](../../apps/home-desktop/tests/tst_heroic.qml).

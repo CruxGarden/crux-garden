@@ -162,8 +162,8 @@ struct PairedCalendar: View {
     return try await filesDue.observingGrant { try await request(packet) }
   }
 
-  // A periodic list may still be in flight when a deadline arrives. Recover
-  // only after it crosses, within the same cancellable foreground task.
+  // A manual refresh can replace the scheduled check. Both list paths
+  // recover only after a known deadline crosses, while still in focus.
   private func readDeadline(_ deadline: Int64) async throws -> HomeAgenda? {
     func canRetry() -> Bool {
       let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -198,7 +198,7 @@ struct PairedCalendar: View {
       do {
         let started = Int64(Date().timeIntervalSince1970 * 1000)
         let response: HomeAgenda?
-        if quiet && !write, let deadline = nextDeadline?.at {
+        if !write, let deadline = nextDeadline?.at {
           response = try await readDeadline(deadline)
         } else {
           response = try await calendarRequest(packet)

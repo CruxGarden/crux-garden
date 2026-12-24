@@ -127,6 +127,12 @@ fun main() {
     check(calendarPoll(now + 1_000, listOf(deadlineAt, later), now + 1_000) == CalendarPoll(5_600, later))
 
     val timeout = java.net.SocketTimeoutException()
+    // Refresh at +1.6 seconds replaces the seven-second timer check.
+    val manual = calendarPoll(now + 1_600, listOf(now + 7_000))
+    check(!manual.mayRetry("list", timeout, now + 6_999))
+    check(manual.mayRetry("list", timeout, now + 8_000))
+    check(!manual.mayRetry("list", timeout, now + 8_000, emptyList()))
+    check(!calendarPoll(now + 1_600, emptyList()).mayRetry("list", timeout, now + 8_000))
     check(resumed.mayRetry("list", timeout, recheck))
     check(!resumed.mayRetry("list", timeout, elapsed + 15_001))
     check(!resumed.mayRetry("timer", timeout, recheck))

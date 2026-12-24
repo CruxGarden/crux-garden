@@ -2397,9 +2397,63 @@ test(
       await p.evaluate(() => {
         window.media = [];
       });
+    // A connected TV may request one call. The private Home approves
+    // the exact choice. The TV gets no session, text, aliases or codes.
+    const inspectTV = async (tv) => {
+      assert.ok(
+        await tv.evaluate(
+          () =>
+            !window.opener &&
+            !sessionStorage.getItem('home') &&
+            !location.hash &&
+            !document.querySelector('input,textarea,a,audio') &&
+            !/River|Tree|Sky|Private|Hello|Last line|unfinished|Evening chat|crux-chat|[0-9]{4}/i.test(
+              document.body.innerText,
+            ),
+        ),
+      );
+    };
+    const launchTV = async (p) => {
+      const details = panel(p).locator('details');
+      if (!(await details.evaluate((el) => el.open)))
+        await details.locator('summary').click();
+      const open = p.waitForEvent('popup', { timeout: 6000 });
+      await click(p, 'Open group TV window');
+      const tv = await open;
+      await tv.getByRole('status').waitFor({ timeout: 6000 });
+      await inspectTV(tv);
+      assert.ok(await p.evaluate(() => !!sessionStorage.getItem('home')));
+      return tv;
+    };
+    const closedTV = async (tv) => {
+      if (!tv.isClosed()) await tv.waitForEvent('close', { timeout: 6000 });
+    };
+    if (!relay) {
+      const expired = await launchTV(a);
+      await click(expired, 'Request audio');
+      await a.evaluate(() => {
+        window.normalNow = Date.now;
+        Date.now = () => window.normalNow() + 61000;
+      });
+      await click(a, 'Start audio on TV');
+      await a.evaluate(() => {
+        Date.now = window.normalNow;
+      });
+      await closedTV(expired);
+      assert.equal(await button(c, voice).count(), 0);
+    }
+    const refused = relay ? null : await launchTV(b);
     await click(a, inviteVideo);
-    await click(b, voice);
+    if (refused) {
+      await click(refused, 'Request video');
+      await button(b, 'Join video on TV').waitFor({ timeout: 6000 });
+      await inspectTV(refused);
+    } else await click(b, voice);
     await click(c, 'Decline call');
+    if (refused) {
+      await closedTV(refused);
+      assert.equal(await button(b, 'Join video on TV').count(), 0);
+    }
     for (const p of pages)
       await panel(p).getByText('Group call ended.').waitFor({ timeout: 5000 });
     assert.deepEqual(await counts(), noCapture);
@@ -2430,14 +2484,22 @@ test(
       window.delay = true;
     });
     await click(a, inviteAudio);
-    await click(b, voice);
+    const prompting = relay ? null : await launchTV(b);
+    if (prompting) {
+      await button(prompting, 'Request audio').waitFor({ timeout: 6000 });
+      assert.equal(await button(prompting, 'Request video').count(), 0);
+      await click(prompting, 'Request audio');
+      await click(b, 'Join audio on TV');
+    } else await click(b, voice);
     assert.equal(await button(c, camera).count(), 0);
     await click(c, voice);
     for (const p of pages)
       await p.waitForFunction(() => window.captures.length === 1, null, {
         timeout: 9000,
       });
-    await click(b, 'Cancel group call');
+    if (prompting) await prompting.close();
+    else await click(b, 'Cancel group call');
+    await panel(b).getByText('Group call ended.').waitFor({ timeout: 6000 });
     await b.evaluate(() => window.release());
     const released = async (p) =>
       p.waitForFunction(
@@ -2452,10 +2514,23 @@ test(
       await released(p);
       assert.equal(await p.evaluate(() => window.media.length), 0);
     }
-    await click(a, inviteVideo);
+    const hostTV = relay ? null : await launchTV(a);
+    if (hostTV) {
+      await click(hostTV, 'Request video');
+      assert.equal(await button(c, voice).count(), 0);
+      await click(a, 'Start video on TV');
+    } else await click(a, inviteVideo);
     await click(c, camera);
+    const guestTV = relay ? null : await launchTV(b);
+    if (guestTV) {
+      await click(guestTV, 'Request audio');
+      await button(b, 'Join audio on TV').waitFor({ timeout: 6000 });
+      await inspectTV(guestTV);
+      assert.equal(await button(b, 'Join video on TV').count(), 0);
+      assert.equal(await guestTV.locator('video').count(), 0);
+    }
     assert.deepEqual(await counts(), [1, 1, 1]);
-    await click(b, voice);
+    await click(b, guestTV ? 'Join audio on TV' : voice);
     async function connected() {
       for (const p of pages)
         await panel(p)
@@ -2518,6 +2593,56 @@ test(
             : ['host', 'host', 'none'],
         );
     }
+    const gallery = async (tv, count) => {
+      await tv.waitForFunction(
+        (n) => {
+          const videos = [...document.querySelectorAll('video')];
+          return (
+            videos.length === n &&
+            videos.every(
+              (v) =>
+                v.videoWidth > 0 &&
+                v.clientHeight > 0 &&
+                v.muted &&
+                !v.paused &&
+                v.srcObject.getAudioTracks().length === 0,
+            )
+          );
+        },
+        count,
+        { timeout: 10000 },
+      );
+      await inspectTV(tv);
+    };
+    if (guestTV && hostTV) {
+      await gallery(hostTV, 1);
+      await gallery(guestTV, 2);
+      await guestTV.evaluate(standardPad);
+      await guestTV.evaluate(async () => {
+        await window.hold(-1);
+        for (
+          let i = 0;
+          i < 8 && document.activeElement.innerText !== 'Mute';
+          i++
+        ) {
+          await window.hold(13);
+          await window.hold(-1);
+        }
+        if (document.activeElement.innerText !== 'Mute')
+          throw Error('TV focus missed mute');
+        await window.hold(0);
+        await window.hold(-1);
+      });
+      await button(b, 'Unmute microphone').waitFor({ timeout: 6000 });
+      assert.equal(await button(guestTV, 'Unmute').count(), 0);
+      assert.equal(await button(guestTV, 'Turn camera off').count(), 0);
+      assert.equal(
+        await b.evaluate(
+          () => window.captures.at(-1).getAudioTracks()[0].enabled,
+        ),
+        false,
+      );
+    }
     // Once the personal Home has approved media, exercise the actual
     // gamepad focus order. Keep pointer coverage in both relay runs.
     if (!relay) await c.evaluate(standardPad);
@@ -2565,12 +2690,31 @@ test(
         () => window.captures.at(-1).getAudioTracks()[0].enabled,
       ),
     );
-    if (relay) await click(b, 'End group call');
-    else await selectControl('End group call');
+    if (hostTV && guestTV) {
+      await gallery(hostTV, 0);
+      await gallery(guestTV, 1);
+      await click(hostTV, 'Turn camera off');
+      await gallery(guestTV, 0);
+      assert.equal(
+        await a.evaluate(
+          () => window.captures.at(-1).getVideoTracks()[0].readyState,
+        ),
+        'ended',
+      );
+      await guestTV.evaluate(() => {
+        void window.hold(1);
+      });
+      await Promise.all([closedTV(hostTV), closedTV(guestTV)]);
+    } else await click(b, 'End group call');
     for (const p of pages) {
       await released(p);
       assert.equal(await chatLog(p).locator(':scope > div').count(), 3);
     }
+    if (hostTV && guestTV)
+      t.diagnostic(
+        'VISIT_GROUP_TV ' +
+          JSON.stringify({ private: true, pictures: [1, 2], released: true }),
+      );
     // Even a call-shaped string is delivered as ordinary text, and
     // chat remains available on the original links after ending a call.
     const ordinary =

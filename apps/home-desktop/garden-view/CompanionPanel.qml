@@ -298,9 +298,11 @@ C.Popup {
     function focusAfterCheck(source) {
         const selection=client
         Qt.callLater(()=>{
-            if (panel.opened && panel.host.active && panel.client===selection &&
-                source?.focus && action.visible && action.enabled)
-                action.focus=true
+            if (!panel.opened || !panel.host.active || panel.client!==selection || !source?.focus) return
+            // The native scan emits libraryReady just after the ready status.
+            // Choose one target after both replies and any intervening D-pad move.
+            if (source===view && panel.listing && panel.tvReady) panel.focusGames()
+            else if (action.visible && action.enabled) action.focus=true
         })
     }
     onRunningChanged:followTVState()
@@ -364,7 +366,6 @@ C.Popup {
                 // A refresh may reorder installed games or remove the last
                 // selection. Never put OK on a different title as a fallback.
                 tvGames.currentIndex=selectedId ? panel.titles.findIndex(game=>game.id===selectedId) : 0
-                Qt.callLater(panel.focusGames)
             } else if (games.length) search.forceActiveFocus(Qt.TabFocusReason)
             else Qt.callLater(()=>panel.reveal(empty))
         }

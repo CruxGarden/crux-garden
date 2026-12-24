@@ -33,8 +33,9 @@ private actor FakeOwner {
   func deadlineRead(_ packet: [String: Any]) async throws -> HomeAgenda? {
     precondition(packet["op"] as? String == "list" && packet.count == 1)
     let now = Int64(Date().timeIntervalSince1970 * 1000)
-    let crossing = CommandLine.arguments.contains("--crossed-poll")
-    let seconds = crossing ? 18 : 4
+    let manual = CommandLine.arguments.contains("--manual-refresh")
+    let crossing = manual || CommandLine.arguments.contains("--crossed-poll")
+    let seconds = manual ? 7 : (crossing ? 18 : 4)
     let first = deadline == nil
     if first { deadline = now + Int64(seconds) * 1000 }
     let at = deadline!
@@ -42,7 +43,7 @@ private actor FakeOwner {
       deadlineReads += 1
       precondition(deadlineReads <= 2)
       if deadlineReads == 1 && crossing {
-        // The 15-second poll is still running when the timer expires.
+        // A manual refresh or 15-second poll crosses the deadline.
         precondition(now < at)
         try await Task.sleep(for: .milliseconds(at - now + 1000))
         throw URLError(.timedOut)

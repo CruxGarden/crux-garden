@@ -13,28 +13,33 @@ const script = buildSync({
   write: false,
 }).outputFiles[0].text;
 
+async function groupPage(t) {
+  const browser = await visitBrowser(t);
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    permissions: ['camera', 'microphone', 'local-network-access'],
+  });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.name));
+  const origin = 'http://127.0.0.1:8372/';
+  await page.route('**/*', (route) =>
+    route.request().url() === origin
+      ? route.fulfill({
+          contentType: 'text/html',
+          body: '<!doctype html><title>Isolated</title>',
+        })
+      : route.abort(),
+  );
+  await page.goto(origin);
+  await page.addScriptTag({ content: script });
+  return { page, errors };
+}
+
 test(
   'four mixed seats and eight audio seats release capture and keep chat',
   { timeout: 120000 },
   async (t) => {
-    const browser = await visitBrowser(t);
-    t.after(() => browser.close());
-    const page = await browser.newPage({
-      permissions: ['camera', 'microphone', 'local-network-access'],
-    });
-    const errors = [];
-    page.on('pageerror', (e) => errors.push(e.name));
-    const origin = 'http://127.0.0.1:8372/';
-    await page.route('**/*', (route) =>
-      route.request().url() === origin
-        ? route.fulfill({
-            contentType: 'text/html',
-            body: '<!doctype html><title>Isolated</title>',
-          })
-        : route.abort(),
-    );
-    await page.goto(origin);
-    await page.addScriptTag({ content: script });
+    const { page, errors } = await groupPage(t);
     for (const [count, cameras] of [
       [4, 2],
       [8, 0],
@@ -143,6 +148,33 @@ test(
               Array.from(devices).every((t) => t.readyState === 'ended');
             await round(cameras);
             if (cameras) {
+              // Once connected, watching on another display or switching
+              // tabs must leave the active call and its controls intact.
+              Object.defineProperty(document, 'hidden', {
+                value: true,
+                configurable: true,
+              });
+              document.dispatchEvent(new Event('visibilitychange'));
+              seats[1].toggleMic();
+              if (
+                views.some((v) => v?.phase !== 'live') ||
+                views[1].local.getAudioTracks()[0].enabled
+              )
+                throw Error('Lost active call while hidden');
+              delete document.hidden;
+              document.dispatchEvent(new Event('visibilitychange'));
+              // A lost camera must not end audio or re-enable a muted mic.
+              const camera = views[1].local.getVideoTracks()[0];
+              camera.dispatchEvent(new Event('ended'));
+              await until(
+                () => views.every((v) => v?.cameraOff.has(1)),
+                'camera interruption',
+              );
+              if (
+                camera.readyState !== 'ended' ||
+                views[1].local.getAudioTracks()[0].enabled
+              )
+                throw Error('Camera loss changed local capture choices');
               // Interrupt one microphone. Start a new voice call on the same links.
               views[1].local
                 .getAudioTracks()[0]
@@ -168,3 +200,159 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('call approval belongs to one local round and never enters the control channel', async (t) => {
+  const { page, errors } = await groupPage(t);
+  await page.evaluate(() => {
+    const invites = [],
+      answers = [];
+    let hostView, guestView;
+    function seat(id, send, update) {
+      return new testGroup.GroupCalls(
+        id,
+        3,
+        undefined,
+        (_, frame) => send.push(frame),
+        update,
+      );
+    }
+    const host = seat(0, invites, (view) => (hostView = view));
+    const guest = seat(1, answers, (view) => (guestView = view));
+    if (!host.matches(undefined)) throw Error('Expected an idle organizer');
+    const first = host.invite(false);
+    if (
+      typeof first !== 'symbol' ||
+      hostView.round !== first ||
+      !host.matches(first) ||
+      host.matches(undefined)
+    )
+      throw Error('Organizer missing a local round');
+    const frame = invites[0];
+    guest.receive(0, frame);
+    const incoming = guestView.round;
+    if (guest.answer(true) !== undefined)
+      throw Error('Unexpected video approval');
+    const second = guest.answer(false);
+    if (
+      typeof second !== 'symbol' ||
+      second === first ||
+      second !== incoming ||
+      second !== guestView.round ||
+      !guest.matches(second)
+    )
+      throw Error('Guest lost the incoming round');
+    if (
+      frame.length !== 3 ||
+      frame[1] !== 'invite' ||
+      frame[2] !== false ||
+      answers[0].length !== 3 ||
+      answers[0][0] !== frame[0] ||
+      answers[0][1] !== 'accept' ||
+      answers[0][2] !== false
+    )
+      throw Error('Unexpected control frame');
+    if (guest.answer(false) !== undefined || host.invite(true) !== undefined)
+      throw Error('Duplicate approval');
+    host.end();
+    guest.end();
+    if (
+      host.matches(first) ||
+      guest.matches(second) ||
+      !guest.matches(undefined)
+    )
+      throw Error('Stale approval after hangup');
+    const next = host.invite(true);
+    guest.receive(0, invites.at(-1));
+    if (
+      !host.matches(next) ||
+      host.matches(first) ||
+      guest.matches(second) ||
+      !guest.matches(guestView.round)
+    )
+      throw Error('Reused an approval from another call');
+    host.close();
+    guest.close();
+    if (
+      host.matches(next) ||
+      guest.matches(undefined) ||
+      host.invite(false) !== undefined ||
+      guest.answer(true) !== undefined
+    )
+      throw Error('Closed chat still accepts calls');
+  });
+  assert.deepEqual(errors, []);
+});
+
+test('a hidden Home releases pending capture and cannot negotiate a queued call in the background', async (t) => {
+  const { page, errors } = await groupPage(t);
+  const results = await page.evaluate(async () => {
+    const audio = new AudioContext();
+    let hidden = false,
+      opened = 0;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.RTCPeerConnection = class {
+      constructor() {
+        opened++;
+        throw Error('Unexpected peer');
+      }
+    };
+    async function round(stage) {
+      let view, grant;
+      const sent = [];
+      const controller = new testGroup.GroupCalls(
+        1,
+        3,
+        undefined,
+        (_, frame) => sent.push(frame[1]),
+        (v) => (view = v),
+      );
+      const source = audio.createMediaStreamDestination().stream;
+      source.addTrack(
+        document.createElement('canvas').captureStream().getVideoTracks()[0],
+      );
+      navigator.mediaDevices.getUserMedia = () =>
+        new Promise((resolve) => {
+          grant = () => resolve(source);
+        });
+      const id = crypto.randomUUID();
+      controller.receive(0, [id, 'invite', true]);
+      controller.answer(true);
+      controller.receive(0, [id, 'capture']);
+      if (stage !== 'permission') {
+        grant();
+        await Promise.resolve();
+      }
+      hidden = true;
+      if (stage === 'queued')
+        controller.receive(0, [id, 'begin', [true, true, false]]);
+      document.dispatchEvent(new Event('visibilitychange'));
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (stage === 'permission') {
+        grant();
+        await Promise.resolve();
+      }
+      const state = {
+        stage,
+        closed: !view,
+        released: source.getTracks().every((t) => t.readyState === 'ended'),
+        ends: sent.filter((x) => x === 'end').length,
+        opened,
+      };
+      controller.close();
+      return state;
+    }
+    const result = [];
+    for (const stage of ['queued', 'permission', 'connecting'])
+      result.push(await round(stage));
+    await audio.close();
+    return result;
+  });
+  for (const { stage, ...state } of results)
+    assert.deepEqual(
+      state,
+      { closed: true, released: true, ends: 1, opened: 0 },
+      stage,
+    );
+  assert.deepEqual(errors, []);
+});

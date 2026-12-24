@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -87,6 +87,8 @@ const chat = [...result.stdout.matchAll(/^# VISIT_CHAT (.+)$/gm)];
 if (chat.length !== 1) throw Error('Missing group chat result');
 const calls = [...result.stdout.matchAll(/^# VISIT_CALLS (.+)$/gm)];
 if (calls.length !== 1) throw Error('Missing group call result');
+const groupTV = [...result.stdout.matchAll(/^# VISIT_GROUP_TV (.+)$/gm)];
+if (groupTV.length !== 1) throw Error('Missing group TV result');
 process.stdout.write(
   JSON.stringify({
     direct: JSON.parse(samples[0][1]),
@@ -96,5 +98,6 @@ process.stdout.write(
     review: JSON.parse(review[0][1]),
     chat: JSON.parse(chat[0][1]),
     calls: JSON.parse(calls[0][1]),
+    'group-tv': JSON.parse(groupTV[0][1]),
   }),
 );

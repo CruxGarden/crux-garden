@@ -3,19 +3,27 @@ import XCTest
 final class NavigationTests: XCTestCase {
   // A successful response can still show a pending timer if Home's clock
   // trails the phone. Read it again before the next 15-second poll.
-  @MainActor func testPendingDeadline() {
+  @MainActor func testPendingDeadline() { checkDeadlineRead("--pending") }
+
+  @MainActor func testManualRefreshTimeoutCrossesDeadline() { checkDeadlineRead("--manual-refresh") }
+
+  @MainActor private func checkDeadlineRead(_ mode: String) {
+    let manual = mode == "--manual-refresh"
+    let timeout: TimeInterval = manual ? 12 : 8
     continueAfterFailure = false
     for outcome in ["--due", "--denied"] {
       let app = XCUIApplication()
-      app.launchArguments = ["--deadline", "--pending", outcome]
+      app.launchArguments = ["--deadline", mode, outcome]
       app.launch()
       defer { app.terminate() }
       XCTAssertTrue(app.staticTexts["timerCountdown"].waitForExistence(timeout: 5))
+      if manual { app.buttons["Refresh Calendar"].tap() }
       if outcome == "--due" {
-        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Dismiss"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.buttons["Show due (1)"].exists)
       } else {
         let notice = app.staticTexts["calendarNotice"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 8))
+        XCTAssertTrue(notice.waitForExistence(timeout: timeout))
         XCTAssertTrue(notice.label.contains("allow Calendar"))
         XCTAssertFalse(app.staticTexts["Garden timer"].exists)
         XCTAssertFalse(app.buttons["Dismiss"].exists)

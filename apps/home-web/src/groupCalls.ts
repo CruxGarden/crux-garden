@@ -1,6 +1,7 @@
 import { connectGroupMesh } from './groupMesh';
 
 export type CallView = {
+  round: symbol;
   phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
   video: boolean;
   accepted?: number;
@@ -35,10 +36,15 @@ export class GroupCalls {
     private send: Send,
     private update: (view: CallView | undefined, notice: string) => void,
   ) {}
+  // A local confirmation cannot transfer to the next call in this chat.
+  matches(round: symbol | undefined) {
+    return !this.closed && this.current?.round === round;
+  }
   private show(s: Session) {
     if (this.current === s)
       this.update(
         {
+          round: s.round,
           phase: s.phase,
           video: s.video,
           accepted: this.seat === 0 ? s.choices.size : undefined,
@@ -53,10 +59,22 @@ export class GroupCalls {
     for (let to = 1; to < this.size && s === this.current; to++)
       this.send(to, [s.id, kind, ...data]);
   }
+  private visibilityChanged = () => {
+    if (this.current) this.active(this.current);
+  };
   // A sleeping browser can receive a queued approval before the timer
   // runs. Recheck the wall clock before touching a device or another peer.
   private active(s: Session) {
     if (this.current !== s) return false;
+    if (
+      document.hidden &&
+      (s.phase === 'permission' || s.phase === 'connecting')
+    ) {
+      this.end(
+        'Home was hidden before the call connected. You can still chat.',
+      );
+      return false;
+    }
     if (s.expires === undefined || Date.now() < s.expires) return true;
     this.end('Call timed out. You can still chat.');
     return false;
@@ -70,6 +88,7 @@ export class GroupCalls {
   }
   private create(id: string, video: boolean) {
     const s: Session = {
+      round: Symbol(),
       id,
       video,
       phase: 'invite',
@@ -92,6 +111,7 @@ export class GroupCalls {
     s.phase = 'waiting';
     this.show(s);
     this.everyone(s, 'invite', video);
+    return this.matches(s.round) ? s.round : undefined;
   }
   answer(video: boolean) {
     const s = this.current;
@@ -107,6 +127,7 @@ export class GroupCalls {
     s.phase = 'waiting';
     this.show(s);
     this.send(0, [s.id, 'accept', video]);
+    return this.matches(s.round) ? s.round : undefined;
   }
   private async capture(s: Session) {
     if (!this.active(s)) return;
@@ -114,6 +135,7 @@ export class GroupCalls {
     if (s.phase !== 'waiting' || video === undefined || document.hidden)
       return this.end();
     s.phase = 'permission';
+    document.addEventListener('visibilitychange', this.visibilityChanged);
     this.timeout(s, 45000);
     this.show(s);
     try {
@@ -130,7 +152,6 @@ export class GroupCalls {
       if (!this.active(s)) return stop(stream);
       s.local = stream;
       if (
-        document.hidden ||
         stream.getAudioTracks().length !== 1 ||
         stream.getVideoTracks().length !== Number(video)
       )
@@ -156,14 +177,15 @@ export class GroupCalls {
     if (s.prepared.has(seat)) return;
     s.prepared.add(seat);
     if (s.prepared.size !== this.size) return;
-    const choices = Array.from({ length: this.size }, (_, i) =>
-      s.choices.get(i)!,
+    const choices = Array.from(
+      { length: this.size },
+      (_, i) => s.choices.get(i)!,
     );
     this.everyone(s, 'begin', choices);
     this.connect(s, choices);
   }
   private connect(s: Session, choices: boolean[]) {
-    if (this.current !== s || !s.local || s.phase !== 'connecting' || s.mesh)
+    if (!this.active(s) || !s.local || s.phase !== 'connecting' || s.mesh)
       return;
     this.timeout(s, 30000);
     try {
@@ -178,7 +200,7 @@ export class GroupCalls {
           else this.send(to, [s.id, 'signal', 0, desc]);
         },
         remote: (from, stream) => {
-          if (this.current === s) {
+          if (this.active(s)) {
             s.remote.set(from, stream);
             this.show(s);
           }
@@ -211,6 +233,7 @@ export class GroupCalls {
   }
   private live(s: Session) {
     if (s.phase !== 'connecting' || !s.arrived.has(this.seat)) return;
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     s.expires = undefined;
     s.phase = 'live';
@@ -322,6 +345,7 @@ export class GroupCalls {
     const s = this.current;
     if (!s) return;
     this.current = undefined;
+    document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     stop(s.local);
     s.mesh?.close();

@@ -125,7 +125,11 @@ internal class CalendarPanel(
         show(Timeline.UPCOMING)
     }
 
-    override fun refreshData() = request()
+    override fun refreshData() {
+        // Refresh replaces the scheduled check. Keep its deadline for
+        // one recovery read if Home times out after the deadline.
+        request(scheduled = calendarPoll(System.currentTimeMillis(), pendingDeadlines()))
+    }
 
     override val hasDialog get() = dialogs.any { it.isShowing }
 
@@ -331,7 +335,7 @@ internal class CalendarPanel(
                             if (!current()) return@Runnable
                             poll = null
                             if (mayRetry())
-                                request(background = true)
+                                request(background = background)
                             else failed()
                         }.also { postDelayed(it, 1000) }
                     } else failed()
