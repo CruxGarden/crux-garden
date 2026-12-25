@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QPainter>
 #include <QQuickPaintedItem>
+#include <functional>
 #include <memory>
 
 // The incoming pictures are already decoded. Paint the image directly so
@@ -55,6 +56,9 @@ public:
         virtual qint64 write(const QByteArray &bytes)=0;
         virtual void reset()=0;
     };
+    // Native callbacks only. QML can observe every argument of a Qt signal.
+    std::function<void(const QByteArray &)> played;
+    std::function<void()> stopped;
     explicit VisitPlayback(QObject *parent=nullptr)
         : VisitPlayback(std::unique_ptr<Audio>{},parent) {}
     explicit VisitPlayback(std::unique_ptr<Audio> output,QObject *parent=nullptr)
@@ -65,7 +69,7 @@ public:
         connect(&videoTimeout,&QTimer::timeout,this,&VisitPlayback::clearVideo);
         connect(&audioTimeout,&QTimer::timeout,this,&VisitPlayback::stopAudio);
     }
-    ~VisitPlayback() override { reset(); setSink(nullptr); }
+    ~VisitPlayback() override { stopped={}; reset(); setSink(nullptr); }
 
     QQuickItem *sink() const { return screen.data(); }
     bool active() const { return showing; }
@@ -188,10 +192,12 @@ private:
         if (queued>maxQueue-bytes.size()) return;
         if (audio->write(bytes)!=bytes.size()) return fail();
         audioTimeout.start(500);
+        if (played) played(bytes);
     }
     void stopAudio() {
         audioTimeout.stop();
         if (audio) audio->reset();
+        if (stopped) stopped();
     }
     void fail() {
         // Drop late packets until the owner retires this grant. Never keep

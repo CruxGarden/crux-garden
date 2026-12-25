@@ -31,7 +31,7 @@ else
   dnf install -y podman skopeo lorax diffutils
   dnf install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
     wayland-devel pkgconf-pkg-config rpm qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel poppler-utils \
-    ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch \
+    speexdsp-devel ffmpeg-free woff2-tools nodejs22 gcc-c++ cmake ninja-build git patch \
     xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
   os/poc/compile "$w"
   os/poc/check "$w"

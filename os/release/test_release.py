@@ -16,7 +16,7 @@ import publish
 class ReleaseTests(unittest.TestCase):
     tag = "os-v0.1.0-alpha.1"
 
-    def test_wayland_sdk_includes_fedora_pkg_config_dependencies(self):
+    def test_fedora_builders_include_wayland_and_tv_echo_dependencies(self):
         release = Path(__file__).resolve().parent
         for script in (release.parent / "poc/build-arm", release / "build-guest",
                        release / "check-fedora-home"):
@@ -27,6 +27,11 @@ class ReleaseTests(unittest.TestCase):
                     self.assertIn('--installroot="$sdk"', sdk)
                 self.assertIn("pkgconf-pkg-config", sdk)
                 self.assertIn("rpm", sdk)
+                self.assertIn("speexdsp-devel", sdk)
+        recipe = (release.parent / "poc/Containerfile.deps").read_text()
+        runtime = recipe.split("dnf -y install", 1)[1].split(";", 1)[0].split()
+        self.assertIn("speexdsp", runtime)
+        self.assertNotIn("speexdsp-devel", runtime)
 
     def test_only_numbered_prereleases(self):
         for tag in ["v1", "os-v1.0.0", "os-v0.1.0-rc.0", "os-v1.0.1-rc.2/other", "../alpha"]:

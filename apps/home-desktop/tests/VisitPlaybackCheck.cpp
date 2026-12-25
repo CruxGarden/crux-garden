@@ -122,6 +122,11 @@ int main(int argc,char **argv) {
     auto sink=std::make_unique<MemoryOutput>();
     auto *speaker=sink.get();
     VisitPlayback playback(std::move(sink));
+    QList<QByteArray> accepted;
+    int stopped=0;
+    playback.played=[&](const QByteArray &pcm) { accepted.append(pcm); };
+    playback.stopped=[&] { ++stopped; };
+    CHECK(playback.metaObject()->indexOfSignal("played(QByteArray)")==-1);
     const auto video=[&](const QByteArray &jpeg) { playback.receive({{"video",encoded(jpeg)}}); };
     const auto audio=[&](const QByteArray &pcm) { playback.receive({{"audio",encoded(pcm)}}); };
     int changes=0,failures=0;
@@ -161,7 +166,7 @@ int main(int argc,char **argv) {
     playback.receive({{"audio",encoded(packet)},{"clear",true}});
     playback.receive({{"audio","AAB="}});
     playback.receive({{"audio","AAAA%%=="}});
-    CHECK(speaker->opens==0);
+    CHECK(speaker->opens==0 && accepted.isEmpty());
     audio(packet);
     CHECK(speaker->running && speaker->queued==packet && speaker->opens==1);
     CHECK(speaker->format.sampleRate()==24000 && speaker->format.channelCount()==1 &&
@@ -172,9 +177,11 @@ int main(int argc,char **argv) {
     audio(packet);
     audio(packet);
     CHECK(speaker->queued.size()==9600 && speaker->writes==2);
+    CHECK(accepted.size()==2 && accepted[0]+accepted[1]==speaker->queued);
     speaker->queued.remove(0,2);
     audio(packet.left(2));
     CHECK(speaker->queued.size()==9600 && speaker->writes==3);
+    CHECK(accepted.size()==3 && accepted.last().size()==2);
     video(jpeg);
     playback.reset();
     CHECK(!speaker->running && speaker->queued.isEmpty() && !playback.active());
@@ -193,15 +200,17 @@ int main(int argc,char **argv) {
     CHECK(!playback.active() && playback.sink()==nullptr);
     playback.setSink(&display);
 
+    const int beforeTimeout=stopped;
     audio(packet);
     video(jpeg);
     CHECK(waitFor([&]{ return !speaker->running && !playback.active(); }));
-    CHECK(!green() && speaker->queued.isEmpty());
+    CHECK(!green() && speaker->queued.isEmpty() && stopped>beforeTimeout);
     audio(packet);
     CHECK(speaker->running);
     playback.reset();
     speaker->unavailable=true;
     const auto before=speaker->opens;
+    const auto beforeFailure=accepted.size();
     CHECK(failures==0);
     video(jpeg);
     CHECK(playback.active());
@@ -215,6 +224,7 @@ int main(int argc,char **argv) {
     speaker->partial=true;
     audio(packet);
     CHECK(!speaker->running && speaker->queued.isEmpty() && failures==2);
+    CHECK(accepted.size()==beforeFailure);
     window.hide();
     auto input=std::make_unique<MemoryInput>();
     auto *capture=input.get();
@@ -222,15 +232,20 @@ int main(int argc,char **argv) {
     auto *lens=device.get();
     auto output=std::make_unique<MemoryOutput>();
     auto *tvSpeaker=output.get();
-    VisitLinkSession link(std::make_unique<VisitMicrophone>(std::move(input)),
+    auto microphone=std::make_unique<VisitMicrophone>(std::move(input));
+    auto *source=microphone.get();
+    VisitLinkSession link(std::move(microphone),
                           std::make_unique<VisitCamera>(std::move(device)),std::move(output));
+    const auto *player=qobject_cast<VisitPlayback *>(link.player());
+    CHECK(player && !player->played && !player->stopped);
     link.requestMic();
     link.confirmMic();
     CHECK(capture->opens==0);
     QJsonObject last;
-    int sentFrames=0;
+    int sentFrames=0,sentVoice=0;
     link.post=[&](QJsonObject msg) {
         if (msg.value("action")=="camera") ++sentFrames;
+        if (msg.value("action")=="voice") ++sentVoice;
         last=msg;
         return true;
     };
@@ -285,9 +300,11 @@ int main(int argc,char **argv) {
     const QJsonObject compare{{"state","compareMic"},{"id",attempt},{"code","00034177"}};
     link.receive(compare,true);
     CHECK(link.micDigits()=="00034177" && !capture->running);
+    CHECK(!player->played);
     press(Qt::Key_Down);
     press(Qt::Key_Return);
     CHECK(capture->running && capture->opens==1 && link.micState()=="live");
+    CHECK(player->played && player->stopped);
     capture->data=QByteArray(2400,'X');
     CHECK(waitFor([&]{return last.value("action")=="voice";}));
     CHECK(last.value("data")==encoded(QByteArray(2400,'X')));
@@ -327,6 +344,7 @@ int main(int argc,char **argv) {
     CHECK(!lens->running && capture->running && link.cameraState()=="stopped");
     press(Qt::Key_Back);
     CHECK(!capture->running && !lens->running);
+    CHECK(!player->played && !player->stopped);
     link.receive(compare,true);
     link.confirmMic();
     CHECK(capture->opens==1);
@@ -491,8 +509,26 @@ int main(int argc,char **argv) {
     link.receive(groupGrant,true,"groupMuted");
     link.confirmMic();
     CHECK(capture->running && capture->opens==4);
+    // Compare the native wire block to an independent filter with exactly
+    // one accepted speaker block. Prior grants must not feed this one.
+    tvSpeaker->queued.clear();
+    const QByteArray reference(2400,'R'),nearEnd(2400,'M');
+    link.receive({{"id",relink},{"state","media"},{"audio",encoded(reference)},
+                  {"received",QDateTime::currentMSecsSinceEpoch()}},true,"groupMuted");
+    CHECK(tvSpeaker->queued==reference);
+    VisitEcho expected;
+    expected.reset();
+    expected.played(tvSpeaker->queued);
+    const auto filtered=expected.filter(encoded(nearEnd));
+#ifdef HOME_TV_ECHO
+    CHECK(filtered!=encoded(nearEnd));
+#endif
+    capture->data=nearEnd;
+    CHECK(waitFor([&]{return last.value("action")=="voice";}));
+    CHECK(!filtered.isEmpty() && last.value("data")==filtered);
     link.displayChanged("groupLive");
     CHECK(!capture->running && !link.linked() && last.value("action")=="cancel");
+    CHECK(!player->played && !player->stopped);
 
     // Camera alone on a fresh link. Loss during private preview must not
     // leave a frozen image or send the preview to the group.
@@ -514,5 +550,38 @@ int main(int argc,char **argv) {
     link.shareCamera();
     CHECK(!lens->running && !link.preview()->property("active").toBool() && sentFrames==beforeLoss);
     CHECK(!tvSpeaker->running && last.value("action")=="cancel");
+
+    // Simulate a capture failure at the filter boundary. An empty result
+    // must tear down the grant without sending an unfiltered fallback.
+    const auto priorVoice=sentVoice;
+    for (const QString stop:{"mute","filter","speaker"}) {
+        link.start("192.168.1.10:45678");
+        const auto freshId=last.value("id");
+        link.receive({{"id",freshId},{"state","compare"},{"code","00012345"}},false);
+        link.receive({{"id",freshId},{"state","ready"}},true,"muted");
+        link.watch();
+        link.receive({{"id",freshId},{"state","media"},{"audio",encoded(packet)},
+                      {"received",QDateTime::currentMSecsSinceEpoch()}},true,"muted");
+        link.requestMic();
+        link.receive({{"id",freshId},{"state","compareMic"},{"code","00011022"}},true,"muted");
+        link.confirmMic();
+        CHECK(player->played && capture->running);
+        if (stop=="mute") {
+            link.silence();
+            CHECK(link.linked() && !player->played && !player->stopped && !capture->running);
+            link.cancel();
+        } else if (stop=="speaker") {
+            tvSpeaker->partial=true;
+            link.receive({{"id",freshId},{"state","media"},{"audio",encoded(packet)},
+                          {"received",QDateTime::currentMSecsSinceEpoch()}},true,"muted");
+            CHECK(!capture->running && !player->played && !player->stopped);
+            CHECK(waitFor([&]{ return !link.linked(); }));
+        } else {
+            source->sample({});
+            CHECK(link.state()=="micUnavailable");
+        }
+        CHECK(!link.linked() && !capture->running && !player->played && !player->stopped);
+        CHECK(last.value("action")=="cancel" && sentVoice==priorVoice);
+    }
     return 0;
 }

@@ -45,6 +45,8 @@ For an installation check, try Back while entering the address and while the dig
 
 With a consenting test partner, connect a headset to the OS computer. Request the TV microphone and decline once. Nobody should hear the room through the headset. Link again and approve on the personal computer. Verify the room stays silent until someone checks the digits and starts the TV mic locally. Check the live indicator, voice clarity and echo. Press Back. Verify the TV mic stops immediately, the call continues and the computer stays muted. Repeat with the microphone unplugged and with the TV link interrupted. Confirm that no other input takes over.
 
+Then repeat on a fresh call with the TV speakers at a low volume. Ask the other person to speak while your room is quiet, then talk at the same time. Check whether they hear their own voice and whether they can still hear you clearly. Repeat with a third person and after a new permission grant. Mute and press Back. Confirm nobody hears the room and the computer microphone stays muted. If there is echo, switch back to headphones. Note the TV, audio path and delay without recording the call.
+
 For a camera check, connect a webcam to the OS computer. An audio call must offer no TV camera. On a video call, request the camera. Verify that approval on the private computer pauses its picture and that the TV camera waits for local confirmation. Start the private preview. Check with the other person that they still cannot see the room. Press Back once to cancel. Link again and try sharing. Check the live indicator while scrolling, switch to audio and verify both cameras stop. Repeat with the camera unplugged during sharing. No other camera should start.
 
 ## Optional game and media clients on TV

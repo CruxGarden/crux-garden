@@ -879,9 +879,10 @@ export function VisitRequest({
 
 type FamilyFile = { origin: string; token: string };
 
-async function readFamilyFile(file: File): Promise<FamilyFile> {
+async function readFamilyFile(file: File): Promise<FamilyFile | 'relay'> {
   if (file.size > 4096) throw Error();
   const data = JSON.parse(await file.text());
+  if (data?.format === 'crux-family-relay-1') return 'relay';
   const { origin, token } = data;
   if (
     Object.keys(data).length !== 2 ||
@@ -936,7 +937,14 @@ export function MeetingSetup({
     report('');
     try {
       const config = await readFamilyFile(file);
-      if (mounted.current) preview(config);
+      if (!mounted.current) return;
+      if (config === 'relay') {
+        report(
+          'This looks like a family relay pass. Ask your family for the separate Meet now server file.',
+        );
+        return;
+      }
+      preview(config);
     } catch {
       report('Choose a valid family server file from someone you trust.');
     } finally {
@@ -987,8 +995,9 @@ export function MeetingSetup({
       ) : (
         <>
           <p>
-            Choose the private file from your family’s server operator. Keep it
-            outside Files. You can still visit with codes.
+            Both Homes need the same private meeting server file from your
+            family’s server operator. Keep it outside Files. You can still visit
+            with codes.
           </p>
           <input
             type="file"
@@ -1005,10 +1014,11 @@ export function MeetingSetup({
             <>
               <p role="status">
                 Use <bdi>{candidate.origin}</bdi> for visits with{' '}
-                <bdi>{name}</bdi>? Check the address with your family first. The
-                operator can see connection codes, network addresses and when
-                you meet. Meet now, Ask to visit and Allow one request each
-                contact this server.
+                <bdi>{name}</bdi>? Check the address with your family first. If
+                you agree, this Home will save the access key for this person
+                without contacting the server. The operator can see connection
+                codes, network addresses and when you meet. Meet now, Ask to
+                visit and Allow one request each contact this server.
               </p>
               <button disabled={busy} onClick={() => void save()}>
                 Use this server

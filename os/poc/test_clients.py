@@ -256,10 +256,32 @@ printf 'silent-frames' > "${!#}"
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b'')
 
+    def test_tv_echo_check_is_required_before_install(self):
+        (self.kit / 'cmake').write_text(r'''#!/bin/bash
+set -e
+case "$1" in
+    -S)
+        [[ " $* " == *" -DHOME_DEVICE=ON "* && " $* " == *" -DHOME_TV_ECHO=ON "* ]]
+        mkdir out ;;
+    --build)
+        [[ " $* " == *" home-visit-echo-check "* ]]
+        printf '#!/bin/bash\nexit 37\n' > out/home-visit-echo-check
+        chmod 700 out/home-visit-echo-check ;;
+    --install) touch installed ;;
+    *) exit 2 ;;
+esac
+''')
+        result = self.configure()
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertFalse((self.kit / 'installed').exists())
+
     def fail_device_check(self, flag):
         # Exercise the shared ARM and x86 builder without creating an image.
         (self.kit / 'cmake').write_text('#!/bin/bash\nexit 0\n')
         (self.kit / 'out').mkdir()
+        echo = self.kit / 'out/home-visit-echo-check'
+        echo.write_text('#!/bin/bash\nexit 0\n')
+        echo.chmod(0o700)
         (self.kit / 'runtime').mkdir()
         (self.kit / 'runtime/home.cjs').write_text('fixture')
         gyro = self.kit / 'payload/usr/libexec/crux-home/gyro'

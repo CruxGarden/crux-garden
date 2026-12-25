@@ -213,7 +213,7 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 
 ### Talk to a group from the TV
 
-1. [Play the group call on the TV](#play-a-group-call-on-the-tv). Use headphones on the TV to avoid echo. Everyone on the call will hear the room.
+1. [Play the group call on the TV](#play-a-group-call-on-the-tv). The TV [reduces speaker echo](#talk-from-the-tv). Use headphones for this preview. Everyone on the call will hear the room.
 2. On the TV choose **Request TV mic**. On your computer choose **Allow TV mic once**. Your computer microphone goes quiet.
 3. Compare the eight new digits on both screens. Only if they match, choose **Digits match · Start TV mic** on the TV. Wait for **TV mic live**.
 4. Press **Back** on the TV or choose **Stop TV mic and disconnect** on the computer. Sound returns to the computer. Choose **Unmute microphone** there when you want to speak again.
@@ -250,6 +250,8 @@ After a first visit, two saved contacts can skip copying codes if both personal 
 2. The first time, choose **Set up Meet now** and pick the private JSON file from the person running your family server. Confirm the address with them before choosing **Use this server**. Keep the file private and outside your Garden. If you already see **Meet now**, check the address there.
 3. If you need **Family relay**, enable it separately for this visit. Both people choose **Meet now** within 45 seconds. Choose **Cancel meeting** to stop waiting.
 4. Compare the eight digits before choosing **Numbers match**. Accept each call or file separately.
+
+If you already pasted an invitation, you can keep it and join by code or choose **Clear invitation to show Meet now**. Clearing it does not contact the server. Saving the server file stores its access key on this Home for that person. A family relay pass is a separate file.
 
 The server can see connection codes, network addresses and when the same pair meets. **Remove Meet now** clears this contact’s server setting on this computer. Forgetting the contact clears it too. Neither action disconnects an established visit or revokes copies of the file. If a computer uses a server configured at launch, ask the operator to change it.
 
@@ -374,6 +376,8 @@ If you hide the tab, lose the TV connection or switch from video to audio during
 ### Talk from the TV
 
 **Development preview for one-to-one calls.** Start with [playback on the TV](#play-a-call-on-the-tv). You need a microphone connected to the computer running Crux Garden OS. Use headphones on that device to prevent echo. The camera stays on the personal computer unless you [switch it separately](#share-the-tv-camera).
+
+Crux Garden OS uses the sound playing through the TV to reduce the echo other callers hear. This runs locally only while the TV microphone is live. If someone hears their voice coming back, lower the speaker volume or use headphones. The standalone computer app does not include this OS filter.
 
 1. On the TV select **Request TV mic**. The microphone is still off.
 2. On the personal computer choose **Allow TV mic once**. This mutes the computer’s microphone. To refuse, choose **Decline and disconnect TV**.

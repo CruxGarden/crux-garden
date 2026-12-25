@@ -692,6 +692,10 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+Run `node --test tools/home-runtime/peer-meeting-setup.test.cjs` with the Visit browser dependencies. The private [Meet now](../../apps/home-desktop/README.md#meet-now) check uses mocked operations and blocks network requests. It tries a relay pass, saves a server file, preserves an existing invitation and clears it with the keyboard. A repeated Enter must not start a connection.
+
+The [OS compile step](../../os/poc/compile) builds and runs `home-visit-echo-check` with `HOME_TV_ECHO=ON` and Fedora’s `speexdsp-devel`. The [native check](../../apps/home-desktop/tests/VisitEchoCheck.cpp) passes numerical blocks through the production filter without devices or recordings. On a development kit with SpeexDSP and pkg-config, also build `home-visit-playback-check` in a Home service build with that option. Check the speaker queue, microphone payload, mute and device loss using the simulated inputs. The living-room device criterion still needs the [physical walkthrough](../../os/poc/README.md#link-a-remote-for-a-family-visit).
+
 Run the [personal desktop visit](visit_desktop.py) on a Mac with Node 22, Python 3, Ninja, CMake and Qt 6.9.3 including Multimedia and Shader Tools. Set `QT_HOST` or `CMAKE_PREFIX_PATH` to the Qt installation. From the repository root run
 
 ```sh

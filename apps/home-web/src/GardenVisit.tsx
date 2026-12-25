@@ -506,6 +506,22 @@ export function Visit({
                   )}
                 </>
               )}
+            {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+              token &&
+              selected?.meeting &&
+              !removing &&
+              !!code && (
+                <>
+                  <p role="status">
+                    Meet now uses <bdi>{selected.meeting}</bdi>. The invitation
+                    below hides the meeting options. Clearing it won’t contact
+                    the server.
+                  </p>
+                  <button type="button" onClick={() => change('')}>
+                    Clear invitation to show Meet now
+                  </button>
+                </>
+              )}
             {selected?.meeting && !removing && !code && (
               <>
                 <p>

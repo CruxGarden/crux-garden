@@ -39,7 +39,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
     diffutils findutils python3 qt6-qtbase-devel qt6-qtdeclarative-devel \
     wayland-devel wayland-protocols-devel cage xorg-x11-server-Xwayland libxcb-devel pkgconf-pkg-config rpm \
     qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel \
-    qt6-qttools-devel poppler-utils ffmpeg-free woff2-tools nodejs22 \
+    qt6-qttools-devel speexdsp-devel poppler-utils ffmpeg-free woff2-tools nodejs22 \
     flatpak flatpak-libs gnupg2 greetd dbus-daemon python3-dbus python3-gobject-base gcc-c++ cmake ninja-build git patch && dnf clean all
 COPY bluetooth.py approve-client confirm.cpp *.h /opt/
 RUN g++ -std=c++17 -Wall -Werror /opt/confirm.cpp -o /opt/confirm \$(pkg-config --cflags --libs Qt6Core)

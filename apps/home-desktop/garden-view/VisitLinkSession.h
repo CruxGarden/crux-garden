@@ -3,6 +3,7 @@
 #include "VisitPlayback.h"
 #include "VisitMicrophone.h"
 #include "VisitCamera.h"
+#include "VisitEcho.h"
 #include <QDateTime>
 #include <QJsonObject>
 #include <QObject>
@@ -44,16 +45,19 @@ public:
         connect(&micExpiry,&QTimer::timeout,this,&VisitLinkSession::cancel);
         connect(&heartbeat,&QTimer::timeout,this,&VisitLinkSession::cancel);
         connect(mic.get(),&VisitMicrophone::unavailable,this,[this] {
+            stopMic();
             QTimer::singleShot(0,this,[this,attempt=id] {
                 if (id==attempt && micPhase=="live") failMic();
             });
         });
         connect(mic.get(),&VisitMicrophone::sample,this,[this](const QString &data) {
-            if (!linked() || micPhase!="live" || !heartbeat.isActive() ||
-                !recent() || !post || !post({{"id",id},{"action","voice"},{"data",data}}))
-                cancel();
+            if (!liveMic() || !post) return cancel();
+            const auto voice=echo.filter(data);
+            if (voice.isEmpty()) return failMic();
+            if (!liveMic() || !post({{"id",id},{"action","voice"},{"data",voice}})) cancel();
         });
         connect(&output,&VisitPlayback::unavailable,this,[this] {
+            stopMic();
             QTimer::singleShot(0,this,[this,attempt=id] {
                 if (id==attempt && watching) cancel();
             });
@@ -165,12 +169,15 @@ public:
         comparison.clear();
         micPhase="live";
         heartbeat.start(1000);
+        echo.reset();
+        output.played=[this,attempt=id](const QByteArray &pcm) {
+            if (id==attempt && liveMic()) echo.played(pcm);
+        };
+        output.stopped=[this] { echo.reset(); };
         emit changed();
     }
     Q_INVOKABLE void silence() {
-        mic->stop();
-        micExpiry.stop();
-        heartbeat.stop();
+        stopMic();
         if (micPhase.isEmpty()) return;
         comparison.clear();
         micPhase="stopped";
@@ -236,10 +243,19 @@ private:
         if (!post(packet)) return finish("failed");
         emit changed();
     }
-    void finish(const QString &next) {
+    bool liveMic() const {
+        return linked() && micPhase=="live" && mic->active() && heartbeat.isActive() && recent();
+    }
+    void stopMic() {
+        output.played={};
+        output.stopped={};
         mic->stop();
         micExpiry.stop();
         heartbeat.stop();
+        echo.reset();
+    }
+    void finish(const QString &next) {
+        stopMic();
         clearCamera();
         controls=Pending;
         groupVideo=groupMutingVideo=false;
@@ -376,6 +392,7 @@ private:
     qint64 requestedAt=0,lastFrame=0;
     QTimer micExpiry,heartbeat;
     std::unique_ptr<VisitMicrophone> mic;
+    VisitEcho echo;
     VisitPlayback output,local;
     Controls controls=Pending;
     bool computerMuted=false;
