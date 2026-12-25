@@ -115,6 +115,7 @@ function settings(home, profile) {
             !ids.has(c.id) &&
             labelOk(c.name) &&
             portraitOk(c.avatar) &&
+            (c.silenced === undefined || typeof c.silenced === 'boolean') &&
             hex(c.signingKey) &&
             hex(c.key) &&
             hex(c.peerKey) &&
@@ -221,7 +222,12 @@ function tvGardens(
         available: !!data?.available,
         relay: !!data?.relay,
         contacts: data?.enabled
-          ? data.contacts.map(({ id, name, avatar }) => ({ id, name, avatar }))
+          ? data.contacts.map(({ id, name, avatar, silenced = false }) => ({
+              id,
+              name,
+              avatar,
+              silenced,
+            }))
           : [],
         code: state === 'invite' ? pending.code || '' : '',
         safety:
@@ -293,17 +299,25 @@ function tvGardens(
     if (
       data?.enabled &&
       data.available &&
-      data.contacts.length &&
+      data.contacts.some((c) => !c.silenced) &&
       (state === 'idle' || state === 'error')
     )
       wait(backoff, poll);
   }
+  let pollAfter;
   async function poll(at) {
+    // The broker returns an index into this exact request. Never send the
+    // ticket of a silenced contact or resolve that index in the full list.
+    const eligible = data.contacts.filter((c) => !c.silenced);
+    // The broker reports only the first pending caller. After an invalid or
+    // already seen ring, start with the next TV on the next scheduled poll.
+    const offset = eligible.findIndex((c) => c.id === pollAfter) + 1;
+    const listening = eligible.slice(offset).concat(eligible.slice(0, offset));
     let response;
     try {
       response = await transport({
         action: 'poll',
-        tickets: data.contacts.map((c) => c.ticket),
+        tickets: listening.map((c) => c.ticket),
       });
       check(response.state === 'waiting' || response.state === 'ringing');
     } catch {
@@ -321,14 +335,13 @@ function tvGardens(
       online = true;
       publish(state, message);
     }
-    const item =
-      Number.isInteger(response.index) && data.contacts[response.index];
-    if (
-      response.state !== 'ringing' ||
-      !item ||
-      !validRing(item, response, now())
-    )
+    const item = Number.isInteger(response.index) && listening[response.index];
+    pollAfter = undefined;
+    if (response.state !== 'ringing' || !item) return listen();
+    if (!validRing(item, response, now())) {
+      pollAfter = item.id;
       return listen();
+    }
     // Record before surfacing, including across restarts. Never ring twice.
     save({
       contacts: data.contacts.map((c) =>
@@ -528,20 +541,22 @@ function tvGardens(
           listen();
         }, advance());
       if (
-        op === 'rename' &&
         item &&
-        labelOk(req.name) &&
-        portraitOk(req.avatar)
+        ((op === 'rename' && labelOk(req.name) && portraitOk(req.avatar)) ||
+          (op === 'silence' && typeof req.value === 'boolean'))
       )
         return run(
           () => {
-            // Edit local presentation only. Never replace the pinned peer or
+            // Edit local contact settings only. Never replace the pinned peer or
             // reset the signed invitation replay guard from a display request.
-            const updated = {
-              ...item,
-              name: req.name.trim(),
-              avatar: req.avatar,
-            };
+            const updated =
+              op === 'silence'
+                ? { ...item, silenced: req.value }
+                : {
+                    ...item,
+                    name: req.name.trim(),
+                    avatar: req.avatar,
+                  };
             save({
               contacts: data.contacts.map((c) => (c === item ? updated : c)),
             });

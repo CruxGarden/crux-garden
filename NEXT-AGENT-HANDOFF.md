@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Silence a saved TV](apps/home-desktop/README.md#pair-with-the-remote).** The remote now controls incoming calls per household. Fixed a stale ring hiding the next caller, a conflicting timer retry and clipped installation status. Desktop and web passed the 14 running Calendar alert checks. No deployment. Two real networks, after-quit notifications and remote hardware still need verification.
+
 **December 25 · [Six stereo listening studies](docs/projects/home/design/README.md#listen-to-the-studies).** Offline HTML instrument and five audio renders ready for review. All sources are synthesized. Browser experiment only. No change to Home playback or OS images.
 
 **December 25 · [TV call recovery](os/poc/visit/README.md#tv-introductions).** Two packaged Home owners paired over local HTTPS, restarted one TV and answered. Simulated media interruptions now stop capture and clear prompts. Restricted broker CLI requires a private pilot file and proxy headers. No service deployed. Check Windows packaging after the MSVC test fix, both OS architectures and physical remote use.
@@ -2112,6 +2114,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · Living room controls.** [Incoming calls](apps/home-desktop/garden-view/tv-gardens.cjs) omit silenced contacts and skip past a lingering invitation on the next poll. Verified private owner restart over local TLS, three isolated contacts and Qt controls. [Timer receipts](apps/home-desktop/garden-view/agenda.cjs) retain only the original duration with existing bounded confirmation history. Conflicting retries fail. Older completed timers with no duration keep their previous duplicate suppression. Checked the pending Jellyfin status on a short screen. Passed 787 offscreen Qt checks, native TV clients, playback and display, 70 LAN tests, 23 TV tests, 61 agenda and household tests and the strict desktop and web calendar-alerts UI gate. On f776858 x86-64 passed and ARM64 and Home packaging were still pending at last check. Both OS builds and ARM disk passed on c2e1e9d. Recheck Windows and both architectures on the latest push.
 
 **December 25 · Room listening.** Follow the [reproduction steps](docs/projects/home/design/README.md#listen-to-the-studies) for a live Web Audio mixer and matched-gain studio performances. Eight layers, individual mute, solo, warmth, chorus and reverb, local settings and stereo width. Tested Chromium playback, transitions, levels, zero-width mono and persistence. WebKit emitted both channels. The 18-minute AAC lost 1.3 dB in mono. In a simple mirrored two-speaker simulation, the far channel at half amplitude and 0.5, 1.5 or 3 ms late produced under 1 dB left-seat versus right-seat RMS difference in each 10 s window. Physical listening and native playback remain open. Generated audio stays outside Git.
 

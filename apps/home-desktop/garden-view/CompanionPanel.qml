@@ -871,7 +871,7 @@ C.Popup {
                     // second button can be below a short screen, even on success.
                     text:panel.approved && installCancel.activeFocus && reviewGuide.stepped ?
                         panel.labels[panel.client]+" · "+panel.approvalClock+" left\n"+
-                        (panel.canConfirm ? "Down for Install" : "Checking approval…") : panel.approvalTime
+                        (panel.canConfirm ? "Down for Install" : "Checking approval") : panel.approvalTime
                 }
                 Choice {
                     id:installCancel; objectName:"companionInstallCancel"

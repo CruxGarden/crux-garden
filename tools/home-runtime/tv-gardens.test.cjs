@@ -102,7 +102,10 @@ async function fixture(t) {
   }
   const a = client('a'),
     b = client('b');
-  async function pair() {
+  async function pair(first = a, second = b) {
+    const a = first,
+      b = second;
+    const count = a.view.contacts.length;
     for (const tv of [a, b]) await tv.act('enable');
     await a.act('create');
     assert.equal(a.view.state, 'invite');
@@ -118,12 +121,12 @@ async function fixture(t) {
     await a.act('confirm', { name: 'River House', avatar: 1, safety });
     await a.step();
     assert.equal(a.view.state, 'confirming');
-    assert.equal(a.view.contacts.length, 0);
+    assert.equal(a.view.contacts.length, count);
     await b.act('confirm', { name: 'Lake House', avatar: 5, safety });
     await a.step();
     await b.step();
-    assert.equal(a.view.contacts[0].name, 'River House');
-    assert.equal(b.view.contacts[0].name, 'Lake House');
+    assert.equal(a.view.contacts.at(-1).name, 'River House');
+    assert.equal(b.view.contacts.at(-1).name, 'Lake House');
     assert.doesNotMatch(
       JSON.stringify(requests),
       /River House|Lake House|signingKey|avatar/,
@@ -299,7 +302,9 @@ test('editing a saved TV changes only local presentation, even after restart', a
   assert.deepEqual(read(), { ...before, name: 'Nana', avatar: 7 });
   a.close();
   const other = client('a');
-  assert.deepEqual(other.view.contacts, [{ id, name: 'Nana', avatar: 7 }]);
+  assert.deepEqual(other.view.contacts, [
+    { id, name: 'Nana', avatar: 7, silenced: false },
+  ]);
   assert.equal(requests.length, count);
   await b.act('call', { id: b.view.contacts[0].id });
   await other.step();
@@ -354,4 +359,86 @@ test('an unanswered outgoing call cannot leave Home unavailable while the error 
   await a.step();
   assert.equal(a.view.state, 'incoming');
   assert.equal(a.launches.length, 0);
+});
+
+test('silence only one saved TV, including in-flight rings and restarts, while others can still call', async (t) => {
+  const { a, b, pair, client, requests, send, settle } = await fixture(t);
+  const c = client('c');
+  await pair();
+  await pair(c, b);
+  const [one, two] = b.view.contacts;
+  await a.act('call', { id: a.view.contacts[0].id });
+  const gate = Promise.withResolvers();
+  b.request = async (body) => {
+    if (body.action === 'poll') await gate.promise;
+    return send(body);
+  };
+  const waiting = b.step();
+  await b.act('silence', { id: one.id, value: true });
+  gate.resolve();
+  await waiting;
+  assert.equal(b.view.state, 'idle');
+  assert.equal(b.view.contacts[0].silenced, true);
+  b.close();
+  const tv = client('b');
+  assert.deepEqual(tv.view.contacts, [{ ...one, silenced: true }, two]);
+  await c.act('call', { id: c.view.contacts[0].id });
+  await tv.step();
+  assert.equal(requests.at(-1).tickets.length, 1);
+  assert.equal(tv.view.contactId, two.id);
+  await tv.act('decline', { id: two.id, inviteId: tv.view.inviteId });
+  await a.act('cancel');
+  await settle();
+  await tv.act('silence', { id: two.id, value: true });
+  const before = requests.length;
+  await tv.step(); // queued callback was canceled by the settings change
+  assert.equal(requests.length, before);
+  await tv.act('call', { id: one.id });
+  await a.step();
+  assert.equal(a.view.state, 'incoming');
+  await a.act('decline', { id: a.view.contactId, inviteId: a.view.inviteId });
+  await settle();
+  await tv.act('cancel');
+  await tv.act('availability', { value: false });
+  await tv.act('silence', { id: one.id, value: false });
+  assert.equal(tv.view.available, false);
+  assert.equal(tv.view.contacts[0].silenced, false);
+  await tv.act('availability', { value: true });
+  await a.act('call', { id: a.view.contacts[0].id });
+  await tv.step();
+  assert.equal(tv.view.contactId, one.id);
+  assert.doesNotMatch(JSON.stringify(requests), /silenced|silence/);
+});
+
+test('incoming call preferences cannot be smuggled through a rename or invalid command', async (t) => {
+  const { pair, a } = await fixture(t);
+  await pair();
+  const { id } = a.view.contacts[0];
+  await a.act('silence', { id, value: true });
+  await a.act('silence', { id, value: 'false' });
+  await a.act('silence', { id: 'missing', value: false });
+  await a.act('rename', { id, name: 'Family', avatar: 1, silenced: false });
+  assert.equal(a.view.contacts[0].silenced, true);
+});
+
+test('a stale ring cannot hide a second household that is calling', async (t) => {
+  const { a, b, client, pair, send } = await fixture(t);
+  const c = client('c');
+  await pair();
+  await pair(c, b);
+  const [one, two] = b.view.contacts;
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  assert.equal(b.view.contactId, one.id);
+  // A lost hangup leaves the broker offering the already seen invitation.
+  b.request = async (body) =>
+    body.action === 'end' ? { state: 'ended' } : send(body);
+  await b.act('decline', { id: one.id, inviteId: b.view.inviteId });
+  await c.act('call', { id: c.view.contacts[0].id });
+  await b.step();
+  assert.equal(b.view.state, 'idle');
+  await b.step();
+  assert.equal(b.view.contactId, two.id);
+  assert.equal(b.views.filter((v) => v.state === 'incoming').length, 2);
+  assert.equal(b.launches.length, 0);
 });

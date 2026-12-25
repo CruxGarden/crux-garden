@@ -578,7 +578,7 @@ Item {
             } finally { window.width=w; window.height=h }
         }
         function test_tvShortReviewCheck_data() {
-            return [{tag:"Jellyfin",area:"films",id:"jellyfin"},
+            return [{tag:"Jellyfin",area:"films",id:"jellyfin",narrow:true},
                     {tag:"Steam",area:"games",id:"steam"}]
         }
         function test_tvShortReviewCheck(data) {
@@ -594,7 +594,7 @@ Item {
                 compare(control("companionInstallCancel").Accessible.description,timer.text)
             }
             try {
-                window.width=224
+                window.width=data.narrow ? 202 : 224
                 window.height=160
                 session.held=data.id
                 session.deferReview=true

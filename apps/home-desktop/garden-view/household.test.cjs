@@ -1026,6 +1026,9 @@ test('a phone can start and stop timers only while Calendar is shared', async (t
   const first = await post(hour);
   assert.equal(first.status, 200);
   assert.deepEqual(await post(hour), first);
+  // A conflicting retry cannot look successful on another device.
+  assert.equal((await post({ ...hour, seconds: 1800 })).status, 400);
+  assert.deepEqual(await post(hour), first);
   assert.deepEqual(wakes, [[]]);
   const [timer] = JSON.parse(first.body).items;
   const short = await native('agenda', {

@@ -64,6 +64,8 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 
 Choose a saved TV → **Edit name or portrait** → **Save changes** to update its label on this TV. If a call fails, **Back to [name]** selects that TV again. Press **Call** to retry or choose **All saved TVs**. After a connection interruption, approve your microphone and camera again if you want to use them. If recovery fails, select **Return Home**.
 
+To pause incoming calls from just one household, select the saved TV and choose **Silence calls from this TV**. You can still call them. Choose **Allow calls from this TV** to resume. If you stopped all incoming calls in **Call settings**, that setting still applies. These choices stay on this TV after restart.
+
 Incoming calls work while Home runs and can show the invitation. **Stop incoming calls** silences them. **Turn off TV connections** hides saved TVs and stops checking. **Forget TV** removes one relationship on this TV. Anyone using a shared TV with connections enabled can call its saved contacts. Pairing grants no access to files or appliances.
 
 #### Advanced setup
@@ -738,7 +740,7 @@ On iPhone, use **+** or **−** for one step. For a larger change, choose **Ente
 
 In **Message Gyro**, send “Gyro, set a one-hour timer” and confirm **Start timer · 1 hour**. In the local browser, open **Calendar → Ask Gyro to set a timer**, enter the request, choose **Review** and confirm. Use a single whole number of seconds, minutes or hours, from one second to 24 hours. This works with AI off.
 
-Home saves the deadline when you confirm. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
+Home saves the deadline when you confirm. Retrying the same confirmation after a delay keeps the original timer. To set a different duration, start a new timer. Check the countdown or stop it in [Calendar](#calendar). By default, keep Home running and the computer awake for alerts. Reopening it restores the countdown or shows the missed reminder.
 
 If you enable **Notify after quit**, Home includes timers and reminders that come due while it closes. You may hear one alert a few seconds later for several nearby deadlines. Earlier missed items stay in Calendar.
 

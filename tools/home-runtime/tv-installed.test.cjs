@@ -191,9 +191,15 @@ test(
       tv.act('confirm', { safety, avatar: 1, name: 'Family' });
     const caller = (await a.read('idle')).contacts[0];
     const guest = (await first.read('idle')).contacts[0];
+    first.act('silence', { id: guest.id, value: true });
+    assert.equal((await first.read('idle')).contacts[0].silenced, true);
     await first.close();
     const b = owner('b');
-    assert.equal((await b.start()).contacts[0].id, guest.id);
+    const saved = (await b.start()).contacts[0];
+    assert.equal(saved.id, guest.id);
+    assert.equal(saved.silenced, true);
+    b.act('silence', { id: guest.id, value: false });
+    assert.equal((await b.read('idle')).contacts[0].silenced, false);
     a.act('call', { id: caller.id });
     const invite = await b.read('incoming');
     assert.equal(invite.contactId, guest.id);

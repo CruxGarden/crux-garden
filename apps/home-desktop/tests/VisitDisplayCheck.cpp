@@ -35,10 +35,11 @@ int main(int argc,char **argv) {
     QJsonObject command;
     recent.postGardens=[&](QJsonObject request) {command=request;return true;};
     recent.receiveGardens({{"view",QJsonObject{{"state","idle"},{"ticket","private"},
-        {"contacts",QJsonArray{QJsonObject{{"id","known"},{"name","Family"},{"signingKey","private"}}}}}}});
+        {"contacts",QJsonArray{QJsonObject{{"id","known"},{"name","Family"},{"silenced",true},{"signingKey","private"}}}}}}});
     CHECK(recent.gardens().value("state")=="idle");
     CHECK(!recent.gardens().contains("ticket"));
     CHECK(!recent.gardens().value("contacts").toList().first().toMap().contains("signingKey"));
+    CHECK(recent.gardens().value("contacts").toList().first().toMap().value("silenced").toBool());
     recent.gardenAction({{"action","call"},{"id","known"}});
     CHECK(command.isEmpty());
     recent.receiveGardens({{"launch",QJsonObject{{"host",true},{"profile",QJsonObject{{"token","private"}}}}}});

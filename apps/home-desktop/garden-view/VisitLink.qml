@@ -172,7 +172,7 @@ C.Popup {
         readonly property bool sending:!!pendingAction
         readonly property var contact:contacts.find(person=>person.id===selected)
         readonly property var caller:contacts.find(person=>person.id===data.contactId)
-        readonly property string invitation:data.state==="incoming" && available && caller && data.inviteId ?
+        readonly property string invitation:data.state==="incoming" && available && caller && !caller.silenced && data.inviteId ?
             JSON.stringify([data.contactId,data.inviteId]) : ""
         readonly property bool incoming:!!reviewing && reviewing===invitation && reviewing!==handled
         readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
@@ -215,14 +215,17 @@ C.Popup {
             const current=who(contact)
             switch (screen) {
             case "home": {
-                const list=contacts.map((person,i)=>["Saved"+i,who(person),person.avatar,person.id])
+                const list=contacts.map((person,i)=>["Saved"+i,
+                    who(person)+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
                 list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
                 if (enabled) list.push(["Settings","Call settings"])
                 list.push(["Advanced","Advanced"],["Close","Close"])
                 return card("Visit family",!enabled ?
                     "TV connections are off. Pair with the remotes. No phone required. For local codes, computer links or USB setup, choose Advanced." :
                     data.online===false ? "Offline. Check the connection before calling." :
-                    available ? "Saved TVs can ring while Home is running." : "Incoming calls are off.",list)
+                    !available ? "Incoming calls are off." :
+                    contacts.length && contacts.every(person=>person.silenced) ? "All saved TVs are silenced. Choose a TV to allow calls." :
+                    "Saved TVs can ring while Home is running unless silenced.",list)
             }
             case "enable":return card("Connect TVs",
                 "connect.crux.garden introduces your TVs and sees connection details. "+
@@ -261,9 +264,16 @@ C.Popup {
             case "portraits":return card("Choose a portrait","For this TV only.",
                 portraits.map((v,i)=>["Avatar"+i,v,i]).concat([back]))
             case "confirming":return card("Waiting for confirmation","The other TV must confirm too.",[cancel])
-            case "contact":return card(current,data.relay ? "Relay permitted. Your microphone and camera start off." :
-                "Direct call. Your microphone and camera start off.",
-                [["Call","Call",contact?.avatar],["Edit","Edit name or portrait"],["Forget","Forget TV"],back])
+            case "contact": {
+                const quiet=!!contact?.silenced
+                const incomingHint=!available ? "Incoming calls are off in Call settings. " :
+                    quiet ? "Calls from this TV are silenced. " : ""
+                return card(current,incomingHint+(data.relay ? "Relay permitted. " : "Direct call. ")+
+                    "Your microphone and camera start off.",
+                    [["Call","Call",contact?.avatar],["Edit","Edit name or portrait"],
+                     [quiet ? "AllowTV" : "Silence",quiet ? "Allow calls from this TV" : "Silence calls from this TV",null,selected],
+                     ["Forget","Forget TV"],back])
+            }
             case "forget":return card("Forget "+current+"?","You’ll need a new invitation to pair again.",
                 [["Keep","Keep TV"],["Remove","Forget this TV"]])
             case "settings":return card("Call settings",
@@ -271,7 +281,7 @@ C.Popup {
                 [["Availability",available ? "Stop incoming calls" : "Allow incoming calls"],
                  ["Relay",data.relay ? "Turn off relay" : "Allow relay"],["Disable","Turn off TV connections"],back])
             case "availability":return card("Allow incoming calls?",
-                "While Home runs, saved TVs can ring through connect.crux.garden. You decide whether to answer.",
+                "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
                 [["Allow","Allow incoming calls"],back])
             case "relay":return card("Allow a relay?",
                 "connect.crux.garden can forward encrypted calls and see connection details. Leave this off for direct calls only.",
@@ -367,6 +377,8 @@ C.Popup {
                 navigate("label")
             } else if (key==="Rename" && contact && editSource===labelFor(contact) && aliasName.trim())
                 send("rename",{id:selected,name:aliasName.trim(),avatar})
+            else if ((key==="Silence" || key==="AllowTV") && contact && row[3]===selected)
+                send("silence",{id:selected,value:key==="Silence"})
             else if (key==="Call" && contact) send("call",{id:selected})
             else if (key==="Return" && lastTV && row[3]===lastTV.id) back()
             else if (key==="Forget" && contact) navigate("forget")

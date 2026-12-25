@@ -449,6 +449,57 @@ test('an uncertain save can be retried across edits, delivery and restart withou
   assert.equal((await open('other')(draft)).items.length, 1);
 });
 
+test('a reused timer confirmation cannot silently accept a different duration', async () => {
+  const { run, open, at, writes, quitDeadlines } = fixture();
+  const original = { op: 'timer', seconds: 60, nonce: '1234567890123-45' };
+  const conflict = { ...original, seconds: 3600 };
+  let wakes = 0;
+  const submit = (command) => run(command, undefined, () => wakes++);
+  const saved = submit(original);
+  await assert.rejects(submit(conflict), /different duration/);
+  const pending = await saved;
+  assert.equal(writes(), 1);
+  assert.equal(wakes, 1);
+  assert.deepEqual(await open()(original), pending);
+  assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000]);
+
+  // A reschedule removes timerSeconds from the reminder. The original
+  // confirmation must remain unambiguous even after dismissal and restart.
+  const [timer] = pending.items;
+  const moved = await run({
+    op: 'edit', id: timer.id, occurrence: timer.occurrence,
+    revision: timer.revision, at: friday + minute,
+  });
+  assert.equal(moved.items[0].timerSeconds, undefined);
+  await assert.rejects(open()(conflict), /different duration/);
+  assert.deepEqual(await open()(original), moved);
+  at(friday + minute);
+  const { due: [delivery] } = await run(tick);
+  const done = await run({
+    op: 'dismiss', id: delivery.id, occurrence: delivery.occurrence,
+    revision: delivery.revision,
+  });
+  await assert.rejects(open()(conflict), /different duration/);
+  assert.deepEqual(await open()(original), done);
+  assert.deepEqual(await quitDeadlines(friday + minute), []);
+  assert.equal(done.items.length, 0);
+  for (const response of [pending, moved, delivery, done])
+    assert.doesNotMatch(JSON.stringify(response), /confirmedSeconds|1234567890123-45/);
+  await assert.rejects(open()(conflict, () => false), /access ended/);
+  assert.equal((await open('other')(conflict)).items[0].timerSeconds, 3600);
+});
+
+test('cancelling a timer keeps its original confirmation private across restart', async () => {
+  const { run, open } = fixture();
+  const command = { op: 'timer', seconds: 90, nonce: '1324-8' };
+  const { items: [timer] } = await run(command);
+  const cancelled = await run({ op: 'cancel', id: timer.id });
+  assert.doesNotMatch(JSON.stringify(cancelled), /confirmedSeconds|1324-8/);
+  const reopened = open();
+  await assert.rejects(reopened({ ...command, seconds: 91 }), /different duration/);
+  assert.deepEqual(await reopened(command), cancelled);
+});
+
 test('creation receipts are private, bounded, and checked only with Calendar access', async () => {
   const { run, writes } = fixture();
   for (const creationId of [null, '', 1, {}, 'bad', '1-12345678901'])

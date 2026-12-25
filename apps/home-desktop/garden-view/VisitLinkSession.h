@@ -89,7 +89,7 @@ public:
     QVariantMap gardens() const { return gardenView; }
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
-        static const QStringList allowed={"enable","disable","availability","relay","rename","forget",
+        static const QStringList allowed={"enable","disable","availability","relay","rename","silence","forget",
             "create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
         const bool host=op=="call";
@@ -122,7 +122,8 @@ public:
             for (const auto &row:view.value("contacts").toArray()) {
                 const auto item=row.toObject();
                 contacts.append(QVariantMap{{"name",item.value("name").toString()},
-                    {"id",item.value("id").toString()},{"avatar",item.value("avatar").toInt()}});
+                    {"id",item.value("id").toString()},{"avatar",item.value("avatar").toInt()},
+                    {"silenced",item.value("silenced").toBool()}});
             }
             next.insert("contacts",contacts);
             gardenView=next;

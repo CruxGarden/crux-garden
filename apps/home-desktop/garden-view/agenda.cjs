@@ -181,7 +181,9 @@ function record(state, s, status, now) {
     at: now,
     state: status,
     ...(s.creation ? { creation: s.creation } : {}),
-    ...(s.nonce ? { nonce: s.nonce } : {}),
+    ...(s.nonce
+      ? { nonce: s.nonce, confirmedSeconds: s.confirmedSeconds ?? s.timerSeconds }
+      : {}),
   });
   if (state.history.length > maxHistory) state.history.length = maxHistory;
 }
@@ -281,7 +283,11 @@ function edit(state, s, input, now) {
     );
   }
   if (editable.every((key) => next[key] === s[key])) return false;
-  if (next.timerSeconds === undefined) delete s.timerSeconds;
+  if (next.timerSeconds === undefined && s.timerSeconds !== undefined) {
+    // A reschedule changes how the item appears, not what was confirmed.
+    s.confirmedSeconds = s.timerSeconds;
+    delete s.timerSeconds;
+  }
   Object.assign(s, next, { edited: true });
   if (rescheduled) delete s.deliveredThrough;
   bump(s);
@@ -476,9 +482,18 @@ function createAgenda({ db, profile, now = Date.now }) {
         'Choose a duration up to 24 hours.',
       );
       // The same confirmation may arrive twice after a slow response or reconnect.
-      if (
-        ![...state.items, ...state.history].some((item) => item.nonce === nonce)
-      ) {
+      const receipt = [...state.items, ...state.history].find(
+        (item) => item.nonce === nonce,
+      );
+      if (receipt) {
+        // Older completed timers have only a nonce. Keep suppressing those
+        // retries without guessing the original duration from an editable title.
+        const confirmed = receipt.confirmedSeconds ?? receipt.timerSeconds;
+        check(
+          confirmed === undefined || confirmed === seconds,
+          'This timer was already saved with a different duration. Start a new timer.',
+        );
+      } else {
         check(
           state.items.length < maxItems,
           'Finish or cancel a schedule first.',
@@ -520,7 +535,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     if (input.op === 'dueCount')
       return { count: state.items.filter((item) => item.due).length };
     const items = state.items
-      .map(({ anchor, previous, deliveredThrough, edited, nonce, creation, ...item }) => ({
+      .map(({ anchor, previous, deliveredThrough, edited, nonce, confirmedSeconds, creation, ...item }) => ({
         ...item,
         revision: item.revision ?? 0,
       }))
@@ -528,7 +543,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     return {
       items,
       due: items.filter((s) => s.due),
-      history: state.history.map(({ nonce, creation, ...item }) => item),
+      history: state.history.map(({ nonce, confirmedSeconds, creation, ...item }) => item),
     };
   }
   // Concurrent timer and button calls on the same owner must not race.

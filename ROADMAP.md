@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · Living room controls.** [Visit family](apps/home-desktop/README.md#pair-with-the-remote) can silence one saved TV without affecting the others. An old ring no longer hides another household. Timer confirmation retries reject a conflicting duration. The install approval message fits a shorter screen. Hardware verification is still open.
+
 **December 25 · [Plasma listening room](docs/projects/home/design/README.md#listen-to-the-studies).** Six fully synthesized stereo mixes are ready for review. The live experiment has eight adjustable layers, effects, stereo width and time transitions. Home integration follows listening tests.
 
 **December 25 · TV call recovery.** Saved TV names and pictures can be changed by remote. After an interruption both TVs require fresh microphone and camera permission. [Pilot setup](os/poc/visit/README.md#tv-introductions) now restricts network access. Two bundled Home processes passed pairing, restart and answer locally. Independent networks and physical TVs remain open.
@@ -1984,6 +1986,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Incoming preferences.** Select a saved TV to silence or restore only its calls. [Home](apps/home-desktop/garden-view/tv-gardens.cjs) keeps preferences local, omits silenced relationships from incoming checks and stops polling when all are silenced. A late reply cannot override the change. A missed hangup no longer hides the next household behind an already seen invitation. Tested with [three isolated owners](tools/home-runtime/tv-gardens.test.cjs).
 
 **December 25 · Two-TV pilot.** [Saved contacts](apps/home-desktop/README.md#pair-with-the-remote) support local edits, explicit retry and missed-call cleanup. [Bundled Home checks](tools/home-runtime/tv-installed.test.cjs) cover TLS, both approvals, saved identity and answering. Two simulated TVs separately exercised interrupted media, stale prompts, blocked routes and returning Home. Next verify two installed TVs, separate networks and real remotes. Keep group setup separate from this pilot.
 
