@@ -2,11 +2,14 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { canSendPlayback } from './visitPlayback';
 import { receiveMicrophone } from './visitMicrophone';
+import { receiveCamera } from './visitCamera';
 import { sendGroupPlayback } from './groupPlayback';
 import type { GroupCalls } from './groupCalls';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 import { releaseTV } from './waitingTV';
+
+type Device = 'off' | 'requested' | 'switching' | 'live' | { code: string };
 
 // The LAN remote cannot start capture on this Home. Never serialize a
 // room, participant, track identifier or group call ID into a TV request.
@@ -37,13 +40,13 @@ export function GroupTVControls({
   const [playback, setPlayback] = useState<
     'off' | 'requested' | 'starting' | 'playing'
   >('off');
-  const [input, setInput] = useState<
-    'off' | 'requested' | 'switching' | 'live' | { code: string }
-  >('off');
+  const [input, setInput] = useState<Device>('off');
+  const [picture, setPicture] = useState<Device>('off');
   const link = useRef<{
     stop: () => void;
     play: () => void;
     allowMic: () => void;
+    allowCamera: () => void;
     update: () => void;
   } | null>(null);
   const sources = useRef({ remote, cameraOff });
@@ -104,6 +107,20 @@ export function GroupTVControls({
     let micTimer: number | undefined;
     let switched = false;
     let approvedAt: number | undefined;
+    let cameraRequested = false;
+    let lens: ReturnType<typeof receiveCamera> | undefined;
+    let cameraTimer: number | undefined;
+    let cameraApprovedAt: number | undefined;
+    const video = () =>
+      !sources.current.cameraOff.has(seat) &&
+      (lens?.track ?? camera)?.readyState === 'live';
+    function releasePicture() {
+      clearTimeout(cameraTimer);
+      cameraRequested = false;
+      lens?.stop();
+      lens = undefined;
+      setPicture('off');
+    }
     let last = Date.now();
     let tick = performance.now();
     const fresh = () =>
@@ -112,7 +129,7 @@ export function GroupTVControls({
       op: 'tvGroup',
       id,
       action,
-      video: camera?.readyState === 'live',
+      video: video(),
       muted: !mic?.enabled,
     });
     function stop() {
@@ -122,6 +139,7 @@ export function GroupTVControls({
       clearTimeout(watchdog);
       clearTimeout(micTimer);
       voice?.stop();
+      releasePicture();
       setInput('off');
       link.current = null;
       sender?.stop();
@@ -159,6 +177,49 @@ export function GroupTVControls({
         stop();
       }
     }
+    // Keep the new source black until every peer is switched. The TV
+    // previews locally and sends nothing until someone there shares it.
+    async function allowCamera() {
+      if (!cameraRequested || !playing || lens || !video() || signal.aborted)
+        return;
+      if (!fresh()) return stop();
+      cameraRequested = false;
+      setPicture('switching');
+      cameraTimer = window.setTimeout(stop, 8000);
+      let source: ReturnType<typeof receiveCamera> | undefined;
+      try {
+        source = lens = receiveCamera();
+        if (
+          !(await calls.useTVCamera(round, local, source.track, signal)) ||
+          !fresh() ||
+          camera?.readyState !== 'ended'
+        ) {
+          if (lens === source) stop();
+          return;
+        }
+        if (source !== lens || !video() || signal.aborted) return;
+        source.clear();
+        const grant = await contactRequest<{ state: string; code?: string }>(
+          token,
+          { op: 'tvGroupPlayback', id, action: 'allowCamera' },
+          AbortSignal.any([signal, AbortSignal.timeout(1400)]),
+        );
+        if (source !== lens || !video() || signal.aborted) return;
+        if (
+          !fresh() ||
+          grant.state !== 'compareCamera' ||
+          typeof grant.code !== 'string' ||
+          !/^[0-9]{8}$/.test(grant.code)
+        )
+          return stop();
+        cameraApprovedAt = performance.now();
+        clearTimeout(cameraTimer);
+        cameraTimer = window.setTimeout(stop, 45000);
+        setPicture({ code: grant.code });
+      } catch {
+        if (lens === source) stop();
+      }
+    }
     function play() {
       if (signal.aborted || !requested || sender) return;
       if (!fresh() || !canSendPlayback()) return stop();
@@ -175,7 +236,11 @@ export function GroupTVControls({
         action: 'start' | 'audio' | 'video' | 'clear',
         data?: string,
       ) =>
-        contactRequest<{ state: string; voice?: string[] }>(
+        contactRequest<{
+          state: string;
+          voice?: string[];
+          cameraFrame?: string;
+        }>(
           token,
           { op: 'tvGroupPlayback', id, action, data },
           AbortSignal.any([signal, AbortSignal.timeout(1400)]),
@@ -221,11 +286,28 @@ export function GroupTVControls({
                   performance.now() - created > 250
                 )
                   return stop();
-                if (created < approvedAt) return;
-                clearTimeout(micTimer);
-                micTimer = window.setTimeout(stop, 1500);
-                for (const packet of reply.voice) voice.feed(packet);
-                if (!signal.aborted) setInput('live');
+                if (created >= approvedAt) {
+                  clearTimeout(micTimer);
+                  micTimer = window.setTimeout(stop, 1500);
+                  for (const packet of reply.voice) voice.feed(packet);
+                  if (!signal.aborted) setInput('live');
+                }
+              }
+              if (reply.cameraFrame !== undefined && video()) {
+                const source = lens;
+                if (!source || cameraApprovedAt === undefined) return stop();
+                if (created < cameraApprovedAt) return;
+                try {
+                  await source.feed(reply.cameraFrame, created);
+                } catch {
+                  // The user can turn off video during JPEG decoding.
+                  if (source === lens && video()) stop();
+                  return;
+                }
+                if (source !== lens || !video() || signal.aborted) return;
+                clearTimeout(cameraTimer);
+                cameraTimer = window.setTimeout(stop, 1500);
+                setPicture('live');
               }
             }
           },
@@ -240,8 +322,10 @@ export function GroupTVControls({
       stop,
       play,
       allowMic,
+      allowCamera,
       update() {
         if (!current()) return stop();
+        if (!video() && (lens || cameraRequested)) releasePicture();
         sender?.update(sources.current.cameraOff);
       },
     };
@@ -262,15 +346,17 @@ export function GroupTVControls({
       if (!fresh()) return stop();
       try {
         const sentState = packet(action);
-        const { state, watch, requestMic } = await contactRequest<{
-          state: string;
-          watch?: boolean;
-          requestMic?: boolean;
-        }>(
-          token,
-          sentState,
-          AbortSignal.any([signal, AbortSignal.timeout(4000)]),
-        );
+        const { state, watch, requestMic, requestCamera } =
+          await contactRequest<{
+            state: string;
+            watch?: boolean;
+            requestMic?: boolean;
+            requestCamera?: boolean;
+          }>(
+            token,
+            sentState,
+            AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+          );
         if (signal.aborted) return;
         if (
           !current() ||
@@ -284,9 +370,14 @@ export function GroupTVControls({
           if (voice) return stop();
           if (mic?.enabled) calls.toggleMic();
         } else if (state === 'audio') {
-          if (camera?.readyState === 'live') calls.stopCamera();
+          if (video()) calls.stopCamera();
+          releasePicture();
         } else if (state !== 'linked') return stop();
         if (signal.aborted) return;
+        if (!lens) {
+          cameraRequested = playing && video() && requestCamera === true;
+          setPicture(cameraRequested ? 'requested' : 'off');
+        }
         // Serialize the grant with polling. A sync sent before the click
         // must never count as acknowledgement of the computer mute.
         if (!voice) {
@@ -398,12 +489,39 @@ export function GroupTVControls({
             </p>
           </>
         )}
+        {picture === 'requested' && (
+          <>
+            <p>
+              The TV wants to share its camera with everyone in this call. This
+              computer’s camera will turn off for the rest of the call.
+            </p>
+            <button type="button" onClick={() => link.current?.allowCamera()}>
+              Allow TV camera once
+            </button>
+          </>
+        )}
+        {picture !== 'off' && picture !== 'requested' && (
+          <p role="status">
+            {picture === 'live' ? (
+              'TV camera live.'
+            ) : picture === 'switching' ? (
+              'Switching cameras…'
+            ) : (
+              <>
+                Check these digits on the TV before sharing its camera.{' '}
+                <strong>{picture.code}</strong>
+              </>
+            )}
+          </p>
+        )}
         <button type="button" onClick={() => link.current?.stop()}>
-          {input !== 'off' && input !== 'requested'
-            ? 'Stop TV mic and disconnect'
-            : playback === 'starting' || playback === 'playing'
-              ? 'Stop TV playback'
-              : 'Disconnect TV'}
+          {picture !== 'off' && picture !== 'requested'
+            ? 'Stop TV sharing and disconnect'
+            : input !== 'off' && input !== 'requested'
+              ? 'Stop TV mic and disconnect'
+              : playback === 'starting' || playback === 'playing'
+                ? 'Stop TV playback'
+                : 'Disconnect TV'}
         </button>
         <p>Disconnecting leaves the group call running.</p>
       </>

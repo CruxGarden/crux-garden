@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 24 · [Private group TV preview](../../apps/home-desktop/garden-view/VisitLinkSession.h).** Only a household that joined with a camera still active can replace it. The [owner](../../apps/home-web/src/GroupTVControls.tsx) accepts a separate request after playback starts. End the computer camera, then replace the sender on every [peer connection](../../apps/home-web/src/groupMesh.ts) with a disabled canvas track. If any peer fails, withdraw video for this household and never restart the webcam. After all replacements succeed, send black while awaiting comparison. Only the TV can preview locally and explicitly start sharing.
+
+Use the existing [local link](../../apps/home-desktop/garden-view/visit-lan.cjs) for one fresh picture at a time. Ignore in-flight pictures on withdrawal and clear the preview. Turning off video preserves separately approved speech. Back stops both TV inputs and never unmutes the computer. Tests use synthetic devices. This decision extends the earlier microphone-only step.
+
 **December 24 · [One microphone per household](../../apps/home-web/src/groupCalls.ts).** Extend group playback with a separately requested microphone. Only the private owner may approve the switch. Disable both sources, block unmute and wait for [all outgoing senders](../../apps/home-web/src/groupMesh.ts) to change. The owner reports the computer mute on the serialized control channel. The [TV](../../apps/home-desktop/garden-view/VisitLinkSession.h) requires that mute, fresh comparison digits and local confirmation before capture. No group camera grant.
 
 On Back, expiry, a hidden page or loss of the TV, silence the return stream immediately and restore the computer track disabled. Keep the call running when restoration succeeds. If a sender fails partway through, wait for the others and repair the whole set. If a safe restoration fails or a replacement hangs, close media and keep text. A fresh private action must unmute the computer. The TV receives neither the roster nor permission to enable a computer device.

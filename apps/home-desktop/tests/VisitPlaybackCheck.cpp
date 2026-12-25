@@ -14,14 +14,14 @@
 } } while (false)
 
 struct MemoryCamera final : VisitCamera::Capture {
-    bool running=false;
+    bool running=false,connected=true;
     int opens=0;
     QByteArray open() override {
-        if (++opens>1) return {};
+        if (++opens==2) return {}; // Simulate one unavailable device on the personal retry.
         running=true;
         return currentId();
     }
-    QByteArray currentId() const override { return "simulated"; }
+    QByteArray currentId() const override { return connected ? "simulated" : ""; }
     QVideoFrame take() override {
         QImage image(320,180,QImage::Format_RGB32);
         image.fill(Qt::magenta);
@@ -416,6 +416,7 @@ int main(int argc,char **argv) {
     link.receive(groupGrant,true,"groupLiveVideo");
     link.confirmMic(); // Comparison before the muted poll cannot open the device.
     CHECK(link.micState()=="compare" && capture->opens==2);
+    const int personalFrames=sentFrames;
     for (const QString stage:{"groupMutingVideo","groupMutedVideo","groupSwitching","groupMuted"}) {
         link.displayChanged(stage);
         CHECK(scene->setProperty("stage",stage));
@@ -427,13 +428,37 @@ int main(int argc,char **argv) {
             capture->data=QByteArray(2400,'G');
             CHECK(waitFor([&]{return last.value("action")=="voice";}));
             CHECK(last.value("data")==encoded(QByteArray(2400,'G')));
+            // The mic grant cannot open the camera. Request separately,
+            // compare, preview privately, then choose to share with the group.
+            press(Qt::Key_Down);
+            press(Qt::Key_Return);
+            CHECK(last.value("action")=="requestCamera" && link.cameraState()=="waiting");
+            link.receive(cameraGrant,true,stage);
+            link.previewCamera();
+            CHECK(lens->opens==2 && link.cameraState()=="waiting");
+            auto groupCamera=cameraGrant;
+            groupCamera.insert("id",group);
+            groupCamera.insert("code","00112345");
+            link.receive(groupCamera,true,stage);
+            CHECK(link.cameraDigits()=="00112345" && !lens->running);
+            press(Qt::Key_Down);
+            press(Qt::Key_Return);
+            CHECK(lens->running && link.cameraState()=="preview");
+            CHECK(waitFor([&]{return link.preview()->property("active").toBool();}));
+            CHECK(sentFrames==personalFrames && capture->running);
+            press(Qt::Key_Down);
+            press(Qt::Key_Return);
+            CHECK(link.cameraState()=="live" && waitFor([&]{return sentFrames>personalFrames;}));
+            CHECK(!link.preview()->property("active").toBool() && capture->running);
+        } else {
+            link.requestCamera();
+            link.previewCamera();
+            CHECK(!lens->running && !link.preview()->property("active").toBool());
+            CHECK(link.cameraState()==(stage=="groupMutingVideo" ? "" : "stopped"));
         }
-        link.requestCamera();
-        link.previewCamera();
         CHECK(link.receiving() && link.player()->property("active").toBool());
-        CHECK(link.cameraState().isEmpty());
     }
-    CHECK(lens->opens==2 && capture->opens==3 && capture->running);
+    CHECK(lens->opens==3 && capture->opens==3 && capture->running);
     media("audio",encoded(packet));
     CHECK(tvSpeaker->writes==2 && tvSpeaker->opens==1);
     media("clear",true);
@@ -455,6 +480,8 @@ int main(int argc,char **argv) {
     link.watch();
     link.receive({{"id",relink},{"state","media"},{"audio",encoded(packet)},
                   {"received",QDateTime::currentMSecsSinceEpoch()}},true,"groupMuted");
+    link.requestCamera();
+    CHECK(link.cameraState().isEmpty() && last.value("action")=="watch");
     link.requestMic();
     link.receive(groupGrant,true,"groupMuted");
     link.confirmMic();
@@ -466,5 +493,26 @@ int main(int argc,char **argv) {
     CHECK(capture->running && capture->opens==4);
     link.displayChanged("groupLive");
     CHECK(!capture->running && !link.linked() && last.value("action")=="cancel");
+
+    // Camera alone on a fresh link. Loss during private preview must not
+    // leave a frozen image or send the preview to the group.
+    link.start("192.168.1.10:45678");
+    const auto cameraOnly=last.value("id");
+    link.receive({{"id",cameraOnly},{"state","compare"},{"code","00012345"}},false);
+    link.receive({{"id",cameraOnly},{"state","ready"}},true,"groupLiveVideo");
+    link.watch();
+    link.receive({{"id",cameraOnly},{"state","media"},{"audio",encoded(packet)},
+                  {"received",QDateTime::currentMSecsSinceEpoch()}},true,"groupLiveVideo");
+    link.requestCamera();
+    link.receive({{"state","compareCamera"},{"id",cameraOnly},{"code","00232100"}},true,"groupLiveVideo");
+    const auto beforeLoss=sentFrames;
+    link.previewCamera();
+    CHECK(lens->running && !capture->running && link.micState().isEmpty());
+    CHECK(waitFor([&]{return link.preview()->property("active").toBool();}));
+    lens->connected=false;
+    CHECK(waitFor([&]{return link.state()=="cameraUnavailable";}));
+    link.shareCamera();
+    CHECK(!lens->running && !link.preview()->property("active").toBool() && sentFrames==beforeLoss);
+    CHECK(!tvSpeaker->running && last.value("action")=="cancel");
     return 0;
 }

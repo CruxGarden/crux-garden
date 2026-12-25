@@ -28,13 +28,14 @@ async function meshPage(t) {
       audio.createMediaStreamDestination().stream.getAudioTracks()[0];
     const camera = () =>
       document.createElement('canvas').captureStream().getVideoTracks()[0];
-    const description = (type, route) => ({
+    const description = (type, route, video) => ({
       type,
       sdp:
         'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n' +
         'a=candidate:1 1 udp 1 192.0.2.1 1234 typ ' +
         route +
-        '\r\n',
+        '\r\n' +
+        (video ? 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=' + video + '\r\n' : ''),
     });
     window.RTCPeerConnection = class extends EventTarget {
       iceGatheringState = 'complete';
@@ -48,24 +49,35 @@ async function meshPage(t) {
         const sender = {
           track,
           replaceTrack: async (next) => {
-            await this.before?.();
+            await this.before?.(next);
             sender.track = next;
           },
         };
         if (track.kind === 'audio') this.sender = sender;
+        else this.camera = sender;
         return sender;
       }
-      addTransceiver() {}
+      addTransceiver(track, { direction }) {
+        if (typeof track !== 'string') {
+          this.direction = direction;
+          return { sender: this.addTrack(track) };
+        }
+      }
       async setLocalDescription() {
         this.localDescription = description(
           this.remote ? 'answer' : 'offer',
           outgoing,
+          this.camera && (this.direction ?? 'sendrecv'),
         );
       }
       async setRemoteDescription(desc) {
         this.remote = desc;
         this.connectionState = 'connected';
-        const track = microphone();
+        this.arrive(microphone());
+        if (desc.sdp.includes('m=video') && !desc.sdp.includes('a=recvonly'))
+          this.arrive(camera());
+      }
+      arrive(track) {
         this.dispatchEvent(
           Object.assign(new Event('track'), {
             track,
@@ -77,7 +89,7 @@ async function meshPage(t) {
                     1,
                     {
                       type: 'inbound-rtp',
-                      kind: 'audio',
+                      kind: track.kind,
                       packetsReceived: 1,
                       bytesReceived: flow ? 32 : 0,
                     },
@@ -93,6 +105,8 @@ async function meshPage(t) {
       }
     };
     window.makeMic = microphone;
+    window.makeCamera = camera;
+    window.videoDescription = (type, direction) => description(type, 'host', direction);
     window.offerDescription = () => description('offer', 'host');
     window.start = ({ seat = 2, relay = false, video = false, route } = {}) => {
       window.links = [];
@@ -389,72 +403,98 @@ test(
   },
 );
 
+async function callPage(t) {
+  const { page, errors } = await meshPage(t);
+  const { text } = buildSync({
+    entryPoints: [join(__dirname, '../../apps/home-web/src/groupCalls.ts')],
+    bundle: true,
+    globalName: 'group',
+    write: false,
+  }).outputFiles[0];
+  await page.addScriptTag({ content: text });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: async () => local,
+      },
+    });
+    window.joinGroup = async (video) => {
+      window.calls?.close();
+      window.offCount = 0;
+      window.links = [];
+      window.flow = true;
+      window.outgoing = 'host';
+      window.mic = makeMic();
+      window.local = new MediaStream(video ? [mic, makeCamera()] : [mic]);
+      const id = 'a'.repeat(36);
+      window.calls = new group.GroupCalls(
+        video ? 1 : 2,
+        3,
+        undefined,
+        (_to, [, action, peer, data]) => {
+          if (action === 'arrived') calls.receive(0, [id, 'live']);
+          if (action === 'off') window.offCount++;
+          if (action === 'signal' && data.type === 'offer')
+            calls.receive(0, [
+              id,
+              'signal',
+              peer,
+              videoDescription('answer', 'recvonly'),
+            ]);
+        },
+        (next) => (window.view = next),
+      );
+      calls.receive(0, [id, 'invite', video]);
+      calls.answer(video);
+      calls.receive(0, [id, 'capture']);
+      await Promise.resolve();
+      if (video) {
+        // The middle seat answers one offer and creates the other.
+        calls.receive(0, [id, 'begin', [true, true, false]]);
+        calls.receive(0, [
+          id,
+          'signal',
+          0,
+          videoDescription('offer', 'sendrecv'),
+        ]);
+        return;
+      }
+      calls.receive(0, [id, 'begin', [false, false, false]]);
+      for (const from of [0, 1])
+        calls.receive(0, [id, 'signal', from, offerDescription()]);
+    };
+    window.handoff = () => {
+      window.grant = new AbortController();
+      window.voice = makeMic();
+      return calls.useTVMic(view.round, local, voice, grant.signal);
+    };
+    window.snapshot = () => ({
+      original: view?.local === local && local.getAudioTracks()[0] === mic,
+      computer: mic.enabled,
+      tv: voice.enabled,
+      locked: view?.tvMic,
+      senders: links.map((link) =>
+        link.sender.track === voice
+          ? 'tv'
+          : link.sender.track === mic
+            ? 'computer'
+            : 'other',
+      ),
+    });
+  });
+  async function joinCall(video = false) {
+    await page.evaluate((video) => joinGroup(video), video);
+    await page.clock.runFor(300);
+    assert.equal(await page.evaluate(() => view?.phase), 'live');
+  }
+  return { page, errors, joinCall };
+}
+
 test(
   'one TV microphone switches every group sender or none, always restoring muted',
   { timeout: 20000 },
   async (t) => {
-    const { page, errors } = await meshPage(t);
-    const { text } = buildSync({
-      entryPoints: [join(__dirname, '../../apps/home-web/src/groupCalls.ts')],
-      bundle: true,
-      globalName: 'group',
-      write: false,
-    }).outputFiles[0];
-    await page.addScriptTag({ content: text });
-    await page.evaluate(() => {
-      Object.defineProperty(navigator, 'mediaDevices', {
-        value: {
-          getUserMedia: async () => local,
-        },
-      });
-      window.joinGroup = async () => {
-        window.links = [];
-        window.flow = true;
-        window.outgoing = 'host';
-        window.mic = makeMic();
-        window.local = new MediaStream([mic]);
-        const id = 'a'.repeat(36);
-        window.calls = new group.GroupCalls(
-          2,
-          3,
-          undefined,
-          (_to, [, action]) => {
-            if (action === 'arrived') calls.receive(0, [id, 'live']);
-          },
-          (next) => (window.view = next),
-        );
-        calls.receive(0, [id, 'invite', false]);
-        calls.answer(false);
-        calls.receive(0, [id, 'capture']);
-        await Promise.resolve();
-        calls.receive(0, [id, 'begin', [false, false, false]]);
-        for (const from of [0, 1])
-          calls.receive(0, [id, 'signal', from, offerDescription()]);
-      };
-      window.handoff = () => {
-        window.grant = new AbortController();
-        window.voice = makeMic();
-        return calls.useTVMic(view.round, local, voice, grant.signal);
-      };
-      window.snapshot = () => ({
-        original: view?.local === local && local.getAudioTracks()[0] === mic,
-        computer: mic.enabled,
-        tv: voice.enabled,
-        locked: view?.tvMic,
-        senders: links.map((link) =>
-          link.sender.track === voice
-            ? 'tv'
-            : link.sender.track === mic
-              ? 'computer'
-              : 'other',
-        ),
-      });
-    });
-    async function joinCall() {
-      await page.evaluate(() => joinGroup());
-      await page.clock.runFor(300);
-      assert.equal(await page.evaluate(() => view?.phase), 'live');
-    }
+    const { page, errors, joinCall } = await callPage(t);
     const muted = {
       original: true,
       computer: false,
@@ -598,6 +638,177 @@ test(
     await page.clock.runFor(4001);
     assert.equal(await page.evaluate(() => ready), false);
     assert.ok(await closed());
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  'group TV camera requires a live camera and never restarts it after withdrawal',
+  { timeout: 20000 },
+  async (t) => {
+    const { page, errors, joinCall } = await callPage(t);
+    await page.evaluate(() => {
+      window.useCamera = () => {
+        window.cameraGrant = new AbortController();
+        window.tv = makeCamera();
+        return calls.useTVCamera(view.round, local, tv, cameraGrant.signal);
+      };
+      window.cameras = () => {
+        const original = local.getVideoTracks()[0];
+        return {
+          live: view?.phase === 'live' && view.local === local,
+          computer: original.readyState,
+          tv: tv.readyState,
+          sending: tv.enabled,
+          linked: view.tvCamera,
+          off: view.cameraOff.has(1),
+          offCount,
+          mic: mic.enabled && links.every((link) => link.sender.track === mic),
+          senders: links.map((link) =>
+            link.camera.track === tv ? 'tv' : 'original',
+          ),
+        };
+      };
+    });
+    const cameras = () => page.evaluate(() => cameras());
+    const stopped = {
+      live: true,
+      computer: 'ended',
+      tv: 'ended',
+      sending: false,
+      linked: false,
+      off: true,
+      offCount: 1,
+      mic: true,
+      senders: ['tv', 'tv'],
+    };
+    await joinCall();
+    assert.equal(await page.evaluate(() => useCamera()), false);
+    await joinCall(true);
+    // Reject an alias of the original track without stopping the computer.
+    assert.equal(
+      await page.evaluate(() =>
+        calls.useTVCamera(
+          view.round,
+          local,
+          local.getVideoTracks()[0],
+          new AbortController().signal,
+        ),
+      ),
+      false,
+    );
+    assert.equal(
+      await page.evaluate(() => local.getVideoTracks()[0].readyState),
+      'live',
+    );
+    await page.evaluate(() => {
+      window.pending = Promise.withResolvers();
+      links[1].before = () => pending.promise;
+      window.ready = useCamera();
+    });
+    assert.deepEqual(await cameras(), {
+      ...stopped,
+      tv: 'live',
+      linked: true,
+      off: false,
+      offCount: 0,
+      senders: ['tv', 'original'],
+    });
+    assert.equal(
+      await page.evaluate(() => {
+        pending.resolve();
+        return ready;
+      }),
+      true,
+    );
+    assert.deepEqual(await cameras(), {
+      ...stopped,
+      tv: 'live',
+      sending: true,
+      linked: true,
+      off: false,
+      offCount: 0,
+    });
+    await page.evaluate(() => cameraGrant.abort());
+    assert.deepEqual(await cameras(), stopped);
+    assert.equal(await page.evaluate(() => useCamera()), false);
+
+    // Back or a simultaneous private stop invalidates even a stalled replacement.
+    for (const reason of ['abort', 'stop', 'timeout', 'reject']) {
+      await joinCall(true);
+      await page.evaluate((reason) => {
+        window.pending = Promise.withResolvers();
+        links[1].before = () => pending.promise;
+        window.ready = useCamera();
+        if (reason === 'stop') calls.stopCamera();
+        if (reason === 'abort') cameraGrant.abort();
+        if (reason === 'reject') pending.reject(Error('no camera'));
+      }, reason);
+      if (reason === 'timeout') await page.clock.runFor(4001);
+      assert.equal(await page.evaluate(() => ready), false, reason);
+      assert.deepEqual(
+        await cameras(),
+        { ...stopped, senders: ['tv', 'original'] },
+        reason,
+      );
+      await page.evaluate(() => {
+        pending.resolve();
+        calls.stopCamera();
+        cameraGrant.abort();
+      });
+      assert.deepEqual(
+        await cameras(),
+        reason === 'reject'
+          ? { ...stopped, senders: ['tv', 'original'] }
+          : stopped,
+        reason,
+      );
+    }
+    // One peer rejects while the other is stalled. Announce off immediately.
+    await joinCall(true);
+    await page.evaluate(() => {
+      window.pending = Promise.withResolvers();
+      links[0].before = () => Promise.reject(Error('cannot switch'));
+      links[1].before = () => pending.promise;
+      window.ready = useCamera();
+    });
+    assert.deepEqual(await cameras(), {
+      ...stopped,
+      senders: ['original', 'original'],
+    });
+    await joinCall(true);
+    assert.equal(
+      await page.evaluate(() => {
+        pending.resolve();
+        cameraGrant.abort();
+        return ready;
+      }),
+      false,
+    );
+    assert.ok(
+      await page.evaluate(
+        () => !offCount && local.getVideoTracks()[0].readyState === 'live',
+      ),
+    );
+
+    // Camera withdrawal does not revoke a separately approved microphone.
+    await joinCall(true);
+    assert.equal(await page.evaluate(() => handoff()), true);
+    assert.equal(await page.evaluate(() => useCamera()), true);
+    await page.evaluate(() => tv.dispatchEvent(new Event('ended')));
+    assert.deepEqual(await cameras(), { ...stopped, mic: false });
+    assert.ok(
+      await page.evaluate(
+        () =>
+          voice.enabled && links.every((link) => link.sender.track === voice),
+      ),
+    );
+    await page.evaluate(() => grant.abort());
+    assert.ok(
+      await page.evaluate(
+        () => !mic.enabled && links.every((link) => link.sender.track === mic),
+      ),
+    );
     assert.deepEqual(errors, []);
   },
 );

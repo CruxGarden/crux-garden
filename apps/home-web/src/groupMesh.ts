@@ -15,6 +15,7 @@ type Link = {
   pc: RTCPeerConnection;
   receivers: Map<string, RTCRtpReceiver>;
   microphone?: RTCRtpSender;
+  camera?: RTCRtpSender;
   sent: boolean;
   received: boolean;
 };
@@ -277,23 +278,30 @@ export function connectGroupMesh({
       // reuses the matching transceiver when the offer arrives.
       if (seat < to) {
         if (camera)
-          pc.addTransceiver(camera, {
+          link.camera = pc.addTransceiver(camera, {
             direction: incomingVideo ? 'sendrecv' : 'sendonly',
-          });
+          }).sender;
         else if (incomingVideo)
           pc.addTransceiver('video', { direction: 'recvonly' });
         void describe(to, link).catch(fail);
-      } else if (camera) pc.addTrack(camera);
+      } else if (camera) link.camera = pc.addTrack(camera);
     }
     void check().catch(fail);
   } catch {
     fail();
   }
-  // Both tracks stay silent through the entire change. Never restore a
-  // sender while an earlier replacement on another peer is still pending.
-  async function replaceMic(from: MediaStreamTrack, to: MediaStreamTrack) {
+  // No new track may transmit until every peer has switched. Microphone
+  // restoration must wait for all pending replacements. A camera withdrawal
+  // stops both sources permanently, so a late sender can only attach an ended track.
+  async function replaceTrack(
+    from: MediaStreamTrack,
+    to: MediaStreamTrack,
+    cameraStopped?: AbortSignal,
+  ) {
     if (
       signal.aborted ||
+      cameraStopped?.aborted ||
+      from.kind !== to.kind ||
       !live ||
       from.enabled ||
       to.enabled ||
@@ -301,32 +309,43 @@ export function connectGroupMesh({
       links.size !== cameras.length - 1
     )
       return false;
-    const senders = Array.from(links.values(), (link) => link.microphone);
+    const senders = Array.from(links.values(), (link) =>
+      to.kind === 'video' ? link.camera : link.microphone,
+    );
     return new Promise<boolean>((resolve) => {
       const closed = () => finish(false);
-      // A hung replacement cannot safely be overtaken by a restore.
-      const timer = window.setTimeout(fail, 4000);
+      const timer = window.setTimeout(cameraStopped ? closed : fail, 4000);
       function finish(ok: boolean) {
         window.clearTimeout(timer);
         signal.removeEventListener('abort', closed);
+        cameraStopped?.removeEventListener('abort', closed);
         resolve(ok);
       }
       signal.addEventListener('abort', closed);
-      void Promise.allSettled(
-        senders.map(async (sender) => {
-          if (!sender) throw Error();
-          if (sender.track === to) return; // Already restored on a failed peer.
-          if (sender.track !== from) throw Error();
-          await sender.replaceTrack(to);
-        }),
-      ).then((results) =>
+      cameraStopped?.addEventListener('abort', closed);
+      const changes = senders.map(async (sender) => {
+        if (!sender) throw Error();
+        if (sender.track === to) return; // Already restored on a failed peer.
+        if (sender.track !== from) throw Error();
+        await sender.replaceTrack(to);
+        if (sender.track !== to) throw Error();
+      });
+      const switched = cameraStopped
+        ? Promise.all(changes).then(
+            () => true,
+            () => false,
+          )
+        : Promise.allSettled(changes).then((results) =>
+            results.every((result) => result.status === 'fulfilled'),
+          );
+      void switched.then((ok) =>
         finish(
-          results.every((result) => result.status === 'fulfilled') &&
+          ok &&
             senders.every((sender) => sender?.track === to) &&
             to.readyState === 'live',
         ),
       );
     });
   }
-  return { receive, close, replaceMic };
+  return { receive, close, replaceTrack };
 }

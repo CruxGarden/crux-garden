@@ -3610,6 +3610,73 @@ test(
       }
       assert.fail('Missing group playback frames');
     }
+    // A private TV preview must not become a group picture. Verify the
+    // decoded image at both other Homes after the TV shares its camera.
+    async function handOverCamera({ tv, act, input }) {
+      const allow = button(c, 'Allow TV camera once');
+      const state = () => c.evaluate(() => {
+        const local = window.captures.at(-1);
+        const [original] = local.getVideoTracks();
+        const [mic] = local.getAudioTracks();
+        const active = window.media.filter(pc => pc.connectionState === 'connected');
+        const tracks = active.map(pc => pc.getSenders().find(s => s.track?.kind === 'video')?.track);
+        return [original.readyState, tracks.length, tracks.every(t => t === original),
+          tracks.every(t => t === tracks[0] && t.enabled && t.readyState === 'live'),
+          mic.enabled && active.every(pc => pc.getSenders().some(s => s.track === mic))];
+      });
+      assert.equal(await allow.count(), 0);
+      input('requestCamera');
+      await allow.waitFor({ timeout: 5000 });
+      assert.deepEqual(await state(), ['live', 2, true, true, true]);
+      await allow.click();
+      const digits = c.locator('strong').filter({ hasText: /^[0-9]{8}$/ });
+      await digits.waitFor({ timeout: 8000 });
+      assert.equal(tv.status.find(m => m.state === 'compareCamera')?.code, await digits.innerText());
+      assert.equal(await act('poll'), 'groupLiveVideo');
+      assert.deepEqual(await state(), ['ended', 2, false, true, true]);
+      assert.equal(await panel(c).locator('video').count(), 1);
+      const live = c.getByText('TV camera live.', { exact: true });
+      assert.equal(await live.count(), 0);
+      // A stopped webcam can leave its last picture frozen on a receiver.
+      // Check the incoming pixels while the TV is still previewing privately.
+      await Promise.all([a, b].map(p => p.waitForFunction(() => {
+        const v = [...document.querySelectorAll('.group-tile')].at(-1).querySelector('video');
+        if (!v?.videoWidth || v.paused) return false;
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(v, 0, 0, 8, 8);
+        return ctx.getImageData(0, 0, 8, 8).data.every((value, i) => i % 4 === 3 || value < 20);
+      }, null, { timeout: 4000 })));
+      const jpeg = await c.evaluate(() => {
+        const pic = document.createElement('canvas');
+        pic.width = 320;
+        pic.height = 180;
+        const ctx = pic.getContext('2d');
+        ctx.fillStyle = '#f209be';
+        ctx.fillRect(0, 0, 320, 180);
+        return pic.toDataURL('image/jpeg').split(',')[1];
+      });
+      const received = () => Promise.all([a, b].map(p => p.evaluate(() => {
+        const v = [...document.querySelectorAll('.group-tile')].at(-1).querySelector('video');
+        if (!v?.videoWidth) return false;
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.drawImage(v, 0, 0, 4, 4);
+        const [r, g, b] = ctx.getImageData(2, 2, 1, 1).data;
+        return r > 210 && g < 35 && b > 155 && b < 225;
+      })));
+      assert.deepEqual(await received(), [false, false]);
+      const timer = setInterval(() => input('camera', jpeg), 100);
+      try {
+        await live.waitFor({ timeout: 5000 });
+        for (let i = 0; i < 50; i++) {
+          if ((await received()).every(Boolean)) return timer;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.fail('TV picture did not reach both other Homes');
+      } catch (error) {
+        clearInterval(timer);
+        throw error;
+      }
+    }
     // The third Home's original computer mic must go silent on both links
     // before the TV sees comparison digits. Each other Home must hear the
     // TV track through its own WebRTC receiver, never a local monitor.
@@ -3689,9 +3756,16 @@ test(
         }
         assert.fail('Guest did not confirm ' + action);
       }
-      await acknowledge('mute', 'groupMutingVideo', 'groupMutedVideo');
-      await button(c, 'Unmute microphone').waitFor({ timeout: 4000 });
+      const cameraTimer = await handOverCamera(screen);
+      try {
+        await acknowledge('mute', 'groupMutingVideo', 'groupMutedVideo');
+        await button(c, 'Unmute microphone').waitFor({ timeout: 4000 });
+        assert.equal(await c.getByText('TV camera live.', { exact: true }).count(), 1);
+      } finally {
+        clearInterval(cameraTimer);
+      }
       await acknowledge('audio', 'groupSwitching', 'groupMuted');
+      assert.equal(await c.getByText('TV camera live.', { exact: true }).count(), 0);
       assert.equal(await button(c, 'Turn camera off').count(), 0);
       assert.equal(await a.evaluate(() => window.captures.at(-1).getAudioTracks()[0].enabled), true);
       // Stopping our own camera cannot hide another person's picture.
@@ -3714,7 +3788,7 @@ test(
       ),
       [
         ['audio', 'live', false],
-        ['video', 'ended', true],
+        ['video', 'ended', !!split],
       ],
     );
     await selectControl('Unmute microphone');
@@ -3765,7 +3839,7 @@ test(
     if (hostTV && guestTV)
       t.diagnostic(
         'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, remoteStages }),
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, remoteStages }),
       );
     // Even a call-shaped string is delivered as ordinary text, and
     // chat remains available on the original links after ending a call.
@@ -3798,6 +3872,7 @@ test(
       const second = await linkGroupTV('groupLive');
       await approvePlayback(second);
       await frames(second.tv, false);
+      assert.equal(await button(c, 'Allow TV camera once').count(), 0);
       assert.equal(await button(c, 'Allow TV mic once').count(), 0);
       assert.equal(await button(c, 'Mute microphone').count(), 1);
       await handOverMic(second);

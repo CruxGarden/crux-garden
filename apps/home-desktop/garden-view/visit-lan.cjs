@@ -132,9 +132,21 @@ function budget() {
     return ++count <= 64 && bytes <= 1200000;
   };
 }
+function stopGroupCamera(e) {
+  if (!e.video) return;
+  e.video = false;
+  // In-flight pictures can cross the camera-off reply. Keep only the
+  // rate limit for discarding them until the TV's next control request.
+  if (e.call && e.cameraBudget)
+    e.drainingCamera = { budget: e.cameraBudget, notified: false };
+  e.requestedCamera = undefined;
+  e.cameraBudget = undefined;
+  e.cameraFrame = undefined;
+  e.cameraStarted = false;
+}
 function playback(e, input) {
   // Group playback carries a remote mix independent of the local camera.
-  // Only a separately approved microphone may send anything back.
+  // Each return device needs its own request and comparison.
   const group = input.op === 'tvGroupPlayback';
   if (!e.watch || !(group ? e.group : e.controls)) return [403];
   const { action, data } = input;
@@ -146,7 +158,8 @@ function playback(e, input) {
   }
   if (
     !e.frames ||
-    (group && !['audio', 'video', 'clear', 'allowMic'].includes(action))
+    (group &&
+      !['audio', 'video', 'clear', 'allowMic', 'allowCamera'].includes(action))
   )
     return [403];
   // Verify the connection in the other direction before the TV can talk.
@@ -310,11 +323,8 @@ function privateScreen(test = false, otherBusy = () => false) {
               }
               if (word.startsWith('camera:')) {
                 const data = word.slice(7);
-                if (
-                  !entry.cameraBudget ||
-                  !validFrame('video', data) ||
-                  !entry.cameraBudget(data.length)
-                )
+                const limit = entry.cameraBudget || entry.drainingCamera?.budget;
+                if (!limit || !validFrame('video', data) || !limit(data.length))
                   return stop();
                 if (!entry.video || entry.transition) return;
                 if (!entry.cameraStarted && entry.requestedCamera())
@@ -344,6 +354,10 @@ function privateScreen(test = false, otherBusy = () => false) {
               const reply = entry.call.control(entry.key, word);
               if (reply?.stage === 'ending' || reply?.stage === 'switching')
                 entry.transition = reply.stage;
+              if (reply?.stage === 'groupSwitching') stopGroupCamera(entry);
+              if (entry.drainingCamera?.notified)
+                entry.drainingCamera = undefined;
+              else if (entry.drainingCamera) entry.drainingCamera.notified = true;
               if (!reply || reply.stage === 'closed') return stop();
               socket.write(reply.stage + '\n');
             },
@@ -491,8 +505,10 @@ function privateScreen(test = false, otherBusy = () => false) {
     });
     if (result[0] !== 200 || action === 'stop' || op === 'tvRequest')
       return result;
+    if (action === 'start') e.video = input.video;
     if (op === 'tvGroup') {
       if (action === 'start') e.group = true;
+      if (!input.video) stopGroupCamera(e);
       // Never keep two speaking routes open. Returning to the computer
       // retires this socket, including any pending TV comparison.
       if (e.voice && !input.muted) {
@@ -501,23 +517,20 @@ function privateScreen(test = false, otherBusy = () => false) {
       }
       e.muted = input.muted;
     } else {
-      if (action === 'start') {
-        e.controls = true;
-        e.video = input.video;
-      }
+      if (action === 'start') e.controls = true;
       if (!input.video) {
         e.video = false;
         e.cameraFrame = undefined;
       }
-      if (
-        e.video &&
-        e.requestedCamera &&
-        !e.requestedCamera() &&
-        !e.cameraBudget &&
-        !e.transition
-      )
-        result[1].requestCamera = true;
     }
+    if (
+      e.video &&
+      e.requestedCamera &&
+      !e.requestedCamera() &&
+      !e.cameraBudget &&
+      !e.transition
+    )
+      result[1].requestCamera = true;
     if (e.watch) result[1].watch = true;
     if (e.requestedMic && !e.requestedMic() && !e.voice && !e.transition)
       result[1].requestMic = true;
@@ -680,7 +693,7 @@ function television(notify, display, test = false) {
             stage,
           );
           e.stage = stage;
-          e.video = !e.group && stage.endsWith('Video');
+          e.video = (e.group || e.controls) && stage.endsWith('Video');
           e.until = deadline(8000);
           socket.setTimeout(8000, stop);
           display({ key: e.key, stage, offer: true });
@@ -765,14 +778,16 @@ function television(notify, display, test = false) {
             )
               return stop();
             e.controls = true;
-            e.video = !e.group && stage.endsWith('Video');
+            e.video = stage.endsWith('Video');
           } else if (
             !e.controls &&
             ['live', 'muted', 'liveVideo', 'mutedVideo'].includes(stage)
           )
             return stop();
           e.stage = stage;
-          if (!stage.endsWith('Video') && e.video) {
+          if (e.group && !stage.endsWith('Video') && e.video) {
+            stopGroupCamera(e);
+          } else if (!stage.endsWith('Video') && e.video) {
             e.video = false;
             if (e.frames)
               notify({

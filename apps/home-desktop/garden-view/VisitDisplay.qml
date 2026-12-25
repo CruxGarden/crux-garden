@@ -14,7 +14,7 @@ C.Popup {
     readonly property bool watching: requested && (link?.receiving ?? false)
     readonly property string mic: link?.micState ?? ""
     readonly property bool speaking: mic==="live"
-    readonly property string camera: groupControls ? "" : link?.cameraState ?? ""
+    readonly property string camera: link?.cameraState ?? ""
     readonly property bool previewing: camera==="preview"
     readonly property bool sharing: camera==="live"
     readonly property bool picture: watching && (previewing || (link?.player?.active ?? false))
@@ -341,6 +341,7 @@ C.Popup {
                         if (panel.link?.state==="cameraUnavailable") return "Check the TV camera, then link again. Check your call on the computer."
                         if (panel.camera==="waiting") return "Allow the TV camera on the computer. Back cancels."
                         if (panel.camera==="compare") return "Only preview if these digits match the computer. The picture stays on this TV until you share it."
+                        if (panel.previewing && panel.groupControls) return "This preview is private. Make sure everyone in view agrees before you share with the group."
                         if (panel.previewing) return "Make sure everyone in view agrees before you share."
                         if (panel.mic==="waiting") return "Allow this TV’s microphone on the computer. Back cancels."
                         if (panel.mic==="compare" && panel.groupControls && !panel.groupMuted)
@@ -348,6 +349,8 @@ C.Popup {
                         if (panel.mic==="compare" && panel.groupControls)
                             return "Use headphones. Start only if the digits match the computer. Everyone in the group will hear this room."
                         if (panel.mic==="compare") return "Use headphones to prevent echo. Only start if these digits match the computer. People near this TV will be heard."
+                        if (panel.sharing && panel.groupControls) return (panel.speaking ?
+                            "The group can see and hear this room." : "The group can see this room.")+" Back stops TV sharing."
                         if (panel.sharing) return "The other person can see this room. Back stops TV sharing."
                         if (panel.speaking && panel.groupControls) return "The group can hear this room. Back stops TV sharing and leaves the computer mic muted."
                         if (panel.speaking) return "People near this TV can be heard. Back stops TV sharing."
@@ -431,7 +434,7 @@ C.Popup {
             Choice {
                 id:askMic; objectName:"visitAskMic"
                 visible:(panel.callControls || panel.groupVideo || panel.stage==="groupLive" || panel.stage==="groupMuted") &&
-                    panel.watching && !panel.mic && (!panel.camera || panel.sharing)
+                    panel.watching && !panel.mic && (!panel.camera || panel.sharing || (panel.groupControls && panel.camera==="stopped"))
                 choice:"askMic"; text:"Request TV mic"
             }
             Choice {
@@ -441,18 +444,18 @@ C.Popup {
             }
             Choice {
                 id:askCamera; objectName:"visitAskCamera"
-                visible:panel.videoControls && panel.watching && !panel.camera && (!panel.mic || panel.speaking)
+                visible:(panel.videoControls || panel.groupVideo) && panel.watching && !panel.camera && (!panel.mic || panel.speaking)
                 choice:"askCamera"; text:"Request TV camera"
             }
             Choice {
                 id:previewCamera; objectName:"visitPreviewCamera"
-                visible:panel.videoControls && panel.camera==="compare"
+                visible:(panel.videoControls || panel.groupVideo) && panel.camera==="compare"
                 choice:"previewCamera"; text:"Digits match · Preview on TV"
             }
             Choice {
                 id:shareCamera; objectName:"visitShareCamera"
-                visible:panel.videoControls && panel.previewing && !!panel.link?.preview?.active
-                choice:"shareCamera"; text:"Share TV camera"
+                visible:(panel.videoControls || panel.groupVideo) && panel.previewing && !!panel.link?.preview?.active
+                choice:"shareCamera"; text:panel.groupVideo ? "Share camera with group" : "Share TV camera"
             }
             Choice {
                 id:stopCamera; objectName:"visitStopCamera"

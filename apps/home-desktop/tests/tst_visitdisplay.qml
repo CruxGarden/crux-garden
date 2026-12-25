@@ -145,12 +145,15 @@ Item {
             compare(service.actions,[])
         }
         function test_camera_data() {
-            return ["audio only","decline","cancel preview","share","window","popup","switch","both"].map(tag=>({tag}))
+            return ["audio only","decline","cancel preview","share","window","popup","switch","both","stop"].map(tag=>({tag}))
         }
-        function test_camera(data) {
+        function test_camera(data) { exerciseCamera(data,false) }
+        function test_groupCamera_data() { return test_camera_data() }
+        function test_groupCamera(data) { exerciseCamera(data,true) }
+        function exerciseCamera(data,group) {
             display.link=link
             const audio=data.tag==="audio only"
-            show(audio?"muted":"mutedVideo")
+            show(group ? (audio?"groupMuted":"groupMutedVideo") : (audio?"muted":"mutedVideo"))
             verify(!item("AskCamera").visible)
             link.requested=true
             link.receiving=true
@@ -160,7 +163,7 @@ Item {
             keyClick(Qt.Key_Down)
             if (audio) {
                 verify(!item("AskCamera").visible)
-                focused("End")
+                focused(group ? "Close" : "End")
                 return
             }
             focused("AskCamera")
@@ -187,6 +190,10 @@ Item {
             verify(link.preview.sink.visible)
             link.preview.active=true
             verify(findChild(display.background,"visitMicLive").text.includes("Private preview"))
+            if (group) {
+                verify(item("Status").Accessible.name.includes("share with the group"))
+                compare(item("ShareCamera").text,"Share camera with group")
+            }
             if(data.tag!=="cancel preview") {
                 keyClick(Qt.Key_Down)
                 focused("ShareCamera")
@@ -196,9 +203,19 @@ Item {
                 verify(item("AskMic").visible)
                 const live=findChild(display.background,"visitMicLive")
                 verify(live.visible && live.text.includes("TV camera live"))
+                if (group) verify(item("Status").Accessible.name.includes("group can see this room"))
                 if(data.tag==="both") {
-                    link.micState="live"
+                    keyClick(Qt.Key_Down)
+                    focused("AskMic")
+                    keyClick(Qt.Key_Select)
+                    compare(link.micState,"waiting")
+                    link.micState="compare"
+                    keyClick(Qt.Key_Down)
+                    focused("ConfirmMic")
+                    keyClick(Qt.Key_Select)
+                    compare(link.micState,"live")
                     verify(live.text.includes("TV mic live") && live.text.includes("TV camera live"))
+                    if (group) verify(item("Status").Accessible.name.includes("group can see and hear this room"))
                 }
             }
             if(data.tag==="switch") {
@@ -214,7 +231,12 @@ Item {
                 compare(link.cameraState,"stopped")
                 return
             }
-            if(data.tag==="window") root.active=false
+            if(data.tag==="stop") {
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Down)
+                focused("StopCamera")
+                keyClick(Qt.Key_Select)
+            } else if(data.tag==="window") root.active=false
             else if(data.tag==="popup") notice.open()
             else keyClick(Qt.Key_Back)
             tryCompare(display,"visible",false)
@@ -383,9 +405,12 @@ Item {
                 compare(link.micState,"live")
                 verify(findChild(display.background,"visitMicLive").visible)
                 verify(item("Status").Accessible.name.includes("group can hear this room"))
-                verify(!item("AskCamera").visible && !item("ConfirmMic").visible)
+                compare(item("AskCamera").visible,!muted)
+                verify(!item("ConfirmMic").visible)
             }
             if (data.tag==="stop") {
+                keyClick(Qt.Key_Down)
+                focused("AskCamera")
                 keyClick(Qt.Key_Down)
                 focused("MuteTV")
                 keyClick(Qt.Key_Return)

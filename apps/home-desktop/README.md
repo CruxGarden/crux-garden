@@ -208,7 +208,7 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 
 1. [Link the TV for this call](#control-a-group-call-from-a-crux-garden-tv). On the TV, choose **Play on this TV**.
 2. Check who can see and hear the TV. On your computer, choose **Play group call on TV**. Keep the call page visible. If that choice is missing, try the personal Home page in Chromium.
-3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. The computer still provides your camera and microphone unless you [switch the microphone](#talk-to-a-group-from-the-tv).
+3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. You can separately [switch the microphone](#talk-to-a-group-from-the-tv) or [switch the camera](#share-the-tv-camera-with-a-group).
 4. Press **Back** on the TV or **Stop TV playback** on the computer to disconnect the TV. You should hear the call on the computer again. A new call needs new approval.
 
 ### Talk to a group from the TV
@@ -219,6 +219,16 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 4. Press **Back** on the TV or choose **Stop TV mic and disconnect** on the computer. Sound returns to the computer. Choose **Unmute microphone** there when you want to speak again.
 
 If the TV loses its connection, the computer mic stays muted. If Home cannot restore the muted microphone safely, the group returns to text. Start a new call to try again.
+
+### Share the TV camera with a group
+
+This needs a camera connected to the TV’s Crux Garden computer. Join the group with video and [play the call on the TV](#play-a-group-call-on-the-tv). If you joined with audio alone or already turned the camera off, start a new call to use video.
+
+1. On the TV, choose **Request TV camera**.
+2. On the private computer, choose **Allow TV camera once**. The computer camera turns off for the rest of this call, even if you cancel.
+3. Compare the eight new digits on both screens. If they differ, press **Back**. If they match, choose **Digits match · Preview on TV**. Only people near this TV can see the preview.
+4. Check the framing and ask everyone in view before choosing **Share camera with group**. The microphone stays as you set it.
+5. Choose **Turn my camera off** to keep listening and talking. **Back** disconnects the TV and returns playback to the computer. A microphone moved to the TV stays muted on the computer until you unmute it.
 
 ### Group calls on a connected TV
 

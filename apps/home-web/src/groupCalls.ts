@@ -7,6 +7,7 @@ export type CallView = {
   accepted?: number;
   local?: MediaStream;
   tvMic?: boolean;
+  tvCamera?: boolean;
   remote: Map<number, MediaStream>;
   cameraOff: Set<number>;
 };
@@ -17,6 +18,7 @@ type Session = CallView & {
   arrived: Set<number>;
   mesh?: ReturnType<typeof connectGroupMesh>;
   releaseMic?: () => void;
+  releaseCamera?: () => void;
   deadline?: number;
   expires?: number;
 };
@@ -57,6 +59,7 @@ export class GroupCalls {
           accepted: this.seat === 0 ? s.choices.size : undefined,
           local: s.local,
           tvMic: !!s.releaseMic,
+          tvCamera: !!s.releaseCamera,
           remote: new Map(s.remote),
           cameraOff: new Set(s.cameraOff),
         },
@@ -311,7 +314,8 @@ export class GroupCalls {
         s.mesh &&
         Number.isInteger(arg) &&
         arg >= 0 &&
-        arg < this.size
+        arg < this.size &&
+        arg !== this.seat // Only this Home can declare its own capture stopped.
       ) {
         s.cameraOff.add(arg);
         return this.show(s);
@@ -362,7 +366,7 @@ export class GroupCalls {
     let revoked = false;
     const restore = async () => {
       if (s !== this.current) return;
-      const restored = await mesh.replaceMic(track, mic);
+      const restored = await mesh.replaceTrack(track, mic);
       if (s !== this.current) return;
       if (!restored || local.getAudioTracks()[0] !== mic)
         return this.end('Couldn’t restore the microphone. The call ended.');
@@ -384,7 +388,7 @@ export class GroupCalls {
     mic.enabled = false;
     track.enabled = false;
     this.show(s);
-    const replaced = await mesh.replaceMic(mic, track);
+    const replaced = await mesh.replaceTrack(mic, track);
     if (
       !replaced ||
       revoked ||
@@ -409,13 +413,85 @@ export class GroupCalls {
     mic.enabled = !mic.enabled;
     this.show(s);
   }
+  // A TV can replace only the camera this household already approved.
+  // Retain the stopped track in local for identity, never as a fallback.
+  async useTVCamera(
+    round: symbol,
+    local: MediaStream,
+    track: MediaStreamTrack,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const s = this.current;
+    const mesh = s?.mesh;
+    const [camera] = local.getVideoTracks();
+    if (
+      !s ||
+      !mesh ||
+      s.releaseCamera ||
+      signal.aborted ||
+      document.hidden ||
+      !this.ownsCapture(round, local) ||
+      !s.choices.get(this.seat) ||
+      s.cameraOff.has(this.seat) ||
+      !camera?.enabled ||
+      camera.readyState !== 'live' ||
+      track === camera ||
+      track.kind !== 'video' ||
+      track.readyState !== 'live' ||
+      Array.from(s.remote.values()).some((stream) =>
+        stream.getTracks().includes(track),
+      )
+    )
+      return false;
+
+    const stopped = new AbortController();
+    const release = () => {
+      track.enabled = false;
+      track.stop();
+      stopped.abort();
+      s.releaseCamera = undefined;
+    };
+    const off = () => {
+      if (s === this.current && s.releaseCamera === release) this.stopCamera();
+    };
+    s.releaseCamera = release;
+    signal.addEventListener('abort', off, { signal: stopped.signal });
+    track.addEventListener('ended', off, { signal: stopped.signal });
+    track.enabled = false;
+    camera.enabled = false;
+    camera.onended = null;
+    camera.stop();
+    this.show(s);
+    const replaced = await mesh.replaceTrack(camera, track, stopped.signal);
+    if (
+      !replaced ||
+      stopped.signal.aborted ||
+      document.hidden ||
+      !this.ownsCapture(round, local) ||
+      local.getVideoTracks()[0] !== camera ||
+      track.readyState !== 'live'
+    ) {
+      off();
+      return false;
+    }
+    track.enabled = true;
+    return true;
+  }
   stopCamera() {
     const s = this.current;
     const camera = s?.local?.getVideoTracks()[0];
-    if (!s || s.phase !== 'live' || !camera || s.cameraOff.has(this.seat))
+    if (
+      !s ||
+      s.phase !== 'live' ||
+      (!camera && !s.releaseCamera) ||
+      s.cameraOff.has(this.seat)
+    )
       return;
-    camera.onended = null;
-    camera.stop();
+    s.releaseCamera?.();
+    if (camera) {
+      camera.onended = null;
+      camera.stop();
+    }
     s.cameraOff.add(this.seat);
     this.show(s);
     if (this.seat) this.send(0, [s.id, 'off']);
@@ -426,6 +502,7 @@ export class GroupCalls {
     if (!s) return;
     this.current = undefined;
     s.releaseMic?.();
+    s.releaseCamera?.();
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     stop(s.local);

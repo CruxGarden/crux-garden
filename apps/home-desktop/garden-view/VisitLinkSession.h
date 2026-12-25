@@ -67,7 +67,14 @@ public:
             computerMuted=mutedGroup(stage);
             // Switching off the computer camera preserves a live TV mic.
             // If the computer mic returns, stop capture immediately.
-            if (micPhase=="live" && !computerMuted && stage!="groupSwitching") cancel();
+            if (micPhase=="live" && !computerMuted && stage!="groupSwitching") return cancel();
+            // A mic transition can keep an existing picture. Once the
+            // household switches to audio, no late poll can reopen video.
+            groupMutingVideo=stage=="groupMutingVideo";
+            if (!groupMutingVideo && !videoGroup(stage)) {
+                groupVideo=false;
+                stopCamera();
+            }
             return;
         }
         if (controls==Pending && stage=="waitingControls") controls=Waiting;
@@ -78,7 +85,7 @@ public:
         }
     }
     Q_INVOKABLE void requestCamera() {
-        if (!linked() || !watching || !started || controls!=Video || !cameraPhase.isEmpty() ||
+        if (!linked() || !watching || !started || !videoCall() || groupMutingVideo || !cameraPhase.isEmpty() ||
             (!micPhase.isEmpty() && micPhase!="live") || !post) return;
         if (!recent() || !post({{"id",id},{"action","requestCamera"}})) return cancel();
         cameraPhase="waiting";
@@ -89,13 +96,13 @@ public:
     // A verified request authorizes a private preview only. The camera
     // cannot send until another local choice after seeing the framing.
     Q_INVOKABLE void previewCamera() {
-        if (!linked() || controls!=Video || cameraPhase!="compare" || cameraCode.isEmpty()) return;
+        if (!linked() || !videoCall() || groupMutingVideo || cameraPhase!="compare" || cameraCode.isEmpty()) return;
         if (!cameraChoice() || !recent() || !local.sink()) return cancel();
         cameraCode.clear();
         cameraPhase="preview";
         auto frame=[this,attempt=id](const QByteArray &bytes) {
             if (id!=attempt || !camera->active()) return;
-            if (!linked() || controls!=Video || !recent() || !cameraHeartbeat.isActive()) return cancel();
+            if (!linked() || !videoCall() || !recent() || !cameraHeartbeat.isActive()) return cancel();
             const auto data=QString::fromLatin1(bytes.toBase64());
             if (cameraPhase=="preview") {
                 if (!cameraChoice()) return cancel();
@@ -113,7 +120,7 @@ public:
         emit changed();
     }
     Q_INVOKABLE void shareCamera() {
-        if (!linked() || controls!=Video || cameraPhase!="preview" || !local.active()) return;
+        if (!linked() || !videoCall() || groupMutingVideo || cameraPhase!="preview" || !local.active()) return;
         if (!cameraChoice() || !recent() || !cameraHeartbeat.isActive() || !camera->active()) return cancel();
         camera->discardPreview();
         cameraExpiry.stop();
@@ -131,7 +138,7 @@ public:
     QString micDigits() const { return comparison; }
     Q_INVOKABLE void requestMic() {
         if (!linked() || !watching || !started || !playableCall() || !micPhase.isEmpty() ||
-            (!cameraPhase.isEmpty() && cameraPhase!="live") || !post) return;
+            (!cameraPhase.isEmpty() && cameraPhase!="live" && !(controls==Group && cameraPhase=="stopped")) || !post) return;
         if (!recent() || !post({{"id",id},{"action","requestMic"}})) return cancel();
         micPhase="waiting";
         micExpiry.start(45000);
@@ -182,6 +189,7 @@ public:
         heartbeat.stop();
         clearCamera();
         controls=Pending;
+        groupVideo=groupMutingVideo=false;
         computerMuted=false;
         micPhase.clear();
         comparison.clear();
@@ -211,7 +219,7 @@ public:
         if (next=="compareCamera") {
             const auto value=packet.value("code").toString();
             static const QRegularExpression digitsOnly("^[0-9]{8}$");
-            if (!linked() || !watching || !display || controls!=Video || cameraPhase!="waiting" ||
+            if (!linked() || !watching || !display || !videoCall() || cameraPhase!="waiting" ||
                 !cameraChoice() || packet.size()!=3 || value.size()!=8 || !digitsOnly.match(value).hasMatch())
                 return cancel();
             cameraCode=value;
@@ -257,6 +265,7 @@ public:
             digits=value;
         } else if (phase=="compare" && next=="ready" && display) {
             controls=controlsFor(stage);
+            groupVideo=videoGroup(stage);
             computerMuted=mutedGroup(stage);
             digits.clear();
         } else return cancel();
@@ -268,13 +277,15 @@ signals:
 private:
     enum Controls { Pending, Waiting, Audio, Video, Group };
     bool playableCall() const { return controls==Audio || controls==Video || controls==Group; }
+    bool videoCall() const { return controls==Video || (controls==Group && groupVideo); }
+    static bool videoGroup(const QString &stage) { return stage=="groupLiveVideo" || stage=="groupMutedVideo"; }
     static bool mutedGroup(const QString &stage) { return stage=="groupMuted" || stage=="groupMutedVideo"; }
     static bool groupStage(const QString &stage) {
         return controlsFor(stage)==Group || stage=="groupMuting" ||
                stage=="groupMutingVideo" || stage=="groupSwitching";
     }
     static Controls controlsFor(const QString &stage) {
-        if (stage=="groupLive" || stage=="groupMuted" || stage=="groupLiveVideo" || stage=="groupMutedVideo")
+        if (stage=="groupLive" || stage=="groupMuted" || videoGroup(stage))
             return Group;
         if (stage=="liveVideo" || stage=="mutedVideo") return Video;
         if (stage=="live" || stage=="muted") return Audio;
@@ -318,6 +329,7 @@ private:
     VisitPlayback output,local;
     Controls controls=Pending;
     bool computerMuted=false;
+    bool groupVideo=false,groupMutingVideo=false;
     QString cameraPhase,cameraCode;
     qint64 cameraRequestedAt=0;
     QTimer cameraExpiry,cameraHeartbeat;

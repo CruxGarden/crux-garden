@@ -279,6 +279,104 @@ if (require.main === module) {
   }
 
   const speech = Buffer.alloc(2400, 49).toString('base64');
+  const picture = '/9j/2Q==';
+
+  async function requestGroupCamera({ send, control, tv, setup }, media) {
+    await send('allowCamera', media, 403);
+    tv.visitLink({ id: setup.id, action: 'requestCamera' });
+    await next(async () => (await send('sync', control)).requestCamera);
+  }
+
+  async function approveGroupCamera(screen, media) {
+    const { setup, send, status } = screen;
+    await requestGroupCamera(screen, media);
+    await send('allowCamera', { op: 'tvPlayback' }, 403);
+    await send('allowCamera', { ...media, id: nonce() }, 410);
+    const grant = await send('allowCamera', media);
+    assert.equal(grant.state, 'compareCamera');
+    assert.match(grant.code, /^[0-9]{8}$/);
+    assert.deepEqual(await next(() => status.shift()), {
+      id: setup.id,
+      state: 'compareCamera',
+      code: grant.code,
+    });
+    await send('allowCamera', media, 403);
+  }
+
+  test('group TV camera uses a separate grant and stops before the owner acknowledges', async (t) => {
+    const screen = await groupTV(t, true);
+    const { setup, tv, send, act, control, closed } = screen;
+    const media = await groupPlayback(screen);
+    await approveGroupCamera(screen, media);
+    const play = () => send('audio', { ...media, data: 'AAA=' });
+    const camera = () =>
+      tv.visitLink({ id: setup.id, action: 'camera', data: picture });
+    await send('allowMic', media, 403);
+    assert.deepEqual(await play(), { state: 'sent' });
+    camera();
+    assert.equal(await act('poll'), 'groupLiveVideo');
+    assert.deepEqual(await play(), { state: 'sent', cameraFrame: picture });
+    assert.deepEqual(await play(), { state: 'sent' });
+    camera();
+    const switching = act('audio');
+    camera();
+    assert.equal(await switching, 'groupSwitching');
+    assert.deepEqual(await play(), { state: 'sent' });
+    assert.equal((await send('sync', control)).state, 'audio');
+    await send('allowCamera', media, 403);
+    await send('sync', { ...control, video: false });
+    assert.equal(await act('poll'), 'groupLive');
+    await send('stop', control);
+    await closed();
+  });
+
+  test('group TV camera off drops queued and in-flight pictures but keeps approved speech', async (t) => {
+    const screen = await groupTV(t, true, true);
+    const { setup, tv, send, act, control, closed } = screen;
+    const media = await requestGroupMic(screen);
+    await approveGroupMic(screen, media);
+    await approveGroupCamera(screen, media);
+    const link = (action, data) => tv.visitLink({ id: setup.id, action, data });
+    link('camera', picture);
+    assert.equal(await act('poll'), 'groupMutedVideo');
+    control.video = false;
+    await send('sync', control);
+    // The TV has yet to see the camera-off update.
+    link('camera', picture);
+    const update = act('poll');
+    link('camera', picture);
+    assert.equal(await update, 'groupMuted');
+    await send('allowCamera', media, 403);
+    link('voice', speech);
+    assert.equal(await act('poll'), 'groupMuted');
+    assert.deepEqual(await send('audio', { ...media, data: 'AAA=' }), {
+      state: 'sent',
+      voice: [speech],
+    });
+    await send('stop', control);
+    await closed();
+  });
+
+  test('turning the camera off cancels a pending group TV request', async (t) => {
+    const screen = await groupTV(t, true);
+    const { send, act, control, closed } = screen;
+    const media = await groupPlayback(screen);
+    await requestGroupCamera(screen, media);
+    control.video = false;
+    assert.deepEqual(await send('sync', control), { state: 'linked', watch: true });
+    await send('allowCamera', media, 403);
+    assert.equal(await act('poll'), 'groupLive');
+    await send('stop', control);
+    await closed();
+  });
+
+  test('audio-only group TV playback cannot enable a camera', async (t) => {
+    const screen = await groupTV(t, false);
+    const media = await groupPlayback(screen);
+    await screen.send('allowCamera', media, 403);
+    screen.tv.visitLink({ id: screen.setup.id, action: 'requestCamera' });
+    await screen.closed();
+  });
 
   async function requestGroupMic(screen) {
     const media = await groupPlayback(screen);
@@ -338,25 +436,40 @@ if (require.main === module) {
     await closed();
   });
 
-  for (const approved of [false, true])
-    test('group TV mic request expires, approved=' + approved, async (t) => {
-      const screen = await groupTV(t, false, true);
-      const { setup, tv, send, control, act, closed } = screen;
-      const media = await requestGroupMic(screen);
-      if (approved) await approveGroupMic(screen, media);
-      // Keep the controls alive beyond the microphone's own deadline.
-      let now = Date.now();
-      t.mock.method(Date, 'now', () => now);
-      for (let i = 0; i < 10; i++) {
-        now += 5000;
-        assert.equal(await act('poll'), 'groupMuted');
-        await send('sync', control);
-      }
-      assert.equal((await send('sync', control)).requestMic, undefined);
-      await send('allowMic', media, 403);
-      tv.visitLink({ id: setup.id, action: 'voice', data: speech });
-      await closed();
-    });
+  for (const camera of [false, true])
+    for (const approved of [false, true]) {
+      const device = camera ? 'Camera' : 'Mic';
+      test('group TV ' + device + ' expires, approved=' + approved, async (t) => {
+        const screen = await groupTV(t, camera, true);
+        const { setup, tv, send, control, act, closed } = screen;
+        const media = camera
+          ? await groupPlayback(screen)
+          : await requestGroupMic(screen);
+        if (camera) {
+          if (approved) await approveGroupCamera(screen, media);
+          else await requestGroupCamera(screen, media);
+        } else if (approved) await approveGroupMic(screen, media);
+        // Keep the controls alive beyond the device's own deadline.
+        let now = Date.now();
+        t.mock.method(Date, 'now', () => now);
+        for (let i = 0; i < 10; i++) {
+          now += 5000;
+          assert.equal(
+            await act('poll'),
+            camera ? 'groupMutedVideo' : 'groupMuted',
+          );
+          await send('sync', control);
+        }
+        assert.equal((await send('sync', control))['request' + device], undefined);
+        await send('allow' + device, media, 403);
+        tv.visitLink({
+          id: setup.id,
+          action: camera ? 'camera' : 'voice',
+          data: camera ? picture : speech,
+        });
+        await closed();
+      });
+    }
 
   for (const action of [
     'end',
@@ -364,38 +477,42 @@ if (require.main === module) {
     'requestMic',
     'requestCamera',
     'voice',
+    'camera',
   ])
     test('group TV disconnects on an unauthorized ' + action, async (t) => {
       const screen = await groupTV(t, true);
       const { setup, tv, act, closed, released } = screen;
-      if (['requestMic', 'requestCamera', 'voice'].includes(action)) {
-        if (action === 'requestMic') {
+      if (['requestMic', 'requestCamera', 'voice', 'camera'].includes(action)) {
+        if (action === 'requestMic' || action === 'requestCamera') {
           tv.visitLink({ id: setup.id, action: 'watch' });
           await next(async () => (await screen.send('sync', screen.control)).watch);
         }
-        if (action === 'requestCamera') await groupPlayback(screen);
         if (action === 'voice') await requestGroupMic(screen);
+        if (action === 'camera')
+          await requestGroupCamera(screen, await groupPlayback(screen));
         tv.visitLink({
           id: setup.id,
           action,
-          data: action === 'voice' ? speech : undefined,
+          data: { voice: speech, camera: picture }[action],
         });
         await closed();
       } else assert.equal(await act(action), 'closed');
       await released();
     });
 
-  test('Back releases a muted group TV and stops playback and microphone', async (t) => {
-    const screen = await groupTV(t, false, true);
+  test('Back stops group TV playback, microphone and camera', async (t) => {
+    const screen = await groupTV(t, true, true);
     const { act, send, control, status, released } = screen;
     const media = await requestGroupMic(screen);
     await approveGroupMic(screen, media);
+    await approveGroupCamera(screen, media);
     await send('audio', { ...media, data: 'AAA=' });
     assert.equal((await next(() => status.shift())).audio, 'AAA=');
     assert.equal(await act('leave'), 'closed');
     assert.equal((await next(() => status.shift())).state, 'idle');
     await released();
     await send('allowMic', media, 410);
+    await send('allowCamera', media, 410);
     await send('audio', { ...media, data: 'AAA=' }, 410);
     await send('start', control, 410);
   });
@@ -714,6 +831,7 @@ if (require.main === module) {
     await send('allowCamera', media, 403);
     link('requestCamera');
     await next(async () => (await send('sync', control)).requestCamera);
+    await send('allowCamera', { op: 'tvGroupPlayback' }, 403);
     await send('allowMic', media, 403);
     await send('allowCamera', { ...media, id: nonce() }, 410);
     await send('allowCamera', { ...media, data: '' }, 403);

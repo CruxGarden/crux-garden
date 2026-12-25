@@ -188,7 +188,9 @@ export function GroupCallPanel({
               if (
                 !stream ||
                 (i === seat &&
-                  (!stream.getVideoTracks().length || view.cameraOff.has(i)))
+                  (view.tvCamera ||
+                    !stream.getVideoTracks().length ||
+                    view.cameraOff.has(i)))
               )
                 return null;
               return (
