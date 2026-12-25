@@ -40,6 +40,10 @@ Window {
         onTitleChanged: if (title === "Visit ended") {
             console.info("Visit closed by page")
             Qt.quit()
+        } else if (title === "Review group again") {
+            // Exit this isolated window. Home revalidates the group before
+            // opening a new review. No route, invitation or permission carries over.
+            Qt.exit(window.active && !review.visible && page.url.toString() === visitOrigin + "/" ? 42 : 2)
         }
         onRenderProcessTerminated: Qt.exit(2)
         onLoadingChanged: request => {

@@ -134,6 +134,7 @@ static bool approvals() {
 
 int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
+    if (application.arguments().contains("--review-group")) return 42;
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
     if (application.arguments().contains("--mock-family") || application.arguments().contains("--mock-setup")) {
@@ -285,6 +286,48 @@ int main(int argc,char **argv) {
             if (child->state()!=QProcess::NotRunning) return false;
         return true;
     }) || listener.groupSeat()!=0 || listener.pending() || !listener.take(host,lookup).isEmpty()) return 74;
+    // Fast-forward only the local wall clock. No invitation means no
+    // missed visit, even when the wait ends or the helper fails.
+    {
+        qint64 wall=1000000;
+        int guest=0;
+        bool knock=false;
+        TvCall::Listener inbox([]{},[&](QProcess &child,const QStringList &args) {
+            QStringList mock;
+            if (args.last()=="--family-name") {
+                mock << "--mock-family";
+                if (guest) mock << "--guest" << QString::number(guest);
+            } else mock << (knock ? "--child-ok" : "--child-error");
+            child.start(QCoreApplication::applicationFilePath(),mock);
+        },false,[&]{return wall;});
+        const auto ring=[&] {
+            inbox.inspect();
+            return waitFor([&]{return !inbox.reading();}) && inbox.listen(host) &&
+                waitFor([&]{return !inbox.waiting();}) && inbox.pending()==knock;
+        };
+        if (!ring() || !inbox.takeMissed().isEmpty()) return 103;
+        knock=true;
+        if (!ring()) return 104;
+        inbox.stop();
+        if (!ring() || inbox.take(host).isEmpty()) return 105;
+        wall+=40001;
+        if (!inbox.takeMissed().isEmpty()) return 106;
+        for (const int seat:{0,3}) {
+            guest=seat;
+            if (!ring() || !inbox.takeMissed().isEmpty()) return 107;
+            wall+=40001;
+            if (!waitFor([&]{return !inbox.pending();}) || inbox.waiting() ||
+                !inbox.family().isEmpty() || !inbox.take(host).isEmpty()) return 108;
+            inbox.inspect(); // Re-reading the menu must not lose a group notice.
+            if (!waitFor([&]{return !inbox.reading();}) ||
+                inbox.takeMissed()!=(guest ? "group" : "private") || !inbox.takeMissed().isEmpty()) return 109;
+        }
+        if (!ring()) return 110;
+        wall+=40001;
+        if (!waitFor([&]{return !inbox.pending();})) return 111;
+        wall+=15*60000;
+        if (!inbox.takeMissed().isEmpty()) return 112;
+    }
     // Both saved audiences can use the same meeting address. Display and
     // launch only the reviewed slot, even when a second reply arrives late.
     for (const int trioSeat:{0,1,2,3}) {
@@ -370,6 +413,33 @@ int main(int argc,char **argv) {
     }
     setup.stop();
     if (setup.active() || updates.last()!="") return 89;
+    // Only an explicitly reviewed trio host may reopen the pinned review.
+    // Simulate closing the old process, including cancel and permission loss.
+    const QStringList organizer{"--trio","group:1:"+QString(64,'a')};
+    for (const auto &which:QStringList{"review","guest","private","changed","cancel","answer","invalid","error"}) {
+        int finished=0;
+        bool success=false;
+        QList<QStringList> starts;
+        TvCall::Window window([&]{ return which!="changed"; },[&](bool ok) {
+            ++finished;
+            success=ok;
+        },[&](QProcess &child,const QStringList &args) {
+            starts.append(args);
+            child.start(QCoreApplication::applicationFilePath(),
+                        {starts.size()>1 ? "--child-ok" : which=="error" ? "--child-error" : "--review-group"});
+        });
+        QStringList args=organizer;
+        if (which=="private") args.clear();
+        if (which=="guest") args[1][6]='2';
+        if (which=="answer") args.insert(1,"--answer-direct");
+        if (which=="invalid") args[1].append('\n');
+        if (!window.open(args) || !window.active() || window.open(args)) return 121;
+        if (which=="cancel") window.stop();
+        if (!waitFor([&]{ return finished>0; }) || finished!=1 || window.active()) return 122;
+        if (which=="review") {
+            if (!success || starts!=QList<QStringList>{organizer,organizer}) return 123;
+        } else if (success || starts.size()!=1) return 124;
+    }
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

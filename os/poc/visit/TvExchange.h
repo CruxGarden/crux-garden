@@ -31,13 +31,14 @@ class TvExchange final : private QTcpServer {
     static constexpr int maxBody = maxCode + 256;
     static constexpr auto protocol = "crux-tv-visit-1";
     enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
-                 FamilyConnecting, FamilyAnswering };
+                 FamilyConnecting, FamilyAnswering, GroupRinging };
     const bool trio;
     TvMeeting meeting;
     QJsonObject authorizedAnswer;
     bool discovery = false;
     bool relayOnly = false;
     State state = Idle;
+    bool missedGroupRing = false;
     QByteArray code;
     QSslConfiguration config;
     QSslSocket *wire = nullptr;
@@ -129,6 +130,7 @@ class TvExchange final : private QTcpServer {
         respond(s, status, data);
     }
     void reset() {
+        if (state == GroupRinging && trio) missedGroupRing = true;
         state = Idle;
         meeting.cancel();
         authorizedAnswer = {};
@@ -384,7 +386,7 @@ class TvExchange final : private QTcpServer {
             if (data.size() != 2 + int(data.contains("discovery") || data.contains("relay")) ||
                 !(group ? meeting.prepareGroupRing(data) : meeting.matches(data)))
                 return respond(s, 403);
-            state = FamilyConnecting;
+            state = group ? GroupRinging : FamilyConnecting;
             expiry = QDeadlineTimer(45000, Qt::PreciseTimer);
             until = QDateTime::currentMSecsSinceEpoch() + 45000;
             awaitReply(s);
@@ -458,6 +460,9 @@ public:
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
     ~TvExchange() override { reset(); }
+    // Only TV 1 can begin a group ring. A successful ring leaves the
+    // GroupRinging state before reset, so a live call cannot request review.
+    bool canReviewAgain() const { return missedGroupRing && state == Idle; }
     bool readyToShow() const { return meeting.readyToShow(); }
     QJsonObject relayGrant(const QString &address) const { return meeting.relayGrant(address); }
     // Only the native helper can authorize an answer on the selected route.

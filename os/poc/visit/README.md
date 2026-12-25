@@ -101,6 +101,8 @@ The installed helper can report the configured family server, lookup and relay a
 
 The other TV chooses **Ring at Home**. The sender waits up to 45 seconds for the listener. A delivery acknowledgement only tells the caller a TV was waiting. Home offers **Join direct**, **Join with lookup** or **Join via relay** for up to 40 seconds, starting on **Dismiss**. Joining opens a fresh, foreground call screen. The helper checks the approved destinations again and consumes the answer instruction once. Only a matching route can ring. The invitation goes through the family meeting service without a lookup or relay allocation. For lookup, the caller queries the configured STUN service after delivery. The receiver queries it only after joining. The service sees public addresses and carries no media. The call page requests its own local relay pass after delivery on the sending TV and after explicit acceptance on the receiving TV. Unpaired TVs still require a separate number comparison. Both modes require device prompts. A dismissal or missed prompt may appear to the sender as a timeout.
 
+For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-three-tvs), only TV 1 in the separate group can reopen review. The first helper exits before Home opens another. The second verifies the same group and starts at the connection choice. The owner must correct any revoked or changed setup first.
+
 ## Check two TVs
 
 In a scratch environment with `VISIT_CHECK` enabled, an assembled kit, Go, Playwright Chromium and the Qt dependencies below, run from the repository root. These tests supply simulated capture, use loopback introduction and STUN services and create disposable grants. The Qt pair driver checks a synthetic single-use ticket separately from the browser relay trial.
@@ -119,7 +121,11 @@ python3 -IB os/poc/visit/check_pair.py --group --ring /tmp/visit-build/check-tv-
 python3 -IB os/poc/visit/check_pair.py --group-relay --ring /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group --trio /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group-relay --ring --trio /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group --ring --trio --retry /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group-relay --ring --trio --retry /tmp/visit-build/check-tv-pair "$work/assets"
 ```
+
+The retry trials leave TV 3 out of the first attempt. Confirm that TV 2 receives no partial ring. The driver simulates Home launching a fresh helper after TV 1 selects **Review group again**. Both guests then start fresh waits. Check that no contact or capture begins on the host until the next deliberate action and that a completed call offers no retry.
 
 The final two checks launch the dedicated group review in three simulated TV windows with independent permissions and remote input. They verify that no private call controls appear. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.
 

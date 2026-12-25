@@ -77,17 +77,10 @@ public:
             });
         });
     }
-    ~VisitLinkSession() override {
-        if (call) {
-            call->disconnect(this);
-            call->kill();
-            call->waitForFinished(2000);
-        }
-    }
     std::function<bool()> permitTV;
-    bool tvCalling() const { return call!=nullptr; }
+    bool tvCalling() const { return call.active(); }
     Q_INVOKABLE bool canCallFromTV() const {
-        return !call && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
+        return !tvCalling() && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
     }
     QString callSetup() const { return setup.value(); }
     Q_INVOKABLE bool checkCallSetup() {
@@ -111,6 +104,10 @@ public:
     Q_INVOKABLE void checkFamily() {
         if (canCallFromTV() && !setup.active()) audience.inspect();
     }
+    Q_INVOKABLE QString takeMissedInvitation() {
+        if (!canCallFromTV() || setup.active() || listening() || invited()) return {};
+        return audience.takeMissed();
+    }
     Q_INVOKABLE void stopWaiting() { audience.stop(); }
     Q_INVOKABLE bool waitForCall(const QString &shown,const QString &endpoint) {
         return canCallFromTV() && !setup.active() && audience.current().listen(shown,endpoint);
@@ -132,17 +129,12 @@ public:
 private:
     TvCall::SetupCheck setup{[this]{ emit ringChanged(); }};
     TvCall::Audience audience{[this]{ emit ringChanged(); }};
+    TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
+        emit changed();
+        emit tvCallFinished(ok);
+    }};
     bool launchTV(const QStringList &args) {
-        call=new QProcess(this);
-        TvCall::prepare(*call,QProcessEnvironment::systemEnvironment());
-        call->setArguments(args);
-        TvSession::watch(call,this,[this](bool ok) {
-            call->deleteLater();
-            call=nullptr;
-            emit changed();
-            emit tvCallFinished(ok);
-        });
-        call->start();
+        if (!call.open(args)) return false;
         emit changed();
         return true;
     }
@@ -326,7 +318,7 @@ public:
     void reset() {
         setup.stop();
         audience.stop();
-        if (call) call->kill();
+        call.stop();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();
         finish("idle");
@@ -347,17 +339,16 @@ public:
         emit changed();
     }
     Q_INVOKABLE void cancel() {
-        if (call) call->kill();
+        call.stop();
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
         finish("idle");
     }
 private:
-    QProcess *call=nullptr;
     QTimer shortcut;
     qint64 rememberedAt=0;
     QString attempt;
     void begin(const QString &action,const QString &address) {
-        if (call || !id.isEmpty() || !post || address.size()>21) return;
+        if (tvCalling() || !id.isEmpty() || !post || address.size()>21) return;
         setup.stop();
         audience.stop();
         id=QUuid::createUuid().toString(QUuid::Id128);

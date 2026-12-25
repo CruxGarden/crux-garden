@@ -15,6 +15,7 @@ type View =
   | 'capture'
   | 'ready'
   | 'live'
+  | 'missed'
   | 'ended';
 type Mode = 'audio' | 'video';
 type Member = {
@@ -52,29 +53,36 @@ function room(
     local: MediaStream | undefined;
   let state: View = ring ? 'ringing' : 'connecting';
   const timer = window.setTimeout(
-    () => leave('The three TVs didn’t meet in time. Start again together.'),
+    () =>
+      state === 'ringing'
+        ? fail()
+        : leave('The three TVs didn’t meet in time. Start again together.'),
     120000,
   );
-  function close() {
+  function close(stopped?: () => void) {
     if (signal.aborted) return;
     control.abort();
     clearTimeout(timer);
     local?.getTracks().forEach((t) => t.stop());
     members.forEach((m) => m.peer.close());
-    void post({ action: 'stop' }).catch(() => {});
+    // The host can open a new review only after the old native invitation
+    // has been torn down. Return Home is available even if cleanup fails.
+    void post({ action: 'stop' })
+      .then(stopped)
+      .catch(() => {});
   }
   function leave(
     reason = 'A TV left or the connection was interrupted. Start a new visit on all three TVs.',
   ) {
     if (signal.aborted) return;
-    close();
+    close(state === 'ringing' ? () => change('missed', reason) : undefined);
     play([]);
     change('ended', reason);
   }
   function fail() {
     if (state === 'ringing')
       return leave(
-        'Both TVs need to be waiting on the same connection. Check with your family and try again.',
+        'We couldn’t reach both TVs. Ask TVs 2 and 3 to stop waiting, then wait again on the same connection before you ring.',
       );
     if (state === 'connecting' && selected.relay)
       return leave(
@@ -328,11 +336,13 @@ function room(
 export function TvGroup({
   seat,
   incoming,
+  reviewAgain,
   post,
   ...options
 }: Family & {
   seat: number;
   incoming?: Route;
+  reviewAgain?: () => void;
   post: Post;
 }) {
   const { family, relay, discovery } = options;
@@ -362,6 +372,11 @@ export function TvGroup({
         ring,
         post,
         (next, message) => {
+          if (
+            next === 'missed' &&
+            (!call.current || !reviewAgain || document.hidden)
+          )
+            return;
           setPhase(next);
           setReason(message || '');
         },
@@ -374,7 +389,13 @@ export function TvGroup({
       );
     }
   }
-  useLayoutEffect(() => () => call.current?.close(), []);
+  useLayoutEffect(
+    () => () => {
+      call.current?.close();
+      call.current = null;
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (!incoming || phase !== 'review') return;
     const expire = window.setTimeout(() => {
@@ -392,12 +413,27 @@ export function TvGroup({
       )
       ?.focus();
   }, [phase, tiles.length]);
+  if (phase === 'ended' || phase === 'missed')
+    return (
+      <>
+        <div ref={panel} className="tv-group">
+          <h2>Group visit ended · TV {seat + 1}</h2>
+          <p role="alert">{reason}</p>
+        </div>
+        {phase === 'missed' && reviewAgain && (
+          <button
+            onClick={(event) => {
+              if (event.isTrusted && !document.hidden) reviewAgain();
+            }}
+          >
+            Review group again
+          </button>
+        )}{' '}
+      </>
+    );
   return (
     <div ref={panel} className="tv-group">
-      <h2>
-        {phase === 'ended' ? 'Group visit ended' : 'Family call'} · TV{' '}
-        {seat + 1}
-      </h2>
+      <h2>Family call · TV {seat + 1}</h2>
       {phase === 'review' && (
         <>
           <p>
@@ -531,7 +567,6 @@ export function TvGroup({
           </button>
         </>
       )}
-      {phase === 'ended' && <p role="alert">{reason}</p>}
     </div>
   );
 }

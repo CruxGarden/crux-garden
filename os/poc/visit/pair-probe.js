@@ -3,9 +3,11 @@
 (() => {
   const exchange = window.fetch.bind(window);
   let ticket = false;
+  let groupRings = 0;
   window.fetch = async (url, options) => {
     if (url !== '/exchange') throw Error('Unexpected request');
     const request = JSON.parse(options.body);
+    if (request.action === 'group-ring') groupRings++;
     if (request.action === 'join') {
       if (request.address !== '192.168.1.20') throw Error('Wrong destination');
       request.address = '127.0.0.1';
@@ -54,6 +56,8 @@
       live: tracks.filter(t => t.readyState === 'live').length,
       relayOnly: peers.length === 2 && peers.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay'),
       captures,
+      groupRings,
+      peerCount: peers.length,
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),
       playing: [...document.querySelectorAll('figure audio, figure video')]

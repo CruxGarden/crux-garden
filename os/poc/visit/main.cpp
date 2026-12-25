@@ -242,5 +242,9 @@ int main(int argc, char **argv) {
         return foreground;
     });
 #endif
-    return app.exec();
+    const int result = app.exec();
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+    if (result == 42 && !exchange.canReviewAgain()) return 2;
+#endif
+    return result;
 }

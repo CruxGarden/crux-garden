@@ -32,6 +32,13 @@ C.Popup {
     readonly property bool waiting: !!link?.listening
     readonly property bool invited: !!link?.invited
     property bool prompt: false
+    property string missed: ""
+    onMissedChanged: ++inputRevision
+    Timer {
+        running:!!panel.missed
+        interval:60000
+        onTriggered:panel.missed=""
+    }
     property int reviewedSeat: 0
     property string caller: ""
     property string callerEndpoint: ""
@@ -161,6 +168,12 @@ C.Popup {
         if (prompt && invited && host.active) {
             dismiss.forceActiveFocus(Qt.TabFocusReason)
             ring()
+        } else if (offerSetup && host.active) {
+            // Read once. Never select a previous audience, reopen a route or
+            // assume that a changed setup still reaches the original caller.
+            const kind=link.takeMissedInvitation()
+            if (kind==="group") missed="Missed a three-TV invitation. Start waiting with your group, then ask TV 1 to ring again."
+            else if (kind==="private") missed="Missed a private invitation. Wait for a private call, then ask them to ring again."
         }
     }
     onShortcutChanged: if (visible) reset()
@@ -184,6 +197,7 @@ C.Popup {
         target:panel.host
         function onActiveChanged() {
             if (!panel.visible || panel.host.active) return
+            panel.missed=""
             if (panel.prompt) panel.close()
             else panel.reset()
         }
@@ -200,6 +214,7 @@ C.Popup {
     onAboutToHide: {
         if (!activeFocus) returnTo=null
         leaveSetup()
+        missed=""
         pending=false
         address=""
         prefix=""
@@ -209,7 +224,7 @@ C.Popup {
             reviewedSeat=0
             caller=""
             callerEndpoint=""
-            link?.stopWaiting()
+            if (invited) link?.stopWaiting()
         }
         if (!handedOff) link?.cancel()
     }
@@ -341,6 +356,7 @@ C.Popup {
     }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
+        missed=""
         if (button===cancel || button===dismiss) back()
         else if (button===setup || button===recheck) inspectSetup()
         else if (button===guide) { showingGuide=true; reset() }
@@ -527,7 +543,7 @@ C.Popup {
                 width:body.width
                 spacing:8
                 Accessible.role:Accessible.StaticText
-                Accessible.name:title.text+" "+hint.text+" "+(panel.editing ? entry.text : code.text)
+                Accessible.name:title.text+" "+notice.text+" "+hint.text+" "+(panel.editing ? entry.text : code.text)
                 Line {
                     id:title
                     width:status.width
@@ -549,6 +565,12 @@ C.Popup {
                         height:3; radius:height/2
                         color:panel.host.finishColors.controlActive
                     }
+                }
+                Line {
+                    id:notice
+                    width:status.width
+                    visible:!!text
+                    text:panel.menu ? panel.missed : ""
                 }
                 Line {
                     id:hint

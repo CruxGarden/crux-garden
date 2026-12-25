@@ -139,12 +139,12 @@ function mockExchange(options, ring) {
     throw Error('Unexpected exchange');
   });
 }
-async function press(page, name) {
+async function press(page, name, hold = false) {
   const button = page.getByRole('button', { name, exact: true });
   await button.waitFor();
   for (let i = 0; i < 12; i++) {
     if (await button.evaluate((el) => el === document.activeElement))
-      return page.keyboard.press('Enter');
+      return hold ? page.keyboard.down('Enter') : page.keyboard.press('Enter');
     await page.keyboard.press('ArrowRight');
   }
   throw Error('Unreachable ' + name);
@@ -576,6 +576,12 @@ test(
       'declined',
       'late',
       'missing receipt',
+      'review again',
+      'review home',
+      'review failed cleanup',
+      'review delivered',
+      'review left',
+      'review timeout',
       'selected host',
       'selected guest',
       'selected incoming',
@@ -585,8 +591,12 @@ test(
     ]) {
       const page = await browser.newPage({ reducedMotion: 'reduce' });
       page.setDefaultTimeout(5000);
-      const receiver = !['late', 'missing receipt'].includes(mode);
+      const review = mode.startsWith('review ');
+      const receiver = !review && !['late', 'missing receipt'].includes(mode);
       const events = [];
+      const calls = [];
+      const cleanup = Promise.withResolvers();
+      const releaseCleanup = Promise.withResolvers();
       const origin = 'http://127.0.0.1:3116';
       const reply = Promise.withResolvers();
       const requested = Promise.withResolvers();
@@ -596,6 +606,7 @@ test(
         groupSeat: receiver ? 2 : 0,
         relay,
         ...(receiver && { answerRelay: relay }),
+        ...(review && { groupOnly: true }),
       };
       if (mode === 'ambiguous') options.answerDirect = true;
       if (mode === 'stale') options.answerRelay = 'turns:other.example:5349';
@@ -634,8 +645,18 @@ test(
           if (body.action === 'options' && mode === 'selected revoked')
             return r.fulfill({ status: 403 });
           if (body.action === 'options') return r.fulfill({ json: options });
-          if (body.action === 'stop') return r.fulfill({ json: {} });
+          if (body.action === 'stop') {
+            if (review) {
+              calls.push('stop');
+              cleanup.resolve();
+              await releaseCleanup.promise;
+              if (mode === 'review failed cleanup')
+                return r.fulfill({ status: 403 });
+            }
+            return r.fulfill({ json: {} });
+          }
           if (!receiver && body.action === 'group-ring') {
+            calls.push('ring');
             assert.deepEqual(body, {
               family: 'family.example',
               action: 'group-ring',
@@ -688,6 +709,59 @@ test(
         );
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.title === 'Visit ended');
+      } else if (review) {
+        const retry = page.getByRole('button', { name: 'Review group again' });
+        await press(page, 'Family relay');
+        await press(page, 'Ring both TVs', mode === 'review again');
+        await requested.promise;
+        assert.equal(await retry.count(), 0);
+        if (mode === 'review timeout') await page.clock.fastForward(121000);
+        else reply.resolve({ verifiedGroup: mode === 'review delivered' });
+        await cleanup.promise;
+        await page.getByRole('alert').waitFor();
+        assert.equal(await retry.count(), 0);
+        assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+        if (mode === 'review left') await page.keyboard.press('Escape');
+        releaseCleanup.resolve();
+        if (mode === 'review timeout') reply.resolve({ verifiedGroup: true });
+        if (mode === 'review failed cleanup' || mode === 'review delivered') {
+          await page.clock.fastForward(1000);
+          assert.equal(await retry.count(), 0);
+          await page.keyboard.press('Enter');
+        } else if (mode !== 'review left') {
+          await retry.waitFor();
+          assert.match(
+            await page.getByRole('alert').innerText(),
+            /stop waiting.*wait again/i,
+          );
+          assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+          if (mode === 'review home') await page.keyboard.press('Enter');
+          else {
+            await page.keyboard.press('ArrowRight');
+            assert.equal(
+              await page.locator(':focus').innerText(),
+              'Review group again',
+            );
+            if (mode === 'review again') {
+              // A held OK key from Ring must not activate the new action.
+              await page.keyboard.down('Enter');
+              await page.keyboard.up('Enter');
+            }
+            await retry.evaluate((el) => el.click());
+            assert.equal(await page.title(), 'Visit family');
+            assert.deepEqual(calls, ['ring', 'stop']);
+            await page.keyboard.press('Enter');
+          }
+        }
+        const title = ['review again', 'review timeout'].includes(mode)
+          ? 'Review group again'
+          : 'Visit ended';
+        await page.waitForFunction(
+          (expected) => document.title === expected,
+          title,
+        );
+        assert.equal(await page.locator('#visit > *').count(), 0);
+        assert.deepEqual(calls, ['ring', 'stop']);
       } else if (!receiver) {
         await press(page, 'Family call');
         await press(page, 'Family relay');
@@ -719,8 +793,13 @@ test(
         assert.equal(await page.getByText('Start together').count(), 0);
       }
       await page.clock.fastForward(1000);
+      assert.equal(await page.getByText('Review group again').count(), 0, mode);
       assert.equal(await page.evaluate(() => window.opened), 0, mode);
-      assert.deepEqual(events, [], mode);
+      assert.deepEqual(
+        events,
+        mode === 'review delivered' ? ['relay prompt'] : [],
+        mode,
+      );
       await page.close();
     }
   },

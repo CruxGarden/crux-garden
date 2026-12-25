@@ -81,6 +81,12 @@ On each TV, open **Apps → Visit family → Switch to three TVs**. Check the TV
 3. On each receiving TV, look for **Three-TV call**. Check the TV number, the invitation from TV 1 and the connection. **Dismiss** is selected. Choose **Review direct call**, **Review with lookup** or **Review via relay** within 40 seconds.
 4. Check the connection again and choose **Start together** promptly on both receiving TVs. The review closes after 40 seconds and the caller can time out sooner. If anyone misses the call, start a fresh wait on both TVs and try again. No microphone or camera turns on during review.
 
+**If someone misses the invitation**
+
+1. On TVs 2 and 3, open **Visit family**, select the group again and choose **Stop waiting** if needed. Both guests must start a fresh wait on the agreed connection.
+2. If TV 1 could not reach both guests, choose **Review group again**. Check the group, select the agreed connection again and press **Ring both TVs**. Returning to review sends nothing.
+3. If that button is missing, return Home and start a new group visit. This applies after both invitations were delivered, after a call ends or if the group was set up under the older private menu.
+
 **To start together without ringing**
 
 On each TV, select **Open three-TV call**. Check the TV number and family server. Choose the same connection on all three screens, then **Start together**.
@@ -115,6 +121,8 @@ After [family setup](../../os/poc/visit/README.md#another-home), agree on a rout
 2. Ring from the calling TV. If the routes differ, the TVs won't meet. Neither TV switches routes automatically.
 3. When **Incoming visit** appears, choose **Join direct**, **Join with lookup** or **Join via relay** within 40 seconds. **Dismiss** is selected initially. Another activity can delay the prompt. If time runs out, start a fresh wait.
 4. Check the [visit screen](#call-from-tv). Both viewers must continue. Only **Paired TV verified** lets you skip the phone check. Either TV can now start an audio or video call. Each viewer still chooses what to share.
+
+If a private or three-TV invitation times out unanswered, open **Visit family** within 15 minutes to see a one-time note. It disappears after a minute or when you make a choice. Home keeps no caller identity in the note. Answering or dismissing leaves no note.
 
 Each wait accepts one invitation. If **Wait with lookup** is missing, check that both TVs have the updated helper and that the owner configured the same address lookup service on each TV.
 

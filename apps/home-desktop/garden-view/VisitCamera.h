@@ -41,6 +41,15 @@ public:
     void discardPreview() { if (active()) input->take(); }
     bool start(std::function<void(QByteArray)> frame,std::function<void()> failure) {
         if (active() || !input || !frame || !failure) return false;
+        // Cold Qt converter and JPEG plugin initialization can stall the
+        // first capture. Do that work on blank pixels before opening a camera.
+        // Keep the same 300 ms stale-frame limit from the first real frame.
+        static const bool codecReady=[] {
+            QImage blank(16,16,QImage::Format_RGB32);
+            blank.fill(Qt::black);
+            return !encode(QVideoFrame(blank)).isEmpty();
+        }();
+        if (!codecReady) return false;
         device=input->open();
         if (device.isEmpty() || input->currentId()!=device) {
             release();

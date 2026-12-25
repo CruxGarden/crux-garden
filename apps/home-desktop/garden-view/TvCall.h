@@ -100,10 +100,56 @@ inline Destinations destinations(const QByteArray &output,bool trio=false) {
 
 using Launch=std::function<void(QProcess &,const QStringList &)>;
 inline void launchHelper(QProcess &child,const QStringList &args) {
-    prepare(child,QProcessEnvironment::systemEnvironment(),args.last()=="--family-name" || args.last()=="--setup-status");
+    const bool readOutput=!args.isEmpty() && (args.last()=="--family-name" || args.last()=="--setup-status");
+    prepare(child,QProcessEnvironment::systemEnvironment(),readOutput);
     child.setArguments(args);
     child.start();
 }
+
+// Exit 42 requests a fresh review of the same pinned three-TV group.
+// Reopen only after the old helper exits. Never carry over a route, a
+// guest answer, a microphone decision or the old WebEngine profile.
+class Window final : public QObject {
+    std::function<bool()> permitted;
+    std::function<void(bool)> finished;
+    Launch launch;
+    QProcess *task=nullptr;
+    bool stopped=false;
+public:
+    Window(std::function<bool()> permit,std::function<void(bool)> done,Launch start=launchHelper)
+        : permitted(std::move(permit)),finished(std::move(done)),launch(std::move(start)) {}
+    ~Window() override {
+        if (task) {
+            task->disconnect(this);
+            task->kill();
+            task->waitForFinished(2000);
+        }
+    }
+    bool active() const { return task!=nullptr; }
+    void stop() {
+        stopped=true;
+        if (task) task->kill();
+    }
+    bool open(const QStringList &args) {
+        if (task) return false;
+        stopped=false;
+        auto *child=new QProcess(this);
+        task=child;
+        TvSession::watch(child,this,[this,child,args](bool ok) {
+            child->deleteLater();
+            task=nullptr;
+            static const QRegularExpression host(R"(\Agroup:1:[0-9a-f]{64}\z)");
+            if (!stopped && child->exitStatus()==QProcess::NormalExit && child->exitCode()==42 &&
+                args.size()==2 && args[0]=="--trio" && host.match(args[1]).hasMatch() && permitted()) {
+                open(args);
+                return;
+            }
+            finished(ok);
+        });
+        launch(*child,args);
+        return true;
+    }
+};
 
 // Only two bounded, non-identifying status lines may reach the TV menu.
 inline constexpr int setupLimit=48;
@@ -196,9 +242,16 @@ class Listener final : public QObject {
     std::function<void()> notify;
     Launch launch;
     const bool trio;
+    std::function<qint64()> now;
+    // Only one bit of context survives an unanswered invitation. No
+    // destination, caller, route, or group tag is kept for a return call.
+    QTimer forget;
+    bool missedGroup=false;
+    qint64 missedUntil=0;
+    static constexpr int noticeMs=15*60000;
 
     int left() const {
-        const auto wall=QDateTime::currentMSecsSinceEpoch()-started;
+        const auto wall=now()-started;
         return wall<0 ? 0 : int(qMax<qint64>(0,budget-qMax(wall,elapsed.elapsed())));
     }
     void enter(Phase next,int ms=0) {
@@ -208,7 +261,7 @@ class Listener final : public QObject {
         budget=ms;
         remaining=(ms+999)/1000;
         if (ms) {
-            started=QDateTime::currentMSecsSinceEpoch();
+            started=now();
             elapsed.start();
             clock.start();
         }
@@ -234,11 +287,23 @@ class Listener final : public QObject {
         launch(*child,args);
     }
 public:
-    explicit Listener(std::function<void()> update,Launch start=launchHelper,bool extra=false)
-        : notify(std::move(update)),launch(std::move(start)),trio(extra) {
+    explicit Listener(std::function<void()> update,Launch start=launchHelper,bool extra=false,
+                      std::function<qint64()> wallClock=QDateTime::currentMSecsSinceEpoch)
+        : notify(std::move(update)),launch(std::move(start)),trio(extra),now(std::move(wallClock)) {
+        forget.setSingleShot(true);
         clock.setInterval(250);
         connect(&clock,&QTimer::timeout,this,[this] {
             const int seconds=(left()+999)/1000;
+            if (!seconds && phase==Prompt) {
+                const auto wall=now()-started;
+                const auto keep=budget+noticeMs-qMax(wall,elapsed.elapsed());
+                if (wall>=0 && keep>0) {
+                    missedGroup=groupSeat()!=0;
+                    missedUntil=started+budget+noticeMs;
+                    forget.start(int(keep));
+                }
+                return enter(Off);
+            }
             if (!seconds) return stop();
             if (seconds!=remaining) { remaining=seconds; notify(); }
         });
@@ -250,7 +315,15 @@ public:
             task->waitForFinished(1500);
         }
     }
+    QString takeMissed() {
+        if (!forget.isActive()) return {};
+        forget.stop();
+        const auto left=missedUntil-now();
+        if (left<=0 || left>noticeMs) return {};
+        return missedGroup ? "group" : "private";
+    }
     void stop() {
+        forget.stop();
         if (task) {
             auto *old=task;
             task=nullptr;
@@ -282,6 +355,7 @@ public:
         if (phase!=Ready || groupSeat()==1 || reviewed!=route.family ||
             (!endpoint.isEmpty() && endpoint!=route.relay && endpoint!=route.lookup)) return false;
         // Keep only the chosen endpoint for this one invitation.
+        forget.stop();
         if (endpoint!=route.relay) route.relay.clear();
         if (endpoint!=route.lookup) route.lookup.clear();
         enter(Waiting,15*60000);
@@ -321,6 +395,12 @@ public:
         : notify(std::move(update)),primary(notify,start),trio(notify,std::move(start),true) {}
     Listener &current() { return selected ? trio : primary; }
     const Listener &current() const { return selected ? trio : primary; }
+    QString takeMissed() {
+        // Inspection can reset the selected slot before the menu opens.
+        const auto first=primary.takeMissed();
+        const auto second=trio.takeMissed();
+        return second.isEmpty() ? first : second;
+    }
     bool reading() const { return primary.reading() || trio.reading(); }
     bool hasTrio() const { return trio.groupSeat()!=0 && !primary.groupSeat() && !primary.reading(); }
     bool trioSelected() const { return selected; }

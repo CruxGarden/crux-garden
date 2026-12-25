@@ -76,7 +76,20 @@ Item {
             listening=true
             return true
         }
+        property string missed:""
+        function takeMissedInvitation() {
+            const kind=missed
+            missed=""
+            return kind
+        }
+        function expire() {
+            if (invited) missed=groupSeat ? "group" : "private"
+            invited=listening=false
+            groupSeat=ringSeconds=0
+            familyHost=familyRelay=familyLookup=""
+        }
         function stopWaiting() {
+            missed=""
             invited=false
             groupSeat=0
             listening=false
@@ -762,6 +775,67 @@ Item {
             service.invite()
             compare(service.rings,0)
             compare(service.launches,0)
+        }
+        function test_missed_data() {
+            return ["shown","busy","group","dismiss","answered","noKnock"].map(tag=>({tag}))
+        }
+        function test_missed(data) {
+            const group=data.tag==="group"
+            service.groupSeat=group ? 2 : 0
+            service.familyRelay="turns:old.example:5349"
+            if (group) {
+                service.canCall=true
+                service.familyHost="old.example"
+                show()
+                focusMenu("WaitRelay")
+                keyClick(Qt.Key_Select)
+                tryCompare(panel,"visible",false)
+            } else listen(true)
+            panel.allowPrompt=data.tag!=="busy" && !group
+            if (data.tag!=="noKnock") service.invite()
+            if (panel.allowPrompt && service.invited) {
+                tryCompare(panel,"opened",true)
+                focused("Dismiss")
+            }
+            if (data.tag==="dismiss") keyClick(Qt.Key_Select)
+            else if (data.tag==="answered") {
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(service.answers,1)
+                service.finishCall(true)
+                keyClick(Qt.Key_Back)
+            } else service.expire()
+            tryCompare(panel,"visible",false)
+            const rings=service.rings
+            service.hasTrio=true
+            service.privateHost="new.example"
+            panel.allowPrompt=true
+            show()
+            const hint=item("Status").Accessible.name
+            const missed=["shown","busy","group"].includes(data.tag)
+            compare(hint.includes("Missed"),missed)
+            if (missed) {
+                verify(hint.includes(group ? "three-TV" : "private"))
+                verify(hint.includes("ring again"))
+                verify(!hint.includes("old.example"))
+            }
+            verify(!service.trioSelected && !service.listening && !service.invited)
+            compare(service.rings,rings)
+            compare(service.launches,data.tag==="answered" ? 1 : 0)
+            if (group) {
+                panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+                panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                focused("Status")
+                focusMenu("Audience")
+                keyClick(Qt.Key_Select)
+                verify(service.trioSelected)
+                verify(!item("Status").Accessible.name.includes("Missed"))
+                verify(!service.listening && !service.launches)
+            }
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            show()
+            verify(!item("Status").Accessible.name.includes("Missed"))
         }
         function test_invitation_data() {
             return ["dismiss","back","expire","busy","join","stale","focus"].map(v=>({tag:v,result:v}))

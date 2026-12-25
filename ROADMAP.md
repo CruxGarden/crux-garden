@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Missed TV invitations](apps/home-desktop/README.md#meet-on-three-tvs).** On the feature branch, TV 1 can reopen the group review with its remote if it could not reach both guests. Everyone starts fresh. Visit family shows a private or group invitation that went unanswered once, without caller details. Simulated direct and relayed calls passed. This is pending new builds and hardware testing.
+
 **December 25 · [TV call setup](os/poc/visit/README.md#set-up-a-tv-from-usb).** On the development branch, **Apps → Visit family → Call setup** shows the private and group settings and whether a relay pass has expired. The owner can install both files in one USB read and decline the relay separately. First setup between homes still takes a keyboard, an administrator login and a family server. Checking settings does not test the network.
 
 **December 25 · [Private and three-TV calls](apps/home-desktop/README.md#meet-on-three-tvs).** One TV can keep its private pair and a separate group of three. Select **Switch to three TVs** before calling or waiting. The remotes are sufficient after owner setup. Verified on simulated screens on the feature branch. Physical USB setup, calls across homes and public delivery are still open.
@@ -1972,6 +1974,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Recover from a missed invitation](docs/adr/0114-garden-visits.md).** TV 1 can review the same separately approved group after a failed ring. Both guests must wait again and TV 1 must select a connection and ring again. With one guest absent, the [three-TV test](os/poc/visit/check_pair.py) confirmed the other received no partial invitation. A deliberate second ring with both waiting reached video and audio on direct and relayed paths. An expired prompt leaves only a short-lived category on the receiving TV. Continue with controller-only saved family calling and physical verification under [AC-garden-visits-2](parity/features/garden-visits.json).
 
 **December 25 · [Call setup](docs/adr/0114-garden-visits.md).** The [TV panel](apps/home-desktop/garden-view/VisitLink.qml) shows local status, a guide and a manual refresh. The [administrator tool](os/poc/visit/tvfamily) can review two files from one drive. Keep AC-garden-visits-2 open for installed TV checks. Next make setup easier for nontechnical owners and rehearse a missed invitation and retry across separate homes. Physical devices, internet reachability and broader group calling remain unverified.
 

@@ -1,4 +1,4 @@
-"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring] [--trio]] /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring] [--trio] [--retry]] /path/to/check-tv-pair /path/to/tv-call."""
 import contextlib
 import hashlib
 import json
@@ -152,7 +152,22 @@ def group_passes(cleanup):
     return result
 
 
-def run_group(binary, assets, cleanup, use_relay, ring, trio):
+def review_group(tv, trio, use_relay):
+    if trio:
+        tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'selected three-TV review')
+        if (tv.state['focus'] != 'Return Home' or tv.review or tv.approvals or tv.state['captures']
+                or tv.state['peerCount'] or tv.state['groupRings']
+                or 'Calls go directly between the TVs' not in tv.state['text']
+                or any(label in tv.state['buttons'] for label in ('Host a visit', 'Join a visit', 'Another home'))):
+            raise RuntimeError('Expected a fresh, inactive three-TV review with no private shortcuts')
+    else:
+        tv.press('Family call')
+    if use_relay:
+        tv.press('Family relay')
+        tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'family relay review')
+
+
+def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
     # Supply the real introduction server with an ephemeral token. Only
     # synthetic TVs ever receive these in-memory test keys.
     server = cleanup.enter_context(subprocess.Popen(['node', '-e', """
@@ -163,36 +178,74 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio):
           .privateKey.export({format:'jwk'}));
         const hex = k => Buffer.from(k, 'base64url').toString('hex');
         const service = meetingServer(token);
+        // Count requests and successful responses without recording messages or rooms.
+        if (process.argv[1] === 'retry') {
+          service.on('request', (_, response) => {
+            console.log('request');
+            response.once('finish', () => {
+              if (response.statusCode === 200) console.log('matched');
+            });
+          });
+        }
         service.listen(0, '127.0.0.1', () => console.log(JSON.stringify({
           token, port: String(service.address().port),
           roster: keys.map(k => hex(k.x)).join(','),
           seats: keys.map(k => hex(k.d))
         })));
         setTimeout(() => process.exit(1), 135000).unref();
-    """], cwd=Path(__file__).resolve().parents[3], stdout=subprocess.PIPE, text=True))
+    """, 'retry' if retry else 'normal'], cwd=Path(__file__).resolve().parents[3],
+        stdout=subprocess.PIPE, text=True))
     cleanup.callback(server.terminate)
     config = json.loads(server.stdout.readline())
     passes = group_passes(cleanup) if use_relay else None
     profiles = []
-    listeners = []
     for i, seat in enumerate(config['seats']):
         group = dict(CG_TV_TEST_GROUP_PORT=config['port'], CG_TV_TEST_SIGNING_KEY=seat,
                      CG_TV_TEST_GROUP_KEYS=config['roster'], CG_TV_TEST_MEETING_TOKEN=config['token'])
         if passes:
             group.update(passes[i])
         if ring and i:
-            mode = '--listen-group-relay' if use_relay else '--listen-group'
-            listener = cleanup.enter_context(subprocess.Popen([
-                binary.with_name('check-exchange'), mode, config['port']
-            ], env=dict(os.environ, **group), stdout=subprocess.PIPE, text=True))
-            cleanup.callback(listener.terminate)
-            listeners.append(listener)
             group['CG_TV_TEST_GROUP_ANSWER'] = '1'
         if trio:
             roster = bytes.fromhex(config['roster'].replace(',', ''))
             group['CG_TV_TEST_TRIO_TAG'] = f'group:{i + 1}:{hashlib.sha256(roster).hexdigest()}'
         profiles.append(group)
 
+    def listen(profile, **settings):
+        if trio:
+            settings['CG_TV_TEST_GROUP_TAG'] = profile['CG_TV_TEST_TRIO_TAG']
+        mode = '--listen-group-relay' if use_relay else '--listen-group'
+        listener = cleanup.enter_context(subprocess.Popen([
+            binary.with_name('check-exchange'), mode, config['port']
+        ], env={**os.environ, **profile, **settings}, stdout=subprocess.PIPE, text=True))
+        cleanup.callback(listener.terminate)
+        return listener
+
+    if retry:
+        events = []
+        threading.Thread(target=lambda: events.extend(line.strip() for line in server.stdout), daemon=True).start()
+        # Only TV 2 waits. Shorten the synthetic deadlines, leaving the real
+        # introduction service and both signed challenge exchanges untouched.
+        host = dict(profiles[0], CG_TV_TEST_RING_MS='2000')
+        with contextlib.closing(TV(binary, assets, group=host)) as first:
+            review_group(first, trio, use_relay)
+            guest = listen(profiles[1], CG_TV_TEST_RING_MS='4000')
+            first.wait(lambda _: 'request' in events, 'TV 2 waiting before the incomplete ring')
+            first.press('Ring both TVs')
+            first.wait(lambda d: 'Review group again' in d['buttons'], 'missed group invitation')
+            output, _ = guest.communicate(timeout=6)
+            # Two matched request pairs prove TV 2 actually participated in
+            # ready and confirm. Neither invite nor display may have matched.
+            if guest.returncode or output.strip() != 'FAILED' or events.count('matched') != 4:
+                raise RuntimeError('One waiting guest must verify the host without receiving a prompt')
+            if (first.review or first.approvals or first.state['captures'] or first.state['peerCount']
+                    or first.state['groupRings'] != 1 or first.state['focus'] != 'Return Home'):
+                raise RuntimeError('An incomplete group retried automatically, connected or requested media')
+            first.press('Review group again')
+            if first.proc.wait(timeout=5) != 42:
+                raise RuntimeError('Remote review did not request a fresh TV helper')
+
+    listeners = [listen(profile) for profile in profiles[1:]] if ring else []
     tvs = []
     for i, group in enumerate(profiles):
         if ring and i == 1:
@@ -209,18 +262,16 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio):
             if tv.state['focus'] != 'Return Home' or 'Direct' in tv.state['buttons'] or tv.review:
                 raise RuntimeError('Guest review must start on Return Home with a fixed route')
         else:
-            if trio:
-                tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'selected three-TV review')
-                if tv.state['focus'] != 'Return Home' or tv.review or any(
-                        label in tv.state['buttons'] for label in ('Host a visit', 'Join a visit', 'Another home')):
-                    raise RuntimeError('Unexpected access or focus in three-TV review')
-            else:
-                tv.press('Family call')
-            if use_relay:
-                tv.press('Family relay')
+            review_group(tv, trio, use_relay)
+            if retry and i == 0:
+                # Four paired requests and two unmatched requests (TV 2's
+                # invite and TV 3's absent listener) precede the two new waits.
+                tv.wait(lambda _: events.count('request') >= 8, 'fresh guest listeners')
+                if events.count('request') != 8 or events.count('matched') != 4:
+                    raise RuntimeError('The new helper contacted a guest before a new remote selection')
         tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
-        if use_relay:
-            tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'family relay review')
+        if use_relay and ring and i:
+            tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'guest family relay review')
     for tv in reversed(tvs[1:] if ring else tvs):
         tv.press('Start together')
     for tv in tvs:
@@ -251,6 +302,8 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio):
     c.back()
     for tv in (a, b):
         tv.wait(lambda d: d['live'] == 0 and 'Group visit ended' in d['text'], 'group exit')
+        if 'Review group again' in tv.state['buttons']:
+            raise RuntimeError('A completed call was treated as a missed invitation')
         tv.back()
 
 
@@ -265,6 +318,9 @@ if __name__ == '__main__':
     trio = group_test and sys.argv[1:2] == ['--trio']
     if trio:
         sys.argv.pop(1)
+    retry = ring and trio and sys.argv[1:2] == ['--retry']
+    if retry:
+        sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
     if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
         sys.exit('Requires the synthetic pair driver outside the Home session')
@@ -275,7 +331,9 @@ if __name__ == '__main__':
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if group_test:
-            run_group(binary, assets, cleanup, use_relay, ring, trio)
+            run_group(binary, assets, cleanup, use_relay, ring, trio, retry)
+            if retry:
+                print('PASS: no partial invitation, remote review, fresh helper and deliberate second ring')
             print('PASS: three TV windows,', 'incoming' if ring else 'planned', 'relay' if use_relay else 'direct',
                   'verification, separate approvals, playback, mute, camera and Back')
             sys.exit(0)

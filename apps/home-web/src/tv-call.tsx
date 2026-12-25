@@ -431,12 +431,19 @@ function exit() {
   document.title = 'Visit ended';
 }
 
+// Hand control back to the native launcher. A new helper must revalidate
+// this exact group before offering any route or starting another ring.
+function reviewGroupAgain() {
+  root.unmount();
+  document.title = 'Review group again';
+}
+
 function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
   const [groupProfile, setGroup] = useState<
-    Family & { seat: number; incoming?: Route }
+    Family & { seat: number; incoming?: Route; reviewAgain?: () => void }
   >();
   const [route, choose] = useState<Route>('direct');
   const [notice, report] = useState('');
@@ -513,7 +520,14 @@ function TVCall() {
               });
               return show({ state: 'group' });
             }
-            setGroup({ family, discovery, relay, seat });
+            setGroup({
+              family,
+              discovery,
+              relay,
+              seat,
+              reviewAgain:
+                groupOnly && seat === 0 ? reviewGroupAgain : undefined,
+            });
             return show({ state: groupOnly ? 'group' : 'start' });
           }
           if (options.paired !== undefined && options.paired !== true)

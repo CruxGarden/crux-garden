@@ -81,7 +81,12 @@ int main(int argc,char **argv) {
     camera.discardPreview();
     CHECK(!input->frame.isValid() && frames.isEmpty());
     input->frame=picture(1280,720);
-    CHECK(waitFor([&]{return frames.size()==1;}));
+    if (!waitFor([&]{return frames.size()==1;})) {
+        std::cerr << "First synthetic frame missing. Active=" << camera.active()
+                  << " failures=" << failures << " takes=" << input->takes
+                  << " frames=" << frames.size() << std::endl;
+        return 1;
+    }
     auto result=QImage::fromData(frames.last(),"JPEG");
     CHECK(result.size()==QSize(640,360) && result.pixelColor(50,50).green()>235);
     CHECK(result.textKeys().isEmpty() && !frames.last().contains("synthetic metadata"));

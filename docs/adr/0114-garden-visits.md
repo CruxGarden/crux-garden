@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [Missed TV invitations](../../apps/home-desktop/README.md#meet-on-three-tvs).** After a failed attempt to ring both guests, TV 1 may request a new review of its separately approved trio. The [call screen](../../apps/home-web/src/TvGroup.tsx) requires acknowledged cleanup and a fresh choice. The [helper](../../os/poc/visit/TvExchange.h) checks that this attempt failed during the group ring. Exit 42 asks [Home](../../apps/home-desktop/garden-view/TvCall.h) to validate launch permission and reopen the same pinned roster in a fresh process. No automatic ring, route reuse or inherited device consent. A guest answer, cancellation, a completed call or a changed roster cannot trigger another call.
+
+An unanswered invitation on the shared TV leaves only its category in memory for up to 15 minutes. Read it once in Visit family. Deliberate dismissal, failed waits and answered visits leave no notice. Never use this hint to authorize a return visit.
+
 **December 25 · [Review TV call setup](../../os/poc/visit/README.md#set-up-a-tv-from-usb).** The shared session can inspect the private and group settings on demand. Only fixed categories for pairing, group position, address lookup and pass validity reach this menu. Checking settings never makes a network request, opens a call or grants media access. Leaving the menu cancels pending checks. The administrator can supply both files in one USB read, with separate confirmation for each. Skipping the relay keeps the approved family configuration. The combined action cannot replace existing trust. The owner must verify the intended relay because a pass alone does not identify a family.
 
 **December 25 · [Private and group calls on one TV](../../os/poc/visit/README.md#prepare-three-tvs).** Allow a private pair and a fixed trio to coexist in separate owner-approved files. Keep the existing private or single-group installation intact. A dedicated group has its own server token, signing key and optional relay pass. Do not derive private trust from membership in a group. The services may run on one computer with separate loopback ports and HTTPS origins.
