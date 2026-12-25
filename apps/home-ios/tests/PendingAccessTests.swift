@@ -32,7 +32,7 @@ final class NavigationTests: XCTestCase {
     }
   }
 
-  private enum Replacement { case review, refresh, resume }
+  private enum Replacement { case review, refresh, resume, staleStop }
 
   @MainActor func testReviewInterruptsRetryAfterResume() {
     checkHeldDeadline(.review, interruptRetry: true)
@@ -48,6 +48,8 @@ final class NavigationTests: XCTestCase {
 
   @MainActor func testResumeReplacesDeadlineRead() { checkHeldDeadline(.resume) }
 
+  @MainActor func testRejectedStopReplacesDeadlineRead() { checkHeldDeadline(.staleStop) }
+
   @MainActor private func checkHeldDeadline(_ action: Replacement, interruptRetry: Bool = false) {
     continueAfterFailure = false
     let outcomes = interruptRetry ? ["--twice", "--due", "--denied"] :
@@ -57,6 +59,7 @@ final class NavigationTests: XCTestCase {
       app.launchArguments = ["--deadline", "--held-deadline", outcome]
       if interruptRetry { app.launchArguments.append("--resume-retry") }
       else if action == .refresh { app.launchArguments.append("--replace-refresh") }
+      else if action == .staleStop { app.launchArguments.append("--stale-stop") }
       app.launch()
       defer { app.terminate() }
       if interruptRetry {
@@ -82,6 +85,11 @@ final class NavigationTests: XCTestCase {
         }
       case .refresh:
         app.buttons["Refresh Calendar"].tap()
+      case .staleStop:
+        app.buttons["Stop Garden timer"].tap()
+        if outcome == "--denied" {
+          XCTAssertTrue(app.staticTexts["Garden timer"].waitForNonExistence(timeout: 3))
+        }
       case .resume:
         XCUIDevice.shared.press(.home)
         app.activate()

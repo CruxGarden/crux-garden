@@ -237,6 +237,17 @@ This optional check is for the person who volunteered to host. You can skip it a
 
 If Home says LiveKit isn’t set up, the check is unavailable. LiveKit Server is a separate optional installation. For development, the owner can set `CRUX_HOME_LIVEKIT_SERVER` to the absolute path of a trusted [LiveKit Server 1.14.1 executable](https://github.com/livekit/livekit/releases/tag/v1.14.1) before launching personal Home. Leave the server stopped. Remove the setting and restart Home to disable the check. No router changes are required.
 
+### Family call service
+
+Skip this if you just want to chat or call. To test a private group room, someone in your family must already run a LiveKit server with a valid certificate.
+
+1. On each personal computer, open Home’s private browser and choose **Visit → Groups → Family call service**.
+2. Enter the same address on every computer, for example `wss://calls.example.org`. Only the server owner checks **I run this service** and enters the LiveKit API key and secret. Keep both private. Decline any browser offer to save them.
+3. Choose **Use until Home quits**. Save other work in this tab, then select **Reload and return to Groups**. Reload other Home tabs before using the new setting. No connection is made by saving.
+4. Follow [Check room](#check-room) below. Everyone must approve the test separately.
+
+To remove this setting, finish any check, return to **Family call service**, select **Forget service**, confirm and reload. Quitting Home also clears the setting. Closing the tab alone leaves Home running. If startup settings manage the service, use the file instructions below instead.
+
 ### Check room
 
 This optional check answers one question. Can everyone in the chat reach the same private call service? You can skip it and make a regular call. It requires a direct group visit and a private service already set up on each computer.
@@ -1093,7 +1104,7 @@ Reopening a seekable audio or video file restores the saved position and waits f
 
 This is branch work. The current team downloads predate these controls.
 
-- Open **Apps → Games**. Choose **GOG Store** to browse or **My GOG games** for your purchases. On desktop select **Open in browser**. On TV scan the QR code with your phone. These are public web addresses. Sign in to GOG on your own device. To keep a game, [download the offline installer](https://support.gog.com/hc/en-us/articles/360003934757-How-to-download-the-backup-installers-or-bonus-content-for-my-GOG-games) on a compatible computer. Keep all its parts together.
+- Open **Apps → Games**. Choose **GOG Store** to browse or **My GOG games** for your purchases. On desktop select **Open in browser**. On TV scan the QR code with your phone. If the code is cut off, press Right or OK to see the whole code. Down shows the address. Left returns to the launcher. These are public web addresses. Sign in to GOG on your own device. To keep a game, [download the offline installer](https://support.gog.com/hc/en-us/articles/360003934757-How-to-download-the-backup-installers-or-bonus-content-for-my-GOG-games) on a compatible computer. Keep all its parts together.
 - On desktop, choose **Heroic** for GOG games, **Steam** for your Steam library or **RetroArch** for your own games and emulator cores. Home looks in standard installation locations. If missing, visit the launcher's website, then use **Try again** after installing. Custom locations, portable copies and per-user Flatpaks may go undetected. Sign-in, installation and compatibility belong to the launcher. Home does not run an imported installer.
 - On desktop, open **Films** or **Music** and choose **Jellyfin**, or **Books** and choose **Kiwix**. Start the matching server on this computer first. Home checks Jellyfin on port 8096 and Kiwix Serve on 8080 at the default paths. Choose **Open in browser** to use the server's own library. Opening the server shares no Garden files. Switch back to Home and press **Back** to return to the collection.
 - With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. Only Guide also works when a supported TV client has focus.

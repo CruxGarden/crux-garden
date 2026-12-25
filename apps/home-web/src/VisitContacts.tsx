@@ -585,6 +585,15 @@ export function VisitRequest({
     if (!waitId || !hasDisplay || linkBusy) return;
     const controller = new AbortController();
     const { signal } = controller;
+    // The signed decision can close the display before React runs this
+    // effect's cleanup. A final poll (including a 410) then belongs to the
+    // old request and must not replace the owner's result.
+    const ring = current.current;
+    const stillCurrent = () =>
+      !signal.aborted &&
+      !operation.current &&
+      current.current === ring &&
+      pending.current === review;
     let timer = 0;
     async function poll() {
       try {
@@ -593,8 +602,7 @@ export function VisitRequest({
           { op: 'display', waitId, action: 'check' },
           signal,
         );
-        if (signal.aborted || operation.current || pending.current !== review)
-          return;
+        if (!stillCurrent()) return;
         if (state === 'closed') return clearLink();
         setLinked(state !== 'waiting');
         setRinging(state === 'ring');
@@ -602,7 +610,7 @@ export function VisitRequest({
         if (review && state === 'ask') askOwner(true);
         timer = window.setTimeout(poll, 750);
       } catch {
-        if (!signal.aborted)
+        if (stillCurrent())
           tell('TV unavailable. Continue here or cancel the request.');
       }
     }

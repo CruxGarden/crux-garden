@@ -270,13 +270,18 @@ test(
     assert.equal(await p.getByText(/Visiting Fern/).count(), 0);
     await create();
     // A held controller button cannot select the next person or start
-    // their meeting. Move past the invitation button to the first member.
+    // their meeting. Move past the invitation and service buttons.
     await p.getByRole('button', { name: 'Visit Fern' }).waitFor();
     await p.getByRole('button', { name: 'New group' }).focus();
     await p.evaluate(standardPad);
     await p.evaluate(async () => {
       await window.hold(-1);
       await window.hold(13);
+      await window.hold(-1);
+      await window.hold(13);
+    });
+    assert.equal(await p.locator('dialog :focus').innerText(), 'Family call service');
+    await p.evaluate(async () => {
       await window.hold(-1);
       await window.hold(13);
     });
@@ -1594,6 +1599,34 @@ test(
                 return action => home.control({ key: packet.key, action }).stage;
               }
               for (const direct of [false, true]) {
+                // Hold the caller's display poll until the signed decline
+                // closes its key. Deliver both real replies in one turn,
+                // before React cleans up the old display effect.
+                if (direct) await a.evaluate(() => {
+                  const raw = window.fetch;
+                  const held = Promise.withResolvers();
+                  let poll;
+                  window.fetch = (path, options) => {
+                    if (path !== '/api/visit-contacts') return raw(path, options);
+                    const { op, action } = JSON.parse(options.body);
+                    if (op === 'display' && action === 'check') {
+                      poll = () => raw(path, options);
+                      return held.promise;
+                    }
+                    if (op !== 'ring' || action !== 'ask') return raw(path, options);
+                    return raw(path, options).then(async response => {
+                      const result = await response.json();
+                      const stale = await poll();
+                      window.fetch = raw;
+                      window.declineTrace = [response.status, result.declined, stale.status];
+                      response.json = () => {
+                        queueMicrotask(() => queueMicrotask(() => held.resolve(stale)));
+                        return Promise.resolve(result);
+                      };
+                      return response;
+                    });
+                  };
+                });
                 const standby = requests;
                 await a.getByText('Use another screen', { exact: true }).click();
                 const remote = await inHome(a, 'prepared', direct);
@@ -1608,6 +1641,8 @@ test(
                 await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
                 await button(b, 'Decline visit').click();
                 await a.getByText('Visit declined.').waitFor();
+                if (direct)
+                  assert.deepEqual(await a.evaluate(() => window.declineTrace), [200, true, 410]);
                 assert.equal(remote('poll'), 'closed');
                 assert.equal(receiverRemote('poll'), 'closed');
                 for (const page of [a, b]) {
@@ -2913,6 +2948,34 @@ async function roomFixture(t, binary) {
       fs.writeFileSync(serviceFile, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
       return { serviceFile };
     },
+    async setup(page, volunteer) {
+      const button = name => page.getByRole('button', { name, exact:true });
+      const open = () => button('Family call service').click({timeout:6000});
+      const reload = async () => {
+        await Promise.all([
+          page.waitForEvent('domcontentloaded', {timeout:10000}),
+          button('Reload and return to Groups').click({timeout:6000}),
+        ]);
+        await button('New group').waitFor({timeout:6000});
+        const stored = await page.evaluate(() =>
+          JSON.stringify([location.href, history.state, localStorage, sessionStorage]));
+        assert.ok(![apiKey, secret, url].some(value=>stored.includes(value)));
+      };
+      await open();
+      await page.getByLabel('Private LiveKit address').fill(url);
+      assert.equal(await page.getByLabel('LiveKit secret').count(),0);
+      if(volunteer) {
+        await page.getByLabel('I run this service').check();
+        await page.getByLabel('LiveKit API key').fill(apiKey);
+        await page.getByLabel('LiveKit secret').fill(secret);
+      }
+      await button('Use until Home quits').click();
+      await reload();
+      await open();
+      await page.getByText(volunteer ? /Can host checks/ : /Join checks only/).waitFor({timeout:5000});
+      await this.checkPrivate(page);
+      await button('Back to Groups').click();
+    },
     async checkPrivate(page) {
       const text = await page.locator('body').innerText();
       assert.ok(!text.includes(apiKey) && !text.includes(secret));
@@ -2947,7 +3010,9 @@ test(
     const forwarderPosts = [];
     const roomBinary = process.env.CG_TEST_ROOM_SERVER;
     const tlsRoom = Boolean(process.env.CG_ROOM_PIN && process.env.CG_SPLIT_VISIT);
+    const declinedRoom = tlsRoom && process.env.CG_ROOM_DECLINED === '1';
     const blockedRoom = tlsRoom && process.env.CG_ROOM_BLOCKED === '1';
+    const interruptedRoom = tlsRoom && process.env.CG_CHAT_STALLED === 'joined';
     const stalledChat = tlsRoom && process.env.CG_CHAT_STALLED === '1';
     const room = tlsRoom || (roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY)
       ? await roomFixture(t, roomBinary)
@@ -2956,7 +3021,7 @@ test(
     const homes = await Promise.all(
       ['ash', 'oak', 'elm'].map((id) =>
         start(id, {
-          ...(room && room.config(id)),
+          ...(room && !tlsRoom && room.config(id)),
           ...(forwarderBinary && { forwarderBinary }),
           ...(id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
             loopbackPairing: true,
@@ -3080,6 +3145,7 @@ test(
         await p.goto(home.url.replace('#', '#visit:'));
         await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
         await click(p, 'Groups');
+        if(tlsRoom) await room.setup(p,i === 1);
         return p;
       }),
     );
@@ -3094,7 +3160,9 @@ test(
       ].entries()) {
         const field = a.getByLabel(label, { exact: true });
         assert.equal(await field.inputValue(), '');
-        await field.fill(['River', 'Tree', 'Sky'][i]);
+        // Use aliases with spaces. Random ICE credentials can contain a
+        // short name like Sky, but can never contain a literal space.
+        await field.fill(['Red River', 'Tall Tree', 'Blue Sky'][i]);
       }
       assert.ok(await button(a, 'Create invitations').isDisabled());
       await a.getByLabel('I approve sharing these aliases').check();
@@ -3106,7 +3174,7 @@ test(
               name:
                 'Invitation for ' +
                 person +
-                (person === 'Private Oak' ? ' · Tree' : ' · Sky'),
+                (person === 'Private Oak' ? ' · Tall Tree' : ' · Blue Sky'),
               exact: true,
             })
             .inputValue(),
@@ -3134,7 +3202,7 @@ test(
       assert.ok((await digits(p)) === (await digits(a)));
       const shown = await p.locator('dialog.visit[open]').innerText();
       assert.ok(!shown.includes('Private'));
-      for (const word of ['River', 'Tree', 'Sky'])
+      for (const word of ['Red River', 'Tall Tree', 'Blue Sky'])
         assert.ok(shown.includes(word));
       assert.ok(await button(p, 'Approve group').isDisabled());
       if (yes)
@@ -3273,12 +3341,12 @@ test(
       await click(a, 'Connect ' + name);
     };
     await click(a, relay ? 'Host via relay' : 'Host direct chat');
-    await joinChat(b, 'Tree');
+    await joinChat(b, 'Tall Tree');
     await b
       .getByText('Waiting for everyone to connect…')
       .waitFor({ timeout: 10000 });
     for (const p of pages) assert.equal(await chatLog(p).count(), 0);
-    await joinChat(c, 'Sky');
+    await joinChat(c, 'Blue Sky');
     for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
     const messages = [
       'Hello everyone',
@@ -3292,7 +3360,7 @@ test(
         const entry = chatLog(other).locator(':scope > div').nth(i);
         assert.equal(
           await entry.locator('strong').textContent({ timeout: 6000 }),
-          ['River', 'Tree', 'Sky'][i],
+          ['Red River', 'Tall Tree', 'Blue Sky'][i],
         );
         assert.equal(await entry.locator('bdi').textContent(), messages[i]);
       }
@@ -3439,39 +3507,72 @@ test(
         assert.ok(await button(p, 'Decline room check').isVisible());
         await room.checkPrivate(p);
       }
-      // Requesting the room does not count as Tree's own approval.
+      if(declinedRoom){
+        await click(c, 'Decline room check');
+        for(const p of pages){
+          await hosts(p).getByText('Room check declined').waitFor({timeout:6000});
+          assert.ok(await field(p,'Message everyone').isEditable());
+        }
+        assert.deepEqual(roomStarts,[]);
+        await room.checkEmpty();
+        return;
+      }
+      // Requesting the room does not count as Tall Tree's own approval.
       await click(b, allowRoom);
       await click(c, allowRoom);
       await room.checkEmpty();
       for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
       assert.equal(await attemptCount(), chatConnections);
       assert.deepEqual(roomStarts, []);
-      if (stalledChat) {
-        // The channel stays open but one guest can no longer reply. The
-        // server is reachable and the final approval has yet to arrive.
-        await c.evaluate(() => {
-          window.originalSend = RTCDataChannel.prototype.send;
-          window.dropped = 0;
-          RTCDataChannel.prototype.send = () => { window.dropped++; };
+      const silenceGuest = () => c.evaluate(() => {
+        window.originalSend = RTCDataChannel.prototype.send;
+        window.dropped = 0;
+        RTCDataChannel.prototype.send = () => { window.dropped++; };
+      });
+      if (stalledChat) await silenceGuest();
+      if (interruptedRoom) {
+        // Hold only the successful verification response. All three room
+        // connections are live while the guest's chat stops responding.
+        await b.evaluate(() => {
+          const request = window.fetch;
+          window.fetch = async (path, init) => {
+            const response = await request(path, init);
+            if (path === '/api/visit-service' && JSON.parse(init.body).op === 'verify'
+                && (await response.clone().json()).passed) {
+              window.verified = true;
+              return new Promise((_, reject) => {
+                init.signal.throwIfAborted();
+                init.signal.addEventListener('abort', () => reject(init.signal.reason), { once:true });
+              });
+            }
+            return response;
+          };
         });
       }
       await click(a, allowRoom);
-      if (stalledChat) {
-        for (const page of pages) {
-          await hosts(page).getByText(/^Room check failed/).waitFor({ timeout: 12000 });
-          assert.equal(await page.evaluate(() => window.hostTests.length), 0);
-          assert.ok(await field(page, 'Message everyone').isEditable());
-        }
+      if (interruptedRoom) {
+        await b.waitForFunction(() => window.verified, null, {timeout:20000});
+        await silenceGuest();
+      }
+      if (stalledChat || interruptedRoom) {
+        await Promise.all(pages.map(page =>
+          hosts(page).getByText(/^Room check failed/).waitFor({ timeout: 12000 })));
         assert.ok(await c.evaluate(() => {
           RTCDataChannel.prototype.send = window.originalSend;
           return window.dropped > 0;
         }));
-        assert.deepEqual(roomStarts, []);
-        await room.checkEmpty();
-        return;
+        if (stalledChat) {
+          for (const page of pages) {
+            assert.equal(await page.evaluate(() => window.hostTests.length), 0);
+            assert.ok(await field(page, 'Message everyone').isEditable());
+          }
+          assert.deepEqual(roomStarts, []);
+          await room.checkEmpty();
+          return;
+        }
       }
       for (const [i, p] of pages.entries()) {
-        await hosts(p).getByText(blockedRoom ? /^Room check failed/ : 'Room check passed', { exact: true })
+        await hosts(p).getByText(blockedRoom || interruptedRoom ? /^Room check failed/ : 'Room check passed', { exact: true })
           .waitFor({ timeout: 30000 });
         await room.checkPrivate(p);
         await p.waitForFunction(
@@ -3487,28 +3588,28 @@ test(
         assert.ok(await field(p, 'Message everyone').isEditable());
       }
       assert.deepEqual(roomStarts, [[1, 'POST', pages.length, true]]);
-      await room.checkEmpty(blockedRoom);
+      await room.checkEmpty(blockedRoom || interruptedRoom);
     }
     for (const decline of [true, false]) {
       await planHosts('video');
       await volunteer(a, '10.3');
-      await allow(a, 'Allow Tree to host');
+      await allow(a, 'Allow Tall Tree to host');
       await volunteer(b, '10.4');
-      await allow(b, 'Allow River to host');
-      await allow(c, 'Allow River to host');
-      await allow(c, 'Allow Tree to host');
+      await allow(b, 'Allow Red River to host');
+      await allow(c, 'Allow Red River to host');
+      await allow(c, 'Allow Tall Tree to host');
       for (const p of pages) await click(p, 'Share choices');
       for (const p of pages) {
         const list = hosts(p).getByRole('listitem');
         await list.first().waitFor({ timeout: 6000 });
-        assert.deepEqual(await list.allTextContents(), ['Tree']);
+        assert.deepEqual(await list.allTextContents(), ['Tall Tree']);
         if (p !== a) assert.ok(!(await hosts(p).innerText()).includes('10.3'));
       }
-      await click(a, 'Test connection to Tree');
+      await click(a, 'Test connection to Tall Tree');
       for (const p of pages) {
         await button(p, consent).waitFor({ timeout: 6000 });
         const text = (await hosts(p).innerText()).replace(/\s+/g, ' ');
-        assert.ok(text.includes('Tree'));
+        assert.ok(text.includes('Tall Tree'));
         assert.ok(text.includes(relay ? 'Family relay.' : 'Direct.'));
         assert.ok(text.includes('128 KiB') && text.includes('No microphone or camera.'));
       }
@@ -3536,7 +3637,7 @@ test(
         await button(p, allowUpload).waitFor({ timeout: 6000 });
         assert.ok(await button(p, 'Decline upload check').isVisible());
         const text = (await hosts(p).innerText()).replace(/\s+/g, ' ');
-        assert.ok(text.includes('Tree'));
+        assert.ok(text.includes('Tall Tree'));
         assert.ok(text.includes(relay ? 'Family relay.' : 'Direct.'));
         assert.ok(text.includes('10.4 Mbps for 6 seconds'));
         assert.ok(text.includes('7.8 MB total') && text.includes('3.9 MB per other Home'));
@@ -3595,7 +3696,9 @@ test(
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
       if (!room) assert.deepEqual(roomStarts, []);
+      else if (declinedRoom) t.diagnostic('One decline prevented room startup.');
       else if (stalledChat) t.diagnostic('One-way chat loss prevented room startup.');
+      else if (interruptedRoom) t.diagnostic('One-way chat loss closed a verified room.');
       else if (blockedRoom) t.diagnostic('Blocked room closed. Chat and draft intact.');
       else t.diagnostic('VISIT_ROOM_CHECK ' + JSON.stringify({
         homes: pages.length, host: 1, devices: requests, passed: true,
@@ -3623,12 +3726,12 @@ test(
     }
     if (tlsRoom) {
       assert.deepEqual(errors, []);
-      assert.equal(roomStarts.length, stalledChat ? 0 : 1);
+      assert.equal(roomStarts.length, stalledChat || declinedRoom ? 0 : 1);
       return;
     }
     await planHosts('audio');
     await volunteer(b, '1');
-    await allow(a, 'Allow Tree to host');
+    await allow(a, 'Allow Tall Tree to host');
     await click(a, 'Share choices');
     await click(b, 'Share choices');
     await click(c, 'Allow no hosts');
@@ -3681,7 +3784,7 @@ test(
             !location.hash &&
             !document.querySelector('input,textarea,a,audio') &&
             !/possible hosts|volunteer this Home|share choices/i.test(document.body.innerText) &&
-            !/River|Tree|Sky|Private|Hello|Last line|unfinished|Evening chat|crux-chat|[0-9]{4}/i.test(
+            !/Red River|Tall Tree|Blue Sky|Private|Hello|Last line|unfinished|Evening chat|crux-chat|[0-9]{4}/i.test(
               document.body.innerText,
             ) &&
             !/Mbps|family relay|network addresses|separate stream|other \d+ Homes/i.test(
@@ -4309,7 +4412,7 @@ test(
           JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, remoteStages }),
       );
     for (const p of [a, b]) {
-      await p.getByText(/Sky left the group/).waitFor({ timeout: 10000 });
+      await p.getByText(/Blue Sky left the group/).waitFor({ timeout: 10000 });
       assert.equal(await chatLog(p).count(), 0);
       assert.equal(await field(p, 'Message everyone').count(), 0);
       await click(p, 'Leave group chat');
@@ -4355,7 +4458,7 @@ test(
           (await saved.locator('small').allTextContents()).map(
             (s) => s.split(' · ')[0],
           ),
-          ['River', 'Tree (you)', 'Sky'],
+          ['Red River', 'Tall Tree (you)', 'Blue Sky'],
         );
         b.once('dialog', (d) => d.accept());
         await click(b, 'Delete conversation');
@@ -4377,7 +4480,7 @@ test(
     await click(a, relay ? 'Host via relay' : 'Host direct chat');
     if (relay) {
       await field(c, 'Chat invitation').fill(
-        await field(a, 'Chat invitation for Sky').inputValue({
+        await field(a, 'Chat invitation for Blue Sky').inputValue({
           timeout: 10000,
         }),
       );
@@ -4386,7 +4489,7 @@ test(
       assert.equal(await c.evaluate(() => window.links.length), 1);
     }
     await field(b, 'Chat invitation').fill(
-      await field(a, 'Chat invitation for Sky').inputValue({ timeout: 10000 }),
+      await field(a, 'Chat invitation for Blue Sky').inputValue({ timeout: 10000 }),
     );
     await click(b, 'Join direct chat');
     await b.getByText(/Couldn’t verify or reach/).waitFor({ timeout: 6000 });
@@ -4519,7 +4622,7 @@ test(
       for (const link of window.links)
         link.addEventListener('datachannel', () => window.privateChannels++);
     });
-    await requestSharing(b, 'River');
+    await requestSharing(b, 'Red River');
     await button(a, 'Allow sharing').waitFor({ timeout: 6000 });
     await a.evaluate(() => {
       window.trueClock = Date.now;
@@ -4529,12 +4632,12 @@ test(
     await a.getByText('Sharing request expired.').waitFor({ timeout: 6000 });
     await a.evaluate(() => (Date.now = window.trueClock));
     await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
-    await requestSharing(b, 'River');
+    await requestSharing(b, 'Red River');
     await click(a, 'Decline sharing');
     await b.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
     // Even an actual approval must not survive its local deadline.
     await holdOpen(a, 'crux-private-files-1');
-    await requestSharing(a, 'Tree');
+    await requestSharing(a, 'Tall Tree');
     await click(b, 'Allow sharing');
     await early(a);
     await a.evaluate(() => (Date.now = () => window.trueClock() + 61000));
@@ -4558,8 +4661,8 @@ test(
         }
       });
     await holdOpen(a, 'crux-private-files-1');
-    await requestSharing(a, 'Tree');
-    await requestSharing(b, 'River');
+    await requestSharing(a, 'Tall Tree');
+    await requestSharing(b, 'Red River');
     for (const p of [a, b])
       await p.waitForFunction(() => !!window.deliverRequest, null, {
         timeout: 6000,
@@ -4666,7 +4769,7 @@ test(
       // the file channel. The third browser must never see the offer.
       const size = 17 * 1024 * 1024 + 91;
       const pickVideo = async () => {
-        await requestSharing(a, 'Tree');
+        await requestSharing(a, 'Tall Tree');
         await click(b, 'Allow sharing');
         const input = a.getByLabel('Send file', { exact: true });
         await input.waitFor({ timeout: 6000 });
@@ -4741,7 +4844,7 @@ test(
       const payload = JSON.parse(atob(sent.data.split('.')[1]));
       assert.ok(payload.length === 2 && payload[1].startsWith('v=0'));
       assert.ok(
-        !/River|Tree|Sky|Private Oak|Welcome back/.test(
+        !/Red River|Tall Tree|Blue Sky|Private Oak|Welcome back/.test(
           JSON.stringify(payload),
         ),
       );
@@ -4751,11 +4854,11 @@ test(
     // file names, contact labels or bytes travel through the organizer.
     const beforeGuest = requests.length;
     await c.evaluate(() => { window.chatLink = window.links.at(-1); });
-    await requestSharing(b, 'Sky');
+    await requestSharing(b, 'Blue Sky');
     assert.equal(await button(b, 'Connect for files').count(), 0);
     await click(b, 'Cousin Elm');
     await click(b, 'Cancel sharing');
-    for (const [p, alias, local] of [[b, 'Sky', 'Cousin Elm'], [c, 'Tree', 'Cousin Oak']]) {
+    for (const [p, alias, local] of [[b, 'Blue Sky', 'Cousin Elm'], [c, 'Tall Tree', 'Cousin Oak']]) {
       await requestSharing(p, alias);
       await click(p, local);
       assert.ok((await privateBox(p).innerText()).includes(origin));
@@ -4784,14 +4887,15 @@ test(
     guestFiles = false;
     assert.equal(requests.length, beforeGuest + 6);
     // A new request from the organizer cannot replace the private pairing.
-    await requestSharing(a, 'Tree');
+    await requestSharing(a, 'Tall Tree');
     await a.getByText('Sharing request closed.').waitFor({ timeout: 6000 });
     assert.equal(await button(b, 'Allow sharing').count(), 0);
     for (const r of requests.slice(beforeGuest)) {
       if (!r.data.includes('.')) continue;
       const packet = atob(r.data.split('.')[1]);
-      assert.doesNotMatch(packet, /Cousin|Private Oak|My host|River|Tree|Sky|guest-only/);
-      assert.match(JSON.parse(packet)[0], /^[a-f0-9]{64}$/);
+      // Avoid dumping a signed packet or ICE credentials into CI on failure.
+      assert.ok(!/Cousin|Private Oak|My host|Red River|Tall Tree|Blue Sky|guest-only/.test(packet));
+      assert.ok(/^[a-f0-9]{64}$/.test(JSON.parse(packet)[0]));
     }
     const privateFile = {
       name: 'guest-only.mp4', mimeType: 'video/mp4', buffer: Buffer.alloc(65553, 29),
@@ -5081,12 +5185,12 @@ test(
         await collect(await answer(p, invitations[i], true));
       }
       await click(a, 'Host direct chat');
-      await joinChat(b, 'Tree');
-      await joinChat(c, 'Sky');
+      await joinChat(b, 'Tall Tree');
+      await joinChat(c, 'Blue Sky');
       for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
       await click(a, 'Leave group chat');
       for (const p of [b, c]) {
-        await p.getByText(/River left the group/).waitFor({ timeout: 8000 });
+        await p.getByText(/Red River left the group/).waitFor({ timeout: 8000 });
         await click(p, 'Leave group chat');
       }
       exits.push('organizer outage during video and file offer');
@@ -5302,3 +5406,56 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('personal room setup and forgetting stay local until a separate check', { timeout: 50000 }, async t => {
+  const home = await setup(t)('owner');
+  const browser = await visitBrowser(t);
+  t.after(() => closeVisitBrowser(browser));
+  const page = await browser.newPage({ viewport: { width: 320, height: 520 }, reducedMotion: 'reduce' });
+  const errors = [];
+  await limitRequests(page, new URL(home.url).origin, false, errors);
+  page.on('pageerror', e => errors.push(e.name));
+  page.on('websocket', () => errors.push('socket'));
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/visit-service' &&
+        !['setup', 'configure', 'forget'].includes(request.postDataJSON().op))
+      errors.push('unexpected service action');
+  });
+  const click = name => page.getByRole('button', {name,exact:true}).click({timeout:6000});
+  const settings = () => click('Family call service');
+  const open = 'Private LiveKit address';
+  const reload = async () => {
+    await Promise.all([
+      page.waitForEvent('domcontentloaded',{timeout:10000}),
+      click('Reload and return to Groups'),
+    ]);
+    await settings();
+  };
+  const fits = () => page.locator('dialog.visit').evaluate(el => el.scrollWidth <= el.clientWidth);
+  await page.goto(home.url.replace('#','#visit:'));
+  await click('Groups');
+  await settings();
+  await page.getByLabel(open).fill('wss://family.invalid/room');
+  await page.getByLabel('I run this service').check();
+  await page.getByLabel('LiveKit API key').fill('test-key');
+  await page.getByLabel('LiveKit secret').fill('test'.repeat(10));
+  await click('Use until Home quits');
+  await page.getByText(/Check the address/).waitFor({timeout:6000});
+  for (const label of ['LiveKit API key', 'LiveKit secret'])
+    assert.equal(await page.getByLabel(label).inputValue(), '');
+  assert.ok(await fits());
+  await click('Back to Groups');
+  await settings();
+  assert.equal(await page.getByLabel(open).inputValue(), '');
+  await page.getByLabel(open).fill('wss://family.invalid');
+  await click('Use until Home quits');
+  await reload();
+  await page.getByText(/Join checks only/).waitFor({timeout:6000});
+  await click('Forget service');
+  await click('Keep service');
+  await click('Forget service');
+  await click('Confirm forget');
+  await reload();
+  assert.equal(await page.getByLabel(open).inputValue(), '');
+  assert.deepEqual(errors, []);
+});

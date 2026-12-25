@@ -117,6 +117,14 @@ private actor FakeOwner {
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
     if CommandLine.arguments.contains("--deadline") {
+      if CommandLine.arguments.contains("--stale-stop"), packet["op"] as? String == "cancel" {
+        // Home advanced the revision when this timer became due. The phone
+        // still has the older countdown because its deadline read is held.
+        precondition(deadlineReads == heldRead && attempts == 0)
+        precondition(packet["id"] as? String == "short" && packet["revision"] as? Int64 == 0)
+        attempts += 1
+        throw CalendarIssue(error: "The schedule changed. Refresh and try again.")
+      }
       let snapshot = try await deadlineRead(packet)
       if deadlineReads == 1 && CommandLine.arguments.contains("--pending") {
         try await Task.sleep(for: .milliseconds(1100))

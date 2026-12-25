@@ -432,6 +432,36 @@ test('a room check requires a private owner session and local configuration', as
   assert.doesNotMatch((await fetch(url.origin)).headers.get('content-security-policy'), /wss?:/);
 });
 
+test('only a personal owner can set up a room, forget it or reload with its exact address', async t => {
+  const owner = await session(t);
+  function client({ url, headers }) {
+    return {
+      post: (body, override = {}) => fetch(url.origin + '/api/visit-service', {
+        method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify(body),
+      }),
+      policy: async () => (await fetch(url.origin)).headers.get('content-security-policy'),
+    };
+  }
+  const {post, policy} = client(owner);
+  const url = 'wss://calls.example.org';
+  const save = {op:'configure', approved:true, url, apiKey:'synthetic', secret:'x'.repeat(32)};
+  assert.equal((await post(save, {Authorization:'Bearer viewer'})).status, 401);
+  assert.equal((await post(save, {Origin:'https://other.invalid'})).status, 403);
+  assert.doesNotMatch(await policy(), /wss?:/);
+  assert.deepEqual(await (await post(save)).json(), {});
+  const read = await post({op:'setup'});
+  assert.equal(read.headers.get('cache-control'), 'no-store');
+  const info = await read.json();
+  assert.deepEqual(info, {managed:false,url,canHost:true,revision:info.revision});
+  assert.ok((await policy()).endsWith("connect-src 'self' " + url));
+  assert.equal((await post({op:'forget', approved:true, revision:info.revision})).status, 200);
+  assert.doesNotMatch(await policy(), /wss?:/);
+  assert.equal((await post(save)).status, 200);
+  const next = client(await owner.restart());
+  assert.deepEqual(await (await next.post({op:'setup'})).json(), {managed:false});
+  assert.doesNotMatch(await next.policy(), /wss?:/);
+});
+
 test('the shared TV session cannot inherit private Visit or mint a display link', async (t) => {
   if (process.platform === 'win32') return t.skip('Linux TV profile');
   const root = fs.mkdtempSync(join(tmpdir(), 'tv-visit-'));
@@ -452,6 +482,9 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
     ['/api/visit-contacts', { op: 'list' }],
     ['/api/visit-forwarder', { op: 'status' }],
     ['/api/visit-service', { op: 'status' }],
+    ['/api/visit-service', { op: 'setup' }],
+    ['/api/visit-service', { op: 'configure', approved: true, url: 'wss://calls.example.org' }],
+    ['/api/visit-service', { op: 'forget', approved: true }],
     ['/api/visit-service', { op: 'start', approved: true }],
     ['/api/visit-forwarder', { op: 'check', approved: true }],
     ['/api/visit-contacts', { op: 'tvLink', action:'hosts' }],
@@ -2981,7 +3014,7 @@ test('a Files manager on a paired phone cannot control even one call invitation'
   assert.ok(token);
   for (const body of [{ op: 'status' }, { op: 'check', approved: true }])
     assert.equal((await call('/api/visit-forwarder', token, body)).status, 403);
-  for (const op of ['status', 'start', 'verify', 'stop'])
+  for (const op of ['setup', 'configure', 'forget', 'status', 'start', 'verify', 'stop'])
     assert.equal((await call('/api/visit-service', token, { op })).status, 403);
   for (const op of ['tvLink','tvControl','tvRequest','tvVisit','tvPlayback'])
     assert.equal((await call('/api/visit-contacts', token, {op, action:'hosts'})).status,403);

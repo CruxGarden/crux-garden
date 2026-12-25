@@ -38,13 +38,16 @@ declare const __TV_PROBE__: boolean;
 export function GardenVisit({
   token,
   initial,
+  groups,
   destination,
 }: {
   destination?: FileDestination;
   token: string;
   initial: boolean;
+  groups?: boolean;
 }) {
   const [open, show] = useState(initial);
+  const [resume, reset] = useState(groups);
   return (
     <>
       <button className="devices" onClick={() => show(true)}>
@@ -54,7 +57,11 @@ export function GardenVisit({
         <Visit
           token={token}
           destination={destination}
-          leave={() => show(false)}
+          groups={resume}
+          leave={() => {
+            reset(false);
+            show(false);
+          }}
         />
       )}
     </>
@@ -91,11 +98,13 @@ export function moveVisitFocus(el: HTMLDialogElement, step: number) {
 }
 
 export function Visit({
+  groups,
   leave,
   token,
   destination,
 }: {
   destination?: FileDestination;
+  groups?: boolean;
   leave: () => void;
   token?: string;
 }) {
@@ -104,7 +113,7 @@ export function Visit({
   const [event, set] = useState<
     VisitEvent | { state: 'choose' | 'history' | 'groups' }
   >({
-    state: 'choose',
+    state: groups ? 'groups' : 'choose',
   });
   const [display, setDisplay] = useState<Display>();
   useLayoutEffect(() => () => closeScreen(display), [display]);

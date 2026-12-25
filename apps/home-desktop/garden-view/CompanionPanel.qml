@@ -543,7 +543,8 @@ C.Popup {
                 // A window switch while browsing must not turn the next OK
                 // into Open or Play. An actual client exit still restores the title.
                 const browsing=(onLauncher && browsingLauncher) ||
-                    (panel.tvReady && (tvGames.focus || scan.focus || action.focus || onLauncher))
+                    (panel.tvReady && (tvGames.focus || scan.focus || action.focus || onLauncher ||
+                        (panel.store && (storeCode.focus || backup.focus))))
                 // Keep OK on Owner setup or View installation instead of Check again.
                 const onSetup=setupButton.visible && setupButton.focus
                 // A scan may have finished while Home was inactive. Deliver
@@ -956,13 +957,16 @@ C.Popup {
                             onFocusChanged:if (!focus && panel.progressClient===modelData) panel.progressClient=""
                             onClicked:{
                                 panel.choose(index)
-                                if (television && (action.visible || (panel.installing && panel.narrow))) showDetails()
+                                if (storeCode.visible) storeCode.forceActiveFocus(Qt.TabFocusReason)
+                                else if (television && (action.visible || (panel.installing && panel.narrow))) showDetails()
                             }
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
                             function showDetails() {
                                 // A disabled action loses Back and can become Open under OK.
                                 if (panel.installing || clientStatus.checking) clientStatus.forceActiveFocus(Qt.TabFocusReason)
                                 else if (action.visible && action.enabled) action.forceActiveFocus(Qt.TabFocusReason)
+                                else if (storeCode.visible && (!backup.visible || !backup.enabled || storeCode.separate))
+                                    storeCode.forceActiveFocus(Qt.TabFocusReason)
                                 else if (backup.visible) backup.forceActiveFocus(Qt.TabFocusReason)
                             }
                             Keys.onDownPressed:if (index+1<panel.choices.length) panel.choose(index+1); else showDetails()
@@ -1001,13 +1005,28 @@ C.Popup {
                                 height+clientStatus.height+2*copy.spacing+action.height>panel.viewportLimit
                             KeyNavigation.up:action.KeyNavigation.left
                             KeyNavigation.left:KeyNavigation.up
-                            KeyNavigation.down:clientStatus.separate ? clientStatus : action
+                            KeyNavigation.down:storeCode.visible ? storeCode : clientStatus.separate ? clientStatus : action
                         }
-                        LocalCode {
-                            visible:television && panel.store && !!modules.length
-                            objectName:"gogCode"
-                            modules:television && panel.store ? gardenNav?.destinations?.gameCodes?.[panel.client] || [] : []
-                            maxSize:Math.min(150,copy.width)
+                        // A short screen can hide the QR below the launchers
+                        // or above Backup. Let the remote stop on the whole symbol.
+                        Rectangle {
+                            id:storeCode; objectName:"companionStoreCode"
+                            visible:!!symbol.modules.length
+                            width:parent.width; height:symbol.height+8
+                            color:activeFocus ? panel.host.finishColors.controlActive : panel.host.finishColors.inset
+                            radius:panel.host.sky.tileRadius
+                            readonly property bool separate:height+clientStatus.height+backup.height+2*copy.spacing>panel.viewportLimit
+                            Accessible.role:Accessible.Graphic
+                            Accessible.name:panel.helper
+                            onActiveFocusChanged:if (activeFocus) panel.reveal(storeCode)
+                            Keys.onLeftPressed:panel.choose(panel.current)
+                            KeyNavigation.up:clientInstructions
+                            KeyNavigation.down:clientStatus
+                            LocalCode {
+                                id:symbol; objectName:"gogCode"; y:4
+                                modules:television && panel.store ? gardenNav?.destinations?.gameCodes?.[panel.client] || [] : []
+                                maxSize:Math.min(150,copy.width-8,panel.viewportLimit-8)
+                            }
                         }
                         GuideStep {
                             id:clientStatus; objectName:"companionStatus"
@@ -1017,15 +1036,17 @@ C.Popup {
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
                             readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
-                            text:(activeFocus && checking) || (view.activeFocus && checkingMedia) ?
+                            text:panel.store ? panel.helper :
+                                (activeFocus && checking) || (view.activeFocus && checkingMedia) ?
                                 "Checking "+panel.labels[panel.client]+"… Press Up for Back." :
                                 activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
                                 activeFocus && panel.status==="returned" ? panel.labels[panel.client]+
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
                                 activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. "+panel.helper+" Press Down to choose Open." : panel.helper
-                            KeyNavigation.up:checking ? closeButton : clientInstructions.separate ? clientInstructions : KeyNavigation.left
+                            KeyNavigation.up:storeCode.visible ? storeCode : checking ? closeButton : clientInstructions.separate ? clientInstructions : KeyNavigation.left
                             KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
-                            KeyNavigation.down:returnToTitle || tvGames.needsChoice ? tvGames : action.visible && action.enabled ? action : null
+                            KeyNavigation.down:storeCode.visible && backup.visible ? backup :
+                                returnToTitle || tvGames.needsChoice ? tvGames : action.visible && action.enabled ? action : null
                         }
                         Choice {
                             id:action; objectName:"companionOpen"
@@ -1096,7 +1117,8 @@ C.Popup {
                             width:parent.width; centered:true; text:"Back up installers"
                             onClicked:{ panel.backupRequested=true; panel.close() }
                             KeyNavigation.left:options.itemAt(panel.current)
-                            KeyNavigation.up:action.visible ? action : options.itemAt(panel.current)
+                            KeyNavigation.up:storeCode.visible && storeCode.separate ? clientStatus :
+                                action.visible ? action : options.itemAt(panel.current)
                         }
                         Choice {
                             id:scan; objectName:panel.retro ? "scanRetro" : panel.steam ? "scanSteam" : "scanHeroic"

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Family call service](apps/home-desktop/README.md#family-call-service).** From the personal Home browser, choose **Visit → Groups → Family call service** to set up a private room check without editing a file. The family still needs an existing LiveKit server. This checks the connection only. Also fixed a TV reply that could hide a declined visit, GOG codes clipped on small TV screens and a missed timer refresh on iPhone and Android after a rejected Stop.
+
 **December 24 · [Private room checks](apps/home-desktop/README.md#check-room).** After everyone agrees, Home checks that each guest and the organizer can still hear back from one another before the volunteer starts the room. A stalled chat connection stops the check. A blocked service leaves the conversation open. These checks use no microphone or camera. Regular calls still use direct links or the selected family relay. A clock correction followed by another timer can no longer replay a dismissed alert for the same instant.
 
 **December 24 · [Check room](apps/home-desktop/README.md#check-room).** Three personal Homes joined the same private LiveKit room in a local test. Everyone agreed separately. The room closed with chat still connected and zero camera or microphone requests. This checks the connection only. Regular group calls still use direct links or the selected family relay. Forwarding live media and switching hosts remain in the [separate trial](tools/home-runtime/family-room/README.md#choose-a-forwarder).
@@ -1179,6 +1181,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · TV and reminders.** On small screens both GOG links now offer a D-pad stop on the complete QR code. On iPhone and Android a rejected Stop can recover a due reminder without retrying the write. Keep [physical TV and phone checks](tools/parity/README.md#connected-native-checks) separate from iOS simulator and Android JVM coverage.
+
 **December 24 · Delivery order.** Close one family task at a time. Track implementation, isolated checks, physical checks and public availability separately. A passing prototype or a branch build only establishes what it actually exercised. Record the next missing step after each run. Keep the [first release checklist](#useful-first-release) and [Garden visits criteria](parity/features/garden-visits.json) in scope.
 
 | Order | What a household should be able to do | Next implementation and proof |
@@ -1862,6 +1866,8 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
+**December 25 · [Setting up a room check](apps/home-web/src/CallServiceSettings.tsx).** The owner can enter the family server address, choose whether to host checks and forget the setting on a private computer. Each Home retains its own settings until quit. Guests never need a server key. Setup cannot grant camera, microphone or network consent. Ordinary calls still use the selected direct or family relay route. The [test](tools/home-runtime/check-room-networks) uses synthetic profiles and a temporary server. Automatic setup of a reachable family server, forwarding, changing hosts and calling entirely from a TV remain open.
+
 **December 24 · [Private network paths](tools/home-runtime/check-room-networks).** Three isolated Chromium clients shared a chat network and reached the same temporary LiveKit room over separate networks with TLS signaling. Cutting one chat direction before the last approval prevented startup. Removing one client’s route to the room led to cleanup with the chat and unsent draft intact. Every run checked for zero device requests. This exercises the bundled browser with a configured service on one computer. Ordinary internet connections, TV hardware and actual forwarding between Homes still need separate tests.
 
 **December 24 · Can everyone reach the same room?** [Personal Home](apps/home-desktop/README.md#check-room) now offers a separate connection check for groups of three to eight after a successful direct upload check. The volunteer needs a preconfigured private service and everyone must have the same address configured locally. Three independent Home profiles passed on loopback with LiveKit 1.14.1. This covers the personal Home browser on one Mac. Setup in Settings, Windows credential storage, physical TV use, native phones, calls through this service and real internet reachability still need work.
@@ -1890,7 +1896,7 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 **December 24 · [TV return visit](apps/home-desktop/README.md#keep-the-tv-linked-after-ringing).** Two private browsers and two shared TV services completed a signed visit. After private verification, one owner disconnected their TV. The other allowed an audio request, approved a call, granted controls and muted from the original remote. Back left the call on the computers. Physical devices remain unverified.
 
-**Next on the shared OS screen.** Let owners set up a family call service without editing files. Keep personal approval separate from a TV request. Repeat the [room check](apps/home-desktop/README.md#check-room) across consenting households. Verify denial and an interruption during an active connection. Give the group a separate choice to forward a call. Require fresh agreement to the route and each device, then test a planned move, deliberate hangup and abrupt outage independently. Preserve mute, camera choices and the ability to stop. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in release checks.
+**Next on the shared OS screen.** Help an owner make a private service reachable without exposing a public listener by default. Keep personal approval separate from a TV request. Repeat the [room check](apps/home-desktop/README.md#check-room) across consenting households. Repeat refusal and interruption checks there. Give the group a separate choice to forward a call. Require fresh agreement to the route and each device, then test a planned move, deliberate hangup and abrupt outage independently. Preserve mute, camera choices and the ability to stop. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in release checks.
 
 **December 24 · [Private preview before video](docs/adr/0114-garden-visits.md).** The shared OS TV can now supply the picture as well as sound for a one-to-one call after separate approvals. The preview stays local until the viewer shares it. Camera and microphone choices stay independent. Ending TV use does not restart the computer camera.
 

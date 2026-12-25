@@ -327,8 +327,12 @@ internal class CalendarPanel(
                             op == "add" && input.has("creationId") -> input
                             else -> unconfirmed
                         }
+                        // Home can mark a timer due just before processing Stop.
+                        // Recover the interrupted deadline read without resending Stop.
+                        val refresh = scheduledRead?.refreshAfterRejectedCancel(op, status, System.currentTimeMillis()) == true
                         erase()
                         unconfirmed = retry
+                        if (refresh) return request()
                         notice.text = when (status) {
                             401, 403 -> denied
                             400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."

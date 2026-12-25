@@ -2375,6 +2375,50 @@ Item {
             verify(!control("companionInstallConfirm").visible)
             compare(root.appHandoff.installs,0)
         }
+        function test_tvShortStoreCode_data() {
+            return [{tag:"Store",client:"gog",key:Qt.Key_Right},
+                    {tag:"Purchases",client:"gogLibrary",key:Qt.Key_Select}]
+        }
+        function test_tvShortStoreCode(data) {
+            const window=root.Window.window,w=window.width,h=window.height
+            const nav=root.gardenNav
+            try {
+                window.width=320
+                window.height=160
+                // Same matrix sizes as the two public GOG links.
+                const matrix=n=>Array(n).fill("0".repeat(n))
+                root.gardenNav={busy:false,error:"",destinations:{gameCodes:{gog:matrix(25),gogLibrary:matrix(29)}}}
+                tv()
+                if (data.client==="gogLibrary") keyClick(Qt.Key_Down)
+                focused("companion_"+data.client)
+                keyClick(data.key)
+                focused("companionStoreCode")
+                fullyVisible("gogCode")
+                switchWindows()
+                keyClick(Qt.Key_Select)
+                focused("companionStoreCode")
+                verify(panel.opened && !panel.backupRequested)
+                compare(root.appHandoff.launches,0)
+                keyClick(Qt.Key_Down)
+                focused("companionStatus")
+                verify(control("companionStatus").text.includes("gog.com"))
+                if (data.client==="gogLibrary") {
+                    keyClick(Qt.Key_Down)
+                    focused("backupInstallers")
+                    fullyVisible("backupInstallers")
+                    keyClick(Qt.Key_Up)
+                    focused("companionStatus")
+                }
+                keyClick(Qt.Key_Up)
+                focused("companionStoreCode")
+                fullyVisible("gogCode")
+                keyClick(Qt.Key_Left)
+                focused("companion_"+data.client)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                tryCompare(sourceTile,"activeFocus",true)
+            } finally { root.gardenNav=nav; window.width=w; window.height=h }
+        }
         function test_tvStoreAndLaunch() {
             tv()
             verify(control("gogCode").visible)

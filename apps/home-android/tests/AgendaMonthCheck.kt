@@ -5,6 +5,23 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
+private fun checkRejectedStop(now: Long) {
+    // Stop cancels the pending read. Home can cross the deadline and
+    // reject this revision before the phone receives the response.
+    val at = now + 2_000
+    val poll = calendarPoll(now, listOf(at))
+    val stop = occurrenceAction("cancel", "timer", at, 0L).getValue("op") as String
+    for (status in listOf(400, 409, 422)) {
+        check(poll.refreshAfterRejectedCancel(stop, status, at))
+        check(!poll.refreshAfterRejectedCancel(stop, status, at - 1))
+        check(!poll.refreshAfterRejectedCancel("list", status, at + 100))
+        check(!poll.refreshAfterRejectedCancel("timer", status, at + 100))
+        check(!calendarPoll(now, emptyList()).refreshAfterRejectedCancel(stop, status, at))
+    }
+    for (status in listOf(null, 401, 403, 500))
+        check(!poll.refreshAfterRejectedCancel(stop, status, at + 100))
+}
+
 // Compile with trial/AgendaMonth.kt. No emulator or paired owner needed.
 fun main() {
     val zone = ZoneId.of("America/Los_Angeles")
@@ -127,6 +144,7 @@ fun main() {
     check(calendarPoll(now + 1_000, listOf(deadlineAt, later), now + 1_000) == CalendarPoll(5_600, later))
 
     val timeout = java.net.SocketTimeoutException()
+    checkRejectedStop(now)
     // Refresh at +1.6 seconds replaces the seven-second timer check.
     val manual = calendarPoll(now + 1_600, listOf(now + 7_000))
     check(!manual.mayRetry("list", timeout, now + 6_999))

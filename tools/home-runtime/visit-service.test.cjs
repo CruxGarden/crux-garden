@@ -302,3 +302,76 @@ test('the consent deadline removes an abandoned room after thirty seconds', asyn
   ]);
   await service.close();
 });
+
+test('owner setup is session-only, requires approval and rejects stale room requests', async () => {
+  const service = createService();
+  const { handle } = service;
+  const status = { op: 'status' };
+  const url = 'wss://calls.example.org';
+  const guest = { op: 'configure', url, approved: true };
+  const host = { ...guest, apiKey: 'synthetic', secret: 'a'.repeat(32) };
+  for (const change of [
+    { approved: false },
+    { url: 'ws://127.0.0.1:9000' },
+    { url: 'wss://example.org:99999' },
+    { url: 'wss://user@example.org' },
+    { url: 'wss://example.org/room' },
+    { url: 'wss://livekit.cloud' },
+    { apiKey: host.apiKey },
+    { secret: host.secret },
+    { apiKey: ' ', secret: host.secret },
+    { ...host, secret: 'short' },
+    { room: 'ignored' },
+  ])
+    assert.deepEqual(await handle({ ...guest, ...change }), [400, {}]);
+  assert.equal(service.url, undefined);
+  assert.deepEqual(await handle(guest), [200, {}]);
+  assert.equal(service.url, url);
+  const [, first] = await handle(status);
+  assert.match(first.revision, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(first, { url, canHost: false, revision: first.revision });
+  assert.deepEqual(await handle(host), [409, {}]);
+  const forget = { op: 'forget', approved: true, revision: first.revision };
+  assert.deepEqual(await handle({ ...forget, approved: false }), [400, {}]);
+  assert.deepEqual(await handle(forget), [200, {}]);
+  assert.equal(service.url, undefined);
+  assert.deepEqual(await handle(host), [200, {}]);
+  const [, second] = await handle(status);
+  assert.deepEqual(second, { url, canHost: true, revision: second.revision });
+  assert.notEqual(first.revision, second.revision);
+  assert.deepEqual(await handle(forget), [409, {}]);
+  assert.deepEqual(await handle({ ...request(), revision: first.revision }), [
+    409,
+    {},
+  ]);
+  assert.deepEqual(await handle(request()), [409, {}]);
+  assert.deepEqual(await createService().handle(status), [200, {}]);
+  await service.close();
+  assert.equal(service.url, undefined);
+});
+
+test('private file policy cannot be replaced in the browser, even if misconfigured', async (t) => {
+  for (const file of [
+    'relative',
+    config(t, { url: 'wss://private.example' }),
+  ]) {
+    const service = createService(file);
+    assert.equal((await service.handle({ op: 'setup' }))[1].managed, true);
+    assert.deepEqual(
+      await service.handle({
+        op: 'configure',
+        approved: true,
+        url: 'wss://other.example',
+      }),
+      [409, {}],
+    );
+    assert.deepEqual(
+      await service.handle({
+        op: 'forget',
+        approved: true,
+        revision: randomUUID(),
+      }),
+      [409, {}],
+    );
+  }
+});

@@ -55,28 +55,32 @@ function settings(file) {
     const raw = Buffer.alloc(8193);
     if (fs.readSync(fd, raw) !== stat.size) return;
     const config = JSON.parse(raw.toString('utf8', 0, stat.size));
-    const url = origin(config.url);
-    if (
-      !url ||
-      Object.keys(config).some(
-        (key) => !['url', 'apiKey', 'secret'].includes(key),
-      )
-    )
-      return;
-    const { apiKey, secret } = config;
-    if (apiKey === undefined && secret === undefined) return { url };
-    if (
-      typeof apiKey === 'string' &&
-      /^[\w-]{1,128}$/.test(apiKey) &&
-      typeof secret === 'string' &&
-      /^[!-~]{32,512}$/.test(secret)
-    )
-      return { url, apiKey, secret };
+    return validate(config);
   } catch {
     // Missing or invalid private settings leave this feature unconfigured.
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
+}
+
+function validate(config) {
+  const url = origin(config.url);
+  if (
+    !url ||
+    Object.keys(config).some(
+      (key) => !['url', 'apiKey', 'secret'].includes(key),
+    )
+  )
+    return;
+  const { apiKey, secret } = config;
+  if (apiKey === undefined && secret === undefined) return { url };
+  if (
+    typeof apiKey === 'string' &&
+    /^[\w-]{1,128}$/.test(apiKey) &&
+    typeof secret === 'string' &&
+    /^[!-~]{32,512}$/.test(secret)
+  )
+    return { url, apiKey, secret };
 }
 
 async function start(config, session) {
@@ -198,9 +202,18 @@ async function remove(config, session) {
 }
 
 function createService(file) {
-  const config = settings(file);
-  const url = config?.url;
-  const canHost = !!config?.secret;
+  const managed = file !== undefined;
+  let config = settings(file);
+  let revision;
+  function status() {
+    return config
+      ? {
+          url: config.url,
+          canHost: !!config.secret,
+          ...(revision && { revision }),
+        }
+      : {};
+  }
   const recent = new Map();
   let active;
   let closed = false;
@@ -224,25 +237,50 @@ function createService(file) {
     if (!input || typeof input !== 'object' || Array.isArray(input))
       return invalid;
     const { op, id, size, approved } = input;
-    const keys =
-      op === 'status'
-        ? ['op']
-        : op === 'start'
-          ? ['op', 'id', 'size', 'approved']
-          : ['op', 'id'];
-    if (
-      Object.keys(input).length !== keys.length ||
-      !keys.every((key) => Object.hasOwn(input, key))
-    )
-      return invalid;
-    if (op === 'status') return [200, url ? { url, canHost } : {}];
+    const exact = (...keys) =>
+      Object.keys(input).length === keys.length &&
+      keys.every((key) => Object.hasOwn(input, key));
+    if (op === 'status' || op === 'setup') {
+      if (!exact('op')) return invalid;
+      return [200, op === 'setup' ? { ...status(), managed } : status()];
+    }
+    if (op === 'configure' || op === 'forget') {
+      if (approved !== true) return invalid;
+      // An explicit startup policy always wins. Never replace a running
+      // volunteer's credentials while a room may still need deletion.
+      if (managed || active) return conflict;
+      if (op === 'forget') {
+        if (!exact('op', 'approved', 'revision')) return invalid;
+        if (!revision || revision !== input.revision) return conflict;
+        config = revision = undefined;
+        return [200, {}];
+      }
+      if (config) return conflict;
+      const { op: _, approved: __, ...settings } = input;
+      try {
+        const next = validate(settings);
+        if (!next?.url.startsWith('wss://')) return invalid;
+        config = next;
+        revision = randomUUID();
+        return [200, {}];
+      } catch {
+        return invalid;
+      }
+    }
     if (
       !['start', 'verify', 'stop'].includes(op) ||
       typeof id !== 'string' ||
       !uuid.test(id)
     )
       return invalid;
-    if (!canHost) return unavailable;
+    // A delayed approval must never run with a replacement configuration,
+    // even when the owner used exactly the same address.
+    if (revision !== input.revision) return conflict;
+    const fields =
+      op === 'start' ? ['op', 'id', 'size', 'approved'] : ['op', 'id'];
+    if (revision) fields.push('revision');
+    if (!exact(...fields)) return invalid;
+    if (!config?.secret) return unavailable;
     for (const [key, entry] of recent)
       if (entry.expires <= Date.now()) recent.delete(key);
     if (op === 'start') {
@@ -288,12 +326,17 @@ function createService(file) {
     }
   }
   return {
-    url,
-    canHost,
+    get url() {
+      return config?.url;
+    },
+    get canHost() {
+      return !!config?.secret;
+    },
     handle,
     async close() {
       closed = true;
       if (active) await stop(active);
+      config = revision = undefined;
     },
   };
 }

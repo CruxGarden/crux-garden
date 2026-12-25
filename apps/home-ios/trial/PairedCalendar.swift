@@ -145,11 +145,14 @@ struct PairedCalendar: View {
     closeEditor()
   }
 
-  private func endReviewRequest() {
+  private func endRequest(recoverDeadline: Bool) {
     pending = nil
-    // A timer proposal can supersede a deadline read. Unlike a save or
-    // manual refresh, it supplies no agenda to replace the cancelled read.
-    if let nextDeadline, nextDeadline.checkAt <= Int64(Date().timeIntervalSince1970 * 1000) {
+    polling = false
+    writing = false
+    // A proposal or a rejected change can supersede the deadline read
+    // without returning a new agenda. Recover only the read, never the write.
+    if recoverDeadline, let nextDeadline,
+      nextDeadline.checkAt <= Int64(Date().timeIntervalSince1970 * 1000) {
       send(quiet: true)
     }
   }
@@ -157,7 +160,7 @@ struct PairedCalendar: View {
   private func closeEditor() {
     if gyroReview.pending != nil {
       pending?.cancel()
-      endReviewRequest()
+      endRequest(recoverDeadline: true)
     }
     gyroReview.cancel()
     speech.reset()
@@ -208,7 +211,8 @@ struct PairedCalendar: View {
     if write { unconfirmed = nil }
     if !quiet { notice = "" }
     pending = Task { @MainActor in
-      defer { if !Task.isCancelled { pending = nil; polling = false; writing = false } }
+      var rejectedWrite = false
+      defer { if !Task.isCancelled { endRequest(recoverDeadline: rejectedWrite) } }
       do {
         let started = Int64(Date().timeIntervalSince1970 * 1000)
         let response: HomeAgenda?
@@ -241,6 +245,7 @@ struct PairedCalendar: View {
       } catch {
         guard !Task.isCancelled else { return }
         if let issue = error as? CalendarIssue {
+          rejectedWrite = write
           notice = String(issue.error.prefix(200))
         } else {
           let creation = packet["op"] as? String == "add" && packet["creationId"] is String
@@ -311,7 +316,7 @@ struct PairedCalendar: View {
       var accepted: TimerReview?
       defer {
         gyroReview.finish(ticket, with: accepted)
-        if !Task.isCancelled { endReviewRequest() }
+        if !Task.isCancelled { endRequest(recoverDeadline: true) }
       }
       guard !Task.isCancelled, gyroReview.pending == ticket, phase == .active,
         screen == .gyro, agenda != nil else { return }

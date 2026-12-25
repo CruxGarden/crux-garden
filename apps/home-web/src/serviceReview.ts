@@ -51,6 +51,7 @@ export class ServiceReview {
   private arrivals = new Set<number>();
   private proposed?: string;
   private token?: string;
+  private revision?: string;
   private started = false;
   private checking = false;
   private issued = false;
@@ -128,8 +129,14 @@ export class ServiceReview {
         op === 'status'
           ? { op }
           : op === 'start'
-            ? { op, id: this.id, size: this.size, approved: true }
-            : { op, id: this.id },
+            ? {
+                op,
+                id: this.id,
+                size: this.size,
+                approved: true,
+                revision: this.revision,
+              }
+            : { op, id: this.id, revision: this.revision },
       ),
     });
     if (!response.ok) throw Error();
@@ -140,6 +147,7 @@ export class ServiceReview {
     this.token = token;
     const result = await this.request('status').catch(() => null);
     if (!this.ready()) return;
+    this.revision = result?.revision;
     this.state = {
       ...this.state,
       configured: true,
@@ -376,6 +384,13 @@ export class ServiceReview {
   }
   private async join(url: string, ticket: Ticket) {
     try {
+      // A second tab may have forgotten or replaced the setup while
+      // this person was considering the invitation.
+      if (this.revision) {
+        const current = await this.request('status');
+        if (current.revision !== this.revision || current.url !== url)
+          return this.fail();
+      }
       const { joinCheck } = await import('./roomCheck');
       if (!this.ready()) return;
       const close = await joinCheck(url, ticket, this.controller.signal, () =>

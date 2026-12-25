@@ -354,3 +354,36 @@ test('healthy links can outlast a heartbeat timeout, finish and fall silent', as
     ['start', 'verify', 'stop'],
   );
 });
+
+test('a guest cannot use earlier consent after the same address is set up again', async (t) => {
+  const setup = { url, canHost: false, revision: crypto.randomUUID() };
+  const { homes, last, flush, start, connected, phases, calls } = await group(
+    t,
+    1,
+    setup,
+  );
+  await last;
+  homes[1].ask();
+  flush();
+  homes.forEach((home) => home.answer(true));
+  flush();
+  setup.revision = crypto.randomUUID();
+  const tickets = homes.map((_, seat) => ({
+    identity: id.slice(0, -1) + seat,
+    token: 'synthetic.ticket.' + seat,
+  }));
+  start.resolve(Response.json({ room: id, sid: 'RM_test', tickets }));
+  await nextTurn();
+  flush();
+  await nextTurn();
+  assert.ok(!connected.has(tickets[2].identity));
+  flush();
+  await nextTurn();
+  flush();
+  assert.deepEqual(phases(), ['failed', 'failed', 'failed']);
+  assert.equal(connected.size, 0);
+  assert.deepEqual(
+    calls.map(({ input }) => input.op),
+    ['start', 'stop'],
+  );
+});

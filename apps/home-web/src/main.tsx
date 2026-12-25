@@ -59,6 +59,7 @@ type Draft = {
 };
 // Consume the fixed desktop destination before the first render. Only the
 // normal credential survives a reload. No action or grant is encoded here.
+const returnToGroups = !location.hash && history.state?.returnToGroups === true;
 const accountLink = /^#account:([0-9a-f]{64})$/.exec(location.hash);
 const devicesLink = /^#devices:([0-9a-f]{64})$/.exec(location.hash);
 const visitLink = /^#visit:([0-9a-f]{64})$/.exec(location.hash);
@@ -69,7 +70,7 @@ const key =
   location.hash.slice(1) ||
   sessionStorage.getItem('home') ||
   '';
-history.replaceState(location.hash ? null : history.state, '', '/');
+history.replaceState(location.hash || returnToGroups ? null : history.state, '', '/');
 if (key) sessionStorage.setItem('home', key);
 
 async function files(
@@ -430,7 +431,8 @@ function App() {
         {garden && (
           <GardenVisit
             token={key}
-            initial={!!visitLink}
+            initial={!!visitLink || returnToGroups}
+            groups={returnToGroups}
             destination={
               folder?.canCreate && !editing && !saving && !uploading && !atlas
                 ? {

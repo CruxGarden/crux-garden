@@ -5,6 +5,7 @@ import {
   contactRequest as request,
 } from './VisitContacts';
 
+import { CallServiceSettings } from './CallServiceSettings';
 import { GroupReview } from './GroupReview';
 
 type Group = {
@@ -20,6 +21,7 @@ export function VisitGroups({
   token: string;
   back: (person?: Contact) => void;
 }) {
+  const [service, configure] = useState(false);
   const [checking, check] = useState<Group | 'invitation'>();
   const [groups, setGroups] = useState<Group[]>();
   const [people, setPeople] = useState<Contact[]>([]);
@@ -86,6 +88,8 @@ export function VisitGroups({
       throw Error('404');
     back(person);
   }
+  if (service)
+    return <CallServiceSettings token={token} back={() => configure(false)} />;
   if (checking)
     return (
       <GroupReview
@@ -226,6 +230,9 @@ export function VisitGroups({
             }
           >
             I have an invitation
+          </button>
+          <button disabled={busy} onClick={() => configure(true)}>
+            Family call service
           </button>
           {groups.length === 0 ? (
             <p>No groups yet.</p>
