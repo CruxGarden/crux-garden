@@ -235,11 +235,19 @@ function LocalServiceCheck({
   );
 }
 
+type Invite = { invite: (id: string, video: boolean) => void };
 function RoomCheck({
+  invite,
+  id,
+  video,
+  organizer,
   service,
   token,
-}: {
+}: Invite & {
   service: ServiceReview;
+  id: string;
+  video: boolean;
+  organizer: boolean;
   token: string;
 }) {
   const { phase, url, canHost } = useSyncExternalStore(
@@ -292,15 +300,38 @@ function RoomCheck({
       'Room check failed. Check that every Home has the same call service configured.',
     declined: 'Room check declined',
   };
-  return <p role="status">{statuses[phase]}</p>;
+  return (
+    <>
+      <p role="status">{statuses[phase]}</p>
+      {phase === 'passed' && organizer && (
+        <details>
+          <summary>Call through the family service</summary>
+          <p>
+            Everyone sends one stream to <bdi>{url}</bdi>. Only use a service
+            you trust. Its operator can access the sound and picture. Everyone
+            must agree again. Anyone can end the call.
+          </p>
+          <button onClick={() => invite(id, false)}>
+            Invite via service · Microphone
+          </button>
+          {video && (
+            <button onClick={() => invite(id, true)}>
+              Invite via service · Mic and camera
+            </button>
+          )}
+        </details>
+      )}
+    </>
+  );
 }
 
 export function GroupHostReview({
+  invite,
   review,
   names,
   seat,
   token,
-}: Props & { token: string }) {
+}: Props & Invite & { token: string }) {
   const view = useSyncExternalStore(review.subscribe, review.snapshot);
   if (!view)
     return seat === 0 ? (
@@ -400,7 +431,14 @@ export function GroupHostReview({
                 />
               )}
               {review.service && (
-                <RoomCheck service={review.service} token={token} />
+                <RoomCheck
+                  service={review.service}
+                  token={token}
+                  invite={invite}
+                  id={view.id}
+                  video={view.video}
+                  organizer={seat === 0}
+                />
               )}
             </>
           ) : test.phase === 'waiting' || test.phase === 'running' ? null : (

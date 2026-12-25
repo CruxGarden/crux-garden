@@ -481,6 +481,37 @@ test('a reminder saved after restart cannot replay the instant of a closed-app a
   assert.deepEqual(await claim(later), { play: false });
 });
 
+test('a later chime cannot rearm a dismissed OS alert after a clock correction', async () => {
+  const { run, at, quitDeadlines, reopen } = fixture();
+  await run(reminder);
+  assert.deepEqual(await quitDeadlines(friday - minute), [friday / 1000]);
+
+  // Home opens after the OS deadline. Dismiss the item and let a second
+  // timer ring outside the first delivery's 15-second playback window.
+  at(friday + 1000);
+  const next = reopen();
+  const claim = ({ id, at }) => next.run({ op: 'chime', deadlines: [{ id, at }] });
+  const { due: [first] } = await next.run(tick);
+  await next.run({ op: 'dismiss', id: first.id });
+  await next.run({ op: 'timer', seconds: 15, nonce: '12345-1' });
+  at(friday + 16000);
+  const { due: [timer] } = await next.run(tick);
+  assert.deepEqual(await claim(timer), { play: true });
+
+  // The original instant now looks upcoming again. A different delivery
+  // just one millisecond later must still qualify for both paths.
+  at(friday - minute);
+  await next.run({ ...reminder, title: 'Same instant' });
+  const { items: [same, later] } = await next.run({ ...reminder, at: friday + 1 });
+  const plan = await next.quitDeadlines(friday - minute);
+  at(friday + 1);
+  await next.run(tick);
+  assert.deepEqual(
+    { plan, same: await claim(same), later: await claim(later) },
+    { plan: [friday / 1000 + 1], same: { play: false }, later: { play: true } },
+  );
+});
+
 test('the old OS plan covers deadlines crossed while committing the first snapshot', async () => {
   for (const operation of ['chime', 'quit']) {
     let pause = false;

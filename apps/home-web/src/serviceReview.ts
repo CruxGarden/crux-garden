@@ -1,4 +1,4 @@
-// One short, media-free room check per successful direct upload check.
+// One media-free check. A separately approved call uses a new instance.
 // The existing organizer introduces the volunteer to the admitted seats.
 // No received URL or admin credentials are ever used to open a connection.
 type Phase =
@@ -19,7 +19,20 @@ type State = {
 };
 type Pass = { identity: string; token: string };
 type Tickets = { room: string; sid: string; tickets: Pass[] };
-type Ticket = Pass & { room: string; sid: string };
+type Ticket = Pass & { room: string; sid: string; roster?: string[] };
+export type Media = {
+  video: boolean[];
+  stream: MediaStream;
+  remote: (seat: number, stream: MediaStream) => void;
+  arrived: () => void;
+  lost: () => void;
+};
+export type Route = {
+  url: string;
+  host: number;
+  current: () => Promise<boolean>;
+  connect: (id: string, media: Media, active: () => boolean) => ServiceReview;
+};
 const chatTimeout = 5000;
 const uuid =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -65,6 +78,65 @@ export class ServiceReview {
   private sentAt = 0;
   private replyBy = 0;
   private launched = false;
+  private media?: Media;
+  private publish?: () => Promise<void>;
+  private renewal?: number;
+  private unpublish?: () => Promise<void>;
+  cameraOff() {
+    const remove = this.unpublish;
+    this.unpublish = undefined;
+    if (remove) void remove().catch(() => this.fail());
+  }
+
+  route(): Route | undefined {
+    const { url, phase } = this.state;
+    if (!url || phase !== 'passed' || !this.active()) return;
+    return {
+      url,
+      host: this.host,
+      current: async () => {
+        const status = await this.request('status', AbortSignal.timeout(5000));
+        return (
+          status.url === url &&
+          status.revision === this.revision &&
+          (!this.volunteerSeat || status.canHost === true)
+        );
+      },
+      connect: (id, media, active) => {
+        const next = new ServiceReview(
+          id,
+          this.seat,
+          this.size,
+          this.host,
+          this.send,
+          active,
+        );
+        next.media = media;
+        next.token = this.token;
+        next.revision = this.revision;
+        next.proposed = url;
+        next.state = { phase: 'waiting', url };
+        // GroupCalls already collected fresh device choices on this round.
+        next.command('run', null);
+        return next;
+      },
+    };
+  }
+  live() {
+    if (!this.media || !this.ready() || this.state.phase !== 'joined')
+      return false;
+    window.clearTimeout(this.deadline);
+    if (this.volunteerSeat)
+      this.renewal = window.setTimeout(() => void this.renew(), 5000);
+    return true;
+  }
+  private async renew() {
+    if (!this.ready()) return;
+    const result = await this.request('renew').catch(() => null);
+    if (!this.ready()) return;
+    if (result?.passed !== true) return this.fail();
+    this.renewal = window.setTimeout(() => void this.renew(), 5000);
+  }
 
   constructor(
     private id: string,
@@ -115,12 +187,17 @@ export class ServiceReview {
       this.tell(peer, 'ping', challenge);
     }
   }
-  private async request(op: 'status' | 'start' | 'verify' | 'stop') {
+  private async request(
+    op: 'status' | 'start' | 'verify' | 'stop' | 'renew',
+    signal?: AbortSignal,
+  ) {
     const response = await fetch('/api/visit-service', {
       method: 'POST',
       redirect: 'error',
       signal:
-        op === 'stop' ? AbortSignal.timeout(6000) : this.controller.signal,
+        op === 'stop'
+          ? AbortSignal.timeout(6000)
+          : (signal ?? this.controller.signal),
       headers: {
         Authorization: 'Bearer ' + this.token,
         'Content-Type': 'application/json',
@@ -130,7 +207,8 @@ export class ServiceReview {
           ? { op }
           : op === 'start'
             ? {
-                op,
+                op: this.media ? 'startCall' : op,
+                video: this.media?.video,
                 id: this.id,
                 size: this.size,
                 approved: true,
@@ -190,7 +268,12 @@ export class ServiceReview {
     this.report('allow');
   }
   private tell(to: number, action: string, data: unknown = null) {
-    this.send(to, [this.id, 'host-service', action, data]);
+    this.send(to, [
+      this.id,
+      this.media ? 'call-service' : 'host-service',
+      action,
+      data,
+    ]);
   }
   private broadcast(action: string, data: unknown = null) {
     for (let i = 1; i < this.size && this.ready(); i++)
@@ -262,7 +345,9 @@ export class ServiceReview {
       phase === 'joining' &&
       !this.issued
     ) {
-      const { room, sid, tickets } = (data ?? {}) as Tickets;
+      const { room, sid, tickets, volunteer } = (data ?? {}) as Tickets & {
+        volunteer?: string;
+      };
       if (
         !roomId(room, sid) ||
         !Array.isArray(tickets) ||
@@ -271,11 +356,26 @@ export class ServiceReview {
         new Set(tickets.map((t) => t?.identity)).size !== this.size
       )
         return this.fail();
+      const roster = this.media
+        ? tickets.map((t, i) => (i === this.host ? volunteer! : t.identity))
+        : undefined;
+      if (
+        roster &&
+        (!roster.every((id) => typeof id === 'string' && uuid.test(id)) ||
+          new Set(roster).size !== this.size)
+      )
+        return this.fail();
       this.issued = true;
       for (let i = 0; i < this.size && this.ready(); i++) {
         if (i === this.host) continue;
         const { identity, token } = tickets[i]!;
-        const ticket = { room, sid, identity, token };
+        const ticket = {
+          room,
+          sid,
+          identity,
+          token,
+          ...(roster && { roster }),
+        };
         if (i === 0) this.accept(ticket);
         else this.tell(i, 'join', ticket);
       }
@@ -296,6 +396,11 @@ export class ServiceReview {
       phase === 'joined' &&
       this.arrivals.size === this.size
     ) {
+      if (this.media) {
+        this.broadcast('publish');
+        this.command('publish', null);
+        return;
+      }
       // Close every browser before deleting the room. Otherwise a normal
       // disconnect could race the success message on a slower chat link.
       this.broadcast('leave');
@@ -336,9 +441,16 @@ export class ServiceReview {
             this.report('tickets', {
               room,
               sid,
+              ...(this.media && { volunteer: own.identity }),
               tickets: tickets.map((t, i) => (i === this.host ? null : t)),
             });
-            if (this.ready()) this.accept({ ...own, room, sid });
+            if (this.ready())
+              this.accept({
+                ...own,
+                room,
+                sid,
+                ...(this.media && { roster: tickets.map((t) => t.identity) }),
+              });
           })
           .catch(() => this.fail());
       }
@@ -352,7 +464,21 @@ export class ServiceReview {
     ) {
       this.verifying = true;
       void this.verify();
-    } else if (action === 'leave' && phase === 'joined') {
+    } else if (
+      action === 'publish' &&
+      phase === 'joined' &&
+      this.media &&
+      this.publish
+    ) {
+      if (this.volunteerSeat && !this.verified) return this.fail();
+      const publish = this.publish;
+      this.publish = undefined;
+      void publish()
+        .then(() => {
+          if (this.ready()) this.media?.arrived();
+        })
+        .catch(() => this.fail());
+    } else if (action === 'leave' && phase === 'joined' && !this.media) {
       if (this.seat === this.host && !this.verified) return this.fail();
       this.show('leaving');
       this.disconnect?.();
@@ -386,15 +512,29 @@ export class ServiceReview {
     try {
       // A second tab may have forgotten or replaced the setup while
       // this person was considering the invitation.
-      if (this.revision) {
+      if (this.revision || this.media) {
         const current = await this.request('status');
         if (current.revision !== this.revision || current.url !== url)
           return this.fail();
       }
       const { joinCheck } = await import('./roomCheck');
       if (!this.ready()) return;
-      const close = await joinCheck(url, ticket, this.controller.signal, () =>
-        this.fail(),
+      const close = await joinCheck(
+        url,
+        ticket,
+        this.controller.signal,
+        () => this.fail(),
+        this.media
+          ? {
+              ...this.media,
+              seat: this.seat,
+              roster: ticket.roster,
+              prepare: (publish, unpublish) => {
+                this.publish = publish;
+                this.unpublish = unpublish;
+              },
+            }
+          : undefined,
       );
       if (!this.ready()) return close();
       this.disconnect = close;
@@ -434,13 +574,17 @@ export class ServiceReview {
   private finish(phase: Phase) {
     this.close();
     this.show(phase);
+    this.media?.lost();
   }
   close() {
     if (this.controller.signal.aborted) return;
     window.clearTimeout(this.deadline);
     window.clearTimeout(this.heartbeat);
+    window.clearTimeout(this.renewal);
     this.pending.clear();
     this.controller.abort();
+    this.unpublish = undefined;
+    this.publish = undefined;
     this.disconnect?.();
     if (this.started) {
       this.started = false;

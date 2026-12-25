@@ -476,8 +476,13 @@ const button = (p, name) =>
   p.getByRole('dialog').getByRole('button', { name, exact: true });
 test(
   'two personal Homes save names privately and recognize a fresh visit after restart',
-  { timeout: 150000 },
+  // Five sequential visits now also cover both TV windows, pairing, device
+  // handoffs and return. Keep each action and connection deadline unchanged.
+  { timeout: 240000 },
   async (t) => {
+    const startedAt = performance.now();
+    const checkpoint = (step) =>
+      t.diagnostic('CONTACT_STEP ' + step + ' ' + Math.round(performance.now() - startedAt));
     const clients = new Map();
     t.after(async () => {
       await Promise.all([...clients.values()].map(closeVisitBrowser));
@@ -648,6 +653,7 @@ test(
       ? ['first', 'return', 'meet']
       : ['first', 'altered', 'invalid', 'return', 'meet'];
     for (const visit of attempts) {
+      checkpoint(visit);
       const returning = visit !== 'first';
       const homes = await Promise.all(
         ['rowan', 'fern'].map((id) => open(id, returning && !!relay)),
@@ -992,6 +998,7 @@ test(
                 await releasedSenders(p);
               }
             };
+            checkpoint('controller');
             let tv = await prepare();
             // Script a standard controller on the secondary display only.
             // Ignore held presses on connection and while focus is elsewhere.
@@ -1417,6 +1424,7 @@ test(
                     claims.push(r.status());
                 });
               }
+              checkpoint('link');
               async function openLink() {
                 await b.getByText('Visit on a TV', { exact: true }).click();
                 await button(b, 'Create TV link').click();
@@ -1684,6 +1692,7 @@ test(
               assert.equal(ownerRequests, 0);
               await button(b, 'Allow one request').click();
             }
+            checkpoint('alert');
             await button(b, 'Alert me in the background').click();
             await button(b, 'Turn off alert').waitFor();
             async function prepareCaller() {
@@ -1865,6 +1874,7 @@ test(
               .getByRole('log')
               .getByText('Thank you for visiting')
               .waitFor();
+            checkpoint('display');
             if (screen && caller) {
               for (const view of [screen, caller])
                 await privateDetails(view, 'Thank you for visiting');
@@ -2027,6 +2037,7 @@ test(
                   await new Promise(resolve=>setTimeout(resolve,50));
                 assert.ok((await energy())>prior,'Missing TV sound at the second Garden');
                 await a.getByText('TV microphone live.',{exact:false}).waitFor();
+                checkpoint('tv-mic');
                 observations.tvMicrophone=true;
                 await button(a,'Focus call').click();
                 await a.getByText('Playing on TV',{exact:true}).waitFor();
@@ -2093,6 +2104,7 @@ test(
                 assert.deepEqual(await input(),[original,false]);
                 await button(a,'Resume video').click();
                 await button(a,'Pause video').waitFor();
+                checkpoint('tv-camera');
                 observations.tvCamera=true;
                 await button(a,'Unmute').click();
                 await button(a,'Mute').waitFor();
@@ -2200,6 +2212,7 @@ test(
                   assert.equal(await keep.isChecked(),false);
                   await keep.check();
                 }
+                checkpoint('return-tv');
                 const ring=await linkTV(a,callerTV,'prepared');
                 const answer=await linkTV(b,otherTV,'waiting');
                 assert.equal(await ring('ring'),'asking');
@@ -2972,7 +2985,7 @@ async function roomFixture(t, binary) {
       await button('Use until Home quits').click();
       await reload();
       await open();
-      await page.getByText(volunteer ? /Can host checks/ : /Join checks only/).waitFor({timeout:5000});
+      await page.getByText(volunteer ? /Can host checks/ : /Can join checks and calls/).waitFor({timeout:5000});
       await this.checkPrivate(page);
       await button('Back to Groups').click();
     },
@@ -3125,6 +3138,18 @@ test(
             }
           };
           window.captures = [];
+          window.renewed = 0;
+          const send = window.fetch;
+          window.fetch = async (path, init) => {
+            const res = await send(path, init);
+            if (
+              path === '/api/visit-service' &&
+              JSON.parse(init.body).op === 'renew' &&
+              (await res.clone().json()).passed
+            )
+              window.renewed++;
+            return res;
+          };
           window.deviceRequests = 0;
           const capture = navigator.mediaDevices.getUserMedia.bind(
             navigator.mediaDevices,
@@ -3497,6 +3522,23 @@ test(
         await p.evaluate(() => { window.hostTests = null; });
       }
     }
+    const remoteStages = [];
+    const remoteSound = (muted) =>
+      c.waitForFunction(
+        (quiet) => {
+          const players = [
+            ...document.querySelectorAll(
+              '.group-tile [aria-label="Other Garden"]',
+            ),
+          ];
+          return (
+            players.length === 2 &&
+            players.every((p) => p.muted === quiet && !p.paused)
+          );
+        },
+        muted,
+        { timeout: 5000 },
+      );
     async function checkRoom() {
       const allowRoom = 'Allow room check';
       await button(b, 'Check room').waitFor({ timeout: 6000 });
@@ -3692,6 +3734,167 @@ test(
         else {
           for (const p of pages) assert.equal(await button(p, 'Check room').count(), 0);
         }
+      }
+      // Keep the ordinary media-free review assertions independent of the
+      // separate call. Exercise this path on a dedicated run with fake devices.
+      const mediaMode = process.env.CG_ROOM_MEDIA;
+      if (room && mediaMode) {
+        const audio = mediaMode === 'audio';
+        assert.equal(await attemptCount(), chatConnections);
+        for (const p of pages)
+          assert.equal(await p.evaluate(() => window.deviceRequests), 0);
+        await a
+          .getByText('Call through the family service', { exact: true })
+          .click();
+        await click(
+          a,
+          audio
+            ? 'Invite via service · Microphone'
+            : 'Invite via service · Mic and camera',
+        );
+        for (const p of [b, c]) {
+          await button(p, 'Join via service · Microphone').waitFor({
+            timeout: 5000,
+          });
+          assert.equal(await button(p, 'Join with microphone').count(), 0);
+          assert.equal(
+            await button(p, 'Join via service · Mic and camera').count(),
+            audio ? 0 : 1,
+          );
+          await room.checkPrivate(p);
+        }
+        await click(b, 'Join via service · Microphone');
+        for (const p of pages)
+          assert.equal(await p.evaluate(() => window.deviceRequests), 0);
+        await room.checkEmpty();
+        if (mediaMode === 'decline') {
+          await click(c, 'Decline call');
+          for (const p of pages) {
+            await p
+              .getByText('Group call ended.', { exact: true })
+              .waitFor({ timeout: 5000 });
+            assert.equal(await p.evaluate(() => window.deviceRequests), 0);
+            assert.ok(await field(p, 'Message everyone').isEditable());
+          }
+          await room.checkEmpty();
+          t.diagnostic('Decline prevented capture and forwarding.');
+          return;
+        }
+        await click(
+          c,
+          audio
+            ? 'Join via service · Microphone'
+            : 'Join via service · Mic and camera',
+        );
+        const live = 'Group call connected';
+        for (const [i, p] of pages.entries()) {
+          await p.getByText(live, { exact: true }).waitFor({ timeout: 35000 });
+          await room.checkPrivate(p);
+          const observed = await p.evaluate(() =>
+            window.captures.map((stream) =>
+              stream
+                .getTracks()
+                .map((t) => [t.kind, t.enabled])
+                .sort(),
+            ),
+          );
+          assert.deepEqual(
+            observed,
+            audio || i === 1
+              ? [[['audio', true]]]
+              : [
+                  [
+                    ['audio', true],
+                    ['video', true],
+                  ],
+                ],
+          );
+          assert.equal(
+            await p.locator('.group-tile').count(),
+            audio || i === 1 ? 2 : 3,
+          );
+        }
+        if (!audio)
+          for (const p of pages)
+            await p.waitForFunction(
+              () => {
+                const pictures = [
+                  ...document.querySelectorAll('.group-tile video'),
+                ];
+                return (
+                  pictures.length === 2 &&
+                  pictures.every((v) => v.videoWidth > 0 && !v.paused)
+                );
+              },
+              null,
+              { timeout: 8000 },
+            );
+        if (!split) {
+          const screen = await linkGroupTV(
+            audio ? 'groupLive' : 'groupLiveVideo',
+          );
+          await approvePlayback(screen);
+          await frames(screen.tv, !audio);
+          assert.equal(await screen.act('leave'), 'closed');
+          await remoteSound(false);
+        }
+        await click(c, 'Mute microphone');
+        if (!audio) await click(a, 'Turn camera off');
+        assert.equal(
+          await c.evaluate(
+            () => window.captures[0].getAudioTracks()[0].enabled,
+          ),
+          false,
+        );
+        if (!audio)
+          assert.equal(
+            await a.evaluate(
+              () => window.captures[0].getVideoTracks()[0].readyState,
+            ),
+            'ended',
+          );
+        await b.waitForFunction((min) => window.renewed >= min, audio ? 6 : 1, {
+          timeout: audio ? 45000 : 12000,
+        });
+        for (const p of pages)
+          assert.ok(await button(p, 'End group call').isVisible());
+        if (tlsRoom) {
+          await c.evaluate(() => {
+            RTCDataChannel.prototype.send = () => {};
+          });
+        } else await click(b, 'End group call');
+        for (const p of pages) {
+          await button(p, 'End group call').waitFor({
+            state: 'hidden',
+            timeout: 9000,
+          });
+          assert.ok(
+            await p.evaluate(() =>
+              window.captures.every((s) =>
+                s.getTracks().every((t) => t.readyState === 'ended'),
+              ),
+            ),
+          );
+          assert.ok(await field(p, 'Message everyone').isEditable());
+        }
+        assert.equal(
+          await field(b, 'Message everyone').inputValue(),
+          'unfinished draft',
+        );
+        await room.checkEmpty(true);
+        assert.deepEqual(errors, []);
+        t.diagnostic(
+          'VISIT_SERVICE_CALL ' +
+            JSON.stringify({
+              homes: 3,
+              video: audio ? 0 : 2,
+              microphones: 3,
+              renewed: true,
+              stalled: tlsRoom,
+              passed: true,
+            }),
+        );
+        return;
       }
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
@@ -4050,7 +4253,6 @@ test(
       assert.fail('Controller could not reach ' + name);
     }
     await selectControl('Mute microphone');
-    const remoteStages = [];
     async function linkGroupTV(stage, recent, remember = false) {
       const tv = recent || await require('./visit-lan.test.cjs').sharedTV(t);
       await click(c, 'Use a Crux Garden TV');
@@ -4088,10 +4290,6 @@ test(
       const input = (action, data) => tv.tv.visitLink({ id, action, data });
       return { tv, act, input, watch: () => input('watch') };
     }
-    const remoteSound = (muted) => c.waitForFunction((quiet) => {
-      const players = [...document.querySelectorAll('.group-tile [aria-label="Other Garden"]')];
-      return players.length === 2 && players.every(p => p.muted === quiet && !p.paused);
-    }, muted, { timeout: 5000 });
     async function approvePlayback({ tv, watch }) {
       await remoteSound(false);
       const play = 'Play group call on TV';
@@ -5450,7 +5648,7 @@ test('personal room setup and forgetting stay local until a separate check', { t
   await page.getByLabel(open).fill('wss://family.invalid');
   await click('Use until Home quits');
   await reload();
-  await page.getByText(/Join checks only/).waitFor({timeout:6000});
+  await page.getByText(/Can join checks and calls/).waitFor({timeout:6000});
   await click('Forget service');
   await click('Keep service');
   await click('Forget service');

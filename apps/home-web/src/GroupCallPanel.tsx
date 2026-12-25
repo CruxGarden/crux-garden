@@ -52,6 +52,11 @@ export function GroupCallPanel({
   relay: boolean;
 }) {
   const [lease, setLease] = useState<{ display: Display; expires: number }>();
+  useLayoutEffect(() => {
+    // The extra window only requests direct calls. A family service
+    // invitation needs an explicit route decision on the owner screen.
+    if (view?.service && lease) setLease(undefined);
+  }, [view?.service, lease]);
   const [onTV, setOnTV] = useState<symbol>();
   const [blocked, report] = useState(false);
   function open() {
@@ -82,7 +87,14 @@ export function GroupCallPanel({
   // Use the family-room policy's planning rates, once per outgoing stream.
   const uploadMbps = (camera: boolean) =>
     ((others * (80 + (camera ? 2000 : 0))) / 1000 / 0.8).toFixed(1);
-  const consent = (
+  const consent = view?.service ? (
+    <p>
+      Send one stream through <bdi>{names[view.service.host]}</bdi>’s family
+      service at <bdi>{view.service.url}</bdi>? Its operator can access your
+      sound, picture and network address. Devices start only after everyone
+      agrees. Anyone can end the call.
+    </p>
+  ) : (
     <>
       <p>
         {relay
@@ -105,7 +117,7 @@ export function GroupCallPanel({
   );
   return (
     <section className="group-call" ref={section} aria-label="Group call">
-      {lease && (
+      {lease && !view?.service && (
         <GroupScreen
           calls={calls}
           seat={seat}
@@ -132,15 +144,19 @@ export function GroupCallPanel({
               Decline call
             </button>
           )}
-          {!lease &&
+          {(!lease || view?.service) &&
             (view ? (
               <>
-                <button onClick={() => calls.answer(false)}>
-                  Join with microphone
+                <button onClick={() => calls.answer(false, !!view.service)}>
+                  {view.service
+                    ? 'Join via service · Microphone'
+                    : 'Join with microphone'}
                 </button>
                 {view.video && (
-                  <button onClick={() => calls.answer(true)}>
-                    Join with mic and camera
+                  <button onClick={() => calls.answer(true, !!view.service)}>
+                    {view.service
+                      ? 'Join via service · Mic and camera'
+                      : 'Join with mic and camera'}
                   </button>
                 )}
               </>
@@ -172,6 +188,11 @@ export function GroupCallPanel({
                     : 'Checking connections. Your microphone stays private until everyone connects.'
                   : 'Group call connected'}
           </p>
+          {view.service && (
+            <p>
+              Family service · <bdi>{view.service.url}</bdi>
+            </p>
+          )}
           <button ref={first} onClick={() => calls.end()}>
             {view.phase === 'live' ? 'End group call' : 'Cancel group call'}
           </button>
@@ -190,6 +211,7 @@ export function GroupCallPanel({
           {!lease && controlToken && view.phase === 'live' && view.local && (
             <GroupTVControls
               key={view.local.id}
+              playbackOnly={!!view.service}
               token={controlToken}
               calls={calls}
               round={view.round}
@@ -226,7 +248,7 @@ export function GroupCallPanel({
           </div>
         </>
       )}
-      {!lease && (!view || view.phase === 'invite') && (
+      {!view?.service && !lease && (!view || view.phase === 'invite') && (
         <details>
           <summary>Second screen</summary>
           <p>

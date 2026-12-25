@@ -32,10 +32,11 @@ for id in b c; do docker network connect --alias room.test "$name-$id" "$name-ro
 docker start "$name-room" >/dev/null
 docker exec "$name-room" bash -c 'for i in {1..100}; do if test -f /tmp/listening; then exit 0; fi; sleep .1; done; exit 1'
 export CG_SPLIT_VISIT="$name" CG_VISIT_IMAGE="$image"
-unset CG_TEST_RELAY CG_TEST_ROOM_SERVER CG_TEST_VISIT_FORWARDER CG_TV_VISIT CG_ROOM_BLOCKED CG_CHAT_STALLED CG_ROOM_DECLINED
+unset CG_TEST_RELAY CG_TEST_ROOM_SERVER CG_TEST_VISIT_FORWARDER CG_TV_VISIT CG_ROOM_BLOCKED CG_CHAT_STALLED CG_ROOM_DECLINED CG_ROOM_MEDIA
 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
 docker exec "$name-room" test -f /tmp/three-clients
 echo 'Three private TLS paths verified.'
+CG_ROOM_MEDIA=1 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
 CG_ROOM_DECLINED=1 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
 CG_CHAT_STALLED=1 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
 CG_CHAT_STALLED=joined node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs

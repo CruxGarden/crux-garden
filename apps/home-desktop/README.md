@@ -185,7 +185,7 @@ You both need to have saved each other and set up [Meet now](#meet-now) for each
 
 ### Call the group
 
-Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the same build on all computers. Try three people first. Each computer sends a separate stream to every other participant, so larger groups need more upload bandwidth. For a file, [share privately](#share-privately-during-group-chat).
+Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the same build on all computers. Try three people first. In a regular call each computer sends a separate stream to every other participant, so larger groups need more upload bandwidth. For a file, [share privately](#share-privately-during-group-chat).
 
 Check the route and upload estimate on your private screen. For example, with two other Homes, plan for 0.2 Mbps with your microphone or 5.2 Mbps with your camera too. These are estimates with room for network traffic. If your connection is slow, choose microphone only.
 
@@ -246,7 +246,7 @@ Skip this if you just want to chat or call. To test a private group room, someon
 3. Choose **Use until Home quits**. Save other work in this tab, then select **Reload and return to Groups**. Reload other Home tabs before using the new setting. No connection is made by saving.
 4. Follow [Check room](#check-room) below. Everyone must approve the test separately.
 
-To remove this setting, finish any check, return to **Family call service**, select **Forget service**, confirm and reload. Quitting Home also clears the setting. Closing the tab alone leaves Home running. If startup settings manage the service, use the file instructions below instead.
+To remove this setting, finish any check or call, return to **Family call service**, select **Forget service**, confirm and reload. Quitting Home also clears the setting. Closing the tab alone leaves Home running. If startup settings manage the service, use the file instructions below instead.
 
 ### Check room
 
@@ -259,6 +259,16 @@ This optional check answers one question. Can everyone in the chat reach the sam
 **Development setup on macOS and Linux.** Use a separate family-operated LiveKit service. On each personal computer, set `CRUX_HOME_CALL_SERVICE_FILE` to the absolute path of a private JSON file before launching Home. Store it outside your Garden, owned by your user and readable only by you (mode `0600`). Use a regular file with no other links. A guest file contains just `{"url":"wss://calls.example.org"}` with your actual server name. Use a valid TLS certificate. Only the volunteer adds the server’s `apiKey` and `secret` fields. Never put those credentials in a chat, URL, screenshot or test log.
 
 Remove the setting and restart Home to disable the check. The service remains under the owner’s control. The separate [local check](#check-local-service) starts a temporary process that other computers cannot join. If someone can’t reach the room, you can keep chatting. If the chat stops responding for five seconds, Home stops the check. Reconnect before trying again. The [automated tests](../../tools/home-runtime/check-room-networks) use private networks on one machine. Off-site setup is still experimental.
+
+### Call through the family service
+
+For a group with limited upload speed, each computer can send a single stream to a family server. **The server operator can hear and see the call.** Use only a service everyone trusts. Each person still needs a private computer and a direct group chat.
+
+1. Set up [Family call service](#family-call-service) and complete [Check room](#check-room). Choose **Check for video** during the host check if you want cameras.
+2. After **Room check passed**, the organizer opens **Call through the family service** and chooses **Invite via service · Microphone** or **Invite via service · Mic and camera**.
+3. Check the service address before joining. Choose **Join via service · Microphone** to keep your camera off, even on a video call. To share your picture choose **Join via service · Mic and camera**. **Decline call** cancels for everyone.
+4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). Keep using the computer’s microphone and camera. TV device requests have no effect during a family service call.
+5. **End group call** ends it for everyone. If a connection fails, Home stops the call. Reconnect to chat if needed and repeat the checks for a new invitation.
 
 ### Control a group call from a Crux Garden TV
 
@@ -273,7 +283,7 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 
 1. [Link the TV for this call](#control-a-group-call-from-a-crux-garden-tv). On the TV, choose **Play on this TV**.
 2. Check who can see and hear the TV. On your computer, choose **Play group call on TV**. Keep the call page visible. If that choice is missing, try the personal Home page in Chromium.
-3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. You can separately [switch the microphone](#talk-to-a-group-from-the-tv) or [switch the camera](#share-the-tv-camera-with-a-group).
+3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. For regular calls only, you can separately [switch the microphone](#talk-to-a-group-from-the-tv) or [switch the camera](#share-the-tv-camera-with-a-group).
 4. Press **Back** on the TV or **Stop TV playback** on the computer to disconnect the TV. You should hear the call on the computer again. A new call needs new approval.
 
 ### Talk to a group from the TV

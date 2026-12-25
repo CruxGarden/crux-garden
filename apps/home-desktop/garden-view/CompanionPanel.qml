@@ -708,7 +708,7 @@ C.Popup {
                     text:"Home"; centered:true
                     onClicked:{panel.returnHome=true;panel.close()}
                     KeyNavigation.right:closeButton
-                    KeyNavigation.down:options.itemAt(panel.current)
+                    KeyNavigation.down:options.selectedRow
                 }
                 Choice {
                     id:closeButton; objectName:"companionBack"
@@ -725,7 +725,7 @@ C.Popup {
                         panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
                         panel.starting ? launchStatus :
                         view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
-                        panel.games ? options.itemAt(panel.current) :
+                        panel.games ? options.selectedRow :
                         clientStatus.checkingMedia ? view : panel.installing ? null : action)
                 }
             }
@@ -927,6 +927,9 @@ C.Popup {
                     visible:panel.games; spacing:5
                     Repeater {
                         id:options
+                        // Key navigation needs the new delegate after a catalog
+                        // refresh even if the selected index stayed the same.
+                        readonly property Item selectedRow:count>panel.current ? itemAt(panel.current) : null
                         model:panel.games ? panel.choices : []
                         // Rebuilding the catalog destroys even an unchanged
                         // launcher row. Carry its focus into the replacement
@@ -1044,7 +1047,7 @@ C.Popup {
                                 " closed. Press Down to "+(returnToTitle ? "return to the game list." : "choose Open.") :
                                 activeFocus && panel.status==="ready" ? panel.labels[panel.client]+" is ready. "+panel.helper+" Press Down to choose Open." : panel.helper
                             KeyNavigation.up:storeCode.visible ? storeCode : checking ? closeButton : clientInstructions.separate ? clientInstructions : KeyNavigation.left
-                            KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
+                            KeyNavigation.left:panel.games ? options.selectedRow : closeButton
                             KeyNavigation.down:storeCode.visible && backup.visible ? backup :
                                 returnToTitle || tvGames.needsChoice ? tvGames : action.visible && action.enabled ? action : null
                         }
@@ -1076,7 +1079,7 @@ C.Popup {
                                     appHandoff.openSelected()
                                 }
                             }
-                            KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
+                            KeyNavigation.left:panel.games ? options.selectedRow : closeButton
                             KeyNavigation.up:clientStatus.separate ? clientStatus : clientInstructions.separate ? clientInstructions : KeyNavigation.left
                             KeyNavigation.down:setupButton.visible ? setupButton : website.visible ? website : backup.visible ? backup : scan.visible ? scan : null
                         }
@@ -1091,7 +1094,7 @@ C.Popup {
                             wrapLabel:panel.pendingRow>=0
                             text:panel.pendingRow>=0 ? "View "+panel.labels[panel.otherInstall]+" installation" : "Owner setup"
                             KeyNavigation.up:action
-                            KeyNavigation.left:panel.games ? options.itemAt(panel.current) : closeButton
+                            KeyNavigation.left:panel.games ? options.selectedRow : closeButton
                             onClicked:{
                                 if (!panel.host.active || !panel.opened) return
                                 if (panel.pendingRow>=0) { panel.choose(panel.pendingRow); return }
@@ -1116,9 +1119,9 @@ C.Popup {
                             enabled:panel.opened && !gardenNav?.busy && !gardenNav?.error
                             width:parent.width; centered:true; text:"Back up installers"
                             onClicked:{ panel.backupRequested=true; panel.close() }
-                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.left:options.selectedRow
                             KeyNavigation.up:storeCode.visible && storeCode.separate ? clientStatus :
-                                action.visible ? action : options.itemAt(panel.current)
+                                action.visible ? action : options.selectedRow
                         }
                         Choice {
                             id:scan; objectName:panel.retro ? "scanRetro" : panel.steam ? "scanSteam" : "scanHeroic"
@@ -1128,7 +1131,7 @@ C.Popup {
                             wrapLabel:television
                             text:panel.checkedGames ? "Refresh games" : panel.retro ? "Show mounted games" : panel.steam || television ? "Show installed games" : "Show my GOG games"
                             onClicked:panel.refreshGames()
-                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.left:options.selectedRow
                             KeyNavigation.up:action
                             KeyNavigation.down:tvGames.visible ? tvGames : empty.separate ? empty : search.visible ? search : null
                         }
@@ -1242,7 +1245,7 @@ C.Popup {
                             readonly property bool showWithScan:television && visible && combinedHeight<=panel.viewportLimit
                             readonly property bool separate:television && visible && !showWithScan
                             KeyNavigation.up:television ? scan : null
-                            KeyNavigation.left:television ? options.itemAt(panel.current) : null
+                            KeyNavigation.left:television ? options.selectedRow : null
                             text:panel.selectedGame ? panel.selectedGame.title+
                                 (panel.steam ? "  ·  App "+panel.selectedGame.id : panel.retro ? "  ·  "+panel.selectedGame.system : "")+
                                 "  ·  "+(panel.gameIndex+1)+" of "+panel.library.length :
@@ -1277,7 +1280,7 @@ C.Popup {
                             onClicked:if (panel.selectedGame) appHandoff.loadGames(panel.selectedGame,panel.cores[panel.coreIndex] || "")
                             KeyNavigation.up:coreChoice.visible ? coreChoice : search
                             KeyNavigation.down:previousGame.visible ? previousGame : null
-                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.left:options.selectedRow
                         }
                         Row {
                             spacing:8
@@ -1305,7 +1308,7 @@ C.Popup {
                             text:"Visit "+panel.labels[panel.client]+" website"
                             enabled:panel.opened
                             onClicked:appHandoff.visitWebsite()
-                            KeyNavigation.left:options.itemAt(panel.current)
+                            KeyNavigation.left:options.selectedRow
                             KeyNavigation.up:action
                         }
                     }

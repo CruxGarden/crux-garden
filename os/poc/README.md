@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+Try a [family service call](../../apps/home-desktop/README.md#call-through-the-family-service) with three private computers. Use just a microphone on one and share cameras on the other two. Wait for the call to connect. Approve [TV playback](../../apps/home-desktop/README.md#play-a-group-call-on-the-tv) on one computer. Verify the other Homes appear and sound returns to the computer after Back. A TV may still show the microphone and camera request buttons. Neither request should reach the approval step or switch devices on this route. Interrupt the chat connection and check the call stops on all screens. Repeat with one person declining before any devices open.
+
 In a private desktop browser open [Family call service](../../apps/home-desktop/README.md#family-call-service). Verify the shared TV cannot open setup or see any credentials. When the recipient declines a visit while both TVs are linked, the caller should still see **Visit declined** after the last TV response arrives.
 
 With an unsent message on the private computer, repeat the room check in an isolated test where one guest cannot reach the call service. Confirm the check fails and chat still shows the message draft. No call, camera or microphone should start. Keep the failure and service details off the TV.

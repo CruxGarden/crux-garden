@@ -83,6 +83,13 @@ function validate(config) {
     return { url, apiKey, secret };
 }
 
+function sources(video) {
+  const { TrackSource } = require('livekit-server-sdk');
+  return video
+    ? [TrackSource.MICROPHONE, TrackSource.CAMERA]
+    : [TrackSource.MICROPHONE];
+}
+
 async function start(config, session) {
   const { AccessToken } = require('livekit-server-sdk');
   const {
@@ -106,7 +113,7 @@ async function start(config, session) {
     throw Error();
   session.sid = room.sid;
   const tickets = await Promise.all(
-    Array.from({ length: size }, async () => {
+    Array.from({ length: size }, async (_, seat) => {
       signal.throwIfAborted();
       const identity = randomUUID();
       const ttl = Math.floor((session.expires - Date.now()) / 1000);
@@ -118,9 +125,12 @@ async function start(config, session) {
       grant.addGrant({
         room: name,
         roomJoin: true,
-        canPublish: false,
+        canPublish: !!session.video,
+        ...(session.video && {
+          canPublishSources: sources(session.video[seat]),
+        }),
         canPublishData: false,
-        canSubscribe: false,
+        canSubscribe: !!session.video,
         canUpdateOwnMetadata: false,
       });
       return { identity, token: await grant.toJwt() };
@@ -130,7 +140,50 @@ async function start(config, session) {
   return { room: name, sid: room.sid, tickets };
 }
 
-async function verify(config, session) {
+// Verification precedes publication. Only a subsequent live roster check
+// may extend a call, and it never mints or refreshes a join ticket.
+function allowedMedia(session, p, renew) {
+  const { canPublish, canSubscribe, canPublishSources } = p.permission;
+  if (!session.video)
+    return (
+      !canPublish &&
+      !canSubscribe &&
+      !canPublishSources.length &&
+      !p.tracks.length
+    );
+  const video = session.video[session.identities.indexOf(p.identity)];
+  const expected = sources(video);
+  if (
+    !canPublish ||
+    !canSubscribe ||
+    canPublishSources.length !== expected.length ||
+    !expected.every((source) => canPublishSources.includes(source))
+  )
+    return false;
+  if (!renew) return !p.tracks.length;
+  const { TrackSource, TrackType } = require('livekit-server-sdk');
+  const microphone = p.tracks.find(
+    (track) => track.source === TrackSource.MICROPHONE,
+  );
+  const camera = p.tracks.find((track) => track.source === TrackSource.CAMERA);
+  if (
+    !microphone?.sid ||
+    microphone.type !== TrackType.AUDIO ||
+    p.tracks.length !== (camera ? 2 : 1)
+  )
+    return false;
+  if (!camera) session.cameraOff.add(p.identity);
+  return (
+    !camera ||
+    (video &&
+      !session.cameraOff.has(p.identity) &&
+      !!camera.sid &&
+      camera.sid !== microphone.sid &&
+      camera.type === TrackType.VIDEO)
+  );
+}
+
+async function verify(config, session, renew) {
   const {
     ParticipantInfo,
     ParticipantInfo_State,
@@ -154,16 +207,13 @@ async function verify(config, session) {
       (session.roster && session.roster.get(p.identity) !== p.sid) ||
       !missing.delete(p.identity) ||
       p.state !== ParticipantInfo_State.ACTIVE ||
-      p.tracks.length ||
       p.dataTracks?.length ||
       !rights ||
       rights.hidden ||
       rights.agent ||
       rights.recorder ||
-      rights.canPublish ||
-      rights.canSubscribe ||
       rights.canPublishData ||
-      rights.canPublishSources.length ||
+      !allowedMedia(session, p, renew) ||
       rights.canUpdateMetadata ||
       rights.canSubscribeMetrics ||
       rights.canManageAgentSession
@@ -179,7 +229,7 @@ async function verify(config, session) {
     room.name === name &&
     room.sid === sid &&
     room.maxParticipants === size &&
-    room.numPublishers === 0;
+    (renew || room.numPublishers === 0);
   if (passed) session.roster = roster;
   return { passed };
 }
@@ -232,6 +282,12 @@ function createService(file) {
     }
     return session.stopping;
   }
+  function lease(session) {
+    clearTimeout(session.timer);
+    session.expires = Date.now() + 30000;
+    session.timer = setTimeout(session.cancel, 30000);
+    session.timer.unref();
+  }
   async function handle(input, signal) {
     if (closed || signal?.aborted) return unavailable;
     if (!input || typeof input !== 'object' || Array.isArray(input))
@@ -268,7 +324,7 @@ function createService(file) {
       }
     }
     if (
-      !['start', 'verify', 'stop'].includes(op) ||
+      !['start', 'startCall', 'verify', 'renew', 'stop'].includes(op) ||
       typeof id !== 'string' ||
       !uuid.test(id)
     )
@@ -276,15 +332,23 @@ function createService(file) {
     // A delayed approval must never run with a replacement configuration,
     // even when the owner used exactly the same address.
     if (revision !== input.revision) return conflict;
-    const fields =
-      op === 'start' ? ['op', 'id', 'size', 'approved'] : ['op', 'id'];
+    const starting = op === 'start' || op === 'startCall';
+    const fields = starting ? ['op', 'id', 'size', 'approved'] : ['op', 'id'];
+    if (op === 'startCall') fields.push('video');
     if (revision) fields.push('revision');
     if (!exact(...fields)) return invalid;
     if (!config?.secret) return unavailable;
     for (const [key, entry] of recent)
       if (entry.expires <= Date.now()) recent.delete(key);
-    if (op === 'start') {
+    if (starting) {
       if (approved !== true || !Number.isInteger(size) || size < 3 || size > 8)
+        return invalid;
+      if (
+        op === 'startCall' &&
+        (!Array.isArray(input.video) ||
+          input.video.length !== size ||
+          Array.from(input.video).some((value) => typeof value !== 'boolean'))
+      )
         return invalid;
       if (active || recent.has(id) || recent.size >= 128) return conflict;
       const session = {
@@ -293,12 +357,14 @@ function createService(file) {
         signal,
         name: randomUUID(),
         controller: new AbortController(),
-        expires: Date.now() + 30000,
+        ...(op === 'startCall' && {
+          video: [...input.video],
+          cameraOff: new Set(),
+        }),
       };
       active = session;
       session.cancel = () => void stop(session);
-      session.timer = setTimeout(session.cancel, 30000);
-      session.timer.unref();
+      lease(session);
       signal?.addEventListener('abort', session.cancel, { once: true });
     } else if (active?.id !== id) {
       if (op === 'stop' && recent.has(id))
@@ -308,20 +374,28 @@ function createService(file) {
     const session = active;
     if (op === 'stop') return [200, { stopped: await stop(session) }];
     if (session.pending || session.stopping) return conflict;
-    if (op === 'verify')
+    const renew = op === 'renew';
+    if (renew && (!session.video || !session.roster)) return conflict;
+    if (!starting)
       signal?.addEventListener('abort', session.cancel, { once: true });
     try {
       if (Date.now() >= session.expires) throw Error();
-      session.pending = (op === 'start' ? start : verify)(config, session);
+      session.pending = starting
+        ? start(config, session)
+        : verify(config, session, renew);
       const result = await session.pending;
       if (session.stopping || Date.now() >= session.expires) throw Error();
+      if (renew) {
+        if (result.passed) lease(session);
+        else await stop(session);
+      }
       return [200, result];
     } catch {
       await stop(session);
       return unavailable;
     } finally {
       session.pending = undefined;
-      if (op === 'verify' && signal !== session.signal)
+      if (!starting && signal !== session.signal)
         signal?.removeEventListener('abort', session.cancel);
     }
   }

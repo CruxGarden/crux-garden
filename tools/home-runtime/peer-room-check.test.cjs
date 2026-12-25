@@ -36,6 +36,20 @@ async function client(browser, url, loadHost = true) {
       }
       async getStats() {
         const rows = await super.getStats();
+        if (window.rechecking) {
+          const simulated = new Map(rows);
+          for (const row of simulated.values()) {
+            if (row.type !== 'transport' || !row.selectedCandidatePairId)
+              continue;
+            const pair = simulated.get(row.selectedCandidatePairId);
+            if (pair) {
+              pair.state = 'in-progress';
+              window.samples++;
+              if (window.rechecking === 'once') window.rechecking = null;
+            }
+          }
+          return simulated;
+        }
         if (window.relay) {
           const simulated = new Map(rows);
           for (const row of simulated.values())
@@ -159,6 +173,23 @@ test(
       { timeout: 4000 },
     );
     assert.deepEqual(await bad.evaluate(() => [lost, devices]), [0, 0]);
+
+    // A selected ICE pair can briefly return to in-progress while Chromium
+    // refreshes connectivity. A persistent failure must still end the visit.
+    const rechecking = await client(browser, url);
+    assert.equal(await enter(rechecking, url, await ticket()), true);
+    await rechecking.evaluate(() => {
+      window.samples = 0;
+      window.rechecking = 'once';
+    });
+    await rechecking.waitForFunction(() => samples > 0, null, { timeout: 3500 });
+    await delay(650);
+    assert.equal(await rechecking.evaluate(() => lost), 0);
+    await rechecking.evaluate(() => {
+      window.rechecking = 'stuck';
+    });
+    await rechecking.waitForFunction(() => lost === 1, null, { timeout: 3500 });
+    assert.equal(await rechecking.evaluate(() => devices), 0);
 
     // A connection that changes to an unapproved route must close even
     // when the room's signaling session is otherwise healthy. Use a clean

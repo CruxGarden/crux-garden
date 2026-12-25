@@ -302,6 +302,7 @@ export function GroupChat({
               {!call && room.current?.calls && (
                 <GroupHostReview
                   review={room.current.calls.hostReview}
+                  invite={(id, video) => room.current?.calls?.invite(video, id)}
                   token={token}
                   names={plan.names}
                   seat={plan.seat}

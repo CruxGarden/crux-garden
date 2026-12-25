@@ -38,31 +38,61 @@ async function fixture(t) {
   };
 }
 
+async function browserPage(t, service) {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const local = service.url.replace('ws:', 'http:');
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === local
+      ? route.continue()
+      : route.abort(),
+  );
+  await page.goto(service.url.replace('ws:', 'http:') + '/');
+  await page.addScriptTag({
+    path: join(
+      __dirname,
+      '../../node_modules/livekit-client/dist/livekit-client.umd.js',
+    ),
+  });
+  return page;
+}
+async function joinSeats(page, service, result) {
+  const joined = await page.evaluate(
+    async ({ url, tickets }) => {
+      window.clients = tickets.map(() => new LivekitClient.Room());
+      return Promise.all(
+        clients.map(async (room, i) => {
+          try {
+            await room.connect(url, tickets[i].token, {
+              autoSubscribe: false,
+              rtcConfig: { iceServers: [] },
+            });
+            return (
+              room.localParticipant.identity === tickets[i].identity &&
+              room.localParticipant.trackPublications.size === 0
+            );
+          } catch {
+            return false;
+          }
+        }),
+      );
+    },
+    { url: service.url, tickets: result.tickets },
+  );
+  assert.deepEqual(joined, [true, true, true]);
+}
+
 test(
   'three actual browser joins verify only for this empty-media room and exact identities',
   // Playwright's HTTP client requires WebAssembly. CI also runs this file
   // under normal Node, keeping the owner-only checks on the jitless runtime.
   { ...live, skip: live.skip || typeof WebAssembly === 'undefined' },
   async (t) => {
-    const { chromium } = require('playwright');
     const { TokenVerifier } = require('livekit-server-sdk');
     const { service, host, rooms } = await fixture(t);
-    const browser = await chromium.launch();
-    t.after(() => browser.close());
-    const page = await browser.newPage();
-    const local = service.url.replace('ws:', 'http:');
-    await page.route('**/*', (route) =>
-      new URL(route.request().url()).origin === local
-        ? route.continue()
-        : route.abort(),
-    );
-    await page.goto(service.url.replace('ws:', 'http:') + '/');
-    await page.addScriptTag({
-      path: join(
-        __dirname,
-        '../../node_modules/livekit-client/dist/livekit-client.umd.js',
-      ),
-    });
+    const page = await browserPage(t, service);
     const begin = request();
     const { id } = begin;
     const [status, result] = await service.handle(begin);
@@ -86,29 +116,8 @@ test(
       200,
       { passed: false },
     ]);
-    const joined = await page.evaluate(
-      async ({ url, tickets }) => {
-        window.clients = tickets.map(() => new LivekitClient.Room());
-        return Promise.all(
-          clients.map(async (room, i) => {
-            try {
-              await room.connect(url, tickets[i].token, {
-                autoSubscribe: false,
-                rtcConfig: { iceServers: [] },
-              });
-              return (
-                room.localParticipant.identity === tickets[i].identity &&
-                room.localParticipant.trackPublications.size === 0
-              );
-            } catch {
-              return false;
-            }
-          }),
-        );
-      },
-      { url: service.url, tickets: result.tickets },
-    );
-    assert.deepEqual(joined, [true, true, true]);
+    await joinSeats(page, service, result);
+    assert.equal((await service.handle({ op: 'renew', id }))[0], 409);
     const verify = () => service.handle({ op: 'verify', id });
     for (let i = 0; i < 25; i++) {
       if ((await verify())[1].passed) break;
@@ -374,4 +383,199 @@ test('private file policy cannot be replaced in the browser, even if misconfigur
       [409, {}],
     );
   }
+});
+
+test(
+  'call tickets restrict each source, then a live roster can renew until a seat leaves',
+  { ...live, skip: live.skip || typeof WebAssembly === 'undefined' },
+  async (t) => {
+    const { TokenVerifier } = require('livekit-server-sdk');
+    const { service, host, rooms } = await fixture(t);
+    const page = await browserPage(t, service);
+    const video = [false, true, false];
+    const begin = { ...request(), op: 'startCall', video };
+    const { id } = begin;
+    const [status, result] = await service.handle(begin);
+    assert.equal(status, 200);
+    const verifier = new TokenVerifier(host.apiKey, host.secret);
+    for (const [seat, { identity, token }] of result.tickets.entries()) {
+      const claims = await verifier.verify(token);
+      assert.equal(claims.sub, identity);
+      assert.ok(claims.exp <= Math.floor(Date.now() / 1000) + 30);
+      assert.deepEqual(claims.video, {
+        room: result.room,
+        roomJoin: true,
+        canSubscribe: true,
+        canPublish: true,
+        canPublishSources: video[seat]
+          ? ['microphone', 'camera']
+          : ['microphone'],
+        canPublishData: false,
+        canUpdateOwnMetadata: false,
+      });
+    }
+    const renew = () => service.handle({ op: 'renew', id });
+    assert.equal((await renew())[0], 409);
+    await joinSeats(page, service, result);
+    const verify = () => service.handle({ op: 'verify', id });
+    for (let i = 0; i < 25; i++) {
+      if ((await verify())[1].passed) break;
+      await delay(100);
+    }
+    assert.deepEqual(await verify(), [200, { passed: true }]);
+    // Silence and canvas pixels only, with no real device or capture API.
+    await page.evaluate(async (choices) => {
+      const context = new AudioContext();
+      const canvas = document.createElement('canvas');
+      const stream = canvas.captureStream(10);
+      canvas.getContext('2d').fillRect(0, 0, 32, 32);
+      const source = LivekitClient.Track.Source;
+      await Promise.all(
+        clients.map(async (room, i) => {
+          const local = room.localParticipant;
+          const [mic] = context
+            .createMediaStreamDestination()
+            .stream.getAudioTracks();
+          await local.publishTrack(mic, { source: source.Microphone });
+          if (choices[i])
+            await local.publishTrack(stream.getVideoTracks()[0], {
+              source: source.Camera,
+              simulcast: false,
+            });
+        }),
+      );
+    }, video);
+    assert.deepEqual(await verify(), [200, { passed: false }]);
+    assert.deepEqual(await renew(), [200, { passed: true }]);
+    await page.evaluate(async () => {
+      const local = clients[1].localParticipant;
+      await local.unpublishTrack(
+        local.getTrackPublication(LivekitClient.Track.Source.Camera).track,
+      );
+    });
+    assert.deepEqual(await renew(), [200, { passed: true }]);
+    await page.evaluate(() => clients[0].disconnect());
+    for (let n = 0; n < 30; n++) {
+      const { participants } = await rooms.request('ListParticipants', {
+        room: result.room,
+      });
+      if (participants.length === 2) break;
+      await delay(50);
+    }
+    assert.deepEqual(await renew(), [200, { passed: false }]);
+    assert.deepEqual(await service.handle({ op: 'stop', id }), [
+      200,
+      { stopped: true },
+    ]);
+    assert.equal((await rooms.listRooms()).length, 0);
+  },
+);
+
+test('only a verified live call can extend the lease, with the same setup, seats and media grants', async (t) => {
+  const service = createService();
+  const { handle } = service;
+  await handle({
+    op: 'configure',
+    approved: true,
+    url: 'wss://calls.example.org',
+    apiKey: 'owner',
+    secret: 's'.repeat(32),
+  });
+  const [, { revision }] = await handle({ op: 'status' });
+  const video = [false, true, false];
+  const startCall = { ...request(), op: 'startCall', video, revision };
+  const { id } = startCall;
+  const verify = () => handle({ op: 'verify', id, revision });
+  const renew = () => handle({ op: 'renew', id, revision });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  let room;
+  let participants;
+  t.mock.method(RoomRequests.prototype, 'request', async (method, data) => {
+    switch (method) {
+      case 'CreateRoom':
+        return (room = {
+          sid: 'RM_synthetic',
+          name: data.name,
+          maxParticipants: data.maxParticipants,
+        });
+      case 'ListRooms':
+        return { rooms: room ? [room] : [] };
+      case 'ListParticipants':
+        return { participants };
+      case 'DeleteRoom':
+        room = undefined;
+        return {};
+      default:
+        throw Error();
+    }
+  });
+  for (const change of [
+    { approved: false },
+    { video: [true, false] },
+    { video: [true, false, 1] },
+    { video: true },
+    { video: null },
+    { op: 'start' },
+    { url: 'wss://other.example.org' },
+  ])
+    assert.equal((await handle({ ...startCall, ...change }))[0], 400);
+  assert.equal(
+    (await handle({ ...startCall, revision: randomUUID() }))[0],
+    409,
+  );
+  assert.equal(room, undefined);
+  const [status, { tickets }] = await handle(startCall);
+  assert.equal(status, 200);
+  participants = tickets.map(({ identity }, seat) => ({
+    identity,
+    sid: 'PA_' + seat,
+    state: 'ACTIVE',
+    tracks: [],
+    permission: {
+      canPublish: true,
+      canSubscribe: true,
+      canPublishSources: video[seat]
+        ? ['CAMERA', 'MICROPHONE']
+        : ['MICROPHONE'],
+    },
+  }));
+  for (const change of [
+    { canPublishData: true },
+    { canSubscribe: false },
+    { canPublishSources: [] },
+    { canPublishSources: ['CAMERA', 'MICROPHONE'] },
+    { canPublishSources: ['SCREEN_SHARE'] },
+  ]) {
+    const original = participants[0].permission;
+    participants[0].permission = { ...original, ...change };
+    assert.deepEqual(await verify(), [200, { passed: false }]);
+    participants[0].permission = original;
+  }
+  assert.equal((await renew())[0], 409);
+  participants.reverse();
+  assert.deepEqual(await verify(), [200, { passed: true }]);
+  assert.equal(
+    (await handle({ op: 'renew', id, revision: randomUUID() }))[0],
+    409,
+  );
+  assert.equal(
+    (await handle({ op: 'renew', id, revision, approved: true }))[0],
+    400,
+  );
+  for (const p of participants)
+    p.tracks.push({ sid: 'TR_' + p.sid, type: 'AUDIO', source: 'MICROPHONE' });
+  const camera = { sid: 'TR_video', type: 'VIDEO', source: 'CAMERA' };
+  participants[1].tracks.push(camera);
+  t.mock.timers.tick(29000);
+  assert.deepEqual(await renew(), [200, { passed: true }]);
+  t.mock.timers.tick(29999);
+  assert.ok(room);
+  participants[1].tracks.pop();
+  assert.deepEqual(await renew(), [200, { passed: true }]);
+  participants[1].tracks.push(camera);
+  assert.deepEqual(await renew(), [200, { passed: false }]);
+  assert.equal(room, undefined);
+  assert.equal((await renew())[0], 409);
+  assert.equal((await handle(startCall))[0], 409);
+  await service.close();
 });

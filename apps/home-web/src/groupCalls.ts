@@ -1,7 +1,10 @@
 import { connectGroupMesh } from './groupMesh';
 import { HostReview } from './hostReview';
 
+import type { Route, ServiceReview } from './serviceReview';
+
 export type CallView = {
+  service?: { url: string; host: number };
   round: symbol;
   phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
   video: boolean;
@@ -14,6 +17,8 @@ export type CallView = {
 };
 type Session = CallView & {
   id: string;
+  route?: Route;
+  forward?: ServiceReview;
   choices: Map<number, boolean>;
   prepared: Set<number>;
   arrived: Set<number>;
@@ -65,6 +70,7 @@ export class GroupCalls {
       this.update(
         {
           round: s.round,
+          service: s.route && { host: s.route.host, url: s.route.url },
           phase: s.phase,
           video: s.video,
           accepted: this.seat === 0 ? s.choices.size : undefined,
@@ -108,12 +114,13 @@ export class GroupCalls {
       if (this.current === s) this.end('Call timed out. You can still chat.');
     }, ms);
   }
-  private create(id: string, video: boolean) {
-    // The review is advisory and never authorizes a call. End it before
-    // starting a fresh media round, including one requested from a TV.
+  private create(id: string, video: boolean, route?: Route) {
+    // A fresh device vote can carry only a previously checked route.
+    // Close the check and discard all of its earlier decisions.
     this.hostReview.endForCall();
     const s: Session = {
       round: Symbol(),
+      route,
       id,
       video,
       phase: 'invite',
@@ -129,22 +136,32 @@ export class GroupCalls {
     return s;
   }
   // Only a user action can start a round or supply this Home's choice.
-  invite(video: boolean) {
+  private checkedRoute(review: string, video: boolean) {
+    const view = this.hostReview.snapshot();
+    if (this.relay || view?.id !== review || (video && !view.video)) return;
+    return this.hostReview.service?.route();
+  }
+  invite(video: boolean, review?: string) {
     if (this.closed || this.current || this.seat !== 0) return;
-    const s = this.create(crypto.randomUUID(), video);
+    const route =
+      review === undefined ? undefined : this.checkedRoute(review, video);
+    if (review !== undefined && !route) return;
+    const s = this.create(crypto.randomUUID(), video, route);
     s.choices.set(0, video);
     s.phase = 'waiting';
     this.show(s);
-    this.everyone(s, 'invite', video);
+    if (route) this.everyone(s, 'inviteForward', video, review);
+    else this.everyone(s, 'invite', video);
     return this.matches(s.round) ? s.round : undefined;
   }
-  answer(video: boolean) {
+  answer(video: boolean, forwarded = false) {
     const s = this.current;
     if (
       !s ||
       !this.active(s) ||
       !this.seat ||
       s.phase !== 'invite' ||
+      !!s.route !== forwarded ||
       (video && !s.video)
     )
       return;
@@ -164,6 +181,14 @@ export class GroupCalls {
     this.timeout(s, 45000);
     this.show(s);
     try {
+      if (s.route) {
+        const approved = await s.route.current().catch(() => false);
+        if (!this.active(s)) return;
+        if (!approved)
+          return this.end(
+            'Family service settings changed or are unavailable. Check the room again.',
+          );
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
         video: video
@@ -206,18 +231,49 @@ export class GroupCalls {
     if (s.prepared.has(seat)) return;
     s.prepared.add(seat);
     if (s.prepared.size !== this.size) return;
-    const choices = Array.from(
-      { length: this.size },
-      (_, i) => s.choices.get(i)!,
+    const choices = Array.from({ length: this.size }, (_, i) =>
+      s.choices.get(i)!,
     );
     this.everyone(s, 'begin', choices);
     this.connect(s, choices);
   }
   private connect(s: Session, choices: boolean[]) {
-    if (!this.active(s) || !s.local || s.phase !== 'connecting' || s.mesh)
+    if (
+      !this.active(s) ||
+      !s.local ||
+      s.phase !== 'connecting' ||
+      s.mesh ||
+      s.forward
+    )
       return;
     this.timeout(s, 30000);
     try {
+      if (s.route) {
+        const room = s.route.connect(
+          s.id,
+          {
+            stream: s.local,
+            video: choices,
+            remote: (from, stream) => {
+              if (this.active(s)) {
+                s.remote.set(from, stream);
+                this.show(s);
+              }
+            },
+            arrived: () => {
+              if (this.active(s)) this.arrived(s, this.seat);
+            },
+            lost: () => {
+              if (this.current === s)
+                this.end('Family service disconnected. You can still chat.');
+            },
+          },
+          () => this.active(s),
+        );
+        if (this.current === s) s.forward = room;
+        else room.close();
+        return;
+      }
       const mesh = connectGroupMesh({
         seat: this.seat,
         video: choices,
@@ -252,7 +308,12 @@ export class GroupCalls {
   // A camera must stay available until every receiver has had its first
   // packet. Otherwise stopping it on a faster Home can strand a slower one.
   private arrived(s: Session, seat: number) {
-    if (!s.mesh || s.phase !== 'connecting' || s.arrived.has(seat)) return;
+    if (
+      (!s.mesh && !s.forward) ||
+      s.phase !== 'connecting' ||
+      s.arrived.has(seat)
+    )
+      return;
     s.arrived.add(seat);
     if (this.seat) this.send(0, [s.id, 'arrived']);
     else if (s.arrived.size === this.size) {
@@ -271,6 +332,7 @@ export class GroupCalls {
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     s.expires = undefined;
+    if (s.forward && !s.forward.live()) return this.end();
     s.phase = 'live';
     for (const track of s.pendingTracks) track.enabled = true;
     s.pendingTracks = undefined;
@@ -280,11 +342,28 @@ export class GroupCalls {
   receive(from: number, frame: unknown) {
     if (this.closed || !Array.isArray(frame) || frame.length > 4) return;
     const [id, kind, arg, desc] = frame;
-    if (kind === 'host-review' || kind === 'host-upload' || kind === 'host-service')
+    if (
+      kind === 'host-review' ||
+      kind === 'host-upload' ||
+      kind === 'host-service'
+    )
       return this.hostReview.receive(from, frame);
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
     const s = this.current;
     if (!s) {
+      if (
+        this.seat &&
+        from === 0 &&
+        kind === 'inviteForward' &&
+        typeof arg === 'boolean' &&
+        typeof desc === 'string' &&
+        desc !== id
+      ) {
+        const route = this.checkedRoute(desc, arg);
+        if (route) this.create(id, arg, route);
+        else this.send(0, [id, 'end']);
+        return;
+      }
       if (
         this.seat &&
         from === 0 &&
@@ -295,6 +374,11 @@ export class GroupCalls {
       return;
     }
     if (s.id !== id || !this.active(s)) return;
+    if (
+      kind === 'call-service' &&
+      (this.seat === 0 ? from > 0 && from < this.size : from === 0)
+    )
+      return s.forward?.receive(from, arg, desc);
     if (kind === 'end') return this.end('Group call ended.', this.seat === 0);
     if (!this.seat) {
       if (from <= 0 || from >= this.size) return;
@@ -319,7 +403,7 @@ export class GroupCalls {
       )
         return this.prepared(s, from);
       if (kind === 'arrived') return this.arrived(s, from);
-      if (kind === 'off' && s.mesh) {
+      if (kind === 'off' && (s.mesh || s.forward)) {
         this.everyone(s, 'off', from);
         s.cameraOff.add(from);
         return this.show(s);
@@ -339,7 +423,7 @@ export class GroupCalls {
         return this.connect(s, arg);
       if (
         kind === 'off' &&
-        s.mesh &&
+        (s.mesh || s.forward) &&
         Number.isInteger(arg) &&
         arg >= 0 &&
         arg < this.size &&
@@ -520,6 +604,7 @@ export class GroupCalls {
       camera.onended = null;
       camera.stop();
     }
+    s.forward?.cameraOff();
     s.cameraOff.add(this.seat);
     this.show(s);
     if (this.seat) this.send(0, [s.id, 'off']);
@@ -535,6 +620,7 @@ export class GroupCalls {
     window.clearTimeout(s.deadline);
     stop(s.local);
     s.mesh?.close();
+    s.forward?.close();
     if (this.closed) return;
     this.update(undefined, message);
     if (notify) {

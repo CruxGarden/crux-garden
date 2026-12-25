@@ -23,7 +23,9 @@ export function GroupTVControls({
   remote,
   cameraOff,
   setOnTV,
+  playbackOnly,
 }: {
+  playbackOnly: boolean;
   calls: GroupCalls;
   token: string;
   round: symbol;
@@ -375,13 +377,14 @@ export function GroupTVControls({
         } else if (state !== 'linked') return stop();
         if (signal.aborted) return;
         if (!lens) {
-          cameraRequested = playing && video() && requestCamera === true;
+          cameraRequested =
+            !playbackOnly && playing && video() && requestCamera === true;
           setPicture(cameraRequested ? 'requested' : 'off');
         }
         // Serialize the grant with polling. A sync sent before the click
         // must never count as acknowledgement of the computer mute.
         if (!voice) {
-          micRequested = playing && requestMic === true;
+          micRequested = !playbackOnly && playing && requestMic === true;
           setInput(micRequested ? 'requested' : 'off');
         } else if (mic?.enabled !== false) return stop();
         else if (
@@ -440,6 +443,12 @@ export function GroupTVControls({
             ? 'TV linked for this group call.'
             : 'Connecting to the TV…'}
         </p>
+        {playbackOnly && (
+          <p>
+            For family service calls the microphone and camera stay on this
+            computer.
+          </p>
+        )}
         {playback === 'requested' && (
           <>
             <p>

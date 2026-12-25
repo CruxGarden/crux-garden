@@ -114,14 +114,16 @@ export function CallServiceSettings({
         settings && (
           <>
             <p>
-              Optional for testing a private group room. Regular calls work
-              without it. Saving here won’t contact anyone or turn on a
-              microphone or camera.
+              Optional for forwarding a group call. Direct calls work without
+              it. Saving here won’t contact anyone or turn on a microphone or
+              camera.
             </p>
             {settings.url && (
               <p>
                 <bdi>{settings.url}</bdi> ·{' '}
-                {settings.canHost ? 'Can host checks' : 'Join checks only'}
+                {settings.canHost
+                  ? 'Can host checks and calls'
+                  : 'Can join checks and calls'}
               </p>
             )}
             {settings.managed ? (
@@ -209,9 +211,10 @@ export function CallServiceSettings({
                   </>
                 )}
                 <p>
-                  Use only a service you trust. When you agree to a check, the
-                  group sees the service address and the service sees your
-                  network address.
+                  Use only a service you trust. When you agree to a check or
+                  call, the group sees the service address and the service sees
+                  your network address. The operator can access forwarded sound
+                  and video.
                 </p>
                 <button disabled={busy}>Use until Home quits</button>
               </form>

@@ -2769,6 +2769,49 @@ Item {
                 }
             } finally { root.gardenNavPartners=original }
         }
+        function test_tvLauncherDetailsRefresh_data() {
+            return [{tag:"Open"}, {tag:"Install",approved:true},
+                    {tag:"Owner setup",setup:true}, {tag:"Game scan",scan:true},
+                    {tag:"Back",back:true}, {tag:"Steam returned",returned:true},
+                    {tag:"Catalog reordered",reorder:true}]
+        }
+        function test_tvLauncherDetailsRefresh(data) {
+            const session=root.appHandoff,original=root.gardenNavPartners
+            try {
+                if (data.approved) session.held="steam"
+                if (data.setup) session.offer.missing=true
+                tv()
+                if (data.back) {
+                    keyClick(Qt.Key_Up)
+                    focused("companionBack")
+                } else {
+                    for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Right)
+                    if (data.returned) {
+                        keyClick(Qt.Key_Select)
+                        compare(session.runningClient,"steam")
+                        root.active=false
+                        session.exitClient()
+                        root.active=true
+                    }
+                    if (data.scan || data.setup) keyClick(Qt.Key_Down)
+                    focused(data.setup ? "companionSetup" : data.scan ? "scanSteam" : "companionOpen")
+                }
+                root.gardenNavPartners={games:data.reorder ?
+                    ["gog","heroic","gogLibrary","steam","retroarch"] : original.games.slice(0,4)}
+                wait(0)
+                keyClick(data.back ? Qt.Key_Down : Qt.Key_Left)
+                const row="companion_"+(data.back ? "gog" : "steam")
+                const returned=control(row).activeFocus
+                // OK is meant to re-enter the details, never launch or scan.
+                keyClick(Qt.Key_Select)
+                compare(session.launches,data.returned ? 1 : 0)
+                compare(session.installs,0)
+                compare(root.requests,0)
+                verify(panel.opened && !panel.showingSetup && !panel.reviewingInstall)
+                verify(returned,"Return to "+row)
+            } finally { root.gardenNavPartners=original }
+        }
         function test_tvLauncherMoveScroll() {
             const window=root.Window.window,original=root.gardenNavPartners
             const w=window.width,h=window.height
