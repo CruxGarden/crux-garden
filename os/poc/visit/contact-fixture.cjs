@@ -30,7 +30,8 @@ async function run() {
     if (!res.ok) throw Error();
     return res.json();
   }
-  const clients = ['one', 'two'].map((name) => {
+  const names = mode === 'temporary' ? ['one', 'two', 'three'] : ['one', 'two'];
+  const clients = names.map((name) => {
     const path = join(folder, name);
     mkdirSync(path, { mode: 0o700 });
     const state = {};
@@ -60,6 +61,23 @@ async function run() {
     await c.run('relay', { value: i === 0 || mode !== 'direct' });
   }
   const [a, b] = clients;
+  if (mode === 'temporary') {
+    await a.run('create-trio');
+    for (const guest of clients.slice(1))
+      await guest.run('join-trio', { code: a.state.view.code });
+    await until(() =>
+      clients.every((c) => c.state.view.state === 'trioVerify'),
+    );
+    for (const c of clients) {
+      const { safety, contactId } = c.state.view;
+      if (!safety || safety !== a.state.view.safety) throw Error();
+      await c.run('approve-trio', { id: contactId, safety });
+    }
+    await until(() => clients.every((c) => c.state.launch?.trio));
+    const calls = clients.map((c) => c.state.launch);
+    process.stdout.write(JSON.stringify({ port, calls }) + '\n');
+    return;
+  }
   await a.run('create');
   await b.run('join', { code: a.state.view.code });
   await until(() => clients.every((c) => c.state.view.state === 'verify'));

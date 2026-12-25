@@ -100,7 +100,14 @@ This mode has no access to your private conversations or files. Closing the visi
 
 ### Meet on three TVs
 
-This preview requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
+**For one call with the remotes**, all three TVs need the updated OS preview and access to the same [operator service](../../os/poc/visit/README.md#tv-introductions). The operator must enable the three networks. This option saves no contacts. It uses no USB setup files.
+
+1. Open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Choose **Meet on three TVs**.
+2. One household chooses **Create group code** and shares the eight digits privately with the other two. Both choose **Enter group code** within five minutes.
+3. Compare the **second** eight digits with both households using a trusted channel. Choose **All three match** only if every screen agrees. Otherwise cancel.
+4. On each TV choose the same connection and select **Start together**. Try **Direct** first. If needed, create a new code and all choose **Address lookup** to help the TVs find each other. Calls still travel directly. Anyone leaving ends the visit. Make a fresh code for another visit.
+
+**For repeat calls with ringing or a family relay**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
 
 On each TV, open **Apps → Visit family → Switch to three TVs**. Check the TV number. This only chooses who to call. It leaves the microphone and camera off.
 
@@ -127,11 +134,13 @@ On each TV, select **Open three-TV call**. Check the TV number and family server
 
 Only connections set up by the owner appear. Nobody changes routes automatically.
 
-**Once everyone joins by either method**
+**Once everyone joins**
 
 1. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
 2. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
 3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If someone loses their connection, start a fresh visit together.
+
+If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. A disconnected camera stays off for the rest of the group call. To share video again, start a new visit.
 
 **No switch?** An older setup with only a trio uses **Visit family → Call from TV → Family call**. Guests can wait under **Visit family**. Otherwise, check the [group setup](../../os/poc/visit/README.md#prepare-three-tvs) or [use a computer for a group call](#group-calls-on-a-connected-tv).
 

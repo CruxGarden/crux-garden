@@ -48,6 +48,10 @@ static TvEntry parse(QList<QByteArray> args) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     Meeting meeting;
+    const auto temporary = parse({"tv","--invited-trio"});
+    if (temporary.mode != TvEntry::InvitedTrio || !temporary.trio || temporary.contact() ||
+        parse({"tv","--invited-trio","secret"}).mode != TvEntry::Invalid ||
+        parse({"tv","--trio","--invited-trio"}).mode != TvEntry::Invalid) return 1;
     const auto caller = parse({"tv","--contact-host"});
     const auto guest = parse({"tv","--contact-guest"});
     if (!caller.contact() || caller.mode != TvEntry::ContactHost || !guest.contact() ||

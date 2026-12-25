@@ -169,7 +169,7 @@ C.Popup {
         property string handled:""
         property bool automatic:false
         property bool interruptedDraft:false
-        readonly property bool drafting:page==="enter" || !!editSource
+        readonly property bool drafting:page==="enter" || page==="trioEnter" || !!editSource
         property string pendingAction:""
         readonly property bool sending:!!pendingAction
         readonly property var contact:contacts.find(person=>person.id===selected)
@@ -185,7 +185,7 @@ C.Popup {
         readonly property string safety:/^[0-9]{8}$/.test(data.safety || "") ? data.safety : ""
         readonly property string screen:phase==="idle" ? page :
             phase==="verify" && compared && compared===safety ? page : phase
-        readonly property bool entering:primary && (screen==="enter" || screen==="name")
+        readonly property bool entering:primary && (screen==="enter" || screen==="trioEnter" || screen==="name")
         readonly property var keyLabels:screen==="name" ?
             "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["-","'","Space","Delete"]) :
             ["1","2","3","4","5","6","7","8","9","Delete","0","Clear"]
@@ -240,7 +240,7 @@ C.Popup {
                 const list=contacts.map((person,i)=>["Saved"+i,
                     who(person)+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
                 list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
-                if (enabled) list.push(["Settings","Call settings"])
+                if (enabled) list.push(["Trio","Meet on three TVs"],["Settings","Call settings"])
                 list.push(["Advanced","Advanced"],["Close","Close"])
                 return card("Visit family",!enabled ?
                     "TV connections are off. Pair with the remotes. No phone required. For local codes, computer links or USB setup, choose Advanced." :
@@ -257,7 +257,21 @@ C.Popup {
                 [["Enable","Enable and continue"],back])
             case "pair":return card("Pair a TV",
                 "Create an invitation on one TV. Enter its eight digits on the other.",
-                [["Create","Create invitation"],["Enter","Enter code"],back])
+                [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],back])
+            case "trio":return card("Meet on three TVs",
+                "One person creates a code. The other two enter it within five minutes. This visit won’t save contacts or use a relay.",
+                [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],back])
+            case "trioEnter":return card("Enter group code","Enter the eight digits shared by the host.",
+                typed.length===8 ? [["JoinTrio","Continue"],back] : [back])
+            case "trioInvite":return card("Group code","Share these digits privately with both households. Wait for both TVs.",
+                [cancel],/^[0-9]{8}$/.test(data.code || "") ? digits(data.code) : "")
+            case "trioJoining":return card("Joining three TVs","Waiting for the other TVs.",[cancel])
+            case "trioVerify":return card("Compare all three TVs",
+                "Check these digits with both households. Continue only if all three match. Your microphone and camera stay off.",
+                safety && data.contactId ? [cancel,["ApproveTrio","All three match",null,data.contactId,safety]] : [cancel],
+                safety ? digits(safety) : "")
+            case "trioWaiting":return card("Waiting for everyone","Each TV must confirm the same digits before you can start.",[cancel],
+                safety ? digits(safety) : "")
             case "enter":return card("Enter code","Use the invitation from the other TV.",
                 typed.length===8 ? [["Join","Continue"],back] : [back])
             case "creating":return card("Creating invitation…","Keep this screen open.",[cancel])
@@ -395,6 +409,12 @@ C.Popup {
                 if (contact) navigate("contact")
             } else if (key==="Pair") navigate(enabled ? "pair" : "enable")
             else if (key==="Enable") { navigate("pair"); send("enable") }
+            else if (key==="Trio") navigate("trio")
+            else if (key==="CreateTrio") send("create-trio")
+            else if (key==="EnterTrio") { typed=""; navigate("trioEnter") }
+            else if (key==="JoinTrio" && /^[0-9]{8}$/.test(typed)) send("join-trio",{code:typed})
+            else if (key==="ApproveTrio" && safety && row[4]===safety && row[3]===data.contactId)
+                send("approve-trio",{id:data.contactId,safety})
             else if (key==="Create") send("create")
             else if (key==="Enter") { typed=""; navigate("enter") }
             else if (key==="Join" && /^[0-9]{8}$/.test(typed)) send("join",{code:typed})
@@ -444,7 +464,7 @@ C.Popup {
             ++panel.inputRevision
             if (key==="Delete") typed=typed.slice(0,-1)
             else if (key==="Clear") typed=""
-            else if (screen==="enter" && /^[0-9]$/.test(key) && typed.length<8) typed+=key
+            else if ((screen==="enter" || screen==="trioEnter") && /^[0-9]$/.test(key) && typed.length<8) typed+=key
             else if (screen==="name" && typed.length<32) {
                 if (key==="Space") typed+=" "
                 else if (/^[a-zA-Z'-]$/.test(key)) typed+=!typed || /[ '-]$/.test(typed) ? key.toUpperCase() : key.toLowerCase()
@@ -466,6 +486,7 @@ C.Popup {
             if (screen==="home") return panel.close()
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
+            if (screen==="trioEnter") { typed=""; return navigate("trio") }
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
             if (screen==="forget") return navigate("contact")
@@ -640,8 +661,8 @@ C.Popup {
         // Global Home or Back can close the popup without going through
         // the selected button. Revoke a pending launch on explicit exit.
         else if (garden.primary && host.active && !calling && garden.phase!=="active" &&
-                 (["call","answer","create","join","confirm"].includes(garden.pendingAction) ||
-                  ["creating","invite","joining","verify","confirming","calling","starting"].includes(garden.phase)))
+                 (["call","answer","create","join","confirm","create-trio","join-trio","approve-trio"].includes(garden.pendingAction) ||
+                  ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","trioWaiting"].includes(garden.phase)))
             link?.gardenAction({action:"cancel"})
         garden.clear()
         if (!handedOff && !garden.primary) link?.cancel()

@@ -18,6 +18,14 @@ type View =
   | 'missed'
   | 'ended';
 type Mode = 'audio' | 'video';
+type Mic = 'on' | 'muted' | 'lost' | 'retrying' | 'unavailable';
+const micStatus: Record<Mic, string> = {
+  on: 'Microphone on',
+  muted: 'Muted',
+  lost: 'Microphone disconnected',
+  retrying: 'Checking microphone…',
+  unavailable: 'Microphone unavailable',
+};
 type Member = {
   seat: number;
   peer: GardenPeer;
@@ -42,6 +50,8 @@ function room(
   post: Post,
   change: (phase: View, reason?: string) => void,
   play: (tiles: Display[]) => void,
+  microphone: (state: Mic) => void,
+  cameraLost: () => void,
 ) {
   const control = new AbortController();
   const { signal } = control;
@@ -273,13 +283,91 @@ function room(
     for (const track of stream.getTracks()) {
       if (track.readyState !== 'live') throw Error();
       track.enabled = false;
-      track.onended = fail;
+      watch(track);
     }
     phase('ready');
     send('ready');
     advance();
   }
   let published = false;
+  function watch(track: MediaStreamTrack) {
+    track.onended = () => {
+      if (signal.aborted || !local?.getTracks().includes(track)) return;
+      // Device loss during setup still fails closed. Once live, keep
+      // listening on the same two authenticated links.
+      if (!published) return fail();
+      if (track.kind === 'video') {
+        stopCamera();
+        cameraLost();
+      } else {
+        local.removeTrack(track);
+        microphone('lost');
+      }
+    };
+  }
+  function stopCamera() {
+    if (signal.aborted || !local) return;
+    const camera = local.getVideoTracks()[0];
+    if (!camera) return;
+    camera.stop();
+    local.removeTrack(camera);
+    try {
+      send('camera-off');
+    } catch {
+      fail();
+    }
+  }
+  let reconnecting = false;
+  async function reconnectMic() {
+    if (
+      !published ||
+      signal.aborted ||
+      document.hidden ||
+      reconnecting ||
+      !local ||
+      local.getAudioTracks().length
+    )
+      return;
+    reconnecting = true;
+    microphone('retrying');
+    let capture: MediaStream | undefined;
+    try {
+      capture = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const [track] = capture.getAudioTracks();
+      if (
+        signal.aborted ||
+        document.hidden ||
+        !track ||
+        track.readyState !== 'live' ||
+        capture.getTracks().length !== 1
+      )
+        throw Error();
+      // close() must release this device even while the senders switch.
+      // Never send speech until both replacements and a fresh Unmute.
+      track.enabled = false;
+      local.addTrack(track);
+      const results = await Promise.allSettled(
+        members.map(({ peer }) => peer.audio.sender.replaceTrack(track)),
+      );
+      if (
+        signal.aborted ||
+        document.hidden ||
+        track.readyState !== 'live' ||
+        results.some((result) => result.status === 'rejected')
+      )
+        throw Error();
+      watch(track);
+      microphone('muted');
+    } catch {
+      capture?.getTracks().forEach((track) => {
+        track.stop();
+        local?.removeTrack(track);
+      });
+      if (!signal.aborted) microphone('unavailable');
+    } finally {
+      reconnecting = false;
+    }
+  }
   function remoteStreams() {
     return members.map(({ seat, peer, mode }) => {
       const tracks = [peer.audio.receiver.track];
@@ -316,31 +404,33 @@ function room(
     choose,
     close,
     leave,
+    reconnectMic,
+    stopCamera,
     mute(muted: boolean) {
-      if (local && !signal.aborted)
-        local.getAudioTracks().forEach((t) => {
-          t.enabled = !muted;
-        });
-    },
-    stopCamera() {
-      local?.getVideoTracks().forEach((t) => t.stop());
-      try {
-        send('camera-off');
-      } catch {
-        fail();
-      }
+      const track = local?.getAudioTracks()[0];
+      if (
+        !track ||
+        track.readyState !== 'live' ||
+        signal.aborted ||
+        reconnecting
+      )
+        return;
+      track.enabled = !muted;
+      microphone(muted ? 'muted' : 'on');
     },
   };
 }
 
 export function TvGroup({
   seat,
+  temporary,
   incoming,
   reviewAgain,
   post,
   ...options
 }: Family & {
   seat: number;
+  temporary?: boolean;
   incoming?: Route;
   reviewAgain?: () => void;
   post: Post;
@@ -351,12 +441,12 @@ export function TvGroup({
   const [phase, setPhase] = useState<View>('review');
   const [reason, setReason] = useState('');
   const [tiles, play] = useState<Display[]>([]);
-  const [muted, mute] = useState(false);
-  const [camera, video] = useState(false);
+  const [mic, microphone] = useState<Mic>('on');
+  const [camera, video] = useState<'on' | 'off' | 'lost'>('off');
   const call = useRef<ReturnType<typeof room> | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   function start(ring = false) {
-    if (call.current || document.hidden) return;
+    if (call.current || document.hidden || (temporary && ring)) return;
     markInviting(ring);
     setPhase(ring ? 'ringing' : 'connecting');
     try {
@@ -381,6 +471,8 @@ export function TvGroup({
           setReason(message || '');
         },
         play,
+        microphone,
+        () => video('lost'),
       );
     } catch {
       setPhase('ended');
@@ -458,15 +550,17 @@ export function TvGroup({
             )}
           </p>
           <p>
-            {incoming
-              ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
-              : seat === 0
-                ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
-                : 'Choose the same connection on all three TVs.'}{' '}
+            {temporary
+              ? 'Choose the same connection on all three TVs, then select Start together. Your camera and microphone are off.'
+              : incoming
+                ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
+                : seat === 0
+                  ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
+                  : 'Choose the same connection on all three TVs.'}{' '}
             Leaving ends the call for everyone.
           </p>
           <div className="visit-choices">
-            {seat === 0 && (
+            {seat === 0 && !temporary && (
               <button onClick={() => start(true)}>Ring both TVs</button>
             )}
             <button onClick={() => start()}>Start together</button>
@@ -500,7 +594,7 @@ export function TvGroup({
           </button>
           <button
             onClick={() => {
-              video(true);
+              video('on');
               call.current?.choose('video');
             }}
           >
@@ -533,22 +627,26 @@ export function TvGroup({
             ))}
           </div>
           <p role="status">
-            {muted ? 'Muted' : 'Microphone on'} ·{' '}
-            {camera ? 'Camera on' : 'Camera off'}
+            {micStatus[mic]} ·{' '}
+            {camera === 'lost' ? 'Camera disconnected' : `Camera ${camera}`}
           </p>
-          <button
-            onClick={() => {
-              call.current?.mute(!muted);
-              mute(!muted);
-            }}
-          >
-            {muted ? 'Unmute' : 'Mute'}
-          </button>
-          {camera && (
+          {mic === 'on' || mic === 'muted' ? (
+            <button onClick={() => call.current?.mute(mic === 'on')}>
+              {mic === 'muted' ? 'Unmute' : 'Mute'}
+            </button>
+          ) : (
+            <button
+              disabled={mic === 'retrying'}
+              onClick={() => void call.current?.reconnectMic()}
+            >
+              Reconnect mic
+            </button>
+          )}
+          {camera === 'on' && (
             <button
               onClick={() => {
                 call.current?.stopCamera();
-                video(false);
+                video('off');
                 panel.current
                   ?.querySelector<HTMLButtonElement>('[data-hangup]')
                   ?.focus();

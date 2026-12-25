@@ -79,7 +79,7 @@ inline QByteArray tvReadContact(int fd) {
     return {};
 }
 
-inline QJsonObject tvContactProfile(const QByteArray &line) {
+inline QJsonObject tvContactProfile(const QByteArray &line, bool temporary = false) {
     if (line.size() > 4096 || !line.endsWith('\n') || line.count('\n') != 1 ||
         line.contains('\r') || line.contains('\\') || line.contains('\0')) return {};
     auto config = QJsonDocument::fromJson(line).object();
@@ -88,11 +88,13 @@ inline QJsonObject tvContactProfile(const QByteArray &line) {
     // Only these ASCII fields and string values are permitted. Count the
     // member names before Qt can collapse a duplicate in either object.
     static const QRegularExpression member(R"("\s*:)");
+    if (temporary && (relay || !config.contains("groupKeys"))) return {};
     if (QString::fromLatin1(line).count(member) != (relay ? 11 : 5) ||
         config.size() != 5 || config.value("origin") != "https://connect.crux.garden" ||
         config.value("discovery") != "stun:connect.crux.garden:3478" ||
         config.value("token").toString().size() != 43 ||
-        !tvMeetingOptions(config).value("paired").toBool()) return {};
+        (temporary ? !tvMeetingOptions(config).contains("groupSeat")
+                   : !tvMeetingOptions(config).value("paired").toBool())) return {};
     if (relay) {
         if (pass.value("address") != "turns:connect.crux.garden:5349" ||
             tvRelayPass(QJsonDocument(pass).toJson(), QDateTime::currentSecsSinceEpoch()).isEmpty())
@@ -498,6 +500,13 @@ public:
     ~TvMeeting() override { cancel(); }
     void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
+    bool useTemporaryGroup(const QJsonObject &config) {
+        if (!trio || !expectedTag.isEmpty() || !profile.token.isEmpty() || !contact.isEmpty() ||
+            config.contains("pass") || tvGroupTag(config, true).isEmpty()) return false;
+        contact = config;
+        return load().pair.groupSeat() >= 0;
+    }
+    bool temporaryGroup() const { return trio && !contact.isEmpty(); }
     bool useContact(const QJsonObject &config) {
         if (trio || !profile.token.isEmpty() || !contact.isEmpty() || config.isEmpty()) return false;
         contact = config;
@@ -509,7 +518,7 @@ public:
     }
     bool verifiedPair() const { return proofVerified; }
     bool readyToShow() const {
-        return !trio || (!expectedTag.isEmpty() && !load().token.isEmpty());
+        return !trio || ((!expectedTag.isEmpty() || temporaryGroup()) && !load().token.isEmpty());
     }
     // Even when both slots use the same endpoint, only release the exact
     // grant advertised by this visit. A revoked or replaced pass fails closed.

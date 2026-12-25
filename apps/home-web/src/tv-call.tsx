@@ -18,6 +18,7 @@ type FamilyOptions = Family & {
   contact?: 'host' | 'guest';
   groupSeat?: number;
   groupOnly?: true;
+  temporary?: true;
   answerDirect?: true;
   answerRelay?: string;
   answerDiscovery?: string;
@@ -676,7 +677,12 @@ function TVCall() {
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
   const [groupProfile, setGroup] = useState<
-    Family & { seat: number; incoming?: Route; reviewAgain?: () => void }
+    Family & {
+      seat: number;
+      temporary?: boolean;
+      incoming?: Route;
+      reviewAgain?: () => void;
+    }
   >();
   const [route, choose] = useState<Route>('direct');
   const [notice, report] = useState('');
@@ -719,6 +725,13 @@ function TVCall() {
             server: { family: '', discovery },
           });
         }
+        if (
+          options.temporary !== undefined &&
+          (options.temporary !== true ||
+            groupOnly !== true ||
+            relay !== undefined)
+        )
+          return unavailable();
         // A deliberate group launch skips private shortcuts. It never
         // answers a waiting invitation or starts a connection on its own.
         if (
@@ -743,6 +756,7 @@ function TVCall() {
                     'family',
                     'groupSeat',
                     'groupOnly',
+                    'temporary',
                     'discovery',
                     'relay',
                     'answerDirect',
@@ -775,8 +789,11 @@ function TVCall() {
               discovery,
               relay,
               seat,
+              temporary: options.temporary,
               reviewAgain:
-                groupOnly && seat === 0 ? reviewGroupAgain : undefined,
+                groupOnly && !options.temporary && seat === 0
+                  ? reviewGroupAgain
+                  : undefined,
             });
             return show({ state: groupOnly ? 'group' : 'start' });
           }

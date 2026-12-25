@@ -71,8 +71,9 @@ int main(int argc, char **argv) {
         return 2;
     const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
     QJsonObject contact;
-    if (entry.contact()) {
-        contact = tvContactProfile(tvReadContact(STDIN_FILENO));
+    const bool temporary = entry.mode == TvEntry::InvitedTrio;
+    if (entry.contact() || temporary) {
+        contact = tvContactProfile(tvReadContact(STDIN_FILENO), temporary);
         if (contact.isEmpty()) return 2;
     }
 #else
@@ -114,7 +115,7 @@ int main(int argc, char **argv) {
         TvMeeting meeting(entry.trio, entry.groupTag);
         return entry.runHeadless(meeting);
     }
-    if (entry.answering() || entry.trio) {
+    if (entry.answering() || (entry.trio && !temporary)) {
         const auto config = tvCallProfile(entry.trio);
         const auto tag = tvGroupTag(config, entry.trio);
         if (entry.trio && (tag.isEmpty() || tag != entry.groupTag)) return 2;
@@ -166,19 +167,23 @@ int main(int argc, char **argv) {
         return 2;
 #ifdef VISIT_DEVICE
     TvExchange exchange(entry.trio, entry.groupTag);
+    if (temporary && !exchange.useTemporaryGroup(contact)) return 2;
     if (entry.contact() && !exchange.useContact(contact, entry.mode == TvEntry::ContactHost)) return 2;
     if (!exchange.readyToShow()) return 2;
     if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery, entry.groupTag))
         return 2;
 #elif defined(TV_EXCHANGE_LOOPBACK_TEST)
     const auto slot = QString::fromLatin1(qgetenv("CG_TV_TEST_TRIO_TAG"));
-    TvExchange exchange(!slot.isEmpty(), slot);
+    const bool temporary = qEnvironmentVariableIsSet("CG_TV_TEST_TEMPORARY");
+    TvExchange exchange(temporary || !slot.isEmpty(), slot);
     if (qEnvironmentVariableIsSet("CG_TV_TEST_CONTACT_FD")) {
         const int fd = qEnvironmentVariableIntValue("CG_TV_TEST_CONTACT_FD");
         if (fd < 3) return 2;
-        const auto fixture = tvContactProfile(tvReadContact(fd));
+        const auto fixture = tvContactProfile(tvReadContact(fd), temporary);
         ::close(fd);
-        if (!exchange.useContact(fixture, qEnvironmentVariableIsSet("CG_TV_TEST_CALLER"))) return 2;
+        if (temporary) {
+            if (!exchange.useTemporaryGroup(fixture)) return 2;
+        } else if (!exchange.useContact(fixture, qEnvironmentVariableIsSet("CG_TV_TEST_CALLER"))) return 2;
     }
     if (!exchange.readyToShow()) return 2;
     // check_pair.py launches this guest only after a synthetic listener rang.

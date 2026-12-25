@@ -155,6 +155,15 @@ static void checkTrioSlot() {
     QJsonObject group{{"origin", "https://" + family}, {"token", QString(64, 'b')},
                       {"signingKey", QString::fromLatin1(seed.toHex())},
                       {"groupKeys", QJsonArray{local, second, third}}};
+    auto once = group;
+    once.insert("origin", "https://connect.crux.garden");
+    once.insert("discovery", "stun:connect.crux.garden:3478");
+    once.insert("token", QString(43, 'b'));
+    const auto frame = QJsonDocument(once).toJson(QJsonDocument::Compact) + '\n';
+    CHECK(tvContactProfile(frame, true) == once);
+    CHECK(tvContactProfile(frame).isEmpty());
+    once.insert("pass", QJsonObject{});
+    CHECK(tvContactProfile(QJsonDocument(once).toJson(QJsonDocument::Compact) + '\n', true).isEmpty());
     const auto host = tvGroupTag(group, true);
     CHECK(host.startsWith("group:1:") && tvGroupTag(group).isEmpty());
     const QJsonObject pass{{"format", "crux-family-relay-1"}, {"address", address},

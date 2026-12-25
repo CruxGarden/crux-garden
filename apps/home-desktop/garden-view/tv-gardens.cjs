@@ -240,10 +240,16 @@ function tvGardens(
               silenced,
             }))
           : [],
-        code: state === 'invite' ? pending.code || '' : '',
-        safety:
-          state === 'verify' || state === 'confirming' ? pending.safety : '',
-        contactId: call?.item.id || '',
+        code:
+          state === 'invite' || state === 'trioInvite'
+            ? pending.code || ''
+            : '',
+        safety: ['verify', 'confirming', 'trioVerify', 'trioWaiting'].includes(
+          state,
+        )
+          ? pending.safety
+          : '',
+        contactId: pending?.handle || call?.item.id || '',
         inviteId: state === 'incoming' ? call.handle : '',
       },
     });
@@ -437,7 +443,11 @@ function tvGardens(
   // only an idempotent read or an already approved, identical decision.
   // Creating an invitation, joining and ringing must never be retried here.
   async function recoverReply(at, body, until) {
-    check(['pair', 'confirm', 'status', 'answer'].includes(body.action));
+    check(
+      ['pair', 'confirm', 'trio', 'approve-trio', 'status', 'answer'].includes(
+        body.action,
+      ),
+    );
     try {
       return await transport(body);
     } catch (e) {
@@ -501,7 +511,60 @@ function tvGardens(
     }
     wait(1800, pair);
   }
-  async function startPair(at, code) {
+  async function trio(at) {
+    const p = pending;
+    check(now() < p.until);
+    const result = await recoverReply(
+      at,
+      { action: 'trio', secret: p.secret },
+      p.until,
+    );
+    if (at !== revision || closed) return;
+    check(now() < p.until);
+    if (result.state === 'waiting') check(!p.roster);
+    else {
+      const keys = result.roster;
+      check(
+        Array.isArray(keys) &&
+          keys.length === 3 &&
+          new Set(keys).size === 3 &&
+          keys.includes(p.key) &&
+          keys.every((k) => hex(k) && k !== '0'.repeat(64)),
+      );
+      if (p.roster) check(p.roster.every((k, i) => k === keys[i]));
+      if (result.state === 'ready') {
+        check(state === 'trioWaiting' && p.roster && chars(result.token, 43));
+        advance();
+        publish('active');
+        send({
+          launch: {
+            trio: true,
+            profile: {
+              origin,
+              discovery: 'stun:connect.crux.garden:3478',
+              token: result.token,
+              signingKey: p.signingKey,
+              groupKeys: p.roster,
+            },
+          },
+        });
+        return;
+      }
+      check(result.state === 'verify');
+      if (!p.roster) {
+        p.roster = keys.slice();
+        p.safety = String(
+          createHash('sha256')
+            .update('Crux TV trio v1\n' + keys.join('\n'))
+            .digest()
+            .readUIntBE(0, 6) % 100000000,
+        ).padStart(8, '0');
+        publish('trioVerify');
+      }
+    }
+    wait(1500, trio);
+  }
+  async function startPair(at, code, group = false) {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const key = publicHex(publicKey);
     const signingKey = Buffer.from(
@@ -510,7 +573,9 @@ function tvGardens(
     ).toString('hex');
     publish(code ? 'joining' : 'creating');
     const result = await transport(
-      code ? { action: 'join', code, key } : { action: 'create', key },
+      code
+        ? { action: group ? 'join-trio' : 'join', code, key }
+        : { action: group ? 'create-trio' : 'create', key },
     );
     check(chars(result.secret, 43));
     if (at !== revision)
@@ -521,11 +586,20 @@ function tvGardens(
       signingKey,
       code: code ? '' : result.code,
       secret: result.secret,
+      ...(group ? { handle: nonce() } : {}),
       until: now() + 300000,
     };
     online = true;
-    publish(code ? 'joining' : 'invite');
-    wait(500, pair);
+    publish(
+      group
+        ? code
+          ? 'trioJoining'
+          : 'trioInvite'
+        : code
+          ? 'joining'
+          : 'invite',
+    );
+    wait(500, group ? trio : pair);
   }
   async function ring(at, item) {
     call = { item, host: true, relay: data.relay };
@@ -697,6 +771,11 @@ function tvGardens(
           publish();
           listen();
         }, advance());
+      if (op === 'create-trio' || (op === 'join-trio' && codeOk(req.code)))
+        return run(
+          (at) => startPair(at, op === 'join-trio' ? req.code : '', true),
+          advance(),
+        );
       if (op === 'create' || (op === 'join' && codeOk(req.code))) {
         if (data.contacts.length >= 32)
           return finish('Remove a saved TV before pairing another.');
@@ -706,6 +785,27 @@ function tvGardens(
         );
       }
       if (op === 'call' && item) return run((at) => ring(at, item), advance());
+    }
+    if (
+      op === 'approve-trio' &&
+      state === 'trioVerify' &&
+      req.id === pending.handle &&
+      req.safety === pending.safety
+    ) {
+      publish('trioWaiting');
+      return run(async (at) => {
+        check(now() < pending.until);
+        await recoverReply(
+          at,
+          {
+            action: 'approve-trio',
+            secret: pending.secret,
+            roster: pending.roster,
+          },
+          pending.until,
+        );
+        if (at === revision && !closed) wait(400, trio);
+      }, advance());
     }
     if (
       op === 'confirm' &&

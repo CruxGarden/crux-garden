@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Three TVs with remotes](apps/home-desktop/README.md#meet-on-three-tvs).** A one-time group can start from a shared code and three separate confirmations. Tested on simulated TVs with a private local operator. A group microphone can reconnect muted. Fixed game Resume during window loss and stale macOS alerts after a clock correction. Repeat groups with ringing or relay access still need advance setup. No public service or hardware test.
+
 **December 25 · [Calling from the couch](apps/home-desktop/README.md#pair-with-the-remote).** Check access to the TV service and time settings with the remote. Recover interrupted pairing, lost answer replies and disconnected microphones or cameras. A missed call leaves a temporary anonymous notice. The shutdown path keeps fresh reminders through slow writes. Duplicate Steam and GOG titles show their store IDs. Isolated tests passed. Real household networks, physical controllers, notification delivery and public service rollout remain open.
 
 **December 25 · [Call again after a power cut](apps/home-desktop/README.md#pair-with-the-remote).** Saved TVs recover from a simultaneous restart and require a fresh answer. The remote distinguishes households that share a name. Repeated OK stays on the installation result. Expired chimes remain silent after the clock moves backward. Tested with isolated owners only. Physical remotes, household networks and OS notification delivery after quit remain open.
@@ -1257,7 +1259,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ### December 25 MVP progress report
 
-**The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Three separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Two TVs can pair and call with just the remotes once an operator runs the introduction service. The public service is not deployed. Three TVs still need a separate setup file each. Personal chat and shared files stay on the private computer. These results apply to the development branch. Existing downloads can be older.
+**The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Three separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Two TVs can pair and call with just the remotes once an operator runs the introduction service. The public service is not deployed. Three TVs can also meet once by code. Ringing and a group relay still need setup files. Personal chat and shared files stay on the private computer. These results apply to the development branch. Existing downloads can be older.
 
 **Latest fixes.** Three isolated Homes tested [restarting TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) after expiry and a wrong code. Neither attempt gave the TV control. The owner approved the third attempt. The desktop now checks the clock again before sounding a reminder. Compact TV screens show the reason a Steam or Jellyfin install failed. Android shows the exact temperature and unit before sending a change.
 
@@ -1265,7 +1267,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 | --- | --- | --- |
 | [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Try direct first. If that fails, both sides can opt into a reachable family relay. [Manual invitations](apps/home-desktop/README.md#try-two-different-networks) avoid needing a meeting server. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Losing the organizer can still mean starting over. |
 | [File sharing](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) | A 5.88 GB video resumed after two direct drops and a 2.40 GB video after a relay stopped. Both matched their originals. | The receiver still chooses the partial file after a fresh visit and offer. Test different browsers, storage limits and real network outages. |
-| [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | [Pair with the remote](apps/home-desktop/README.md#pair-with-the-remote), check the service, save a TV, ring or answer and approve devices separately. [Three TVs](apps/home-desktop/README.md#meet-on-three-tvs) can meet after advanced setup. | Test the temporary [incoming invitation](apps/home-desktop/README.md#receive-a-visit-while-browsing-home) across two households. Remove the setup file requirement for groups and verify the operator service on an installed OS. Check a real remote, camera, speaker echo and return to Home. |
+| [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | [Pair with the remote](apps/home-desktop/README.md#pair-with-the-remote), check the service, save a TV, ring or answer and approve devices separately. [Three TVs](apps/home-desktop/README.md#meet-on-three-tvs) can meet by code or use a prearranged group. | Test the temporary [incoming invitation](apps/home-desktop/README.md#receive-a-visit-while-browsing-home) across two households. Support repeat groups and relay permissions with the remotes. Verify the operator service on an installed OS. Check a real remote, camera, speaker echo and return to Home. |
 | [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Use extracted exports in published builds. Direct cloud connections depend on provider configuration. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
 | [Gyro and household controls](apps/home-desktop/README.md#smart-home) | Local and cloud model options, saved conversations, reviewed file actions, lights and thermostat requests. Calendar can chime behind a game. | Check real providers, appliances and speech. Test the opt-in notification after quitting on macOS, Windows and Fedora. Phone alerts require a connection. |
 | [Backups](apps/home-desktop/README.md#back-up-and-restore-home) | Restore to a separate folder. A failed restore now withdraws the completion marker before deleting its files. | Switching copies is manual. Test unplugged drives and real account limits. Locked files may remain after failure. |
@@ -1274,7 +1276,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **What to finish first**
 
-1. Verify remote pairing on two fresh TV installations with the private introduction service. Extend remote setup to three TVs with approval from each household.
+1. Verify remote pairing on two fresh TV installations with the private introduction service. Try three TVs by code, then support return visits and separately approved group relay access.
 2. Carry organizer recovery from the separate room tests into the installed experience. If a participant has ruled out a route, keep it off.
 3. Check folder recall with real browser dialogs after a fresh visit. Keep explicit acceptance and the saved byte check.
 
@@ -1990,6 +1992,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Temporary group on three TVs](docs/adr/0114-garden-visits.md).** A restricted operator can introduce three households using a five-minute code. Each TV checks the same group and chooses its own devices. [Isolated checks](os/poc/visit/check_pair.py) exercised the one-time call, media loss and fresh microphone permission. Keep the group relay, repeat visits, installed OS trial and external network trial open.
 
 **December 25 · Saved TV recovery.** Reproduced an orphaned room blocking a return call after both owners lost connectivity. An eligible poll or a deliberate redial retires the old room by ID. Verified [new rooms and relay cleanup](tools/home-runtime/tv-gardens.test.cjs), including cancellation while waiting for cleanup. The [paired owner test](tools/home-runtime/tv-installed.test.cjs) uses two processes behind local TLS. The paired TV service still needs a private operator. This does not provision groups, a relay or a public service.
 

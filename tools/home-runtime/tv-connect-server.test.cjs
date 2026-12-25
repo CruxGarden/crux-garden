@@ -114,6 +114,34 @@ async function fixture(
   };
 }
 
+test('temporary trio isolates the roster, approvals, meeting and expiry from saved contacts', async (t) => {
+  const { send, advance, meet } = await fixture(t);
+  const roster = [publicKey(), publicKey(), publicKey()];
+  const host = await send('create-trio', { key: roster[0] });
+  const { code, secret } = host;
+  await send('approve-trio', { secret, roster }, 409);
+  await send('join-trio', { code, key: roster[0] }, 409);
+  const guests = [];
+  for (const key of roster.slice(1))
+    guests.push(await send('join-trio', { key, code }));
+  await send('pair', { secret }, 409);
+  await send('confirm', { secret, peerKey: roster[1] }, 409);
+  await send('approve-trio', { secret, roster: roster.slice().reverse() }, 409);
+  await send('approve-trio', { secret, roster, relay: true }, 400);
+  for (const side of [host, host, guests[0]])
+    await send('approve-trio', { secret: side.secret, roster });
+  assert.deepEqual(await send('trio', { secret }), { state: 'verify', roster });
+  await send('approve-trio', { secret: guests[1].secret, roster });
+  const room = await send('trio', { secret });
+  assert.match(room.token, idPattern);
+  await send('approve-trio', { secret, roster });
+  assert.deepEqual(await send('trio', guests[1]), room);
+  await Promise.all([meet(room.token, 0, 'one'), meet(room.token, 1, 'two')]);
+  advance(5 * minute);
+  await send('trio', { secret }, 410);
+  await meet(room.token, 0, 'late', 403);
+});
+
 test('one-time code freezes two keys and needs both explicit, peer-bound confirmations', async (t) => {
   const { send, advance } = await fixture(t);
   const a = publicKey(),

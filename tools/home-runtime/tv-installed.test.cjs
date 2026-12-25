@@ -207,6 +207,34 @@ test(
     assert.equal((await a.read('idle')).serviceCheck, 'checking');
     assert.equal((await a.read('idle')).serviceCheck, 'direct');
     assert.equal(requests, 1);
+    // Temporary group setup on three fresh OS owners must not create
+    // private contacts, require a USB profile or grant a relay.
+    const third = owner('c');
+    await third.start();
+    third.act('enable');
+    await third.read('idle');
+    const group = [a, first, third];
+    a.act('create-trio');
+    const { code } = await a.read('trioInvite');
+    for (const guest of group.slice(1)) guest.act('join-trio', { code });
+    const screens = await Promise.all(group.map((tv) => tv.read('trioVerify')));
+    assert.match(screens[0].safety, /^\d{8}$/);
+    for (const [i, tv] of group.entries()) {
+      const { safety, contactId } = screens[i];
+      assert.ok(contactId && safety === screens[0].safety);
+      tv.act('approve-trio', { id: contactId, safety });
+    }
+    const launches = await Promise.all(group.map((tv) => tv.read('launch')));
+    for (const { trio, profile } of launches) {
+      assert.ok(trio && !profile.pass && profile.groupKeys.length === 3);
+      assert.deepEqual(profile.groupKeys, launches[0].profile.groupKeys);
+      assert.ok(profile.token && profile.token === launches[0].profile.token);
+    }
+    for (const tv of group) {
+      tv.act('finished', { ok: true });
+      assert.deepEqual((await tv.read('idle')).contacts, []);
+    }
+    await third.close();
     a.act('create');
     first.act('join', { code: (await a.read('invite')).code });
     const { safety } = await a.read('verify');

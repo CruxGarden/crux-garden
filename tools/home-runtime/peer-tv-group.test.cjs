@@ -152,6 +152,7 @@ async function press(page, name, hold = false) {
 
 for (const scenario of [
   'mixed audio and video',
+  'partial microphone replacement',
   'address lookup',
   'ring direct',
   'ring lookup',
@@ -531,6 +532,56 @@ for (const scenario of [
     if (scenario === 'disconnected TV') {
       await c.close();
       await Promise.all([ended(a), ended(b)]);
+      return;
+    }
+    if (scenario === 'partial microphone replacement') {
+      await c.evaluate(() => {
+        const mic = tracks.find((track) => track.kind === 'audio');
+        mic.stop();
+        mic.dispatchEvent(new Event('ended'));
+        const sender = peers[1].getSenders().find((s) => s.track === mic);
+        const replace = sender.replaceTrack.bind(sender);
+        sender.replaceTrack = async () => {
+          sender.replaceTrack = replace;
+          throw Error('Simulated sender failure');
+        };
+      });
+      await press(c, 'Reconnect mic');
+      await c.getByText(/Microphone unavailable · Camera on/).waitFor();
+      assert.deepEqual(
+        await c.evaluate(() => [
+          tracks.filter((t) => t.readyState === 'live').map((t) => t.kind),
+          peers.map(
+            (p) =>
+              p.getSenders().find((s) => s.track?.kind === 'audio').track
+                .readyState,
+          ),
+        ]),
+        [['video'], ['ended', 'ended']],
+      );
+      await press(c, 'Reconnect mic');
+      await c.getByText(/Muted · Camera on/).waitFor();
+      assert.deepEqual(
+        await c.evaluate(() => [
+          requests.slice(1),
+          peers.map((p) =>
+            p
+              .getSenders()
+              .some(
+                (s) =>
+                  s.track === tracks.at(-1) &&
+                  s.track.readyState === 'live' &&
+                  !s.track.enabled,
+              ),
+          ),
+        ]),
+        [
+          [{ audio: true }, { audio: true }],
+          [true, true],
+        ],
+      );
+      await press(a, 'End for everyone');
+      await all(ended);
       return;
     }
     if (process.env.CG_TV_CALL_SHOTS && scenario === 'mixed audio and video')

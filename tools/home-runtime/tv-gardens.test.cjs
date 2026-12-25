@@ -728,3 +728,121 @@ test('TV connection check reports only fixed outcomes and cannot overwrite a cal
   assert.equal(a.view.enabled, false);
   assert.ok(!a.view.serviceCheck);
 });
+
+test('a one-time trio needs three matching approvals and leaves no saved relationships', async (t) => {
+  const { a, b, client, send, requests } = await fixture(t);
+  const c = client('c');
+  const all = [a, b, c];
+  for (const tv of all) await tv.act('enable');
+  await a.act('create-trio');
+  assert.equal(a.view.state, 'trioInvite');
+  const code = a.view.code;
+  const key = randomBytes(32).toString('hex');
+  await assert.rejects(send({ action: 'join', key, code }), { status: 410 });
+  await b.act('join-trio', { code });
+  await a.step();
+  assert.equal(a.view.state, 'trioInvite');
+  await c.act('join-trio', { code });
+  await assert.rejects(send({ action: 'join-trio', key, code }), {
+    status: 410,
+  });
+  for (const tv of all) await tv.step();
+  const safety = a.view.safety;
+  assert.match(safety, /^\d{8}$/);
+  const approve = (tv) =>
+    tv.act('approve-trio', { id: tv.view.contactId, safety });
+  for (const tv of all) {
+    assert.equal(tv.view.state, 'trioVerify');
+    assert.equal(tv.view.safety, safety);
+    await tv.act('approve-trio', { id: 'old', safety });
+    assert.equal(tv.view.state, 'trioVerify');
+  }
+  await approve(a);
+  await approve(b);
+  await a.step();
+  assert.equal(a.view.state, 'trioWaiting');
+  assert.equal(a.launches.length, 0);
+  await approve(c);
+  const keys = requests
+    .filter(
+      (r) => ['create-trio', 'join-trio'].includes(r.action) && r.key !== key,
+    )
+    .map((r) => r.key);
+  for (const tv of all) {
+    await tv.step();
+    assert.equal(tv.view.state, 'active');
+    assert.equal(tv.launches.length, 1);
+    const { profile, trio } = tv.launches[0];
+    assert.equal(trio, true);
+    assert.deepEqual(profile.groupKeys, keys);
+    assert.equal(profile.token, a.launches[0].profile.token);
+    assert.equal(profile.pass, undefined);
+    assert.equal(profile.peerKey, undefined);
+  }
+  for (const tv of all) {
+    await tv.act('finished', { ok: true });
+    assert.equal(tv.view.state, 'idle');
+    assert.deepEqual(tv.view.contacts, []);
+  }
+  assert.equal(
+    new Set(all.map((tv) => tv.launches[0].profile.signingKey)).size,
+    3,
+  );
+});
+
+test('Back at trio review revokes the invitation for everyone', async (t) => {
+  const { a, b, client, settle } = await fixture(t);
+  const c = client('c');
+  for (const tv of [a, b, c]) await tv.act('enable');
+  await a.act('create-trio');
+  for (const tv of [b, c]) await tv.act('join-trio', { code: a.view.code });
+  for (const tv of [a, b, c]) await tv.step();
+  await a.act('approve-trio', { id: a.view.contactId, safety: a.view.safety });
+  await b.act('cancel');
+  await settle();
+  await a.step();
+  await c.step();
+  assert.equal(a.view.state, 'error');
+  assert.equal(c.view.state, 'error');
+  for (const tv of [a, b, c]) assert.equal(tv.launches.length, 0);
+});
+
+test('temporary approval cannot authorize a changed roster or survive a cancelled reply', async (t) => {
+  const { a, b, client, send, settle } = await fixture(t);
+  const c = client('c');
+  for (const tv of [a, b, c]) await tv.act('enable');
+  await a.act('create-trio');
+  for (const tv of [b, c]) await tv.act('join-trio', { code: a.view.code });
+  for (const tv of [a, b, c]) await tv.step();
+  const approve = (tv) =>
+    tv.act('approve-trio', { id: tv.view.contactId, safety: tv.view.safety });
+  for (const tv of [a, b, c]) await approve(tv);
+  // Hold a valid final response until Back has retired this attempt.
+  const ready = Promise.withResolvers();
+  const reply = Promise.withResolvers();
+  a.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'trio') {
+      ready.resolve();
+      await reply.promise;
+    }
+    return result;
+  };
+  const delayed = a.step();
+  await ready.promise;
+  b.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'trio') result.roster.reverse();
+    return result;
+  };
+  await b.step();
+  assert.equal(b.view.state, 'error');
+  await a.act('cancel');
+  reply.resolve();
+  await delayed;
+  await settle();
+  await c.step();
+  assert.equal(c.view.state, 'error');
+  assert.equal(a.view.state, 'idle');
+  for (const tv of [a, b, c]) assert.equal(tv.launches.length, 0);
+});

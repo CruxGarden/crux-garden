@@ -101,6 +101,8 @@
       code: document.querySelector('output.visit-number')?.innerText.replace(' ', ''),
       numbers: document.querySelector('strong.visit-number')?.innerText,
       live: tracks.filter(t => t.readyState === 'live').length,
+      speakingTo: peers.filter(pc => pc.getSenders().some(({track}) =>
+        track?.kind === 'audio' && track.enabled && track.readyState === 'live')).length,
       relayOnly: peers.length === 2 && peers.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay'),
       captures,
       groupRings,

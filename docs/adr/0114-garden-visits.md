@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [One-time groups on three TVs](../../apps/home-desktop/README.md#meet-on-three-tvs).** Use a separate temporary roster for the operator-assisted path. Reusing two saved relationships would give no proof that the other two households recognize each other. Each TV generates a fresh key, checks that its public key appears exactly once and compares digits derived from the ordered three-key roster with both other households. The [broker](../../tools/home-runtime/tv-connect-server.cjs) requires separate approvals for the same roster before issuing an ephemeral meeting token. Cancel retires the invitation. The private native pipe binds the launch to that local approval, with no saved relationship, USB profile, relay pass or device access. Each TV explicitly selects the same direct route or address lookup. Each signed exchange uses the existing group protocol. Keep persistent groups, ringing and relay setup separate until all three can review and revoke those choices.
+
+A group microphone replacement requires fresh permission and starts muted. Losing a camera ends video for that participant for the rest of the visit. Other participants keep their own device choices.
+
 **December 25 · [Check TV connections and recover lost replies](../../apps/home-desktop/README.md#pair-with-the-remote).** A remote request can check admission and clock skew through the restricted introduction service without a ticket or contact identifier. Relay configuration is informational. It cannot change the viewer’s choice or reserve a pass. Normal incoming calls take priority over the check.
 
 Retry a lost reply once within the original operation for a pairing read, local confirmation, caller status or explicit answer. Keep the same peer and relay choice. Back, shutdown, expiration and explicit refusals stop recovery. Never repeat invitation creation, joining or ringing. The [packaged owner test](../../tools/home-runtime/tv-installed.test.cjs) drops successful confirmation and answer replies after the broker acts. A missed saved-TV call uses the same anonymous, temporary notice policy as group invitations.

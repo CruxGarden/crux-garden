@@ -4,7 +4,7 @@
 
 ### TV introductions
 
-The [remote walkthrough](../../../apps/home-desktop/README.md#pair-with-the-remote) is for two OS TVs. The following steps are for a service operator. No public endpoint is provisioned by this checkout. The command-line server requires an approved list of network addresses. Anyone sharing one of those public addresses can request an invitation. Use this only for a small, supervised trial.
+Use the [remote walkthrough](../../../apps/home-desktop/README.md#pair-with-the-remote) for two saved TVs or [a temporary group](../../../apps/home-desktop/README.md#meet-on-three-tvs) for three. The following steps are for a service operator. No public endpoint is provisioned by this checkout. The command-line server requires an approved list of network addresses. Anyone sharing one of those public addresses can request an invitation. Use this only for a small, supervised trial.
 
 Use one server for the trial. The clients expect HTTPS on `connect.crux.garden`, address lookup on UDP 3478 and optional TURN over TLS on TCP 5349 at that name. A private test network can resolve the name locally with an appropriate trusted certificate. Never disable certificate checks. Keep the Home API private.
 
@@ -17,7 +17,9 @@ Use one server for the trial. The clients expect HTTPS on `connect.crux.garden`,
 
 Use **Call settings → Check connection** to test pilot admission from a TV. The check uses the same restricted HTTPS endpoint as pairing. The only request field is the action. The reply contains server time and whether a relay writer is configured. It cannot establish direct reachability, confirm relay capacity or test microphones or cameras. Deploy the matching broker before using the check.
 
-To check two bundled owners in isolation, export `HOME_RUNTIME` pointing at the directory containing the built `home.cjs` and run [the TLS test](../../../tools/home-runtime/tv-installed.test.cjs) with `node --test tools/home-runtime/tv-installed.test.cjs` and OpenSSL on PATH. It pairs, restarts a TV and answers a call over loopback. Test actual media separately.
+Update the broker and the TVs together. Temporary groups reuse the same permitted networks, request limits and two endpoints. They use their own one-time invitation and an ordered list of three public keys. No relay pass, saved contact or incoming ring is issued. All three participants must confirm before starting. The channel closes on cancellation or five minutes after approval. Active media travels between TVs independently of that channel.
+
+To check three bundled owners in isolation, export `HOME_RUNTIME` pointing at the directory containing the built `home.cjs` and run [the TLS test](../../../tools/home-runtime/tv-installed.test.cjs) with `node --test tools/home-runtime/tv-installed.test.cjs` and OpenSSL on PATH. It pairs, restarts a TV and answers a call over loopback. Test actual media separately.
 
 Apply separate network restrictions to UDP address lookup and TLS relay traffic. The HTTP address list covers neither. The optional relay still requires credentials. The broker allows four concurrent relay grant pairs and 16 per rolling hour per process, with four per TV pair per rolling hour. Direct calls can proceed if relay grants are unavailable.
 
@@ -138,6 +140,7 @@ export CG_TV_VISIT="$work/assets" CG_TV_RELAY_BIN="$work/relay"
 export CG_TV_CALL_EXCHANGE=/tmp/visit-build/check-exchange
 node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs tools/home-runtime/peer-tv-group.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
 python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --contact temporary /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group-relay /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group --ring /tmp/visit-build/check-tv-pair "$work/assets"

@@ -219,6 +219,10 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
   const ring = limit(24);
 
   function forget(pair) {
+    if (pair.token) {
+      channels.get(pair.token)?.close();
+      channels.delete(pair.token);
+    }
     codes.delete(pair.code);
     for (const secret of pair.secrets) secrets.delete(secret);
   }
@@ -250,7 +254,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       exact();
       return { time, relay: !!grants };
     }
-    if (action === 'create') {
+    if (action === 'create' || action === 'create-trio') {
       exact('key');
       create(time);
       check(validKey(key));
@@ -264,14 +268,14 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         code,
         keys: [key],
         secrets: [secret],
-        confirmed: [false, false],
+        confirmed: Array(action === 'create-trio' ? 3 : 2).fill(false),
         until: time + 5 * minute,
       };
       codes.set(code, pair);
       secrets.set(secret, pair);
       return { code, secret };
     }
-    if (action === 'join') {
+    if (action === 'join' || action === 'join-trio') {
       exact('code', 'key');
       join(time);
       check(
@@ -280,8 +284,9 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
           /^\d{8}$/.test(body.code),
       );
       const pair = codes.get(body.code);
-      check(pair && pair.keys.length === 1, 410);
-      check(pair.keys[0] !== key, 409);
+      const seats = action === 'join-trio' ? 3 : 2;
+      check(pair?.confirmed.length === seats && pair.keys.length < seats, 410);
+      check(!pair.keys.includes(key), 409);
       const secret = random();
       pair.keys.push(key);
       pair.secrets.push(secret);
@@ -299,6 +304,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         return {};
       }
       const side = pair.secrets.indexOf(secret);
+      check(pair.confirmed.length === 2, 409);
       const peerKey = pair.keys[1 - side];
       if (action === 'confirm') {
         check(peerKey && peerKey === body.peerKey, 409);
@@ -310,6 +316,32 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       if (!peerKey) return { state: 'waiting' };
       if (!pair.tickets) return { state: 'verify', peerKey };
       return { state: 'paired', peerKey, ticket: pair.tickets[side] };
+    }
+    // A short-lived room for exactly three TVs. Never issue contact
+    // tickets or relay passes. All seats must approve the same ordered list.
+    if (action === 'trio' || action === 'approve-trio') {
+      if (action === 'trio') exact('secret');
+      else exact('secret', 'roster');
+      check(validId(secret));
+      const group = secrets.get(secret);
+      check(group?.confirmed.length === 3, 410);
+      if (action === 'approve-trio') {
+        check(
+          group.keys.length === 3 &&
+            JSON.stringify(body.roster) === JSON.stringify(group.keys),
+          409,
+        );
+        group.confirmed[group.secrets.indexOf(secret)] = true;
+        if (!group.token && group.confirmed.every(Boolean)) {
+          group.token = random();
+          channels.set(group.token, meetingChannel(group.token, 45000, 6));
+          group.until = time + 5 * minute;
+        }
+        return {};
+      }
+      if (group.keys.length < 3) return { state: 'waiting' };
+      if (!group.token) return { state: 'verify', roster: group.keys };
+      return { state: 'ready', roster: group.keys, token: group.token };
     }
     if (action === 'poll') {
       exact('tickets');

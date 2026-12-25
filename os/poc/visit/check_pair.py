@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact temporary|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -221,7 +221,7 @@ def run_contact(binary, assets, cleanup, mode):
     ], stdout=subprocess.PIPE, text=True))
     cleanup.callback(broker.terminate)
     launch = json.loads(broker.stdout.readline())
-    relay = start_relay(cleanup, grants) if mode != 'direct' else None
+    relay = start_relay(cleanup, grants) if mode not in ('direct', 'temporary') else None
     tvs = []
     for call in launch['calls']:
         profile = call['profile']
@@ -234,11 +234,20 @@ def run_contact(binary, assets, cleanup, mode):
             stream.write(json.dumps(profile).encode() + b'\n')
             stream.close()
             group = dict(CG_TV_TEST_CONTACT_FD=str(reader), CG_TV_TEST_GROUP_PORT=str(launch['port']))
-            if call['host']:
+            if mode == 'temporary':
+                group['CG_TV_TEST_TEMPORARY'] = '1'
+            elif call['host']:
                 group['CG_TV_TEST_CALLER'] = '1'
             if relay:
                 group['CG_TV_TEST_RELAY_ADDRESS'] = relay
             tvs.append(cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group, pipe=reader))))
+    if mode == 'temporary':
+        for i, tv in enumerate(tvs):
+            tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'temporary group review')
+            if (f'Family call · TV {i + 1}' not in tv.state['text'] or tv.review or
+                    tv.state['captures'] or 'Ring both TVs' in tv.state['buttons']):
+                raise RuntimeError('Temporary group opened other controls')
+        return play_group(tvs, False, False, True)
     if mode in ('wrong-key', 'blocked', 'both-blocked'):
         expected = {'wrong-key': 'saved TV', 'blocked': 'No relay was used',
                     'both-blocked': 'or through the relay'}[mode]
@@ -336,6 +345,38 @@ def review_group(tv, trio, use_relay):
     if use_relay:
         tv.press('Family relay')
         tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'family relay review')
+
+
+def check_group_devices(a, b, c):
+    c.press('Mute')
+    c.wait(lambda d: 'Muted' in d['text'] and not d['speakingTo'], 'silent before camera loss')
+    c.key('v')
+    c.wait(lambda d: 'Camera disconnected' in d['text'] and 'Stop video' not in d['buttons']
+           and 'Muted' in d['text'] and d['live'] == 1, 'camera loss preserves mute', timeout=6)
+    for tv in (a, b):
+        tv.wait(lambda d: 'TV 3 · Audio only' in d['text'] and d['playing'] == 2 and not d['videos'],
+                'camera withdrawal on both TVs')
+    c.key('m')
+    c.wait(lambda d: 'Microphone disconnected' in d['text'] and 'Reconnect mic' in d['buttons']
+           and d['live'] == 0 and d['playing'] == 2, 'listen after microphone loss')
+    if c.review or c.state['captures'] != 1:
+        raise RuntimeError('Group requested capture automatically')
+    c.press('Reconnect mic')
+    c.wait(lambda d: 'Microphone unavailable' in d['text'] and d['captures'] == 2, 'missing microphone')
+    c.press('Reconnect mic')
+    c.wait(lambda _: c.review, 'group retry permission')
+    c.key('n')
+    c.wait(lambda d: not c.review and 'Reconnect mic' in d['buttons'] and d['captures'] == 3
+           and not d['live'], 'declined microphone stays off')
+    c.press('Reconnect mic')
+    c.approve()
+    c.wait(lambda d: 'Unmute' in d['buttons'] and d['live'] == 1 and not d['speakingTo']
+           and d['playing'] == 2 and 'Stop video' not in d['buttons'], 'recovered mic starts muted')
+    c.press('Unmute')
+    c.wait(lambda d: d['speakingTo'] == 2, 'replacement mic reaches both TVs')
+    if c.approvals != 2 or c.state['captures'] != 4 or any(
+            tv.approvals != 1 or tv.state['captures'] != 1 for tv in (a, b)):
+        raise RuntimeError('Wrong group permission count after reconnect')
 
 
 def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
@@ -443,6 +484,10 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
         tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
         if use_relay and ring and i:
             tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'guest family relay review')
+    play_group(tvs, use_relay, ring, trio)
+
+
+def play_group(tvs, use_relay, ring, trio):
     for tv in reversed(tvs[1:] if ring else tvs):
         tv.press('Start together')
     for tv in tvs:
@@ -470,6 +515,8 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
     b.wait(lambda d: 'Muted' in d['text'], 'group mute')
     a.press('Stop video')
     b.wait(lambda d: d['videos'] == 1 and 'TV 1 · Audio only' in d['text'], 'camera stopped')
+    if trio and not ring:
+        check_group_devices(a, b, c)
     c.back()
     for tv in (a, b):
         tv.wait(lambda d: d['live'] == 0 and 'Group visit ended' in d['text'], 'group exit')
@@ -482,9 +529,9 @@ if __name__ == '__main__':
     contact = None
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
-        if contact not in ('direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
+        if contact not in ('temporary', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
                            'both-blocked', 'recovery'):
-            sys.exit('Expected direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
+            sys.exit('Expected temporary, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -516,7 +563,10 @@ if __name__ == '__main__':
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if contact:
             run_contact(binary, assets, cleanup, contact)
-            print('PASS: paired TV contact', contact)
+            if contact == 'temporary':
+                print('PASS: three temporary TVs, code, separate approvals, direct call and device recovery')
+            else:
+                print('PASS: paired TV contact', contact)
             sys.exit(0)
         if group_test:
             run_group(binary, assets, cleanup, use_relay, ring, trio, retry)

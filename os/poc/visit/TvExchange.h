@@ -378,6 +378,7 @@ class TvExchange final : private QTcpServer {
         }
         if (contact != Contact::Off && !(action == "family-reply" && !caller && contact == Contact::Sent))
             return contactRequest(s, data, action);
+        if (meeting.temporaryGroup() && action == "group-ring") return respond(s, 403);
         if (trio && action != "options" && action != "group-ring" && action != "group-host" &&
             action != "group-join" && action != "group-reply") return respond(s, 403);
         if (action == "poll" && data.size() == 1) {
@@ -425,6 +426,7 @@ class TvExchange final : private QTcpServer {
                 else options.insert("answerDirect", true);
             }
             if (trio && options.isEmpty()) return respond(s, 403);
+            if (meeting.temporaryGroup()) options.insert("temporary", true);
             if (trio && answer.isEmpty()) options.insert("groupOnly", true);
             return respond(s, 200, options);
         }
@@ -511,6 +513,7 @@ public:
     // GroupRinging state before reset, so a live call cannot request review.
     bool canReviewAgain() const { return missedGroupRing && state == Idle; }
     bool readyToShow() const { return meeting.readyToShow(); }
+    bool useTemporaryGroup(const QJsonObject &config) { return meeting.useTemporaryGroup(config); }
     bool useContact(const QJsonObject &config, bool host) {
         if (trio || contact != Contact::Off || !meeting.useContact(config)) return false;
         contact = Contact::Opening;

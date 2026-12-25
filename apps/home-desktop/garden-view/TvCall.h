@@ -50,9 +50,9 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
 
 // The private profile is never a command-line argument, environment variable
 // or a web page parameter. The helper validates it again before connecting.
-inline void launchContact(QProcess &child,bool host,QByteArray &input) {
+inline void launchContact(QProcess &child,bool host,QByteArray &input,bool temporaryGroup) {
     prepare(child,QProcessEnvironment::systemEnvironment(),false,true);
-    child.setArguments({host ? "--contact-host" : "--contact-guest"});
+    child.setArguments({temporaryGroup ? "--invited-trio" : host ? "--contact-host" : "--contact-guest"});
     child.start();
     if (child.write(input)!=input.size()) child.kill();
     child.closeWriteChannel();
