@@ -3,8 +3,17 @@
 set -euo pipefail
 # Let DNF switch away from a stalled mirror inside the packaging job budget.
 dnf_build() {
-  dnf --setopt=minrate=65536 --setopt=timeout=20 --setopt=max_parallel_downloads=8 "$@"
+  dnf --setopt=updates.skip_if_unavailable=False --setopt=minrate=65536 --setopt=timeout=20 --setopt=max_parallel_downloads=8 "$@"
 }
+# An out-of-sync mirror can fail checksum verification on repository
+# metadata. Refresh before the first transaction. Never retry the install,
+# upgrade or rollback, and keep all signature and checksum checks enabled.
+for delay in 10 30 0; do
+  if dnf_build -y --refresh makecache; then break; else status=$?; fi
+  if (( ! delay )); then exit "$status"; fi
+  echo "Fedora metadata unavailable. Retrying in ${delay}s." >&2
+  sleep "$delay"
+done
 dnf_build install -y --setopt=install_weak_deps=False qt6-qtbase-devel qt6-qtdeclarative-devel \
   qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel qt6-qttools-devel \
   python3 nodejs22 git gcc-c++ cmake ninja-build rpm-build xorg-x11-server-Xvfb xorg-x11-xauth mesa-dri-drivers
