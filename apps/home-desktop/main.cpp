@@ -623,12 +623,16 @@ int main(int argc, char **argv) {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
     if (!idleTour && qEnvironmentVariable("CRUX_OS_SESSION")=="1" &&
         !args.contains("--smoke-test")) {
-        new HomePad::Reader(window,[window,&handoff](bool foreground) {
+        new HomePad::Reader(window,[window,&handoff,&session](bool foreground) {
+            // The call window owns Guide. Never bring a game to the front
+            // while it is starting or handing the display back to Home.
+            if (session.tvCalling()) return true;
             if (!foreground) handoff.returnToHome();
             else if (handoff.canResume() && window->property("resumeVisible").toBool()) handoff.resume();
             else return false;
             return true;
-        },[&controls](quint64 device,int key,HomePad::Source source) {
+        },[&controls,&session](quint64 device,int key,HomePad::Source source) {
+            if (session.tvCalling() && key!=Qt::Key_Escape) return true;
             return controls.testPadButton(device,key,source==HomePad::Source::Stick,
                                           source==HomePad::Source::Guide);
         });

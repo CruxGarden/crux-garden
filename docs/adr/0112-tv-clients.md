@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Call from TV](0114-garden-visits.md).** Home can launch one fixed OS helper for a visitor call. Grant it no owner session or arbitrary URL. Treat its display as temporary. Guide returns to Home and closes the call. A resumed game keeps its own place.
+
 **December 25 · Launcher repair.** If an incomplete launcher interrupts Play, discard stale game rows. Keep only the selected game ID for the next scan of that launcher. A missing ID requires a new selection, even if another game has the same title. See [controller regressions](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 25 · Short installation screens.** Keep the app name, countdown and status visible above the focused Cancel button while checking approval. Announce them with the button. Only show Down for Install when confirmation is available. Require a fresh Down and OK. Up from Install returns to Cancel with the status in view.

@@ -23,6 +23,21 @@ Item {
         property var attempts:[]
         property int cancels:0
         property int successes:0
+        property bool canCall:false
+        property bool tvCalling:false
+        property int launches:0
+        signal tvCallFinished(bool ok)
+        function canCallFromTV() { return canCall }
+        function callFromTV() {
+            if (!canCall) return false
+            ++launches
+            tvCalling=true
+            return true
+        }
+        function finishCall(ok) {
+            tvCalling=false
+            tvCallFinished(ok)
+        }
         property bool writeFailure:false
         property bool remembered:false
         property int pairs:0
@@ -73,6 +88,8 @@ Item {
             service.attempts=[]
             service.cancels=0
             service.successes=0
+            service.canCall=service.tvCalling=false
+            service.launches=0
             service.writeFailure=false
             service.remembered=false
             service.pairs=service.resumes=service.forgotten=0
@@ -115,6 +132,94 @@ Item {
             compare(panel.address,"")
             compare(item("Code").text,"")
             tryCompare(source,"activeFocus",true,500)
+        }
+        function test_tvCall_data() {
+            return [{tag:"finished",ok:true},{tag:"failed",ok:false}]
+        }
+        function test_tvCall(data) {
+            service.canCall=true
+            service.remembered=true
+            show()
+            verify(item("Status").Accessible.name.includes("same network"))
+            verify(item("Call").visible)
+            verify(!item("Recent").visible)
+            verify(!item("Value").visible)
+            enter(address)
+            compare(panel.address,"")
+            keyClick(Qt.Key_Down)
+            focused("Call")
+            panel.handle({key:Qt.Key_Return,isAutoRepeat:true})
+            compare(service.launches,0)
+            keyClick(Qt.Key_Select)
+            compare(service.launches,1)
+            focused("Status")
+            verify(!item("Computer").visible)
+            keyClick(Qt.Key_Return)
+            compare(service.launches,1)
+            root.active=false
+            service.finishCall(data.ok)
+            root.active=true
+            focused("Status")
+            compare(item("Status").Accessible.name.includes("couldn’t"),!data.ok)
+            keyClick(Qt.Key_Select)
+            compare(service.launches,1)
+            compare(service.resumes,0)
+            compare(service.attempts,[])
+            cancel()
+        }
+        function test_callOnShortScreen() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=320
+                window.height=180
+                service.canCall=true
+                show()
+                for (let i=0;i<8 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
+                const view=panel.contentItem
+                for (const name of ["Call","Computer","Cancel"]) {
+                    focused(name)
+                    const button=item(name)
+                    tryVerify(()=>{
+                        const top=button.mapToItem(view,0,0).y
+                        return top>=-1 && top+button.height<=view.height+1
+                    },500,name)
+                    verify(!button.contentItem.truncated)
+                    keyClick(Qt.Key_Down)
+                }
+                focused("Status")
+                cancel()
+                compare(service.launches,0)
+            } finally {
+                window.width=w
+                window.height=h
+            }
+        }
+        function test_tvCallUnavailableOnPress() {
+            service.canCall=true
+            show()
+            keyClick(Qt.Key_Down)
+            focused("Call")
+            service.canCall=false
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            verify(item("Status").Accessible.name.includes("couldn’t open calls"))
+            compare(service.launches,0)
+            cancel()
+        }
+        function test_chooseComputer() {
+            service.canCall=true
+            show()
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Right)
+            focused("Computer")
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            verify(item("Value").visible)
+            enter(address)
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address])
+            compare(service.launches,0)
+            cancel()
         }
         function test_keyboardApproval_data() {
             return [{tag:"reduced",still:true},{tag:"animated",still:false}]
@@ -393,6 +498,8 @@ Item {
             enter(address)
             keyClick(Qt.Key_Return)
             if (!service.writeFailure) service.state=data.tag
+            service.canCall=service.tvCalling=false
+            service.launches=0
             service.writeFailure=false
             focused("Status")
             keyClick(Qt.Key_Down)
@@ -448,6 +555,8 @@ Item {
             keyClick(Qt.Key_Select)
             compare(service.attempts.length,2)
             verify(item("Status").Accessible.name.includes("try again"))
+            service.canCall=service.tvCalling=false
+            service.launches=0
             service.writeFailure=false
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Up)

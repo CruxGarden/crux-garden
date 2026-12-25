@@ -34,6 +34,28 @@ Window {
             Qt.quit()
         }
         onRenderProcessTerminated: Qt.exit(2)
+        onLoadingChanged: request => {
+            if (request.status === WebEngineLoadingInfo.LoadFailedStatus)
+                Qt.exit(2)
+        }
+        onContextMenuRequested: request => request.accepted = true
+        // The user already chose this relay and started this visit.
+        // Keep the pass out of URLs, the DOM and the loopback service.
+        onJavaScriptDialogRequested: request => {
+            request.accepted = true
+            const origin = request.securityOrigin.toString()
+            if (typeof relayTicket !== "undefined" && window.active && !review.visible &&
+                    request.type === JavaScriptDialogRequest.DialogTypePrompt &&
+                    request.message === "TV family relay" && page.url.toString() === visitOrigin + "/" &&
+                    (origin === visitOrigin || origin === visitOrigin + "/")) {
+                const grant = relayTicket.take(request.defaultText)
+                if (grant) {
+                    request.dialogAccept(grant)
+                    return
+                }
+            }
+            request.dialogReject()
+        }
         onFileDialogRequested: request => {
             request.accepted = true
             request.dialogReject()
@@ -88,6 +110,7 @@ Window {
             interval: 30000
             onTriggered: review.finish(false)
         }
+        Keys.onReleased: event => event.accepted = true
         Keys.onPressed: event => {
             event.accepted = true
             if (event.isAutoRepeat) return
@@ -103,7 +126,9 @@ Window {
             width: parent.width * 0.9
             spacing: 24
             Text {
-                text: "Use the simulated " + review.capture + " for this call?"
+                text: simulatedCapture
+                    ? "Use the simulated " + review.capture + " for this call?"
+                    : "Share this TV’s " + review.capture + " for this call?"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 color: palette.windowText

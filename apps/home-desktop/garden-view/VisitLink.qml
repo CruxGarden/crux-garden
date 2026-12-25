@@ -2,8 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as C
 
-// The computer approves one connection. The TV never accepts an owner
-// credential or asks for a person, a microphone or a camera.
+// A local call runs in a separate, temporary window with its own media
+// approvals. Linking a computer still requires the computer's permission.
 C.Popup {
     id: panel
     objectName: "visitLink"
@@ -17,6 +17,8 @@ C.Popup {
     readonly property string retryHint: "Couldn’t link. If setup ended, restart it on the computer. Check the address and port and try again."
     readonly property bool canChangePort: editing && !pending && warning===retryHint && validAddress()
     readonly property string spentHint: "Link closed. Restart setup on the computer. If the address matches, enter the new port after the colon. Otherwise choose Clear."
+    property bool choosing: false
+    readonly property bool calling: !!link?.tvCalling
     property bool typing: false
     property bool pending: false
     property bool manual: false
@@ -25,9 +27,10 @@ C.Popup {
     property int inputRevision: 0
     property Item returnTo: null
     readonly property string phase: link?.state || "idle"
-    readonly property bool shortcut: (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
-    readonly property bool editing: !shortcut && (phase==="idle" || phase==="failed")
-    readonly property var options: shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
+    readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
+    readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
+    readonly property var options: calling ? [cancel] : choosing ? [call,computer,cancel] :
+                                  shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
         /^[0-9]{8}$/.test(link.code) ? link.code : ""
 
@@ -72,7 +75,8 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
-        prefix=link?.addressPrefix() || ""
+        choosing=calling || !!link?.canCallFromTV()
+        prefix=choosing ? "" : link?.addressPrefix() || ""
         handedOff=false
         manual=false
         returning=false
@@ -101,6 +105,14 @@ C.Popup {
         target:panel.host
         function onActiveChanged() {
             if (panel.visible && !panel.host.active) panel.reset()
+        }
+    }
+    Connections {
+        target:panel.link
+        function onTvCallFinished(ok) {
+            if (!panel.visible || !panel.choosing) return
+            panel.warning=ok ? "" : "Home couldn’t start or keep the call open. Try again."
+            panel.reset()
         }
     }
     onAboutToHide: {
@@ -163,7 +175,16 @@ C.Popup {
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) close()
-        else if (button===prefixKey) {
+        else if (button===call) {
+            reset()
+            warning=""
+            if (!link?.callFromTV()) warning="Home couldn’t open calls. Check the TV installation."
+        } else if (button===computer) {
+            warning=""
+            prefix=link?.addressPrefix() || ""
+            choosing=false
+            reset()
+        } else if (button===prefixKey) {
             edit(canChangePort ? "Change port" : prefix)
             keys.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
             reveal()
@@ -312,7 +333,8 @@ C.Popup {
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
-                    text:panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
+                    text:panel.calling ? "TV call" : panel.choosing ? "Visit family" :
+                         panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
                          panel.phase==="returning" || panel.phase==="compare" ? "Confirm on the computer" :
                          panel.phase==="remembered" ? "Computer remembered" :
                          panel.phase==="ready" ? "Controls linked" : "Connecting…"
@@ -329,7 +351,10 @@ C.Popup {
                     id:hint
                     width:status.width
                     color:panel.host.quietInk
-                    text:panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
+                    text:panel.calling ? "Opening the call window…" :
+                         panel.choosing ? panel.warning ||
+                         "Call another TV on the same network or use a connection your household set up. Saved contacts and history stay private." :
+                         panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
                          panel.editing && panel.returning ? "Couldn’t reconnect. Restart setup on the computer and enter the new address and port." :
                          panel.editing ? panel.warning ||
                          "Enter the address and port shown on the computer. Connect once or request one return." :
@@ -354,6 +379,20 @@ C.Popup {
                     font.pixelSize:panel.host.sky.topicTitle*2
                     text:panel.digits ? panel.digits.slice(0,4)+" "+panel.digits.slice(4) : ""
                 }
+            }
+            Choice {
+                id:call
+                objectName:"visitLinkCall"
+                visible:panel.choosing && !panel.calling
+                width:body.width
+                text:"Call from TV"
+            }
+            Choice {
+                id:computer
+                objectName:"visitLinkComputer"
+                visible:panel.choosing && !panel.calling
+                width:body.width
+                text:"Link to computer"
             }
             Choice {
                 id:recent

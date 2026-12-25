@@ -4,6 +4,8 @@
 #include "VisitMicrophone.h"
 #include "VisitCamera.h"
 #include "VisitEcho.h"
+#include "TvCall.h"
+#include "TvSession.h"
 #include <QDateTime>
 #include <QJsonObject>
 #include <QNetworkInterface>
@@ -16,6 +18,7 @@
 // and child pipe stay private, including across cancel and immediate retry.
 class VisitLinkSession final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool tvCalling READ tvCalling NOTIFY changed)
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString code READ code NOTIFY changed)
     Q_PROPERTY(bool remembered READ remembered NOTIFY changed)
@@ -63,6 +66,32 @@ public:
                 if (id==attempt && watching) cancel();
             });
         });
+    }
+    ~VisitLinkSession() override {
+        if (call) {
+            call->disconnect(this);
+            call->kill();
+            call->waitForFinished(2000);
+        }
+    }
+    std::function<bool()> permitTV;
+    bool tvCalling() const { return call!=nullptr; }
+    Q_INVOKABLE bool canCallFromTV() const {
+        return !call && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
+    }
+    Q_INVOKABLE bool callFromTV() {
+        if (!canCallFromTV()) return false;
+        call=new QProcess(this);
+        TvCall::prepare(*call,QProcessEnvironment::systemEnvironment());
+        TvSession::watch(call,this,[this](bool ok) {
+            call->deleteLater();
+            call=nullptr;
+            emit changed();
+            emit tvCallFinished(ok);
+        });
+        call->start();
+        emit changed();
+        return true;
     }
     // A typing aid only. Do not discover peers, persist a previous address
     // or infer the destination. Fall back to manual entry when ambiguous.
@@ -241,6 +270,7 @@ public:
         return shortcut.isActive() && elapsed>=0 && elapsed<shortcut.interval();
     }
     void reset() {
+        if (call) call->kill();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();
         finish("idle");
@@ -261,15 +291,17 @@ public:
         emit changed();
     }
     Q_INVOKABLE void cancel() {
+        if (call) call->kill();
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
         finish("idle");
     }
 private:
+    QProcess *call=nullptr;
     QTimer shortcut;
     qint64 rememberedAt=0;
     QString attempt;
     void begin(const QString &action,const QString &address) {
-        if (!id.isEmpty() || !post || address.size()>21) return;
+        if (call || !id.isEmpty() || !post || address.size()>21) return;
         id=QUuid::createUuid().toString(QUuid::Id128);
         attempt=action;
         phase="connecting";
@@ -374,6 +406,7 @@ public:
         emit changed();
     }
 signals:
+    void tvCallFinished(bool ok);
     void changed();
 private:
     enum Controls { Pending, Waiting, WaitingGroup, Audio, Video, Group };

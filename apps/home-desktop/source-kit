@@ -30,6 +30,9 @@ fi
 if [[ $service == --device || $service == --home-service ]]; then
   npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
   node tools/home-runtime/build.mjs "$dest/src"
+  if [[ $service == --device ]]; then
+    node tools/home-runtime/build-visit.mjs "$dest/src" "$dest/src/os/tv-call" --tv-call
+  fi
   HOME_RUNTIME="$dest/src/runtime" FILES_API="$dest/src/runtime" node --test \
     tools/home-runtime/home.test.cjs apps/home-desktop/garden-view/*.test.cjs
   set -- "$@" runtime

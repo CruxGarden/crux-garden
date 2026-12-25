@@ -1,4 +1,46 @@
-# Visit on a TV · Fedora probe
+# TV calls on Fedora
+
+## Installed device
+
+The [device kit](../../../apps/home-desktop/source-kit) builds the [TV call page](../../../apps/home-web/src/tv-call.tsx) with `--tv-call`. The [OS compiler](../compile) enables `VISIT_DEVICE` and installs only `crux-tv-call` and its four fixed assets. Home launches the window on demand. A temporary browser profile has no owner token, access to saved conversations or file picker. The Chromium sandbox stays on. Only the call page can request the microphone or microphone and camera. Each prompt starts on **Cancel**. Press Right and OK for **Allow once**. Back dismisses the prompt. Guide or losing display focus closes the helper.
+
+Use the [TV call checks](../../../tools/home-runtime/peer-tv-call.test.cjs) with two isolated browsers. With `CG_TV_CALL_EXCHANGE` pointing to the test executable `check-exchange`, the two test Homes exchange invitations over loopback TLS. Test real speaker echo, camera and mic input, controller handoff, display focus and two separate TV installations before release.
+
+See [Call from TV](../../../apps/home-desktop/README.md#call-from-tv) for the remote walkthrough. **Host a visit** and **Join a visit** use local IPv4 on one private subnet. The seven-digit shortcut works when both addresses have the same first three octets. It identifies a temporary listener. There is no pre-established identity in the local TLS exchange. Always compare the second, eight-digit number over a trusted channel. Cancel the visit if the numbers differ.
+
+## Another home
+
+This is optional operator setup. An unconfigured TV contacts no introduction service. Keep its Home credentials and any saved personal relay passes out of this setup.
+
+1. On your family server, create a new private folder (0700). Use a dedicated pair of TVs for this endpoint. Run the following from a checkout, substituting your own private path and HTTPS hostname.
+
+   ```sh
+   node tools/home-runtime/visit-meeting.cjs --create /private/path/family.json https://meet.example.org
+   node tools/home-runtime/visit-meeting.cjs --serve /private/path/family.json
+   ```
+
+2. Serve the loopback listener at 127.0.0.1 port 8774 behind HTTPS at that exact origin. Forward POST /v1/meet without redirects, allow long requests and exclude tokens and bodies from logs. The introduction service sees network addresses and call setup information. Media travels between the TVs unless both people choose the family relay.
+3. Privately install a copy of the generated file on each TV as `/etc/crux-garden/tv-call.json`. The file contains only `origin` and `token`. An optional `discovery` field on the TV may name a STUN server on that same hostname, for example `stun:meet.example.org:3478`. Only supply it if the service exists. Replacing the meeting token requires updating both TVs and restarting the service.
+4. For a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay), use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) to issue a separate revocable pass per TV with a `turns:hostname:port` address. Install each client pass as `/etc/crux-garden/tv-relay.json`. Never copy the server grant directory. Both TVs must explicitly choose **Family relay** for this visit.
+5. The directory must be root-owned and writable only by root. Each file must be a regular file without links, owned by root with group greetd and mode 0640. Reopen **Call from TV** after changes. Removing these files prevents future use. Leave an active call to stop it now.
+
+The service only introduces two people who open the panel together. Start within 45 seconds of each other. Calls can ring during the confirmed visit. There is no background listener for saved callers.
+
+## Check two TVs
+
+In a scratch environment with `VISIT_CHECK` enabled, an assembled kit, Go, Playwright Chromium and the Qt dependencies below, run from the repository root. These tests supply simulated capture, use a loopback introduction service and create disposable grants. The Qt pair driver checks a synthetic single-use ticket separately from the browser relay trial.
+
+```sh
+work=$(mktemp -d)
+node tools/home-runtime/build-visit.mjs "$KIT" "$work/assets" --tv-call
+(cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$work/relay" ./cmd/family-relay)
+export CG_TV_VISIT="$work/assets" CG_TV_RELAY_BIN="$work/relay"
+export CG_TV_CALL_EXCHANGE=/tmp/visit-build/check-exchange
+node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
+python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
+```
+
+## Synthetic Fedora probe
 
 This standalone Qt Quick client exercises the [TV bundle](../../../apps/home-web/src/visit-tv.tsx) on a private Wayland display. It is outside the OS build, owner service and [TV client list](../../../docs/adr/0112-tv-clients.md). It refuses the installed Home session. Use a disposable Fedora 44 environment without host devices, personal data or external networking for the test.
 
@@ -9,7 +51,7 @@ In a fresh **test environment** install the dependencies before disconnecting it
 ```sh
 dnf -y --setopt=install_weak_deps=False --exclude='openh264*' \
   --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' install \
-  noopenh264 qt6-qtwebengine-devel qt6-qtdeclarative-devel qt6-qtwayland \
+  noopenh264 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
   cage mesa-dri-drivers gcc-c++ cmake ninja-build
 ```
 
@@ -22,12 +64,12 @@ node tools/home-runtime/build-visit.mjs "$KIT" /tmp/tv-web
 As an unprivileged user, from the repository root in the isolated environment, run
 
 ```sh
-cmake -S os/poc/visit -B /tmp/visit-build -G Ninja -DVISIT_CHECK=ON
+cmake -S os/poc/visit -B /tmp/visit-build -G Ninja -DVISIT_CHECK=ON -DVISIT_DEVICE=ON
 cmake --build /tmp/visit-build
 os/poc/visit/check /tmp/visit-build/check-visit /tmp/tv-web
 ```
 
-The test appends a probe to a temporary copy of the bundle. The check executable uses Qt key events to cancel the first mic request, approve two fresh mic requests and approve a combined mic and camera request. It requires a permission denial on Cancel, checks that each simulated stream supplies the requested audio or audio and video tracks, and verifies that stopping ends each track. It also checks an Opus/VP8/data channel offer and exit from the panel’s Close button. Qt 6.11 retained a denial within the page until the helper explicitly reset that decision.
+The test checks that the installed binary rejects test asset paths, sandbox overrides and launches outside Home. It runs the loopback handshake test and appends a probe to a temporary copy of the bundle. The check executable uses Qt key events to cancel the first mic request, approve two fresh mic requests and approve a combined mic and camera request. It requires a permission denial on Cancel, checks that each simulated stream supplies the requested audio or audio and video tracks, and verifies that stopping ends each track. It also checks an Opus/VP8/data channel offer and exit from the panel’s Close button. Qt 6.11 retained a denial within the page until the helper explicitly reset that decision.
 
 For the first Cancel only, Chromium can report `NotAllowedError` and Fedora Qt 6.11.3 can report `AbortError: Invalid state`. [Qt returns an empty device set](https://github.com/qt/qtwebengine/blob/v6.11.3/src/core/media_capture_devices_dispatcher.cpp#L381-L432) on denial and [Blink maps that status to an abort](https://github.com/chromium/chromium/blob/140.0.7339.264/third_party/blink/renderer/modules/mediastream/user_media_request.cc#L955-L963). The native check independently requires one explicit denial followed by exactly three grants. Run `node --test tools/home-runtime/peer-probe.test.cjs` from the repository root to check both outcomes, unexpected access, unrelated errors and failed or incomplete captures before the Fedora run.
 
@@ -35,4 +77,4 @@ For a manual test on an isolated graphical session, use `/tmp/visit-build/crux-v
 
 ## Limits
 
-The [x86-64 and ARM64 runs](https://github.com/CruxGarden/crux-garden/actions/runs/51374037653) passed on Fedora 44 with headless Cage and software rendering. Each checked one Qt client with simulated media. The TV trial excludes saved history and file access. Test actual controller and remote input, Home handoff, the audio source and echo cancellation, camera access and indicators, relay connectivity and GPU load separately. A real-device build needs a separate permission review. This helper always selects simulated media.
+The [x86-64 and ARM64 runs](https://github.com/CruxGarden/crux-garden/actions/runs/51374037653) passed on Fedora 44 with headless Cage and software rendering. Each checked one Qt client with simulated media. The TV trial excludes saved history and file access. Test actual controller and remote input, Home handoff, the audio source and echo cancellation, camera access and indicators, relay connectivity and GPU load separately. Only the synthetic clients accept a test asset path and select simulated media. The historical results above cover the probe alone.

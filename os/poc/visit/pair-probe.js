@@ -1,0 +1,53 @@
+// Prepended only to the two scratch bundles. The fixture sockets bind
+// loopback. Give the two screens a common example subnet for code entry.
+(() => {
+  const exchange = window.fetch.bind(window);
+  window.fetch = async (url, options) => {
+    if (url !== '/exchange') throw Error('Unexpected request');
+    const request = JSON.parse(options.body);
+    if (request.action === 'join') {
+      if (request.address !== '192.168.1.20') throw Error('Wrong destination');
+      request.address = '127.0.0.1';
+    }
+    const response = await exchange(url, { ...options, body: JSON.stringify(request) });
+    if (!response.ok) return response;
+    const data = await response.json();
+    if (data.address === '127.0.0.1') data.address = '192.168.1.20';
+    return new Response(JSON.stringify(data));
+  };
+  let ticket = false;
+  document.addEventListener('click', () => {
+    const address = 'turns:relay.example:5349';
+    const take = () => window.prompt('TV family relay', address);
+    ticket = !window.prompt('Unrelated', address) &&
+      JSON.parse(take() || '{}').fixture === true && !take();
+  }, { capture: true, once: true });
+  const tracks = [];
+  let captures = 0;
+  const devices = navigator.mediaDevices;
+  const capture = devices.getUserMedia.bind(devices);
+  devices.getUserMedia = async (constraints) => {
+    captures++;
+    const stream = await capture(constraints);
+    tracks.push(...stream.getTracks());
+    return stream;
+  };
+  // This stream stays on the private pipe to the synthetic key driver.
+  let last;
+  setInterval(() => {
+    const state = JSON.stringify({
+      buttons: [...document.querySelectorAll('button:enabled')].map(b => b.innerText),
+      text: document.body.innerText,
+      focus: document.activeElement?.innerText?.slice(0, 32),
+      code: document.querySelector('output.visit-number')?.innerText.replace(' ', ''),
+      numbers: document.querySelector('strong.visit-number')?.innerText,
+      live: tracks.filter(t => t.readyState === 'live').length,
+      captures,
+      ticket,
+      entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),
+      video: document.querySelector('video')?.videoWidth > 0,
+    });
+    if (state !== last) console.warn('PAIR-STATE ' + state);
+    last = state;
+  }, 30);
+})();

@@ -1,0 +1,599 @@
+// A shared TV is neither an owner browser nor a paired personal device.
+// This entry point receives no token, names, contacts, chat or file handles.
+import { useLayoutEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { GardenPeer, type VisitEvent } from './gardenPeer';
+import { PeerCall } from './PeerCall';
+import { Plasma, lightingAt, surfaceStyle } from './Plasma';
+import './home.css';
+import './tv-call.css';
+
+type Place = { address: string; port: number };
+type Family = { family: string; discovery?: string; relay?: string };
+type Meeting = { server: Family; host: boolean };
+type Screen =
+  | { state: 'start' | 'enter' | 'family' | 'connecting' | 'connected' }
+  | { state: 'hosting'; place: Place }
+  | { state: 'compare' | 'waiting' | 'failed'; message: string };
+
+function privateAddress(address: string) {
+  const bytes = address.split('.');
+  return (
+    bytes.length === 4 &&
+    bytes.every((b) => /^(0|[1-9]\d?\d?)$/.test(b) && +b <= 255) &&
+    (bytes[0] === '10' ||
+      (bytes[0] === '192' && bytes[1] === '168') ||
+      (bytes[0] === '172' && +bytes[1]! >= 16 && +bytes[1]! <= 31))
+  );
+}
+
+function valid({ address, port }: Place) {
+  return (
+    privateAddress(address) &&
+    Number.isInteger(port) &&
+    port >= 49152 &&
+    port <= 65535
+  );
+}
+
+async function exchange(body: object, signal?: AbortSignal) {
+  const response = await fetch('/exchange', {
+    method: 'POST',
+    credentials: 'omit',
+    redirect: 'error',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw Error();
+  return response.json();
+}
+
+const failure =
+  'Couldn’t connect. Check both TVs are on the same local network and start a new visit.';
+
+// Each attempt belongs to this one helper process. Closing the helper
+// tears down both the LAN listener and the WebRTC session.
+function connect(
+  target: Place | Meeting | undefined,
+  show: (view: Screen) => void,
+  status: (value: string) => void,
+) {
+  const meeting = target && 'server' in target ? target : undefined;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let poll: number | undefined;
+  let connected = false;
+  let compared = false;
+  let peer: GardenPeer;
+  function stop() {
+    if (signal.aborted) return;
+    controller.abort();
+    window.clearTimeout(poll);
+    peer?.close();
+    void exchange({ action: 'stop' }).catch(() => {});
+  }
+  function fail() {
+    if (signal.aborted) return;
+    stop();
+    show({
+      state: 'failed',
+      message: connected
+        ? 'The other TV left or the connection was lost.'
+        : meeting?.server.relay
+          ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
+          : meeting
+            ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+            : failure,
+    });
+  }
+  async function answer() {
+    const { code } = await exchange({ action: 'poll' }, signal);
+    if (signal.aborted || compared) return;
+    if (code === undefined)
+      poll = window.setTimeout(() => void answer().catch(fail), 600);
+    else if (typeof code === 'string') await peer.finish(code);
+    else fail();
+  }
+  async function update(event: VisitEvent) {
+    if (signal.aborted) return;
+    switch (event.state) {
+      case 'invite': {
+        if (meeting) {
+          const { code } = await exchange(
+            { action: 'family-host', ...meeting.server, code: event.value },
+            signal,
+          );
+          if (signal.aborted) return;
+          if (typeof code !== 'string') return fail();
+          return peer.finish(code);
+        }
+        const target: Place = await exchange(
+          { action: 'host', code: event.value },
+          signal,
+        );
+        if (signal.aborted) return;
+        if (!valid(target)) return fail();
+        show({ state: 'hosting', place: target });
+        return answer();
+      }
+      case 'reply':
+        await exchange(
+          { action: meeting ? 'family-reply' : 'reply', code: event.value },
+          signal,
+        );
+        return;
+      case 'compare':
+      case 'waiting':
+        compared = true;
+        show({ state: event.state, message: event.value! });
+        return;
+      case 'connected':
+        connected = true;
+        show({ state: 'connected' });
+        return;
+      case 'error':
+      case 'message':
+        fail();
+    }
+  }
+  async function start() {
+    const address = meeting?.server.relay;
+    let relay: RTCIceServer | undefined;
+    if (address) {
+      // Qt intercepts this prompt inside the trusted call window. No grant
+      // passes through the local HTTP listener or either meeting request.
+      const pass = JSON.parse(
+        window.prompt('TV family relay', address) || 'null',
+      );
+      if (
+        !pass ||
+        pass.format !== 'crux-family-relay-1' ||
+        pass.address !== address ||
+        !(pass.expires > Date.now() / 1000) ||
+        !pass.user ||
+        !pass.credential
+      )
+        throw Error();
+      relay = {
+        urls: address,
+        username: pass.user,
+        credential: pass.credential,
+      };
+    }
+    peer = new GardenPeer(
+      (e) => void update(e).catch(fail),
+      relay,
+      status,
+      undefined,
+      !relay,
+      meeting?.server.discovery,
+      !!relay,
+    );
+    if (!target || meeting?.host) return peer.start();
+    const { code } = await exchange(
+      meeting
+        ? { action: 'family-join', ...meeting.server }
+        : { action: 'join', ...target },
+      signal,
+    );
+    if (signal.aborted) return;
+    if (typeof code !== 'string') return fail();
+    await peer.start(code);
+  }
+  void start().catch(fail);
+  return {
+    get peer() {
+      return peer;
+    },
+    stop,
+  };
+}
+
+const pad = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'Delete'];
+
+// A convenience address on a typical home subnet, never an identity or
+// password. The separate comparison uses the negotiated WebRTC fingerprints.
+const ports = 16384;
+function shortCode({ address, port }: Place) {
+  const id = Number(address.split('.').at(-1)) * ports + port - 49152;
+  return String(id).padStart(7, '0');
+}
+function group(code: string) {
+  return [code.slice(0, 3), code.slice(3)].join(' ').trim();
+}
+
+function Keypad({ join }: { join: (place: Place) => void }) {
+  const [text, set] = useState('');
+  const [address, save] = useState('');
+  const [step, next] = useState<'code' | 'address' | 'port'>('code');
+  const [local, setLocal] = useState('');
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    void exchange({ action: 'local' }, controller.signal)
+      .then(({ address }) => {
+        if (privateAddress(address)) setLocal(address);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) next('address');
+      });
+    return () => controller.abort();
+  }, []);
+  const number = Number(text);
+  const target =
+    step === 'code'
+      ? {
+          address:
+            local.slice(0, local.lastIndexOf('.') + 1) +
+            Math.floor(number / ports),
+          port: 49152 + (number % ports),
+        }
+      : { address, port: number };
+  const enabled =
+    step === 'address'
+      ? privateAddress(text)
+      : valid(target) && (step !== 'code' || text.length === 7);
+  function reset(to: typeof step, value = '') {
+    set(value);
+    next(to);
+    document.querySelector<HTMLButtonElement>('.tv-pad button')?.focus();
+  }
+  function press(value: string) {
+    if (value === 'Delete') return set(text.slice(0, -1));
+    if (value === 'Clear') return set('');
+    if (value === '.') {
+      if (step === 'address' && /\d$/.test(text) && text.split('.').length < 4)
+        set(text + '.');
+    } else if (
+      step === 'address'
+        ? text.split('.').at(-1)!.length < 3
+        : text.length < (step === 'port' ? 5 : 7)
+    )
+      set(text + value);
+  }
+  const code = step === 'code';
+  return (
+    <div
+      className="tv-dial"
+      onKeyDown={(event) => {
+        if (event.repeat) return;
+        if (/^[0-9.]$/.test(event.key)) press(event.key);
+        if (event.key === 'Backspace') press('Delete');
+      }}
+    >
+      <div>
+        <h2>
+          {code
+            ? 'Enter the join code'
+            : step === 'port'
+              ? 'Enter the port'
+              : 'Enter the address'}
+        </h2>
+        <p>
+          {code
+            ? 'On the other TV, choose Host a visit. Enter its seven digits here.'
+            : step === 'port'
+              ? 'Connecting to ' + address
+              : 'Open Network details on the hosting TV. Include the dots.'}
+        </p>
+        <output
+          aria-label={code ? 'Join code' : step === 'port' ? 'Port' : 'Address'}
+        >
+          {(code ? group(text) : text) || '—'}
+        </output>
+        {code && text.length === 7 && local && !enabled && (
+          <p role="alert">Check the code.</p>
+        )}
+      </div>
+      <div className="tv-pad">
+        {pad.map((digit, i) => {
+          const value = step !== 'address' && digit === '.' ? 'Clear' : digit;
+          return (
+            <button key={i} autoFocus={!i} onClick={() => press(value)}>
+              {value}
+            </button>
+          );
+        })}
+        <button
+          className="primary"
+          disabled={!enabled}
+          onClick={() => {
+            if (!enabled) return;
+            if (step !== 'address') return join(target);
+            save(text);
+            reset('port');
+          }}
+        >
+          {step === 'address' ? 'Next' : 'Connect'}
+        </button>
+        {code ? (
+          <button onClick={() => reset('address')}>Use address instead</button>
+        ) : step === 'port' ? (
+          <button onClick={() => reset('address', address)}>
+            Edit address
+          </button>
+        ) : (
+          local && <button onClick={() => reset('code')}>Use join code</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Native controller events arrive as keys. Keep the numeric grid spatial,
+// then follow visible buttons in reading order for the remaining actions.
+function move(dialog: HTMLDialogElement, key: string) {
+  const buttons = Array.from(dialog.querySelectorAll('button')).filter((b) =>
+    b.checkVisibility(),
+  );
+  let index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const back = key === 'ArrowLeft' || key === 'ArrowUp';
+  const vertical = key === 'ArrowUp' || key === 'ArrowDown';
+  for (let i = 0; i < buttons.length; i++) {
+    const grid = !!buttons[index]?.closest('.tv-pad');
+    if (index < 0) index = 0;
+    else if (vertical && grid && index < 12 && (back ? index >= 3 : index < 9))
+      index += back ? -3 : 3;
+    else if (key === 'ArrowDown' && grid && index >= 9 && index < 12)
+      index = 12;
+    else if (key === 'ArrowUp' && grid && index < 3) index = buttons.length - 1;
+    else index = (index + (back ? -1 : 1) + buttons.length) % buttons.length;
+    if (!buttons[index]!.disabled) return buttons[index]!.focus();
+  }
+}
+
+const now = new Date();
+const sky = lightingAt(now.getHours() + now.getMinutes() / 60);
+const root = createRoot(document.getElementById('visit')!);
+function exit() {
+  root.unmount();
+  document.title = 'Visit ended';
+}
+
+function TVCall() {
+  const [view, show] = useState<Screen>({ state: 'start' });
+  const [details, toggle] = useState(false);
+  const [options, configure] = useState<Family>();
+  const [route, choose] = useState<'direct' | 'lookup' | 'relay'>('direct');
+  const [notice, report] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const session = useRef<ReturnType<typeof connect> | null>(null);
+  const peer = session.current?.peer;
+  // Read only the addresses the owner provisioned for this TV. The bearer
+  // secret never reaches Chromium. There is no request to either service yet.
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    void exchange({ action: 'options' }, controller.signal)
+      .then(({ family, discovery, relay }) => {
+        if (typeof family === 'string' && family && !controller.signal.aborted)
+          configure({ family, discovery, relay });
+      })
+      .catch(() => {
+        /* LAN visits still work without provisioning. */
+      });
+    return () => controller.abort();
+  }, []);
+  function meet(host: boolean) {
+    if (options)
+      start({
+        host,
+        server: {
+          family: options.family,
+          discovery: route === 'lookup' ? options.discovery : undefined,
+          relay: route === 'relay' ? options.relay : undefined,
+        },
+      });
+  }
+  function start(target?: Place | Meeting) {
+    if (session.current) return;
+    show({ state: 'connecting' });
+    session.current = connect(target, show, report);
+  }
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    function key(event: KeyboardEvent) {
+      if (event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.key === 'Escape' || event.key === 'BrowserBack') {
+        event.preventDefault();
+        if (!event.repeat) exit();
+      } else if (event.key.startsWith('Arrow')) {
+        event.preventDefault();
+        move(el, event.key);
+      } else if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+        event.preventDefault();
+    }
+    function hide() {
+      if (document.hidden) exit();
+    }
+    document.addEventListener('keydown', key);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', exit);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', exit);
+      session.current?.stop();
+      el.close();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    dialog.current?.querySelector<HTMLButtonElement>('[data-default]')?.focus();
+  }, [view.state]);
+  return (
+    <main
+      className="tv-visit"
+      data-light={sky.nearest}
+      data-weather="Clear"
+      style={surfaceStyle(sky, 'Clear')}
+    >
+      <Plasma light={sky.scene} weather="Clear" />
+      <dialog
+        className="connections visit tv-direct"
+        ref={dialog}
+        aria-label="Call from TV"
+        onCancel={exit}
+      >
+        {view.state === 'start' && (
+          <>
+            <h2>Call from TV</h2>
+            <p>
+              On the same network, host a visit on one TV and join from the
+              other.
+            </p>
+            <p>
+              Both people check the numbers before calling. Your microphone and
+              camera stay off until you allow them.
+            </p>
+            <div className="visit-choices">
+              <button data-default className="primary" onClick={() => start()}>
+                Host a visit
+              </button>
+              <button onClick={() => show({ state: 'enter' })}>
+                Join a visit
+              </button>
+              {options && (
+                <button onClick={() => show({ state: 'family' })}>
+                  Another home
+                </button>
+              )}
+            </div>
+          </>
+        )}
+        {view.state === 'family' && options && (
+          <>
+            <h2>Meet another home</h2>
+            <p>
+              One TV invites and the other waits. Start within 45 seconds.{' '}
+              <bdi>{options.family}</bdi> exchanges invitations and sees network
+              addresses.
+            </p>
+            <div className="visit-choices">
+              <button
+                aria-pressed={route === 'direct'}
+                onClick={() => choose('direct')}
+              >
+                Direct
+              </button>
+              {options.discovery && (
+                <button
+                  aria-pressed={route === 'lookup'}
+                  onClick={() => choose('lookup')}
+                >
+                  Address lookup
+                </button>
+              )}
+              {options.relay && (
+                <button
+                  aria-pressed={route === 'relay'}
+                  onClick={() => choose('relay')}
+                >
+                  Family relay
+                </button>
+              )}
+            </div>
+            <p>
+              {route === 'relay'
+                ? 'Both TVs must choose Family relay. Encrypted calls go through ' +
+                  options.relay +
+                  '.'
+                : route === 'lookup'
+                  ? 'Ask ' +
+                    options.discovery +
+                    ' for your network address to try a direct call.'
+                  : 'Try a direct call without a relay.'}
+            </p>
+            <div className="visit-choices">
+              <button onClick={() => meet(true)}>Invite the other TV</button>
+              <button onClick={() => meet(false)}>Wait for invitation</button>
+            </div>
+          </>
+        )}
+        {view.state === 'enter' && <Keypad join={start} />}
+        {view.state === 'hosting' && (
+          <>
+            <h2>Waiting for the other TV</h2>
+            <p>
+              Choose <b>Join a visit</b> there and enter this join code within
+              five minutes.
+            </p>
+            <output className="visit-number" aria-label="Join code">
+              {group(shortCode(view.place))}
+            </output>
+            <button aria-expanded={details} onClick={() => toggle(!details)}>
+              Network details
+            </button>
+            {details && (
+              <dl>
+                <div>
+                  <dt>Address</dt>
+                  <dd>{view.place.address}</dd>
+                </div>
+                <div>
+                  <dt>Port</dt>
+                  <dd>{view.place.port}</dd>
+                </div>
+              </dl>
+            )}
+          </>
+        )}
+        {view.state === 'connecting' && (
+          <p role="status">Connecting the two TVs…</p>
+        )}
+        {(view.state === 'compare' || view.state === 'waiting') && (
+          <>
+            <h2>Compare both screens</h2>
+            <p>
+              Check all eight digits directly with the other person, in person
+              or by phone. If any differ, leave the visit.
+            </p>
+            <strong className="visit-number">{view.message}</strong>
+            {view.state === 'compare' ? (
+              <button onClick={() => peer?.confirm()}>Numbers match</button>
+            ) : (
+              <p role="status">Waiting for confirmation…</p>
+            )}
+          </>
+        )}
+        {view.state === 'connected' && peer && (
+          <>
+            <h2>TV connected</h2>
+            <p className="tv-tip">
+              {notice ||
+                'Start a call or wait for the other person to call you.'}
+            </p>
+            <PeerCall
+              tv
+              supportsVoiceOnly={peer.supportsVoiceOnly}
+              audio={peer.audio}
+              video={peer.video}
+              channel={peer.calls}
+              interruption={notice}
+            />
+          </>
+        )}
+        {view.state === 'failed' && (
+          <>
+            <h2>Visit ended</h2>
+            <p role="alert">{view.message}</p>
+          </>
+        )}
+        <button
+          key={view.state}
+          data-default={
+            view.state !== 'start' && view.state !== 'enter' ? true : undefined
+          }
+          onClick={exit}
+        >
+          {view.state === 'connected' ||
+          view.state === 'compare' ||
+          view.state === 'waiting'
+            ? 'Leave visit'
+            : 'Return Home'}
+        </button>
+      </dialog>
+    </main>
+  );
+}
+root.render(<TVCall />);

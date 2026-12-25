@@ -7,6 +7,23 @@ if (( EUID == 0 || $# != 2 )); then
 fi
 client=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
+bin=$(dirname "$client")
+"$bin/check-exchange"
+# The Fedora fixture compiles the live client but never enables real devices.
+# Both builds must reject the wrong launch context before Qt starts.
+refuse() {
+  local code=0
+  "$@" || code=$?
+  if [[ $code != 2 ]]; then echo 'Unexpected TV call launch' >&2; exit 1; fi
+}
+refuse env CRUX_OS_SESSION=1 "$client" "$2"
+if [[ -x "$bin/crux-tv-call" ]]; then
+  refuse env -u CRUX_OS_SESSION "$bin/crux-tv-call"
+  device=(env CRUX_OS_SESSION=1 QT_QPA_PLATFORM=wayland)
+  refuse "${device[@]}" "$bin/crux-tv-call" "$2"
+  refuse "${device[@]}" QTWEBENGINE_DISABLE_SANDBOX=1 "$bin/crux-tv-call"
+  refuse "${device[@]}" QTWEBENGINE_CHROMIUM_FLAGS=--use-fake-device-for-media-stream "$bin/crux-tv-call"
+fi
 work=$(mktemp -d /tmp/visit.XXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 cp "$2"/{visit.html,visit.css,visit.js,face.ttf} "$work/"

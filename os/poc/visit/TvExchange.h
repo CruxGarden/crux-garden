@@ -1,0 +1,433 @@
+#pragma once
+
+#include "TvMeeting.h"
+#include <QDateTime>
+#include <QDeadlineTimer>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkInterface>
+#include <QNetworkProxy>
+#include <QPointer>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <QSslConfiguration>
+#include <QSslKey>
+#include <QSslSocket>
+#include <QTcpServer>
+#include <QTimer>
+#include <memory>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+// One short-lived introduction between TVs. Both descriptions are UNTRUSTED.
+// TLS protects against passive listeners. There is no prior certificate or
+// account relationship. Both people must still compare the WebRTC session's
+// digits before any call. This socket never carries media or Home commands.
+class TvExchange final : private QTcpServer {
+#if defined(TV_EXCHANGE_LOOPBACK_TEST) && defined(VISIT_DEVICE)
+#error Never enable the loopback test in an installed helper
+#endif
+    static constexpr int maxCode = 65536;
+    static constexpr int maxBody = maxCode + 256;
+    static constexpr auto protocol = "crux-tv-visit-1";
+    enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
+                 FamilyConnecting, FamilyAnswering };
+    TvMeeting meeting;
+    bool discovery = false;
+    bool relayOnly = false;
+    State state = Idle;
+    QByteArray code;
+    QSslConfiguration config;
+    QSslSocket *wire = nullptr;
+    QPointer<QTcpSocket> waiting;
+    QTimer timer;
+    QDeadlineTimer expiry;
+    qint64 until = 0;
+
+    static bool isPrivate(quint32 ip) {
+        return (ip >> 24) == 10 || (ip >> 20) == 0xac1 || (ip >> 16) == 0xc0a8;
+    }
+    // Select exactly one live, private Ethernet or Wi-Fi interface. Refuse
+    // other routes, host aliases, broadcast and network addresses.
+    static QHostAddress localAddress(const QHostAddress &remote = {}) {
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        return remote.isNull() || remote == QHostAddress::LocalHost
+            ? QHostAddress(QHostAddress::LocalHost) : QHostAddress();
+#else
+        if (!remote.isNull() && (!isPrivate(remote.toIPv4Address()) ||
+                                 QNetworkInterface::allAddresses().contains(remote)))
+            return {};
+        for (const auto &nic : QNetworkInterface::allInterfaces()) {
+            if ((nic.type() != QNetworkInterface::Ethernet && nic.type() != QNetworkInterface::Wifi) ||
+                !nic.flags().testFlag(QNetworkInterface::IsUp) ||
+                !nic.flags().testFlag(QNetworkInterface::IsRunning))
+                continue;
+            for (const auto &entry : nic.addressEntries()) {
+                const auto local = entry.ip();
+                const auto bits = entry.prefixLength();
+                if (local.protocol() != QAbstractSocket::IPv4Protocol || bits < 8 || bits > 30 ||
+                    !isPrivate(local.toIPv4Address()))
+                    continue;
+                if (!remote.isNull() &&
+                    (!remote.isInSubnet(local, bits) || remote == entry.broadcast() ||
+                     remote.toIPv4Address() == (local.toIPv4Address() & entry.netmask().toIPv4Address())))
+                    return {};
+                return local;
+            }
+        }
+        return {};
+#endif
+    }
+
+    // An ephemeral OpenSSL credential for this offer only. Never write keys
+    // to the TV profile or load a certificate from a household service.
+    static bool identity(QSslConfiguration &tls) {
+        std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+            EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "prime256v1"), EVP_PKEY_free);
+        std::unique_ptr<X509, decltype(&X509_free)> certificate(X509_new(), X509_free);
+        auto *cert = certificate.get();
+        if (!key || !cert || !X509_set_version(cert, 2) ||
+            !ASN1_INTEGER_set(X509_get_serialNumber(cert), 1) ||
+            !X509_gmtime_adj(X509_getm_notBefore(cert), -60) ||
+            !X509_gmtime_adj(X509_getm_notAfter(cert), 360) ||
+            !X509_set_pubkey(cert, key.get()) ||
+            !X509_NAME_add_entry_by_txt(X509_get_subject_name(cert), "CN", MBSTRING_ASC,
+                                        reinterpret_cast<const unsigned char *>("Crux TV"), -1, -1, 0) ||
+            !X509_set_issuer_name(cert, X509_get_subject_name(cert)) ||
+            !X509_sign(cert, key.get(), EVP_sha256()))
+            return false;
+        const int certSize = i2d_X509(cert, nullptr);
+        const int keySize = i2d_PrivateKey(key.get(), nullptr);
+        if (certSize <= 0 || keySize <= 0) return false;
+        QByteArray crt(certSize, Qt::Uninitialized);
+        QByteArray der(keySize, Qt::Uninitialized);
+        auto *c = reinterpret_cast<unsigned char *>(crt.data());
+        auto *k = reinterpret_cast<unsigned char *>(der.data());
+        if (i2d_X509(cert, &c) != crt.size() ||
+            i2d_PrivateKey(key.get(), &k) != der.size())
+            return false;
+        tls.setLocalCertificate(QSslCertificate(crt, QSsl::Der));
+        tls.setPrivateKey(QSslKey(der, QSsl::Ec, QSsl::Der));
+        return !tls.localCertificate().isNull() && !tls.privateKey().isNull();
+    }
+
+    static void respond(QTcpSocket *s, int status, const QJsonObject &data = {}) {
+        if (!s || s->state() != QAbstractSocket::ConnectedState) return;
+        const auto body = QJsonDocument(data).toJson(QJsonDocument::Compact);
+        s->write("HTTP/1.1 " + QByteArray::number(status) +
+                 (status == 200 ? " OK" : " Rejected") +
+                 "\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n"
+                 "X-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: " +
+                 QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        s->disconnectFromHost();
+    }
+    void finish(int status, const QJsonObject &data = {}) {
+        auto *s = waiting.data();
+        waiting.clear();
+        respond(s, status, data);
+    }
+    void reset() {
+        state = Idle;
+        meeting.cancel();
+        discovery = false;
+        relayOnly = false;
+        timer.stop();
+        close();
+        code.clear();
+        config = {};
+        if (wire) {
+            auto *s = wire;
+            wire = nullptr;
+            s->disconnect(this);
+            s->deleteLater();
+        }
+        finish(409);
+    }
+    bool expired() const {
+        return expiry.hasExpired() || QDateTime::currentMSecsSinceEpoch() >= until;
+    }
+    void arm(int limit = 300000) {
+        const auto wall = until - QDateTime::currentMSecsSinceEpoch();
+        timer.start(int(qMax<qint64>(0, qMin<qint64>(limit, qMin(expiry.remainingTime(), wall)))));
+    }
+    // Only advertise a direct UDP path to this peer's signaling interface.
+    // Chromium can mask an address with a .local UUID. Only a separate family
+    // meeting permits other interfaces, with address lookup by explicit opt-in.
+    bool filterCandidates(QString &sdp, const QHostAddress &address) const {
+        static const QRegularExpression candidate(
+            R"(^a=candidate:[A-Za-z0-9+/]{1,32} [12] (?:udp|UDP) [0-9]{1,10} ([a-zA-Z0-9.:-]+) ([0-9]{1,5}) typ (host|srflx|relay)(?: raddr [0-9a-fA-F:.]+ rport [0-9]{1,5})?(?: (?:generation|network-cost|network-id|ufrag) [A-Za-z0-9+/._-]+)*$)");
+        static const QRegularExpression mdns(
+            R"(^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\.local$)");
+        if (!sdp.startsWith("v=0\r\n") || sdp.contains(QChar::Null)) return false;
+        QStringList kept;
+        bool found = false;
+        for (const auto &line : sdp.split("\r\n")) {
+            if (line.contains('\n') || line.contains('\r')) return false;
+            if (line.startsWith("a=remote-candidates:", Qt::CaseInsensitive)) continue;
+            if (line.startsWith("a=candidate:", Qt::CaseInsensitive)) {
+                const auto match = candidate.match(line);
+                if (!match.hasMatch() || !match.captured(2).toUShort()) continue;
+                const auto ip = match.captured(1);
+                const auto kind = match.captured(3);
+                const bool mapped = kind != "host";
+                if (kind == "host" && line.contains(" raddr ")) continue;
+                if (!address.isNull() && mapped) continue;
+                if (address.isNull() && (relayOnly != (kind == "relay") ||
+                                         (kind == "srflx" && !discovery))) continue;
+                if (address.isNull()) {
+                    // Remote family invitations may include public IPv6.
+                    const QHostAddress candidateAddress(ip);
+                    // The family TURN allocator advertises 127.0.0.1 inside its
+                    // private relay. Only relay-only WebRTC can use this address.
+                    const bool insideRelay = relayOnly && kind == "relay" && ip == "127.0.0.1";
+                    if (!insideRelay && (!candidateAddress.isGlobal() || candidateAddress.isMulticast()) &&
+                        (mapped || !mdns.match(ip).hasMatch())) {
+                        continue;
+                    }
+                } else if (ip != address.toString() && !mdns.match(ip).hasMatch()) {
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+                    // Two browser fixtures on one machine can also gather
+                    // its ordinary private addresses during the local test.
+                    if (!isPrivate(QHostAddress(ip).toIPv4Address())) continue;
+#else
+                    continue;
+#endif
+                }
+                found = true;
+            }
+            kept.append(line);
+        }
+        sdp = kept.join("\r\n");
+        return found;
+    }
+    bool validCode(QByteArray &value, const QString &type, const QHostAddress &address) {
+        const QByteArray prefix("crux-visit-1.");
+        if (value.size() > maxCode || !value.startsWith(prefix)) return false;
+        const auto payload = value.sliced(prefix.size());
+        const auto raw = QByteArray::fromBase64(payload, QByteArray::AbortOnBase64DecodingErrors);
+        if (raw.isEmpty() || raw.toBase64() != payload) return false;
+        auto data = QJsonDocument::fromJson(raw).object();
+        const auto deadline = data.value("until").toInteger();
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        if (data.value("type") != type || !data.value("sdp").isString() ||
+            data.contains("meeting") || data.contains("contact") ||
+            deadline <= now || deadline > now + 360000)
+            return false;
+        auto sdp = data.value("sdp").toString();
+        if (!filterCandidates(sdp, address)) return false;
+        if (sdp != data.value("sdp").toString()) {
+            data.insert("sdp", sdp);
+            value = prefix + QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64();
+            if (value.size() > maxCode) return false;
+        }
+        until = qMin(until, deadline);
+        return true;
+    }
+    void readPeer() {
+        auto *s = wire;
+        if (!s || !s->isEncrypted()) return;
+        if (expired() || s->bytesAvailable() > maxCode + 1 ||
+            s->sslConfiguration().nextNegotiatedProtocol() != protocol)
+            return reset();
+        if (!s->canReadLine()) return;
+        auto line = s->readLine().chopped(1);
+        if (s->bytesAvailable()) return reset();
+        if (state == Joining && validCode(line, "offer", s->peerAddress())) {
+            state = Answering;
+            arm();
+            finish(200, {{"code", QString::fromLatin1(line)}});
+        } else if (state == Offering && validCode(line, "answer", s->peerAddress())) {
+            code = line;
+            state = Ready;
+            arm();
+            wire = nullptr;
+            s->disconnect(this);
+            connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            QTimer::singleShot(3000, s, &QObject::deleteLater);
+            s->write("ok\n");
+            s->disconnectFromHost();
+        } else if (state == Confirming && line == "ok") {
+            finish(200);
+            reset();
+        } else reset();
+    }
+    QSslSocket *openWire() {
+        auto *s = wire = new QSslSocket(this);
+        s->setProxy(QNetworkProxy::NoProxy);
+        s->setReadBufferSize(maxCode + 2);
+        s->setSslConfiguration(config);
+        arm(7000);
+        connect(s, &QSslSocket::encrypted, this, [this, s] {
+            if (s != wire) return;
+            if (expired() || s->sslConfiguration().nextNegotiatedProtocol() != protocol)
+                return reset();
+            if (state == Offering) {
+                arm();
+                s->write(code + '\n');
+                code.clear();
+            }
+            readPeer();
+        });
+        connect(s, &QSslSocket::readyRead, this, [this, s] { if (s == wire) readPeer(); });
+        connect(s, &QSslSocket::disconnected, this, [this, s] { if (s == wire) reset(); });
+        connect(s, &QSslSocket::errorOccurred, this, [this, s] { if (s == wire) reset(); });
+        return s;
+    }
+    void incomingConnection(qintptr fd) override {
+        close();
+        state = Offering;
+        auto *s = openWire();
+        if (!s->setSocketDescriptor(fd) || expired() || localAddress(s->peerAddress()) != s->localAddress())
+            return reset();
+        s->startServerEncryption();
+    }
+    void awaitReply(QTcpSocket *s) {
+        waiting = s;
+        connect(s, &QTcpSocket::disconnected, this, [this, s] { if (waiting == s) reset(); });
+    }
+    void familyRequest(QTcpSocket *s, const QJsonObject &data, bool host) {
+        if (data.size() != (host ? 3 : 2) + int(data.contains("discovery") || data.contains("relay")) ||
+            !meeting.matches(data)) return respond(s, 403);
+        discovery = data.contains("discovery");
+        relayOnly = data.contains("relay");
+        auto offer = data.value("code").toString().toLatin1();
+        if (host && !validCode(offer, "offer", {})) return respond(s, 400);
+        state = FamilyConnecting;
+        awaitReply(s);
+        arm(85000);
+        meeting.start(host, offer, [this, host](std::optional<QByteArray> result) {
+            if (expired() || !result || !validCode(*result, host ? "answer" : "offer", {}))
+                return reset();
+            finish(200, {{"code", QString::fromLatin1(*result)}});
+            if (host) return reset();
+            state = FamilyAnswering;
+            arm(40000);
+        });
+    }
+    void request(QTcpSocket *s, const QJsonObject &data) {
+        const auto action = data.value("action").toString();
+        if (state != Idle && expired()) reset();
+        if (action == "stop" && data.size() == 1) {
+            reset();
+            return respond(s, 200);
+        }
+        if (action == "poll" && data.size() == 1) {
+            if (state == Listening || state == Offering) return respond(s, 200);
+            if (state != Ready) return respond(s, 409);
+            respond(s, 200, {{"code", QString::fromLatin1(code)}});
+            return reset();
+        }
+        if (action == "reply" && data.size() == 2) {
+            auto reply = data.value("code").toString().toLatin1();
+            if (state != Answering || !validCode(reply, "answer", wire->localAddress())) return respond(s, 409);
+            state = Confirming;
+            awaitReply(s);
+            arm(7000);
+            wire->write(reply + '\n');
+            return;
+        }
+        if (action == "family-reply" && data.size() == 2) {
+            auto answer = data.value("code").toString().toLatin1();
+            if (state != FamilyAnswering || !validCode(answer, "answer", {}))
+                return respond(s, 409);
+            state = FamilyConnecting;
+            awaitReply(s);
+            arm(15000);
+            meeting.answer(answer, [this](std::optional<QByteArray> result) {
+                if (result && result->isEmpty() && !expired()) finish(200);
+                reset();
+            });
+            return;
+        }
+        if (state != Idle) return respond(s, 409);
+        if (action == "options" && data.size() == 1)
+            return respond(s, 200, meeting.options());
+        if (action == "local" && data.size() == 1) {
+            const auto here = localAddress();
+            if (here.isNull()) return respond(s, 503);
+            return respond(s, 200, {{"address", here.toString()}});
+        }
+        expiry = QDeadlineTimer(300000);
+        until = QDateTime::currentMSecsSinceEpoch() + 300000;
+        if (action == "family-host" || action == "family-join")
+            return familyRequest(s, data, action == "family-host");
+        config = QSslConfiguration::defaultConfiguration();
+        config.setProtocol(QSsl::TlsV1_3);
+        config.setPeerVerifyMode(QSslSocket::VerifyNone);
+        config.setAllowedNextProtocols({protocol});
+        if (action == "host" && data.size() == 2) {
+            auto offer = data.value("code").toString().toLatin1();
+            const auto here = localAddress();
+            if (here.isNull()) return respond(s, 503);
+            if (!validCode(offer, "offer", here)) return respond(s, 400);
+            if (!identity(config)) return respond(s, 503);
+            for (int i = 0; i < 12; ++i) {
+                const auto port = QRandomGenerator::system()->bounded(49152, 65536);
+                if (!listen(here, quint16(port))) continue;
+                state = Listening;
+                code = offer;
+                arm();
+                return respond(s, 200, {{"address", here.toString()}, {"port", port}});
+            }
+            return respond(s, 503);
+        }
+        if (action == "join" && data.size() == 3) {
+            const auto target = data.value("address").toString();
+            const auto port = data.value("port").toInt();
+            QHostAddress peer;
+            if (!peer.setAddress(target) || peer.protocol() != QAbstractSocket::IPv4Protocol ||
+                peer.toString() != target || port < 49152 || port > 65535)
+                return respond(s, 400);
+            const auto here = localAddress(peer);
+            if (here.isNull()) return respond(s, 400);
+            state = Joining;
+            awaitReply(s);
+            auto *socket = openWire();
+            if (!socket->bind(here)) return reset();
+            socket->connectToHostEncrypted(target, quint16(port));
+            return;
+        }
+        respond(s, 400);
+    }
+public:
+    TvExchange() {
+        setProxy(QNetworkProxy::NoProxy);
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+        connect(&timer, &QTimer::timeout, this, [this] { reset(); });
+    }
+    ~TvExchange() override { reset(); }
+    // Called by the local static server after headers arrive. Partial POSTs
+    // stay buffered until the complete body is present. No cross-origin API.
+    bool handle(QTcpSocket *s, const QByteArray &host) {
+        if (s->property("tvProcessed").toBool()) return true;
+        const auto bytes = s->peek(8192 + maxBody + 1);
+        if (!bytes.startsWith("POST ")) return false;
+        const auto end = bytes.indexOf("\r\n\r\n");
+        if (end < 0 && bytes.size() <= 8192) return true;
+        auto deny = [s] { respond(s, 400); return true; };
+        if (end < 0 || end > 8192 || !s->peerAddress().isLoopback()) return deny();
+        const auto lines = bytes.left(end + 2).split('\n');
+        if (lines.first() != "POST /exchange HTTP/1.1\r") return deny();
+        QMap<QByteArray, QByteArray> headers;
+        for (const auto &line : lines.sliced(1, lines.size() - 2)) {
+            const auto split = line.indexOf(':');
+            if (split < 1 || !line.endsWith('\r') || line.count('\r') != 1) return deny();
+            const auto key = line.left(split).toLower();
+            if (key.trimmed() != key || headers.contains(key)) return deny();
+            headers[key] = line.sliced(split + 1).trimmed();
+        }
+        const auto length = headers.value("content-length");
+        const auto size = length.toInt();
+        if (headers.value("origin") != "http://" + host || headers.value("host") != host ||
+            headers.value("content-type").toLower() != "application/json" ||
+            headers.contains("transfer-encoding") || headers.contains("content-encoding") ||
+            size < 1 || size > maxBody || QByteArray::number(size) != length || bytes.size() > end + 4 + size)
+            return deny();
+        if (bytes.size() < end + 4 + size) return true;
+        s->setProperty("tvProcessed", true);
+        s->readAll();
+        request(s, QJsonDocument::fromJson(bytes.sliced(end + 4)).object());
+        return true;
+    }
+};

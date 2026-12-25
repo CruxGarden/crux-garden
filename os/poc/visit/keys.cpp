@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QTimer>
 #include <QTest>
 #include <QWindow>
@@ -18,9 +19,15 @@ static void exercise() {
         if (review->property("allow").toBool() || ++step > 4)
             qFatal("Unexpected approval");
         qInfo("Review %d", step);
-        if (step > 1)
-            QTest::keyClick(window, Qt::Key_Right);
-        QTest::keyClick(window, Qt::Key_Return);
+        // The key that opened the page action may still be held down.
+        for (auto code : {Qt::Key_Right, Qt::Key_Select, Qt::Key_Return}) {
+            QKeyEvent repeat(QEvent::KeyPress, code, Qt::NoModifier, {}, true);
+            QCoreApplication::sendEvent(window, &repeat);
+        }
+        if (!review->property("visible").toBool() || review->property("allow").toBool())
+            qFatal("Held input changed review");
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, step == 1 ? Qt::Key_Back : Qt::Key_Select);
     });
     timer->start(150);
 }

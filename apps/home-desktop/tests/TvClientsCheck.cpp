@@ -1,6 +1,7 @@
 #include "../garden-view/TvClients.h"
 #include "../garden-view/TvApproval.h"
 #include "../garden-view/TvSession.h"
+#include "../garden-view/TvCall.h"
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QFile>
@@ -135,6 +136,20 @@ int main(int argc,char **argv) {
         input.insert(key,"fixture");
     const auto env=TvSession::environment(input);
     if (env.keys().size()!=2 || env.value("WAYLAND_DISPLAY")!="fixture" || env.value("PATH")!="/usr/bin:/bin") return 41;
+    // A call uses only the installed client. Never forward private session
+    // values, arguments, user-controlled Qt flags or an executable override.
+    for (const auto *key:{"QTWEBENGINE_CHROMIUM_FLAGS","QTWEBENGINE_DISABLE_SANDBOX",
+                          "CRUX_API_TOKEN","HOME_RUNTIME","LD_LIBRARY_PATH","PATH","DISPLAY"})
+        input.insert(key,"private");
+    QProcess call;
+    call.setArguments({"secret"});
+    TvCall::prepare(call,input);
+    const auto clean=call.processEnvironment();
+    if (clean.keys().size()!=5 || clean.value("WAYLAND_DISPLAY")!="fixture" ||
+        clean.value("QT_QPA_PLATFORM")!="wayland" || clean.value("XDG_SESSION_TYPE")!="wayland" ||
+        clean.value("CRUX_OS_SESSION")!="1" || clean.value("PATH")!="/usr/bin:/bin" ||
+        call.program()!="/usr/libexec/crux-home/crux-tv-call" ||
+        !call.arguments().isEmpty() || call.workingDirectory()!="/usr/libexec/crux-home") return 45;
     for (const auto mode:{"--child-ok","--child-error","--missing"}) {
         QProcess child;
         int completions=0;

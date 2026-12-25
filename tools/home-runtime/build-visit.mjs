@@ -1,13 +1,17 @@
-// Test only. Use the checked Home kit for the same font and mark.
+// Isolated TV entry points. The device uses only the call UI.
 import { build } from 'esbuild';
 import { copyFileSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-const [kit, out] = process.argv.slice(2);
+const [kit, out, mode] = process.argv.slice(2);
+if (mode !== undefined && mode !== '--tv-call') throw Error('Unknown TV build');
+const calls = mode === '--tv-call';
 await build({
   define: { __TV_PROBE__: 'true' },
   external: ['/*.ttf', '/mark.png'],
   loader: { '.frag': 'text' },
-  entryPoints: ['apps/home-web/src/visit-tv.tsx'],
+  entryPoints: [
+    calls ? 'apps/home-web/src/tv-call.tsx' : 'apps/home-web/src/visit-tv.tsx',
+  ],
   bundle: true,
   jsx: 'automatic',
   minify: true,
@@ -35,4 +39,4 @@ if (
     readFileSync(join(out, 'visit.js'), 'utf8'),
   )
 )
-  throw Error('Unexpected personal Home feature in the isolated TV probe');
+  throw Error('Unexpected personal Home feature in the isolated TV bundle');

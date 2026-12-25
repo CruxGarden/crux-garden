@@ -195,9 +195,11 @@ export class GardenPeer {
     private contacts?: ContactSession,
     private directOnly = false,
     private discovery = '',
+    private relayOnly = false,
   ) {
     this.emit = emit;
     if ((directOnly && relay) || (!directOnly && discovery)) throw Error();
+    if (relayOnly && !relay) throw Error();
     this.requestedRelay = !!relay;
     // ICE checks direct paths and, only when opted in locally, a family relay.
     // Never import relay addresses or credentials from someone else's code.
@@ -207,6 +209,7 @@ export class GardenPeer {
         : relay
           ? [relay]
           : [],
+      ...(relayOnly ? { iceTransportPolicy: 'relay' as const } : {}),
       bundlePolicy: 'max-bundle',
     });
     this.text = this.pc.createDataChannel('messages', {
@@ -355,6 +358,14 @@ export class GardenPeer {
         'The other Home offered a relay. Choose Direct only on both Homes and exchange new codes.',
       );
       throw Error();
+    }
+    if (this.relayOnly) {
+      const candidates = remote.description.sdp!.match(/^a=candidate:.*$/gim);
+      if (
+        !candidates?.length ||
+        candidates.some((line) => !/\btyp\s+relay\b/i.test(line))
+      )
+        throw Error();
     }
     // A late answer must not restart the invitation's five-minute clock.
     if (remote.until < this.expires) this.setDeadline(remote.until);

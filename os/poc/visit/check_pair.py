@@ -1,0 +1,137 @@
+"""Two offscreen, simulated TVs. Run check_pair.py /path/to/check-tv-pair /path/to/tv-call."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+
+class TV:
+    def __init__(self, binary, assets):
+        self.state = {}
+        self.review = False
+        self.approvals = 0
+        self.proc = subprocess.Popen(
+            [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
+                     QT_FORCE_STDERR_LOGGING='1', QT_LOGGING_RULES='*.info=true'))
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for line in self.proc.stderr:
+            if 'PAIR-STATE ' in line:
+                self.state = json.loads(line.split('PAIR-STATE ', 1)[1])
+            elif line.strip() == 'Review':
+                self.review = True
+            elif 'Visit decision allow' in line:
+                self.approvals += 1
+                self.review = False
+
+    def close(self):
+        self.proc.stdin.close()
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            self.proc.wait(timeout=5)
+
+    def key(self, key):
+        self.proc.stdin.write(key)
+        self.proc.stdin.flush()
+
+    def wait(self, condition, operation):
+        deadline = time.monotonic() + 35
+        while not condition(self.state):
+            if self.proc.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError(f'TV stopped or timed out during {operation}')
+            time.sleep(0.035)
+
+    def press(self, label):
+        self.wait(lambda d: label in d.get('buttons', []), 'waiting for a button')
+        for _ in range(22):
+            focused = self.state.get('focus')
+            if focused == label:
+                self.key('o')
+                return
+            self.key('r')
+            self.wait(lambda d: d.get('focus') != focused, 'remote navigation')
+        raise RuntimeError('Could not focus a TV control')
+
+    def approve(self):
+        self.wait(lambda d: self.review, 'native permission prompt')
+        approvals = self.approvals
+        self.key('y')
+        self.wait(lambda d: self.approvals == approvals + 1, 'fresh media approval')
+
+    def back(self):
+        self.key('x')
+        if self.proc.wait(timeout=5) != 0:
+            raise RuntimeError('Back did not exit the call window cleanly')
+
+
+def run(a, b):
+    a.press('Host a visit')
+    a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
+    b.press('Join a visit')
+    for tv in (a, b):
+        tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket')
+    code = a.state['code']
+    for i, digit in enumerate(code):
+        b.press(digit)
+        # Wait until the keypad has processed this digit, including repeats.
+        b.wait(lambda d: d.get('entered') == code[:i + 1], 'processing keypad input')
+    b.press('Connect')
+    for tv in (a, b):
+        tv.wait(lambda d: re.fullmatch(r'[0-9]{4} [0-9]{4}', d.get('numbers', '')), 'comparison')
+    if a.state['numbers'] != b.state['numbers']:
+        raise RuntimeError('Comparison failed')
+    for tv in (a, b):
+        tv.press('Numbers match')
+    a.press('Video call')
+    b.press('Decline')
+    for tv in (a, b):
+        tv.wait(lambda d: 'Call declined.' in d['text'], 'decline')
+        if tv.state['captures'] or tv.approvals:
+            raise RuntimeError('Unexpected capture before answer')
+    b.press('Video call')
+    a.press('Answer with video')
+    for tv in (a, b):
+        tv.approve()
+    for tv in (a, b):
+        tv.wait(lambda d: 'Video call connected' in d['text'] and d['live'] == 2 and d['video'],
+                'two-way video')
+    a.press('Mute')
+    a.wait(lambda d: 'Muted' in d['text'], 'mute')
+    b.press('End call')
+    for tv in (a, b):
+        tv.wait(lambda d: d['live'] == 0, 'capture stop')
+    a.press('Audio call')
+    b.press('Accept')
+    for tv in (a, b):
+        tv.approve()
+    for tv in (a, b):
+        tv.wait(lambda d: 'Audio call connected' in d['text'] and d['live'] == 1, 'audio')
+    a.back()
+    b.wait(lambda d: d['live'] == 0, 'capture stop on remote exit')
+    b.back()
+
+
+if __name__ == '__main__':
+    binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
+    if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
+        sys.exit('Requires the synthetic pair driver outside the Home session')
+    with tempfile.TemporaryDirectory() as scratch, contextlib.ExitStack() as cleanup:
+        assets = Path(scratch)
+        for name in ('visit.html', 'visit.css', 'face.ttf'):
+            shutil.copyfile(original / name, assets / name)
+        probe = Path(__file__).with_name('pair-probe.js').read_bytes()
+        (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
+        a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
+        a.wait(lambda d: bool(d.get('buttons')), 'first TV startup')
+        b = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
+        run(a, b)
+    print('PASS: two TV windows, code, comparison, decline, video, mute, audio, fresh approvals and Back')

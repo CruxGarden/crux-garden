@@ -50,6 +50,18 @@ If a camera disconnects during video and both Homes support switching to audio, 
 
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
 
+### Call from TV
+
+On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each TV. Leave **Link to computer** for visits that use your saved contacts or groups.
+
+1. On both TVs open **Apps → Visit family → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
+2. For two different homes, use **Another home** instead. This appears only after [family setup](../../os/poc/visit/README.md#another-home). Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
+3. Compare the new eight digits in person or over a separate call with someone you recognize. Only choose **Numbers match** on both screens if all eight agree. Otherwise leave.
+4. Either person can now choose **Audio call** or **Video call**. The other TV rings in the open visit. Decline is selected initially. You can answer video with **Audio only**. Each TV then asks about its own microphone or camera. Move right from **Cancel** to **Allow once** and press OK to share.
+5. **Mute** silences your microphone. **End call** stops capture and leaves both TVs available for a callback. **Back** during the call leaves the visit. Back during a device prompt cancels that prompt.
+
+This mode has no access to your private conversations or files. Closing the visit stops incoming calls. For a saved person or group, keep using the linked computer steps below.
+
 ### Focus on a call
 
 In a one-to-one call on your personal Home browser, choose **Focus call**. The call fills the window. Check your microphone and camera status at the top. Use the arrow keys and Enter or a controller to mute, pause video, switch to audio or hang up. Choose **Show visit** to return to messages while you keep talking.
@@ -103,7 +115,7 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 Use a Crux Garden OS TV on the same private network as your computer. Each household still needs a computer. The TV shows a request, without the group name, contact list, aliases or chat.
 
 1. On your computer, open **Visit → Groups** and choose **Visit from TV** under the group you want. Select **Use a Crux Garden TV**.
-2. Choose your computer’s local address. On the TV, open **Apps → Visit family**, enter the address, then type the TV’s eight digits on the computer. Choose **Allow this TV once**. You can also [use a recent TV](#use-a-recent-tv-once).
+2. Choose your computer’s local address. On the TV, open **Apps → Visit family**, choose **Link to computer** if offered, enter the address, then type the TV’s eight digits on the computer. Choose **Allow this TV once**. You can also [use a recent TV](#use-a-recent-tv-once).
 3. On the TV choose **Ask to visit** within a minute. This asks the person at the computer. Nobody outside your household has been contacted.
 4. On the computer check the group name. To use this TV again in direct chat, select **Keep this TV linked through group review**. Choose **Review requested group**, then [review the names](#review-a-group-together) and [enter chat](#chat-as-a-group) together.
 5. If you kept the link, you have two minutes from opening review to choose **Allow linked TV group request** in direct chat. On the TV, [request audio or video](#request-a-direct-group-call-from-the-tv). Approve the call on the computer.
@@ -343,7 +355,7 @@ If the service goes away before the group agrees, Home stops the call. If chat s
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
 
 1. In group chat on your computer, choose **Set up TV before call**. If you’re already connected to a call, choose **Use a Crux Garden TV**. Select your local address and keep the page visible.
-2. On the TV, open **Apps → Visit family** and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
+2. On the TV, open **Apps → Visit family**, choose **Link to computer** if offered and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
 3. Start or join the call on your computer, or [ask from the TV](#request-a-direct-group-call-from-the-tv). Once everyone connects, choose **Allow this TV once** for a new setup or **Allow linked TV controls** if you kept the link. Declining or ending the call clears setup.
 4. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
 5. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.

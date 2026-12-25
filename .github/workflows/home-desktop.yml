@@ -114,6 +114,10 @@ jobs:
           export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
           node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"
           node --test tools/home-runtime/peer-tv.test.cjs
+          CG_TV_VISIT="$RUNNER_TEMP/tv-call"
+          node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT" --tv-call
+          (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$RUNNER_TEMP/tv-relay" ./cmd/family-relay)
+          CG_TV_RELAY_BIN="$RUNNER_TEMP/tv-relay" node --test tools/home-runtime/peer-tv-call.test.cjs
           tools/home-runtime/check-visit-relay
           tools/home-runtime/check-family-relay
           tools/home-runtime/check-visit-networks

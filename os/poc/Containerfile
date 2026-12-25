@@ -16,6 +16,9 @@ RUN set -eu; \
   sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Crux Garden OS (Home POC)"/;s/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="crux-garden"/' /usr/lib/os-release; \
   test -x /usr/libexec/crux-home/crux-tv-focus; \
   test -s /usr/libexec/crux-home/licenses/LICENSE.wlr-protocols; \
+  test -x /usr/libexec/crux-home/crux-tv-call; \
+  if /usr/libexec/crux-home/crux-tv-call; then exit 1; else test "$?" = 2; fi; \
+  for asset in visit.html visit.css visit.js face.ttf; do test -s "/usr/libexec/crux-home/tv-call/$asset"; done; \
   test -x /usr/libexec/crux-home/gyro; \
   for tool in bootc curl openssl passwd sudo useradd id sync install mv touch systemctl pgrep; do \
     command -v "$tool" >/dev/null || { echo "Missing system command $tool" >&2; exit 1; }; \

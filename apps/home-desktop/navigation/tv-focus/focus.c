@@ -17,7 +17,7 @@ struct window {
     struct wl_list link;
     Handle *handle;
     bool home, active;
-    bool next_home, next_active;
+    bool next_home, next_active, next_call;
 };
 
 static struct {
@@ -36,6 +36,7 @@ static void app_id(void *data, Handle *handle, const char *id) {
     (void)handle;
     struct window *window = data;
     window->next_home = strcmp(id, "garden.crux.Home") == 0;
+    window->next_call = strcmp(id, "garden.crux.TVCall") == 0;
 }
 
 static void state(void *data, Handle *handle, struct wl_array *states) {
@@ -62,7 +63,10 @@ static void done(void *data, Handle *handle) {
     window->active = window->next_active;
     if (window->active) {
         session.focused = window;
-        if (session.home && window != session.home) session.previous = window;
+        // A transient call window exits on focus loss. Keep the game as
+        // the Resume target when a visitor returns to Home and takes a call.
+        if (session.home && window != session.home && !window->next_call)
+            session.previous = window;
     } else if (session.focused == window) {
         session.focused = NULL;
     }

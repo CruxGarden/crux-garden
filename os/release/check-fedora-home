@@ -36,7 +36,7 @@ cp apps/home-desktop/garden-view/{TvApproval,TvClients,HeroicLibrary,SteamLibrar
 cat > "$work/sdk/Containerfile" <<EOF
 FROM $base
 RUN dnf -y install --setopt=install_weak_deps=False \
-    diffutils findutils python3 qt6-qtbase-devel qt6-qtdeclarative-devel \
+    diffutils findutils python3 qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwebengine-devel openssl-devel \
     wayland-devel wayland-protocols-devel cage xorg-x11-server-Xwayland libxcb-devel pkgconf-pkg-config rpm \
     qt6-qtwayland-devel qt6-qtsvg qt6-qtmultimedia-devel qt6-qtshadertools-devel \
     qt6-qttools-devel speexdsp-devel poppler-utils ffmpeg-free woff2-tools nodejs22 \
@@ -81,6 +81,8 @@ cat > "$work/test/Containerfile" <<EOF
 FROM $deps
 COPY payload/ /
 COPY session /usr/libexec/crux-home/session
+# Check dynamic linking and refusal outside the TV seat, without devices.
+RUN if /usr/libexec/crux-home/crux-tv-call; then exit 1; else test "\$?" = 2; fi
 RUN chmod 0755 /usr/libexec/crux-home/session && \
     systemd-tmpfiles --create --prefix=/var/lib/greetd /usr/lib/tmpfiles.d/crux-os.conf
 EOF

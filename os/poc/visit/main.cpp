@@ -1,4 +1,10 @@
-// Standalone Fedora test client. No Home profile, credentials, or IPC.
+// A separate process and origin. Never expose the Home API, profile or session.
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QKeyEvent>
+#include <QTimer>
+#include <QWindow>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -8,29 +14,87 @@
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include "../../../apps/home-desktop/navigation/LinuxGamepad.h"
 
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+#include "TvExchange.h"
+#include "RelayTicket.h"
+#endif
+#ifdef VISIT_DEVICE
+#include <sys/prctl.h>
+#include <signal.h>
+#include <unistd.h>
+#endif
+
+// Some remotes report Select and Back instead of Enter and Escape. Never let
+// a held key move from the page to a new microphone or camera confirmation.
+class RemoteKeys final : public QObject {
+    bool eventFilter(QObject *target, QEvent *event) override {
+        if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease)
+            return false;
+        auto *key = static_cast<QKeyEvent *>(event);
+        switch (key->key()) {
+        case Qt::Key_Back:
+        case Qt::Key_Select: {
+            if (!key->isAutoRepeat()) {
+                const int code = key->key() == Qt::Key_Select ? Qt::Key_Return : Qt::Key_Escape;
+                QKeyEvent mapped(event->type(), code, Qt::NoModifier);
+                QCoreApplication::sendEvent(target, &mapped);
+            }
+            return true;
+        }
+        case Qt::Key_Enter:
+        case Qt::Key_Return:
+        case Qt::Key_Escape:
+        case Qt::Key_Space:
+        case Qt::Key_Left:
+        case Qt::Key_Right:
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+            return key->isAutoRepeat();
+        default:
+            return false;
+        }
+    }
+};
+
 int main(int argc, char **argv) {
+    if (qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX"))
+        return 2;
+#ifdef VISIT_DEVICE
+    const auto parent = getppid();
+    if (argc != 1 || getuid() == 0 || qgetenv("CRUX_OS_SESSION") != "1" ||
+        qgetenv("QT_QPA_PLATFORM") != "wayland" ||
+        qEnvironmentVariableIsSet("QTWEBENGINE_CHROMIUM_FLAGS") ||
+        qEnvironmentVariableIsSet("QTWEBENGINE_REMOTE_DEBUGGING") ||
+        parent <= 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
+        return 2;
+    const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
+#else
     if (argc != 2 || argv[1][0] != '/') {
         qCritical("Usage: crux-visit /absolute/path/to/test-assets");
         return 2;
     }
-    if (qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
-        qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX")) {
+    if (qEnvironmentVariableIsSet("CRUX_OS_SESSION")) {
         qCritical("Run only in an isolated sandboxed test session.");
         return 2;
     }
+    const QDir assets(QString::fromLocal8Bit(argv[1]));
+    // Only the standalone probe permits test inputs and simulated capture.
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream");
+#endif
     QTemporaryDir scratch;
     if (!scratch.isValid())
         return 2;
-    for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"})
+    for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"})
         qputenv(key, QFile::encodeName(scratch.path()));
-    // The probe never needs an actual camera or microphone.
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream");
+
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
+#ifdef VISIT_DEVICE
+    QGuiApplication::setDesktopFileName(QStringLiteral("garden.crux.TVCall"));
+#endif
 
     // A secure context for getUserMedia, independent of the Home HTTP server.
-    // Snapshot four static files only. No directory serving or write endpoints.
-    const QDir assets(QString::fromLocal8Bit(argv[1]));
+    // Snapshot four static files only. Never serve arbitrary local paths.
     const QMap<QByteArray, QByteArray> types = {{"visit.html", "text/html; charset=utf-8"},
                                                 {"visit.css", "text/css"},
                                                 {"visit.js", "text/javascript"},
@@ -39,7 +103,7 @@ int main(int argc, char **argv) {
     for (auto it = types.begin(); it != types.end(); ++it) {
         QFile file(assets.filePath(QString::fromLatin1(it.key())));
         const QFileInfo info(file);
-        if (!info.isFile() || info.isSymLink() || info.size() > 8 * 1024 * 1024 ||
+        if (!info.isFile() || info.isSymLink() || info.size() <= 0 || info.size() > 8 * 1024 * 1024 ||
             !file.open(QIODevice::ReadOnly)) {
             qCritical("Missing or invalid asset: %s", it.key().constData());
             return 2;
@@ -48,24 +112,44 @@ int main(int argc, char **argv) {
             "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n"
             "X-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; "
             "script-src 'self'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; "
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+            "connect-src 'self'; "
+#endif
             "base-uri 'none'; form-action 'none'\r\nContent-Type: " +
             it.value() + "\r\n\r\n" + file.readAll();
     }
     replies["/"] = replies["/visit.html"];
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+    if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
+        return 2;
+    TvExchange exchange;
+#endif
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost))
         return 2;
     const QByteArray host = "127.0.0.1:" + QByteArray::number(server.serverPort());
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
         auto socket = server.nextPendingConnection();
-        socket->setReadBufferSize(8192);
+        socket->setReadBufferSize(80 * 1024);
         QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-        QTimer::singleShot(3000, socket, &QTcpSocket::abort);
-        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+        auto *deadline = new QTimer(socket);
+        deadline->setSingleShot(true);
+        QObject::connect(deadline, &QTimer::timeout, socket, &QTcpSocket::abort);
+        deadline->start(15000);
+        QObject::connect(socket, &QTcpSocket::readyRead, socket, [&, socket, deadline] {
             auto head = socket->peek(8192);
             if (!head.contains("\r\n\r\n"))
                 return;
             const auto line = head.left(head.indexOf("\r\n")).split(' ');
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+            if (line.first() == "POST" && exchange.handle(socket, host)) {
+                // Only complete, validated requests can keep the socket open
+                // while waiting for a family meeting. Never extend it twice.
+                if (deadline->interval() == 15000 && socket->property("tvProcessed").toBool())
+                    deadline->start(90000);
+                return;
+            }
+#endif
             if (line.size() == 3 && line.first() == "GET" && line.last() == "HTTP/1.1" &&
                 head.contains("\r\nHost: " + host + "\r\n") && replies.contains(line[1]))
                 socket->write(replies.value(line[1]));
@@ -75,18 +159,33 @@ int main(int argc, char **argv) {
         });
     });
 
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+    RelayTicket relayTicket;
+#endif
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("visitOrigin", QString::fromLatin1("http://" + host));
+#if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
+    engine.rootContext()->setContextProperty("relayTicket", &relayTicket);
+#endif
+#ifdef VISIT_DEVICE
+    engine.rootContext()->setContextProperty("simulatedCapture", false);
+#else
+    engine.rootContext()->setContextProperty("simulatedCapture", true);
+#endif
     engine.load(QUrl("qrc:/Visit.qml"));
     if (engine.rootObjects().isEmpty())
         return 2;
     auto window = qobject_cast<QWindow *>(engine.rootObjects().first());
     if (!window)
         return 2;
+    RemoteKeys remote;
+    window->installEventFilter(&remote);
+#ifdef Q_OS_LINUX
     HomePad::Reader pads(window, [](bool foreground) {
         if (foreground)
             QCoreApplication::quit();
         return foreground;
     });
+#endif
     return app.exec();
 }

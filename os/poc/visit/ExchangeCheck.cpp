@@ -1,0 +1,154 @@
+// Test-only loopback substitute. Never link into the TV helper.
+#define TV_EXCHANGE_LOOPBACK_TEST
+#include "TvExchange.h"
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <cstdio>
+
+#define CHECK(cond) do { if (!(cond)) qFatal("exchange check failed at line %d", __LINE__); } while (false)
+
+struct Fixture {
+    TvExchange exchange;
+    QTcpServer server;
+    QByteArray host;
+    Fixture() {
+        server.setProxy(QNetworkProxy::NoProxy);
+        if (!server.listen(QHostAddress::LocalHost)) qFatal("loopback");
+        host = "127.0.0.1:" + QByteArray::number(server.serverPort());
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            auto *s = server.nextPendingConnection();
+            s->setReadBufferSize(80 * 1024);
+            QObject::connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            QTimer::singleShot(90000, s, &QTcpSocket::abort);
+            QObject::connect(s, &QTcpSocket::readyRead, s, [this, s] {
+                if (s->peek(8192).contains("\r\n\r\n") && !exchange.handle(s, host)) s->disconnectFromHost();
+            });
+        });
+    }
+    QJsonObject post(QJsonObject data, int status = 200, QByteArray change = {}) {
+        const auto body = QJsonDocument(data).toJson(QJsonDocument::Compact);
+        QByteArray request = "POST /exchange HTTP/1.1\r\nHost: " + host +
+            "\r\nOrigin: http://" + host + "\r\nContent-Type: application/json\r\nContent-Length: " +
+            QByteArray::number(body.size()) + "\r\n\r\n" + body;
+        if (change == "origin") request.replace("Origin: http://", "Origin: http://other-");
+        if (change == "host") request.replace("Host: ", "Host: other-");
+        if (change == "type") request.replace("application/json", "text/plain");
+        if (change == "duplicate") request.replace("Origin: ", "Origin: null\r\nOrigin: ");
+        QTcpSocket s;
+        s.setProxy(QNetworkProxy::NoProxy);
+        QEventLoop wait;
+        QObject::connect(&s, &QTcpSocket::disconnected, &wait, &QEventLoop::quit);
+        QTimer::singleShot(10000, &wait, &QEventLoop::quit);
+        s.connectToHost(QHostAddress::LocalHost, server.serverPort());
+        if (request.size() > 8192) {
+            // Delay the body suffix to exercise the local HTTP read boundary.
+            s.write(request.left(8192));
+            QTimer::singleShot(20, &s, [&] { s.write(request.sliced(8192)); });
+        } else s.write(request);
+        wait.exec();
+        const auto reply = s.readAll();
+        CHECK(reply.startsWith("HTTP/1.1 " + QByteArray::number(status) + " "));
+        CHECK(reply.contains("Cache-Control: no-store"));
+        const auto result = QJsonDocument::fromJson(reply.sliced(reply.indexOf("\r\n\r\n") + 4));
+        CHECK(result.isObject());
+        return result.object();
+    }
+};
+
+static QString description(const QString &type, int lifetime = 60000,
+                           const QString &host = "127.0.0.1", const QString &extra = {}) {
+    const auto sdp = "v=0\r\ns=" + QString(40960, 'a') + "\r\na=candidate:700 1 udp 1234 " +
+        host + " 54444 typ host generation 0 network-cost 999\r\n" + extra;
+    const QJsonObject data{{"type", type}, {"sdp", sdp},
+                           {"until", QDateTime::currentMSecsSinceEpoch() + lifetime}};
+    return "crux-visit-1." + QString::fromLatin1(QJsonDocument(data).toJson(QJsonDocument::Compact).toBase64());
+}
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
+        qFatal("Qt OpenSSL backend required");
+    Fixture a;
+    if (app.arguments().contains("--serve")) {
+        puts(a.host.constData());
+        fflush(stdout);
+        return app.exec();
+    }
+    QJsonObject config{{"origin", "https://family.example:8443"}, {"token", QString(64, 'a')}};
+    const QJsonObject shown{{"family", "family.example:8443"}};
+    CHECK(tvMeetingOptions(config) == shown);
+    for (auto wrong : {"http://family.example", "https://owner@family.example", "https://bad..example",
+                       "https://family.example/", "https://family.example/meet", "https://family.example:0",
+                       "https://family.example?redirect", "https://family.example#fragment"}) {
+        auto bad = config;
+        bad.insert("origin", wrong);
+        CHECK(tvMeetingOptions(bad).isEmpty());
+    }
+    config.insert("discovery", "stun:family.example:3478");
+    CHECK(tvMeetingOptions(config).value("discovery") == "stun:family.example:3478");
+    for (auto wrong : {"stun:family.example:0", "stun:other.example:3478", "turn:family.example:3478",
+                       "stun:family.example:65536", "stun:family.example:3478/path"}) {
+        config.insert("discovery", wrong);
+        CHECK(tvMeetingOptions(config).isEmpty());
+    }
+    config.remove("discovery");
+    config.insert("token", "short");
+    CHECK(tvMeetingOptions(config).isEmpty());
+    Fixture b;
+    CHECK(a.post({{"action", "options"}}).isEmpty());
+    a.post({{"action", "family-join"}, {"family", "unconfigured.example"}}, 403);
+    const auto offer = description("offer", 60000, "12345678-abcd-1234-9876-1234567890ab.local");
+    const auto answer = description("answer", 60000, "127.0.0.1",
+        "a=candidate:333 1 udp 1234 203.0.113.1 35000 typ host\r\n"
+        "a=candidate:333 1 udp 1234 127.0.0.1 35000 typ relay\r\n"
+        "a=candidate:333 1 tcp 1234 127.0.0.1 35000 typ host\r\n");
+    const QJsonObject local{{"action", "local"}};
+    CHECK(a.post(local)["address"] == "127.0.0.1");
+    const QJsonObject host{{"action", "host"}, {"code", offer}};
+    const QJsonObject reply{{"action", "reply"}, {"code", answer}};
+    const QJsonObject poll{{"action", "poll"}};
+    const QJsonObject stop{{"action", "stop"}};
+    for (auto invalid : {"origin", "host", "type", "duplicate"})
+        a.post(stop, 400, invalid);
+    a.post({{"action", "host"}, {"code", "wrong"}}, 400);
+    a.post({{"action", "host"}, {"code", description("offer", -1)}}, 400);
+    a.post({{"action", "host"}, {"code", answer}}, 400);
+    for (auto invalid : {"example.org", "bad.local", "2001:db8::1", "198.51.100.18"})
+        a.post({{"action", "host"}, {"code", description("offer", 60000, invalid)}}, 400);
+    const auto where = a.post(host);
+    CHECK(where["address"] == "127.0.0.1");
+    CHECK(where["port"].toInt() >= 49152 && where["port"].toInt() <= 65535);
+    QJsonObject join = where;
+    join["action"] = "join";
+    for (auto invalid : {"localhost", "127.1", "192.168.0.2", "127.0.0.2", "::1"})
+        b.post({{"action", "join"}, {"address", invalid}, {"port", where["port"]}}, 400);
+    b.post({{"action", "join"}, {"address", "127.0.0.1"}, {"port", 80}}, 400);
+    a.post(local, 409);
+    a.post(host, 409);
+    CHECK(a.post(poll).isEmpty());
+    CHECK(b.post(join)["code"] == offer);
+    CHECK(a.post(poll).isEmpty());
+    b.post(join, 409);
+    b.post({{"action", "reply"}, {"code", offer}}, 409);
+    CHECK(b.post(reply).isEmpty());
+    const auto cleaned = a.post(poll)["code"].toString();
+    const auto json = QByteArray::fromBase64(cleaned.toLatin1().sliced(13));
+    CHECK(json.contains("a=candidate:700") && !json.contains("a=candidate:333"));
+    a.post(poll, 409);
+    b.post(reply, 409);
+
+    // The invitation cannot be used twice or survive either side leaving.
+    b.post(join, 409);
+    auto second = a.post(host);
+    second["action"] = "join";
+    CHECK(b.post(second)["code"] == offer);
+    a.post(stop);
+    a.post(poll, 409);
+    b.post(reply, 409);
+    b.post(stop);
+    a.post(host);
+    a.post(stop);
+    a.post(poll, 409);
+    puts("TV introduction over loopback TLS, local origin, cancellation and replay checks passed");
+    return 0;
+}

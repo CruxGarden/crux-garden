@@ -45,6 +45,13 @@ with process('Home', './client', 'garden.crux.Home') as (home, probe_home):
                 game('inactive')
                 home('active')
                 probe_game(turn)
+                if turn == 1:
+                    # The transient call cannot displace the running game.
+                    # The next helper event must still be the resumed game.
+                    with process('call', './client', 'garden.crux.TVCall') as (call, _):
+                        home('inactive')
+                        call('active')
+                    home('active')
                 request('resume')
                 event('away')
                 home('inactive')

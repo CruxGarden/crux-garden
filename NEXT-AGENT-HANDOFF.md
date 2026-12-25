@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Call from TV](apps/home-desktop/README.md#call-from-tv).** The device branch now supports a one-to-one call from both remotes with no personal computer open. Use a short join code on one local network. Across networks a family operator must first configure [private introductions](os/poc/visit/README.md#another-home). Each TV chooses its route and approves its own devices. The two screens must be in the visit. Background calls, saved contacts and groups on the TV alone remain open. The public downloads still predate this change.
+
 **December 25 · [Finding an unfinished transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** On the development branch the browser can start in the last recovery folder. If the file size rules it out, choose again on the same offer. Home keeps no file handle between visits. A mismatch during the byte check still ends the offer. Reproduced the premature decline and passed 39 isolated file and recovery tests plus root verification. The picker was simulated. Check folder recall with real browser dialogs. Next focus on TV owner approval and installed group recovery.
 
 **December 25 · [Downloads](https://crux.garden/#downloads).** [Website update](https://github.com/CruxGarden/app/commit/75b7bf108ae2d576f3d8607e5dce20729e5ce925) deployed. The signed OS choice follows the verified preview channel (48 at rollout). The [unsigned test index](https://iso.crux.garden/testing/latest.json) lists Home 0.1.311, USB helper 0.1.49 and both OS images from run 51791949087. All eleven file choices checked in Chromium. No change to signed builds or automatic updates. See [website download selection](os/release/README.md#website-download-selection) for the final publication step.
@@ -2084,6 +2086,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · Two TVs.** [0114](docs/adr/0114-garden-visits.md) covers the call-only helper. A local Release build of two Qt 6.9.3 windows with synthetic devices checked the real key and consent flow, a single-use fixture pass, decline, video frames, mute, audio callback and Back. Five checks with Chromium and the native exchange covered the local network, meeting service, forced relay through the local Go server, route mismatch and redirect rejection. Both ends selected relay candidates in the relayed call. The 21 browser regressions and root verify passed. See [test commands](os/poc/visit/README.md#check-two-tvs). On macOS place the Qt build directory under the user cache, since moc can misresolve /tmp symlinks.
+
+**Next.** Verify both Fedora builds with the new WebEngine dependency. Check two real OS installations with physical controls, sound, echo, camera and return to Home. Then test unrelated networks, invitation expiry and a revoked relay pass. No live services or household devices were used. Keep the existing linked computer route for saved contacts and groups.
 
 **December 25 · [Restart TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** On codex/home-library-integrations, a private owner can retry on the same local address after a timeout or failed comparison. [VisitLink](apps/home-web/src/VisitLink.tsx) waits for the previous listener to stop. The service still checks the interface at every start. The shortcut is confined to the visible setup and grants no controls. [TV keypad](apps/home-desktop/garden-view/VisitLink.qml) offers Change port after failure before comparison and drops a spent port automatically after comparison. Back clears the address.
 

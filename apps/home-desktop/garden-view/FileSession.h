@@ -219,6 +219,9 @@ public:
             if (screen.linked() && !display.available()) screen.cancel();
             else if (screen.linked()) screen.displayChanged(display.stage());
         });
+        screen.permitTV=[this] {
+            return visitTV() && !display.available() && child.state()==QProcess::Running;
+        };
         screen.post=[this](const QJsonObject &packet) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;
             if ((packet.value("action")=="voice" || packet.value("action")=="camera") && child.bytesToWrite()>9600) return false;
@@ -527,6 +530,7 @@ public:
     }
     Q_SIGNAL void backupFolderReady(bool ok,bool restore);
     QObject *visitLink() { return &screen; }
+    bool tvCalling() const { return screen.tvCalling(); }
     bool visitTV() const {
 #if defined(HOME_SERVICE) && defined(HOME_DEVICE) && defined(Q_OS_LINUX)
         return requireProfile && !browserUrl.isEmpty() && !expectedProfile.isEmpty() &&

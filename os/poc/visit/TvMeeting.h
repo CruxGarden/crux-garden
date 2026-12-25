@@ -1,0 +1,178 @@
+#pragma once
+
+#ifndef TV_EXCHANGE_LOOPBACK_TEST
+#include "TvRelay.h"
+#include "TvProvision.h"
+#endif
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QRandomGenerator>
+#include <QRegularExpression>
+#include <functional>
+#include <optional>
+
+// Only the canonical display name and optional discovery address may leave
+// native code. A dedicated token is required even when discovery is off.
+inline QJsonObject tvMeetingOptions(const QJsonObject &config) {
+    const auto origin = config.value("origin").toString();
+    const QUrl url(origin, QUrl::StrictMode);
+    const auto name = url.host(QUrl::EncodeUnicode);
+    static const QRegularExpression hostname(
+        R"(\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z)");
+    static const QRegularExpression token(R"(\A[a-zA-Z0-9_-]{43,128}\z)");
+    if (config.size() != (config.contains("discovery") ? 3 : 2) ||
+        !token.match(config.value("token").toString()).hasMatch() ||
+        !url.isValid() || name.size() > 253 || url.port() == 0 || url.port() == 443 ||
+        !hostname.match(name).hasMatch())
+        return {};
+    const auto family = name + (url.port() < 0 ? QString() : ":" + QString::number(url.port()));
+    if (origin != "https://" + family) return {};
+    QJsonObject result{{"family", family}};
+    if (config.contains("discovery")) {
+        const auto discovery = config.value("discovery").toString();
+        const auto port = discovery.section(':', -1).toUShort();
+        if (!port || discovery != "stun:" + name + ":" + QString::number(port)) return {};
+        result.insert("discovery", discovery);
+    }
+    return result;
+}
+
+// A dedicated, owner-selected family meeting service for exactly two TVs.
+// The browser can select only the provisioned endpoint. It never gets the
+// bearer token, supplies a URL, or asks the service to carry audio or video.
+class TvMeeting final : public QObject {
+    struct Profile {
+        QString origin, family, discovery, relay;
+        QByteArray token;
+    };
+    Profile profile;
+    QNetworkAccessManager http;
+    QNetworkReply *pending = nullptr;
+    QByteArray attempt;
+    bool relayOnly = false;
+    using Result = std::optional<QByteArray>;
+    using Callback = std::function<void(Result)>;
+
+    static Profile load() {
+        Profile p;
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        // No owner file in the standalone loopback test.
+        const auto args = QCoreApplication::arguments();
+        if (args.size() != 3 || args.at(1) != "--serve" || !args.at(2).toUShort()) return {};
+        p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
+        p.origin = "http://" + p.family;
+        p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
+        if (!QRegularExpression(R"(\A[a-zA-Z0-9_-]{43,128}\z)").match(QString::fromLatin1(p.token)).hasMatch())
+            return {};
+        p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
+#else
+        const auto bytes = tvProvision("tv-call.json");
+        const auto config = QJsonDocument::fromJson(bytes).object();
+        const auto options = tvMeetingOptions(config);
+        if (options.isEmpty()) return {};
+        p.origin = config.value("origin").toString();
+        p.token = config.value("token").toString().toLatin1();
+        p.family = options.value("family").toString();
+        p.discovery = options.value("discovery").toString();
+        p.relay = tvRelayAddress();
+#endif
+        return p;
+    }
+    bool current() const {
+        const auto next = load();
+        return !profile.token.isEmpty() && profile.token == next.token &&
+               profile.origin == next.origin && profile.discovery == next.discovery &&
+               (!relayOnly || profile.relay == next.relay);
+    }
+    // Existing /v1/meet exchanges one bounded value each way. Neither the
+    // service nor an old HTTP reply can choose the next address or phase.
+    void post(int side, const QByteArray &phase, const QByteArray &data, Callback done) {
+        if (pending || !current()) return done(std::nullopt);
+        const QByteArray mode = relayOnly ? "relay/" : "direct/";
+        const auto room = QCryptographicHash::hash("crux-tv-pair-1/" + mode + phase + "/" + profile.token +
+                                                  "/" + attempt, QCryptographicHash::Sha256).toHex();
+        const auto body = QJsonDocument(QJsonObject{{"room", QString::fromLatin1(room)}, {"side", side},
+                                                    {"data", QString::fromLatin1(data)}}).toJson(QJsonDocument::Compact);
+        QNetworkRequest request(QUrl(profile.origin + "/v1/meet"));
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+        request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+        request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
+        request.setRawHeader("Content-Type", "application/json");
+        request.setRawHeader("Accept-Encoding", "identity");
+        request.setRawHeader("Authorization", "Bearer " + profile.token);
+        request.setTransferTimeout(50000);
+        auto *reply = pending = http.post(request, body);
+        reply->setReadBufferSize(66001);
+        connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+            if (reply->bytesAvailable() > 66000) reply->abort();
+        });
+        connect(reply, &QNetworkReply::finished, this, [this, reply, done] {
+            if (reply != pending) return;
+            pending = nullptr;
+            reply->deleteLater();
+            if (reply->error() != QNetworkReply::NoError ||
+                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 ||
+                reply->bytesAvailable() > 66000 || !current())
+                return done(std::nullopt);
+            const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("data");
+            if (!data.isString() || data.toString().size() > 65536) return done(std::nullopt);
+            done(data.toString().toLatin1());
+        });
+    }
+public:
+    TvMeeting() { http.setProxy(QNetworkProxy::NoProxy); }
+    QJsonObject options() {
+        profile = load();
+        if (profile.token.isEmpty()) return {};
+        QJsonObject result{{"family", profile.family}};
+        if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);
+        if (!profile.relay.isEmpty()) result.insert("relay", profile.relay);
+        return result;
+    }
+    bool matches(const QJsonObject &data) {
+        relayOnly = data.contains("relay");
+        if (relayOnly && (data.contains("discovery") || profile.relay.isEmpty() ||
+                          data.value("relay").toString() != profile.relay)) return false;
+        return current() && data.value("family").toString() == profile.family &&
+            (!data.contains("discovery") ||
+             (!profile.discovery.isEmpty() && data.value("discovery").toString() == profile.discovery));
+    }
+    void cancel() {
+        if (pending) {
+            auto *old = pending;
+            pending = nullptr;
+            old->abort();
+            old->deleteLater();
+        }
+        attempt.clear();
+        relayOnly = false;
+        profile = {};
+    }
+    void start(bool host, const QByteArray &offer, Callback done) {
+        // A readiness exchange binds both subsequent rooms to fresh random
+        // values from both TVs, even when someone reconnects immediately.
+        const int side = host ? 0 : 1;
+        quint32 words[4];
+        QRandomGenerator::system()->fillRange(words);
+        const auto nonce = QByteArray(reinterpret_cast<const char *>(words), sizeof(words)).toHex();
+        post(side, "ready", nonce, [this, side, nonce, offer, done](Result other) {
+            if (!other || other->size() != 32 || *other == nonce ||
+                QByteArray::fromHex(*other).toHex() != *other) return done(std::nullopt);
+            attempt = side == 0 ? nonce + *other : *other + nonce;
+            post(side, "offer", offer, [this, side, done](Result value) {
+                if (side == 1) return done(value);
+                if (!value || !value->isEmpty()) return done(std::nullopt);
+                post(0, "answer", {}, done);
+            });
+        });
+    }
+    void answer(const QByteArray &code, Callback done) {
+        post(1, "answer", code, done);
+    }
+};

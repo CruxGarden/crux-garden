@@ -28,6 +28,7 @@ int main(int argc,char **argv) {
     CHECK(VisitLinkSession::commonPrefix({entry("127.0.0.1"),entry("169.254.1.5"),
         entry("192.0.2.1"),entry("172.32.0.2"),entry("fd00::123",64)}).isEmpty());
     VisitLinkSession recent;
+    CHECK(!recent.canCallFromTV() && !recent.callFromTV() && !recent.tvCalling());
     QJsonObject sentLink;
     int writes=0;
     recent.post=[&](QJsonObject packet) { ++writes; sentLink=packet; return true; };

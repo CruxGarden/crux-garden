@@ -47,6 +47,12 @@ if [[ $# -gt 0 ]]; then
   if [[ -f sequence ]]; then cmp sequence "$usr/share/crux-os/sequence"; fi
   dest="$usr/libexec/crux-home"
   test -x "$dest/gyro"
+  test -x "$dest/crux-tv-call"
+  test ! -e "$dest/check-visit"
+  for asset in visit.html visit.css visit.js face.ttf; do
+    test -s "$dest/tv-call/$asset"
+    cmp "$1/os/tv-call/$asset" "$dest/tv-call/$asset"
+  done
   cmp usb.py "$dest/usb.py"
   cmp wifi.py "$dest/wifi.py"
   cmp bluetooth.py "$dest/bluetooth.py"

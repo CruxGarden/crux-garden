@@ -4,7 +4,7 @@ type Timer = { id: string; at: number; due: boolean };
 type Deadline = Pick<Timer, 'id' | 'at'>;
 
 // Same short, soft bell as Qt Home. Produce samples only on a confirmed alert.
-function ring(audio: AudioContext) {
+export function ringBell(audio: AudioContext) {
   if (audio.state !== 'running') return;
   const rate = audio.sampleRate;
   const buffer = audio.createBuffer(1, Math.floor(rate * 1.5), rate);
@@ -164,7 +164,7 @@ export function useTimerBell(token: string) {
       )
     ) {
       try {
-        ring(context);
+        ringBell(context);
       } catch {
         stop();
       }

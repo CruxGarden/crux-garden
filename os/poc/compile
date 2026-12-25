@@ -29,6 +29,10 @@ if grep -E 'TypeError:|ReferenceError:' out/navigation.log; then
   echo 'Device navigation reported a QML error' >&2
   exit 1
 fi
+# Build the restricted TV client separately. Home itself has no browser SDK dependency.
+cmake -S os/poc/visit -B out/tv-call -G Ninja -DVISIT_DEVICE=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build out/tv-call --target crux-tv-call -j 2
+cmake --install out/tv-call --prefix "$PWD/payload/usr"
 install -Dm644 os/poc/usb.py "$PWD/payload/usr/libexec/crux-home/usb.py"
 install -Dm644 os/poc/wifi.py "$PWD/payload/usr/libexec/crux-home/wifi.py"
 install -Dm644 os/poc/bluetooth.py "$PWD/payload/usr/libexec/crux-home/bluetooth.py"

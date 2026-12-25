@@ -10,12 +10,12 @@ RUN set -eu; \
   done; \
   dnf -y --setopt=updates.skip_if_unavailable=False --setopt=install_weak_deps=False --exclude='openh264*' \
   --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' install \
-  noopenh264 qt6-qtwebengine-devel qt6-qtdeclarative-devel qt6-qtwayland \
+  noopenh264 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
   cage mesa-dri-drivers gcc-c++ cmake ninja-build && dnf clean all
 WORKDIR /src
 COPY os/poc/visit os/poc/visit
 COPY apps/home-desktop/navigation/LinuxGamepad.h apps/home-desktop/navigation/LinuxGamepad.h
-RUN cmake -S os/poc/visit -B build -G Ninja -DVISIT_CHECK=ON -DCMAKE_BUILD_TYPE=Release \
+RUN cmake -S os/poc/visit -B build -G Ninja -DVISIT_CHECK=ON -DVISIT_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
  && cmake --build build --parallel 2
 USER 1001:1001
 ENTRYPOINT ["bash", "os/poc/visit/check", "/src/build/check-visit", "/assets"]

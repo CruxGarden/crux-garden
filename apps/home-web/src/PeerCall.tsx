@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { ringBell } from './TimerBell';
 import { HomeCallControls } from './HomeCallControls';
 import type { waitForTV, WaitingTV } from './waitingTV';
 import { HomeCallRequest } from './HomeCallRequest';
@@ -119,6 +120,39 @@ export function PeerCall({
   useLayoutEffect(() => {
     if (focused) micButton.current?.focus();
   }, [focused]);
+
+  // Only ring inside an already confirmed, foreground TV visit. A burst
+  // of dial/cancel requests must not keep sounding the bell.
+  const nextBell = useRef(0);
+  const incoming = tv && call?.phase === 'incoming' ? call.attempt : undefined;
+  useEffect(() => {
+    if (!incoming || document.hidden || performance.now() < nextBell.current)
+      return;
+    let audio: AudioContext;
+    try {
+      audio = new AudioContext();
+    } catch {
+      return; // Answer and Decline still work without an audio output.
+    }
+    nextBell.current = performance.now() + 15000;
+    let ended = false;
+    function chime() {
+      if (
+        !ended &&
+        !document.hidden &&
+        current.current?.phase === 'incoming' &&
+        current.current.attempt === incoming
+      )
+        ringBell(audio);
+    }
+    void audio.resume().then(chime, () => {});
+    const repeat = window.setTimeout(chime, 5000);
+    return () => {
+      ended = true;
+      window.clearTimeout(repeat);
+      void audio.close().catch(() => {});
+    };
+  }, [incoming]);
 
   // Keep one synchronous identity across channel events, permission prompts and
   // React renders. A cancelled prompt may resolve during a later call.

@@ -28,10 +28,14 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn("pkgconf-pkg-config", sdk)
                 self.assertIn("rpm", sdk)
                 self.assertIn("speexdsp-devel", sdk)
+                self.assertIn("qt6-qtwebengine-devel", sdk)
+                self.assertIn("openssl-devel", sdk)
         recipe = (release.parent / "poc/Containerfile.deps").read_text()
         runtime = recipe.split("dnf -y install", 1)[1].split(";", 1)[0].split()
         self.assertIn("speexdsp", runtime)
         self.assertNotIn("speexdsp-devel", runtime)
+        self.assertIn("qt6-qtwebengine", runtime)
+        self.assertNotIn("qt6-qtwebengine-devel", runtime)
 
     def test_only_numbered_prereleases(self):
         for tag in ["v1", "os-v1.0.0", "os-v0.1.0-rc.0", "os-v1.0.1-rc.2/other", "../alpha"]:

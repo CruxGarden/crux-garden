@@ -1,0 +1,64 @@
+.tv-visit .tv-direct {
+  width: min(36em, 90vw);
+  font-size: clamp(1rem, 3.1vmin, 2.25rem);
+  padding: min(2em, 5vmin);
+}
+.tv-direct h2 {
+  margin: 0;
+  font: 1.55em var(--font);
+}
+.tv-direct p {
+  margin: 0.75em 0;
+  color: var(--quiet);
+}
+.tv-direct button {
+  padding: 0.5em 1em;
+}
+.tv-direct dl,
+.tv-dial {
+  display: flex;
+  gap: 1.25em;
+  align-items: center;
+  justify-content: space-between;
+}
+.tv-direct dd,
+.tv-direct output {
+  margin: 0;
+  font-size: 1.5em;
+  font-variant-numeric: tabular-nums;
+}
+.tv-direct .visit-number {
+  font-size: 2em;
+}
+.tv-pad {
+  flex: 0 0 44%;
+  display: grid;
+  gap: 0.45em;
+  grid-template-columns: repeat(3, 1fr);
+}
+.tv-pad button {
+  margin: 0;
+  padding: 0.35em;
+}
+.tv-pad button:nth-child(n + 13) {
+  grid-column: 1 / -1;
+}
+.tv-direct .peer-call:not([data-focused]) {
+  gap: 0.55em;
+}
+.tv-direct .peer-call:not([data-focused]) p {
+  flex-basis: 100%;
+}
+@media (max-aspect-ratio: 1/1) {
+  .tv-direct dl,
+  .tv-dial {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}
+.tv-direct:has(.call-state p:not(:empty)) .tv-tip {
+  display: none;
+}
+.tv-direct output.visit-number {
+  margin: 0.65em 0;
+}

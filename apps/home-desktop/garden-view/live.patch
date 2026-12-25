@@ -163,7 +163,7 @@
 +    Connections {
 +        target: win
 +        function onActiveChanged() {
-+            if (win.active || !win.visitOnTV) return
++            if (win.active || !win.visitOnTV || fileSession.visitLink.tvCalling) return
 +            visitSetup.close()
 +            visitRemote.close()
 +            fileSession.visitLink.cancel()
@@ -335,7 +335,7 @@
 +        contentItem: Text { text:dueNotice.text; color:dueNotice.background.ink
 +            font.family:outfitFamily; font.pixelSize:Math.max(16,win.height/34) }
 +    }
-+    readonly property bool clientForeground: television && !win.active && !!appHandoff?.runningClient
++    readonly property bool clientForeground: television && (visitSetup.calling || (!win.active && !!appHandoff?.runningClient))
 +    readonly property bool resumeVisible: television && win.active && win.linked && win.headerEnabled &&
 +        win.shownTab===0 && !!appHandoff?.canResume
 +    Controls.Button {
