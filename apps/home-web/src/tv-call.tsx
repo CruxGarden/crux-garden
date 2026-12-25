@@ -1,6 +1,7 @@
 // A shared TV is neither an owner browser nor a paired personal device.
 // This entry point receives no token, names, contacts, chat or file handles.
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { GardenPeer, type VisitEvent } from './gardenPeer';
 import { RoutePicker, takeRelay, type Family, type Route } from './TvRoute';
@@ -68,6 +69,7 @@ type Screen =
         | 'ringing'
         | 'invited'
         | 'connecting'
+        | 'interrupted'
         | 'connected';
     }
   | { state: 'hosting'; place: Place }
@@ -132,8 +134,33 @@ function connect(
   let unexpectedPair = false;
   let fallback: number | undefined;
   let contactDeadline: number | undefined;
+  let directVerified = false;
+  let tryingRelay = false;
+  let interrupted = false;
+  function connectionStatus(value: string) {
+    if (signal.aborted) return;
+    if (!meeting?.contact) return status(value);
+    if (!connected) return;
+    if (value) {
+      interrupted = true;
+      // End local capture synchronously. Even a very short outage must
+      // invalidate pending device approvals and leave both devices off.
+      document.title = 'Call paused';
+      flushSync(() => show({ state: 'interrupted' }));
+    } else if (interrupted) {
+      // GardenPeer also clears its status just before reporting failure.
+      // Only show the controls if this same call survived that event.
+      queueMicrotask(() => {
+        if (signal.aborted || document.hidden) return;
+        interrupted = false;
+        document.title = 'Call connected';
+        show({ state: 'connected' });
+      });
+    }
+  }
   function ready(result: { allowRelay?: unknown }) {
     if (!meeting?.contact || signal.aborted || compared) return;
+    if (!tryingRelay) directVerified = true;
     // Bound the wait on both TVs even if the other side vanishes after
     // the signed answer but before either data channel opens.
     contactDeadline = window.setTimeout(fail, 16000);
@@ -154,6 +181,7 @@ function connect(
     window.clearTimeout(fallback);
     window.clearTimeout(contactDeadline);
     fallback = undefined;
+    tryingRelay = true;
     peer.close();
     receipt = undefined;
     const next = await exchange({ action: 'contact-relay' }, signal);
@@ -184,13 +212,21 @@ function connect(
   function fail() {
     if (signal.aborted) return;
     stop();
-    if (meeting?.contact)
+    if (meeting?.contact) {
+      document.title = 'Call paused';
       return show({
         state: 'failed',
         message: connected
-          ? 'The call ended.'
-          : 'Couldn’t connect. Return Home and try calling again.',
+          ? interrupted
+            ? 'The connection was lost. Return Home to start a new call.'
+            : 'The other TV left or the connection was lost.'
+          : tryingRelay
+            ? 'Couldn’t connect directly or through the relay. Check both TVs are online, then return Home to call again.'
+            : directVerified
+              ? 'Couldn’t connect directly. No relay was used. Both homes can choose Allow relay in Call settings before trying again.'
+              : 'Couldn’t connect to the saved TV. Check both TVs are online, then return Home to call again.',
       });
+    }
     show({
       state: 'failed',
       message: unexpectedPair
@@ -303,7 +339,7 @@ function connect(
     peer = new GardenPeer(
       (e) => void update(e).catch(fail),
       relay,
-      status,
+      connectionStatus,
       undefined,
       !relay,
       meeting?.server.discovery,
@@ -502,7 +538,7 @@ function reviewGroupAgain() {
 
 // The remote already accepted in Home. Each screen joins with its own mic
 // and camera off. Remote status can only change which tracks we play.
-function ContactCall({ peer, notice }: { peer: GardenPeer; notice: string }) {
+function ContactCall({ peer }: { peer: GardenPeer }) {
   const local = useRef<{ audio?: MediaStreamTrack; video?: MediaStreamTrack }>(
     {},
   );
@@ -532,7 +568,12 @@ function ContactCall({ peer, notice }: { peer: GardenPeer; notice: string }) {
       else if (typeof data === 'string' && /^[01]{2}$/.test(data))
         setRemote(data);
     };
-    if (peer.calls.readyState === 'open') peer.calls.send('?');
+    if (peer.calls.readyState === 'open') {
+      // A brief outage may have stopped our devices while the other
+      // screen was still connected. Refresh each side's playback state.
+      publish();
+      peer.calls.send('?');
+    }
     return () => {
       closed.current = true;
       peer.calls.onmessage = null;
@@ -593,8 +634,7 @@ function ContactCall({ peer, notice }: { peer: GardenPeer; notice: string }) {
         </figure>
       )}
       <p role="status">
-        {notice ||
-          failure ||
+        {failure ||
           (remote === '00'
             ? 'Their microphone and camera are off.'
             : remote[0] === '0'
@@ -983,8 +1023,14 @@ function TVCall() {
             )}
           </>
         )}
+        {view.state === 'interrupted' && (
+          <p role="status">
+            Connection interrupted. Your microphone and camera are off. Trying
+            to reconnect…
+          </p>
+        )}
         {view.state === 'connected' && peer && session.current?.contact && (
-          <ContactCall peer={peer} notice={notice} />
+          <ContactCall peer={peer} />
         )}
         {view.state === 'connected' && peer && !session.current?.contact && (
           <>
@@ -1005,7 +1051,7 @@ function TVCall() {
         )}
         {view.state === 'failed' && (
           <>
-            <h2>Visit ended</h2>
+            <h2>{session.current?.contact ? 'Call ended' : 'Visit ended'}</h2>
             <p role="alert">{view.message}</p>
           </>
         )}
@@ -1020,7 +1066,8 @@ function TVCall() {
           }
           onClick={exit}
         >
-          {view.state === 'connected' && session.current?.contact
+          {(view.state === 'connected' || view.state === 'interrupted') &&
+          session.current?.contact
             ? 'End call'
             : view.state === 'connected' ||
                 view.state === 'compare' ||

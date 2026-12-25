@@ -40,6 +40,8 @@ Window {
         onTitleChanged: if (title === "Visit ended") {
             console.info("Visit closed by page")
             Qt.quit()
+        } else if (title === "Call paused" && typeof contactCall !== "undefined" && contactCall) {
+            if (review.visible) review.finish(false)
         } else if (title === "Review group again") {
             // Exit this isolated window. Home revalidates the group before
             // opening a new review. No route, invitation or permission carries over.
@@ -82,7 +84,8 @@ Window {
             const camera = contact && type === WebEnginePermission.PermissionType.MediaVideoCapture
             const both = !contact && type === WebEnginePermission.PermissionType.MediaAudioVideoCapture
             const origin = permission.origin.toString()
-            if (!window.active || review.visible || (!mic && !both && !camera) ||
+            if (!window.active || review.visible || (contact && title === "Call paused") ||
+                    (!mic && !both && !camera) ||
                     (origin !== visitOrigin && origin !== visitOrigin + "/")) {
                 permission.deny()
                 return

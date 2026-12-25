@@ -257,7 +257,9 @@ function tvGardens(
     advance();
     release();
     publish(reason ? 'error' : 'idle', reason);
-    if (!reason) listen();
+    // Error feedback must not block future rings if the panel was closed
+    // or a call ended while Home was in the background.
+    listen();
   }
   function wait(ms, callback) {
     const at = revision;
@@ -266,15 +268,22 @@ function tvGardens(
     }, ms);
     timer?.unref?.();
   }
-  function run(callback, at) {
+  function run(callback, at, failure) {
     return (async () => callback(at))().catch((e) => {
       if (at !== revision || closed) return;
+      if (state === 'incoming') {
+        // Stop showing a stale offer as soon as we lose the caller. The
+        // recorded stamp also prevents it ringing again after reconnect.
+        online = false;
+        return finish();
+      }
+      if (failure) return finish(failure);
       finish(
         {
           410: 'That code expired. Get a new one.',
           409: 'That TV is busy. Try again shortly.',
           429: 'Please wait a minute and try again.',
-          403: 'Pair these TVs again to resume calls.',
+          403: 'TV connections are unavailable on this network.',
         }[e.status] ||
           'Could not connect. Check your connection and try again.',
       );
@@ -285,7 +294,7 @@ function tvGardens(
       data?.enabled &&
       data.available &&
       data.contacts.length &&
-      state === 'idle'
+      (state === 'idle' || state === 'error')
     )
       wait(backoff, poll);
   }
@@ -302,7 +311,7 @@ function tvGardens(
       backoff = Math.min(backoff * 2, 60000);
       if (online) {
         online = false;
-        publish();
+        publish(state, message);
       }
       return listen();
     }
@@ -310,7 +319,7 @@ function tvGardens(
     backoff = 4000;
     if (!online) {
       online = true;
-      publish();
+      publish(state, message);
     }
     const item =
       Number.isInteger(response.index) && data.contacts[response.index];
@@ -518,6 +527,30 @@ function tvGardens(
           publish();
           listen();
         }, advance());
+      if (
+        op === 'rename' &&
+        item &&
+        labelOk(req.name) &&
+        portraitOk(req.avatar)
+      )
+        return run(
+          () => {
+            // Edit local presentation only. Never replace the pinned peer or
+            // reset the signed invitation replay guard from a display request.
+            const updated = {
+              ...item,
+              name: req.name.trim(),
+              avatar: req.avatar,
+            };
+            save({
+              contacts: data.contacts.map((c) => (c === item ? updated : c)),
+            });
+            publish();
+            listen();
+          },
+          advance(),
+          'Could not save TV changes. Check storage and try again.',
+        );
       if (op === 'forget' && item)
         return run(() => {
           save({ contacts: data.contacts.filter((c) => c !== item) });

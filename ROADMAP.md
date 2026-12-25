@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · TV call recovery.** Saved TV names and pictures can be changed by remote. After an interruption both TVs require fresh microphone and camera permission. [Pilot setup](os/poc/visit/README.md#tv-introductions) now restricts network access. Two bundled Home processes passed pairing, restart and answer locally. Independent networks and physical TVs remain open.
+
 **December 25 · [TV pairing by remote](apps/home-desktop/README.md#pair-with-the-remote).** Feature branch only. Two OS TVs can use an eight-digit invitation, compare a second code and save a local contact. Tested direct calls and mutually approved relay fallback with synthetic devices. The [operator service](os/poc/visit/README.md#tv-introductions) is not deployed. Real networks, hardware and the installed remote walkthrough are open. Advanced setup still covers groups. The [six lighting and ambience studies](docs/projects/home/design/README.md#six-times-of-day) are design work only.
 
 **December 25 · [Missed TV invitations](apps/home-desktop/README.md#meet-on-three-tvs).** On the feature branch, TV 1 can reopen the group review with its remote if it could not reach both guests. Everyone starts fresh. Visit family shows a private or group invitation that went unanswered once, without caller details. Simulated direct and relayed calls passed. This is pending new builds and hardware testing.
@@ -1978,6 +1980,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Two-TV pilot.** [Saved contacts](apps/home-desktop/README.md#pair-with-the-remote) support local edits, explicit retry and missed-call cleanup. [Bundled Home checks](tools/home-runtime/tv-installed.test.cjs) cover TLS, both approvals, saved identity and answering. Two simulated TVs separately exercised interrupted media, stale prompts, blocked routes and returning Home. Next verify two installed TVs, separate networks and real remotes. Keep group setup separate from this pilot.
 
 **December 25 · Two saved TVs.** [ADR 0114](docs/adr/0114-garden-visits.md) adds an opt-in private owner pipe, per-contact keys, a short-code broker and optional STUN and relay services. Home polls for signed invitations while enabled and available. The TV can answer or decline, control each device and hang up. Two independent profiles reached the offscreen Qt helper. Direct, direct preferred with both passes, forced relay after direct failure, single-sided refusal and wrong keys were exercised in isolation. No household credentials, real camera, public service or installed TV pair used. The two-TV flow does not provision groups or share files. Keep the controller device criterion open until tested. Before enabling hosted outreach, review admission and quotas, run the service behind trusted TLS, confirm DNS and try two home networks, including blocked UDP and actual TV microphones, speakers and remotes.
 

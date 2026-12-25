@@ -268,3 +268,90 @@ test('abandoned code, offline recovery, private storage and do not disturb', asy
   assert.equal(unsafe.view.enabled, false);
   assert.equal(requests.length, count);
 });
+
+test('editing a saved TV changes only local presentation, even after restart', async (t) => {
+  const { a, b, client, pair, requests } = await fixture(t);
+  await pair();
+  const { id } = a.view.contacts[0];
+  const count = requests.length;
+  const read = () =>
+    JSON.parse(fs.readFileSync(join(a.home, '.crux-tv-gardens'), 'utf8'))
+      .contacts[0];
+  const before = read();
+  for (const change of [
+    { id: 'missing' },
+    { name: '\n' },
+    { name: ' ' },
+    { name: 'x'.repeat(33) },
+    { avatar: -1 },
+    { avatar: 8 },
+  ])
+    await a.act('rename', { id, name: 'Test', avatar: 2, ...change });
+  assert.deepEqual(read(), before);
+  await a.act('rename', {
+    id,
+    name: '  Nana  ',
+    avatar: 7,
+    ticket: 'changed',
+    peerKey: 'changed',
+    last: 100,
+  });
+  assert.deepEqual(read(), { ...before, name: 'Nana', avatar: 7 });
+  a.close();
+  const other = client('a');
+  assert.deepEqual(other.view.contacts, [{ id, name: 'Nana', avatar: 7 }]);
+  assert.equal(requests.length, count);
+  await b.act('call', { id: b.view.contacts[0].id });
+  await other.step();
+  assert.equal(other.view.state, 'incoming');
+  assert.equal(other.view.contactId, id);
+  await other.act('rename', { id, name: 'Replacement', avatar: 0 });
+  assert.equal(other.view.contacts[0].name, 'Nana');
+  assert.equal(other.launches.length, 0);
+  assert.doesNotMatch(JSON.stringify(requests), /Nana/);
+});
+
+test('a failed incoming status check releases the invitation and never blocks the next call', async (t) => {
+  const { a, b, pair, send, settle } = await fixture(t);
+  await pair();
+  const id = a.view.contacts[0].id;
+  await a.act('call', { id });
+  await b.step();
+  const first = { id: b.view.contactId, inviteId: b.view.inviteId };
+  assert.equal(b.view.state, 'incoming');
+  b.request = async (body) => {
+    if (body.action === 'status') throw Error('lost network');
+    return send(body);
+  };
+  await b.step();
+  await settle();
+  assert.equal(b.view.state, 'idle');
+  assert.equal(b.view.online, false);
+  await b.act('answer', first);
+  assert.equal(b.launches.length, 0);
+  b.request = send;
+  await a.step();
+  await a.act('cancel');
+  await a.act('call', { id });
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  assert.notEqual(b.view.inviteId, first.inviteId);
+  await b.act('answer', first);
+  assert.equal(b.launches.length, 0);
+  assert.equal(b.view.online, true);
+});
+
+test('an unanswered outgoing call cannot leave Home unavailable while the error screen is hidden', async (t) => {
+  const { a, b, pair, settle } = await fixture(t);
+  await pair();
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  await b.act('decline', { id: b.view.contactId, inviteId: b.view.inviteId });
+  await settle();
+  await a.step();
+  assert.equal(a.view.state, 'error');
+  await b.act('call', { id: b.view.contacts[0].id });
+  await a.step();
+  assert.equal(a.view.state, 'incoming');
+  assert.equal(a.launches.length, 0);
+});

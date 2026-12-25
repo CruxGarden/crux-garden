@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact direct|preferred|fallback|one-pass|blocked|wrong-key.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -137,6 +137,57 @@ def run(a, b):
     b.back()
 
 
+def check_recovery(a, b):
+    def interrupted(tv):
+        tv.wait(lambda d: 'Connection interrupted' in d['text'] and not d['live']
+                and d['buttons'] == ['End call'] and d['focus'] == 'End call'
+                and not tv.review, 'capture release while disconnected')
+
+    def recovered(tv):
+        captures = tv.state['captures']
+        tv.key('c')
+        tv.wait(lambda d: 'Call connected' in d['text'] and 'Unmute' in d['buttons']
+                and 'Start video' in d['buttons'], 'resuming muted')
+        if (tv.review or tv.state['captures'] != captures or tv.state['live']
+                or tv.state['forwards'] or tv.state['peerCount'] != 1):
+            raise RuntimeError('Recovery reopened capture or attempted another route')
+
+    for tv in (a, b):
+        tv.key('i')
+        interrupted(tv)
+    for tv in (a, b):
+        recovered(tv)
+    b.press('Unmute')
+    b.wait(lambda _: b.review, 'microphone approval before a second interruption')
+    interrupted(b)
+    if b.approvals != 1:
+        raise RuntimeError('Pending device permission survived interruption')
+    recovered(b)
+    a.press('Unmute')
+    a.approve()
+    a.wait(lambda d: 'Mute' in d['buttons'], 'fresh mic after reconnect')
+    b.wait(lambda d: 'Their microphone is on' in d['text'], 'microphone received after recovery')
+    b.press('Start video')
+    b.approve()
+    a.wait(lambda d: d['video'], 'fresh video after reconnect')
+    if a.approvals != 3 or b.approvals != 2:
+        raise RuntimeError('Recovery bypassed fresh approvals')
+    a.key('i')
+    interrupted(a)
+    a.key('f')
+    for tv in (a, b):
+        tv.wait(lambda d: d['buttons'] == ['Return Home'] and d['focus'] == 'Return Home'
+                and not d['live'], 'safe return after lost call')
+        if tv.state['forwards'] or tv.state['peerCount'] != 1:
+            raise RuntimeError('Unexpected fallback during a live call')
+    if 'connection was lost' not in a.state['text']:
+        raise RuntimeError('Missing connection loss explanation')
+    a.press('Return Home')
+    if a.proc.wait(timeout=5):
+        raise RuntimeError('Return Home did not exit cleanly')
+    b.back()
+
+
 def run_contact(binary, assets, cleanup, mode):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
@@ -164,11 +215,19 @@ def run_contact(binary, assets, cleanup, mode):
             if relay:
                 group['CG_TV_TEST_RELAY_ADDRESS'] = relay
             tvs.append(cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group, pipe=reader))))
-    if mode in ('wrong-key', 'blocked'):
+    if mode in ('wrong-key', 'blocked', 'both-blocked'):
+        expected = {'wrong-key': 'saved TV', 'blocked': 'No relay was used',
+                    'both-blocked': 'or through the relay'}[mode]
         for tv in tvs:
-            tv.wait(lambda d: 'Couldn’t connect' in d.get('text', ''), 'failed saved connection', timeout=50)
-            if tv.intermediate or tv.approvals or tv.state['captures'] or tv.state['forwards']:
+            tv.wait(lambda d: 'Couldn’t connect' in d.get('text', '') and d['focus'] == 'Return Home',
+                    'failed saved connection', timeout=50)
+            if (tv.intermediate or tv.approvals or tv.state['captures']
+                    or tv.state['forwards'] != int(mode == 'both-blocked')
+                    or expected not in tv.state['text'] or tv.state['buttons'] != ['Return Home']):
                 raise RuntimeError('Rejected saved call reached an alternate route or media')
+            tv.press('Return Home')
+            if tv.proc.wait(timeout=5):
+                raise RuntimeError('Return Home did not exit cleanly')
         return
     for tv in tvs:
         tv.wait(lambda d: 'Call connected' in d.get('text', ''), 'verified contact connection')
@@ -199,6 +258,8 @@ def run_contact(binary, assets, cleanup, mode):
     a.wait(lambda d: d['video'], 'camera without microphone')
     if a.approvals != 2 or a.state['live'] != 2 or b.approvals != 1 or b.state['live'] != 1:
         raise RuntimeError('Wrong number of media approvals')
+    if mode == 'recovery':
+        return check_recovery(a, b)
     a.press('Mute')
     a.wait(lambda d: d['live'] == 1, 'mute releases microphone')
     a.press('Stop video')
@@ -395,8 +456,9 @@ if __name__ == '__main__':
     contact = None
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
-        if contact not in ('direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked'):
-            sys.exit('Expected direct, preferred, fallback, wrong-key, blocked or one-pass')
+        if contact not in ('direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
+                           'both-blocked', 'recovery'):
+            sys.exit('Expected direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -421,6 +483,10 @@ if __name__ == '__main__':
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         if contact in ('fallback', 'blocked'):
             probe = b'window.blockDirect = true;\n' + probe
+        if contact == 'both-blocked':
+            probe = b'window.blockBoth = true;\n' + probe
+        if contact == 'recovery':
+            probe = b'window.testRecovery = true;\n' + probe
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if contact:
             run_contact(binary, assets, cleanup, contact)

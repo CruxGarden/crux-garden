@@ -157,6 +157,10 @@ C.Popup {
         property bool advanced:false
         property string page:"home"
         property string selected:""
+        property string editSource:""
+        property string callTarget:""
+        property bool returnToSaved:false
+        readonly property var lastTV:callTarget ? contacts.find(person=>person.id===callTarget) : null
         property string typed:""
         property string aliasName:""
         property int avatar:0
@@ -238,11 +242,20 @@ C.Popup {
             case "verify":return card("Compare both TVs",
                 "Read these safety digits to each other. Continue only if all eight match on both TVs.",
                 safety ? [cancel,["Match","Digits match"]] : [cancel],safety ? digits(safety) : "")
-            case "label":return card("Save this TV","Choose a name and picture for the other TV. They stay here. Anyone using this TV can call it.",
-                [["Name",aliasName || "Choose a name"],["Portrait",portraits[avatar],avatar],
-                 ["Confirm","Save TV"],cancel])
-            case "names":return card("Choose a name","For this TV only.",
-                ["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,v]).concat([["Custom","Type a name"],back]))
+            case "label": {
+                const fields=[["Name",aliasName || "Choose a name"],["Portrait",portraits[avatar],avatar]]
+                if (editSource && contact) {
+                    if (aliasName!==current || avatar!==contact.avatar) fields.push(["Rename","Save changes"])
+                    return card("Edit saved TV","The name and portrait change only on this TV.",fields.concat([back]))
+                }
+                return card("Save this TV","Choose a name and picture for the other TV. They stay here. Anyone using this TV can call it.",
+                    fields.concat([["Confirm","Save TV"],cancel]))
+            }
+            case "names": {
+                const names=["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,v])
+                if (editSource) names.unshift(["Correct","Edit current name"])
+                return card("Choose a name","For this TV only.",names.concat([["Custom","Type a name"],back]))
+            }
             case "name":return card("Type a name","Up to 32 characters.",
                 typed.trim() ? [["UseName","Use name"],back] : [back])
             case "portraits":return card("Choose a portrait","For this TV only.",
@@ -250,7 +263,7 @@ C.Popup {
             case "confirming":return card("Waiting for confirmation","The other TV must confirm too.",[cancel])
             case "contact":return card(current,data.relay ? "Relay permitted. Your microphone and camera start off." :
                 "Direct call. Your microphone and camera start off.",
-                [["Call","Call",contact?.avatar],["Forget","Forget TV"],back])
+                [["Call","Call",contact?.avatar],["Edit","Edit name or portrait"],["Forget","Forget TV"],back])
             case "forget":return card("Forget "+current+"?","You’ll need a new invitation to pair again.",
                 [["Keep","Keep TV"],["Remove","Forget this TV"]])
             case "settings":return card("Call settings",
@@ -275,12 +288,17 @@ C.Popup {
             default: {
                 // Only local messages from the TV service can be displayed here.
                 const known=["That code expired. Get a new one.","That TV is busy. Try again shortly.",
-                    "Please wait a minute and try again.","Pair these TVs again to resume calls.",
+                    "Please wait a minute and try again.","TV connections are unavailable on this network.",
                     "No answer. Try calling again.","The other TV didn’t answer.",
                     "Remove a saved TV before pairing another.","Could not open saved TVs. Check the owner profile.",
                     "Could not start the call. Please try again."]
-                return card("Couldn’t connect",known.includes(data.message) ? data.message :
-                    "Check the connection and try again.",enabled ? [["Cancel","Back"]] :
+                const hint=known.includes(data.message) ? data.message : "Check the connection and try again."
+                if (screen==="error" && enabled && data.message==="Could not save TV changes. Check storage and try again.")
+                    return card("Couldn’t save changes","Check storage and try again.",[["Cancel","All saved TVs"]])
+                if (screen==="error" && lastTV)
+                    return card("Call didn’t connect",hint,[["Return","Back to "+who(lastTV),lastTV.avatar,lastTV.id],
+                        ["Cancel","All saved TVs"]])
+                return card("Couldn’t connect",hint,enabled ? [["Cancel","Back"]] :
                     [["Advanced","Advanced"],["Close","Close"]])
             }
             }
@@ -290,7 +308,15 @@ C.Popup {
             page=next
             panel.reset()
         }
+        function endEdit() {
+            editSource=typed=aliasName=""
+            avatar=0
+            navigate(contact ? "contact" : "home")
+        }
+        function labelFor(person) { return JSON.stringify([person.id,person.name,person.avatar]) }
         function clear() {
+            callTarget=editSource=""
+            returnToSaved=false
             page="home"
             selected=typed=aliasName=compared=reviewing=""
             avatar=0
@@ -326,7 +352,7 @@ C.Popup {
                 navigate("label")
             } else if (key==="Name") navigate("names")
             else if (key==="Portrait") navigate("portraits")
-            else if (key==="Custom") { typed=""; navigate("name") }
+            else if (key==="Custom" || key==="Correct") { typed=key==="Correct" ? aliasName : ""; navigate("name") }
             else if (key==="UseName" || key.startsWith("Name")) {
                 aliasName=key==="UseName" ? typed.trim() : row[1]
                 typed=""
@@ -334,7 +360,15 @@ C.Popup {
             } else if (key.startsWith("Avatar")) { avatar=row[2]; navigate("label") }
             else if (key==="Confirm" && compared && compared===safety && aliasName)
                 send("confirm",{name:aliasName,avatar,safety:compared})
+            else if (key==="Edit" && contact) {
+                editSource=labelFor(contact)
+                aliasName=contact.name
+                avatar=contact.avatar
+                navigate("label")
+            } else if (key==="Rename" && contact && editSource===labelFor(contact) && aliasName.trim())
+                send("rename",{id:selected,name:aliasName.trim(),avatar})
             else if (key==="Call" && contact) send("call",{id:selected})
+            else if (key==="Return" && lastTV && row[3]===lastTV.id) back()
             else if (key==="Forget" && contact) navigate("forget")
             else if (key==="Keep" && contact) navigate("contact")
             else if (key==="Remove" && contact) send("forget",{id:selected})
@@ -378,8 +412,11 @@ C.Popup {
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
             if (screen==="enter") { typed=""; return navigate("pair") }
+            if (screen==="label" && editSource) return endEdit()
             if (screen==="forget") return navigate("contact")
             if (["availability","relay","disable"].includes(screen)) return navigate("settings")
+            // Back reviews the saved TV. Redial always takes a fresh press.
+            if (screen==="error" && lastTV) returnToSaved=true
             if (phase!=="idle") return send("cancel")
             clear()
             panel.reset()
@@ -407,19 +444,36 @@ C.Popup {
         onIdentityChanged: {
             pendingAction=""
             if (data.state==="idle" && automatic && !reviewing && panel.opened) panel.close()
+            if (enabled && data.state==="calling" && data.contactId===selected) callTarget=selected
             if (page!=="pair" || !enabled || data.state!=="idle" || (data.contacts || []).length) {
-                selected=typed=aliasName=compared=""
+                selected=typed=aliasName=compared=editSource=""
                 avatar=0
                 page="home"
+            }
+            if (data.state==="idle" && returnToSaved && enabled && callTarget &&
+                (data.contacts || []).some(person=>person.id===callTarget)) {
+                selected=callTarget
+                page="contact"
+            }
+            if (!enabled || (data.state!=="error" &&
+                !(["calling","active"].includes(data.state) && data.contactId===callTarget))) {
+                callTarget=""
+                returnToSaved=false
             }
             if (panel.visible && primary) panel.reset()
         }
         onDataChanged: {
             pendingAction=""
             if (!data.state) handled=""
-            if (panel.visible && primary && selected && !(data.contacts || []).some(p=>p.id===selected)) {
-                selected=""
-                navigate("home")
+            if (panel.visible && primary && selected) {
+                const latest=(data.contacts || []).find(p=>p.id===selected)
+                if (!latest) {
+                    selected=""
+                    endEdit()
+                } else if (editSource && labelFor(latest)!==editSource) {
+                    // Saved edits and changes from the service both invalidate the draft.
+                    endEdit()
+                }
             }
         }
     }

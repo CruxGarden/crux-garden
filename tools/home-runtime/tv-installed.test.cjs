@@ -1,0 +1,214 @@
+// Two disposable OS owners, as launched by Qt, through a local HTTPS proxy.
+// The only substituted boundary is DNS + port in the isolated owner processes.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const { spawn, execFileSync } = require('node:child_process');
+const { createInterface } = require('node:readline');
+const { once } = require('node:events');
+const https = require('node:https');
+const http = require('node:http');
+const { randomBytes } = require('node:crypto');
+const { tvConnectServer } = require('./tv-connect-server.cjs');
+
+test(
+  'packaged TV owners pair over TLS, restart and answer using only the Home pipe',
+  { timeout: 50000 },
+  async (t) => {
+    const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-owners-')));
+    const key = join(root, 'tls.key'),
+      cert = join(root, 'tls.pem');
+    const proxyKey = randomBytes(32).toString('base64url');
+    const pilot = { proxyKey, addresses: ['127.0.0.1'] };
+    const broker = tvConnectServer({ key: randomBytes(32), pilot });
+    const owners = new Set();
+    let proxy;
+    t.after(async () => {
+      for (const child of owners) child.kill();
+      for (const service of [proxy, broker]) {
+        if (!service) continue;
+        service.closeAllConnections();
+        service.close();
+      }
+      fs.rmSync(root, { force: true, recursive: true });
+    });
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-keyout',
+        key,
+        '-out',
+        cert,
+        '-subj',
+        '/CN=tv.test',
+        '-addext',
+        'subjectAltName=DNS:tv.test',
+      ],
+      { stdio: 'ignore' },
+    );
+    broker.listen(0, '127.0.0.1');
+    await once(broker, 'listening');
+    let requests = 0;
+    proxy = https.createServer(
+      { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
+      (req, res) => {
+        requests++;
+        assert.equal(req.method, 'POST');
+        assert.equal(req.url, '/v1/tv');
+        const forward = http.request(
+          {
+            hostname: '127.0.0.1',
+            port: broker.address().port,
+            method: 'POST',
+            path: req.url,
+            headers: {
+              ...req.headers,
+              'x-crux-tv-proxy': proxyKey,
+              'x-crux-tv-ip': req.socket.remoteAddress,
+            },
+          },
+          (response) => {
+            res.writeHead(response.statusCode, response.headers);
+            response.pipe(res);
+          },
+        );
+        forward.on('error', () => res.destroy());
+        req.pipe(forward);
+      },
+    );
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const preload = join(root, 'local-only.cjs');
+    fs.writeFileSync(
+      preload,
+      `
+ const https=require('node:https'), original=https.request;
+ https.request=(url,options,receive)=>{
+  if (url!=='https://connect.crux.garden/v1/tv') throw Error('Unexpected TV service');
+  return original('https://127.0.0.1:${proxy.address().port}/v1/tv',
+  {...options,servername:'tv.test',rejectUnauthorized:true},receive);
+ };
+ `,
+    );
+    function owner(name) {
+      const home = join(root, name);
+      const directory = join(
+        home,
+        '.local',
+        'share',
+        'Crux Garden Home',
+        'Home-v1',
+      );
+      fs.mkdirSync(directory, { recursive: true });
+      const child = spawn(
+        process.execPath,
+        [
+          '--jitless',
+          '--require',
+          preload,
+          join(process.env.HOME_RUNTIME, 'home.cjs'),
+          directory,
+          'off',
+          'home',
+          'device:',
+        ],
+        {
+          env: {
+            HOME: home,
+            PATH: process.env.PATH,
+            CRUX_OS_SESSION: '1',
+            NODE_EXTRA_CA_CERTS: cert,
+          },
+          stdio: ['pipe', 'pipe', 'ignore'],
+        },
+      );
+      owners.add(child);
+      const input = createInterface({ input: child.stdout })[
+        Symbol.asyncIterator
+      ]();
+      async function read(state) {
+        for (;;) {
+          const { value, done } = await input.next();
+          assert.ok(!done, 'owner stopped before ' + state);
+          const packet = JSON.parse(value);
+          if (state === 'ready' && packet.web && packet.profile) return;
+          const data = packet.tvGardens;
+          if (!data) continue;
+          if (state === 'launch' && data.launch) return data.launch;
+          assert.ok(data.view, 'unexpected helper launch');
+          assert.doesNotMatch(
+            JSON.stringify(data.view),
+            /signingKey|credential|ticket|token|peerKey/,
+          );
+          if (data.view.state === 'error') assert.fail(data.view.message);
+          if (data.view.state === state) return data.view;
+        }
+      }
+      function act(action, fields = {}) {
+        child.stdin.write(
+          JSON.stringify({ tvGardens: { action, ...fields } }) + '\n',
+        );
+      }
+      return {
+        act,
+        read,
+        async start() {
+          await read('ready');
+          act('init');
+          return read('idle');
+        },
+        async close() {
+          const exit = once(child, 'exit');
+          child.stdin.end();
+          assert.equal((await exit)[0], 0);
+          owners.delete(child);
+        },
+      };
+    }
+    const a = owner('a'),
+      first = owner('b');
+    for (const tv of [a, first]) {
+      assert.equal((await tv.start()).enabled, false);
+      tv.act('enable');
+      assert.equal((await tv.read('idle')).enabled, true);
+    }
+    assert.equal(requests, 0);
+    a.act('create');
+    first.act('join', { code: (await a.read('invite')).code });
+    const { safety } = await a.read('verify');
+    assert.equal(safety, (await first.read('verify')).safety);
+    for (const tv of [a, first])
+      tv.act('confirm', { safety, avatar: 1, name: 'Family' });
+    const caller = (await a.read('idle')).contacts[0];
+    const guest = (await first.read('idle')).contacts[0];
+    await first.close();
+    const b = owner('b');
+    assert.equal((await b.start()).contacts[0].id, guest.id);
+    a.act('call', { id: caller.id });
+    const invite = await b.read('incoming');
+    assert.equal(invite.contactId, guest.id);
+    b.act('answer', { id: guest.id, inviteId: invite.inviteId });
+    const [left, right] = await Promise.all([
+      a.read('launch'),
+      b.read('launch'),
+    ]);
+    assert.ok(left.host && !right.host);
+    assert.ok(left.profile.token && left.profile.token === right.profile.token);
+    assert.ok(!left.profile.pass && !right.profile.pass);
+    for (const tv of [a, b]) {
+      tv.act('finished', { ok: true });
+      await tv.read('idle');
+      await tv.close();
+    }
+  },
+);

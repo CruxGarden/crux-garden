@@ -95,7 +95,7 @@ jobs:
           node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
           node --test tools/home-runtime/browser.test.cjs
           node --test tools/home-runtime/household-access.test.cjs
-          node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs
+          node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs
           node --test tools/home-runtime/visit-lan.test.cjs
           node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
           node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs

@@ -62,6 +62,8 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 4. Choose the saved TV and **Call**. The other person selects **Answer** or **Decline**. Both start with the microphone and camera off. Each person can turn on either one, mute, stop video and hang up using the remote.
 5. If a direct call fails, both homes can choose **Call settings → Allow relay** and retry. The next call tries a direct connection first. If that fails, an available relay can forward encrypted traffic. It sees addresses, timing and traffic volume.
 
+Choose a saved TV → **Edit name or portrait** → **Save changes** to update its label on this TV. If a call fails, **Back to [name]** selects that TV again. Press **Call** to retry or choose **All saved TVs**. After a connection interruption, approve your microphone and camera again if you want to use them. If recovery fails, select **Return Home**.
+
 Incoming calls work while Home runs and can show the invitation. **Stop incoming calls** silences them. **Turn off TV connections** hides saved TVs and stops checking. **Forget TV** removes one relationship on this TV. Anyone using a shared TV with connections enabled can call its saved contacts. Pairing grants no access to files or appliances.
 
 #### Advanced setup

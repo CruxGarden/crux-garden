@@ -1,5 +1,8 @@
 'use strict';
 const test = require('node:test');
+const { once } = require('node:events');
+const { Server } = require('node:http');
+const { spawnSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
@@ -21,10 +24,15 @@ function privateDir(t) {
   return dir;
 }
 
-async function fixture(t, { key = randomBytes(32), relay } = {}) {
+async function fixture(
+  t,
+  { key = randomBytes(32), relay, operator, proxy = {} } = {},
+) {
   let now = Date.now();
-  const server = tvConnectServer({ key, relay, now: () => now });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const server = operator
+    ? configureTvConnect(operator)
+    : tvConnectServer({ key, relay, now: () => now }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
   t.after(() => {
     server.closeAllConnections();
     server.close();
@@ -34,7 +42,7 @@ async function fixture(t, { key = randomBytes(32), relay } = {}) {
     const res = await fetch(origin + path, {
       method: 'POST',
       body: typeof data === 'string' ? data : JSON.stringify(data),
-      headers: { 'Content-Type': 'application/json', ...headers },
+      headers: { 'Content-Type': 'application/json', ...proxy, ...headers },
       signal: AbortSignal.timeout(3000),
     });
     if (Array.isArray(code)) {
@@ -323,8 +331,9 @@ test('relay grants are bounded per service even across independent pairings', as
   }
   assert.equal(fs.readdirSync(relay.grants).length, 8);
   for (const { ticket, id } of live) await send('end', { ticket, id });
-  const [a, b] = await pair();
+  let a, b;
   for (let index = 4; index < 17; index++) {
+    if (index % 4 === 0) [a, b] = await pair();
     const { id } = await ring(a, true);
     const result = await send('answer', { ticket: b, id, relay: true });
     assert.equal(Boolean(result.pass), index < 16);
@@ -335,6 +344,36 @@ test('relay grants are bounded per service even across independent pairings', as
   const { id } = await ring(a, true);
   await send('answer', { ticket: b, id, relay: true });
   assert.equal(fs.readdirSync(relay.grants).length, 2);
+});
+
+test('relay allowance is shared by both directions, independent per pair and rolls off after one hour', async (t) => {
+  const relay = relayConfig(t);
+  const { pair, send, advance, ring } = await fixture(t, { relay });
+  async function visit([host, guest], allowed) {
+    const { id } = await ring(host, true);
+    const answer = { ticket: guest, id, relay: true };
+    const result = await send('answer', answer);
+    assert.equal(result.state, 'connected');
+    assert.equal(Boolean(result.pass), allowed);
+    assert.deepEqual(await send('answer', answer), result);
+    assert.equal(
+      Boolean((await send('status', { ticket: host, id })).pass),
+      allowed,
+    );
+    assert.equal(fs.readdirSync(relay.grants).length, allowed ? 2 : 0);
+    await send('end', { ticket: host, id });
+  }
+  const [a, b] = await pair();
+  await visit([a, b], true);
+  advance(minute);
+  await visit([b, a], true);
+  await visit([a, b], true);
+  await visit([b, a], true);
+  await visit([b, a], false);
+  await visit(await pair(), true);
+  advance(59 * minute);
+  await visit([a, b], true);
+  await visit([b, a], false);
 });
 
 test('replacing the grants folder cannot redirect writes or upgrade an approved direct-only answer', async (t) => {
@@ -360,20 +399,134 @@ test('replacing the grants folder cannot redirect writes or upgrade an approved 
   assert.deepEqual(fs.readdirSync(relay.grants), []);
 });
 
-test('operator private files, loopback-only endpoints, strict inputs and bounded guesses', async (t) => {
+function operatorFiles(t) {
   const dir = privateDir(t);
-  const file = join(dir, 'broker.key');
-  configureTvConnect(['--create', file]);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  assert.throws(() => configureTvConnect(['--create', file]));
-  assert.throws(() => configureTvConnect(['--serve', file, '0']));
-  assert.throws(() =>
-    configureTvConnect(['--serve', file, '8775', 'turn:127.0.0.1:3478', dir]),
+  const key = join(dir, 'tv.key');
+  const policy = join(dir, 'pilot.json');
+  configureTvConnect(['--create', key]);
+  configureTvConnect(['--create-pilot', policy]);
+  const pilot = JSON.parse(fs.readFileSync(policy, 'utf8'));
+  const operator = ['--serve', key, '--pilot', policy];
+  return { dir, key, policy, pilot, operator };
+}
+
+test('operator must explicitly configure private pilot admission and cannot expose a secret on failure', (t) => {
+  const { dir, key, policy, pilot, operator } = operatorFiles(t);
+  assert.equal(fs.statSync(key).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(policy).mode & 0o777, 0o600);
+  assert.match(pilot.proxyKey, idPattern);
+  assert.deepEqual(pilot.addresses, []);
+  assert.throws(() => configureTvConnect(['--create', key]));
+  assert.throws(() => configureTvConnect(['--create-pilot', policy]));
+  assert.throws(() => configureTvConnect(['--serve', key, '8776']));
+  assert.throws(() => configureTvConnect(operator));
+  const address = '192.0.2.7';
+  const valid = { ...pilot, addresses: [address] };
+  const save = (data) => fs.writeFileSync(policy, JSON.stringify(data));
+  for (const addresses of [
+    ['*'],
+    ['0.0.0.0'],
+    ['::'],
+    ['::ffff:192.0.2.7'],
+    ['192.0.2.0/24'],
+    ['fe80::1%lo'],
+    ['2001:db8::1', '2001:db8:0::1'],
+    [address, address],
+    ['localhost'],
+    Array.from({ length: 33 }, (_, i) => '192.0.2.' + i),
+  ]) {
+    save({ ...pilot, addresses });
+    assert.throws(() => configureTvConnect(operator));
+  }
+  for (const proxyKey of [
+    undefined,
+    '',
+    random() + 'x',
+    fs.readFileSync(key).toString('base64url'),
+  ]) {
+    save({ ...valid, proxyKey });
+    assert.throws(() => configureTvConnect(operator));
+  }
+  fs.writeFileSync(policy, '{"addresses":[],' + JSON.stringify(valid).slice(1));
+  assert.throws(() => configureTvConnect(operator));
+  fs.writeFileSync(policy, '{"bad":' + pilot.proxyKey);
+  const failed = spawnSync(
+    process.execPath,
+    [require.resolve('./tv-connect-server.cjs'), ...operator],
+    { encoding: 'utf8', timeout: 3000 },
   );
-  fs.symlinkSync(file, join(dir, 'link'));
-  assert.throws(() => configureTvConnect(['--serve', join(dir, 'link')]));
-  fs.chmodSync(file, 0o640);
-  assert.throws(() => configureTvConnect(['--serve', file]));
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stdout, '');
+  assert.ok(
+    !failed.stderr.includes(pilot.proxyKey) && !failed.stderr.includes(policy),
+  );
+  save(valid);
+  assert.throws(() => configureTvConnect([...operator, '0']));
+  assert.throws(() =>
+    configureTvConnect([...operator, '8776', 'turn:127.0.0.1:3478', dir]),
+  );
+  for (const file of [key, policy]) {
+    const link = file + '.link';
+    fs.symlinkSync(file, link);
+    assert.throws(() =>
+      configureTvConnect(
+        operator.map((value) => (value === file ? link : value)),
+      ),
+    );
+    fs.chmodSync(file, 0o640);
+    assert.throws(() => configureTvConnect(operator));
+    fs.chmodSync(file, 0o600);
+  }
+});
+
+test('both broker endpoints require proxy authentication and exactly one approved household address', async (t) => {
+  const { pilot, policy, operator } = operatorFiles(t);
+  const ipv4 = '192.0.2.41',
+    ipv6 = '2001:db8::9';
+  fs.writeFileSync(
+    policy,
+    JSON.stringify({ ...pilot, addresses: [ipv4, ipv6] }),
+  );
+  const proxy = { 'X-Crux-TV-Proxy': pilot.proxyKey, 'X-Crux-TV-IP': ipv4 };
+  // Substitute an OS-selected port for the fixed pilot port in this test.
+  const listen = Server.prototype.listen;
+  const mock = t.mock.method(Server.prototype, 'listen', function (port, host) {
+    assert.equal(host, '127.0.0.1');
+    assert.equal(port, 8776);
+    return listen.call(this, 0, host);
+  });
+  const { post, pair, ring, send } = await fixture(t, { operator, proxy });
+  mock.mock.restore();
+  const create = { action: 'create', key: publicKey() };
+  await post(create, 200, '/v1/tv', { 'X-Crux-TV-IP': '2001:0db8:0::9' });
+  const [host, guest] = await pair();
+  const { id } = await ring(host);
+  const { token } = await send('answer', { ticket: guest, id, relay: false });
+  const auth = { Authorization: 'Bearer ' + token };
+  const room = { room: publicKey(), data: 'test', side: 0 };
+  const ip = 'X-Crux-TV-IP';
+  const secret = 'X-Crux-TV-Proxy';
+  for (const fields of [
+    { [secret]: '' },
+    { [secret]: random() },
+    { [secret]: pilot.proxyKey + ', ' + pilot.proxyKey },
+    { [ip]: '' },
+    { [ip]: '192.0.2.40', 'X-Forwarded-For': ipv4, Forwarded: 'for=' + ipv4 },
+    { [ip]: ipv4 + ', ' + ipv6 },
+    { [ip]: '2001:db8::9%eth0' },
+    { [ip]: '::ffff:' + ipv4 },
+  ]) {
+    await post(create, 403, '/v1/tv', fields);
+    await post(room, 403, '/v1/meet', { ...auth, ...fields });
+  }
+  const joined = await Promise.all([
+    post(room, 200, '/v1/meet', auth),
+    post({ ...room, side: 1 }, 200, '/v1/meet', { ...auth, [ip]: ipv6 }),
+  ]);
+  assert.deepEqual(joined, [{ data: 'test' }, { data: 'test' }]);
+});
+
+test('loopback-only endpoints, strict inputs and bounded guesses', async (t) => {
   const { send, post, advance } = await fixture(t);
   const create = { action: 'create', key: publicKey() };
   await post(create, 403, '/v1/tv', { Origin: 'https://example.invalid' });

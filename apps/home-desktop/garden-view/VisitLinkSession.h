@@ -89,7 +89,7 @@ public:
     QVariantMap gardens() const { return gardenView; }
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
-        static const QStringList allowed={"enable","disable","availability","relay","forget",
+        static const QStringList allowed={"enable","disable","availability","relay","rename","forget",
             "create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
         const bool host=op=="call";

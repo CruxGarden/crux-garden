@@ -393,11 +393,14 @@ int main(int argc,char **argv) {
     QString mode="late";
     int launches=0;
     QStringList updates;
-    TvCall::SetupCheck setup([&]{ updates.append(setup.value()); },[&](QProcess &child,const QStringList &args) {
+    // MSVC cannot capture setup by reference inside its own initializer.
+    std::function<void()> recordSetup;
+    TvCall::SetupCheck setup([&]{ recordSetup(); },[&](QProcess &child,const QStringList &args) {
         sent=args;
         ++launches;
         child.start(QCoreApplication::applicationFilePath(),{"--mock-setup",mode});
     });
+    recordSetup=[&]{ updates.append(setup.value()); };
     if (setup.active() || !setup.check() || setup.check() || launches!=1 ||
         setup.value()!="checking" || sent!=QStringList{"--setup-status"}) return 84;
     setup.stop();

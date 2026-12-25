@@ -4,6 +4,7 @@
 // is volatile, independent of Home accounts, contacts, files and devices.
 'use strict';
 const http = require('node:http');
+const { isIP, SocketAddress } = require('node:net');
 const {
   randomBytes,
   randomInt,
@@ -28,12 +29,18 @@ function check(value, status = 400) {
 
 // Apply limits globally, even if an untrusted client forges proxy headers.
 // Counts include bad attempts. A single counter cannot grow past its limit.
-function limit(count, duration = minute) {
+function limit(count, duration = minute, perPair) {
   const entries = [];
-  return (now) => {
-    while (entries.length && entries[0] <= now - duration) entries.shift();
+  return (now, pair) => {
+    while (entries.length && entries[0].time <= now - duration) entries.shift();
     check(entries.length < count, 429);
-    entries.push(now);
+    // Only the bounded relay issuance window retains pair identifiers.
+    if (perPair)
+      check(
+        entries.filter((entry) => entry.pair === pair).length < perPair,
+        429,
+      );
+    entries.push({ time: now, pair });
   };
 }
 
@@ -95,6 +102,41 @@ function privateFile(info) {
   );
 }
 
+function pilotAddress(value) {
+  if (typeof value !== 'string' || value.includes('%')) return;
+  const family = isIP(value);
+  if (family === 4 && value !== '0.0.0.0') return value;
+  if (family === 6) {
+    const { address } = new SocketAddress({ address: value, family: 'ipv6' });
+    if (address !== '::' && !address.startsWith('::ffff:')) return address;
+  }
+}
+
+// Both headers must be overwritten by the HTTPS terminator. Never trust a
+// forwarded chain. An ordinary loopback caller cannot assert a household IP.
+function pilotAdmission(config, key) {
+  check(config && Object.keys(config).length === 2);
+  const { proxyKey, addresses } = config;
+  check(
+    validId(proxyKey) &&
+      Buffer.from(proxyKey, 'base64url').toString('base64url') === proxyKey &&
+      key.toString('base64url') !== proxyKey,
+  );
+  check(Array.isArray(addresses) && addresses.length && addresses.length <= 32);
+  const approved = new Set(addresses.map(pilotAddress));
+  check(!approved.has(undefined) && approved.size === addresses.length);
+  const expected = Buffer.from(proxyKey);
+  return (headers) => {
+    const supplied = headers['x-crux-tv-proxy'];
+    check(
+      validId(supplied) &&
+        timingSafeEqual(Buffer.from(supplied), expected) &&
+        approved.has(pilotAddress(headers['x-crux-tv-ip'])),
+      403,
+    );
+  };
+}
+
 function relayWriter({ grants, address }) {
   const root = privateDir(grants);
   const match =
@@ -107,11 +149,11 @@ function relayWriter({ grants, address }) {
     const current = privateDir(grants);
     check(current.dev === root.dev && current.ino === root.ino);
   };
-  const issue = limit(16, hour);
+  const issue = limit(16, hour, 4);
   let live = 0;
-  return (now, until) => {
+  return (now, until, pair) => {
     check(live < 4, 429); // Four concurrent calls, two Pion grants each.
-    issue(now);
+    issue(now, pair);
     const files = [];
     const revoke = () => {
       for (const { file, info } of files) {
@@ -160,8 +202,11 @@ function relayWriter({ grants, address }) {
   };
 }
 
-function tvConnectServer({ key, relay, now = Date.now }) {
+function tvConnectServer({ key, relay, pilot, now = Date.now }) {
   const tickets = ticketCodec(key);
+  // Isolated, programmatic loopback fixtures may omit the proxy. The CLI
+  // requires a private, non-empty pilot file before opening its listener.
+  const admit = pilot === undefined ? null : pilotAdmission(pilot, key);
   const grants = relay && relayWriter(relay);
   const codes = new Map();
   const secrets = new Map();
@@ -329,7 +374,7 @@ function tvConnectServer({ key, relay, now = Date.now }) {
         let grant = null;
         if (relay && call.invitation.relay && grants) {
           try {
-            grant = grants(time, until);
+            grant = grants(time, until, pair);
           } catch {
             /* Pin direct-only on failure, including answer retries. */
           }
@@ -363,6 +408,7 @@ function tvConnectServer({ key, relay, now = Date.now }) {
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       try {
+        admit?.(req.headers);
         const time = now();
         request(time);
         sweep(time);
@@ -419,20 +465,9 @@ function tvConnectServer({ key, relay, now = Date.now }) {
   return server;
 }
 
-function configureTvConnect(args) {
-  const [action, file, port = '8776', address, grants] = args;
+function readPrivate(file, max) {
   check(typeof file === 'string' && path.resolve(file) === file);
   privateDir(path.dirname(file));
-  if (action === '--create' && args.length === 2) {
-    fs.writeFileSync(file, randomBytes(32), {
-      flag: 'wx',
-      mode: 0o600,
-      flush: true,
-    });
-    return;
-  }
-  check(action === '--serve' && [2, 3, 5].includes(args.length));
-  check(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535);
   const fd = fs.openSync(
     file,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
@@ -440,19 +475,54 @@ function configureTvConnect(args) {
   try {
     const stat = fs.fstatSync(fd);
     privateFile(stat);
-    const key = Buffer.alloc(32);
-    check(stat.size === key.length && fs.readSync(fd, key) === key.length);
-    const relay = args.length === 5 ? { address, grants } : undefined;
-    return tvConnectServer({ key, relay }).listen(Number(port), '127.0.0.1');
+    check(stat.size > 0 && stat.size <= max);
+    const data = Buffer.alloc(stat.size);
+    check(fs.readSync(fd, data) === stat.size);
+    return data;
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function configureTvConnect(args) {
+  const [action, file, flag, config, port = '8776', address, grants] = args;
+  if (['--create', '--create-pilot'].includes(action) && args.length === 2) {
+    check(typeof file === 'string' && path.resolve(file) === file);
+    privateDir(path.dirname(file));
+    const data =
+      action === '--create'
+        ? randomBytes(32)
+        : JSON.stringify({ proxyKey: random(), addresses: [] }, null, 2) + '\n';
+    fs.writeFileSync(file, data, { flag: 'wx', mode: 0o600, flush: true });
+    return;
+  }
+  check(
+    action === '--serve' &&
+      flag === '--pilot' &&
+      [4, 5, 7].includes(args.length),
+  );
+  check(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535);
+  const key = readPrivate(file, 32);
+  const raw = readPrivate(config, 4096).toString('utf8');
+  let pilot;
+  try {
+    pilot = JSON.parse(raw);
+  } catch {
+    throw new Refusal(400);
+  }
+  // No duplicate policy keys or escaped credentials with ambiguous spelling.
+  check(JSON.stringify(pilot) === raw.replace(/[ \r\n\t]/g, ''));
+  const relay = args.length === 7 ? { address, grants } : undefined;
+  return tvConnectServer({ key, relay, pilot }).listen(
+    Number(port),
+    '127.0.0.1',
+  );
 }
 module.exports = { tvConnectServer, configureTvConnect };
 if (require.main === module) {
   function failed() {
     console.error(
-      'TV broker unavailable. Use --create /private/tv.key or --serve /private/tv.key [port [turns:relay.example:5349 /private/grants]] with existing private folders.',
+      'TV broker unavailable. Use --create /private/tv.key, --create-pilot /private/pilot.json or --serve /private/tv.key --pilot /private/pilot.json [port [turns:relay.example:5349 /private/grants]] with existing private folders.',
     );
     process.exitCode = 1;
   }

@@ -39,18 +39,37 @@
     }
     setRemoteDescription(description) {
       // Simulate an unreachable direct peer without dialing a public network.
-      if (window.blockDirect && this.getConfiguration().iceTransportPolicy !== 'relay') {
+      if (window.blockBoth || (window.blockDirect && this.getConfiguration().iceTransportPolicy !== 'relay')) {
         description = {...description, sdp:description.sdp.replace(/^a=(?:candidate:.*|end-of-candidates)\r\n/gm,'')};
       }
       return super.setRemoteDescription(description);
     }
   };
+  // The devices and data channels are real WebEngine objects. Change only
+  // the connection-state notification, leaving the private transport alive.
+  let reconnected = false;
+  function connection(state) {
+    const pc = peers.at(-1);
+    if (!pc) throw Error('Missing live connection');
+    Object.defineProperty(pc, 'connectionState', { configurable: true, value: state });
+    pc.dispatchEvent(new Event('connectionstatechange'));
+    delete pc.connectionState;
+    if (state === 'connected') reconnected = true;
+  }
+  if (window.testRecovery) window.addEventListener('keydown', (event) => {
+    if (event.key === 'F8') connection('disconnected');
+    if (event.key === 'F9') connection('connected');
+    if (event.key === 'F10') connection('failed');
+  });
   const tracks = [];
   let captures = 0;
   const devices = navigator.mediaDevices;
   const capture = devices.getUserMedia.bind(devices);
   devices.getUserMedia = async (constraints) => {
     captures++;
+    // The second TV asks for its microphone after the first recovery.
+    // Simulate another loss while Qt is still awaiting a decision.
+    if (reconnected && captures === 2) setTimeout(() => connection('disconnected'), 750);
     const stream = await capture(constraints);
     tracks.push(...stream.getTracks());
     return stream;
