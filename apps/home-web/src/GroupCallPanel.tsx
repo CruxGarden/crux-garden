@@ -220,15 +220,27 @@ export function GroupCallPanel({
             (view.move ? (
               <div key={view.move.sequence}>
                 <p role="status">
-                  {view.move.stage === 'switching'
-                    ? 'Switching to ' + routeName + '…'
-                    : view.move.stage === 'checking'
-                      ? 'Checking ' + routeName + '. Keep this page visible.'
-                      : view.move.stage === 'waiting'
-                        ? 'Waiting for everyone to agree to ' + routeName + '…'
-                        : 'Switch to ' +
-                          routeName +
-                          '? Each Home will see your network address. TV playback will stop. Your microphone keeps its mute setting.'}
+                  {view.move.stage === 'standby'
+                    ? 'Backup audio ready.'
+                    : view.move.stage === 'recovering'
+                      ? 'Family service disconnected. Checking the backup…'
+                      : view.move.stage === 'switching'
+                        ? 'Switching to ' + routeName + '…'
+                        : view.move.stage === 'checking'
+                          ? 'Checking ' +
+                            routeName +
+                            '. Keep this page visible.'
+                          : view.move.backup && view.move.stage === 'waiting'
+                            ? 'Waiting for everyone to allow backup audio…'
+                            : view.move.stage === 'waiting'
+                              ? 'Waiting for everyone to agree to ' +
+                                routeName +
+                                '…'
+                              : view.move.backup
+                                ? 'Allow automatic direct audio if the family service fails during this call? Each Home will see your network address now. On a switch, cameras and TV playback stop. Mute stays the same.'
+                                : 'Switch to ' +
+                                  routeName +
+                                  '? Each Home will see your network address. TV playback will stop. Your microphone keeps its mute setting.'}
                 </p>
                 {view.move.stage === 'ask' && (
                   <p>
@@ -237,20 +249,34 @@ export function GroupCallPanel({
                       canShareCamera &&
                       ' or ' + uploadMbps(true) + ' Mbps with your camera'}
                     .{' '}
-                    {canShareCamera &&
+                    {!view.move.backup &&
+                      canShareCamera &&
                       'If you choose audio only, your camera stays on the family service until the switch. '}
                     If the check fails, the current call continues.
                   </p>
                 )}
-                {view.move.stage !== 'switching' && (
-                  <button
-                    onClick={() =>
-                      calls.answerMove(view.round, view.move!.sequence, 'stay')
-                    }
-                  >
-                    Stay on service
-                  </button>
+                {view.move.stage === 'standby' && (
+                  <p>
+                    Audio will switch automatically if the family service fails.
+                    Keep this page visible. Anyone can remove the backup.
+                  </p>
                 )}
+                {view.move.stage !== 'switching' &&
+                  view.move.stage !== 'recovering' && (
+                    <button
+                      onClick={() =>
+                        calls.answerMove(
+                          view.round,
+                          view.move!.sequence,
+                          'stay',
+                        )
+                      }
+                    >
+                      {view.move.stage === 'standby'
+                        ? 'Remove backup'
+                        : 'Stay on service'}
+                    </button>
+                  )}
                 {view.move.stage === 'ask' && (
                   <button
                     onClick={(e) => {
@@ -264,7 +290,9 @@ export function GroupCallPanel({
                   >
                     {view.move.video
                       ? 'Agree with microphone only'
-                      : 'Agree to direct audio'}
+                      : view.move.backup
+                        ? 'Allow automatic audio'
+                        : 'Agree to direct audio'}
                   </button>
                 )}
                 {view.move.stage === 'ask' &&
@@ -319,12 +347,27 @@ export function GroupCallPanel({
                             Suggest direct video
                           </button>
                         )}
+                        <p>
+                          Prepare direct audio now and switch automatically only
+                          if the family service fails during this call. Cameras
+                          and TV playback will stop on a switch.
+                        </p>
+                        <button
+                          onClick={() =>
+                            calls.suggestDirect(view.round, false, true)
+                          }
+                        >
+                          Prepare backup audio
+                        </button>
                       </>
                     )}
                   </details>
                 )}
               </>
             ))}
+          {view.moveResult === 'recovered' && (
+            <p role="status">Backup audio connected.</p>
+          )}
           {view.moveResult === 'moved' && (
             <p role="status">
               {view.video

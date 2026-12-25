@@ -73,6 +73,7 @@ int main(int argc,char **argv) {
         owner.setReady(true);
         if (QFile::exists(path)) return 76;
     }
+    const auto unexpectedWake=[](const QString &){ qFatal("Unexpected Calendar recovery wake"); };
     // The outgoing owner releases its profile before the adapter saves
     // the quit plan. Reopen while registration holds the lock but before
     // the first marker exists. A verified session must retire that plan.
@@ -92,7 +93,7 @@ int main(int argc,char **argv) {
             generation=token;
             return wakes==QList<qint64>{110};
         };
-        if (!registerTimer(path,{110},true,true,opening,start) ||
+        if (!registerTimer(path,{110},true,true,opening,start,unexpectedWake) ||
             !validToken(generation) || Plan::read(path).token!=generation) return 67;
         settle();
         int fired=0;
@@ -123,7 +124,7 @@ int main(int argc,char **argv) {
                 saved.token==token && !saved.sound && wakes==expected &&
                 saved.times==(retired ? prepared.deadlines : QJsonArray{115});
         };
-        if (!registerTimer(path,prepared.deadlines,false,retired,wallClock,capture) || starts!=1) return 53;
+        if (!registerTimer(path,prepared.deadlines,false,retired,wallClock,capture,unexpectedWake) || starts!=1) return 53;
         const auto notify=[&](bool sound){ ++deliveries; rang|=sound; };
         for (const auto wake:{112,115}) {
             wall=wake;
@@ -147,14 +148,61 @@ int main(int argc,char **argv) {
             return saved.token==token && saved.sound && saved.times==QJsonArray{101} &&
                    wakes==QList<qint64>{116};
         };
-        if (!registerTimer(path,{101},true,true,suspended,capture)) return 55;
+        if (!registerTimer(path,{101},true,true,suspended,capture,unexpectedWake)) return 55;
         if (starts!=(resume==114 ? 1 : 0) || QFile::exists(path)!=(starts==1)) return 56;
         if (starts && !QFile::remove(path)) return 57;
     }
-    // Failed registration must not authorize a late helper.
-    if (registerTimer(path,{101},false,true,[]{ return qint64(100); },
-                      [](const QString &,const QList<qint64> &){ return false; }) ||
-        QFile::exists(path)) return 58;
+    // A registration starting just before second 101 has only a little
+    // over one second to arm 102. If the manager learns of it at 102,
+    // there may be no wake until the next absolute time at 300.
+    for (const qint64 registered:{101,102,116,117}) {
+        qint64 wall=100;
+        QString generation;
+        int sent=0;
+        bool audible=false;
+        const auto clock=[&]{ return wall; };
+        const auto arm=[&](const QString &token,const QList<qint64> &wakes) {
+            generation=token;
+            wall=registered;
+            return wakes==QList<qint64>{102,300};
+        };
+        const auto wake=[&](const QString &token) {
+            deliverDue(path,token,clock,[&](bool sound){ ++sent; audible|=sound; });
+        };
+        if (!registerTimer(path,{101,300},false,true,clock,arm,wake)) return 77;
+        const bool fresh=registered<=116;
+        if (sent!=int(registered>=102 && fresh)) {
+            qWarning("Calendar missed a wake during registration at %lld",registered);
+            return 78;
+        }
+        // A manager that did launch the first wake must not duplicate
+        // the recovery. The following alert still belongs to the same plan.
+        wall=qMax(wall,qint64(102));
+        wake(generation);
+        if (sent!=int(fresh) || Plan::read(path).times!=QJsonArray{300}) return 79;
+        wall=300;
+        wake(generation);
+        if (sent!=int(fresh)+1 || audible || QFile::exists(path)) return 80;
+    }
+    // A verified reopening before the late helper starts retires that
+    // generation. Failed registration must never launch a helper at all.
+    for (const bool success:{true,false}) {
+        qint64 wall=100;
+        int launches=0,sent=0;
+        const auto clock=[&]{ return wall; };
+        const auto arm=[&](const QString &,const QList<qint64> &){ wall=102; return success; };
+        const auto recover=[&](const QString &token) {
+            ++launches;
+            TestOwner owner;
+            QuitAlerts reopened;
+            reopened.connectOwner(owner);
+            owner.setReady(true);
+            reopened.calendarReady();
+            deliverDue(path,token,clock,[&](bool){ ++sent; });
+        };
+        if (registerTimer(path,{101},true,true,clock,arm,recover)!=success ||
+            launches!=int(success) || sent || QFile::exists(path)) return 58;
+    }
     // systemd does not launch another instance while this one is
     // submitting a notification. Two crossed slots need one follow-up.
     Plan adjacent{plan.token,false,{100,101,102,300}};

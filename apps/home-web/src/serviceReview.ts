@@ -30,7 +30,7 @@ export type Media = {
   stream: MediaStream;
   remote: (seat: number, stream: MediaStream) => void;
   arrived: () => void;
-  lost: () => void;
+  lost: (controlExpired: boolean) => void;
 };
 export type Route = {
   url: string;
@@ -181,7 +181,7 @@ export class ServiceReview {
     if (this.controller.signal.aborted || !this.active()) return false;
     // A suspended browser may receive a reply or a join before its timer.
     if (this.replyBy && Date.now() >= this.replyBy) {
-      this.fail();
+      this.fail('failed', true);
       return false;
     }
     return true;
@@ -581,17 +581,20 @@ export class ServiceReview {
     }
     this.fail();
   }
-  private fail(phase: 'declined' | 'failed' = 'failed') {
+  private fail(
+    phase: 'declined' | 'failed' = 'failed',
+    controlExpired = false,
+  ) {
     this.replyBy = 0;
     if (!this.ready()) return;
     if (this.seat === 0) this.broadcast(phase);
     else this.tell(0, phase);
-    this.finish(phase);
+    this.finish(phase, controlExpired);
   }
-  private finish(phase: Phase) {
+  private finish(phase: Phase, controlExpired = false) {
     this.close();
     this.show(phase);
-    this.media?.lost();
+    this.media?.lost(controlExpired);
   }
   close() {
     if (this.controller.signal.aborted) return;

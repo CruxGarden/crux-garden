@@ -7,7 +7,7 @@ import type { Route, ServiceReview } from './serviceReview';
 export type CallView = {
   service?: { url: string; host: number };
   move?: MoveView;
-  moveResult?: 'stayed' | 'moved';
+  moveResult?: 'stayed' | 'moved' | 'recovered';
   round: symbol;
   phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
   video: boolean;
@@ -24,6 +24,7 @@ type Session = CallView & {
   forward?: ServiceReview;
   moving?: DirectMove;
   sequence: number;
+  recovery?: { pending: Map<number, string>; timer: number };
   choices: Map<number, boolean>;
   prepared: Set<number>;
   arrived: Set<number>;
@@ -242,9 +243,8 @@ export class GroupCalls {
     if (s.prepared.has(seat)) return;
     s.prepared.add(seat);
     if (s.prepared.size !== this.size) return;
-    const choices = Array.from(
-      { length: this.size },
-      (_, i) => s.choices.get(i)!,
+    const choices = Array.from({ length: this.size }, (_, i) =>
+      s.choices.get(i)!,
     );
     this.everyone(s, 'begin', choices);
     this.connect(s, choices);
@@ -276,11 +276,18 @@ export class GroupCalls {
             arrived: () => {
               if (this.active(s)) this.arrived(s, this.seat);
             },
-            lost: () => {
-              if (this.current === s && s.route && !s.moving?.armedForCommit)
-                this.end(
-                  'Family service disconnected. Chat stays open. The organizer can invite everyone again.',
-                );
+            lost: (controlExpired) => {
+              if (this.current !== s || !s.route) return;
+              if (!controlExpired && s.moving?.armedForCommit) return;
+              if (!controlExpired && s.moving?.serviceLost()) {
+                // Close the service sources now, even when disposal lags.
+                // The independent backup stays silent until all reply.
+                stop(s.local);
+                return;
+              }
+              this.end(
+                'Family service disconnected. Chat stays open. The organizer can invite everyone again.',
+              );
             },
           },
           () => this.active(s),
@@ -353,7 +360,7 @@ export class GroupCalls {
     s.pendingTracks = undefined;
     this.show(s);
   }
-  suggestDirect(round: symbol, video = false) {
+  suggestDirect(round: symbol, video = false, backup = false) {
     const s = this.current;
     if (
       !s ||
@@ -364,7 +371,7 @@ export class GroupCalls {
       s.releaseCamera
     )
       return;
-    this.propose(s, s.sequence + 1, video);
+    this.propose(s, s.sequence + 1, video, backup);
   }
   answerMove(
     round: symbol,
@@ -376,8 +383,14 @@ export class GroupCalls {
     if (choice === 'stay') s.moving?.cancel();
     else s.moving?.agree(choice === 'camera');
   }
-  private propose(s: Session, sequence: number, video: boolean) {
+  private propose(
+    s: Session,
+    sequence: number,
+    video: boolean,
+    backup: boolean,
+  ) {
     if (
+      (backup && video) ||
       this.relay ||
       !s.forward ||
       s.phase !== 'live' ||
@@ -402,7 +415,7 @@ export class GroupCalls {
       if (this.current === s)
         this.send(to, [
           s.id,
-          video ? 'direct-video' : 'direct-audio',
+          backup ? 'backup-audio' : video ? 'direct-video' : 'direct-audio',
           sequence,
           data,
         ]);
@@ -425,6 +438,7 @@ export class GroupCalls {
       camera,
       allowed,
       video,
+      backup,
       send,
       show: () => this.show(s),
       cancelled: () => {
@@ -448,7 +462,7 @@ export class GroupCalls {
         s.forward = undefined;
         s.route = undefined;
         s.moving = undefined;
-        s.moveResult = 'moved';
+        s.moveResult = backup ? 'recovered' : 'moved';
         s.round = Symbol();
         s.mesh = mesh;
         s.local = stream;
@@ -461,11 +475,31 @@ export class GroupCalls {
         next.enabled = enabled;
         const picture = stream.getVideoTracks()[0];
         if (picture) picture.enabled = true;
+        if (backup) this.watchRecovery(s);
         this.show(s);
       },
     });
     s.moving = move;
     move.start();
+  }
+  // The service used to check chat liveness. After recovery each Home
+  // must still be able to deliver a hangup, even if media keeps flowing.
+  private watchRecovery(s: Session) {
+    const pending = new Map<number, string>();
+    const probe = () => {
+      if (!this.active(s) || pending.size) return;
+      this.timeout(s, 5000);
+      for (let peer = 0; peer < this.size; peer++) {
+        if (peer !== this.seat && (!this.seat || !peer))
+          pending.set(peer, crypto.randomUUID());
+      }
+      for (const [peer, challenge] of pending) {
+        if (this.current !== s) return;
+        this.send(peer, [s.id, 'recovery-ping', s.sequence, challenge]);
+      }
+    };
+    s.recovery = { pending, timer: window.setInterval(probe, 1000) };
+    probe();
   }
   // No guest can relay control commands or select a sender identity.
   receive(from: number, frame: unknown) {
@@ -504,20 +538,43 @@ export class GroupCalls {
     }
     if (s.id !== id || !this.active(s)) return;
     if (
+      s.recovery &&
+      arg === s.sequence &&
+      (this.seat
+        ? from === 0
+        : Number.isInteger(from) && from > 0 && from < this.size) &&
+      typeof desc === 'string' &&
+      desc.length === 36
+    ) {
+      if (kind === 'recovery-ping')
+        return this.send(from, [id, 'recovery-pong', arg, desc]);
+      if (kind === 'recovery-pong' && s.recovery.pending.get(from) === desc) {
+        s.recovery.pending.delete(from);
+        return;
+      }
+    }
+    if (
       kind === 'call-service' &&
       (this.seat === 0 ? from > 0 && from < this.size : from === 0)
     )
       return s.forward?.receive(from, arg, desc);
     if (
-      (kind === 'direct-audio' || kind === 'direct-video') &&
+      (kind === 'direct-audio' ||
+        kind === 'direct-video' ||
+        kind === 'backup-audio') &&
       s.phase === 'live' &&
       s.forward &&
       Number.isSafeInteger(arg)
     ) {
       const video = kind === 'direct-video';
+      const backup = kind === 'backup-audio';
       if (this.seat && from === 0 && Array.isArray(desc) && desc[0] === 'ask')
-        return this.propose(s, arg, video);
-      if (arg === s.sequence && s.moving?.video === video)
+        return this.propose(s, arg, video, backup);
+      if (
+        arg === s.sequence &&
+        s.moving?.video === video &&
+        s.moving.backup === backup
+      )
         s.moving.receive(from, desc);
       return;
     }
@@ -764,6 +821,7 @@ export class GroupCalls {
     const s = this.current;
     if (!s) return;
     this.current = undefined;
+    window.clearInterval(s.recovery?.timer);
     s.moving?.close();
     s.releaseMic?.();
     s.releaseCamera?.();

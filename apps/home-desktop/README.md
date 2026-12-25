@@ -268,7 +268,18 @@ For a group with limited upload speed, each computer can send a single stream to
 2. After **Room check passed**, the organizer opens **Call through the family service** and chooses **Invite via service · Microphone** or **Invite via service · Mic and camera**.
 3. Check the service address before joining. Choose **Join via service · Microphone** to keep your camera off, even on a video call. To share your picture choose **Join via service · Mic and camera**. **Decline call** cancels for everyone.
 4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). To use a [TV microphone](#talk-to-a-group-from-the-tv) or [TV camera](#share-the-tv-camera-with-a-group), request each separately. The family service operator can hear or see the room when you share it.
-5. **End group call** ends it for everyone. If a connection fails, Home stops the call. Reconnect to chat if needed and repeat the checks for a new invitation.
+5. **End group call** ends it for everyone, even with backup audio ready. If the service goes down without a working backup, use chat to invite everyone again.
+
+### Prepare backup audio
+
+If your family service stops working, you can keep talking on direct connections. Everyone needs to opt in for this call. Your network addresses will be visible to one another as soon as Home tests those connections.
+
+1. Use a direct group chat and join a call through your family service. Return any TV microphone or camera to your computer first.
+2. On the organizer’s computer choose **Change call route → Prepare backup audio**. Each guest can choose **Allow automatic audio** or **Stay on service**. If anyone declines, the call continues as before.
+3. Wait for **Backup audio ready**. Keep the call page visible. Home sends silence over the backup while the service is working. Anyone can choose **Remove backup**.
+4. If the service fails, keep the page open while Home checks that everyone is still connected. When you see **Backup audio connected**, keep talking on your computer. Cameras and TV playback stop. Anyone muted stays muted.
+
+If the separate connection for call controls stops working, Home ends the call. Start a new visit if chat has also disconnected.
 
 ### Move a family call to direct video
 

@@ -105,9 +105,9 @@ struct Plan {
     }
 };
 
-template<class Clock,class Start>
+template<class Clock,class Start,class Wake>
 bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
-                   bool alreadyReclaimed,Clock now,Start start) {
+                   bool alreadyReclaimed,Clock now,Start start,Wake wake) {
     QLockFile lock(path+".lock");
     if (!lock.tryLock(300)) return false;
     // On a quick restart, the previous generation could still deliver
@@ -121,9 +121,15 @@ bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
     // the new clock, keeping the original seconds for the helper's age check.
     const auto wakeups=prepareQuitSchedule(plan.times,0,now()).wakeups;
     if (wakeups.isEmpty()) return QFile::remove(path);
-    if (start(plan.token,wakeups)) return true;
-    QFile::remove(path);
-    return false;
+    if (!start(plan.token,wakeups)) {
+        QFile::remove(path);
+        return false;
+    }
+    // An absolute wake can pass before the manager arms it. Check once
+    // after registration using the same claim as any competing system wake.
+    lock.unlock();
+    if (wakeups.first()<=now()) wake(plan.token);
+    return true;
 }
 
 template<class Clock,class Notify>

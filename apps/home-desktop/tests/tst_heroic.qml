@@ -1387,19 +1387,23 @@ Item {
         }
         function test_tvShortInstall_data() {
             return [{tag:"Steam",id:"steam",moves:3,success:true},
-                    {tag:"RetroArch",id:"retroarch",moves:4,success:false}]
+                    {tag:"RetroArch",id:"retroarch",moves:4,success:false},
+                    {tag:"Steam on a short wide screen",id:"steam",moves:3,success:true,wide:true},
+                    {tag:"RetroArch on a short wide screen",id:"retroarch",moves:4,success:false,wide:true}]
         }
         function test_tvShortInstall(data) {
             const window=root.Window.window, session=root.appHandoff
             const w=window.width,h=window.height,row="companion_"+data.id
+            const name=data.id==="steam" ? "Steam" : "RetroArch"
             try {
-                window.width=320
-                window.height=240
+                window.width=data.wide ? 720 : 320
+                window.height=data.wide ? 170 : 240
                 session.installingClient=data.id
                 tv()
                 for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
                 focused(row)
-                verify(control(row).text.includes("Installing"))
+                tryCompare(control(row),"text",name+" · Installing")
+                verify(!control(row).contentItem.truncated)
                 keyClick(Qt.Key_Back)
                 tryCompare(panel,"visible",false)
                 tv()
@@ -1408,12 +1412,13 @@ Item {
                 keyClick(Qt.Key_Right)
                 focused("companionStatus")
                 fullyVisible("companionStatus")
-                verify(control("companionStatus").text.includes(data.tag))
+                verify(control("companionStatus").text.includes(name))
                 keyClick(Qt.Key_Left)
                 focused(row)
                 fullyVisible(row)
                 keyClick(Qt.Key_Select)
                 focused("companionStatus")
+                fullyVisible("companionStatus")
                 session.finishInstall(data.success)
                 wait(0)
                 keyClick(Qt.Key_Select)
@@ -1421,7 +1426,7 @@ Item {
                 keyClick(Qt.Key_Down)
                 focused("companionOpen")
                 fullyVisible("companionOpen")
-                compare(control("companionOpen").text,data.success ? "Open "+data.tag : "Check again")
+                compare(control("companionOpen").text,data.success ? "Open "+name : "Check again")
                 compare(session.installs,0)
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }

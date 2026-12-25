@@ -1,11 +1,14 @@
 import { connectGroupMesh } from './groupMesh';
 
 type Mesh = ReturnType<typeof connectGroupMesh>;
-type Step = 'vote' | 'testing' | 'ready' | 'armed' | 'direct' | 'closed';
+type Step =
+  'vote' | 'testing' | 'ready' | 'standby' | 'armed' | 'direct' | 'closed';
 export type MoveView = {
   sequence: number;
   video: boolean;
-  stage: 'ask' | 'waiting' | 'checking' | 'switching';
+  backup: boolean;
+  stage:
+    'standby' | 'recovering' | 'ask' | 'waiting' | 'checking' | 'switching';
 };
 
 type Options = {
@@ -15,6 +18,7 @@ type Options = {
   camera?: MediaStreamTrack;
   allowed: (seat: number) => boolean;
   video: boolean;
+  backup?: boolean;
   send: (to: number, data: unknown[]) => void;
   show: () => void;
   cancelled: () => void;
@@ -36,6 +40,11 @@ export class DirectMove {
   get video() {
     return this.options.video;
   }
+  get backup() {
+    return this.options.backup === true;
+  }
+  private losses = new Set<number>();
+  private challenge?: string;
   private ready = new Set<number>();
   private armed = new Set<number>();
   private local?: MediaStream;
@@ -60,11 +69,19 @@ export class DirectMove {
     this.options.show();
   }
   view(): MoveView {
-    if (this.armedForCommit)
-      return { sequence: this.sequence, video: this.video, stage: 'switching' };
-    return {
+    const proposal = {
       sequence: this.sequence,
       video: this.video,
+      backup: this.backup,
+    };
+    if (this.armedForCommit) return { ...proposal, stage: 'switching' };
+    if (this.step === 'standby')
+      return {
+        ...proposal,
+        stage: this.losses.size ? 'recovering' : 'standby',
+      };
+    return {
+      ...proposal,
       stage:
         this.step !== 'vote'
           ? 'checking'
@@ -83,7 +100,10 @@ export class DirectMove {
     if (
       document.hidden ||
       Date.now() >= this.deadline ||
-      this.options.microphone.readyState !== 'live' ||
+      // LiveKit stops the service track during disposal. Only a fully
+      // prepared backup owns an independent, still-silent microphone.
+      (this.options.microphone.readyState !== 'live' &&
+        !(this.backup && (this.step === 'standby' || this.armedForCommit))) ||
       (this.votes.get(this.options.seat) &&
         (!this.options.camera?.enabled ||
           this.options.camera.readyState !== 'live')) ||
@@ -143,6 +163,8 @@ export class DirectMove {
       return;
     }
     if (!seat) {
+      if (action === 'lost' && this.step === 'standby')
+        return this.recordLoss(from);
       if (action === 'yes' && this.step === 'vote' && !this.votes.has(from)) {
         if (
           this.video &&
@@ -151,9 +173,8 @@ export class DirectMove {
           return this.cancel();
         this.votes.set(from, this.video && other);
         if (this.votes.size === size) {
-          const cameras = Array.from(
-            { length: size },
-            (_, i) => this.votes.get(i)!,
+          const cameras = Array.from({ length: size }, (_, i) =>
+            this.votes.get(i)!,
           );
           this.broadcast(this.video ? ['begin', cameras] : ['begin']);
           this.begin(cameras);
@@ -164,6 +185,7 @@ export class DirectMove {
       ) {
         this.arrived(from);
       } else if (action === 'armed' && this.step === 'armed') {
+        if (this.backup && other !== this.challenge) return;
         this.armed.add(from);
         if (this.armed.size === size) {
           this.broadcast(['commit']);
@@ -176,9 +198,20 @@ export class DirectMove {
       this.votes.has(seat)
     )
       this.begin(this.video ? other : Array(size).fill(false));
-    else if (action === 'arm' && this.step === 'ready') {
+    else if (action === 'standby' && this.backup && this.step === 'ready')
+      this.waitForLoss();
+    else if (action === 'arm') {
+      if (this.backup) {
+        if (
+          this.step !== 'standby' ||
+          !this.losses.has(seat) ||
+          typeof other !== 'string' ||
+          other.length !== 36
+        )
+          return;
+      } else if (this.step !== 'ready') return;
       this.arm();
-      send(0, ['armed']);
+      send(0, this.backup ? ['armed', other] : ['armed']);
     } else if (action === 'commit' && this.step === 'armed') this.commit();
   }
   private begin(cameras: unknown) {
@@ -236,9 +269,42 @@ export class DirectMove {
   private arrived(seat: number) {
     this.ready.add(seat);
     if (this.ready.size !== this.options.size) return;
+    if (this.backup) {
+      this.waitForLoss();
+      this.broadcast(['standby']);
+      return;
+    }
     this.arm();
     this.armed.add(0);
     this.broadcast(['arm']);
+  }
+  private waitForLoss() {
+    this.step = 'standby';
+    window.clearTimeout(this.timer);
+    this.deadline = Infinity;
+    this.options.show();
+  }
+  // Only a fully prepared backup can outlive the forwarding service.
+  // Keep the copies silent until each Home reports the outage and answers
+  // a new challenge over the independent chat. A hangup closes both paths.
+  serviceLost() {
+    if (this.step !== 'standby' || !this.check()) return false;
+    const { seat, send } = this.options;
+    this.recordLoss(seat);
+    if (seat) send(0, ['lost']);
+    return true;
+  }
+  private recordLoss(from: number) {
+    if (this.losses.has(from)) return;
+    if (!this.losses.size) this.limit(5000);
+    this.losses.add(from);
+    if (this.losses.size === this.options.size) {
+      this.challenge = crypto.randomUUID();
+      this.arm();
+      this.armed.add(0);
+      this.broadcast(['arm', this.challenge]);
+    }
+    this.options.show();
   }
   // Require every participant to be waiting for commit before any Home
   // closes its old service. Closing it can notify peers faster than chat.
@@ -258,7 +324,7 @@ export class DirectMove {
   }
   cancel() {
     if (this.step === 'closed' || this.step === 'direct') return;
-    if (this.armedForCommit) return this.options.failed();
+    if (this.armedForCommit || this.losses.size) return this.options.failed();
     if (this.options.seat) this.options.send(0, ['stop']);
     else this.broadcast(['stop']);
     this.close();

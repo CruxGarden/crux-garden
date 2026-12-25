@@ -79,7 +79,11 @@ void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
     if (!reclaimed) reclaimed=cancelPending(300);
     const auto path=marker();
     if (path.isEmpty() || schedule.wakeups.isEmpty()) return;
+    const auto recover=[](const QString &token) {
+        if (!QProcess::startDetached(helper,{token}))
+            qWarning("Could not check an elapsed Calendar alert");
+    };
     if (!registerTimer(path,schedule.deadlines,sound,alreadyReclaimed,
-                       QDateTime::currentSecsSinceEpoch,startCalendarTimer))
+                       QDateTime::currentSecsSinceEpoch,startCalendarTimer,recover))
         qWarning("Could not schedule Calendar alerts");
 }

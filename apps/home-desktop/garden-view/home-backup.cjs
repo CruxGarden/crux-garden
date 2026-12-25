@@ -106,10 +106,8 @@ async function driveStore(directory) {
     const dir = location(['objects', identifier(id).slice(0, 2)], make);
     return dir && path.join(dir, id);
   }
-  function publish(file, bytes) {
-    const dir = path.dirname(file);
-    const temp = path.join(dir, '.pending-' + randomBytes(16).toString('hex'));
-    const staging = fs.openSync(temp, 'wx', 0o600);
+  function writeExclusive(file, bytes) {
+    const staging = fs.openSync(file, 'wx', 0o600);
     let staged;
     try {
       try {
@@ -123,41 +121,43 @@ async function driveStore(directory) {
           fs.closeSync(staging);
         }
       }
-      check(same(staged, stat(temp)), corrupt);
-      linkOrCopy(temp, file);
+      check(same(staged, stat(file)), corrupt);
+      return staged;
+    } catch (error) {
+      // Clean up a failed write only while the name still belongs to us.
+      if (staged && same(staged, stat(file))) fs.unlinkSync(file);
+      throw error;
+    }
+  }
+  function publish(file, bytes) {
+    const dir = path.dirname(file);
+    const temp = path.join(dir, '.pending-' + randomBytes(16).toString('hex'));
+    const staged = writeExclusive(temp, bytes);
+    let fallback = false;
+    try {
+      fs.linkSync(temp, file);
+    } catch (error) {
+      if (
+        ['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EINVAL'].includes(
+          error.code,
+        )
+      )
+        fallback = true;
+      else if (error.code !== 'EEXIST') throw error;
     } finally {
-      // A disk-full retry must not leak space or remove a replacement.
       if (same(staged, stat(temp))) fs.unlinkSync(temp);
     }
-    syncFolder(dir);
-  }
-  function linkOrCopy(temp, file) {
-    try {
+    if (fallback) {
+      // On drives without hard links, write the same bytes exclusively.
+      // Keep the handle from creation through flush for safe cleanup.
+      location(path.relative(root, dir).split(path.sep));
       try {
-        fs.linkSync(temp, file);
+        writeExclusive(file, bytes);
       } catch (error) {
-        // Some removable filesystems have no hard links. Exclusive copy
-        // still prevents replacement; an incomplete copy fails verification.
-        if (
-          !['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EINVAL'].includes(
-            error.code,
-          )
-        )
-          throw error;
-        fs.copyFileSync(temp, file, fs.constants.COPYFILE_EXCL);
-        const fd = fs.openSync(
-          file,
-          fs.constants.O_RDWR | fs.constants.O_NOFOLLOW,
-        );
-        try {
-          fs.fsyncSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
+        if (error.code !== 'EEXIST') throw error;
       }
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
     }
+    syncFolder(dir);
   }
   function checkManifest(id) {
     // A date can survive a lost object. Without the passphrase we can

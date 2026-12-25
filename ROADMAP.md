@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Backup audio for a family call](apps/home-desktop/README.md#prepare-backup-audio).** After everyone opted in, three isolated Homes recovered direct audio when their family server crashed. Cameras stopped, mute and the chat draft survived, and losing the independent control link stopped the microphones. Setup still requires a private computer. TV installation progress, late Fedora reminders and failed backup writes also have fixes. This is branch work. Physical TV, independent household networks and release checks remain open.
+
 **December 25 · [Move a family call to direct video](apps/home-desktop/README.md#move-a-family-call-to-direct-video).** Three isolated Homes switched a live video call from a family server to direct connections. Both guests saw the organizer, one stayed muted and neither shared a camera. Turning a camera off during the first vote canceled that proposal and kept the original call going. This requires a private computer at each Home. A real internet call, switching hosts and automatic recovery remain open.
 
 **December 25 · [Move to direct audio](apps/home-desktop/README.md#move-a-family-call-to-direct-audio).** The organizer can now ask everyone on a family service call to move to direct audio. Three isolated Homes kept talking through a refusal and a failed check, then moved with mute and the chat draft intact. In a separate test the family service disappeared while the TV camera was switching. All capture stopped. A new invitation worked without rebuilding the chat. These are private browser checks with synthetic devices. A real household call, automatic recovery and replacing a video host remain open.
@@ -1189,6 +1191,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · Installation, reminders and backup writes.** On short TV layouts, open progress from the installing app with OK or Right. Fedora checks whether a wake passed while registering the timer at exit. Drives without hard links now remove a failed write when Home can still verify the file belongs to that attempt. Verify on a TV, a logged-in Fedora session and a removable drive before release.
+
 **December 25 · TV, backups and alerts.** Returning to the same launcher row before an installation reply settles now requires another deliberate OK to open the app. A missing or truncated encrypted drive manifest no longer presents an unusable snapshot as ready. Restore still checks the contents. An iOS simulator verified a rejected completion refreshes due items without retrying the change. Physical controller, removable drive and phone checks remain open.
 
 **December 25 · Recovery across screens.** Keep the original Steam game selected after browsing another launcher, even when two titles match. Android Calendar reads once after a rejected change if the deadline has passed. It never repeats the edit. File recovery rechecks the size and modification time before saving a partial or finished receipt. A writer that preserves both values or changes the file during the final commit can still evade this check.
@@ -1881,6 +1885,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Opt-in backup audio](apps/home-desktop/README.md#prepare-backup-audio).** The bundled browser can recover an active family service call on direct voice with advance agreement. Three local Homes exercised refusal, withdrawal, service crash and control failure. The organizer and direct chat must survive. Next exercise planned replacement of a family service with a new consenting host. Keep a person leaving distinct from the service going away. Check real household networks and TV controls separately.
 
 **December 25 · Planned video switch in the bundled browser.** The [three-Home check](tools/home-runtime/peer-contacts.test.cjs) verifies a guest can withdraw video and keep talking through the service. A second proposal with two microphone-only guests moves the organizer’s picture to both without requesting devices again. See [ADR 0114](docs/adr/0114-garden-visits.md). Next check a change of family host separately from losing the service. Carry forward only the routes and devices each person has approved.
 

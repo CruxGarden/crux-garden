@@ -2993,6 +2993,13 @@ async function roomFixture(t, binary) {
       const text = await page.locator('body').innerText();
       assert.ok(!text.includes(apiKey) && !text.includes(secret));
     },
+    async crash() {
+      // Only the disposable server spawned by this test has a local PID.
+      assert.ok(binary && host.stop && Number.isInteger(host.pid) && host.pid > 1);
+      assert.equal((await service.listRooms()).length, 1);
+      process.kill(host.pid, 'SIGKILL');
+      await host.closed;
+    },
     async disconnect() {
       assert.ok(binary);
       const rooms = await service.listRooms();
@@ -3836,6 +3843,115 @@ test(
               null,
               { timeout: 8000 },
             );
+        if (!split && ['backup', 'backup-end', 'backup-control'].includes(mediaMode)) {
+          const allow = 'Allow automatic audio';
+          const ready = 'Backup audio ready.';
+          const peers = () => Promise.all(
+            pages.map((p) => p.evaluate(() => window.media.length)),
+          );
+          const before = await peers();
+          const ask = async () => {
+            await a.getByText('Change call route', { exact: true }).click();
+            await click(a, 'Prepare backup audio');
+            await click(b, allow);
+          };
+          await ask();
+          await click(c, 'Stay on service');
+          for (const p of pages)
+            await p.getByText('Staying on the family service.', { exact: true }).waitFor();
+          assert.deepEqual(await peers(), before);
+          const prepare = async () => {
+            await ask();
+            await click(c, allow);
+            for (const p of pages) {
+              await p.getByText(ready, { exact: true }).waitFor({ timeout: 16000 });
+              assert.deepEqual(await p.evaluate(() => window.media.slice(-2).map(
+                pc => pc.getSenders().map(s => [s.track?.kind, s.track?.enabled]),
+              )), [[['audio', false]], [['audio', false]]]);
+              assert.equal(await p.locator('.group-tile video').count(), 2);
+            }
+          };
+          await prepare();
+          await click(b, 'Remove backup');
+          for (const p of pages) {
+            await p.getByText('Staying on the family service.', { exact: true }).waitFor();
+            assert.ok(await p.evaluate(() =>
+              window.media.slice(-2).every(pc => pc.connectionState === 'closed'),
+            ));
+          }
+          await prepare();
+          await click(c, 'Mute microphone');
+          // Observe even a very brief activation before hangup or a failed
+          // recovery. Looking only at final track state could miss a leak.
+          for (const p of pages)
+            await p.evaluate(() => {
+              const backup = window.media.at(-1).getSenders()[0].track;
+              const enabled = Object.getOwnPropertyDescriptor(
+                MediaStreamTrack.prototype, 'enabled',
+              );
+              window.activated = false;
+              Object.defineProperty(backup, 'enabled', {
+                get() { return enabled.get.call(this); },
+                set(value) {
+                  if (value) window.activated = true;
+                  enabled.set.call(this, value);
+                },
+              });
+            });
+          if (mediaMode === 'backup-control') {
+            // Simulate a one-way chat outage along with loss of the service.
+            await c.evaluate(() => { RTCDataChannel.prototype.send = () => {}; });
+            await room.disconnect();
+          }
+          if (mediaMode === 'backup') {
+            await room.crash();
+            for (const p of pages) {
+              await p.getByText('Backup audio connected.', { exact: true }).waitFor({timeout: 15000});
+              assert.equal(await p.locator('.group-tile video').count(), 0);
+              assert.deepEqual(await p.evaluate(() => [
+                window.deviceRequests,
+                window.captures[0].getTracks().every(t => t.readyState === 'ended'),
+                window.media.slice(-2).map(pc => pc.getSenders()[0].track.enabled),
+              ]), [1, true, [p !== c, p !== c]]);
+            }
+            await click(c, 'Unmute microphone');
+            for (const p of [a, b]) {
+              await p.waitForFunction(async () => {
+                const pc = window.media.at(-1);
+                const stats = await pc.getReceivers()[0].getStats();
+                return [...stats.values()].some(s =>
+                  s.type === 'inbound-rtp' && s.kind === 'audio' && s.totalAudioEnergy > 0,
+                );
+              }, null, {timeout: 8000});
+            }
+            // Keep talking past the first control deadline. A watchdog
+            // that always times out would also pass the outage check below.
+            await new Promise((resolve) => setTimeout(resolve, 6000));
+            for (const p of pages) {
+              assert.ok(await button(p, 'End group call').isVisible());
+              assert.ok(await p.evaluate(() => window.media.slice(-2).every(
+                pc => pc.connectionState === 'connected' && pc.getSenders()[0].track.enabled,
+              )));
+            }
+            // The family service is gone. The live direct microphones must
+            // still stop if one side of the independent control link stalls.
+            await c.evaluate(() => { RTCDataChannel.prototype.send = () => {}; });
+          }
+          if (mediaMode === 'backup-end') await click(b, 'End group call');
+          for (const p of pages) {
+            await button(p, 'End group call').waitFor({ state: 'hidden', timeout: 8000 });
+            assert.equal(await p.evaluate(() => window.activated), mediaMode === 'backup');
+            assert.ok(await p.evaluate(() =>
+              window.media.slice(-2).every(pc => pc.connectionState === 'closed') &&
+              window.captures[0].getTracks().every(t => t.readyState === 'ended'),
+            ));
+          }
+          assert.equal(await field(b, 'Message everyone').inputValue(), 'unfinished draft');
+          if (mediaMode !== 'backup') await room.checkEmpty(true);
+          assert.deepEqual(errors, []);
+          t.diagnostic('Approved backup audio: ' + mediaMode);
+          return;
+        }
         if (!split && mediaMode === 'video-move') {
           const propose = async () => {
             await a.getByText('Change call route', { exact: true }).click();

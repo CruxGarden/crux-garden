@@ -955,8 +955,10 @@ C.Popup {
                             required property string modelData
                             required property int index
                             objectName:"companion_"+modelData
-                            // The details can be offscreen while this row is focused.
-                            readonly property bool showProgress:television && panel.narrow && modelData===appHandoff?.installingClient
+                            // A short two-column view can scroll the whole
+                            // progress message above the focused launcher.
+                            readonly property bool showProgress:television && modelData===appHandoff?.installingClient &&
+                                (panel.narrow || view.contentHeight>panel.viewportLimit)
                             text:(panel.labels[modelData] || "")+(showProgress ? " · Installing" : "")
                             wrapLabel:showProgress
                             mark:modelData==="gogLibrary" ? "gog" : modelData
@@ -971,7 +973,7 @@ C.Popup {
                             onClicked:{
                                 panel.choose(index)
                                 if (storeCode.visible) storeCode.forceActiveFocus(Qt.TabFocusReason)
-                                else if (television && (action.visible || (panel.installing && panel.narrow))) showDetails()
+                                else if (television && (action.visible || (panel.installing && showProgress))) showDetails()
                             }
                             Keys.onUpPressed:if (index) panel.choose(index-1); else closeButton.forceActiveFocus(Qt.TabFocusReason)
                             function showDetails() {

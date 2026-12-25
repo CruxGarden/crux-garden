@@ -1051,3 +1051,68 @@ test('a direct video check respects the camera vote and releases disabled copies
   });
   assert.deepEqual(errors, []);
 });
+
+test('a backup never activates on a route command alone or a late recovery', async (t) => {
+  const { page, errors } = await meshPage(t);
+  const code = buildSync({
+    entryPoints: [join(__dirname, '../../apps/home-web/src/directMove.ts')],
+    bundle: true,
+    globalName: 'moves',
+    write: false,
+  }).outputFiles[0].text;
+  await page.addScriptTag({ content: code });
+  await page.evaluate(() => {
+    window.links = [];
+    window.flow = true;
+    window.outgoing = 'host';
+    window.source = makeMic();
+    window.actions = [];
+    window.move = new moves.DirectMove(1, {
+      seat: 2,
+      size: 3,
+      microphone: source,
+      video: false,
+      backup: true,
+      allowed: () => false,
+      send: (to, data) => actions.push(data),
+      show: () => {},
+      cancelled: () => actions.push(['cancelled']),
+      failed: () => { actions.push(['failed']); move.close(); },
+      commit: () => actions.push(['commit']),
+    });
+    move.start();
+    move.agree();
+    move.receive(0, ['begin']);
+    for (const i of [0, 1]) move.receive(0, ['signal', i, offerDescription()]);
+  });
+  await page.clock.runFor(600);
+  await page.evaluate(() => {
+    move.receive(0, ['standby']);
+    move.receive(0, ['arm', '1'.repeat(36)]);
+    move.receive(0, ['commit']);
+  });
+  // A healthy service can outlive the original 30-second link check.
+  await page.clock.runFor(32000);
+  assert.deepEqual(await page.evaluate(() => [
+    move.view().stage, actions.at(-1), links.map(pc => pc.sender.track.enabled),
+  ]), ['standby', ['ready'], [false, false]]);
+  assert.equal(await page.evaluate(() => {
+    source.stop(); // SDK disposal closes the service microphone.
+    return move.serviceLost();
+  }), true);
+  await page.evaluate(() => {
+    move.receive(1, ['arm', '2'.repeat(36)]);
+    move.receive(0, ['arm']);
+    move.receive(0, ['commit']);
+  });
+  assert.deepEqual(await page.evaluate(() => actions.at(-1)), ['lost']);
+  await page.clock.runFor(5100);
+  await page.evaluate(() => {
+    move.receive(0, ['arm', '3'.repeat(36)]);
+    move.receive(0, ['commit']);
+  });
+  assert.deepEqual(await page.evaluate(() => [
+    actions.slice(-2), links.map(pc => pc.sender.track.readyState),
+  ]), [[['lost'], ['failed']], ['ended', 'ended']]);
+  assert.deepEqual(errors, []);
+});

@@ -719,6 +719,80 @@ test('disk full during backup releases the unfinished drive object before retry'
   assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
 });
 
+test('a failed final flush on a drive without hard links leaves no saved date and permits retry', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const receipts = join(drive, 'Crux Garden Backups', 'snapshots');
+  t.mock.method(fs, 'linkSync', () => {
+    throw Object.assign(Error('No hard links'), { code: 'ENOTSUP' });
+  });
+  const flush = fs.fsyncSync;
+  const failure = t.mock.method(fs, 'fsyncSync', (fd) => {
+    // The pending file succeeded. The drive reports an error only while
+    // flushing the newly created date under its permanent name.
+    if (fs.existsSync(receipts) && fs.fstatSync(fd).isFile()) {
+      const names = fs.readdirSync(receipts);
+      if (names.some((name) => /^[a-f0-9]{64}$/.test(name)))
+        throw Object.assign(Error('Flush failed'), { code: 'EIO' });
+    }
+    flush(fd);
+  });
+  await assert.rejects(backup({ directory, store, passphrase }), {
+    code: 'EIO',
+  });
+  failure.mock.restore();
+  const reconnected = await driveStore(drive);
+  assert.deepEqual(await reconnected.list(), { snapshots: [] });
+  const { id, reusedBytes } = await backup({
+    directory,
+    store: reconnected,
+    passphrase,
+  });
+  assert.ok(reusedBytes > 0);
+  const dest = join(root, 'recovered');
+  await restore({ directory: dest, store: reconnected, passphrase, id });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
+test('a failed flush on a drive without hard links preserves a replacement', async (t) => {
+  const { drive } = scratch(t);
+  const store = await driveStore(drive);
+  const id = digest('object');
+  const dir = join(drive, 'Crux Garden Backups', 'objects', id.slice(0, 2));
+  const file = join(dir, id);
+  t.mock.method(fs, 'linkSync', () => {
+    throw Object.assign(Error('No hard links'), { code: 'ENOTSUP' });
+  });
+  const flush = fs.fsyncSync;
+  t.mock.method(fs, 'fsyncSync', (fd) => {
+    if (fs.existsSync(file)) {
+      fs.renameSync(file, file + '.moved');
+      fs.writeFileSync(file, 'keep me');
+      throw Object.assign(Error('Flush failed'), { code: 'EIO' });
+    }
+    flush(fd);
+  });
+  await assert.rejects(store.put(id, Buffer.from('object')), { code: 'EIO' });
+  assert.equal(fs.readFileSync(file, 'utf8'), 'keep me');
+});
+
+test('a drive without hard links cannot be swapped before the final write', async (t) => {
+  const { drive } = scratch(t);
+  const store = await driveStore(drive);
+  const id = digest('object');
+  const dir = join(drive, 'Crux Garden Backups', 'objects', id.slice(0, 2));
+  t.mock.method(fs, 'linkSync', () => {
+    fs.renameSync(drive, drive + '.original');
+    fs.mkdirSync(dir, { recursive: true });
+    throw Object.assign(Error('No hard links'), { code: 'ENOTSUP' });
+  });
+  await assert.rejects(
+    store.put(id, Buffer.from('object')),
+    /Reconnect the original backup drive/,
+  );
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 test('disk full after a partial recovery write removes the unfinished copy', async (t) => {
   const { directory, drive, root, raw } = fixture(t);
   const store = await driveStore(drive);
