@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+For a direct group visit, follow [Check room](../../apps/home-desktop/README.md#check-room) on separately configured personal computers. Decline once and verify chat continues. Repeat with everyone’s approval. The shared TV must never show a service address, room credentials or approval buttons. Confirm that a subsequent call still asks for its own permissions.
+
 On a configured personal computer, follow [Check local service](../../apps/home-desktop/README.md#check-local-service). Cancel once, then approve on that computer. Confirm that no availability message, approval prompt, room or result appears on the TV. Verify the TV can still join the normal call through its existing controls.
 
 After the short connection test passes, try [Check upload](../../apps/home-desktop/README.md#check-upload) on the personal computers. Decline on the volunteer’s computer. The chat should remain usable. Repeat with fresh approval from everyone. Keep the private details off the TV and confirm that neither attempt starts a call, camera or microphone.

@@ -169,7 +169,39 @@ for (const meta of [backend.metafile, service.metafile, client.metafile]) {
     if (existsSync(join(dir, 'package.json'))) packages.add(dir);
   }
 }
-const notices = [];
+// The published LiveKit browser module already bundles dependencies.
+// esbuild sees just the module. Its upstream source map records the exact
+// releases that were folded into it, even when npm resolves newer versions.
+const embedded = new Map();
+const browserMap = readJson(
+  'node_modules/livekit-client/dist/livekit-client.esm.mjs.map',
+);
+for (const source of browserMap.sources) {
+  if (!source.includes('node_modules/')) continue;
+  const match = source.match(
+    /\/\.pnpm\/((?:@[\w-]+\+)?[\w-]+)@(\d+\.\d+\.\d+)\/node_modules\//,
+  );
+  if (!match) throw Error('Review the LiveKit browser source map');
+  const dir = resolve('node_modules', match[1].replace('+', '/'));
+  if (embedded.has(dir) && embedded.get(dir) !== match[2])
+    throw Error('Multiple embedded versions of ' + match[1]);
+  embedded.set(dir, match[2]);
+  packages.add(dir);
+}
+if (embedded.size !== 9) throw Error('Review embedded LiveKit dependencies');
+// These MIT license files were compared byte-for-byte with the original
+// npm tarballs. Fail on a change instead of attributing a different release.
+const identical = new Map([
+  [
+    'jose@6.2.17',
+    '8078b0829d6c3e9ecde2f003e1966e4cad3efc6e7a640efbab0313cc166b1af1',
+  ],
+  [
+    'sdp@3.2.2',
+    '798e82590af6a84bfbde3d6bb0fb9162c519edf16122404fea00acefdc55cbd9',
+  ],
+]);
+const notices = new Set();
 for (const dir of packages) {
   const { name, version, license } = readJson(join(dir, 'package.json'));
   const files = readdirSync(dir).filter((f) =>
@@ -218,8 +250,19 @@ for (const dir of packages) {
     );
   }
   if (!texts.length) throw Error('Missing third party notices: ' + name);
-  notices.push(
-    [name + ' ' + version + ' (' + license + ')', ...texts].join('\n'),
+  const shipped = embedded.get(dir) ?? version;
+  if (
+    shipped !== version &&
+    (license !== 'MIT' ||
+      createHash('sha256').update(texts.join('\n')).digest('hex') !==
+        identical.get(name + '@' + shipped))
+  )
+    throw Error('Review the embedded notice for ' + name);
+  notices.add(
+    [name + ' ' + shipped + ' (' + license + ')', ...texts].join('\n'),
   );
 }
-writeFileSync(join(out, 'ThirdPartyNotices.txt'), notices.sort().join('\n\n'));
+writeFileSync(
+  join(out, 'ThirdPartyNotices.txt'),
+  [...notices].sort().join('\n\n'),
+);

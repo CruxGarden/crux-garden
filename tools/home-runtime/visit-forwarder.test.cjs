@@ -51,12 +51,22 @@ for (const action of ['abort', 'close']) {
       const dir = scratch(t);
       const binary = join(dir, 'waiting-server');
       const marker = join(dir, 'started');
+      // macOS packages Node inside "Crux Garden Home.app". A shebang
+      // cannot carry that interpreter path, even if we add quotes.
+      const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+      const fixture = join(dir, 'waiting-server.cjs');
       writeFileSync(
         binary,
-        '#!' +
-          process.execPath +
-          '\n' +
-          'const fs=require("node:fs");\n' +
+        '#!/bin/sh\nexec ' +
+          quote(process.execPath) +
+          ' ' +
+          quote(fixture) +
+          ' "$@"\n',
+        { mode: 0o700 },
+      );
+      writeFileSync(
+        fixture,
+        'const fs=require("node:fs");\n' +
           'const config=process.argv[3];\n' +
           'const options=JSON.parse(fs.readFileSync(config));\n' +
           'fs.writeFileSync(' +
@@ -171,6 +181,19 @@ test(
     timeout: 30000,
   },
   async (t) => {
+    // The shared endpoint is already running. Keep the credentials outside
+    // the disposable Garden and override inherited settings for both checks.
+    const serviceFile = join(scratch(t), 'call.json');
+    let service;
+    if (process.getuid) {
+      const { startHost } = await import('./family-room/host.mjs');
+      service = await startHost();
+      const { url, apiKey, secret } = service;
+      writeFileSync(serviceFile, JSON.stringify({ url, apiKey, secret }), {
+        mode: 0o600,
+      });
+      t.after(service.stop);
+    }
     const dir = mkdtempSync(join(tmpdir(), 'cg-forwarder-owner-'));
     const child = require('node:child_process').spawn(
       process.execPath,
@@ -185,6 +208,7 @@ test(
         env: {
           ...process.env,
           CRUX_HOME_LIVEKIT_SERVER: process.env.LIVEKIT_SERVER,
+          CRUX_HOME_CALL_SERVICE_FILE: serviceFile,
           LIVEKIT_SERVER: '',
           HOME: dir,
         },
@@ -212,8 +236,8 @@ test(
       const { web } = JSON.parse(line);
       if (!web) continue;
       const url = new URL(web);
-      const check = async (body) => {
-        const response = await post(url.origin + '/api/visit-forwarder', {
+      const check = async (body, path = '/api/visit-forwarder') => {
+        const response = await post(url.origin + path, {
           token: url.hash.slice(1),
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(15000),
@@ -227,6 +251,23 @@ test(
       assert.deepEqual(await check({ op: 'check', approved: true }), {
         passed: true,
       });
+      if (service) {
+        const room = (body) => check(body, '/api/visit-service');
+        assert.deepEqual(await room({ op: 'status' }), {
+          url: service.url,
+          canHost: true,
+        });
+        const id = require('node:crypto').randomUUID();
+        const result = await room({ op: 'start', approved: true, id, size: 3 });
+        assert.equal(result.tickets?.length, 3);
+        assert.deepEqual(await room({ op: 'verify', id }), { passed: false });
+        assert.deepEqual(await room({ op: 'stop', id }), { stopped: true });
+        assert.equal(
+          (await new LocalRooms(service, AbortSignal.timeout(3000)).listRooms())
+            .length,
+          0,
+        );
+      }
       return;
     }
     assert.fail('No private Home session');

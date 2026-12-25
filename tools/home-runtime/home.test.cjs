@@ -417,6 +417,21 @@ test('only the personal owner can approve a check of the configured local servic
   assert.deepEqual(await status.json(), { configured: true });
 });
 
+test('a room check requires a private owner session and local configuration', async (t) => {
+  const { url, headers } = await session(t);
+  const endpoint = url.origin + '/api/visit-service';
+  const post = (input, override = {}) => fetch(endpoint, {
+    method: 'POST', headers: { ...headers, ...override }, body: JSON.stringify(input),
+  });
+  const read = { op: 'status' };
+  assert.equal((await post(read, { Authorization: 'Bearer viewer' })).status, 401);
+  assert.equal((await post(read, { Origin: 'http://other.invalid' })).status, 403);
+  assert.equal((await fetch(endpoint, { headers })).status, 405);
+  assert.deepEqual(await (await post(read)).json(), {});
+  assert.equal((await post({ op: 'start', id: crypto.randomUUID(), approved: true, size: 3 })).status, 503);
+  assert.doesNotMatch((await fetch(url.origin)).headers.get('content-security-policy'), /wss?:/);
+});
+
 test('the shared TV session cannot inherit private Visit or mint a display link', async (t) => {
   if (process.platform === 'win32') return t.skip('Linux TV profile');
   const root = fs.mkdtempSync(join(tmpdir(), 'tv-visit-'));
@@ -436,6 +451,8 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
   for (const [path, input] of [
     ['/api/visit-contacts', { op: 'list' }],
     ['/api/visit-forwarder', { op: 'status' }],
+    ['/api/visit-service', { op: 'status' }],
+    ['/api/visit-service', { op: 'start', approved: true }],
     ['/api/visit-forwarder', { op: 'check', approved: true }],
     ['/api/visit-contacts', { op: 'tvLink', action:'hosts' }],
     ['/api/visit-contacts', { op: 'tvVisit', waitId:'d'.repeat(32), id:'e'.repeat(32) }],
@@ -2964,6 +2981,8 @@ test('a Files manager on a paired phone cannot control even one call invitation'
   assert.ok(token);
   for (const body of [{ op: 'status' }, { op: 'check', approved: true }])
     assert.equal((await call('/api/visit-forwarder', token, body)).status, 403);
+  for (const op of ['status', 'start', 'verify', 'stop'])
+    assert.equal((await call('/api/visit-service', token, { op })).status, 403);
   for (const op of ['tvLink','tvControl','tvRequest','tvVisit','tvPlayback'])
     assert.equal((await call('/api/visit-contacts', token, {op, action:'hosts'})).status,403);
   for (const action of ['start', 'incomingBoth', 'confirmVideo']) {

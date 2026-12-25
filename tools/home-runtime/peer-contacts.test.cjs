@@ -2895,6 +2895,32 @@ test('guests cannot cross private file connections between identically named gro
   },
 );
 
+async function roomFixture(t, binary) {
+  const { startHost } = await import('./family-room/host.mjs');
+  const { RoomServiceClient } = require('livekit-server-sdk');
+  const host = await startHost({ binary });
+  t.after(host.stop);
+  const { url, apiKey, secret } = host;
+  const service = new RoomServiceClient(url.replace('ws:', 'http:'), apiKey, secret);
+  const dir = fs.mkdtempSync(join(tmpdir(), 'visit-room-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return {
+    config(id) {
+      const serviceFile = join(dir, id + '.json');
+      const config = id === 'oak' ? { url, apiKey, secret } : { url };
+      fs.writeFileSync(serviceFile, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
+      return { serviceFile };
+    },
+    async checkPrivate(page) {
+      const text = await page.locator('body').innerText();
+      assert.ok(!text.includes(apiKey) && !text.includes(secret));
+    },
+    async checkEmpty() {
+      assert.equal((await service.listRooms()).length, 0);
+    },
+  };
+}
+
 test(
   'three personal Homes review one group and separately consent to chat and calls',
   { timeout: 150000 },
@@ -2909,9 +2935,15 @@ test(
     const forwarderBinary = process.env.CG_TEST_VISIT_FORWARDER;
     if (forwarderBinary) assert.ok(isAbsolute(forwarderBinary));
     const forwarderPosts = [];
+    const roomBinary = process.env.CG_TEST_ROOM_SERVER;
+    const room = roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY
+      ? await roomFixture(t, roomBinary)
+      : null;
+    const roomStarts = [];
     const homes = await Promise.all(
       ['ash', 'oak', 'elm'].map((id) =>
         start(id, {
+          ...(room && room.config(id)),
           ...(forwarderBinary && { forwarderBinary }),
           ...(id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
             loopbackPairing: true,
@@ -2962,6 +2994,11 @@ test(
           const path = new URL(r.url()).pathname;
           if (path === '/api/visit-forwarder') {
             forwarderPosts.push([i, r.method(), r.postDataJSON()]);
+            return;
+          }
+          if (path === '/api/visit-service') {
+            const { op, size, approved } = r.postDataJSON();
+            if (op === 'start') roomStarts.push([i, r.method(), size, approved]);
             return;
           }
           if (path !== '/api/visit-contacts') return;
@@ -3379,6 +3416,43 @@ test(
         await p.evaluate(() => { window.hostTests = null; });
       }
     }
+    async function checkRoom() {
+      const allowRoom = 'Allow room check';
+      await button(b, 'Check room').waitFor({ timeout: 6000 });
+      for (const p of [a, c]) assert.equal(await button(p, 'Check room').count(), 0);
+      await click(b, 'Check room');
+      for (const p of pages) {
+        await button(p, allowRoom).waitFor({ timeout: 6000 });
+        assert.ok(await button(p, 'Decline room check').isVisible());
+        await room.checkPrivate(p);
+      }
+      // Requesting the room does not count as Tree's own approval.
+      await click(b, allowRoom);
+      await click(c, allowRoom);
+      await room.checkEmpty();
+      for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
+      assert.equal(await attemptCount(), chatConnections);
+      assert.deepEqual(roomStarts, []);
+      await click(a, allowRoom);
+      for (const [i, p] of pages.entries()) {
+        await hosts(p).getByText('Room check passed', { exact: true })
+          .waitFor({ timeout: 30000 });
+        await room.checkPrivate(p);
+        await p.waitForFunction(
+          () => window.hostTests.length > 0 &&
+            window.hostTests.every((pc) => pc.connectionState === 'closed'),
+          null,
+          { timeout: 5000 },
+        );
+        assert.equal(await p.evaluate(() => {
+          window.hostTests = null;
+          return window.links.filter((pc) => pc.connectionState === 'connected').length;
+        }), connections[i]);
+        assert.ok(await field(p, 'Message everyone').isEditable());
+      }
+      assert.deepEqual(roomStarts, [[1, 'POST', pages.length, true]]);
+      await room.checkEmpty();
+    }
     for (const decline of [true, false]) {
       await planHosts('video');
       await volunteer(a, '10.3');
@@ -3439,7 +3513,10 @@ test(
       assert.deepEqual(forwarderPosts, []);
       const localCheck = 'Check local service';
       const localPassed = 'Local service check passed';
-      for (const p of pages) assert.equal(await button(p, localCheck).count(), 0);
+      for (const p of pages) {
+        assert.equal(await button(p, localCheck).count(), 0);
+        assert.equal(await button(p, 'Check room').count(), 0);
+      }
       if (relay) {
         await click(b, 'Decline upload check');
         for (const p of pages)
@@ -3474,9 +3551,17 @@ test(
           assert.equal(await p.getByText(localPassed).count(), 0);
           assert.equal(await p.getByText(/LiveKit isn’t set up on this Home/).count(), 0);
         }
+        if (room) await checkRoom();
+        else {
+          for (const p of pages) assert.equal(await button(p, 'Check room').count(), 0);
+        }
       }
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
+      if (!room) assert.deepEqual(roomStarts, []);
+      else t.diagnostic('VISIT_ROOM_CHECK ' + JSON.stringify({
+        homes: pages.length, host: 1, devices: requests, passed: true,
+      }));
       if (relay) assert.deepEqual(forwarderPosts, []);
       else if (forwarderBinary)
         t.diagnostic('VISIT_LOCAL_FORWARDER ' + JSON.stringify({
@@ -3487,6 +3572,9 @@ test(
       }));
       if (!relay) {
         assert.equal(forwarderPosts.length, forwarderBinary ? 2 : 1);
+        t.diagnostic('VISIT_ROOM_CONSENT ' + JSON.stringify({
+          homes: pages.length, host: 1, devices: requests, automaticStarts: 0,
+        }));
         t.diagnostic('VISIT_SERVICE_PRIVACY ' + JSON.stringify({
           homes: pages.length, host: 1, devices: requests, automaticStarts: 0, private: true,
         }));

@@ -268,6 +268,7 @@ async function startHome(
     tvHome,
     meetingFile,
     forwarderBinary,
+    serviceFile,
     offerDisplay,
     offerLink,
     loopbackPairing = false,
@@ -367,6 +368,9 @@ async function startHome(
   const personal = !demo && !device && owner.profile;
   const forwarder = personal && !tv
     ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
+    : undefined;
+  const roomService = personal && !tv
+    ? require('../../../tools/home-runtime/visit-service.cjs').createService(serviceFile)
     : undefined;
   const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
   // Only the installed TV's private child pipe can operate a shared remote.
@@ -553,7 +557,9 @@ async function startHome(
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
-          "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+          "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
+          (!phone && req.url === '/' && status === 200 && roomService?.url
+            ? "; connect-src 'self' " + roomService.url : ''),
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
       });
@@ -596,6 +602,7 @@ async function startHome(
         '/api/visits',
         '/api/visit-contacts',
         '/api/visit-forwarder',
+        '/api/visit-service',
         '/api/visit-file',
         '/api/drop',
         '/api/files',
@@ -778,7 +785,8 @@ async function startHome(
     const visitFile = path === '/api/visit-file';
     const visitContact = path === '/api/visit-contacts';
     const visitForwarder = path === '/api/visit-forwarder';
-    if (visits || visitFile || visitContact || visitForwarder) {
+    const visitService = path === '/api/visit-service';
+    if (visits || visitFile || visitContact || visitForwarder || visitService) {
       if (phone || !personal || tv) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -813,6 +821,17 @@ async function startHome(
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visitService) {
+        if (!roomService || phone) return send(403);
+        if (res.destroyed) return;
+        const disconnected = new AbortController();
+        res.once('close', () => {
+          if (!res.writableFinished) disconnected.abort();
+        });
+        const [status, result] = await roomService.handle(input, disconnected.signal);
+        if (res.destroyed) return;
+        return send(status, JSON.stringify(result), 'application/json');
       }
       if (visitForwarder) {
         // Never accept paths, service addresses or credentials from a caller.
@@ -1124,6 +1143,7 @@ async function startHome(
       remote?.close();
       displays?.close?.();
       if (forwarder) await forwarder.close();
+      if (roomService) await roomService.close();
       if (vault) await vault.close();
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
@@ -1187,6 +1207,7 @@ if (require.main === module) {
   startHome(__dirname, process.argv[2], {
     meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
     forwarderBinary: process.env.CRUX_HOME_LIVEKIT_SERVER,
+    serviceFile: process.env.CRUX_HOME_CALL_SERVICE_FILE,
     offerDisplay: (visitDisplay) => send({ visitDisplay }),
     offerLink: (visitLink) => send({ visitLink }),
     progress: (done, total) => send({ done, total }),

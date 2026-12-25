@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type HostReview, hostUploadMbps } from './hostReview';
+import type { ServiceReview } from './serviceReview';
 import { uploadPlan } from './uploadPlan';
 
 type Props = { review: HostReview; names: string[]; seat: number };
@@ -234,6 +235,66 @@ function LocalServiceCheck({
   );
 }
 
+function RoomCheck({
+  service,
+  token,
+}: {
+  service: ServiceReview;
+  token: string;
+}) {
+  const { phase, url, canHost } = useSyncExternalStore(
+    service.subscribe,
+    service.snapshot,
+  );
+  useLayoutEffect(() => {
+    void service.attach(token);
+  }, [service, token]);
+  if (phase === 'idle')
+    return canHost && url && service.volunteerSeat ? (
+      <div>
+        <p>
+          Invite everyone to check your call service. This shares its address
+          with the group.
+        </p>
+        <button type="button" onClick={() => service.ask()}>
+          Check room
+        </button>
+      </div>
+    ) : null;
+  if (phase === 'asking')
+    return (
+      <div>
+        <p>
+          Join a test room at <bdi>{url}</bdi> for up to 30 seconds? The service
+          sees your network address. Everyone must agree. No camera, microphone
+          or media.
+        </p>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (e.detail <= 1) service.answer(true);
+          }}
+        >
+          Allow room check
+        </button>
+        <button type="button" onClick={() => service.answer(false)}>
+          Decline room check
+        </button>
+      </div>
+    );
+  const statuses = {
+    waiting: 'Waiting for everyone to allow the room check…',
+    joining: 'Joining the test room…',
+    joined: 'Checking that everyone is connected…',
+    leaving: 'Closing the test room…',
+    passed: 'Room check passed',
+    failed:
+      'Room check failed. Check that every Home has the same call service configured.',
+    declined: 'Room check declined',
+  };
+  return <p role="status">{statuses[phase]}</p>;
+}
+
 export function GroupHostReview({
   review,
   names,
@@ -328,13 +389,20 @@ export function GroupHostReview({
                 </button>
               )}
             </>
-          ) : plan && test.phase === 'passed' && test.host === seat && token ? (
-            <LocalServiceCheck
-              key={view.id}
-              token={token}
-              review={review}
-              id={view.id}
-            />
+          ) : plan && test.phase === 'passed' && token ? (
+            <>
+              {test.host === seat && (
+                <LocalServiceCheck
+                  key={view.id}
+                  token={token}
+                  review={review}
+                  id={view.id}
+                />
+              )}
+              {review.service && (
+                <RoomCheck service={review.service} token={token} />
+              )}
+            </>
           ) : test.phase === 'waiting' || test.phase === 'running' ? null : (
             <p>To test again, cancel and start a new host check.</p>
           )}

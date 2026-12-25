@@ -15,10 +15,9 @@ function executable(binary) {
 
 // LiveKit's RoomServiceClient uses fetch, which is unavailable under
 // --jitless. Keep its SDK for grants and room decoding and send just these
-// three Twirp methods over Home's native, non-redirecting transport.
-class LocalRooms {
+// Twirp methods over Home's native, non-redirecting transport.
+class RoomRequests {
   constructor(host, signal) {
-    if (!/^ws:\/\/127\.0\.0\.1:[0-9]+$/.test(host.url)) throw Error();
     this.host = host;
     this.signal = signal;
   }
@@ -30,12 +29,16 @@ class LocalRooms {
     const { apiKey, secret, url } = this.host;
     const auth = new AccessToken(apiKey, secret, { ttl: 30 });
     auth.addGrant(
-      method === 'ListRooms' ? { roomList: true } : { roomCreate: true },
+      method === 'ListParticipants'
+        ? { roomAdmin: true, room: data.room }
+        : method === 'ListRooms'
+          ? { roomList: true }
+          : { roomCreate: true },
     );
     const token = await auth.toJwt();
     this.signal.throwIfAborted();
     const response = await post(
-      url.replace('ws:', 'http:') + '/twirp/livekit.RoomService/' + method,
+      url.replace(/^ws/, 'http') + '/twirp/livekit.RoomService/' + method,
       {
         signal: AbortSignal.any([this.signal, AbortSignal.timeout(2000)]),
         token,
@@ -60,15 +63,22 @@ class LocalRooms {
       ignoreUnknownFields: true,
     });
   }
-  async listRooms() {
+  async listRooms(names) {
     const { Room } = require('livekit-server-sdk');
-    const { rooms = [] } = await this.request('ListRooms', {});
+    const { rooms = [] } = await this.request('ListRooms', { names });
     return rooms.map((room) =>
       Room.fromJson(room, { ignoreUnknownFields: true }),
     );
   }
   deleteRoom(room) {
     return this.request('DeleteRoom', { room });
+  }
+}
+
+class LocalRooms extends RoomRequests {
+  constructor(host, signal) {
+    if (!/^ws:\/\/127\.0\.0\.1:[0-9]+$/.test(host.url)) throw Error();
+    super(host, signal);
   }
 }
 
@@ -149,4 +159,4 @@ function createForwarder(binary) {
   };
 }
 
-module.exports = { createForwarder, LocalRooms };
+module.exports = { createForwarder, LocalRooms, RoomRequests };

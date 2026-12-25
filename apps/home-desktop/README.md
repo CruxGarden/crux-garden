@@ -237,6 +237,18 @@ This optional check is for the person who volunteered to host. You can skip it a
 
 If Home says LiveKit isn’t set up, the check is unavailable. LiveKit Server is a separate optional installation. For development, the owner can set `CRUX_HOME_LIVEKIT_SERVER` to the absolute path of a trusted [LiveKit Server 1.14.1 executable](https://github.com/livekit/livekit/releases/tag/v1.14.1) before launching personal Home. Leave the server stopped. Remove the setting and restart Home to disable the check. No router changes are required.
 
+### Check room
+
+This optional check answers one question. Can everyone in the chat reach the same private call service? You can skip it and make a regular call. It requires a direct group visit and a private service already set up on each computer.
+
+1. After [Check upload](#check-upload) passes, the volunteer chooses **Check room** to share the service address with this group.
+2. Read the address on your personal computer. Choose **Allow room check** or **Decline room check**. Everyone must agree, including the volunteer. The service will see your network address. The check uses no microphone or camera.
+3. **Room check passed** means everyone connected and the temporary room was removed. Chat stays open. To stop early, choose **Cancel host check**. If the check fails, confirm everyone has the same service address and start a fresh host check.
+
+**Development setup on macOS and Linux.** Use a separate family-operated LiveKit service. On each personal computer, set `CRUX_HOME_CALL_SERVICE_FILE` to the absolute path of a private JSON file before launching Home. Store it outside your Garden, owned by your user and readable only by you (mode `0600`). Use a regular file with no other links. A guest file contains just `{"url":"wss://calls.example.org"}` with your actual server name. Use a valid TLS certificate. Only the volunteer adds the server’s `apiKey` and `secret` fields. Never put those credentials in a chat, URL, screenshot or test log.
+
+Remove the setting and restart Home to disable the check. The service remains under the owner’s control. The separate [local check](#check-local-service) starts a temporary process that other computers cannot join. The automated tests use loopback on a single machine. Off-site setup is still experimental.
+
 ### Control a group call from a Crux Garden TV
 
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).

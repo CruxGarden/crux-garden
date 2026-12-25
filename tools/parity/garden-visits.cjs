@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local', 'room-consent'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -93,6 +93,8 @@ if (chat.length !== 1) throw Error('Missing group chat result');
 const calls = [...result.stdout.matchAll(/^# VISIT_CALLS (.+)$/gm)];
 if (calls.length !== 1) throw Error('Missing group call result');
 const earlyPackets = [...result.stdout.matchAll(/^# VISIT_EARLY_PACKETS (.+)$/gm)];
+const room = [...result.stdout.matchAll(/^# VISIT_ROOM_CONSENT (.+)$/gm)];
+if (room.length !== 1) throw Error('Missing room consent check');
 const local = [...result.stdout.matchAll(/^# VISIT_SERVICE_PRIVACY (.+)$/gm)];
 if (local.length !== 1) throw Error('Missing volunteer service privacy check');
 const upload = [...result.stdout.matchAll(/^# VISIT_HOST_UPLOAD (.+)$/gm)];
@@ -132,6 +134,7 @@ process.stdout.write(
     'private-review': JSON.parse(privateReview[0][1]),
     'review-route': JSON.parse(reviewRoute[0][1]),
     'early-packets': JSON.parse(earlyPackets[0][1]),
+    'room-consent': JSON.parse(room[0][1]),
     'host-local': JSON.parse(local[0][1]),
     'host-upload': JSON.parse(upload[0][1]),
     'host-probe': JSON.parse(probe[0][1]),

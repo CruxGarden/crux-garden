@@ -692,6 +692,16 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+AC-garden-visits-20 protects the room consent step. The default strict web run verifies no room action or start without a configured service. The configured CI run additionally proves all three connected, the volunteer alone started a room after the final approval, chat survived and no device was requested. Set `HOME_RUNTIME` and `LIVEKIT_SERVER` as below. Use a disposable test executable, never a household service.
+
+```sh
+node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
+node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
+CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+```
+
+The jitless run skips the Playwright case because its HTTP client requires WebAssembly. The second run must include it. Look for `VISIT_ROOM_CHECK` with three Homes and zero device requests in the last run. Keep raw browser traces private. The room test uses loopback only.
+
 AC-garden-visits-19 checks that only the selected volunteer sees availability, the group receives no result and nothing starts automatically. With no executable available the volunteer sees setup guidance. To also exercise the configured path, point `HOME_RUNTIME` at the freshly built service and `LIVEKIT_SERVER` at a trusted, stopped [trial executable](../home-runtime/family-room/README.md#run-on-a-development-machine). Run these from the repository root.
 
 ```sh

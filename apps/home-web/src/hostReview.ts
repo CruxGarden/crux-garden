@@ -1,4 +1,5 @@
 import { hostProbe } from './hostProbe';
+import { ServiceReview } from './serviceReview';
 import { uploadPlan } from './uploadPlan';
 
 // Host selection never starts a connection. Each person separately agrees
@@ -36,6 +37,7 @@ function validChoices(value: unknown, size: number): value is number[] {
 }
 
 export class HostReview {
+  service?: ServiceReview;
   private view?: Review;
   private sequence = 0;
   private deadline = 0;
@@ -74,6 +76,8 @@ export class HostReview {
     for (const listener of this.listeners) listener();
   }
   private reset() {
+    this.service?.close();
+    this.service = undefined;
     window.clearTimeout(this.timer);
     this.stopTest();
     this.choices.clear();
@@ -252,6 +256,12 @@ export class HostReview {
       return;
     const { host } = view.test;
     this.stopTest();
+    if (phase === 'passed' && view.test.upload && !this.relayed) {
+      this.service = new ServiceReview(
+        view.id, this.seat, this.size, host, this.send,
+        () => this.active(view.id),
+      );
+    }
     this.show({ ...view, test: { ...view.test, phase } });
     if (this.seat === 0) this.broadcast(view.id, 'finish', [host, phase]);
   }
@@ -348,7 +358,7 @@ export class HostReview {
       from === this.seat ||
       (this.seat !== 0 && from !== 0) ||
       frame.length !== 4 ||
-      (frame[1] !== 'host-review' && frame[1] !== 'host-upload')
+      (frame[1] !== 'host-review' && frame[1] !== 'host-upload' && frame[1] !== 'host-service')
     )
       return;
     const [id, channel, kind, data] = frame;
@@ -366,6 +376,8 @@ export class HostReview {
       return;
     }
     if (!this.view || !this.active(id)) return;
+    if (channel === 'host-service')
+      return this.service?.receive(from, kind, data);
     if (channel === 'host-review' && kind === 'cancel' && data === null) {
       if (this.seat === 0) this.cancel(id);
       else this.reset();

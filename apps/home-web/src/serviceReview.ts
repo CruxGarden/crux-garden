@@ -1,0 +1,383 @@
+// One short, media-free room check per successful direct upload check.
+// The existing organizer introduces the volunteer to the admitted seats.
+// No received URL or admin credentials are ever used to open a connection.
+type Phase =
+  | 'idle'
+  | 'asking'
+  | 'waiting'
+  | 'joining'
+  | 'joined'
+  | 'leaving'
+  | 'passed'
+  | 'failed'
+  | 'declined';
+type State = {
+  phase: Phase;
+  url?: string;
+  canHost?: boolean;
+  configured?: boolean;
+};
+type Pass = { identity: string; token: string };
+type Tickets = { room: string; sid: string; tickets: Pass[] };
+type Ticket = Pass & { room: string; sid: string };
+const uuid =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+function roomId(room: unknown, sid: unknown) {
+  return (
+    typeof room === 'string' &&
+    uuid.test(room) &&
+    typeof sid === 'string' &&
+    /^RM_\w{1,64}$/.test(sid)
+  );
+}
+function pass(value: unknown): value is Pass {
+  const item = value as Pass;
+  return (
+    typeof item?.identity === 'string' &&
+    uuid.test(item.identity) &&
+    typeof item.token === 'string' &&
+    item.token.length <= 4096 &&
+    /^[\w-]+\.[\w-]+\.[\w-]+$/.test(item.token)
+  );
+}
+
+export class ServiceReview {
+  private state: State = { phase: 'idle' };
+  private listeners = new Set<() => void>();
+  private controller = new AbortController();
+  private departures = new Set<number>();
+  private approvals = new Set<number>();
+  private arrivals = new Set<number>();
+  private proposed?: string;
+  private token?: string;
+  private started = false;
+  private checking = false;
+  private issued = false;
+  private verifying = false;
+  private verified = false;
+  private stopped = false;
+  private deadline?: number;
+  private disconnect?: () => void;
+
+  constructor(
+    private id: string,
+    private seat: number,
+    private size: number,
+    private host: number,
+    private send: (to: number, frame: unknown[]) => void,
+    private active: () => boolean,
+  ) {}
+
+  snapshot = () => this.state;
+  get volunteerSeat() {
+    return this.seat === this.host;
+  }
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  private show(phase: Phase) {
+    this.state = { ...this.state, phase };
+    for (const listener of this.listeners) listener();
+  }
+  private ready() {
+    return !this.controller.signal.aborted && this.active();
+  }
+  private async request(op: 'status' | 'start' | 'verify' | 'stop') {
+    const response = await fetch('/api/visit-service', {
+      method: 'POST',
+      redirect: 'error',
+      signal:
+        op === 'stop' ? AbortSignal.timeout(6000) : this.controller.signal,
+      headers: {
+        Authorization: 'Bearer ' + this.token,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(
+        op === 'status'
+          ? { op }
+          : op === 'start'
+            ? { op, id: this.id, size: this.size, approved: true }
+            : { op, id: this.id },
+      ),
+    });
+    if (!response.ok) throw Error();
+    return response.json();
+  }
+  async attach(token: string) {
+    if (this.token || !token || !this.ready()) return;
+    this.token = token;
+    const result = await this.request('status').catch(() => null);
+    if (!this.ready()) return;
+    this.state = {
+      ...this.state,
+      configured: true,
+      url: result?.url,
+      canHost: result?.canHost === true,
+    };
+    this.prompt();
+  }
+  private prompt() {
+    if (this.proposed && this.state.configured) {
+      if (
+        !this.state.url ||
+        this.state.url !== this.proposed ||
+        (this.seat === this.host && !this.state.canHost)
+      )
+        return this.fail();
+      this.show('asking');
+    } else this.show('idle');
+  }
+  ask() {
+    const { phase, url, canHost } = this.state;
+    if (
+      !this.ready() ||
+      phase !== 'idle' ||
+      this.seat !== this.host ||
+      !url ||
+      !canHost ||
+      this.proposed
+    )
+      return;
+    this.proposed = url;
+    this.prompt();
+    if (this.seat === 0) this.broadcast('ask', url);
+    else this.tell(0, 'ask', url);
+  }
+  answer(allow: boolean) {
+    if (!this.ready() || this.state.phase !== 'asking') return;
+    if (allow !== true) return this.fail('declined');
+    this.show('waiting');
+    this.report('allow');
+  }
+  private tell(to: number, action: string, data: unknown = null) {
+    this.send(to, [this.id, 'host-service', action, data]);
+  }
+  private broadcast(action: string, data: unknown = null) {
+    for (let i = 1; i < this.size && this.ready(); i++)
+      this.tell(i, action, data);
+  }
+  private report(action: string, data: unknown = null) {
+    if (this.seat === 0) this.collect(0, action, data);
+    else this.tell(0, action, data);
+  }
+  private volunteer(action: string) {
+    if (this.host === 0) this.command(action, null);
+    else this.tell(this.host, action);
+  }
+  // HostReview checks admission, review ID and the original expiry first.
+  receive(from: number, action: unknown, data: unknown) {
+    if (!this.ready() || typeof action !== 'string') return;
+    if (action === 'ask') {
+      if (
+        this.proposed ||
+        from !== (this.seat === 0 ? this.host : 0) ||
+        this.seat === this.host ||
+        typeof data !== 'string' ||
+        !data ||
+        data.length > 280
+      )
+        return;
+      this.proposed = data;
+      if (this.seat === 0) this.broadcast('ask', data);
+      this.prompt();
+      return;
+    }
+    if (!this.proposed) return;
+    if (this.seat === 0) this.collect(from, action, data);
+    else if (from === 0) this.command(action, data);
+  }
+  private collect(from: number, action: string, data: unknown) {
+    const { phase } = this.state;
+    if (action === 'declined' || action === 'failed') return this.fail(action);
+    if (
+      action === 'allow' &&
+      data === null &&
+      ['idle', 'asking', 'waiting'].includes(phase)
+    ) {
+      this.approvals.add(from);
+      if (this.approvals.size === this.size && phase === 'waiting') {
+        this.broadcast('run');
+        this.command('run', null);
+      }
+      return;
+    }
+    if (
+      action === 'tickets' &&
+      from === this.host &&
+      phase === 'joining' &&
+      !this.issued
+    ) {
+      const { room, sid, tickets } = (data ?? {}) as Tickets;
+      if (
+        !roomId(room, sid) ||
+        !Array.isArray(tickets) ||
+        tickets.length !== this.size ||
+        !tickets.every((t, i) => (i === this.host ? t === null : pass(t))) ||
+        new Set(tickets.map((t) => t?.identity)).size !== this.size
+      )
+        return this.fail();
+      this.issued = true;
+      for (let i = 0; i < this.size && this.ready(); i++) {
+        if (i === this.host) continue;
+        const { identity, token } = tickets[i]!;
+        const ticket = { room, sid, identity, token };
+        if (i === 0) this.accept(ticket);
+        else this.tell(i, 'join', ticket);
+      }
+      return;
+    }
+    if (data !== null) return;
+    if (
+      action === 'joined' &&
+      this.issued &&
+      (phase === 'joining' || phase === 'joined')
+    ) {
+      this.arrivals.add(from);
+      if (this.arrivals.size === this.size && phase === 'joined')
+        this.volunteer('verify');
+    } else if (
+      action === 'verified' &&
+      from === this.host &&
+      phase === 'joined' &&
+      this.arrivals.size === this.size
+    ) {
+      // Close every browser before deleting the room. Otherwise a normal
+      // disconnect could race the success message on a slower chat link.
+      this.broadcast('leave');
+      this.command('leave', null);
+    } else if (action === 'left' && phase === 'leaving') {
+      this.departures.add(from);
+      if (this.departures.size === this.size) this.volunteer('stop');
+    } else if (
+      action === 'stopped' &&
+      from === this.host &&
+      phase === 'leaving' &&
+      this.departures.size === this.size
+    ) {
+      this.broadcast('passed');
+      this.command('passed', null);
+    }
+  }
+  private command(action: string, data: unknown) {
+    if (!this.ready()) return;
+    const phase = this.state.phase;
+    if (action === 'failed' || action === 'declined')
+      return this.finish(action);
+    if (action === 'run' && phase === 'waiting') {
+      this.show('joining');
+      this.deadline = window.setTimeout(() => this.fail(), 28000);
+      if (this.seat === this.host) {
+        this.started = true;
+        void this.request('start')
+          .then(({ room, sid, tickets }: Tickets) => {
+            if (!this.ready()) return;
+            // The volunteer keeps its own server-issued invitation. Even
+            // the organizer cannot redirect it or replace its identity.
+            const own = tickets[this.host];
+            if (!pass(own) || !roomId(room, sid)) return this.fail();
+            this.report('tickets', {
+              room,
+              sid,
+              tickets: tickets.map((t, i) => (i === this.host ? null : t)),
+            });
+            if (this.ready()) this.accept({ ...own, room, sid });
+          })
+          .catch(() => this.fail());
+      }
+    } else if (action === 'join' && this.seat !== this.host) {
+      this.accept(data);
+    } else if (
+      action === 'verify' &&
+      phase === 'joined' &&
+      this.started &&
+      !this.verifying
+    ) {
+      this.verifying = true;
+      void this.verify();
+    } else if (action === 'leave' && phase === 'joined') {
+      if (this.seat === this.host && !this.verified) return this.fail();
+      this.show('leaving');
+      this.disconnect?.();
+      this.report('left');
+    } else if (action === 'stop' && phase === 'leaving' && this.started) {
+      this.started = false;
+      void this.request('stop')
+        .then((result) => {
+          if (!this.ready() || result.stopped !== true) return this.fail();
+          this.stopped = true;
+          this.report('stopped');
+        })
+        .catch(() => this.fail());
+    } else if (
+      action === 'passed' &&
+      phase === 'leaving' &&
+      (this.seat !== this.host || this.stopped)
+    )
+      this.finish('passed');
+  }
+  private accept(data: unknown) {
+    if (this.state.phase !== 'joining' || this.checking || !this.state.url)
+      return;
+    const ticket = data as Ticket;
+    if (!pass(ticket) || !roomId(ticket.room, ticket.sid)) return this.fail();
+    this.checking = true;
+    void this.join(this.state.url, ticket);
+  }
+  private async join(url: string, ticket: Ticket) {
+    try {
+      const { joinCheck } = await import('./roomCheck');
+      if (!this.ready()) return;
+      const close = await joinCheck(url, ticket, this.controller.signal, () =>
+        this.fail(),
+      );
+      if (!this.ready()) return close();
+      this.disconnect = close;
+      this.show('joined');
+      this.report('joined');
+    } catch {
+      this.fail();
+    }
+  }
+  private async verify() {
+    try {
+      for (
+        let n = 0;
+        n < 10 && this.ready() && this.state.phase === 'joined';
+        n++
+      ) {
+        const result = await this.request('verify');
+        if (!this.ready()) return;
+        if (result.passed === true) {
+          this.verified = true;
+          return this.report('verified');
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+      }
+    } catch {
+      /* fail closed */
+    }
+    this.fail();
+  }
+  private fail(phase: 'declined' | 'failed' = 'failed') {
+    if (!this.ready()) return;
+    if (this.seat === 0) this.broadcast(phase);
+    else this.tell(0, phase);
+    this.finish(phase);
+  }
+  private finish(phase: Phase) {
+    this.close();
+    this.show(phase);
+  }
+  close() {
+    window.clearTimeout(this.deadline);
+    this.controller.abort();
+    this.disconnect?.();
+    if (this.started) {
+      this.started = false;
+      void this.request('stop').catch(() => {});
+    }
+  }
+}

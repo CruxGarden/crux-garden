@@ -101,8 +101,11 @@ jobs:
           node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
           node --test tools/home-runtime/peer-meeting-setup.test.cjs
           bash tools/home-runtime/family-room/ci-server
-          LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" node --jitless --test tools/home-runtime/visit-forwarder.test.cjs
-          CG_TEST_VISIT_FORWARDER="$RUNNER_TEMP/livekit-server" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+          export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
+          node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
+          node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
+          CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+          unset LIVEKIT_SERVER
           npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
           export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
           node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"

@@ -280,7 +280,7 @@ export class GroupCalls {
   receive(from: number, frame: unknown) {
     if (this.closed || !Array.isArray(frame) || frame.length > 4) return;
     const [id, kind, arg, desc] = frame;
-    if (kind === 'host-review' || kind === 'host-upload')
+    if (kind === 'host-review' || kind === 'host-upload' || kind === 'host-service')
       return this.hostReview.receive(from, frame);
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
     const s = this.current;
