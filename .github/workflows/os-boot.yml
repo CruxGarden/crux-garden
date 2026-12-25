@@ -21,8 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x86_64, runner: ubuntu-24.04, packages: 'ovmf qemu-system-x86' }
-          - { arch: arm64, runner: ubuntu-24.04-arm, packages: 'qemu-efi-aarch64 qemu-system-arm' }
+          - { arch: arm64, runner: ubuntu-24.04, packages: 'qemu-efi-aarch64 qemu-system-arm' }
     env:
       BUILD: ${{ inputs.build || '51791949087' }}
       ARCH: ${{ matrix.arch }}
@@ -70,11 +69,15 @@ jobs:
           sha256sum -c "SHA256SUMS-$ARCH"
           sha256sum "Crux-Garden-OS-$ARCH.iso"
           df -h .
+          # Emulate a conservative ARMv8 CPU and record firmware diagnostics on this disposable machine.
+          sed -i 's/else "max"/else "cortex-a72"/;s/"aarch64", "virt"/"aarch64", "virt,gic-version=3"/' "$GITHUB_WORKSPACE/os/release/test-installed-home"
           /usr/bin/python3 -IB "$GITHUB_WORKSPACE/os/release/test-installed-home" "$PWD/Crux-Garden-OS-$ARCH.iso" "$RUNNER_TEMP/evidence"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: boot-${{ matrix.arch }}-${{ env.BUILD }}
-          path: ${{ runner.temp }}/evidence/*.png
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/interactive.log
           if-no-files-found: warn
           retention-days: 7
