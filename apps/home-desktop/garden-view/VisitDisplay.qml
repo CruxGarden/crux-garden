@@ -34,6 +34,7 @@ C.Popup {
     property Item returnTo: null
     property bool wasCall: false
     property int inputRevision: 0
+    property int repeatKey: 0
 
     parent: C.Overlay.overlay
     modal: true
@@ -103,6 +104,7 @@ C.Popup {
     // dialog that opened above this one, or turn a pending OK into a choice.
     function reset() {
         ++inputRevision
+        repeatKey=0
         status.focus=true
         view.contentY=0
     }
@@ -209,9 +211,13 @@ C.Popup {
         if (key===Qt.Key_Escape || key===Qt.Key_Back || key===Qt.Key_Backspace) {
             if (!event.isAutoRepeat) close()
         } else if (!opened) return
-        else if (key===Qt.Key_Down || key===Qt.Key_Right) move(1)
-        else if (key===Qt.Key_Up || key===Qt.Key_Left) move(-1)
-        else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
+        else if (key===Qt.Key_Down || key===Qt.Key_Right || key===Qt.Key_Up || key===Qt.Key_Left) {
+            // A held direction may scroll this screen, but must not select
+            // a different action when a new call state replaces it.
+            if (event.isAutoRepeat && repeatKey!==key) return
+            repeatKey=key
+            move(key===Qt.Key_Down || key===Qt.Key_Right ? 1 : -1)
+        } else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
             if (event.isAutoRepeat) return
             for (const button of buttons)
                 if (button.activeFocus) { choose(button); return }
@@ -300,6 +306,9 @@ C.Popup {
                         switch (panel.stage) {
                         case "prepared": return "Ready to visit"
                         case "asking": return "Waiting for a reply"
+                        case "groupReady": return "Ask to visit a group"
+                        case "groupAsked": return "Waiting for the owner"
+                        case "waitingGroupCall": return "Waiting to request a group call"
                         case "waiting": return "Waiting for a visit"
                         case "request": return "Incoming visit request"
                         case "review": return "Waiting for approval"
@@ -372,6 +381,9 @@ C.Popup {
                         switch (panel.stage) {
                         case "prepared": return "Ring the person chosen on the computer."
                         case "asking": return "Press Back to cancel the request."
+                        case "groupReady": return "Only the computer shows the selected group. Nothing has been sent to the group."
+                        case "groupAsked": return "The owner must approve on the computer. Back cancels the request."
+                        case "waitingGroupCall": return "The owner must review the group and allow one call request on the computer. Back disconnects the TV."
                         case "waiting": return "Requests will appear here."
                         case "request": return "Only the owner can approve on the computer."
                         case "review": return "The owner can review this request on the computer."
@@ -392,8 +404,8 @@ C.Popup {
             }
             Choice {
                 id:ring; objectName:"visitRing"
-                visible:panel.stage==="prepared"
-                choice:"ring"; text:"Ring now"
+                visible:panel.stage==="prepared" || panel.stage==="groupReady"
+                choice:"ring"; text:panel.stage==="groupReady" ? "Ask to visit" : "Ring now"
             }
             Choice {
                 id:decline; objectName:"visitDecline"
@@ -486,8 +498,8 @@ C.Popup {
                 text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
-                     panel.groupControls || panel.stage==="waitingCall" || panel.stage==="waitingControls" || panel.stage==="waitingGroup" ? "Disconnect TV" :
-                     panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
+                     panel.groupControls || ["waitingCall","waitingControls","waitingGroup","waitingGroupCall","groupReady"].includes(panel.stage) ? "Disconnect TV" :
+                     ["prepared","asking","groupAsked"].includes(panel.stage) ? "Cancel request" : "Close"
             }
         }
     }

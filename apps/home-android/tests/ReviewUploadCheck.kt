@@ -232,19 +232,33 @@ private fun pendingAccess() {
     replies.removeAt(0)(false)
     check(denials == 1 && timers.isEmpty())
 
+    // Stop the timer after completion, but still let the one outstanding
+    // read withdraw its snapshot. A fresh visit cannot inherit that read.
+    for (result in listOf(null, true, false)) {
+        watch()
+        tick()
+        val retired = timers.single()
+        access.finish()
+        retired.run()
+        check(timers.isEmpty() && replies.size == 1)
+        replies.removeAt(0)(result)
+        check(denials == if (result == false) 2 else 1)
+    }
     // A late response cannot clear a new request, even if the same device
-    // and revision are shown. Completion and focus loss retire the timer.
+    // and revision are shown. Focus loss retires the outstanding read too.
     watch()
     tick()
     val oldTimer = timers.single()
+    access.finish()
     watch()
     oldTimer.run()
     tick()
     replies.removeAt(0)(false)
-    check(denials == 1 && timers.size == 1)
+    check(denials == 2 && timers.size == 1)
+    access.finish()
     access.cancel()
     replies.removeAt(0)(false)
-    check(denials == 1 && timers.isEmpty() && replies.isEmpty())
+    check(denials == 2 && timers.isEmpty() && replies.isEmpty())
 
     // The UI has confirmed a change, but obtaining the connection's output
     // stream is still pending. A fresh grant cannot revive an old command.
@@ -262,7 +276,7 @@ private fun pendingAccess() {
             sink
         }
     }
-    check(refused.exceptionOrNull() is CancellationException && sink.size() == 0 && denials == 2)
+    check(refused.exceptionOrNull() is CancellationException && sink.size() == 0 && denials == 3)
 
     val interrupted = changing()
     val closed = runCatching {
@@ -280,5 +294,5 @@ private fun pendingAccess() {
         sink
     }
     access.cancel()
-    check(sink.toByteArray().contentEquals(command) && timers.isEmpty() && denials == 2)
+    check(sink.toByteArray().contentEquals(command) && timers.isEmpty() && denials == 3)
 }

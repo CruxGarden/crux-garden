@@ -731,6 +731,9 @@ async function restore({
           target.verified(path.join(dir, name));
           totals.files++;
           offset = 0;
+          // The last download may have Stop queued directly behind it.
+          // Let the worker receive it before the synchronous integrity scan.
+          if (totals.files === root.files) await yieldToOwner();
         }
         progress?.(progressOf(totals));
       }
@@ -742,6 +745,10 @@ async function restore({
     target.current();
     const loose = inspect(dir, root.marker, target.loose);
     check(loose.size === contents(target.loose).length, corrupt);
+    // The scan itself may take time. Progress checks for cancellation
+    // before the completion marker makes this Home usable.
+    await yieldToOwner();
+    progress?.(progressOf(totals));
     target.complete(root.marker);
     return { id, ...totals };
   } catch (error) {

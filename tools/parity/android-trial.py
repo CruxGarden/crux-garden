@@ -451,7 +451,22 @@ def connected(runtime, screen):
 
         submit('Set a one-hour timer' if timer else 'Turn on the Study light')
         owner.step(name + '-held')
+        # HOME returns before the launcher takes focus. An immediate restart
+        # can lose that race and leave the denial behind the launcher.
+        launcher = call('shell', 'cmd', 'package', 'resolve-activity', '--brief',
+                        '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.HOME')
+        package, separator, _ = launcher.splitlines()[-1].partition('/')
+        if not package or not separator:
+            raise ValueError('No default launcher on the disposable phone')
         call('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            windows = call('shell', 'dumpsys', 'window', 'displays')
+            if any('mCurrentFocus' in line and package + '/' in line for line in windows.splitlines()):
+                break
+            time.sleep(.25)
+        else:
+            raise ValueError('Launcher did not take window focus')
         owner.step(name + '-revoke')
         call('shell', 'am', 'start', '-W', '-n', PACKAGE + '/garden.crux.home.GardenTrial')
         wait_for_text(denial)

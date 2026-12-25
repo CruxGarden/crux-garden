@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Visit a saved group from the TV](apps/home-desktop/README.md#visit-a-saved-group-from-the-tv).** Choose a group on the computer. The remote can ask to visit without putting names on the TV or contacting another household. The owner can keep the link for two minutes while everyone reviews the group, then allow one call request in direct chat. A held D-pad direction no longer selects an action on the next screen. Tested with isolated Homes. Each household still needs a private computer. Development branch only.
+
 **December 25 · [Request a group call from the TV](apps/home-desktop/README.md#request-a-direct-group-call-from-the-tv).** In direct group chat, the organizer’s TV can ask to invite everyone. A guest’s TV can decline or ask to join. Each household still approves joining on its own computer. Keeping the TV linked grants no playback or microphone access. Three isolated Homes exercised both requests. TV installation, iOS Smart Home and external backup checks also improved. Feature branch only.
 
 **December 25 · [Prepare your TV in group chat](apps/home-desktop/README.md#control-a-group-call-from-a-crux-garden-tv).** Enter the TV digits before a call or use a remembered TV once. Controls still require approval on the computer after connection. Declining clears a pending code. Two isolated Homes resumed a 5.88 GB video after two direct drops and a 2.40 GB video after losing a private relay. All partial and final checksums matched. Improved disk receipts, Fedora reminder cancellation and returning to a TV game installation. Development branch only. A private computer per household is still required.
@@ -1199,6 +1201,10 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · Android device permissions.** A status check that started during a Smart Home request may finish after it. Honor its denial for the matching grant and dismiss a stale Gyro review if a device changed. A different request or grant invalidates the old check. Reproduced both cases on an isolated Android emulator.
+
+**December 25 · TV remote and restore cancellation.** Hold a direction while a call changes state and Home waits for a fresh press before moving focus. Restore now handles a stop queued during the last block or integrity check before writing the final marker. The scan itself still runs to completion. Physical remote and drive checks remain open.
+
 **December 25 · Couch, household access and recovery.** A TV returning from an installation that finished behind another window lands on a status message before any launch. On iOS a late refusal clears Smart Home controls and changed device state invalidates a pending Gyro choice. External drive backups reread the encrypted index and snapshot before listing a new date. Physical controller, appliance and unplugged-drive trials remain open.
 
 **December 25 · Return to Games and Calendar.** If Steam exits while Back has focus, Home keeps a pending Heroic installation selected until its row actually gets focus. A verified Fedora reopen followed by immediate quit now waits for an earlier registration to finish before clearing old reminders. Television hardware and real system notifications still need a walkthrough.
@@ -1901,6 +1907,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Return to a saved group.** [Visit from TV](apps/home-desktop/README.md#visit-a-saved-group-from-the-tv) now starts private review for the selected group on request. A one-use link can continue into direct chat. No automatic invitation, media or chat approval. Next, simplify repeat visits on the private screen and check whether every participant has a usable return route without typing addresses again. Keep the existing identity checks.
 
 **December 25 · TV requests in direct group chat.** [TV setup](apps/home-web/src/VisitLink.tsx) offers a single request for the current organizer or invited guest. Audio approval cannot enable video. The computer separately approves live controls, playback and each capture device. Calls through relays and family services still start on the private computer. Next test the route from a TV back into a saved group, keeping identities and approvals off the shared screen.
 

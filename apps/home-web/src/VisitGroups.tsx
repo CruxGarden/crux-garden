@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useEffect, useState } from 'react';
 import {
   type Contact,
   loadContacts,
@@ -7,6 +7,9 @@ import {
 
 import { CallServiceSettings } from './CallServiceSettings';
 import { GroupReview } from './GroupReview';
+
+import { GroupTVVisit, GroupTVLink } from './GroupTVVisit';
+import { waitForTV, type WaitingTV } from './waitingTV';
 
 type Group = {
   id: string;
@@ -21,6 +24,10 @@ export function VisitGroups({
   token: string;
   back: (person?: Contact) => void;
 }) {
+  const [nativeTV, enableTV] = useState(false);
+  const [selectedTV, selectTV] = useState<Group>();
+  const [waiting, retain] = useState<WaitingTV>();
+  useLayoutEffect(() => () => waiting?.stop(), [waiting, token]);
   const [service, configure] = useState<'first' | 'second'>();
   const [checking, check] = useState<Group | 'invitation'>();
   const [groups, setGroups] = useState<Group[]>();
@@ -31,10 +38,14 @@ export function VisitGroups({
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
   async function refresh() {
-    const { items } = await request<{ items: Group[] }>(token, {
+    const { items, nativeDisplay } = await request<{
+      items: Group[];
+      nativeDisplay?: boolean;
+    }>(token, {
       op: 'listGroups',
     });
     setGroups(items);
+    enableTV(nativeDisplay === true);
   }
   useEffect(() => {
     void refresh().catch(() =>
@@ -88,6 +99,32 @@ export function VisitGroups({
       throw Error('404');
     back(person);
   }
+  if (selectedTV)
+    return (
+      <GroupTVVisit
+        token={token}
+        group={selectedTV}
+        back={() => {
+          selectTV(undefined);
+          void act(refresh);
+        }}
+        review={(people, nextId) => {
+          if (nextId) {
+            const hold = waitForTV(
+              token,
+              nextId,
+              () => true,
+              () => retain((old) => (old === hold ? undefined : old)),
+              'waitingGroupCall',
+            );
+            retain(hold);
+          }
+          setPeople(people);
+          check(selectedTV);
+          selectTV(undefined);
+        }}
+      />
+    );
   if (service)
     return (
       <CallServiceSettings
@@ -98,16 +135,19 @@ export function VisitGroups({
     );
   if (checking)
     return (
-      <GroupReview
-        token={token}
-        group={checking === 'invitation' ? undefined : checking}
-        contacts={people}
-        back={() => {
-          check(undefined);
-          setGroups(undefined);
-          void act(refresh);
-        }}
-      />
+      <GroupTVLink.Provider value={waiting}>
+        <GroupReview
+          token={token}
+          group={checking === 'invitation' ? undefined : checking}
+          contacts={people}
+          back={() => {
+            waiting?.stop();
+            check(undefined);
+            setGroups(undefined);
+            void act(refresh);
+          }}
+        />
+      </GroupTVLink.Provider>
     );
   return (
     <section className="visit-groups" aria-label="Groups">
@@ -286,6 +326,11 @@ export function VisitGroups({
               >
                 Review group
               </button>
+              {nativeTV && (
+                <button disabled={busy} onClick={() => selectTV(g)}>
+                  Visit from TV
+                </button>
+              )}
               <button
                 disabled={busy}
                 aria-label={'Remove ' + g.name}

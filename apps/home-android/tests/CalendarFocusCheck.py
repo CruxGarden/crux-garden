@@ -61,9 +61,35 @@ def check_deadline(mode):
     print("Calendar interruption during a pending deadline read passed:", mode, flush=True)
 
 
+def check_smart(mode):
+    call("shell", "am", "force-stop", app)
+    call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "smart", mode)
+    assert any(n["content-desc"] == "Turn on Study" for n in tree())
+    if mode == "review":
+        tap("Ask Gyro")
+        tap("Light request")
+        call("shell", "input", "text", "Turn%son%sthe%sStudy%slight")
+        tap("Review")
+    else:
+        tap("Refresh")
+    # One 15-second permission poll, before the next routine status read.
+    reason = "Devices changed" if mode == "review" else "Share devices"
+    deadline = time.monotonic() + 24
+    time.sleep(16)
+    labels = [n["text"] for n in tree()]
+    while not any(reason in label for label in labels) and time.monotonic() < deadline:
+        time.sleep(.4)
+        labels = [n["text"] for n in tree()]
+    assert any(reason in label for label in labels), labels
+    assert not any("Study" in label or "Ask Gyro" in label for label in labels), labels
+    print("Smart Home delayed status passed:", mode, flush=True)
+
+
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
+    for mode in ("refresh", "review"):
+        check_smart(mode)
     for mode in ("review-retry", "review-retry-timeout", "review", "review-denied", "due", "denied", "timeout"):
         check_deadline(mode)
     for mode in ("edit", "start", "menu", "stop", "still shared"):

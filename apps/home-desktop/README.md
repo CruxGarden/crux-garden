@@ -88,6 +88,18 @@ Choose **Visit** beside one person to prepare a private visit. You still decide 
 
 **Remove** deletes just the group. Forgetting a contact removes every group that includes them. Groups stay on this computer and are excluded from backups.
 
+### Visit a saved group from the TV
+
+Use a Crux Garden OS TV on the same private network as your computer. Each household still needs a computer. The TV shows a request, without the group name, contact list, aliases or chat.
+
+1. On your computer, open **Visit → Groups** and choose **Visit from TV** under the group you want. Select **Use a Crux Garden TV**.
+2. Choose your computer’s local address. On the TV, open **Apps → Visit family**, enter the address, then type the TV’s eight digits on the computer. Choose **Allow this TV once**. You can also [use a recent TV](#use-a-recent-tv-once).
+3. On the TV choose **Ask to visit** within a minute. This asks the person at the computer. Nobody outside your household has been contacted.
+4. On the computer check the group name. To use this TV again in direct chat, select **Keep this TV linked through group review**. Choose **Review requested group**, then [review the names](#review-a-group-together) and [enter chat](#chat-as-a-group) together.
+5. If you kept the link, you have two minutes from opening review to choose **Allow linked TV group request** in direct chat. On the TV, [request audio or video](#request-a-direct-group-call-from-the-tv). Approve the call on the computer.
+
+If the link expires, finish reviewing the group at your own pace. You can [link the TV again in chat](#control-a-group-call-from-a-crux-garden-tv). Using a relay for chat closes this shortcut.
+
 ### Review a group together
 
 Test this with three to eight personal Homes. Each guest and the organizer must already be saved contacts. Check the same list together before choosing whether to [chat as a group](#chat-as-a-group). Chat, calls and sharing files each need a separate choice.

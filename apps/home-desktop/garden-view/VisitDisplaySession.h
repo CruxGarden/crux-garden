@@ -59,7 +59,7 @@ public:
         static const QRegularExpression format("^[a-f0-9]{32}$");
         if (id.size()!=32 || !format.match(id).hasMatch()) return;
         if (packet.value("offer").toBool()) {
-            if (packet.size()!=3 || (next!="prepared" && next!="waiting" &&
+            if (packet.size()!=3 || (next!="prepared" && next!="groupReady" && next!="waiting" &&
                                      next!="chooseCall" && !incoming(next) &&
                                      !callStage(next) && !groupStage(next))) return;
             if (id==key || retired.contains(fingerprint(id))) return;
@@ -153,7 +153,7 @@ private:
             return action=="declineCall" ||
                    (action=="requestAudio" && phase!="incomingVideo") ||
                    (action=="requestVideo" && phase!="incomingAudio");
-        return (phase=="prepared" && action=="ring") ||
+        return ((phase=="prepared" || phase=="groupReady") && action=="ring") ||
                (phase=="request" && (action=="ask" || action=="decline")) ||
                (phase=="chooseCall" && (action=="requestAudio" || action=="requestVideo")) ||
                ((phase=="live" || phase=="liveVideo") && action=="mute") ||
@@ -171,7 +171,8 @@ private:
             if (groupAudio(phase) || phase=="groupMuting" || phase=="groupSwitching") return groupAudio(next);
             // Accepting a visit and allowing a call request are separate decisions.
             if (phase=="asking" || phase=="review") return next=="waitingCall";
-            if (phase=="waitingCall") return next=="chooseCall";
+            if (phase=="groupAsked") return next=="waitingGroupCall";
+            if (phase=="waitingCall" || phase=="waitingGroupCall") return next=="chooseCall";
             // Request approval alone never permits a live call action.
             if (phase=="reviewAudio" || phase=="reviewVideo") return next=="waitingControls" || next=="waitingGroup";
             if (phase=="waitingGroup") return groupAudio(next) || (waitingForVideo && groupVideo(next));
@@ -194,7 +195,7 @@ private:
         if (pending=="mute")
             return next=="muting" || next=="muted" ||
                    (phase=="liveVideo" && (next=="mutingVideo" || next=="mutedVideo"));
-        return (pending=="ring" && next=="asking") ||
+        return (pending=="ring" && next==(phase=="groupReady" ? "groupAsked" : "asking")) ||
                (pending=="ask" && next=="review") ||
                (pending=="requestAudio" && next=="reviewAudio") ||
                (pending=="requestVideo" && next=="reviewVideo") ||

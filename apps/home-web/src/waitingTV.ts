@@ -18,9 +18,13 @@ export function waitForTV(
   expected:
     | 'waitingControls'
     | 'waitingCall'
+    | 'waitingGroupCall'
     | 'waitingGroup' = 'waitingControls',
 ) {
-  const lifetime = expected === 'waitingCall' ? 120000 : 60000;
+  const lifetime =
+    expected === 'waitingCall' || expected === 'waitingGroupCall'
+      ? 120000
+      : 60000;
   const controller = new AbortController();
   const { signal } = controller;
   const start = Date.now();

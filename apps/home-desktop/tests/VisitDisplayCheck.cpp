@@ -265,6 +265,33 @@ int main(int argc,char **argv) {
         CHECK(state("closed") && sent.isEmpty());
     }
 
+    // A selected group needs a private review before a call request.
+    {
+        const QString id=a.left(30)+"d9";
+        offer(id,"waitingGroupCall");
+        CHECK(state("closed"));
+        offer(id,"groupReady");
+        session.act("requestAudio");
+        CHECK(sent.isEmpty());
+        session.act("ring");
+        CHECK(take(id,"ring"));
+        reply(id,"asking");
+        CHECK(state("groupReady",true));
+        reply(id,"groupAsked");
+        CHECK(state("groupAsked") && take(id,"poll",2500));
+        reply(id,"chooseCall");
+        reply(id,"waitingCall");
+        CHECK(state("groupAsked"));
+        reply(id,"waitingGroupCall");
+        CHECK(state("waitingGroupCall") && take(id,"poll",2500));
+        reply(id,"groupLiveVideo");
+        CHECK(state("waitingGroupCall"));
+        reply(id,"chooseCall");
+        CHECK(state("chooseCall"));
+        reply(id,"closed");
+        CHECK(state("closed"));
+    }
+
     // A group request is separate from a personal call. Waiting never
     // grants control and a microphone vote cannot become a camera vote.
     for (const bool video:{false,true}) {

@@ -3202,8 +3202,42 @@ test(
     );
     const [a, b, c] = pages;
     const digits = (p) => p.getByLabel('Group comparison').innerText();
+    let groupTV;
+    let groupTVPoll;
     async function open() {
-      await click(a, 'Review group');
+      if (!split && !process.env.CG_TEST_RELAY && !roomBinary && !forwarderBinary && !groupTV) {
+        const tv = await require('./visit-lan.test.cjs').sharedTV(t);
+        await click(a,'Visit from TV');
+        await click(a,'Use a Crux Garden TV');
+        await click(a,'127.0.0.1');
+        const addr = a.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/});
+        const {code} = await tv.enter(await addr.innerText());
+        await a.getByLabel('Eight digits on your TV').fill(code);
+        await click(a,'Allow this TV once');
+        const act = await tv.offer('groupReady');
+        assert.equal(await button(a,'Review requested group').count(),0);
+        assert.equal(await act('ring'),'groupAsked');
+        await button(a,'Review requested group').waitFor({timeout:5000});
+        assert.equal(await a.getByLabel('Your alias').count(),0);
+        assert.equal(await button(a,'Create invitations').count(),0);
+        const keep=a.getByLabel('Keep this TV linked through group review');
+        assert.ok(!(await keep.isChecked()));
+        await keep.check();
+        await click(a,'Review requested group');
+        await a.getByLabel('Your alias').waitFor({timeout:5000});
+        assert.equal(await act('poll'),'waitingGroupCall');
+        groupTV = {tv,act};
+        let done = false;
+        const polling = (async()=>{
+          while (!done) {
+            await new Promise(r=>setTimeout(r,400));
+            if (!done && await act('poll')!=='waitingGroupCall') return false;
+          }
+          return true;
+        })().catch(()=>false);
+        t.after(()=>{done=true;});
+        groupTVPoll = async()=>{done=true;assert.ok(await polling);};
+      } else await click(a, 'Review group');
       for (const [i, label] of [
         'Your alias',
         'Alias for Private Oak',
@@ -3399,6 +3433,18 @@ test(
     for (const p of pages) assert.equal(await chatLog(p).count(), 0);
     await joinChat(c, 'Blue Sky');
     for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
+    if (groupTVPoll) {
+      await groupTVPoll();
+      await click(a,'Allow linked TV group request');
+      await a.getByText(/Choose on the TV and approve/).waitFor({timeout:5000});
+      assert.equal(await groupTV.act('poll'),'chooseCall');
+      assert.equal(await groupTV.act('requestAudio'),'reviewAudio');
+      await button(a,'Invite group with audio').waitFor({timeout:5000});
+      await click(a,'Cancel request');
+      await groupTV.tv.closed();
+      for (const p of pages) assert.equal(await button(p,'Decline call').count(),0);
+      groupTVPoll=undefined;
+    }
     const messages = [
       'Hello everyone',
       '{"seat":0,"text":"Hello"}',
@@ -5251,7 +5297,7 @@ test(
     if (hostTV && guestTV && lastTV)
       t.diagnostic(
         'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, preparedBeforeCall: true, tvRequests: !!returning?.act, remoteStages }),
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, preparedBeforeCall: true, tvRequests: !!returning?.act, tvReview: !!groupTV, remoteStages }),
       );
     for (const p of [a, b]) {
       await p.getByText(/Blue Sky left the group/).waitFor({ timeout: 10000 });

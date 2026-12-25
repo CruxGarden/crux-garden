@@ -1,7 +1,14 @@
 import { ReviewLink } from './reviewLink';
 import { useFamilyRelay, type ReviewedRoute } from './FamilyRelay';
 import { GroupChat, PrivateCode } from './GroupChat';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { GroupTVLink } from './GroupTVVisit';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { type Contact, contactRequest as request } from './VisitContacts';
 
 type Person = Pick<Contact, 'id' | 'name'>;
@@ -65,6 +72,10 @@ export function GroupReview({
   const [connecting, connect] = useState(false);
   const [sent, markSent] = useState(false);
   const [failed, lost] = useState(false);
+  const waiting = useContext(GroupTVLink);
+  useLayoutEffect(() => {
+    if (expired || failed || result === 'declined') waiting?.stop();
+  }, [waiting, expired, failed, result]);
   const links = useRef<ReviewLink[]>([]);
   const approved = useRef('');
   const current = issued ?? checked;
@@ -353,6 +364,17 @@ export function GroupReview({
       >
         {chat ? 'Leave group chat' : 'Back to Groups'}
       </button>
+      {waiting && !chat && (
+        <>
+          <p role="status">
+            TV linked for two minutes while you review the group. In direct chat
+            you can allow one call request.
+          </p>
+          <button type="button" onClick={waiting.stop}>
+            Disconnect TV
+          </button>
+        </>
+      )}
       {!current && !failed && (
         <p>
           Check the group together. This won’t start a call or give anyone

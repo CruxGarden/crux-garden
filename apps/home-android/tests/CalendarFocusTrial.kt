@@ -7,14 +7,15 @@ import org.json.JSONObject
 
 // Replace the entry point and connection only in the disposable test APK.
 class GardenTrial : Activity() {
-    private lateinit var panel: CalendarPanel
+    private lateinit var panel: HouseholdPanel
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         val data = JSONObject(assets.open("lighting.json").bufferedReader().use { it.readText() })
         val stops = listOf(SolarStop(0.0, "night"), SolarStop(24.0, "night"))
         val style = LightingStyle(data, GardenWeather.CLEAR, SolarBlend(stops, 1.0))
-        panel = CalendarPanel(this, HomeLink(this), style, { finish() }, FilesDueCount())
+        panel = if (intent.hasExtra("smart")) SmartHomePanel(this, HomeLink(this), style) { finish() }
+                else CalendarPanel(this, HomeLink(this), style, { finish() }, FilesDueCount())
         setContentView(panel)
     }
 
@@ -31,9 +32,44 @@ class HomeLink(private val host: GardenTrial) {
     private val reads = java.util.concurrent.atomic.AtomicInteger()
     private val release = java.util.concurrent.CountDownLatch(1)
 
+    // The original reply arrives first. Only the independent status read
+    // knows that permission ended or the reviewed lamp changed.
+    private fun devices(mode: String, op: String, upload: ReviewUpload?): JSONObject {
+        val review = mode == "review"
+        // Typing or inspecting controls on a slow emulator can cross an
+        // ordinary poll. Keep returning the original snapshot until submission.
+        val read = reads.updateAndGet { if (it == 1 && op == "status") it else it + 1 }
+        when (read) {
+            1 -> check(op == "refresh" || op == "status")
+            2 -> {
+                check(op == if (review) "reviewAppliance" else "refresh")
+                if (review) checkNotNull(upload).send(byteArrayOf(1)) { java.io.ByteArrayOutputStream() }
+                check(release.await(25, java.util.concurrent.TimeUnit.SECONDS))
+                if (review) return JSONObject().put("kind", "light").put("id", "light.study")
+                    .put("revision", "old").put("on", true)
+            }
+            3 -> {
+                check(op == "status" && upload == null)
+                release.countDown()
+                Thread.sleep(1500)
+                if (!review) throw Failure(403)
+            }
+            else -> error("Unexpected device request")
+        }
+        val light = JSONObject().put("name", "Study").put("id", "light.study")
+            .put("state", if (read == 3) "on" else "off")
+        return JSONObject().put("revision", if (read == 3) "new" else "old").put("until", deadline)
+            .put("connected", true).put("lights", JSONArray().put(light))
+            .put("thermostats", JSONArray()).put("failedIds", JSONArray())
+    }
+
     internal fun call(path: String, body: JSONObject, upload: ReviewUpload? = null): JSONObject {
         val allowed = !java.io.File(host.filesDir, "denied").exists()
         val op = body.getString("op")
+        host.intent.getStringExtra("smart")?.let {
+            check(path == "/api/lights")
+            return devices(it, op, upload)
+        }
         val read = reads.incrementAndGet()
         if (recovery != null) android.util.Log.i("DeadlineProbe", "$recovery $read $op")
         else android.util.Log.i("CalendarProbe", "$op allowed=$allowed")

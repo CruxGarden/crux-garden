@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GroupTVLink } from './GroupTVVisit';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { openScreen, type Display } from './CallScreen';
 import { GroupTVControls } from './GroupTVControls';
 import { GroupScreen } from './GroupScreen';
@@ -57,6 +58,10 @@ export function GroupCallPanel({
     // invitation needs an explicit route decision on the owner screen.
     if (view?.service && lease) setLease(undefined);
   }, [view?.service, lease]);
+  const waiting = useContext(GroupTVLink);
+  useLayoutEffect(() => {
+    if (lease) waiting?.stop();
+  }, [waiting, lease]);
   const [onTV, setOnTV] = useState<symbol>();
   const [blocked, report] = useState(false);
   function open() {

@@ -1043,12 +1043,12 @@ export function MeetingSetup({
   );
 }
 
-export async function loadContacts(token: string) {
+export async function loadContacts(token: string, signal?: AbortSignal) {
   const data = await request<{
     items: Contact[];
     meeting?: string;
     nativeDisplay?: boolean;
-  }>(token, { op: 'list' });
+  }>(token, { op: 'list' }, signal);
   return data.items.map((item) => ({
     ...item,
     nativeDisplay: data.nativeDisplay === true,

@@ -116,7 +116,7 @@ function visitContacts(directory, profile, meeting, displays) {
   }
   return function command(input, disconnected) {
     const { op, id } = input;
-    if (['tvLink', 'tvRequest', 'tvGroupRequest', 'tvControl', 'tvGroup', 'tvPlayback', 'tvGroupPlayback'].includes(op))
+    if (['tvLink', 'tvGroupVisit', 'tvRequest', 'tvGroupRequest', 'tvControl', 'tvGroup', 'tvPlayback', 'tvGroupPlayback'].includes(op))
       return displays?.screen ? displays.screen(input) : [403];
     if ((op === 'display' || op === 'tvVisit') && displays)
       return displays.owner(input);
@@ -159,6 +159,8 @@ function visitContacts(directory, profile, meeting, displays) {
     const groups = visitGroups({ root, profile, read, idOk, nameOk });
     if (op === 'listGroups' || op === 'createGroup' || op === 'removeGroup') {
       const result = groups.command(input);
+      if (op === 'listGroups' && displays?.native && result[0] === 200)
+        return [200, { ...result[1], nativeDisplay: true }];
       if (op === 'removeGroup' && result[0] === 200) reviews.revoke(id);
       return result;
     }

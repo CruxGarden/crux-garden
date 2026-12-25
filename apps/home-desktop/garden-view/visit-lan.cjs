@@ -22,6 +22,7 @@ const groupPending = ['groupMuting', 'groupMutingVideo', 'groupSwitching'];
 const modes = [
   ...groupModes,
   'prepared',
+  'groupReady',
   'waiting',
   'chooseCall',
   'incomingAudio',
@@ -36,6 +37,8 @@ const replies = [
   ...modes,
   ...groupPending,
   'asking',
+  'groupAsked',
+  'waitingGroupCall',
   'request',
   'review',
   'muting',
@@ -485,7 +488,9 @@ function privateScreen(test = false, otherBusy = () => false) {
     e.key = undefined;
     e.id = randomBytes(16).toString('hex');
     e.handoff = { state, video, remote: deadline(8000), shown: false };
-    e.until = deadline(state === 'waitingCall' ? 120000 : 60000);
+    e.until = deadline(
+      ['waitingCall', 'waitingGroupCall'].includes(state) ? 120000 : 60000,
+    );
     e.absent = deadline(8000);
     return e.id;
   }
@@ -551,6 +556,43 @@ function privateScreen(test = false, otherBusy = () => false) {
       prepareCalls(e);
       return [200, { state: 'approved' }];
     }
+    if (op === 'tvGroupVisit') {
+      if (!e.approved) return [403];
+      if (size !== 3) return [400];
+      if (action === 'start') {
+        // A local request to open the privately selected group. No group
+        // identity, chat invitation or remote contact goes over this link.
+        const visit = {
+          asked: false,
+          absent: deadline(8000),
+          expired: deadline(60000),
+        };
+        const ready = attach(
+          id,
+          'groupReady',
+          () => !visit.absent() && !visit.expired(),
+          (word) => {
+            if (word === 'ring' && !visit.asked) visit.asked = true;
+            else if (word !== 'poll') return;
+            return { stage: visit.asked ? 'groupAsked' : 'groupReady' };
+          },
+        );
+        if (!ready) return [409];
+        e.visit = visit;
+      }
+      if (!e.visit) return [409];
+      if (action === 'keep' && e.visit.asked) {
+        e.visit = undefined;
+        prepareCalls(e);
+        return [
+          200,
+          { state: 'waitingGroupCall', nextId: hold(e, 'waitingGroupCall') },
+        ];
+      }
+      if (action !== 'sync' && action !== 'start') return [409];
+      e.visit.absent = deadline(8000);
+      return [200, { state: e.visit.asked ? 'asked' : 'ready' }];
+    }
     if (op === 'tvPlayback' || op === 'tvGroupPlayback')
       return playback(e, input);
     const request = op === 'tvRequest' || op === 'tvGroupRequest';
@@ -565,9 +607,11 @@ function privateScreen(test = false, otherBusy = () => false) {
       const next =
         e.handoff.state === 'waitingCall'
           ? 'tvRequest'
-          : e.handoff.state === 'waitingGroup'
-            ? 'tvGroup'
-            : 'tvControl';
+          : e.handoff.state === 'waitingGroupCall'
+            ? 'tvGroupRequest'
+            : e.handoff.state === 'waitingGroup'
+              ? 'tvGroup'
+              : 'tvControl';
       if (
         op !== next ||
         action !== 'start' ||
@@ -673,7 +717,14 @@ function privateScreen(test = false, otherBusy = () => false) {
   // visit controller and require the private owner to approve a new one.
   function retain(id) {
     const e = current;
-    if (!live(e) || e.id !== id || !e.key || e.call.owner || otherBusy())
+    if (
+      !live(e) ||
+      e.id !== id ||
+      !e.key ||
+      e.visit ||
+      e.call.owner ||
+      otherBusy()
+    )
       return;
     prepareCalls(e);
     return hold(e, 'waitingCall');
@@ -935,7 +986,32 @@ function television(notify, display, test = false) {
             (group && stage.endsWith('Video') && !e.stage.endsWith('Video'))
           )
             return stop();
-          if (stage === 'waitingCall') {
+          if (e.stage === 'groupReady') {
+            if (
+              !(
+                (e.pending === 'ring' && stage === 'groupAsked') ||
+                (e.pending === 'poll' && stage === 'groupReady')
+              )
+            )
+              return stop();
+          } else if (
+            e.stage === 'groupAsked' ||
+            e.stage === 'waitingGroupCall'
+          ) {
+            if (
+              e.pending !== 'poll' ||
+              (stage !== e.stage &&
+                stage !==
+                  (e.stage === 'groupAsked'
+                    ? 'waitingGroupCall'
+                    : 'chooseCall'))
+            )
+              return stop();
+          } else if (
+            ['groupReady', 'groupAsked', 'waitingGroupCall'].includes(stage)
+          )
+            return stop();
+          else if (stage === 'waitingCall') {
             if (
               e.pending !== 'poll' ||
               !['asking', 'review', 'waitingCall'].includes(e.stage)

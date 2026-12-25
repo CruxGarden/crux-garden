@@ -95,8 +95,10 @@ internal class SmartHomePanel(
         }
         val grant = PendingGrant.Devices(until, revision, write)
         if (needsAccessCheck(upload, background, revision.isNotEmpty())) {
-            watchAccess(grant, upload = upload) { erase(grant.interruption ?: grant.denied) }
-        }
+            watchAccess(grant, upload = upload) {
+                if (ticket == serial && grant.until == until) erase(grant.interruption ?: grant.denied)
+            }
+        } else accessCheck.cancel()
         Thread {
             val result = runCatching {
                 owner.call("/api/lights", input, upload).also {
@@ -114,7 +116,7 @@ internal class SmartHomePanel(
                 if (!active || ticket != serial || host.isFinishing || host.isDestroyed) return@runOnUiThread
                 // The permission worker may already have invalidated this response.
                 grant.interruption?.let { return@runOnUiThread erase(it) }
-                accessCheck.cancel()
+                accessCheck.finish()
                 busy = false
                 refresh.isEnabled = true
                 result.onFailure {

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { GroupTVLink } from './GroupTVVisit';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { canSendPlayback } from './visitPlayback';
 import { receiveMicrophone } from './visitMicrophone';
@@ -29,6 +30,7 @@ export function GroupTVControls({
   size: number;
   setOnTV: (round?: symbol) => void;
 }) {
+  const waiting = useContext(GroupTVLink);
   const round = view?.round;
   const local = view?.phase === 'live' ? view.local : undefined;
   const remote = view?.remote;
@@ -481,6 +483,28 @@ export function GroupTVControls({
     void step('start');
   }
 
+  if (waiting && !round && !seat)
+    return (
+      <>
+        <p>
+          Let the linked TV request one direct group call. You still approve it
+          here.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            if (!calls.canRequestTV(undefined)) return waiting.stop();
+            const id = waiting.take();
+            if (id) request.start(id);
+          }}
+        >
+          Allow linked TV group request
+        </button>
+        <button type="button" onClick={waiting.stop}>
+          Disconnect TV
+        </button>
+      </>
+    );
   if (pending && pending.round === round)
     return (
       <>

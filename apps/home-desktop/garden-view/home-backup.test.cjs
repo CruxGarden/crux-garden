@@ -928,6 +928,84 @@ test('recovery stops if an intact partial Home moves to a replacement parent', a
   assert.deepEqual(fs.readdirSync(join(destination, 'objects')), []);
 });
 
+test('Stop during final drive recovery checks leaves no completed Home and allows retry', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const { id } = await backup({ store, directory, passphrase });
+  const dest = join(fs.realpathSync.native(root), 'recovered');
+  const job = { store, id, directory: dest, passphrase };
+  const list = fs.readdirSync;
+  let queued = false;
+  let cancelled = false;
+  const scan = t.mock.method(fs, 'readdirSync', (dir, ...args) => {
+    // Queue the worker's cancel event during the final inventory check.
+    if (!queued && dir === join(dest, 'objects')) {
+      queued = true;
+      setImmediate(() => {
+        cancelled = true;
+      });
+    }
+    return list(dir, ...args);
+  });
+  await assert.rejects(
+    restore({
+      ...job,
+      progress() {
+        if (cancelled) throw Error('Cancelled');
+      },
+    }),
+    /Cancelled/,
+  );
+  assert.ok(!fs.existsSync(dest));
+  scan.mock.restore();
+  await restore(job);
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
+test('worker honors Stop queued with the final restore block before publishing a Home', async (t) => {
+  const { Worker } = require('node:worker_threads');
+  const { on } = require('node:events');
+  const { directory, drive, raw } = fixture(t);
+  const store = remote();
+  const { id } = await backup({ store, directory, passphrase });
+  const { dev, ino } = fs.lstatSync(drive, { bigint: true });
+  const worker = new Worker(join(__dirname, 'home-vault-worker.cjs'), {
+    workerData: {
+      op: 'restore',
+      directory,
+      output: drive,
+      outputIdentity: { target: drive, dev, ino },
+      passphrase,
+      id,
+    },
+  });
+  try {
+    let stopped = false;
+    for await (const [msg] of on(worker, 'message', { close: ['exit'] })) {
+      if (msg.progress) continue;
+      if (msg.done) {
+        assert.ok(stopped);
+        assert.equal(msg.failed, true);
+        assert.deepEqual(fs.readdirSync(drive), []);
+        return;
+      }
+      assert.equal(msg.method, 'get');
+      assert.equal(stopped, false);
+      const value = await store.get(...msg.args);
+      worker.postMessage({ seq: msg.seq, value });
+      // The only loose file is last. Queue Stop behind its encrypted bytes
+      // so the worker has no further downloads to wait for.
+      if (value.length === raw.length + 28) {
+        stopped = true;
+        worker.postMessage({ cancel: true });
+      }
+    }
+    assert.fail('Recovery exited without a result');
+  } finally {
+    await worker.terminate();
+  }
+});
+
 test('worker refuses a replacement drive even when the recovery folder survives', async (t) => {
   const { Worker } = require('node:worker_threads');
   const { on } = require('node:events');

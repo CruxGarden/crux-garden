@@ -131,6 +131,46 @@ async function fixture(t, action = 'start') {
 }
 
 if (require.main === module) {
+  test('a TV can ask to review one saved group without gaining call access', async (t) => {
+    const { send, setup, offer, closed } = await fixture(t);
+    const visit = { op: 'tvGroupVisit' };
+    await send('start', visit, 403);
+    await send('approve', { code: setup.code });
+    await send('start', { ...visit, group: 'private' }, 400);
+    assert.deepEqual(await send('start', visit), { state: 'ready' });
+    const act = await offer('groupReady');
+    await send('keep', visit, 409);
+    assert.equal(await act('poll'), 'groupReady');
+    assert.equal(await act('ring'), 'groupAsked');
+    assert.deepEqual(await send('sync', visit), { state: 'asked' });
+    assert.equal(await act('poll'), 'groupAsked');
+    const { nextId: id } = await send('keep', visit);
+    await send('sync', visit, 410);
+    await send('start', { id, op: 'tvRequest' }, 409);
+    await send('start', { id, op: 'tvGroup', video: false, muted: false }, 409);
+    await send('incomingBoth', { id, op: 'tvGroupRequest' }, 409);
+    await send('start', { id, op: 'tvGroupRequest' });
+    assert.equal(await act('poll'), 'waitingGroupCall');
+    assert.equal(await act('poll'), 'chooseCall');
+    assert.equal(await act('requestAudio'), 'reviewAudio');
+    const kept = await send('keepAudio', { id, op: 'tvGroupRequest' });
+    assert.equal(await act('poll'), 'waitingGroup');
+    await send('stop', { id: kept.nextId });
+    await closed();
+  });
+  test('leaving the group request on TV prevents a later private approval', async (t) => {
+    const { send, setup, offer, closed } = await fixture(t);
+    await send('approve', { code: setup.code });
+    const visit = { op:'tvGroupVisit' };
+    await send('start', visit);
+    const act = await offer('groupReady');
+    assert.equal(await act('ring'), 'groupAsked');
+    assert.equal(await act('leave'), 'closed');
+    await next(async () => {
+      try { await send('sync', visit, 410); return true; } catch { return false; }
+    });
+    await send('keep', visit, 410);
+  });
   const listTVs = (send) => send('hosts', { id: undefined });
   async function recent(t) {
     const screen = await fixture(t, 'pair');

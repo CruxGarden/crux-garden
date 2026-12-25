@@ -103,9 +103,17 @@ internal class PendingAccessCheck(
     private val remove: (Runnable) -> Unit
 ) {
     private var tick: Runnable? = null
+    private var reading: Runnable? = null
     private var upload: ReviewUpload? = null
 
     fun cancel() {
+        finish()
+        reading = null
+    }
+
+    // Stop polling when the original response arrives. A permission read
+    // already in flight can still invalidate the rows or review it displayed.
+    fun finish() {
         upload?.cancel()
         upload = null
         tick?.let(remove)
@@ -120,15 +128,15 @@ internal class PendingAccessCheck(
         cancel()
         this.upload = upload
         val timer = object : Runnable {
-            private var reading = false
             override fun run() {
                 if (tick !== this) return
                 schedule(this, 15_000)
-                if (reading) return
-                reading = true
+                if (reading != null) return
+                reading = this
                 read { allowed ->
-                    reading = false
-                    if (tick === this && allowed == false) {
+                    if (reading !== this) return@read
+                    reading = null
+                    if (allowed == false) {
                         cancel()
                         denied()
                     }

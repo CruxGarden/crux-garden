@@ -1,5 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { GroupFiles } from './GroupFiles';
+import { GroupTVLink } from './GroupTVVisit';
 import { GroupCallPanel } from './GroupCallPanel';
 import { GroupHostReview } from './GroupHostReview';
 import type { CallView } from './groupCalls';
@@ -98,6 +105,7 @@ export function GroupChat({
   reviewed?: ReviewedRoute;
   onEnter: (leave: () => void) => void;
 }) {
+  const waiting = useContext(GroupTVLink);
   const [started, begin] = useState(false);
   const [codes, setCodes] = useState<Record<number, string>>({});
   const [connected, join] = useState<number[]>([]);
@@ -115,6 +123,9 @@ export function GroupChat({
   const server = plan.peers[0]?.meeting;
   const available = server && plan.peers.every((p) => p.meeting === server);
   const family = useFamilyRelay(true, reviewed);
+  useLayoutEffect(() => {
+    if (problem || call || (started && family.useRelay)) waiting?.stop();
+  }, [problem, call, started, family.useRelay, waiting]);
 
   useEffect(() => {
     // Leave no recoverable text in a page restored from the browser cache.

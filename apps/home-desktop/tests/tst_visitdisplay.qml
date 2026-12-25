@@ -90,6 +90,7 @@ Item {
         }
         function test_close_data() {
             return ["idle","prepared","asking","waiting","request","review","live","muting","muted",
+                    "groupReady","groupAsked","waitingGroupCall","waitingGroup",
                     "waitingCall","chooseCall","reviewAudio","reviewVideo","waitingControls",
                     "incomingAudio","incomingVideo","incomingBoth","decliningCall",
                     "liveVideo","mutingVideo","mutedVideo","switching","ending","closed","unknown"]
@@ -97,7 +98,7 @@ Item {
         }
         function test_close(data) {
             show(data.tag)
-            compare(item("Ring").visible,data.tag==="prepared")
+            compare(item("Ring").visible,data.tag==="prepared" || data.tag==="groupReady")
             compare(item("Decline").visible,data.tag==="request")
             compare(item("Ask").visible,data.tag==="request")
             compare(item("RequestAudio").visible,["chooseCall","incomingAudio","incomingBoth"].includes(data.tag))
@@ -444,6 +445,35 @@ Item {
             keyClick(Qt.Key_Back)
             exited()
         }
+        function test_heldDirection_data() {
+            return [{tag:"mute becomes end",from:"live",to:"muted",key:Qt.Key_Down},
+                    {tag:"group controls allowed",from:"waitingGroup",to:"groupLive",key:Qt.Key_Right},
+                    {tag:"group controls expired",from:"waitingGroup",to:"closed",key:Qt.Key_Up},
+                    {tag:"group request allowed",from:"waitingGroupCall",to:"chooseCall",key:Qt.Key_Down}]
+        }
+        function test_heldDirection(data) {
+            show(data.from)
+            keyPress(data.key)
+            service.stage=data.to
+            focused("Status")
+            // A held arrow can keep repeating after the owner changes controls.
+            const repeat={key:data.key,isAutoRepeat:true,accepted:false}
+            display.handle(repeat)
+            keyRelease(data.key)
+            verify(repeat.accepted)
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[])
+            compare(service.exits,0)
+            focused("Status")
+            // A new press can still scroll through the updated controls.
+            keyPress(Qt.Key_Up)
+            focused("Close")
+            display.handle({key:Qt.Key_Up,isAutoRepeat:true,accepted:false})
+            keyRelease(Qt.Key_Up)
+            verify(!item("Close").activeFocus)
+            keyClick(Qt.Key_Back)
+            exited()
+        }
         function test_closeCallControls_data() {
             return [{tag:"live",message:"Call in progress",first:"Mute"},
                     {tag:"muted",message:"Microphone muted",first:"End"},
@@ -628,6 +658,7 @@ Item {
         }
         function test_replacedCallRequest_data() {
             return [{tag:"chooseCall",button:"RequestVideo",action:"requestVideo"},
+                    {tag:"groupReady",button:"Ring",action:"ring"},
                     {tag:"incomingBoth",button:"DeclineCall",action:"declineCall"}]
         }
         function test_replacedCallRequest(data) {
@@ -756,6 +787,59 @@ Item {
             compare(service.actions,["end"])
             keyClick(Qt.Key_Back)
             exited()
+        }
+        function test_groupVisit_data() {
+            return ["cancel","disconnect","expired","allowed"].map(tag=>({tag}))
+        }
+        function test_groupVisit(data) {
+            display.link=link
+            show("groupReady")
+            function statusOnly() {
+                focused("Status")
+                compare(display.buttons.filter(b=>b.visible).map(b=>b.objectName),["visitClose"])
+                verify(!link.requested && !display.picture && !display.speaking && !display.sharing)
+                verify(!/[0-9]/.test(item("Status").Accessible.name))
+            }
+            const hint=item("Status").Accessible.name
+            verify(hint.includes("selected group") && hint.includes("computer") && hint.includes("Nothing"))
+            verify(!/[0-9]/.test(hint))
+            compare(display.buttons.filter(b=>b.visible).map(b=>b.objectName),["visitRing","visitClose"])
+            keyClick(Qt.Key_Down)
+            focused("Ring")
+            compare(item("Ring").text,"Ask to visit")
+            keyPress(Qt.Key_Select)
+            compare(service.actions,["ring"])
+            service.stage="groupAsked"
+            service.busy=false
+            keyRelease(Qt.Key_Select)
+            statusOnly()
+            verify(item("Status").Accessible.name.includes("owner"))
+            compare(item("Close").text,"Cancel request")
+            if (data.tag!=="cancel") {
+                service.stage="waitingGroupCall"
+                statusOnly()
+                verify(item("Status").Accessible.name.includes("review the group"))
+                verify(item("Status").Accessible.name.includes("one call request"))
+                keyClick(Qt.Key_Down)
+                focused("Close")
+                compare(item("Close").text,"Disconnect TV")
+                if (data.tag==="expired") {
+                    service.stage="closed"
+                    keyClick(Qt.Key_Select)
+                    statusOnly()
+                    verify(item("Status").Accessible.name.includes("TV link closed"))
+                } else if (data.tag==="allowed") {
+                    service.stage="chooseCall"
+                    keyClick(Qt.Key_Select)
+                    focused("Status")
+                    keyClick(Qt.Key_Down)
+                    focused("RequestAudio")
+                    keyClick(Qt.Key_Select)
+                }
+            }
+            keyClick(data.tag==="disconnect" ? Qt.Key_Select : Qt.Key_Back)
+            exited()
+            compare(service.actions,data.tag==="allowed" ? ["ring","requestAudio"] : ["ring"])
         }
         function test_ring() {
             show("prepared")
@@ -919,6 +1003,9 @@ Item {
                     {tag:"groupLiveVideo",first:"Mute",second:"Audio"},
                     {tag:"groupMuted",first:"Close",next:"groupLive"},
                     {tag:"waitingCall",first:"Close",next:"chooseCall"},
+                    {tag:"groupReady",first:"Ring",next:"groupAsked"},
+                    {tag:"groupAsked",first:"Close",next:"waitingGroupCall"},
+                    {tag:"waitingGroupCall",first:"Close",next:"chooseCall"},
                     {tag:"waitingGroup",first:"Close",next:"groupLive"},
                     {tag:"waitingControls",first:"Close",next:"muted"}]
         }
