@@ -248,7 +248,7 @@ public:
                     continue;
                 }
                 if (reply.object().contains("visitDisplay")) {
-                    if ((personalBrowserAvailable() || (visitTV() && (screen.linked() || screen.state()=="compare"))) && reply.object().size()==1)
+                    if ((personalBrowserAvailable() || (visitTV() && (screen.linked() || screen.awaitingApproval()))) && reply.object().size()==1)
                         display.receive(reply.object().value("visitDisplay").toObject());
                     continue;
                 }

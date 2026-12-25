@@ -15,11 +15,15 @@ C.Popup {
     property string warning: ""
     property bool typing: false
     property bool pending: false
+    property bool manual: false
+    property bool returning: false
     property bool handedOff: false
     property int inputRevision: 0
     property Item returnTo: null
     readonly property string phase: link?.state || "idle"
-    readonly property bool editing: phase==="idle" || phase==="failed"
+    readonly property bool shortcut: (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
+    readonly property bool editing: !shortcut && (phase==="idle" || phase==="failed")
+    readonly property var options: shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
         /^[0-9]{8}$/.test(link.code) ? link.code : ""
 
@@ -49,12 +53,16 @@ C.Popup {
     }
     onAboutToShow: {
         handedOff=false
+        manual=false
+        returning=false
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
     onOpened: reset()
+    onShortcutChanged: if (visible) reset()
     onPhaseChanged: if (visible) {
         reset()
+        if (phase==="remembered") address=""
         if (phase==="ready" && pending) {
             pending=false
             handedOff=true
@@ -101,12 +109,13 @@ C.Popup {
         if (!editing || pending) return
         ++inputRevision
         warning=""
+        returning=false
         if (value==="Clear") address=""
         else if (value==="Delete") address=address.slice(0,-1)
         else if (address.length<22) address+=value
         if (address.length>21) warning="Address too long. Delete the extra digits."
     }
-    function start() {
+    function start(remember=false) {
         if (!editing || pending || !link) return
         reset()
         if (!validAddress()) {
@@ -115,7 +124,9 @@ C.Popup {
         }
         warning=""
         pending=true
-        link.start(address)
+        returning=false
+        if (remember) link.pair(address)
+        else link.start(address)
         // A failed write on retry can return to failed synchronously,
         // without a change of phase for QML to observe.
         if (pending && (link.state==="failed" || link.state==="idle")) pending=false
@@ -123,6 +134,20 @@ C.Popup {
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) close()
+        else if (button===recent && !pending) {
+            reset()
+            pending=true
+            returning=true
+            address=""
+            link.resume()
+            if (link.state==="failed" || link.state==="idle") pending=false
+        } else if (button===enterAddress) {
+            manual=true
+            reset()
+        } else if (button===forget) {
+            reset()
+            link.forget()
+        } else if (button===pair) start(true)
         else if (button.text==="Connect") start()
         else edit(button.text)
     }
@@ -148,14 +173,16 @@ C.Popup {
             if (Math.abs(next-view.contentY)>1) { view.contentY=next; return }
         }
         let target
-        if (!editing) target=cancel.activeFocus ? status : cancel
-        else if (status.activeFocus) target=dx+dy>0 ? keys.itemAt(0) : cancel
-        else if (cancel.activeFocus) target=dx+dy>0 ? status : keys.itemAt(keys.count-1)
+        const forward=dx+dy>0
+        const option=options.findIndex(item=>item.activeFocus)
+        if (status.activeFocus) target=forward ? (editing ? keys.itemAt(0) : options[0]) : cancel
+        else if (option>=0) target=forward ? (options[option+1] || status) :
+            (options[option-1] || (editing ? keys.itemAt(keys.count-1) : status))
         else {
             const current=parent.Window.window?.activeFocusItem
             const index=current?.index ?? -1
             const next=index+dx+dy*3
-            target=next<0 ? status : next>=keys.count ? cancel : keys.itemAt(next)
+            target=next<0 ? status : next>=keys.count ? options[0] : keys.itemAt(next)
         }
         if (target===status) view.contentY=0
         target.forceActiveFocus(Qt.TabFocusReason)
@@ -173,7 +200,8 @@ C.Popup {
         else if (key===Qt.Key_Right) move(1,0)
         else if (event.isAutoRepeat) return
         else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
-            if (cancel.activeFocus) choose(cancel)
+            const option=options.find(item=>item.activeFocus)
+            if (option) choose(option)
             else if (status.activeFocus) {
                 if (typing && (key===Qt.Key_Return || key===Qt.Key_Enter)) start()
             } else {
@@ -247,7 +275,9 @@ C.Popup {
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
-                    text:panel.editing ? "Link call controls" : panel.phase==="compare" ? "Confirm on the computer" :
+                    text:panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
+                         panel.phase==="returning" || panel.phase==="compare" ? "Confirm on the computer" :
+                         panel.phase==="remembered" ? "Computer remembered" :
                          panel.phase==="ready" ? "Controls linked" : "Connecting…"
                     Rectangle {
                         visible:status.activeFocus
@@ -262,10 +292,14 @@ C.Popup {
                     id:hint
                     width:status.width
                     color:panel.host.quietInk
-                    text:panel.editing ? panel.warning || (panel.phase==="failed" && !panel.typing ?
+                    text:panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
+                         panel.editing && panel.returning ? "Couldn’t reconnect. Enter the address for a new link." :
+                         panel.editing ? panel.warning || (panel.phase==="failed" && !panel.typing ?
                          "Couldn’t link. Check the address and try again." :
-                         "Enter the address and port shown on the computer for this call.") :
+                         "Enter the address and port shown on the computer. Connect once or request one return.") :
                          panel.phase==="compare" ? "Enter these digits on the computer to allow one connection." :
+                         panel.phase==="returning" ? "Waiting for approval on the computer. Back cancels." :
+                         panel.phase==="remembered" ? "One return within 30 minutes. Waiting for approval on the computer." :
                          "Press Back to cancel."
                 }
                 Line {
@@ -284,6 +318,27 @@ C.Popup {
                     font.pixelSize:panel.host.sky.topicTitle*2
                     text:panel.digits ? panel.digits.slice(0,4)+" "+panel.digits.slice(4) : ""
                 }
+            }
+            Choice {
+                id:recent
+                objectName:"visitLinkRecent"
+                visible:panel.shortcut
+                width:body.width
+                text:"Use recent computer"
+            }
+            Choice {
+                id:enterAddress
+                objectName:"visitLinkManual"
+                visible:panel.shortcut
+                width:body.width
+                text:"Enter an address"
+            }
+            Choice {
+                id:forget
+                objectName:"visitLinkForget"
+                visible:panel.shortcut
+                width:body.width
+                text:"Forget on this TV"
             }
             Grid {
                 id:pad
@@ -304,6 +359,13 @@ C.Popup {
                         Accessible.name:text==="." ? "Dot" : text===":" ? "Colon" : text
                     }
                 }
+            }
+            Choice {
+                id:pair
+                objectName:"visitLinkPair"
+                visible:panel.editing
+                width:body.width
+                text:panel.link?.remembered ? "Connect and replace recent computer" : "Connect and remember for 30 minutes"
             }
             Choice {
                 id:cancel

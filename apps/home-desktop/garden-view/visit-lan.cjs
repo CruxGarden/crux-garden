@@ -1,6 +1,6 @@
 // One outbound TV connection to a private computer on the same LAN.
-// The TV sends no identity or credentials. The owner enters the digits
-// from this exact TLS session before either side can send any commands.
+// A new TV compares digits on this TLS session. Both screens may opt
+// into one short-lived return, which still requires fresh owner approval.
 'use strict';
 const tls = require('node:tls');
 const { isIPv4 } = require('node:net');
@@ -8,7 +8,10 @@ const { randomBytes, timingSafeEqual } = require('node:crypto');
 const { addresses, identity } = require('./devices.cjs');
 const { callDisplay } = require('./visit-call-display.cjs');
 const protocol = 'crux-visit-control-1';
-const options = { minVersion: 'TLSv1.3', ALPNProtocols: [protocol] };
+const rememberProtocol = 'crux-visit-remember-1';
+const pairProtocols = [rememberProtocol, protocol];
+const returnSeconds = 30 * 60;
+const options = { minVersion: 'TLSv1.3' };
 const groupModes = [
   'groupLive',
   'groupMuted',
@@ -64,7 +67,7 @@ const local = (ip, test) =>
     ? ip === '127.0.0.1'
     : isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 function code(socket, purpose = 'control') {
-  if (socket.alpnProtocol !== protocol) throw Error();
+  if (!pairProtocols.includes(socket.alpnProtocol)) throw Error();
   const bytes = socket.exportKeyingMaterial(
     4,
     purpose === 'microphone'
@@ -79,6 +82,42 @@ function deadline(ms) {
   const wall = Date.now(),
     time = performance.now();
   return () => Date.now() - wall >= ms || performance.now() - time >= ms;
+}
+// One memory-only shortcut per process. Consume it before either side
+// opens a socket, even on cancellation, failed reuse or a busy port.
+function shortcut() {
+  let value, timer;
+  function forget() {
+    clearTimeout(timer);
+    value = undefined;
+  }
+  function available() {
+    if (value?.expired()) forget();
+    return !!value;
+  }
+  return {
+    forget,
+    available,
+    save(data) {
+      forget();
+      value = { ...data, expired: deadline(returnSeconds * 1000) };
+      timer = setTimeout(forget, returnSeconds * 1000).unref();
+    },
+    take() {
+      if (!available()) return;
+      const saved = value;
+      forget();
+      return saved;
+    },
+  };
+}
+// TLS callbacks can run while OpenSSL is still reading the handshake.
+// Retire application state immediately, then close just the outer socket
+// after the callback returns. It owns the underlying TCP connection.
+function disconnect(socket) {
+  if (!socket || socket.destroyed) return;
+  socket.on('error', () => {});
+  setImmediate(() => socket.destroy());
 }
 // Controls remain fixed words in both directions. A live, linked TV may
 // also receive bounded audio or picture records. Never accept remote JSON,
@@ -228,19 +267,20 @@ function playback(e, input) {
 
 function privateScreen(test = false, otherBusy = () => false) {
   const hosts = () => (test ? ['127.0.0.1'] : addresses());
+  const recent = shortcut();
   let current;
   function close(entry = current) {
     if (!entry || entry !== current) return;
     current = undefined;
     clearInterval(entry.timer);
     entry.server?.close();
-    entry.raw?.destroy();
-    entry.socket?.destroy();
+    disconnect(entry.socket || entry.raw);
     if (entry.key) entry.call.control(entry.key, 'leave');
   }
   function live(entry) {
     if (!entry || entry !== current) return false;
     if (
+      (!entry.approved && entry.expired?.()) ||
       entry.handoff?.remote() ||
       (entry.key ? !entry.call.active() : entry.until() || entry.absent())
     ) {
@@ -249,11 +289,19 @@ function privateScreen(test = false, otherBusy = () => false) {
     }
     return true;
   }
-  async function open(id, host) {
+  async function open(id, host, resume = false) {
     if (live(current) || otherBusy()) return [409];
+    const saved = resume ? recent.take() : undefined;
+    if (resume && !saved) return [410];
+    if (resume) host = saved.host;
     if (!hosts().includes(host) || !local(host, test)) return [400];
     const entry = (current = {
       id,
+      host,
+      resume,
+      expired: saved?.expired,
+      sessionIdContext:
+        saved?.sessionIdContext || randomBytes(16).toString('hex'),
       until: deadline(120000),
       absent: deadline(8000),
     });
@@ -265,6 +313,10 @@ function privateScreen(test = false, otherBusy = () => false) {
       const server = (entry.server = tls.createServer(
         {
           ...options,
+          ALPNProtocols: resume ? [rememberProtocol] : pairProtocols,
+          sessionIdContext: entry.sessionIdContext,
+          sessionTimeout: returnSeconds,
+          ticketKeys: saved?.ticketKeys,
           key,
           cert,
           handshakeTimeout: 5000,
@@ -275,12 +327,24 @@ function privateScreen(test = false, otherBusy = () => false) {
             entry.socket ||
             !local(socket.remoteAddress, test)
           )
-            return socket.destroy();
+            return disconnect(socket);
           entry.socket = socket;
+          if (
+            resume &&
+            (socket.alpnProtocol !== rememberProtocol ||
+              !socket.isSessionReused())
+          )
+            return stop();
           listen(
             socket,
             (word) => {
               if (!live(entry)) return stop();
+              // Both endpoints check TLS reuse before the owner is asked.
+              if (resume && !entry.returning && word === 'returning') {
+                entry.returning = true;
+                socket.write('returning\n');
+                return;
+              }
               // Only a reply to a poll may advance the shared display. Always
               // show the waiting stage, even if approval beat the first poll.
               if (entry.handoff) {
@@ -364,13 +428,17 @@ function privateScreen(test = false, otherBusy = () => false) {
             stop,
             65543,
           );
+          if (resume) return;
           try {
             entry.code = code(socket);
+            entry.remember = socket.alpnProtocol === rememberProtocol;
           } catch {
             stop();
           }
         },
       ));
+      // Exactly one raw connection, before even a TLS handshake completes.
+      // No server will accept tickets issued by a return listener.
       server.on('connection', (raw) => {
         if (entry !== current || entry.raw || !local(raw.remoteAddress, test))
           return raw.destroy();
@@ -384,10 +452,14 @@ function privateScreen(test = false, otherBusy = () => false) {
           stop();
           reject(err);
         });
-        server.listen({ host, port: 0, backlog: 1 }, resolve);
+        server.listen({ host, port: saved?.port || 0, backlog: 1 }, resolve);
       });
       if (!live(entry)) return [410];
-      return [200, { address: host + ':' + server.address().port }];
+      entry.port = server.address().port;
+      return [
+        200,
+        resume ? { state: 'waiting' } : { address: host + ':' + entry.port },
+      ];
     } catch {
       stop();
       return [409];
@@ -417,11 +489,21 @@ function privateScreen(test = false, otherBusy = () => false) {
   function owner(input) {
     const { id, action, op } = input;
     const size = Object.keys(input).length;
-    if (op === 'tvLink' && action === 'hosts' && size === 2)
-      return [200, { hosts: hosts().filter((ip) => local(ip, test)) }];
+    if (op === 'tvLink' && action === 'hosts' && size === 2) {
+      const result = { hosts: hosts().filter((ip) => local(ip, test)) };
+      if (recent.available()) result.saved = true;
+      return [200, result];
+    }
+    if (op === 'tvLink' && action === 'forget' && size === 2) {
+      recent.forget();
+      if (current?.resume && !current.approved) close();
+      return [200, { state: 'forgotten' }];
+    }
     if (!validId(id)) return [400];
     if (op === 'tvLink' && action === 'start' && size === 4)
       return open(id, input.host);
+    if (op === 'tvLink' && action === 'resume' && size === 3)
+      return open(id, undefined, true);
     const e = current;
     if (!live(e) || id !== e.id) return [410];
     if (op === 'tvLink') {
@@ -436,18 +518,30 @@ function privateScreen(test = false, otherBusy = () => false) {
       if (e.approved) return [409];
       if (action === 'sync' && size === 3) {
         e.absent = deadline(8000);
+        if (e.returning) return [200, { state: 'returning' }];
+        if (e.remember) return [200, { state: 'compare', remember: true }];
         return [200, { state: e.code ? 'compare' : 'waiting' }];
       }
-      if (
-        action !== 'approve' ||
-        size !== 4 ||
-        !e.code ||
-        typeof input.code !== 'string' ||
-        !/^\d{8}$/.test(input.code) ||
-        !timingSafeEqual(Buffer.from(e.code), Buffer.from(input.code))
-      ) {
+      const remember = e.remember && size === 5 && input.remember === true;
+      const verified = e.resume
+        ? e.returning && size === 3
+        : (size === 4 || remember) &&
+          e.code &&
+          typeof input.code === 'string' &&
+          /^\d{8}$/.test(input.code) &&
+          timingSafeEqual(Buffer.from(e.code), Buffer.from(input.code));
+      if (action !== 'approve' || !verified) {
         close(e);
         return [403];
+      }
+      if (remember) {
+        recent.save({
+          host: e.host,
+          port: e.port,
+          sessionIdContext: e.sessionIdContext,
+          ticketKeys: e.server.getTicketKeys(),
+        });
+        e.socket.write('remembered\n');
       }
       e.approved = true;
       e.until = deadline(5000);
@@ -573,23 +667,40 @@ function privateScreen(test = false, otherBusy = () => false) {
   function release(id) {
     if (current?.id === id) close();
   }
-  return { owner, close, attach, retain, release, busy: () => !!current };
+  function shutdown() {
+    recent.forget();
+    close();
+  }
+  return {
+    owner,
+    close: shutdown,
+    attach,
+    retain,
+    release,
+    busy: () => !!current,
+  };
 }
 
 // The shared OS process is only a client. The key below is local to its
 // private Qt pipe. It is unrelated to the personal Home's call credentials.
 function television(notify, display, test = false) {
+  const recent = shortcut();
   let session;
   function close(e = session, failed = false) {
     if (!e || session !== e) return;
     session = undefined;
     clearTimeout(e.timer);
-    e.socket?.destroy();
+    disconnect(e.socket);
     if (e.key) display({ key: e.key, stage: 'closed' });
     notify({ id: e.id, state: failed && !e.key ? 'failed' : 'idle' });
   }
   function link({ id, address, action, data }) {
     if (!validId(id)) return;
+    if (action === 'forget') {
+      recent.forget();
+      if (session?.resume && !session.key) close();
+      return;
+    }
     if (action === 'cancel' && id === session?.id) return close();
     if (
       action === 'watch' &&
@@ -651,9 +762,13 @@ function television(notify, display, test = false) {
       e.socket.write('voice:' + data + '\n');
       return;
     }
-    if (action !== 'start') return;
+    const resume = action === 'resume';
+    const pair = action === 'pair';
+    if (action !== 'start' && !pair && !resume) return;
     close();
-    const e = (session = { id, until: deadline(120000) });
+    const saved = resume ? recent.take() : undefined;
+    if (resume) address = saved?.address;
+    const e = (session = { id, resume, until: deadline(120000) });
     const stop = () => close(e, true);
     if (
       typeof address !== 'string' ||
@@ -664,27 +779,72 @@ function television(notify, display, test = false) {
     const [host, port] = address.split(':');
     if (!local(host, test) || +port < 1024 || +port > 65535) return stop();
     e.timer = setTimeout(stop, 6000).unref();
-    // No authority is sent to this self-signed endpoint. The human check
-    // of the TLS exporter on the private screen authorizes one socket.
+    // The initial connection compares digits. A return must resume the
+    // saved TLS session, never fall back to an unverified new connection.
     const socket = (e.socket = tls.connect(
-      { ...options, host, port: +port, rejectUnauthorized: false, family: 4 },
+      {
+        ...options,
+        ALPNProtocols: resume
+          ? [rememberProtocol]
+          : pair
+            ? pairProtocols
+            : [protocol],
+        session: saved?.ticket,
+        host,
+        port: +port,
+        rejectUnauthorized: false,
+        family: 4,
+      },
       () => {
         if (session !== e || e.until()) return stop();
         try {
           clearTimeout(e.timer);
           e.timer = setTimeout(stop, 120000).unref();
+          if (resume) {
+            if (
+              saved.expired() ||
+              socket.alpnProtocol !== rememberProtocol ||
+              !socket.isSessionReused()
+            )
+              return stop();
+            socket.write('returning\n');
+            return;
+          }
           notify({ id, state: 'compare', code: code(socket) });
         } catch {
           stop();
         }
       },
     ));
+    if (pair)
+      socket.once('session', (ticket) => {
+        if (session === e && !e.key && socket.alpnProtocol === rememberProtocol)
+          e.ticket = ticket;
+      });
     listen(
       socket,
       (stage) => {
-        if (session !== e || e.until() || socket.alpnProtocol !== protocol)
+        if (
+          session !== e ||
+          e.until() ||
+          !pairProtocols.includes(socket.alpnProtocol)
+        )
           return stop();
         if (!e.key) {
+          if (saved?.expired()) return stop();
+          if (resume && !e.returning) {
+            if (stage !== 'returning') return stop();
+            e.returning = true;
+            notify({ id, state: 'returning' });
+            return;
+          }
+          if (stage === 'remembered' && e.ticket) {
+            recent.save({ address, ticket: e.ticket });
+            e.ticket = undefined;
+            notify({ id, state: 'remembered' });
+            return;
+          }
+          e.ticket = undefined;
           if (!modes.includes(stage)) return stop();
           clearTimeout(e.timer);
           e.key = randomBytes(16).toString('hex');
@@ -820,6 +980,10 @@ function television(notify, display, test = false) {
     e.pending = action;
     e.socket.write(action + '\n');
   }
-  return { link, control, close };
+  function shutdown() {
+    recent.forget();
+    close();
+  }
+  return { link, control, close: shutdown };
 }
 module.exports = { privateScreen, television };

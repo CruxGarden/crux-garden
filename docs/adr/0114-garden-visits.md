@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 24 · One local TV return.** [Both screens](../../apps/home-desktop/README.md#use-a-recent-tv-once) must opt in during a successful eight-digit comparison. The [local link](../../apps/home-desktop/garden-view/visit-lan.cjs) holds one TLS 1.3 session ticket on the TV and its matching ticket keys and session context on the computer, in memory for up to 30 minutes. Guests keep the ordinary one-time flow. A return consumes each side’s shortcut before it connects. Only an explicit owner request reopens the original local address and port, for one connection and at most two minutes. Require negotiated return support and successful session reuse on both ends before prompting the owner. A fresh handshake at the same address cannot silently substitute for a return. Failure requires manual setup.
+
+The owner still approves a new link with a new identifier. Call controls, playback and capture start over. A shortcut neither authorizes a household action nor pairs a personal device or another Garden. Forgetting removes the local half. The other half alone is useless. No new discovery or standing listener.
+
 **December 24 · [Private group TV preview](../../apps/home-desktop/garden-view/VisitLinkSession.h).** Only a household that joined with a camera still active can replace it. The [owner](../../apps/home-web/src/GroupTVControls.tsx) accepts a separate request after playback starts. End the computer camera, then replace the sender on every [peer connection](../../apps/home-web/src/groupMesh.ts) with a disabled canvas track. If any peer fails, withdraw video for this household and never restart the webcam. After all replacements succeed, send black while awaiting comparison. Only the TV can preview locally and explicitly start sharing.
 
 Use the existing [local link](../../apps/home-desktop/garden-view/visit-lan.cjs) for one fresh picture at a time. Ignore in-flight pictures on withdrawal and clear the preview. Turning off video preserves separately approved speech. Back stops both TV inputs and never unmutes the computer. Tests use synthetic devices. This decision extends the earlier microphone-only step.

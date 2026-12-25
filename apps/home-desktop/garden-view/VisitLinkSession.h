@@ -16,6 +16,7 @@ class VisitLinkSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString code READ code NOTIFY changed)
+    Q_PROPERTY(bool remembered READ remembered NOTIFY changed)
     Q_PROPERTY(QObject* player READ player CONSTANT)
     Q_PROPERTY(bool requested READ requested NOTIFY changed)
     Q_PROPERTY(QString micState READ micState NOTIFY changed)
@@ -27,8 +28,13 @@ class VisitLinkSession final : public QObject {
 public:
     explicit VisitLinkSession(std::unique_ptr<VisitMicrophone> source=std::make_unique<VisitMicrophone>(),
                               std::unique_ptr<VisitCamera> lens=std::make_unique<VisitCamera>(),
-                              std::unique_ptr<VisitPlayback::Audio> audio=nullptr)
+                              std::unique_ptr<VisitPlayback::Audio> audio=nullptr,
+                              int shortcutMs=30*60*1000)
         : mic(std::move(source)), output(std::move(audio)), camera(std::move(lens)) {
+        shortcut.setSingleShot(true);
+        shortcut.setTimerType(Qt::PreciseTimer);
+        shortcut.setInterval(qBound(1,shortcutMs,30*60*1000));
+        connect(&shortcut,&QTimer::timeout,this,&VisitLinkSession::changed);
         cameraExpiry.setSingleShot(true);
         cameraHeartbeat.setSingleShot(true);
         connect(&cameraExpiry,&QTimer::timeout,this,&VisitLinkSession::cancel);
@@ -183,7 +189,54 @@ public:
     QString state() const { return phase; }
     QString code() const { return digits; }
     bool linked() const { return phase=="ready"; }
-    void reset(QString next="idle") {
+    bool awaitingApproval() const {
+        return phase=="compare" || phase=="remembered" || phase=="returning";
+    }
+    // Only the child knows the address and one-use credential. Bound the
+    // shortcut locally too, including a wake before the timer can run.
+    bool remembered() const {
+        const auto elapsed=QDateTime::currentMSecsSinceEpoch()-rememberedAt;
+        return shortcut.isActive() && elapsed>=0 && elapsed<shortcut.interval();
+    }
+    void reset() {
+        // Child exit invalidates even an unused shortcut.
+        shortcut.stop();
+        finish("idle");
+    }
+    Q_INVOKABLE void start(const QString &address) { begin("start",address); }
+    Q_INVOKABLE void pair(const QString &address) { begin("pair",address); }
+    Q_INVOKABLE void resume() {
+        if (!id.isEmpty()) return;
+        const bool valid=remembered();
+        shortcut.stop();
+        if (!valid || !post) return finish("failed");
+        begin("resume",{});
+    }
+    Q_INVOKABLE void forget() {
+        if (!id.isEmpty() || !shortcut.isActive()) return;
+        shortcut.stop();
+        if (post) post({{"id",QUuid::createUuid().toString(QUuid::Id128)},{"action","forget"}});
+        emit changed();
+    }
+    Q_INVOKABLE void cancel() {
+        if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
+        finish("idle");
+    }
+private:
+    QTimer shortcut;
+    qint64 rememberedAt=0;
+    QString attempt;
+    void begin(const QString &action,const QString &address) {
+        if (!id.isEmpty() || !post || address.size()>21) return;
+        id=QUuid::createUuid().toString(QUuid::Id128);
+        attempt=action;
+        phase="connecting";
+        QJsonObject packet{{"id",id},{"action",action}};
+        if (action!="resume") packet.insert("address",address);
+        if (!post(packet)) return finish("failed");
+        emit changed();
+    }
+    void finish(const QString &next) {
         mic->stop();
         micExpiry.stop();
         heartbeat.stop();
@@ -198,20 +251,11 @@ public:
         output.reset();
         id.clear();
         digits.clear();
+        attempt.clear();
         phase=next;
         emit changed();
     }
-    Q_INVOKABLE void start(const QString &address) {
-        if (!id.isEmpty() || !post || address.size()>21) return;
-        id=QUuid::createUuid().toString(QUuid::Id128);
-        phase="connecting";
-        if (!post({{"id",id},{"address",address},{"action","start"}})) return reset("failed");
-        emit changed();
-    }
-    Q_INVOKABLE void cancel() {
-        if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
-        reset();
-    }
+public:
     void receive(const QJsonObject &packet,bool display,const QString &stage={}) {
         if (id.isEmpty() || packet.value("id").toString()!=id) return;
         if (linked() && !stage.isEmpty() && (controls==Group)!=groupStage(stage)) return cancel();
@@ -257,13 +301,19 @@ public:
             }
             return cancel();
         }
-        if (next=="idle" || next=="failed") return reset(next);
-        if (phase=="connecting" && next=="compare") {
+        if (next=="idle" || next=="failed") return finish(next);
+        if (phase=="connecting" && attempt!="resume" && next=="compare" && packet.size()==3) {
             const auto value=packet.value("code").toString();
             static const QRegularExpression format("^[0-9]{8}$");
             if (value.size()!=8 || !format.match(value).hasMatch()) return cancel();
             digits=value;
-        } else if (phase=="compare" && next=="ready" && display) {
+        } else if (phase=="compare" && attempt=="pair" && next=="remembered" && packet.size()==2) {
+            digits.clear();
+            rememberedAt=QDateTime::currentMSecsSinceEpoch();
+            shortcut.start();
+        } else if (phase=="connecting" && attempt=="resume" && next=="returning" && packet.size()==2) {
+            digits.clear();
+        } else if (awaitingApproval() && next=="ready" && display && packet.size()==2) {
             controls=controlsFor(stage);
             groupVideo=videoGroup(stage);
             computerMuted=mutedGroup(stage);
@@ -302,7 +352,7 @@ private:
     }
     void failCamera() {
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
-        reset("cameraUnavailable");
+        finish("cameraUnavailable");
     }
     bool cameraChoice() const {
         const auto elapsed=QDateTime::currentMSecsSinceEpoch()-cameraRequestedAt;
@@ -312,7 +362,7 @@ private:
         // Drop this grant and keep the reason visible in the closed
         // panel. A retry always begins with a new address and digits.
         if (!id.isEmpty() && post) post({{"id",id},{"action","cancel"}});
-        reset("micUnavailable");
+        finish("micUnavailable");
     }
     bool recent() const {
         const auto elapsed=QDateTime::currentMSecsSinceEpoch()-lastFrame;

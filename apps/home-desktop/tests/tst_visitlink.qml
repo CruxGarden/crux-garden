@@ -22,6 +22,17 @@ Item {
         property int cancels:0
         property int successes:0
         property bool writeFailure:false
+        property bool remembered:false
+        property int pairs:0
+        property int resumes:0
+        property int forgotten:0
+        function pair(address) { ++pairs; start(address) }
+        function resume() {
+            ++resumes
+            remembered=false
+            state=writeFailure ? "failed" : "connecting"
+        }
+        function forget() { ++forgotten; remembered=false }
         function start(address) {
             attempts=attempts.concat([address])
             state=writeFailure ? "failed" : "connecting"
@@ -60,6 +71,8 @@ Item {
             service.cancels=0
             service.successes=0
             service.writeFailure=false
+            service.remembered=false
+            service.pairs=service.resumes=service.forgotten=0
             source.forceActiveFocus()
         }
         function cleanup() {
@@ -87,6 +100,7 @@ Item {
             compare(item("Value").text,address)
             keyClick(Qt.Key_Return)
             compare(service.attempts,[address])
+            compare(service.pairs,0)
             verify(!item("Connect").visible)
             focused("Status")
         }
@@ -158,6 +172,99 @@ Item {
             compare(service.attempts,[address])
             cancel()
         }
+        function test_remember() {
+            show()
+            enter(address)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            focused("Pair")
+            keyClick(Qt.Key_Select)
+            compare(service.attempts,[address])
+            compare(service.pairs,1)
+            service.code="00010020"
+            service.state="compare"
+            compare(item("Code").text,"0001 0020")
+            service.remembered=true
+            service.state="remembered"
+            verify(!item("Code").visible && !item("Value").visible)
+            compare(panel.address,"")
+            compare(service.successes,0)
+            service.state="ready"
+            tryCompare(controls,"opened",true)
+            compare(service.successes,1)
+            keyClick(Qt.Key_Back)
+            tryCompare(controls,"visible",false)
+        }
+        function test_recent_data() {
+            return ["return","cancel","forget","expire","manual","failed"].map(tag=>({tag}))
+        }
+        function test_recent(data) {
+            service.remembered=true
+            show()
+            verify(!item("Value").visible && !item("Code").visible)
+            keyClick(Qt.Key_Down)
+            focused("Recent")
+            if (data.tag==="forget" || data.tag==="manual") {
+                keyClick(Qt.Key_Down)
+                focused("Manual")
+                if (data.tag==="forget") {
+                    keyClick(Qt.Key_Down)
+                    focused("Forget")
+                }
+                keyClick(Qt.Key_Select)
+                focused("Status")
+                compare(service.forgotten,data.tag==="forget" ? 1 : 0)
+                verify(item("Connect").visible)
+                enter(address)
+                keyClick(Qt.Key_Return)
+                compare(service.attempts,[address])
+                compare(service.pairs,0)
+                compare(service.resumes,0)
+                cancel()
+                return
+            }
+            if (data.tag==="expire") {
+                const button=item("Recent")
+                waitForRendering(button)
+                mousePress(button)
+                service.remembered=false
+                mouseRelease(button)
+                focused("Status")
+                keyClick(Qt.Key_Return)
+                verify(!item("Recent").visible && item("Connect").visible)
+                compare(service.resumes,0)
+                compare(service.attempts,[])
+                cancel()
+                return
+            }
+            service.writeFailure=data.tag==="failed"
+            keyPress(Qt.Key_Return)
+            compare(service.resumes,1)
+            verify(!item("Recent").visible)
+            if (data.tag==="failed") {
+                keyRelease(Qt.Key_Return)
+                verify(item("Status").Accessible.name.includes("reconnect"))
+                verify(item("Connect").visible)
+                cancel()
+                return
+            }
+            service.state="returning"
+            keyRelease(Qt.Key_Return)
+            focused("Status")
+            verify(item("Status").Accessible.name.includes("approval"))
+            verify(!item("Code").visible && !item("Value").visible)
+            keyClick(Qt.Key_Select)
+            compare(service.successes,0)
+            if (data.tag==="cancel") {
+                cancel()
+                service.state="ready"
+                compare(service.successes,0)
+                return
+            }
+            service.state="ready"
+            tryCompare(controls,"opened",true)
+            compare(service.successes,1)
+        }
         function test_invalid_data() {
             return ["127.0.0.1:3400","169.254.0.1:1024","172.32.2.3:8080","10.0.0.1:0",
                     "10.0.0.256:8080","10.0.0.01:1234","10.0.0.1:1023","10.0.0.1:65536",
@@ -186,6 +293,8 @@ Item {
             keyClick(Qt.Key_Up)
             focused("Cancel")
             keyClick(Qt.Key_Up)
+            focused("Pair")
+            keyClick(Qt.Key_Up)
             focused("Connect")
             keyClick(Qt.Key_Select)
             compare(service.attempts.length,2)
@@ -199,10 +308,12 @@ Item {
             compare(service.state,"failed")
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Select)
             compare(service.attempts.length,2)
             verify(item("Status").Accessible.name.includes("try again"))
             service.writeFailure=false
+            keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Up)
             keyClick(Qt.Key_Select)
@@ -280,11 +391,12 @@ Item {
                     verify(!button.contentItem.truncated)
                 }
                 for (let i=0;i<6 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
-                for (const name of ["Key1","Key4","Key7","KeyDot","Delete","Cancel"]) {
+                for (const name of ["Key1","Key4","Key7","KeyDot","Delete","Pair","Cancel"]) {
                     fits(name)
                     keyClick(Qt.Key_Down)
                 }
                 focused("Status")
+                keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Up)
                 fits("Connect")

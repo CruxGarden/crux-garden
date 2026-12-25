@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { contactRequest } from './VisitContacts';
 
+type Setup = 'hosts' | 'start' | 'resume' | 'forget';
+type Network = { hosts: string[]; recent?: 'saved' | 'forgotten' };
+
 // A personal owner grants one controller on the local network. During
-// setup the server accepts no commands. An approved ID is consumed by
-// the mounted call or invitation and never copied to another one.
+// setup the server accepts no commands. Even a recognized TV needs a fresh
+// approval for the mounted call or invitation. Home owns the return shortcut.
 export function VisitLink({
   token,
   allow,
@@ -18,18 +21,33 @@ export function VisitLink({
   children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const [hosts, setHosts] = useState<string[]>([]);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
+  const [remember, setRemember] = useState(false);
   const [phase, setPhase] = useState<
-    'off' | 'network' | 'opening' | 'waiting' | 'compare' | 'checking' | 'lost'
+    | 'off'
+    | Network
+    | 'opening'
+    | 'forgetting'
+    | 'waiting'
+    | 'resuming'
+    | 'compare'
+    | 'returning'
+    | 'checking'
+    | 'lost'
+    | 'forgetFailed'
+    | 'returnFailed'
   >('off');
+  const network = typeof phase === 'object' ? phase : undefined;
   const active = useRef<{
     cancel: () => void;
-    approve: (value: string) => void;
+    approve: (value?: string, save?: boolean) => void;
   } | null>(null);
   useLayoutEffect(() => {
-    const leave = () => active.current?.cancel();
+    const leave = () => {
+      active.current?.cancel();
+      setPhase('off');
+    };
     function hide(event: Event) {
       if (
         event.target instanceof HTMLDetailsElement &&
@@ -41,7 +59,7 @@ export function VisitLink({
     const visibility = () => {
       if (document.hidden) leave();
     };
-    if (groupCall) document.addEventListener('visibilitychange', visibility);
+    document.addEventListener('visibilitychange', visibility);
     document.addEventListener('toggle', hide, true);
     window.addEventListener('pagehide', leave);
     return () => {
@@ -52,14 +70,30 @@ export function VisitLink({
     };
   }, [token, groupCall]);
 
-  function begin(host?: string) {
-    if (active.current || (groupCall && document.hidden)) return;
+  function begin(setup: Setup, host?: string) {
+    if (active.current || document.hidden) return;
     const id = crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
+    const returning = setup === 'resume';
+    const started = Date.now();
+    const clock = performance.now();
+    let last = started;
+    let tick = clock;
     let timer: number;
     let checking = false;
+    let recognized = false;
+    let canRemember = false;
     const packet = (action: string) => ({ op: 'tvLink', id, action });
+    // Recheck the setup window and heartbeat even after a sleeping tab wakes.
+    const expired = () =>
+      document.hidden ||
+      !!container.current?.closest('details:not([open])') ||
+      Date.now() - started >= 120000 ||
+      performance.now() - clock >= 120000 ||
+      Date.now() - last >= 8000 ||
+      performance.now() - tick >= 8000;
+
     function stop(reason: 'off' | 'lost' = 'off', approved = false) {
       if (signal.aborted) return;
       controller.abort();
@@ -67,9 +101,11 @@ export function VisitLink({
       active.current = null;
       setCode('');
       setAddress('');
-      setHosts([]);
-      setPhase(reason);
-      if (host && !approved)
+      setRemember(false);
+      if (reason === 'lost' && setup === 'forget') setPhase('forgetFailed');
+      else if (reason === 'lost' && returning) setPhase('returnFailed');
+      else setPhase(reason);
+      if ((host || returning) && !approved)
         void contactRequest(
           token,
           packet('stop'),
@@ -77,32 +113,63 @@ export function VisitLink({
         ).catch(() => {});
     }
     async function step(
-      action: 'hosts' | 'start' | 'sync' | 'approve',
+      action: Setup | 'sync' | 'approve',
       value?: string,
+      save = false,
     ) {
       if (signal.aborted) return;
+      if (expired()) return stop('lost');
+      const sent = Date.now();
+      const when = performance.now();
       try {
         const reply = await contactRequest<{
           hosts?: string[];
+          saved?: boolean;
           address?: string;
           state?: string;
+          remember?: boolean;
         }>(
           token,
-          action === 'hosts'
+          action === 'hosts' || action === 'forget'
             ? { op: 'tvLink', action }
             : {
                 ...packet(action),
                 ...(action === 'start' && { host }),
-                ...(action === 'approve' && { code: value }),
+                ...(action === 'approve' &&
+                  !returning && {
+                    code: value,
+                    ...(save && { remember: true }),
+                  }),
               },
           AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         );
         if (signal.aborted || checking !== (action === 'approve')) return;
+        if (
+          expired() ||
+          Date.now() - sent >= 5000 ||
+          performance.now() - when >= 5000
+        )
+          throw Error();
+        last = sent;
+        tick = when;
         if (action === 'hosts') {
-          if (!reply.hosts?.length) throw Error();
+          if (
+            !Array.isArray(reply.hosts) ||
+            reply.hosts.some((host) => typeof host !== 'string' || !host) ||
+            (!reply.hosts.length && reply.saved !== true)
+          )
+            throw Error();
           stop();
-          setHosts(reply.hosts);
-          setPhase('network');
+          setPhase({
+            hosts: reply.hosts,
+            recent: reply.saved === true ? 'saved' : undefined,
+          });
+          return;
+        }
+        if (action === 'forget') {
+          if (!network || reply.state !== 'forgotten') throw Error();
+          stop();
+          setPhase({ hosts: network.hosts, recent: 'forgotten' });
           return;
         }
         if (action === 'approve') {
@@ -111,11 +178,20 @@ export function VisitLink({
           allow(id);
           return;
         }
-        if (action === 'start' && reply.address) {
+        if (action === 'start') {
+          if (typeof reply.address !== 'string' || !reply.address)
+            throw Error();
           setAddress(reply.address);
           setPhase('waiting');
-        } else if (reply.state === 'compare') setPhase('compare');
-        else if (reply.state !== 'waiting') throw Error();
+        } else if (action === 'resume') {
+          if (reply.state !== 'waiting') throw Error();
+          setPhase('resuming');
+        } else if (reply.state === (returning ? 'returning' : 'compare')) {
+          recognized = true;
+          canRemember = !returning && reply.remember === true;
+          setRemember(canRemember);
+          setPhase(returning ? 'returning' : 'compare');
+        } else if (recognized || reply.state !== 'waiting') throw Error();
         timer = window.setTimeout(() => void step('sync'), 600);
       } catch {
         if (checking === (action === 'approve')) stop('lost');
@@ -123,18 +199,25 @@ export function VisitLink({
     }
     active.current = {
       cancel: () => stop(),
-      approve: (value) => {
-        if (checking || !/^\d{8}$/.test(value)) return;
+      approve: (value, save) => {
+        if (checking || !recognized || (save && !canRemember)) return;
+        if (returning ? value !== undefined : !/^\d{8}$/.test(value ?? ''))
+          return;
         checking = true;
         clearTimeout(timer);
         setPhase('checking');
-        void step('approve', value);
+        void step('approve', value, save);
       },
     };
-    setPhase('opening');
-    void step(host ? 'start' : 'hosts');
+    setPhase(setup === 'forget' ? 'forgetting' : 'opening');
+    void step(setup);
   }
-  if (phase === 'off' || phase === 'lost')
+  if (
+    phase === 'off' ||
+    phase === 'lost' ||
+    phase === 'forgetFailed' ||
+    phase === 'returnFailed'
+  )
     return (
       <>
         {phase === 'lost' && (
@@ -143,8 +226,20 @@ export function VisitLink({
             network and try again.
           </p>
         )}
+        {phase === 'forgetFailed' && (
+          <p role="status">
+            Couldn’t confirm whether this computer forgot the TV. Reopen TV
+            setup to check.
+          </p>
+        )}
+        {phase === 'returnFailed' && (
+          <p role="status">
+            Couldn’t reconnect to the TV. Link it again using the address and
+            eight digits.
+          </p>
+        )}
         {children}
-        <button type="button" onClick={() => begin()}>
+        <button type="button" onClick={() => begin('hosts')}>
           Use a Crux Garden TV
         </button>
       </>
@@ -157,25 +252,65 @@ export function VisitLink({
           ? 'Sound and video stay on this computer unless you approve group playback separately.'
           : 'Sound and video stay here unless you approve playback separately.'}
       </p>
-      {phase === 'network' && (
+      {network && (
         <>
-          <p>
-            Choose this computer’s address on your home network. Home will
-            listen for one TV for two minutes.
-          </p>
-          {hosts.map((host) => (
-            <button type="button" key={host} onClick={() => begin(host)}>
+          {network.recent === 'saved' && (
+            <>
+              <p>
+                You can try once within 30 minutes of pairing. The shortcut
+                expires after the attempt, even if the connection fails.
+              </p>
+              <button type="button" onClick={() => begin('resume')}>
+                Use recent TV
+              </button>
+              <button type="button" onClick={() => begin('forget')}>
+                Forget TV
+              </button>
+              <p>Forgetting removes the shortcut only on this computer.</p>
+            </>
+          )}
+          {network.recent === 'forgotten' && (
+            <p role="status">TV forgotten on this computer.</p>
+          )}
+          {network.hosts.length > 0 && (
+            <p>
+              Choose this computer’s address on your home network. Home will
+              listen for one TV for two minutes.
+            </p>
+          )}
+          {network.hosts.map((host) => (
+            <button
+              type="button"
+              key={host}
+              onClick={() => begin('start', host)}
+            >
               {host}
             </button>
           ))}
         </>
       )}
       {phase === 'opening' && <p role="status">Preparing connection…</p>}
+      {phase === 'forgetting' && <p role="status">Forgetting TV…</p>}
       {phase === 'waiting' && (
         <p role="status">
           On your TV, open Apps → Visit family and enter{' '}
           <strong>{address}</strong>.
         </p>
+      )}
+      {phase === 'resuming' && (
+        <p role="status">
+          On your TV, open Apps → Visit family and choose Use recent computer.
+        </p>
+      )}
+      {phase === 'returning' && (
+        <>
+          <p role="status">
+            Home recognized the recent TV. Allow it for this request?
+          </p>
+          <button type="button" onClick={() => active.current?.approve()}>
+            Allow this TV once
+          </button>
+        </>
       )}
       {phase === 'compare' && (
         <>
@@ -197,6 +332,22 @@ export function VisitLink({
           >
             Allow this TV once
           </button>
+          {remember && (
+            <>
+              <p>
+                Remembering allows this TV now and saves one return for 30
+                minutes. Keep Home running on this computer and the TV. You
+                still approve each call, microphone and camera separately.
+              </p>
+              <button
+                type="button"
+                disabled={code.length !== 8}
+                onClick={() => active.current?.approve(code, true)}
+              >
+                Remember TV for one return
+              </button>
+            </>
+          )}
         </>
       )}
       {phase === 'checking' && <p role="status">Checking the TV…</p>}
@@ -205,7 +356,6 @@ export function VisitLink({
         onClick={() => {
           active.current?.cancel();
           setPhase('off');
-          setHosts([]);
         }}
       >
         Cancel TV setup

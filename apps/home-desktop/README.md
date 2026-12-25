@@ -332,6 +332,17 @@ Give permission again for each call.
 
 Press **Back** to stop using the remote. A call already in progress continues on the computer. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
 
+### Use a recent TV once
+
+If you expect another call soon, you can skip entering the address and pairing digits **once within 30 minutes**. For a guest, use the ordinary **Connect** and **Allow this TV once** choices above.
+
+1. During the [first link](#link-a-crux-garden-tv-on-your-network), enter the address on the TV and choose **Connect and remember for 30 minutes**. If a computer is already saved, first choose **Enter an address**, then **Connect and replace recent computer**.
+2. On the computer, enter the eight digits from your TV and choose **Remember TV for one return**. This approves the current link too. Keep Home running on both devices.
+3. Next time, start on the computer. Choose **Use a Crux Garden TV → Use recent TV** and keep that page visible.
+4. Within two minutes, on the TV choose **Apps → Visit family → Use recent computer**. On the computer, choose **Allow this TV once** only if you just requested the link. Approve playback and check fresh numbers for any microphone or camera you choose to use.
+
+An attempt uses the shortcut even if setup fails. To connect a guest without replacing the shortcut, choose **Enter an address** and then **Connect**. If the network changes, either service restarts or time runs out, use the ordinary address and digits again. **Forget TV** on the computer or **Forget on this TV** clears that device’s shortcut. The other screen may still show its option, but it cannot reconnect with it.
+
 ### Keep the TV linked after ringing
 
 1. Before linking, check **Keep TV linked for this visit** on your computer. Each household chooses independently. Keep the page visible.

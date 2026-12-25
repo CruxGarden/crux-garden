@@ -40,15 +40,25 @@ async function sharedTV(t) {
     status,
     remote,
     tv,
-    async enter(address) {
+    async enter(address, action = 'start') {
       const id = nonce();
-      tv.visitLink({ id, action: 'start', address });
+      tv.visitLink({ id, action, address });
       const setup = await next(() => status.shift());
       assert.equal(setup.state, 'compare');
       assert.equal(setup.id, id);
       assert.ok(/^[0-9]{8}$/.test(setup.code));
       assert.equal(remote.length, 0);
       return setup;
+    },
+    async resumed(expected = 'returning') {
+      const id = nonce();
+      tv.visitLink({ id, action: 'resume' });
+      assert.deepEqual(await next(() => status.shift()), { id, state: expected });
+      assert.deepEqual(remote, []);
+      return id;
+    },
+    async remembered(id) {
+      assert.deepEqual(await next(() => status.shift()), { id, state: 'remembered' });
     },
     async closed() {
       assert.equal((await next(() => remote.shift())).stage, 'closed');
@@ -78,7 +88,7 @@ async function sharedTV(t) {
   };
 }
 
-async function fixture(t) {
+async function fixture(t, action = 'start') {
   const dir = fs.mkdtempSync(join(tmpdir(), 'tv-private-'));
   const personal = await startHome(runtime, dir, {
     loopbackPairing: true,
@@ -107,8 +117,13 @@ async function fixture(t) {
   await send('start', { host: 'example.invalid' }, 400);
   const { address } = await send('start', { host });
   assert.ok(address.startsWith(host + ':'));
-  const setup = await screen.enter(address);
-  await next(async () => (await send('sync')).state === 'compare');
+  const setup = await screen.enter(address, action);
+  const comparison = await next(async () => {
+    const reply = await send('sync');
+    return reply.state === 'compare' && reply;
+  });
+  assert.deepEqual(comparison, action === 'pair' ?
+    { state: 'compare', remember: true } : { state: 'compare' });
   await send('sync', { id: nonce() }, 410);
   await send('start', { op: 'tvRequest' }, 403);
   await send('start', { op: 'callRequest' }, 409);
@@ -116,6 +131,122 @@ async function fixture(t) {
 }
 
 if (require.main === module) {
+  const listTVs = (send) => send('hosts', { id: undefined });
+  async function recent(t) {
+    const screen = await fixture(t, 'pair');
+    const { send, setup, remembered, offer, closed } = screen;
+    assert.deepEqual(await listTVs(send), { hosts: [host] });
+    await send('approve', { code: setup.code, remember: true });
+    await remembered(setup.id);
+    const control = { op: 'tvGroup', video: true, muted: false };
+    await send('start', control);
+    await offer('groupLiveVideo');
+    await send('stop', control);
+    await closed();
+    assert.deepEqual(await listTVs(send), { hosts: [host], saved: true });
+    return screen;
+  }
+  test('recent TV returns once, with a fresh owner choice and no device or playback grants', async (t) => {
+    const { send, resumed, offer, closed, remote } = await recent(t);
+    const id = nonce();
+    assert.deepEqual(await send('resume', { id }), { state: 'waiting' });
+    assert.deepEqual(await send('sync', { id }), { state: 'waiting' });
+    await resumed();
+    assert.deepEqual(await send('sync', { id }), { state: 'returning' });
+    await send('sync', {}, 410);
+    const control = { id, op: 'tvGroup', video: false, muted: true };
+    await send('start', control, 403);
+    assert.deepEqual(remote, []);
+    assert.deepEqual(await send('approve', { id }), { state: 'approved' });
+    await send('start', control);
+    await offer('groupMuted');
+    for (const action of ['start', 'allowCamera', 'allowMic'])
+      await send(action, { id, op: 'tvGroupPlayback' }, 403);
+    await send('stop', control);
+    await closed();
+    assert.deepEqual(await listTVs(send), { hosts: [host] });
+    await send('resume', { id: nonce() }, 410);
+    await resumed('failed');
+  });
+  test('recent TV needs opt-in on both screens', async (t) => {
+    const once = await fixture(t);
+    await once.send('approve', { code: once.setup.code, remember: true }, 403);
+    assert.deepEqual(await listTVs(once.send), { hosts: [host] });
+    const ask = await fixture(t, 'pair');
+    await ask.send('approve', { code: ask.setup.code });
+    const control = { op: 'tvGroup', video: false, muted: false };
+    await ask.send('start', control);
+    await ask.offer('groupLive');
+    await ask.send('stop', control);
+    await ask.closed();
+    assert.deepEqual(await listTVs(ask.send), { hosts: [host] });
+    await ask.resumed('failed');
+  });
+  test('recent TV expires across sleep and neither service reopens it', async (t) => {
+    const { send, resumed } = await recent(t);
+    const later = Date.now() + 30 * 60000 + 1;
+    t.mock.method(Date, 'now', () => later);
+    assert.deepEqual(await listTVs(send), { hosts: [host] });
+    await send('resume', { id: nonce() }, 410);
+    await resumed('failed');
+  });
+  for (const choice of ['forget', 'expire', 'replay'])
+    test('recent TV loses pending approval on ' + choice, async (t) => {
+      const { send, resumed, remote, status, setup } = await recent(t);
+      const id = nonce();
+      await send('resume', { id });
+      await resumed();
+      assert.deepEqual(await send('sync', { id }), { state: 'returning' });
+      if (choice === 'forget') await send('forget', { id: undefined });
+      if (choice === 'expire') {
+        const later = Date.now() + 30 * 60000 + 1;
+        t.mock.method(Date, 'now', () => later);
+      }
+      if (choice === 'replay') await send('approve', { id, code: setup.code }, 403);
+      await send('approve', { id }, 410);
+      assert.equal((await next(() => status.shift())).state, 'failed');
+      assert.deepEqual(remote, []);
+      await send('resume', { id: nonce() }, 410);
+    });
+  test('recent TV can be forgotten on either screen', async (t) => {
+    const owner = await recent(t);
+    assert.deepEqual(await owner.send('forget', { id: undefined }), { state: 'forgotten' });
+    assert.deepEqual(await listTVs(owner.send), { hosts: [host] });
+    await owner.send('resume', { id: nonce() }, 410);
+    const other = await recent(t);
+    other.tv.visitLink({ id: nonce(), action: 'forget' });
+    await other.send('resume', { id: nonce() });
+    await other.resumed('failed');
+  });
+  test('recent TV refuses a different computer occupying the same address', async (t) => {
+    const { address, resumed, remote } = await recent(t);
+    const { key, cert } = await bundled(t, 'devices').identity(host);
+    const server = require('node:tls').createServer({
+      key, cert, minVersion: 'TLSv1.3',
+      ALPNProtocols: ['crux-visit-remember-1', 'crux-visit-control-1'],
+    }, (socket) => {
+      socket.on('error', () => {});
+      socket.write('groupLiveVideo\n');
+    });
+    server.listen(+address.split(':')[1], host);
+    await require('node:events').once(server, 'listening');
+    t.after(() => server.close());
+    await resumed('failed');
+    assert.deepEqual(remote, []);
+    await resumed('failed');
+  });
+  test('recent TV listener rejects a different household and burns the attempt', async (t) => {
+    const { send, address, remote } = await recent(t);
+    const stranger = await sharedTV(t);
+    const id = nonce();
+    await send('resume', { id });
+    stranger.tv.visitLink({ id: nonce(), action: 'pair', address });
+    await next(() => stranger.status.find(packet => packet.state === 'failed'));
+    await send('sync', { id }, 410);
+    await send('resume', { id: nonce() }, 410);
+    assert.deepEqual(remote, []);
+    assert.deepEqual(stranger.remote, []);
+  });
   test('the private Home rejects group hang-up even without the Qt checks', () => {
     const { callDisplay } = require('../../apps/home-desktop/garden-view/visit-call-display.cjs');
     const packets = [];
@@ -554,9 +685,7 @@ if (require.main === module) {
     await closed();
   });
 
-  // Drive the signed request lifecycle directly to test both clocks and
-  // intentionally stale owners. The browser test exercises the real receipt.
-  async function ringTV(t, incoming = false, keep = true) {
+  function bundled(t, name) {
     // Match build.mjs resolution for node-forge without changing NODE_PATH.
     const dir = fs.mkdtempSync(join(tmpdir(), 'visit-screen-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -567,10 +696,16 @@ if (require.main === module) {
       outfile,
       nodePaths: [join(__dirname, 'node_modules')],
       entryPoints: [
-        require.resolve('../../apps/home-desktop/garden-view/visit-display.cjs'),
+        require.resolve('../../apps/home-desktop/garden-view/' + name + '.cjs'),
       ],
     });
-    const { visitDisplays } = require(outfile);
+    return require(outfile);
+  }
+
+  // Drive the signed request lifecycle directly to test both clocks and
+  // intentionally stale owners. The browser test exercises the real receipt.
+  async function ringTV(t, incoming = false, keep = true) {
+    const { visitDisplays } = bundled(t, 'visit-display');
     const personal = visitDisplays(
       () => assert.fail('Unexpected private display'),
       true,

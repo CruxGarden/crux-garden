@@ -11,6 +11,72 @@
 
 int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
+    // A shortcut belongs to this child only and consumes one new attempt,
+    // without exposing the previous address or carrying forward controls.
+    VisitLinkSession recent;
+    QJsonObject sentLink;
+    int writes=0;
+    recent.post=[&](QJsonObject packet) { ++writes; sentLink=packet; return true; };
+    const QString address="192.168.1.20:45678";
+    const auto save=[&](VisitLinkSession &link) {
+        link.pair(address);
+        const auto id=sentLink.value("id");
+        link.receive({{"id",id},{"state","compare"},{"code","01234567"}},false);
+        link.receive({{"id",id},{"state","remembered"}},false);
+        return id;
+    };
+    recent.resume();
+    CHECK(!recent.remembered() && writes==0);
+    const auto saved=save(recent);
+    CHECK(sentLink.value("action")=="pair" && sentLink.value("address")==address);
+    CHECK(recent.remembered() && recent.awaitingApproval() && !recent.linked() && recent.code().isEmpty());
+    recent.receive({{"id",saved},{"state","ready"}},true,"live");
+    CHECK(recent.linked());
+    recent.cancel();
+    CHECK(recent.remembered());
+    recent.start(address);
+    const auto manual=sentLink.value("id");
+    CHECK(sentLink.value("action")=="start" && manual!=saved);
+    recent.receive({{"id",manual},{"state","compare"},{"code","00112233"}},false);
+    recent.receive({{"id",manual},{"state","ready"}},true,"live");
+    recent.receive({{"id",manual},{"state","idle"}},false);
+    CHECK(recent.remembered());
+    recent.resume();
+    const auto returned=sentLink.value("id");
+    CHECK(sentLink.size()==2 && sentLink.value("action")=="resume" && returned!=saved && returned!=manual);
+    CHECK(!recent.remembered() && !recent.awaitingApproval());
+    recent.receive({{"id",saved},{"state","ready"}},true);
+    recent.receive({{"id",returned},{"state","returning"}},false);
+    recent.watch();
+    CHECK(recent.awaitingApproval() && recent.code().isEmpty() && !recent.linked() && !recent.requested());
+    recent.receive({{"id",returned},{"state","ready"}},true,"groupMuted");
+    CHECK(recent.linked() && !recent.requested());
+    recent.cancel();
+    CHECK(!recent.remembered());
+    save(recent);
+    recent.cancel();
+    recent.resume();
+    recent.receive({{"id",sentLink.value("id")},{"state","failed"}},false);
+    CHECK(!recent.remembered() && recent.state()=="failed");
+    save(recent);
+    recent.cancel();
+    const auto beforeForget=sentLink.value("id");
+    recent.forget();
+    CHECK(sentLink.size()==2 && sentLink.value("action")=="forget" && sentLink.value("id")!=beforeForget);
+    CHECK(!recent.remembered());
+    save(recent);
+    recent.reset();
+    CHECK(!recent.remembered() && !recent.awaitingApproval());
+    VisitLinkSession brief(std::make_unique<VisitMicrophone>(),std::make_unique<VisitCamera>(),nullptr,30);
+    brief.post=recent.post;
+    save(brief);
+    brief.cancel();
+    CHECK(brief.remembered());
+    const int beforeExpiry=writes;
+    QThread::msleep(40); // Simulate wake before Qt processes the timeout.
+    brief.resume();
+    CHECK(!brief.remembered() && writes==beforeExpiry);
+
     VisitLinkSession screen;
     QJsonObject last;
     screen.post=[&](QJsonObject msg) { last=msg; return true; };

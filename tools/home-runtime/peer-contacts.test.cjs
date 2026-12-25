@@ -3561,18 +3561,41 @@ test(
     }
     await selectControl('Mute microphone');
     const remoteStages = [];
-    async function linkGroupTV(stage) {
-      const tv = await require('./visit-lan.test.cjs').sharedTV(t);
+    async function linkGroupTV(stage, recent, remember = false) {
+      const tv = recent || await require('./visit-lan.test.cjs').sharedTV(t);
       await click(c, 'Use a Crux Garden TV');
-      await click(c, '127.0.0.1');
-      const address = await c.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ }).innerText();
-      const setup = await tv.enter(address);
-      await c.getByLabel('Eight digits on your TV').fill(setup.code);
-      await click(c, 'Allow this TV once');
+      const addr = c.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ });
+      const digits = c.getByLabel('Eight digits on your TV');
+      let id;
+      if (recent) {
+        await click(c, 'Use recent TV');
+        await c.getByText(/choose Use recent computer/).waitFor({ timeout: 5000 });
+        assert.equal(await button(c, 'Allow this TV once').count(), 0);
+        id = await tv.resumed();
+        await button(c, 'Allow this TV once').waitFor({ timeout: 5000 });
+        assert.equal(await digits.count(), 0);
+        assert.equal(await addr.count(), 0);
+        assert.deepEqual(tv.remote, []);
+        await click(c, 'Allow this TV once');
+      } else {
+        await button(c, '127.0.0.1').waitFor({ timeout: 5000 });
+        assert.equal(await button(c, 'Use recent TV').count(), 0);
+        await click(c, '127.0.0.1');
+        const setup = await tv.enter(await addr.innerText(), remember ? 'pair' : 'start');
+        id = setup.id;
+        await digits.fill(setup.code);
+        if (remember) {
+          await click(c, 'Remember TV for one return');
+          await tv.remembered(id);
+        } else {
+          assert.equal(await button(c, 'Remember TV for one return').count(), 0);
+          await click(c, 'Allow this TV once');
+        }
+      }
       const act = await tv.offer(stage);
       remoteStages.push(act.stage);
       await button(c, 'Disconnect TV').waitFor({ timeout: 5000 });
-      const input = (action, data) => tv.tv.visitLink({ id: setup.id, action, data });
+      const input = (action, data) => tv.tv.visitLink({ id, action, data });
       return { tv, act, input, watch: () => input('watch') };
     }
     const remoteSound = (muted) => c.waitForFunction((quiet) => {
@@ -3695,7 +3718,9 @@ test(
       await allow.click();
       const digits = c.locator('strong').filter({ hasText: /^[0-9]{8}$/ });
       await digits.waitFor({ timeout: 8000 });
-      assert.equal(tv.status.find(m => m.state === 'compareMic')?.code, await digits.innerText());
+      const comparison = tv.status.findIndex(m => m.state === 'compareMic');
+      assert.ok(comparison >= 0);
+      assert.equal(tv.status.splice(comparison, 1)[0].code, await digits.innerText());
       assert.equal(await act('poll'), 'groupMuted');
       assert.deepEqual(await senderState(), [false, 2, false, true]);
       assert.equal(await button(c, 'Unmute microphone').count(), 0);
@@ -3740,7 +3765,7 @@ test(
     else {
       // Playback alone cannot enable a microphone or camera.
       await selectControl('Unmute microphone');
-      screen = await linkGroupTV('groupLiveVideo');
+      screen = await linkGroupTV('groupLiveVideo', undefined, true);
       const { tv, act } = screen;
       await approvePlayback(screen);
       await frames(tv, true);
@@ -3822,6 +3847,10 @@ test(
       await handOverMic(screen);
       const closed = await act('leave');
       assert.equal(closed, 'closed');
+      // Back consumed the display close. Drain only this call's final
+      // playback frames and idle notification before reusing its TV.
+      assert.equal(tv.status.pop()?.state, 'idle');
+      assert.ok(tv.status.splice(0).every(p => p.state === 'media'));
       remoteStages.push(closed);
       await button(c, 'Use a Crux Garden TV').waitFor({ timeout: 5000 });
       await restoredMic();
@@ -3836,11 +3865,6 @@ test(
       await released(p);
       assert.equal(await chatLog(p).locator(':scope > div').count(), 3);
     }
-    if (hostTV && guestTV)
-      t.diagnostic(
-        'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, remoteStages }),
-      );
     // Even a call-shaped string is delivered as ordinary text, and
     // chat remains available on the original links after ending a call.
     const ordinary =
@@ -3867,9 +3891,10 @@ test(
       );
     }
 
-    // A new call needs a fresh comparison. Leaving also releases the TV.
+    // A single return can skip address entry. The owner still approves
+    // the new connection, playback and microphone separately.
     if (!split) {
-      const second = await linkGroupTV('groupLive');
+      const second = await linkGroupTV('groupLive', screen.tv);
       await approvePlayback(second);
       await frames(second.tv, false);
       assert.equal(await button(c, 'Allow TV camera once').count(), 0);
@@ -3891,6 +3916,11 @@ test(
     }
     await click(c, 'Leave group chat');
     if (lastTV) await lastTV.tv.closed();
+    if (hostTV && guestTV && lastTV)
+      t.diagnostic(
+        'VISIT_GROUP_TV ' +
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, remoteStages }),
+      );
     for (const p of [a, b]) {
       await p.getByText(/Sky left the group/).waitFor({ timeout: 10000 });
       assert.equal(await chatLog(p).count(), 0);
