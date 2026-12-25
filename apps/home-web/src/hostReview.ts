@@ -1,4 +1,5 @@
 import { hostProbe } from './hostProbe';
+import { uploadPlan } from './uploadPlan';
 
 // Host selection never starts a connection. Each person separately agrees
 // to a single data-only test of one candidate on the existing route.
@@ -9,7 +10,7 @@ type Review = {
   video: boolean;
   submitted: boolean;
   result?: readonly number[];
-  test?: { host: number; phase: Phase };
+  test?: { host: number; phase: Phase; upload?: boolean };
 };
 type Action =
   'ask' | 'answer' | 'cancel' | 'result' | 'test' | 'run' | 'finish';
@@ -17,7 +18,7 @@ type Action =
 // Same planning rates as family-room/policy.mjs. Each remote Home receives
 // everyone except itself. Keep one fifth of available upload free.
 export function hostUploadMbps(size: number, video: boolean) {
-  return ((size - 1) ** 2 * (video ? 26 : 1)) / 10;
+  return uploadPlan(size, video).mbps;
 }
 
 function validChoices(value: unknown, size: number): value is number[] {
@@ -97,10 +98,14 @@ export class HostReview {
     this.listeners.clear();
   }
 
+  private get channel() {
+    return this.view?.test?.upload ? 'host-upload' : 'host-review';
+  }
+
   private broadcast(id: string, kind: Action, data: unknown) {
     for (let to = 1; to < this.size && !this.closed; to++) {
       if (kind !== 'cancel' && this.view?.id !== id) break;
-      this.send(to, [id, 'host-review', kind, data]);
+      this.send(to, [id, this.channel, kind, data]);
     }
   }
   cancel(id: string) {
@@ -181,10 +186,36 @@ export class HostReview {
     return true;
   }
 
-  answerTest(id: string, allow: boolean) {
+  // One optional paced check, only for the volunteer whose short test
+  // completed. Bind all votes, launch, introductions and receipts to this
+  // second phase so a delayed short-test message cannot grant more traffic.
+  requestUpload(id: string) {
+    if (this.seat !== 0 || !this.active(id)) return;
+    const view = this.view;
+    if (!view?.test || !this.askUpload(view.test.host, view.video, this.size))
+      return;
+    this.broadcast(id, 'test', [view.test.host, view.video, this.size]);
+  }
+
+  private askUpload(host: number, video: boolean, size: number) {
+    const view = this.view;
+    if (
+      view?.test?.phase !== 'passed' ||
+      view.test.upload ||
+      view.test.host !== host ||
+      video !== view.video ||
+      size !== this.size
+    )
+      return false;
+    this.show({ ...view, test: { host, phase: 'asking', upload: true } });
+    return true;
+  }
+
+  answerTest(id: string, allow: boolean, upload = false) {
     if (
       !this.active(id) ||
       this.view?.test?.phase !== 'asking' ||
+      !!this.view.test.upload !== upload ||
       typeof allow !== 'boolean'
     )
       return;
@@ -193,12 +224,12 @@ export class HostReview {
       // A delayed launch must never be able to cross a local refusal.
       this.finishTest('declined');
       if (this.seat !== 0)
-        this.send(0, [id, 'host-review', 'vote', [host, false]]);
+        this.send(0, [id, this.channel, 'vote', [host, false]]);
       return;
     }
-    this.show({ ...this.view, test: { host, phase: 'waiting' } });
+    this.show({ ...this.view, test: { ...this.view.test, phase: 'waiting' } });
     if (this.seat === 0) this.vote(0, allow);
-    else this.send(0, [id, 'host-review', 'vote', [host, allow]]);
+    else this.send(0, [id, this.channel, 'vote', [host, allow]]);
   }
 
   private vote(from: number, allow: boolean) {
@@ -221,7 +252,7 @@ export class HostReview {
       return;
     const { host } = view.test;
     this.stopTest();
-    this.show({ ...view, test: { host, phase } });
+    this.show({ ...view, test: { ...view.test, phase } });
     if (this.seat === 0) this.broadcast(view.id, 'finish', [host, phase]);
   }
 
@@ -239,15 +270,18 @@ export class HostReview {
       id,
       test: { host },
     } = view;
-    this.show({ ...view, test: { host, phase: 'running' } });
+    const channel = this.channel;
+    this.show({ ...view, test: { ...view.test, phase: 'running' } });
     const running = () =>
-      this.active(id) && this.view?.test?.phase === 'running';
+      this.active(id) &&
+      this.channel === channel &&
+      this.view?.test?.phase === 'running';
     const done = (ok: boolean) => {
       if (!running()) return;
       if (this.seat === 0) return this.report(0, ok);
       if (ok) this.successes.add(this.seat);
       else this.finishTest('failed');
-      this.send(0, [id, 'host-review', 'report', [host, ok]]);
+      this.send(0, [id, channel, 'report', [host, ok]]);
     };
     this.timeout = window.setTimeout(() => done(false), 30000);
     try {
@@ -256,12 +290,13 @@ export class HostReview {
         size: this.size,
         host,
         relay: this.relay,
+        upload: view.test.upload ? { video: view.video } : undefined,
+        authorized: running,
         done,
         send: (to, desc) => {
           if (!running()) return;
-          if (this.seat === 0)
-            this.send(to, [id, 'host-review', 'path', [0, desc]]);
-          else this.send(0, [id, 'host-review', 'path', [to, desc]]);
+          if (this.seat === 0) this.send(to, [id, channel, 'path', [0, desc]]);
+          else this.send(0, [id, channel, 'path', [to, desc]]);
         },
       });
       if (running()) this.probe = probe;
@@ -298,7 +333,7 @@ export class HostReview {
     this.descriptions.add(pair);
     const message = { type: desc.type, sdp: desc.sdp };
     if (to === this.seat) this.probe?.receive(source, message);
-    else this.send(to, [view.id, 'host-review', 'path', [source, message]]);
+    else this.send(to, [view.id, this.channel, 'path', [source, message]]);
   }
 
   // The organizer sees individual lists. Guests get the intersection only.
@@ -313,12 +348,12 @@ export class HostReview {
       from === this.seat ||
       (this.seat !== 0 && from !== 0) ||
       frame.length !== 4 ||
-      frame[1] !== 'host-review'
+      (frame[1] !== 'host-review' && frame[1] !== 'host-upload')
     )
       return;
-    const [id, , kind, data] = frame;
+    const [id, channel, kind, data] = frame;
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
-    if (kind === 'ask' && from === 0) {
+    if (channel === 'host-review' && kind === 'ask' && from === 0) {
       if (
         !this.view &&
         Array.isArray(data) &&
@@ -331,11 +366,17 @@ export class HostReview {
       return;
     }
     if (!this.view || !this.active(id)) return;
-    if (kind === 'cancel' && data === null) {
+    if (channel === 'host-review' && kind === 'cancel' && data === null) {
       if (this.seat === 0) this.cancel(id);
       else this.reset();
       return;
     }
+    if (channel === 'host-upload' && kind === 'test' && from === 0) {
+      if (Array.isArray(data) && data.length === 3)
+        this.askUpload(data[0], data[1], data[2]);
+      return;
+    }
+    if (channel !== this.channel) return;
     if (kind === 'test' && from === 0 && typeof data === 'number')
       return void this.ask(data);
     const test = this.view.test;

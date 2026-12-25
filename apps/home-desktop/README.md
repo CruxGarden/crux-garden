@@ -218,6 +218,15 @@ The list uses the speeds you entered. You can make a regular call without testin
 
 The test ends when a call starts or the two-minute host check expires. It never moves a call or authorizes anyone to forward it.
 
+### Check upload
+
+1. After **Connection test passed**, the organizer can choose **Check upload**. Skip this on a metered connection if you want to save data.
+2. Check the volunteer, route and amount shown on each personal Home. For example, three Homes planning a video call use 7.8 MB of test data in total, 3.9 MB to each of the other two Homes, plus network overhead.
+3. Everyone, including the organizer and volunteer, chooses **Allow upload check** or **Decline upload check**. Leave the windows open and in front for six seconds. Anyone can choose **Cancel host check**.
+4. **Upload check passed** means the group received the sample on time. Call quality can still change. If you see **Could not verify upload**, you can stay in chat or start a fresh host check for audio.
+
+The test uses generated data. It never shares a file, turns on a camera or microphone, or starts hosting a call. The original two-minute limit still applies.
+
 ### Control a group call from a Crux Garden TV
 
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).

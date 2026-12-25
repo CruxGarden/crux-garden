@@ -2984,6 +2984,19 @@ test(
                 window.links.push(this);
               }
             }
+            createDataChannel(...args) {
+              const channel = super.createDataChannel(...args);
+              if (window.hostTests && channel.label === 'host-probe') {
+                this.testBytes = 0;
+                // Count the indexed ASCII blocks without storing them or
+                // including short control messages and receipts.
+                channel.addEventListener('message', ({ data }) => {
+                  if (typeof data === 'string' && data.length > 32)
+                    this.testBytes += data.length;
+                });
+              }
+              return channel;
+            }
           };
           window.captures = [];
           window.deviceRequests = 0;
@@ -3330,6 +3343,31 @@ test(
     assert.equal(await button(a, 'Check for video').isVisible(), false);
     const chatConnections = connections.reduce((sum, n) => sum + n, 0);
     const consent = 'Allow connection test';
+    async function approveProbe(last, action, result, bytesPerGuest) {
+      // Keep only the approved test connections separate from the chat
+      // and file connection counts used by the later admission checks.
+      for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
+      await click(last, action);
+      for (const p of pages) {
+        await hosts(p).getByText(result, { exact: true }).waitFor({ timeout: 30000 });
+        await p.waitForFunction(
+          () => window.hostTests.every((pc) => pc.connectionState === 'closed'),
+          null,
+          { timeout: 5000 },
+        );
+        const probes = await p.evaluate(() => window.hostTests.map((pc) => {
+          const { iceServers, iceTransportPolicy } = pc.getConfiguration();
+          return [iceTransportPolicy, iceServers.length > 0,
+            pc.getTransceivers().length, pc.testBytes];
+        }));
+        assert.equal(probes.length, p === b ? 2 : 1);
+        for (const probe of probes)
+          assert.deepEqual(probe, [
+            relay ? 'relay' : 'all', !!relay, 0, p === b ? 0 : bytesPerGuest,
+          ]);
+        await p.evaluate(() => { window.hostTests = null; });
+      }
+    }
     for (const decline of [true, false]) {
       await planHosts('video');
       await volunteer(a, '10.3');
@@ -3367,32 +3405,43 @@ test(
         assert.equal(await attemptCount(), chatConnections);
         continue;
       }
-      // Keep just the approved probe separate from the chat and file
-      // connection counts used by the later admission checks.
-      for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
-      await click(a, consent);
+      await approveProbe(a, consent, 'Connection test passed', 128 * 1024);
+      assert.equal(await attemptCount(), chatConnections);
+      for (const p of [b, c])
+        assert.equal(await button(p, 'Check upload').count(), 0);
+      await click(a, 'Check upload');
+      const allowUpload = 'Allow upload check';
       for (const p of pages) {
-        await hosts(p).getByText('Connection test passed', { exact: true })
-          .waitFor({ timeout: 30000 });
-        await p.waitForFunction(
-          () => window.hostTests.every((pc) => pc.connectionState === 'closed'),
-          null,
-          { timeout: 5000 },
-        );
-        const probes = await p.evaluate(() => window.hostTests.map((pc) => {
-          const { iceServers, iceTransportPolicy } = pc.getConfiguration();
-          return [iceTransportPolicy, iceServers.length > 0, pc.getTransceivers().length];
-        }));
-        assert.equal(probes.length, p === b ? 2 : 1);
-        for (const probe of probes)
-          assert.deepEqual(probe, relay ? ['relay', true, 0] : ['all', false, 0]);
-        await p.evaluate(() => { window.hostTests = null; });
+        await button(p, allowUpload).waitFor({ timeout: 6000 });
+        assert.ok(await button(p, 'Decline upload check').isVisible());
+        const text = (await hosts(p).innerText()).replace(/\s+/g, ' ');
+        assert.ok(text.includes('Tree'));
+        assert.ok(text.includes(relay ? 'Family relay.' : 'Direct.'));
+        assert.ok(text.includes('10.4 Mbps for 6 seconds'));
+        assert.ok(text.includes('7.8 MB total') && text.includes('3.9 MB per other Home'));
+        assert.ok(text.includes('No microphone or camera.'));
+      }
+      // The volunteer decides last. The previous test cannot authorize upload.
+      await click(a, allowUpload);
+      await click(c, allowUpload);
+      assert.equal(await attemptCount(), chatConnections);
+      if (relay) {
+        await click(b, 'Decline upload check');
+        for (const p of pages)
+          await hosts(p).getByText('Upload check declined', { exact: true })
+            .waitFor({ timeout: 6000 });
+      } else {
+        await approveProbe(b, allowUpload, 'Upload check passed', 3_900_000);
       }
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
       t.diagnostic('VISIT_HOST_PROBE ' + JSON.stringify({
         homes: pages.length, host: 1, devices: requests, passed: true,
       }));
+      if (!relay)
+        t.diagnostic('VISIT_HOST_UPLOAD ' + JSON.stringify({
+          homes: pages.length, host: 1, devices: requests, passed: true,
+        }));
     }
     await planHosts('audio');
     await volunteer(b, '1');

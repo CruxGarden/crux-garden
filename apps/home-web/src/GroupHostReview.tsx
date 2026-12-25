@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { type HostReview, hostUploadMbps } from './hostReview';
+import { uploadPlan } from './uploadPlan';
 
 type Props = { review: HostReview; names: string[]; seat: number };
 
@@ -11,6 +12,18 @@ const testStatus = {
   failed: 'Connection test failed',
   declined: 'Connection test declined',
 };
+
+const uploadStatus = {
+  asking: 'Allow a separate upload check?',
+  waiting: 'Waiting for everyone to allow the upload check…',
+  running: 'Checking upload…',
+  passed: 'Upload check passed',
+  failed: 'Could not verify upload',
+  declined: 'Upload check declined',
+};
+
+// Round up to the nearest hundredth of a decimal MB.
+const megabytes = (bytes: number) => Math.ceil(bytes / 10_000) / 100;
 
 function Choices({
   review,
@@ -120,6 +133,7 @@ export function GroupHostReview({ review, names, seat }: Props) {
     ) : null;
 
   const test = view.test;
+  const plan = test?.upload ? uploadPlan(names.length, view.video) : undefined;
   return (
     <div role="region" aria-label="Possible hosts">
       <p>
@@ -128,7 +142,7 @@ export function GroupHostReview({ review, names, seat }: Props) {
       </p>
       {test ? (
         <>
-          <p role="status">{testStatus[test.phase]}</p>
+          <p role="status">{(plan ? uploadStatus : testStatus)[test.phase]}</p>
           <p>
             Each other Home connects only to <bdi>{names[test.host]}</bdi>
             {test.host === seat && ' (this Home)'} for the test.{' '}
@@ -136,25 +150,57 @@ export function GroupHostReview({ review, names, seat }: Props) {
               ? 'Family relay. The test uses the same relay as chat.'
               : 'Direct. The host and each other Home share network addresses.'}
           </p>
-          <p>
-            After everyone agrees, the host sends up to 128 KiB to each other
-            Home in a short data-only test. No microphone or camera. A pass
-            doesn’t guarantee enough speed or authorize forwarding a call.
-          </p>
+          {plan ? (
+            <p>
+              With everyone’s approval, the host aims to send test data at{' '}
+              {plan.mbps} Mbps for {plan.durationMs / 1000} seconds. Up to{' '}
+              {megabytes(plan.totalBytes)} MB total,{' '}
+              {megabytes(plan.perPeerBytes)} MB per other Home, plus network
+              overhead. No microphone or camera. No call is forwarded.
+            </p>
+          ) : (
+            <p>
+              After everyone agrees, the host sends up to 128 KiB to each other
+              Home in a short data-only test. No microphone or camera. A pass
+              doesn’t guarantee enough speed or authorize forwarding a call.
+            </p>
+          )}
           {test.phase === 'asking' ? (
+            // A new prompt must not inherit focus or a double-click from the request.
+            <div key={test.upload ? 'upload' : 'connection'}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (e.detail <= 1)
+                    review.answerTest(view.id, true, !!test.upload);
+                }}
+              >
+                {plan ? 'Allow upload check' : 'Allow connection test'}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (e.detail <= 1)
+                    review.answerTest(view.id, false, !!test.upload);
+                }}
+              >
+                {plan ? 'Decline upload check' : 'Decline test'}
+              </button>
+            </div>
+          ) : !plan && test.phase === 'passed' ? (
             <>
-              <button
-                type="button"
-                onClick={() => review.answerTest(view.id, true)}
-              >
-                Allow connection test
-              </button>
-              <button
-                type="button"
-                onClick={() => review.answerTest(view.id, false)}
-              >
-                Decline test
-              </button>
+              <p>
+                The organizer can request one upload check. Everyone must agree
+                again.
+              </p>
+              {seat === 0 && (
+                <button
+                  type="button"
+                  onClick={() => review.requestUpload(view.id)}
+                >
+                  Check upload
+                </button>
+              )}
             </>
           ) : test.phase === 'waiting' || test.phase === 'running' ? null : (
             <p>To test again, cancel and start a new host check.</p>

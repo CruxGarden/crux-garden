@@ -38,6 +38,11 @@ async function star(t, mode = 'hold') {
     window.blocks = [];
     window.signals = [];
     window.receipts = 0;
+    window.authorized = true;
+    window.renominated = false;
+    window.times = [];
+    window.acks = [];
+    const paced = mode.startsWith('paced');
     const host = 1;
     let seat;
     window.RTCPeerConnection = class extends RTCPeerConnection {
@@ -48,8 +53,19 @@ async function star(t, mode = 'hold') {
       }
       createDataChannel(...args) {
         const ch = super.createDataChannel(...args);
+        if (mode === 'paced-backlog' && this.seat === host) {
+          Object.defineProperty(ch, 'bufferedAmount', {
+            get: () => (blocks.length >= 2 ? 256 * 1024 : 0),
+          });
+        }
         const write = ch.send.bind(ch);
         ch.send = (data) => {
+          if (data.startsWith('ack')) {
+            acks.push([this.seat, data]);
+            if (mode === 'paced-slow' && this.seat === 2) return;
+            if (mode === 'paced-early' && this.seat === 2) write('ack20');
+          }
+          if (data.length > 32) times.push(performance.now());
           if (data === 'received') {
             receipts++;
             if (this.seat === 2) {
@@ -59,13 +75,36 @@ async function star(t, mode = 'hold') {
           }
           if (data.length > 32)
             blocks.push([connections.indexOf(this), data.length]);
+          if (mode === 'paced-stall' && blocks.length === 2) {
+            const now = performance.now.bind(performance);
+            performance.now = () => now() + 400;
+          }
           write(data);
+          if (
+            ['paced-video', 'paced-route'].includes(mode) &&
+            blocks.length === 2 &&
+            this.seat === host &&
+            !window.renominated
+          ) {
+            window.renominated = true;
+            // Emulate a fresh nomination on the same local network. A
+            // conflicting selected pair must block the next timed batch.
+            queueMicrotask(() =>
+              this.sctp.transport.iceTransport.dispatchEvent(
+                new Event('selectedcandidatepairchange'),
+              ),
+            );
+          }
         };
         return ch;
       }
       async getStats() {
         const stats = new Map(await super.getStats());
-        if (mode === 'wrong-route' && this.seat === host) {
+        if (
+          (mode === 'wrong-route' ||
+            (mode === 'paced-route' && blocks.length)) &&
+          this.seat === host
+        ) {
           for (const row of stats.values())
             if (row.type === 'remote-candidate') row.candidateType = 'relay';
         }
@@ -78,6 +117,8 @@ async function star(t, mode = 'hold') {
         seat: i,
         host,
         size: 3,
+        upload: paced ? { video: mode === 'paced-video' } : undefined,
+        authorized: () => window.authorized,
         send: (to, desc) => {
           signals.push([i, to, desc.type]);
           homes[to].receive(i, JSON.parse(JSON.stringify(desc)));
@@ -220,4 +261,93 @@ test('cancellation suppresses late offers and a missing host times out only once
     }),
     [false],
   );
+});
+
+test('paced video sends exactly six seconds of test payload to both guests with periodic receipts', async (t) => {
+  const page = await star(t, 'paced-video');
+  await page.waitForFunction(() => results.length >= 3);
+  assert.deepEqual(await page.evaluate(() => results.sort()), [
+    [0, true],
+    [1, true],
+    [2, true],
+  ]);
+  const metrics = await page.evaluate(() => ({
+    totals: [1, 2].map((i) =>
+      blocks.filter(([id]) => id === i).reduce((n, [, size]) => n + size, 0),
+    ),
+    bounded: blocks.every(
+      ([id, size], i) => id === 1 + (i % 2) && size <= 16384,
+    ),
+    duration: times.at(-1) - times[0],
+    receipts: [0, 2].map((i) =>
+      acks.filter(([seat]) => seat === i).map(([, value]) => value),
+    ),
+  }));
+  assert.deepEqual(metrics.totals, [3900000, 3900000]);
+  assert.equal(await page.evaluate(() => renominated), true);
+  assert.equal(metrics.bounded, true);
+  assert.ok(metrics.duration >= 5700 && metrics.duration <= 6200);
+  for (const list of metrics.receipts)
+    assert.deepEqual(
+      list,
+      Array.from({ length: 12 }, (_, n) => 'ack' + (n + 1) * 10),
+    );
+});
+
+for (const [mode, reason] of [
+  ['paced-slow', 'a missing receipt'],
+  ['paced-route', 'a route change'],
+  ['paced-early', 'a future receipt'],
+  ['paced-backlog', 'a full send buffer'],
+  ['paced-stall', 'an overdue send interval'],
+]) {
+  test('a paced transfer stops on ' + reason, async (t) => {
+    const page = await star(t, mode);
+    await page.waitForFunction(() => results.length >= 3);
+    assert.deepEqual(await page.evaluate(() => results.sort()), [
+      [0, false],
+      [1, false],
+      [2, false],
+    ]);
+    const count = await page.evaluate(() => blocks.length);
+    assert.ok(count > 0 && count <= 50);
+    if (
+      mode === 'paced-backlog' ||
+      mode === 'paced-stall' ||
+      mode === 'paced-route'
+    )
+      assert.equal(count, 2);
+  });
+}
+
+test('paced cancellation stops both links without a late report', async (t) => {
+  const page = await star(t, 'paced-cancel');
+  await page.waitForFunction(() => blocks.length > 2);
+  const count = await page.evaluate(() => {
+    homes.forEach((home) => home.close());
+    return blocks.length;
+  });
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => [blocks.length, results]), [
+    count,
+    [],
+  ]);
+});
+
+test('expired consent prevents another paced send', async (t) => {
+  const page = await star(t, 'paced-expired');
+  await page.waitForFunction(() => blocks.length > 2);
+  const count = await page.evaluate(() => {
+    window.authorized = false;
+    return blocks.length;
+  });
+  await page.waitForFunction(() => results.length >= 3);
+  assert.deepEqual(await page.evaluate(() => [blocks.length, results.sort()]), [
+    count,
+    [
+      [0, false],
+      [1, false],
+      [2, false],
+    ],
+  ]);
 });

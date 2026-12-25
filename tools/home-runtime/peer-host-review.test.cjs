@@ -487,3 +487,121 @@ test(
     }
   },
 );
+
+test('the short test never authorizes the separately budgeted upload', async (t) => {
+  const page = await roomPage(t);
+  await page.clock.resume();
+  await page.evaluate(() => {
+    window.links = [];
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(config) {
+        super(config);
+        window.links.push(this);
+      }
+    };
+    window.beginReview = () => {
+      const { homes, start, flush, states } = room;
+      const id = start(false);
+      for (const home of homes) home.submit(id, [1], 1);
+      flush();
+      homes[0].requestUpload(id);
+      flush();
+      if (states().some((s) => s.test)) throw Error('skipped short test');
+      homes[0].requestTest(id, 1);
+      flush();
+      for (const home of homes) home.answerTest(id, true);
+      flush();
+    };
+  });
+  for (const cancel of [false, true]) {
+    await page.evaluate(() => {
+      links.length = 0;
+      beginReview();
+    });
+    await page.waitForFunction(
+      () => {
+        room.flush();
+        return room.states().every((s) => s.test.phase === 'passed');
+      },
+      null,
+      { timeout: 30000 },
+    );
+    const before = await page.evaluate(() => {
+      const { homes, flush, states, wire } = room;
+      const [owner, host, guest] = homes;
+      const id = owner.snapshot().id;
+      // The selected Home, media type and group size determine the budget.
+      for (const params of [
+        [2, false, 3],
+        [1, true, 3],
+        [1, false, 8],
+      ]) {
+        guest.receive(0, [id, 'host-upload', 'test', params]);
+      }
+      host.requestUpload(id);
+      flush();
+      if (states().some((s) => s.test.upload))
+        throw Error('wrong upload proposal');
+      owner.requestUpload(id);
+      flush();
+      const prior = wire.filter(
+        ({ frame }) => frame[0] === id && frame[1] === 'host-review',
+      );
+      // A delayed tap, launch or success signal cannot cross stages.
+      for (const home of homes) home.answerTest(id, true);
+      for (const { from, to, frame } of prior) homes[to].receive(from, frame);
+      flush();
+      return [links.length, states().map((s) => s.test)];
+    });
+    assert.deepEqual(before, [
+      4,
+      Array(3).fill({ host: 1, phase: 'asking', upload: true }),
+    ]);
+    await page.evaluate((cancel) => {
+      const { homes, flush, states } = room;
+      const [owner, host, guest] = homes;
+      const id = owner.snapshot().id;
+      owner.answerTest(id, true, true);
+      host.answerTest(id, true, true);
+      flush();
+      owner.receive(2, [id, 'host-review', 'vote', [1, true]]);
+      guest.receive(0, [id, 'host-upload', 'run', 1]);
+      flush();
+      if (links.length !== 4) throw Error('early upload');
+      guest.answerTest(id, cancel, true);
+      if (!cancel) guest.receive(0, [id, 'host-upload', 'run', 1]);
+      flush();
+      if (cancel) {
+        if (states().some((s) => s.test.phase !== 'running'))
+          throw Error('missing launch');
+      } else {
+        owner.requestUpload(id);
+        flush();
+        if (states().some((s) => s.test.phase !== 'declined'))
+          throw Error('decline lost');
+      }
+    }, cancel);
+    if (cancel)
+      await page.waitForFunction(
+        () => {
+          room.flush();
+          return links
+            .slice(4)
+            .some((pc) => pc.connectionState === 'connected');
+        },
+        null,
+        { timeout: 10000 },
+      );
+    const after = await page.evaluate(() => {
+      const { homes, flush, states } = room;
+      homes[2].cancel(homes[2].snapshot().id);
+      flush();
+      return [
+        links.length,
+        links.every((pc) => pc.connectionState === 'closed'),
+        states().every((s) => !s),
+      ];
+    });
+    assert.deepEqual(after, [cancel ? 8 : 4, true, true]);
+  }
+});

@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+After the short connection test passes, try [Check upload](../../apps/home-desktop/README.md#check-upload) on the personal computers. Decline on the volunteer’s computer. The chat should remain usable. Repeat with fresh approval from everyone. Keep the private details off the TV and confirm that neither attempt starts a call, camera or microphone.
+
 For the optional [connection test](../../apps/home-desktop/README.md#test-a-possible-host), keep the volunteer name, route and approvals on the private computers. First decline, then try again with everyone’s approval. Neither attempt should open TV playback, the camera or microphone. Start the actual call separately.
 
 Before the call, try [Check possible hosts](../../apps/home-desktop/README.md#check-possible-hosts) on the private computers. Confirm the TV shows no host choices or upload details. Cancel from a guest computer and check that the chat is intact, the TV is still private and no device has started. The TV cannot volunteer a Home.
