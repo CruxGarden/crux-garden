@@ -709,6 +709,21 @@ test(
       assert.equal(requests, 0);
       if (visit === 'meet') {
         if (!relay) {
+          // A failed meeting can be reviewed locally without another exchange.
+          const endpoint = '**/api/visit-contacts';
+          const offline = route => {
+            const { op, phase } = route.request().postDataJSON();
+            return op === 'exchange' && phase === 'ready'
+              ? route.fulfill({status:503,body:'{}'}) : route.fallback();
+          };
+          await a.route(endpoint, offline);
+          await button(a, 'Meet now').click();
+          await a.getByText(/Couldn’t meet/).waitFor();
+          await a.unroute(endpoint, offline);
+          await button(a, 'Review a new visit').click({ timeout: 4500 });
+          await button(a, 'Meet now').waitFor();
+          assert.equal(requests, 0);
+          assert.equal(await a.evaluate(() => window.applied), 0);
           // Closing the review must stop a pending wait at the family server.
           const ended = new Promise((resolve) =>
             server.once('request', (req, res) => res.once('close', resolve)),
@@ -742,6 +757,7 @@ test(
           await b.getByPlaceholder('Paste invitation').fill(parts.join('.'));
           await button(b, 'Join visit').click();
           await b.getByText(/Could not verify the saved contact/).waitFor();
+          assert.equal(await button(b, 'Review a new visit').count(), 0);
           assert.equal(await b.evaluate(() => window.applied), 0);
           assert.equal(await b.getByLabel('Your reply').count(), 0);
           for (const { p, home } of homes) {
@@ -2218,11 +2234,57 @@ test(
                 playback.watch();
                 await button(a, 'Play call on TV').click();
                 await a.waitForFunction(() => document.querySelector('.call-picture audio')?.muted);
+                const videoBytes = 17 * 1024 * 1024 + 91;
+                const offerVideo = async () => {
+                  await a.getByLabel('Send file', { exact: true }).evaluate((input, n) => {
+                    const data = new Uint8Array(n);
+                    for (let i = 0; i < n; i++) data[i] = i % 251;
+                    const files = new DataTransfer();
+                    files.items.add(new File([data], 'visit.mov'));
+                    input.files = files.files;
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                  }, videoBytes);
+                  await b.getByText('Keep progress if disconnected', { exact: true }).click();
+                };
+                // Drop the visit mid-transfer, then hold the disk commit open.
+                await b.evaluate(async () => {
+                  const root = await navigator.storage.getDirectory();
+                  window.partial = await root.getFileHandle('visit.mov', { create: true });
+                  window.showSaveFilePicker = async () => partial;
+                  window.showOpenFilePicker = async () => [partial];
+                  const send = RTCDataChannel.prototype.send;
+                  RTCDataChannel.prototype.send = function (data) {
+                    if (typeof data === 'string' && data.startsWith('{"type":"written"')) {
+                      window.wroteBatch = true;
+                      return;
+                    }
+                    return send.call(this, data);
+                  };
+                  const close = FileSystemWritableFileStream.prototype.close;
+                  FileSystemWritableFileStream.prototype.close = async function () {
+                    FileSystemWritableFileStream.prototype.close = close;
+                    RTCDataChannel.prototype.send = send;
+                    await new Promise(done => window.finishPartial = done);
+                    return close.call(this);
+                  };
+                });
+                await offerVideo();
+                await button(b, 'Save with recovery').click();
+                await b.waitForFunction(() => window.wroteBatch);
                 await b.getByLabel('Visit message', { exact: true }).fill('Old draft');
                 await b.evaluate(() => window.pc.dropVisit());
                 const review = p => button(p, 'Review a new visit');
                 await playbackTV.closed();
                 await b.getByLabel('Unsent draft').waitFor();
+                await b.waitForFunction(() => !!window.finishPartial);
+                await b.getByText(/Saving progress…/).waitFor();
+                assert.equal(await review(b).count(), 0);
+                assert.equal(await button(b, 'Start over').count(), 0);
+                await b.evaluate(() => window.finishPartial());
+                await b.getByText(/Ask for the same file again/).waitFor();
+                const partialSize = () => b.evaluate(async () => (await partial.getFile()).size);
+                const prefix = await partialSize();
+                assert.ok(prefix > 0 && prefix < videoBytes && prefix % 262144 === 0);
                 const beforeReview = requests;
                 for (const page of [a,b]) {
                   await review(page).waitFor({timeout:5000});
@@ -2329,6 +2391,17 @@ test(
                   await page.getByLabel('Visit message',{exact:true}).waitFor();
                   await releasedSenders(page);
                 }
+                assert.equal(await partialSize(), prefix);
+                await offerVideo();
+                assert.equal(await partialSize(), prefix);
+                await button(b, 'Continue from disk').click();
+                await a.getByText('File delivered.', { exact: true }).waitFor({timeout:35000});
+                assert.ok(await b.evaluate(async n => {
+                  const saved = await partial.getFile();
+                  if (saved.size !== n) return false;
+                  return new Uint8Array(await saved.arrayBuffer()).every((v, i) => v === i % 251);
+                }, videoBytes));
+                observations.resumedFile = true;
                 // A contact forgotten in a second window cannot be reused.
                 const other = homes[1].home;
                 const [forgotten] = (await other.api({op:'list'})).items;
@@ -6329,9 +6402,26 @@ test(
     direct.on('request', req => {
       if(req.postData()?.includes('useRelay')) fetched = true;
     });
+    await direct.evaluate(() => {
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(config) {
+          super(config);
+          window.directConnection = this;
+        }
+      };
+    });
     await direct.getByRole('button',{name:'Create invitation'}).click();
     await direct.getByLabel('Your invitation').waitFor({timeout:10000});
     assert.equal(fetched,false);
+    await direct.evaluate(() => {
+      Object.defineProperty(window.directConnection, 'connectionState', { value: 'failed' });
+      window.directConnection.dispatchEvent(new Event('connectionstatechange'));
+    });
+    await direct.getByText(/No direct connection this time/).waitFor();
+    await button(direct, 'Review a new visit').click();
+    await button(direct, 'Use normal settings').waitFor();
+    assert.equal(await direct.getByLabel('Your invitation').count(), 0);
+    assert.equal(fetched, false);
     await direct.close();
     const q = await pick(b);
     await q.getByText(/Family connection ready/).waitFor();

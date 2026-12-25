@@ -296,7 +296,11 @@ internal class SmartHomePanel(
             row.addView(control("Change target") {
                 if (busy) return@control
                 val field = EditText(host).apply {
-                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    // Request a numeric keyboard without filtering out a localized
+                    // decimal separator before the full entry can be checked.
+                    isSingleLine = true
+                    setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or
+                        InputType.TYPE_NUMBER_FLAG_DECIMAL)
                     hint = "New target in $unit"
                     isSaveEnabled = false
                     importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -308,8 +312,8 @@ internal class SmartHomePanel(
                 watchReview(dialog)
                 dialog.setOnDismissListener { if (review === dialog) review = null }
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val value = field.text.toString().replace(',', '.').toDoubleOrNull()
-                    if (value == null || !device.allows(value)) {
+                    val value = device.manualTarget(field.text.toString())
+                    if (value == null) {
                         field.error = "Use ${reading(min)} to ${reading(max)} in ${reading(step)} steps."
                     } else {
                         dialog.dismiss()

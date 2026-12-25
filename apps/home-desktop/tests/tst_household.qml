@@ -565,6 +565,50 @@ Item {
                 root.chimeRequest=""
             }
         }
+        function test_chimeAfterCalendarChange_data() {
+            return [{tag:"cancelled"},{tag:"snoozed"},{tag:"moved"},
+                    {tag:"unchanged",play:true},{tag:"otherStillDue",play:true}]
+        }
+        function test_chimeAfterCalendarChange(row) {
+            root.visible=false
+            root.holdChime=true
+            const at=Date.now()-100
+            const pair=row.tag==="otherStillDue"
+            const pending=[timer("tea",at)]
+            if (pair) pending.push(timer("toast",at))
+            panel.updateTimers(pending,at-1000)
+            root.schedules=pending.map(item=>timer(item.id,at,true))
+            panel.refreshDue()
+            tryCompare(root,"claims",1)
+            const claim=root.chimeRequest
+            // A newer snapshot arrives while the sound approval is delayed.
+            if (pair) root.schedules=[timer("toast",at,true)]
+            if (row.tag==="cancelled") root.schedules=[]
+            if (row.tag==="snoozed") root.schedules=[timer("tea",at+600000)]
+            if (row.tag==="moved") root.schedules=[timer("tea",at+1,true)]
+            root.calendarChanged()
+            tryCompare(root,"polls",2)
+            tryCompare(panel,"pollId","")
+            root.householdReply(claim,{play:true})
+            root.householdReply(claim,{play:true})
+            compare(bell.count,row.play?1:0)
+            compare(root.claims,1)
+        }
+        function test_chimeDuringCancellation() {
+            const at=Date.now()-100
+            root.holdChime=true
+            root.holdCancel=true
+            panel.updateTimers([timer("tea",at)],at-1000)
+            root.schedules=[timer("tea",at,true)]
+            panel.present("calendar")
+            ready()
+            compare(root.claims,1)
+            panel.send({op:"cancel",id:"tea",occurrence:at})
+            root.householdReply(root.chimeRequest,{play:true})
+            compare(bell.count,0)
+            verify(panel.busy)
+            compare(root.changes.length,1)
+        }
         function test_delayedNewTimerInBackground_data() {
             return [{tag:"listening",play:true},{tag:"reopened"},{tag:"muted"},{tag:"cancelled"}]
         }

@@ -37,6 +37,15 @@ fun main() {
     check(reviewedAppliance(lights, emptyList(), "reviewed", proposal::get) == ApplianceChange.Light(study, false))
     check(reviewedAppliance(lights, emptyList(), "replaced", proposal::get) == null)
     val hall = SharedThermostat("climate.hall", "Hall", "°C", "heat", 5.0, 30.0, 0.5, 20.5, true)
+    for (input in listOf("21.5", "21,5", "٢١٫٥", "۲۱٫۵", "२१.५")) {
+        check(hall.manualTarget(input) == 21.5) { "Expected a target of 21.5 for $input" }
+    }
+    for (input in listOf("", "٢١٫٢", "٣١", "21,5.0", "2e1", "2x1", "21 °C", "٢١٬٥")) {
+        check(hall.manualTarget(input) == null) { "Unexpected target for $input" }
+    }
+    check(hall.copy(adjustable = false).manualTarget("٢١٫٥") == null)
+    check(hall.copy(min = -10.0).manualTarget("−٢٫٥") == -2.5)
+    check(hall.manualTarget("٢٫٥") == null) // Never drop the separator and send 25.
     val room = applianceTitles(listOf("light.hall" to "Hall", hall.id to hall.title))
     check(room[hall.id] == hall.id && room["light.hall"] == "light.hall")
     val heat = mapOf("kind" to "temperature", "id" to hall.id, "revision" to "reviewed",

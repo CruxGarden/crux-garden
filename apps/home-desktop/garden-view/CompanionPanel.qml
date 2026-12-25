@@ -69,6 +69,7 @@ C.Popup {
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
     onActiveFocusChanged:{
+        if (!activeFocus) interruptOpen()
         if (activeFocus && deferredOpen) {
             deferredOpen=false
             deferredFocus=false
@@ -302,13 +303,22 @@ C.Popup {
         } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus &&
                    !(empty.visible && empty.focus)) focusTV()
     }
+    // Even a brief interruption before the next layout must leave OK on
+    // the installation result. Keep focus local under the newer dialog.
+    property Item pendingOpen:null
+    function interruptOpen() {
+        if (pendingOpen?.focus && opened && status==="ready" && !listing) clientStatus.focus=true
+        pendingOpen=null
+    }
     // A status reply can arrive between a D-pad move and the next layout.
     // Move to the new action only if the viewer stayed on the same control.
     // Async replies set local focus so any dialog above keeps the remote.
     function focusAfterCheck(source) {
         const selection=client
         const rowChanges=options.focusChanges
+        if (status==="ready" && !listing) pendingOpen=source
         Qt.callLater(()=>{
+            if (panel.pendingOpen===source) panel.pendingOpen=null
             if (!panel.opened || !panel.host.active || panel.client!==selection || !source?.focus) return
             // Returning to the same row is a new selection, even within one input batch.
             if (source!==view && options.focusChanges!==rowChanges) return
@@ -558,6 +568,7 @@ C.Popup {
             if (television) {
                 const onLauncher=list.visible && !!options.itemAt(panel.current)?.focus
                 if (!panel.host.active) {
+                    panel.interruptOpen()
                     // Browsing during a check is different from watching an
                     // installation, which can finish while Home is inactive.
                     browsingLauncher=onLauncher && panel.progressClient!==panel.client

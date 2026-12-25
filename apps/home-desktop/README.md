@@ -86,7 +86,7 @@ If a visit ends unexpectedly, save any messages or files you want to keep and co
 
 Choose how to connect again. Compare the new numbers before accepting. A call, TV controls, playback, microphone and camera all need fresh approval. A [partly saved file](#continue-an-interrupted-video-or-other-large-file) needs a new offer.
 
-The shortcut appears after a verified visit with a saved person. A one-time relay pass or manually entered relay requires **Start over** and fresh setup. **Direct only** stays on when reviewing, but enter the address helper again if needed. If the contact or their settings changed, check **Saved contacts** before trying again.
+The shortcut also works if **Meet now** fails or you can’t get a route to a saved person. If Home can’t verify their identity, start over and check your contact instead. A one-time relay pass or manually entered relay requires **Start over** and fresh setup. **Direct only** stays on when reviewing, but enter the address helper again if needed. If the contact or their settings changed, check **Saved contacts** before trying again.
 
 ### Groups
 
@@ -176,7 +176,7 @@ To finish later, choose **Save with recovery** when you accept the file. Once so
 
 For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
 
-1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. If the connection drops, keep Home open until it shows the number of bytes saved. You can then close the window.
+1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. If the connection drops, keep Home open until it shows how many bytes were saved. For a personal visit, **Start over** and any **Review a new visit** option wait for the result. If no progress was saved, check the file on disk before trying again.
 2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Allow the browser to write that file.
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.

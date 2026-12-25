@@ -305,11 +305,13 @@ export function PeerFiles({
   token,
   destination,
   ended,
+  onSavingProgress,
 }: {
   channel: RTCDataChannel;
   token?: string;
   destination?: FileDestination;
   ended?: boolean;
+  onSavingProgress?: (pending: boolean) => void;
 }) {
   const choose = useRef<(file: Source | SelectedFile[]) => void>(() => {});
   const [selection, review] = useState<SelectedFile[]>();
@@ -409,7 +411,10 @@ export function PeerFiles({
       // Freeze credit immediately. Queued writes now stop, and only fully
       // committed batches before the interruption count toward recovery.
       savingProgress = true;
-      if (mounted) reportCheckpoint('Saving progress… Keep this window open.');
+      if (mounted) {
+        onSavingProgress?.(true);
+        reportCheckpoint('Saving progress… Keep this window open.');
+      }
       void keepPrefix(
         item.sink,
         item.size,
@@ -417,16 +422,18 @@ export function PeerFiles({
         item.initial ?? 0,
       ).then((n) => {
         savingProgress = false;
-        if (mounted)
+        if (mounted) {
+          onSavingProgress?.(false);
           reportCheckpoint(
             n === 'changed'
               ? destinationChanged
               : n
                 ? 'Saved ' +
-                    n.toLocaleString() +
-                    ' bytes. Ask for the same file again and choose Continue from disk.'
+                  n.toLocaleString() +
+                  ' bytes. Ask for the same file again and choose Continue from disk.'
                 : 'No new progress saved. Check the file on disk before trying again.',
           );
+        }
       });
       showIn(undefined);
     }
@@ -1130,7 +1137,7 @@ export function PeerFiles({
         control('cancel', outgoing.id, { interrupted: true });
       outgoing = incoming = undefined;
     };
-  }, [channel, token]);
+  }, [channel, token, onSavingProgress]);
 
   useLayoutEffect(() => {
     if (ended) closeSession.current();

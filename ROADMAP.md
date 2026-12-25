@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a failed connection, review the saved person without ringing again. A dropped call now gives an interrupted file time to save before starting over. Fixed unintended launches after TV setup, late reminder sounds and localized Android thermostat entry. Each household still needs a private computer for calls. Development branch only.
+
 **December 25 · [Return to the same person](apps/home-desktop/README.md#return-after-an-interrupted-visit).** After an interrupted visit, both computers can recheck the saved contact and return to setup in one step. The old TV link closes. A new visit still needs approval. Fixed an unintended TV launch, a repeat after a clock change and a blocked drive backup retry. Development branch only.
 
 **December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** TV setup now shows time left on the private computer. A small TV keeps the address visible while you enter it with the remote. Fixed a missed weekday reminder and a failed restore that could look complete. Each household still needs a private computer for calls. Development branch only.
@@ -1213,11 +1215,11 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **The preview can connect households in a controlled test. A family still needs help to set it up.** The most important unfinished journey is calling from the TV without keeping a private computer open at each home. The work here is on the development branch. Existing downloads can be older.
 
-**Latest fixes.** The owner can [review a fresh visit](apps/home-desktop/README.md#return-after-an-interrupted-visit) after an interrupted call. Scrolling return instructions keeps the next OK from restarting a player or game. A second snooze after a clock change no longer replays an earlier reminder. Retrying a drive backup can recover from a busy temporary file.
+**Latest fixes.** A failed meeting or direct connection can return to [the same saved contact](apps/home-desktop/README.md#return-after-an-interrupted-visit). A dropped call waits for the partial file to finish saving before offering a new visit. The TV keeps OK on the installation result if a dialog interrupts setup. A delayed sound request checks that the reminder is still due. Android accepts localized temperature entry.
 
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
-| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Direct connections and an optional family relay are available. | Try two unrelated home networks. Make return visits easier when a direct path fails. Losing the organizer can still mean starting over. |
+| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Direct connections and an optional family relay are available. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Losing the organizer can still mean starting over. |
 | [File sharing](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) | A 5.88 GB video resumed after two direct drops and a 2.40 GB video after a relay stopped. Both matched their originals. | The receiver still chooses the partial file after a fresh visit and offer. Test different browsers, storage limits and real network outages. |
 | [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | A remote can request a call. The computer shows setup time left and separately approves controls, playback, microphone and camera. | Finish the TV-only flow without exposing private history. Check a real remote, camera, speaker echo and return to Home. |
 | [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Some sources use extracted exports. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
@@ -1936,6 +1938,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Resume after a dropped call](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** On the receiving computer Home waits for the disk result before offering to start over. Two isolated Homes resumed a test file after ending the call, disconnecting TV playback, checking the saved contact again and connecting with fresh approval. A failed meeting or route can also return to setup. Direct only stays on and opening setup makes no relay request. Identity failures require a fresh start.
 
 **December 25 · [Return after an interruption](apps/home-desktop/README.md#return-after-an-interrupted-visit).** On the private screen a saved visitor can go straight back to setup after a dropped call. Home rechecks the contact locally. A changed contact or meeting or relay configuration blocks the shortcut. One-time relay settings require manual setup again. Both sides must verify the new connection. The first visit’s text, camera, mic and TV controls do not carry over.
 

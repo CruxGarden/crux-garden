@@ -146,6 +146,15 @@ C.Popup {
     property var chimeRequests:({})
     property bool allowTimerSounds:false
     signal timerCompleted()
+    // A single approval may cover several deliveries. Retire only the
+    // ones superseded while waiting for the owner to reply.
+    function retainChimes(matches) {
+        for (const id in chimeRequests) {
+            const active=chimeRequests[id].filter(matches)
+            if (active.length) chimeRequests[id]=active
+            else delete chimeRequests[id]
+        }
+    }
     property double clockNow:Date.now()
     function countdown(at) {
         const seconds=Math.max(0,Math.ceil((at-clockNow)/1000))
@@ -161,6 +170,7 @@ C.Popup {
         // Never recover an elapsed deadline from before this handoff.
         if (!alertCutoff) alertCutoff=now
         const armed={}
+        const due={}
         const deadlines=[]
         let next=0
         for (const timer of timers.concat(reminders)) {
@@ -173,10 +183,12 @@ C.Popup {
                 const late=allowTimerSounds && at>alertCutoff && now-at<=15000
                 if (at>now || armedTimers[timer.id]===at || late) armed[timer.id]=at
                 if (!next || at<next) next=at
-            } else if (armedTimers[timer.id]===at && now>=at && now-at<=15000) {
-                deadlines.push({id:timer.id,at})
+            } else if (now>=at && now-at<=15000) {
+                due[timer.id]=at
+                if (armedTimers[timer.id]===at) deadlines.push({id:timer.id,at})
             }
         }
+        retainChimes(d=>due[d.id]===d.at)
         // Drop cancellations, past deliveries and silenced alerts. Keep a
         // second pending timer armed even while an earlier alert stays visible.
         armedTimers=armed
@@ -189,10 +201,8 @@ C.Popup {
         if (deadlines.length && allowTimerSounds && linked) {
             // The browser can observe the same delivery. Only play if the
             // owner grants this request, even when Calendar isn't visible.
-            for (const id in chimeRequests)
-                if (chimeRequests[id]<now) delete chimeRequests[id]
             const id="household-"+(++serial)
-            chimeRequests[id]=Math.max(...deadlines.map(d=>d.at))+15000
+            chimeRequests[id]=deadlines
             if (!session.household(id,"agenda",{op:"chime",deadlines})) delete chimeRequests[id]
         }
     }
@@ -325,7 +335,10 @@ C.Popup {
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
             request=""; lightReview=null; notice="Reconnect to Home and try again."
-        } else deadline.restart()
+        } else {
+            if (calendar && writeItem) retainChimes(d=>d.id!==writeItem)
+            deadline.restart()
+        }
     }
     function handle(item,op) {
         const command={op,id:item.id,occurrence:item.occurrence}
@@ -459,9 +472,10 @@ C.Popup {
         }
         function onHouseholdReply(id,result) {
             if (id && panel.chimeRequests[id]!==undefined) {
-                const expiry=panel.chimeRequests[id]
+                const deadlines=panel.chimeRequests[id]
                 delete panel.chimeRequests[id]
-                if (result.play===true && panel.linked && panel.allowTimerSounds && Date.now()<=expiry)
+                if (result.play===true && panel.linked && panel.allowTimerSounds &&
+                    deadlines.some(d=>Date.now()<=d.at+15000))
                     panel.timerCompleted()
                 return
             }

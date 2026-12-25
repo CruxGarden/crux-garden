@@ -694,6 +694,8 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+AC-garden-visits-4 checks the [return to a saved person](../../apps/home-desktop/README.md#return-after-an-interrupted-visit) after an unavailable meeting and after a call drops during TV playback. The synthetic receiver holds the disk write open. The check requires the review and restart actions to wait, the partial file to survive a new visit and all 17 MiB plus 91 bytes to match after explicit resumption. The separate family pass check simulates a failed direct route and verifies that reviewing preserves Direct only without fetching relay credentials.
+
 To test AC-garden-visits-20 over TLS, use a freshly built `HOME_RUNTIME`, Docker, OpenSSL and the pinned Linux LiveKit executable for the Docker engine’s architecture. On Linux x86-64 use [the CI helper](../home-runtime/family-room/ci-server). Run this from the repository root.
 
 ```sh

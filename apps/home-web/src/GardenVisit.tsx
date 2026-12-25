@@ -128,6 +128,7 @@ export function Visit({
   const [delivered, acknowledge] = useState(0);
   const [selected, select] = useState<Contact>();
   const [canReview, setCanReview] = useState(false);
+  const [savingProgress, setSavingProgress] = useState(false);
   const [contactState, setContactState] = useState<ContactState>();
   const [pass, choosePass] = useState<RelayPass>();
   const setupRequest = useRef<AbortController | undefined>(undefined);
@@ -197,6 +198,7 @@ export function Visit({
   }, [lines]);
   function startOver() {
     setCanReview(false);
+    setSavingProgress(false);
     setWaitingTV(undefined);
     changeDirect(false);
     setupRequest.current?.abort();
@@ -298,7 +300,13 @@ export function Visit({
           if (next.state === 'error') request.abort();
           // A temporary pass or manually entered relay needs fresh setup.
           // Do not offer a shortcut that could silently drop that choice.
-          if (next.state === 'connected' && selected && !pass && !useRelay)
+          if (
+            (next.state === 'connected' ||
+              (next.state === 'error' && next.review)) &&
+            selected &&
+            !pass &&
+            !useRelay
+          )
             setCanReview(true);
           if (next.state === 'message') append(false, next.value);
           else if (next.state === 'receipt') acknowledge(next.sequence);
@@ -764,7 +772,8 @@ export function Visit({
           {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
             token &&
             selected &&
-            canReview && (
+            canReview &&
+            !savingProgress && (
               <ReviewVisit
                 token={token}
                 selected={selected}
@@ -777,7 +786,13 @@ export function Visit({
                 }}
               />
             )}
-          <button onClick={startOver}>Start over</button>
+          {savingProgress ? (
+            <p role="status">
+              Wait for the file to finish saving before starting another visit.
+            </p>
+          ) : (
+            <button onClick={startOver}>Start over</button>
+          )}
         </>
       )}
       {ready && !interruption && route && (
@@ -912,6 +927,7 @@ export function Visit({
             token={token}
             destination={destination}
             ended={endedOnOwner}
+            onSavingProgress={setSavingProgress}
           />
         )}
       {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&

@@ -152,7 +152,8 @@ export type VisitState =
   | 'connected';
 export type VisitEvent =
   | { state: VisitState; value?: string; relayUnavailable?: boolean }
-  | { state: 'error' | 'message'; value: string }
+  | { state: 'error'; value: string; review?: boolean }
+  | { state: 'message'; value: string }
   | { state: 'receipt'; sequence: number };
 
 export class GardenPeer {
@@ -259,6 +260,7 @@ export class GardenPeer {
           () =>
             this.fail(
               'Could not reconnect. Start a new visit when both Homes are online.',
+              true,
             ),
           30000,
         );
@@ -409,6 +411,7 @@ export class GardenPeer {
     } catch {
       this.fail(
         'Couldn’t meet. Choose each other and try again, or exchange codes privately.',
+        true,
       );
     }
   }
@@ -428,6 +431,7 @@ export class GardenPeer {
       if (!candidate.test(sdp))
         return this.fail(
           'No direct route available. Try another network or browser.',
+          true,
         );
       const payload = btoa(
         JSON.stringify({
@@ -475,6 +479,7 @@ export class GardenPeer {
         } catch {
           this.fail(
             'The invitation could not be exchanged. Try again with a new visit.',
+            true,
           );
         }
         return;
@@ -580,13 +585,16 @@ export class GardenPeer {
       return false;
     }
   }
-  private fail(value = 'The other Garden left or the connection was lost.') {
+  private fail(
+    value = 'The other Garden left or the connection was lost.',
+    review = value === noRoute,
+  ) {
     if (this.closed) return;
     this.close();
     if (this.directOnly && value === noRoute)
       value =
-        'No direct connection this time. Check both Homes are online, then try a new visit with a family relay.';
-    this.emit({ state: 'error', value });
+        'No direct connection this time. Check both Homes are online. To try a family relay, choose normal settings on both Homes first.';
+    this.emit({ state: 'error', value, review });
   }
   close() {
     this.closed = true;

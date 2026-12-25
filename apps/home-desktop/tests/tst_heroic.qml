@@ -2544,7 +2544,13 @@ Item {
             return test_tvInstall_data().concat([
                 {tag:"Back",id:"jellyfin",area:"music",back:true},
                 {tag:"Steam under dialog",id:"steam",area:"games",moves:3,covered:true},
-                {tag:"Jellyfin under dialog",id:"jellyfin",area:"music",covered:true}
+                {tag:"Jellyfin under dialog",id:"jellyfin",area:"music",covered:true},
+                {tag:"Steam before dialog",id:"steam",area:"games",moves:3,covered:true,early:true},
+                {tag:"Jellyfin before dialog",id:"jellyfin",area:"music",covered:true,early:true},
+                {tag:"Steam before brief dialog",id:"steam",area:"games",moves:3,covered:true,early:true,brief:true},
+                {tag:"Jellyfin before quick return",id:"jellyfin",area:"films",early:true,brief:true},
+                {tag:"Steam before switching windows",id:"steam",area:"games",moves:3,early:true},
+                {tag:"Jellyfin before switching windows",id:"jellyfin",area:"films",early:true}
             ])
         }
         function test_tvInstallReadyAway(data) {
@@ -2565,17 +2571,21 @@ Item {
                     keyClick(Qt.Key_Up)
                     focused("companionBack")
                 }
+                // A dialog or window switch can interrupt the queued move
+                // to Open even after the installer has reported success.
+                if (data.early) session.finishInstall(true)
                 if (data.covered) {
                     notice.open()
                     tryCompare(notice,"activeFocus",true)
                 } else root.active=false
-                session.finishInstall(true)
-                wait(0)
+                if (!data.early) session.finishInstall(true)
+                if (!data.brief) wait(0)
                 if (data.covered) {
                     verify(notice.activeFocus)
                     notice.close()
                     tryCompare(panel,"activeFocus",true)
                 } else root.active=true
+                if (data.brief) wait(0)
                 keyClick(Qt.Key_Select)
                 compare(session.launches,0)
                 compare(session.installs,1)

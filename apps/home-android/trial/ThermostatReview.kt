@@ -18,6 +18,18 @@ internal data class SharedThermostat(
         val steps = (value - min) / step
         return steps.isFinite() && abs(steps - round(steps)) <= 1e-7
     }
+
+    fun manualTarget(text: String): Double? {
+        val number = buildString {
+            for (ch in text) when (ch) {
+                '.', ',', '٫' -> append('.')
+                '-', '−' -> append('-')
+                '+' -> append('+')
+                else -> append(ch.digitToIntOrNull() ?: return null)
+            }
+        }
+        return number.toDoubleOrNull()?.takeIf(::allows)
+    }
 }
 
 internal fun reviewedThermostat(
