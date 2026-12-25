@@ -22,6 +22,7 @@ signals:
 @property NSUInteger removals;
 @property qint64 now;
 @property qint64 resumeAt;
+@property qint64 correctedTo;
 @property (strong) NSMutableArray<UNNotificationRequest *> *requests;
 @property (strong) NSArray<NSString *> *cancelled;
 @end
@@ -44,7 +45,12 @@ signals:
 
 static CalendarCenter *fixture;
 qint64 registrationSecond() {
-    return fixture.now ? fixture.now : QDateTime::currentSecsSinceEpoch();
+    const auto now=fixture.now ? fixture.now : QDateTime::currentSecsSinceEpoch();
+    if (fixture.correctedTo) {
+        fixture.now=fixture.correctedTo;
+        fixture.correctedTo=0;
+    }
+    return now;
 }
 UNUserNotificationCenter *alertCenter() {
     return (UNUserNotificationCenter *)fixture;
@@ -168,8 +174,19 @@ int main(int argc,char **argv) {
                     }
                 }
                 [fixture.requests removeAllObjects];
-                fixture.now=0;
+                // The Mac wakes 20 seconds late, then corrects its clock
+                // during registration. Both expired reminders stay skipped.
+                // The one exactly 15 seconds old keeps its original date.
                 fixture.resumeAt=0;
+                fixture.now=stamp+20;
+                fixture.correctedTo=stamp-10;
+                alerts.schedule({stamp,stamp+4,stamp+5,stamp+30},false);
+                auto first=(UNCalendarNotificationTrigger *)fixture.requests.firstObject.trigger;
+                auto last=(UNCalendarNotificationTrigger *)fixture.requests.lastObject.trigger;
+                if (fixture.requests.count!=2 || first.nextTriggerDate.timeIntervalSince1970!=stamp+5 ||
+                    last.nextTriggerDate.timeIntervalSince1970!=stamp+30) return app.exit(24);
+                [fixture.requests removeAllObjects];
+                fixture.now=0;
                 alerts.toggle();
             } else if (phase==2 && alerts.state()=="off") {
                 alerts.schedule(times,false);

@@ -43,9 +43,11 @@ struct QuitSchedule {
 
 // Leave at least one full second to register an OS wakeup. The 15-second
 // freshness window starts at the original deadline, even after a pause.
-inline qint64 quitWakeup(qint64 at,qint64 now) {
+// A corrected clock may change the wake time without reviving a deadline
+// that was already stale during registration of an earlier slot.
+inline qint64 quitWakeup(qint64 at,qint64 now,qint64 latestObserved=0) {
     const auto wake=qMax(at,now+2);
-    return wake-at<=15 ? wake : 0;
+    return qMax(wake,latestObserved)-at<=15 ? wake : 0;
 }
 
 // Merge collisions but keep the original deadlines for freshness checks.

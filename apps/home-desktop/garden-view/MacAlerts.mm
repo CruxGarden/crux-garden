@@ -72,12 +72,15 @@ void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
     if (sound) content.sound=[UNNotificationSound defaultSound];
     auto group=dispatch_group_create();
     int index=0;
+    qint64 latestObserved=0;
     for (const auto value : plan.deadlines) {
         const auto at=value.toInteger();
         if (at<=coveredThrough) continue;
         // Registration can pause across sleep. Recheck each unsent deadline
         // using its original second and never retry an earlier submission.
-        const auto stamp=quitWakeup(at,registrationSecond());
+        const auto now=registrationSecond();
+        latestObserved=qMax(latestObserved,now);
+        const auto stamp=quitWakeup(at,now,latestObserved);
         if (!stamp) continue;
         coveredThrough=stamp;
         auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
