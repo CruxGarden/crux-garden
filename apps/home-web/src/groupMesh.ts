@@ -84,6 +84,24 @@ async function receiving(receiver: RTCRtpReceiver) {
   );
 }
 
+// Descriptions restrict the offered paths. Verify what the browser actually
+// selected on both ends of the bundled transport without retaining addresses.
+async function selectedPath(pc: RTCPeerConnection, relay: boolean) {
+  const stats = await pc.getStats();
+  let selected = false;
+  for (const row of stats.values()) {
+    if (row.type !== 'transport' || !row.selectedCandidatePairId) continue;
+    const pair = stats.get(row.selectedCandidatePairId);
+    const local = stats.get(pair?.localCandidateId)?.candidateType;
+    const remote = stats.get(pair?.remoteCandidateId)?.candidateType;
+    if (!local || !remote) return false;
+    const expected = relay ? 'relay' : 'host';
+    if (local !== expected || remote !== expected) throw Error();
+    selected = true;
+  }
+  return selected;
+}
+
 // One fixed roster, one offer and answer per pair. No data channel, relay
 // discovery or renegotiation. The caller owns consent and local capture.
 export function connectGroupMesh({
@@ -102,6 +120,7 @@ export function connectGroupMesh({
   const links = new Map<number, Link>();
   let live = false;
   let poll: number | undefined;
+  let watchdog: number | undefined;
   const local = stream.getTracks();
   const setupTime = 25000;
   const expires = Date.now() + setupTime;
@@ -111,6 +130,7 @@ export function connectGroupMesh({
     stop.abort();
     window.clearTimeout(deadline);
     window.clearTimeout(poll);
+    window.clearTimeout(watchdog);
     for (const { pc, receivers } of links.values()) {
       pc.close();
       for (const { track } of receivers.values()) track.stop();
@@ -142,6 +162,22 @@ export function connectGroupMesh({
     }
     return true;
   }
+  function paths() {
+    return Promise.all(
+      Array.from(links.values(), ({ pc }) => selectedPath(pc, !!relay)),
+    );
+  }
+  // ICE can nominate a new path even without renegotiation. Stop the call
+  // on changed or unverifiable routes. The separate chat stays available.
+  async function monitor() {
+    if (signal.aborted) return;
+    watchdog = window.setTimeout(fail, 5000);
+    const verified = await paths();
+    window.clearTimeout(watchdog);
+    if (signal.aborted) return;
+    if (!verified.every(Boolean)) return fail();
+    poll = window.setTimeout(() => void monitor().catch(fail), 2000);
+  }
   async function check() {
     if (!pending()) return;
     const waiting = Array.from(links).some(
@@ -156,9 +192,12 @@ export function connectGroupMesh({
       const tracks = Array.from(links.values()).flatMap(({ receivers }) => [
         ...receivers.values(),
       ]);
-      const arrived = await Promise.all(tracks.map(receiving));
+      const [verified, arrived] = await Promise.all([
+        paths(),
+        Promise.all(tracks.map(receiving)),
+      ]);
       if (!pending()) return;
-      if (arrived.every(Boolean)) {
+      if (verified.every(Boolean) && arrived.every(Boolean)) {
         window.clearTimeout(deadline);
         for (const [from, { receivers }] of links) {
           remote(
@@ -168,6 +207,7 @@ export function connectGroupMesh({
           if (signal.aborted) return;
         }
         live = true;
+        poll = window.setTimeout(() => void monitor().catch(fail), 2000);
         ready();
         return;
       }

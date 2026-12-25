@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Group call privacy](apps/home-desktop/README.md#call-the-group).** Before joining, see the route, number of other Homes and estimated upload for voice or video on your private screen. Once everyone accepts, devices can open, but Home sends silence and a blank picture until all connections are ready. Tested with simulated devices on the feature branch. A private computer is still required.
+
 **December 24 · [TV echo reduction](apps/home-desktop/README.md#talk-from-the-tv) and [Meet now setup](apps/home-desktop/README.md#meet-now).** The OS now uses the sound playing on the TV to reduce what other callers hear coming back through the microphone. The simulated room check measured 32–38 dB less echo. Keep using headphones until actual TV speakers are tested. On a private computer, you can clear a pasted invitation to reveal Meet now without connecting. Feature branch only.
 
 **December 24 · [Use a recent TV once](apps/home-desktop/README.md#use-a-recent-tv-once).** If both screens agree, you can reconnect your TV to the same computer once within 30 minutes without typing the address or pairing digits again. The owner still approves the link. Playback, microphone and camera each need fresh permission. Tested with simulated devices on the feature branch. A computer is still required.
@@ -1848,6 +1850,8 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
+**December 24 · [Private review before calling](apps/home-web/src/GroupCallPanel.tsx).** Installed Home explains the single route everyone approved for chat, the organizer’s role, the effect of leaving and the estimated upload for each available choice. [Media](apps/home-web/src/groupMesh.ts) now checks both ends of each selected connection before sharing personal sound or pictures and periodically during the call. A failed media check leaves healthy chat open. Losing the organizer closes this group. Rejoining needs a fresh review. Automatic transfer to another host remains a separate trial.
+
 **December 24 · TV speakers and private setup.** The [OS microphone](apps/home-desktop/garden-view/VisitLinkSession.h) now uses the actual call playback as a reference during a live microphone grant, including group calls. [Two numerical trials](apps/home-desktop/tests/VisitEchoCheck.cpp) measured delayed echo and checked that an independent local signal survived. A [private setup check](tools/home-runtime/peer-meeting-setup.test.cjs) verifies a family relay pass cannot be mistaken for a meeting file. Clearing a pasted invitation reveals the saved contact’s actions without sending a request. Running the meeting service still requires a host.
 
 **December 24 · [Return to the same TV](apps/home-desktop/README.md#use-a-recent-tv-once).** The optional shortcut applies to the two screens in one home. It cannot call another family, answer a request, or restore access to a device. The three-Home trial used it between a video call and a new audio call. Guests can still choose one-time setup. Both screens must stay on the same local network and keep their Home services running.
@@ -1862,7 +1866,7 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 **December 24 · [TV return visit](apps/home-desktop/README.md#keep-the-tv-linked-after-ringing).** Two private browsers and two shared TV services completed a signed visit. After private verification, one owner disconnected their TV. The other allowed an audio request, approved a call, granted controls and muted from the original remote. Back left the call on the computers. Physical devices remain unverified.
 
-**Next on the shared OS screen.** Move the [family room trial](tools/home-runtime/family-room/README.md) toward the installed session. First let the private owner review which routes every caller permits, who can host and what happens if that Home leaves. Verify changes of host with multiple synthetic Homes and no accidental microphone or camera restart. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in the release checks.
+**Next on the shared OS screen.** Bring consenting hosts from the [family room trial](tools/home-runtime/family-room/README.md) into installed Home. Collect each caller’s permitted hosts privately. Show the common options and the effect of losing the host. Recheck reachability, available upload and everyone’s consent before switching. Verify changes of host with multiple synthetic Homes and no accidental microphone or camera restart. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in the release checks.
 
 **December 24 · [Private preview before video](docs/adr/0114-garden-visits.md).** The shared OS TV can now supply the picture as well as sound for a one-to-one call after separate approvals. The preview stays local until the viewer shares it. Camera and microphone choices stay independent. Ending TV use does not restart the computer camera.
 

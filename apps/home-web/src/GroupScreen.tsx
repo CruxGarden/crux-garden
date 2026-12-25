@@ -104,9 +104,9 @@ export function GroupScreen({
       return view.video ? 'Group video invitation' : 'Group audio invitation';
     if (view.phase === 'waiting') return 'Waiting for everyone to agree…';
     if (view.phase === 'permission') return 'Check permissions on the computer';
-    const stage = live ? 'Group call' : 'Connecting the group…';
+    if (!live) return 'Connecting the group…';
     return (
-      stage +
+      'Group call' +
       (mic?.enabled ? ' · Mic on' : ' · Muted') +
       (camera ? ' · Camera on' : ' · Camera off')
     );

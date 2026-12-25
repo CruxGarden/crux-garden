@@ -692,6 +692,10 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+For AC-garden-visits-9 and AC-garden-visits-14 use the [three-Home browser fixture](../home-runtime/peer-contacts.test.cjs). Check the route and upload estimates before any permission request and keep them off the TV. The direct run interrupts the organizer’s chat links during live video with a pending guest file offer. Verify that all devices and links close, unsent text stays out of history and a fresh review does not reopen devices. Then leave deliberately. The relay runs check a deliberate exit with a pending file.
+
+Run `node --test tools/home-runtime/peer-group-{mesh,size}.test.cjs` in Bash. Hold back the last acknowledgment with four mixed participants and eight audio participants. All tracks must be disabled until release. The simulated path checks also cover missing stats, a mixed pair, a mid-call route discrepancy, stalled checks and a late response.
+
 Run `node --test tools/home-runtime/peer-meeting-setup.test.cjs` with the Visit browser dependencies. The private [Meet now](../../apps/home-desktop/README.md#meet-now) check uses mocked operations and blocks network requests. It tries a relay pass, saves a server file, preserves an existing invitation and clears it with the keyboard. A repeated Enter must not start a connection.
 
 The [OS compile step](../../os/poc/compile) builds and runs `home-visit-echo-check` with `HOME_TV_ECHO=ON` and Fedora’s `speexdsp-devel`. The [native check](../../apps/home-desktop/tests/VisitEchoCheck.cpp) passes numerical blocks through the production filter without devices or recordings. On a development kit with SpeexDSP and pkg-config, also build `home-visit-playback-check` in a Home service build with that option. Check the speaker queue, microphone payload, mute and device loss using the simulated inputs. The living-room device criterion still needs the [physical walkthrough](../../os/poc/README.md#link-a-remote-for-a-family-visit).

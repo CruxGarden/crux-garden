@@ -77,6 +77,22 @@ async function meshPage(t) {
         if (desc.sdp.includes('m=video') && !desc.sdp.includes('a=recvonly'))
           this.arrive(camera());
       }
+      async getStats() {
+        const [local, remote] = this.path ?? [outgoing, outgoing];
+        return new Map([
+          ['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+          [
+            'pair',
+            {
+              type: 'candidate-pair',
+              localCandidateId: 'l',
+              remoteCandidateId: 'r',
+            },
+          ],
+          ['l', { type: 'local-candidate', candidateType: local }],
+          ['r', { type: 'remote-candidate', candidateType: remote }],
+        ]);
+      }
       arrive(track) {
         this.dispatchEvent(
           Object.assign(new Event('track'), {
@@ -106,7 +122,8 @@ async function meshPage(t) {
     };
     window.makeMic = microphone;
     window.makeCamera = camera;
-    window.videoDescription = (type, direction) => description(type, 'host', direction);
+    window.videoDescription = (type, direction) =>
+      description(type, 'host', direction);
     window.offerDescription = () => description('offer', 'host');
     window.start = ({ seat = 2, relay = false, video = false, route } = {}) => {
       window.links = [];
@@ -418,7 +435,7 @@ async function callPage(t) {
         getUserMedia: async () => local,
       },
     });
-    window.joinGroup = async (video) => {
+    window.joinGroup = async (video, hold = false) => {
       window.calls?.close();
       window.offCount = 0;
       window.links = [];
@@ -432,7 +449,10 @@ async function callPage(t) {
         3,
         undefined,
         (_to, [, action, peer, data]) => {
-          if (action === 'arrived') calls.receive(0, [id, 'live']);
+          if (action === 'arrived') {
+            window.resumeCall = () => calls.receive(0, [id, 'live']);
+            if (!hold) resumeCall();
+          }
           if (action === 'off') window.offCount++;
           if (action === 'signal' && data.type === 'offer')
             calls.receive(0, [
@@ -489,6 +509,87 @@ async function callPage(t) {
   }
   return { page, errors, joinCall };
 }
+
+test('a group sends silence and black frames until all paths are confirmed', async (t) => {
+  const { page, errors } = await callPage(t);
+  await page.evaluate(async () => {
+    await joinGroup(true, true);
+    links[1].path = [];
+  });
+  const state = () =>
+    page.evaluate(() => [
+      view?.phase,
+      ...local.getTracks().map((track) => track.enabled),
+      !!window.resumeCall,
+    ]);
+  await page.clock.runFor(600);
+  assert.deepEqual(await state(), ['connecting', false, false, false]);
+  await page.evaluate(() => {
+    calls.toggleMic();
+    links[1].path = ['host', 'host'];
+  });
+  await page.clock.runFor(600);
+  assert.deepEqual(await state(), ['connecting', false, false, true]);
+  await page.evaluate(() => resumeCall());
+  assert.deepEqual(await state(), ['live', true, true, true]);
+  await page.evaluate(() => {
+    calls.toggleMic();
+    resumeCall();
+    links[0].path = ['host', 'relay'];
+  });
+  assert.deepEqual(await state(), ['live', false, true, true]);
+  await page.clock.runFor(4000);
+  assert.ok(
+    await page.evaluate(
+      () =>
+        !view &&
+        links.every((pc) => pc.connectionState === 'closed') &&
+        local.getTracks().every((track) => track.readyState === 'ended'),
+    ),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test('a stalled path check closes capture and late results cannot restart it', async (t) => {
+  const { page, errors, joinCall } = await callPage(t);
+  await joinCall(true);
+  await page.evaluate(() => {
+    const pc = links[1];
+    const report = pc.getStats();
+    pc.getStats = () =>
+      new Promise((resolve) => {
+        window.lateStats = () => resolve(report);
+      });
+  });
+  await page.clock.runFor(7500);
+  await page.evaluate(() => lateStats());
+  await page.clock.runFor(3000);
+  assert.ok(
+    await page.evaluate(
+      () =>
+        !view &&
+        local.getTracks().every((track) => track.readyState === 'ended'),
+    ),
+  );
+  assert.deepEqual(errors, []);
+});
+
+test('group media rejects a mixed selected route even with valid relay descriptions', async (t) => {
+  const { page, errors } = await meshPage(t);
+  await page.evaluate(() => {
+    start({ relay: true });
+    offer(0, 'relay');
+    offer(1, 'relay');
+    links[1].path = ['relay', 'host'];
+    window.flow = true;
+  });
+  await page.clock.runFor(600);
+  assert.deepEqual(
+    await page.evaluate(() => [lost, ready, incoming.length]),
+    [1, 0, 0],
+  );
+  assert.deepEqual(errors, []);
+});
 
 test(
   'one TV microphone switches every group sender or none, always restoring muted',

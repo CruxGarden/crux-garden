@@ -187,13 +187,17 @@ You both need to have saved each other and set up [Meet now](#meet-now) for each
 
 Start in [group chat](#chat-as-a-group) in each personal Home browser. Use the same build on all computers. Try three people first. Each computer sends a separate stream to every other participant, so larger groups need more upload bandwidth. For a file, [share privately](#share-privately-during-group-chat).
 
+Check the route and upload estimate on your private screen. For example, with two other Homes, plan for 0.2 Mbps with your microphone or 5.2 Mbps with your camera too. These are estimates with room for network traffic. If your connection is slow, choose microphone only.
+
 1. The organizer chooses **Invite everyone · Microphone** or **Invite everyone · Mic and camera**. This is the organizer’s own device choice too.
 2. Each guest chooses **Decline call**, **Join with microphone**, or, for a video invitation, **Join with mic and camera**. Choosing just the microphone still lets you see other people. Everyone must agree within a minute. A decline leaves the chat open.
-3. Keep the page visible. Allow the devices you selected if the browser asks. Wait for **Group call connected**. If permission fails, check your browser settings and ask the organizer to invite everyone again.
+3. Keep the page visible. Allow the devices you selected if the browser asks. A device light may turn on while Home checks each connection. Only silence and a blank picture travel until everyone connects. Wait for **Group call connected**. If permission fails, check your browser settings and ask the organizer to invite everyone again.
 4. **Mute microphone** and **Unmute microphone** work during the call. **Turn camera off** releases your camera for the rest of this call.
 5. Anyone can choose **End group call** to return everyone to text. **Leave group chat** ends both. Save any messages you want before leaving.
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
+
+If Home cannot verify the call route, the call stops. You can still chat if the group is connected. If the organizer loses their connection, start a fresh group review. Save any received messages you want to keep before leaving the interrupted chat.
 
 ### Control a group call from a Crux Garden TV
 

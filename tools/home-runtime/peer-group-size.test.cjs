@@ -53,6 +53,7 @@ test(
             devices = new Set(),
             params = { iceServers: [] };
           const timeout = (ms) => new Promise((r) => setTimeout(r, ms));
+          let releaseLast;
           async function until(pred, msg) {
             for (let i = 0; i < 300; i++) {
               if (pred()) return;
@@ -75,7 +76,11 @@ test(
                     const ch = links[i].get(to);
                     if (ch.bufferedAmount > 65536)
                       throw Error('Too much pending call signaling');
-                    ch.send('call:' + JSON.stringify(payload));
+                    const send = () =>
+                      ch.send('call:' + JSON.stringify(payload));
+                    if (i === count - 1 && payload[1] === 'arrived')
+                      releaseLast = send;
+                    else send();
                   },
                   (view) => {
                     views[i] = view;
@@ -124,6 +129,7 @@ test(
               );
             await until(channelsOpen, 'opening chat');
             async function round(videoCount) {
+              releaseLast = undefined;
               seats[0].invite(!!videoCount);
               await until(
                 () =>
@@ -133,12 +139,30 @@ test(
                 'inviting',
               );
               for (let i = 1; i < count; i++) seats[i].answer(i < videoCount);
+              // Real ICE and RTP on every pair, with one guest's final
+              // confirmation deliberately withheld on the control link.
+              await until(
+                () =>
+                  releaseLast &&
+                  views.every((v) => v?.remote.size === count - 1),
+                'checking media before the final confirmation',
+              );
+              if (
+                views.some(
+                  (v) =>
+                    v.phase !== 'connecting' ||
+                    v.local.getTracks().some((t) => t.enabled),
+                )
+              )
+                throw Error('Sending live media before everyone was ready');
+              releaseLast();
               await until(
                 () =>
                   seats.every(
                     (_, i) =>
                       views[i]?.phase === 'live' &&
-                      views[i].remote.size === count - 1,
+                      views[i].remote.size === count - 1 &&
+                      views[i].local.getTracks().every((t) => t.enabled),
                   ),
                 'connecting',
               );

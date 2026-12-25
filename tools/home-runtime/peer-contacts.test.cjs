@@ -2985,10 +2985,12 @@ test(
             }
           };
           window.captures = [];
+          window.deviceRequests = 0;
           const capture = navigator.mediaDevices.getUserMedia.bind(
             navigator.mediaDevices,
           );
           navigator.mediaDevices.getUserMedia = async (constraints) => {
+            window.deviceRequests++;
             const stream = await capture(constraints);
             window.captures.push(stream);
             if (window.delay) {
@@ -3284,6 +3286,28 @@ test(
     const voice = 'Join with microphone';
     const camera = 'Join with mic and camera';
     const noCapture = [0, 0, 0];
+    // Inspect the private review before either side can open a device.
+    // Count requests, including ones still waiting for permission.
+    async function reviewCall(p, video) {
+      await button(p, p === a ? inviteVideo : 'Decline call').waitFor({
+        timeout: 6000,
+      });
+      const text = (await panel(p).innerText()).replace(/\s+/g, ' ');
+      assert.equal(text.includes('Only your chosen family relay'), !!relay);
+      assert.equal(text.includes('Direct calls share network addresses'), !relay);
+      assert.ok(text.includes('a separate stream to each of the other 2 Homes'));
+      assert.ok(text.includes('Plan for 0.2 Mbps upload with your microphone alone'));
+      assert.equal(text.includes('or 5.2 Mbps with your mic and camera'), video);
+      assert.equal(text.match(/Mbps/g)?.length, video ? 2 : 1);
+      assert.ok(text.includes('Devices start only after everyone agrees'));
+      assert.deepEqual(
+        await Promise.all(
+          pages.map((page) => page.evaluate(() => window.deviceRequests)),
+        ),
+        noCapture,
+      );
+    }
+    await reviewCall(a, true);
     assert.deepEqual(await counts(), noCapture);
     for (const p of pages)
       await p.evaluate(() => {
@@ -3300,6 +3324,9 @@ test(
             !location.hash &&
             !document.querySelector('input,textarea,a,audio') &&
             !/River|Tree|Sky|Private|Hello|Last line|unfinished|Evening chat|crux-chat|[0-9]{4}/i.test(
+              document.body.innerText,
+            ) &&
+            !/Mbps|family relay|network addresses|separate stream|other \d+ Homes/i.test(
               document.body.innerText,
             ),
         ),
@@ -3336,6 +3363,7 @@ test(
     }
     const refused = relay ? null : await launchTV(b);
     await click(a, inviteVideo);
+    await reviewCall(b, true);
     if (refused) {
       await click(refused, 'Request video');
       await button(b, 'Join video on TV').waitFor({ timeout: 6000 });
@@ -3352,6 +3380,7 @@ test(
     // A waiting organizer wakes after consent expired. The queued
     // replies must not start microphones, even before the timer fires.
     await click(a, inviteAudio);
+    await reviewCall(c, false);
     await click(b, voice);
     await panel(a)
       .getByText(/2 of 3 agreed/)
@@ -4623,12 +4652,32 @@ test(
     guestFiles = false;
     await selectGuestFile();
     await button(b, 'Accept file').waitFor({timeout:6000});
-    // On organizer loss the guests may still choose to keep the received
-    // text privately. Never include an unsent draft or create an automatic copy.
+    // Exercise abrupt loss separately from the organizer choosing Leave.
+    // Interrupt a live call and a pending file offer at the same time.
     await field(c, 'Message everyone').fill('private unsent draft');
+    if (!relay) {
+      for (const p of pages) await p.evaluate(() => { window.media = []; });
+      await click(a, inviteVideo);
+      await click(b, voice);
+      await click(c, camera);
+      await connected();
+      await button(b, 'Accept file').waitFor({ timeout: 5000 });
+      await a.evaluate(() => {
+        for (const pc of window.links) pc.close();
+      });
+      for (const p of pages) {
+        await released(p);
+        await p.getByText(/The group connection was lost/).waitFor({ timeout: 8000 });
+        assert.equal(await p.getByText(/left the group/).count(), 0);
+        assert.equal(await panel(p).count(), 0);
+        await p.evaluate(() => { window.media = null; });
+      }
+    }
     await click(a, 'Leave group chat');
+    // Save only the text received, never the draft or an automatic copy.
     for (const p of [b, c]) {
-      await p.getByText(/Pebble left the group/).waitFor({ timeout: 6000 });
+      if (relay)
+        await p.getByText(/Pebble left the group/).waitFor({ timeout: 6000 });
       assert.equal(await button(p, 'Accept file').count(), 0);
       assert.equal(await p.getByLabel('Send file', {exact:true}).count(), 0);
       await p.waitForFunction(() => window.links.at(-1).connectionState === 'closed', null, {timeout:5000});
@@ -4663,6 +4712,27 @@ test(
       await click(p, 'Back to visit');
       await click(p, 'Groups');
     }
+    const exits = ['guest', 'loss', 'organizer'];
+    if (!relay) {
+      // Re-admit everyone from scratch. The organizer can now explicitly
+      // leave, and no approval from the interrupted call may carry over.
+      const invitations = await open();
+      for (const [i, p] of [b, c].entries()) {
+        await click(p, 'I have an invitation');
+        await click(p, 'My host');
+        await collect(await answer(p, invitations[i], true));
+      }
+      await click(a, 'Host direct chat');
+      await joinChat(b, 'Tree');
+      await joinChat(c, 'Sky');
+      for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
+      await click(a, 'Leave group chat');
+      for (const p of [b, c]) {
+        await p.getByText(/River left the group/).waitFor({ timeout: 8000 });
+        await click(p, 'Leave group chat');
+      }
+      exits.push('organizer outage during video and file offer');
+    }
     t.diagnostic(
       'VISIT_EARLY_PACKETS ' +
         JSON.stringify({
@@ -4678,7 +4748,7 @@ test(
           locked: true,
           copies: 1,
           drafts: 0,
-          exits: ['guest', 'loss', 'organizer'],
+          exits,
         }),
     );
     t.diagnostic(
@@ -4732,12 +4802,12 @@ test(
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
     // Two new peer connections for each of the two guest-only sessions.
-    assert.equal(await attemptCount(), 30);
+    assert.equal(await attemptCount(), relay ? 30 : 34);
     assert.equal(requests.length, 64);
     t.diagnostic('VISIT_GUEST_FILES ' + JSON.stringify({
       bytes: guestBytes.length, closed: true,
     }));
-    assert.deepEqual(await counts(), calls);
+    assert.deepEqual(await counts(), relay ? calls : calls.map((n) => n + 1));
     assert.deepEqual(errors, []);
     t.diagnostic(
       'VISIT_REVIEW ' +

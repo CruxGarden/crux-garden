@@ -78,13 +78,30 @@ export function GroupCallPanel({
     )
       first.current?.focus();
   }, [view?.phase]);
+  const others = names.length - 1;
+  // Use the family-room policy's planning rates, once per outgoing stream.
+  const uploadMbps = (camera: boolean) =>
+    ((others * (80 + (camera ? 2000 : 0))) / 1000 / 0.8).toFixed(1);
   const consent = (
-    <p>
-      {relay
-        ? 'Only your chosen family relay will carry the call.'
-        : 'Direct calls share network addresses with everyone here.'}{' '}
-      Devices start only after everyone agrees. Ending the call keeps chat open.
-    </p>
+    <>
+      <p>
+        {relay
+          ? 'Only your chosen family relay will carry the call.'
+          : 'Direct calls share network addresses with everyone here.'}{' '}
+        The organizer introduces everyone. Each Home sends a separate stream to
+        each of the other {others} Homes.
+      </p>
+      <p>
+        Plan for {uploadMbps(false)} Mbps upload with your microphone alone
+        {(!view || view.video) &&
+          ` or ${uploadMbps(true)} Mbps with your mic and camera`}{' '}
+        (20% spare included).
+      </p>
+      <p>
+        Devices start only after everyone agrees. Anyone can end the call for
+        everyone. Chat stays open. Leaving group chat ends both.
+      </p>
+    </>
   );
   return (
     <section className="group-call" ref={section} aria-label="Group call">
@@ -150,13 +167,15 @@ export function GroupCallPanel({
               : view.phase === 'permission'
                 ? 'Check your device permissions…'
                 : view.phase === 'connecting'
-                  ? 'Connecting everyone…'
+                  ? view.local?.getVideoTracks().length
+                    ? 'Checking connections. Your microphone and camera stay private until everyone connects.'
+                    : 'Checking connections. Your microphone stays private until everyone connects.'
                   : 'Group call connected'}
           </p>
           <button ref={first} onClick={() => calls.end()}>
             {view.phase === 'live' ? 'End group call' : 'Cancel group call'}
           </button>
-          {view.local && !view.tvMic && (
+          {view.phase === 'live' && view.local && !view.tvMic && (
             <button onClick={() => calls.toggleMic()}>
               {view.local.getAudioTracks()[0]?.enabled
                 ? 'Mute microphone'

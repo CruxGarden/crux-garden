@@ -17,6 +17,7 @@ type Session = CallView & {
   prepared: Set<number>;
   arrived: Set<number>;
   mesh?: ReturnType<typeof connectGroupMesh>;
+  pendingTracks?: MediaStreamTrack[];
   releaseMic?: () => void;
   releaseCamera?: () => void;
   deadline?: number;
@@ -167,8 +168,12 @@ export class GroupCalls {
         stream.getVideoTracks().length !== Number(video)
       )
         return this.end();
+      // Negotiate with silence and black frames. Only publish the original
+      // enabled devices when every Home confirms its chosen paths and RTP.
+      s.pendingTracks = stream.getTracks().filter((track) => track.enabled);
       for (const track of stream.getTracks()) {
         if (track.readyState !== 'live') return this.end();
+        track.enabled = false;
         track.onended = () => {
           if (this.current !== s) return;
           if (track.kind === 'video' && s.phase === 'live') this.stopCamera();
@@ -244,10 +249,18 @@ export class GroupCalls {
   }
   private live(s: Session) {
     if (s.phase !== 'connecting' || !s.arrived.has(this.seat)) return;
+    if (!this.active(s)) return;
+    if (
+      !s.pendingTracks ||
+      s.pendingTracks.some((t) => t.readyState !== 'live')
+    )
+      return this.end('A device disconnected. The call ended.');
     document.removeEventListener('visibilitychange', this.visibilityChanged);
     window.clearTimeout(s.deadline);
     s.expires = undefined;
     s.phase = 'live';
+    for (const track of s.pendingTracks) track.enabled = true;
+    s.pendingTracks = undefined;
     this.show(s);
   }
   // No guest can relay control commands or select a sender identity.
@@ -409,7 +422,7 @@ export class GroupCalls {
   toggleMic() {
     const s = this.current;
     const mic = s?.local?.getAudioTracks()[0];
-    if (!s || !mic || s.releaseMic) return;
+    if (s?.phase !== 'live' || !mic || s.releaseMic) return;
     mic.enabled = !mic.enabled;
     this.show(s);
   }
