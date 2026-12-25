@@ -178,8 +178,8 @@ test(
   },
 );
 
-function listener(t, port, token, env = {}) {
-  const child = spawn(fixture, ['--listen', String(port)], {
+function listener(t, port, token, env = {}, mode = '--listen') {
+  const child = spawn(fixture, [mode, String(port)], {
     env: { ...process.env, CG_TV_TEST_MEETING_TOKEN: token, ...env },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -211,7 +211,11 @@ test(
     assert.deepEqual(await a('options'), { family, relay });
     await a('ring', { family: 'other.example' }, 403);
     for (const extra of [
-      { relay },
+      { relay: 'turns:other.example:5349' },
+      { relay: '' },
+      { relay: null },
+      { relay, discovery: 'stun:other:3478' },
+      { relay, extra: true },
       { discovery: 'stun:other:3478' },
       { code: code('offer', ['host']) },
     ])
@@ -316,5 +320,108 @@ test(
     assert.equal(seen.length, 4);
     assert.equal(seen[0], seen[2]);
     assert.notEqual(seen[1], seen[3]);
+  },
+);
+
+test(
+  'relay ring reaches only the listener on the approved relay, then answers once',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 2000);
+    const port = await listen(t, server);
+    const family = '127.0.0.1:' + port;
+    const a = await screen(t, port, token);
+    const packets = [];
+    server.on('request', (req) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => packets.push(JSON.parse(body)));
+    });
+    await a('ring', { family, relay }, 403);
+    assert.deepEqual(await a('options'), { family, relay });
+    const unprovisioned = await screen(t, port, token, '--serve', {
+      CG_TV_TEST_RELAY_ADDRESS: '',
+    });
+    assert.deepEqual(await unprovisioned('options'), { family });
+    await unprovisioned('ring', { family, relay }, 403);
+    assert.equal(packets.length, 0);
+    const waiting = [];
+    for (const address of ['', relay.replace('50944', '50945'), relay]) {
+      const started = once(server, 'request');
+      waiting.push(
+        listener(
+          t,
+          port,
+          token,
+          {
+            CG_TV_TEST_RELAY_ADDRESS: address,
+            CG_TV_TEST_RING_MS: '1500',
+          },
+          address ? '--listen-relay' : '--listen',
+        ),
+      );
+      await started;
+    }
+    assert.deepEqual(await a('ring', { family, relay }), {});
+    assert.equal(await waiting[2], 'RING\n');
+    assert.equal(packets.length, 6);
+    assert.equal(new Set(packets.slice(0, 3).map(({ room }) => room)).size, 3);
+    assert.equal(packets[2].room, packets[3].room);
+    for (const packet of packets) {
+      assert.deepEqual(Object.keys(packet).sort(), ['data', 'room', 'side']);
+      assert.match(packet.data, /^(listen|knock|confirm)\.[a-f0-9]{32}$/);
+    }
+    const b = await screen(t, port, token, '--answer-relay');
+    assert.deepEqual(await b('options'), { family, relay, answerRelay: relay });
+    assert.deepEqual(await b('options'), { family, relay });
+    const pending = a('family-host', {
+      family,
+      relay,
+      code: code('offer', ['host', 'relay']),
+    });
+    check(await b('family-join', { family, relay }), 'relay');
+    await b('family-reply', { code: code('answer', ['host', 'relay']) });
+    check(await pending, 'relay');
+    assert.deepEqual(await Promise.all(waiting), [
+      'FAILED\n',
+      'FAILED\n',
+      'RING\n',
+    ]);
+  },
+);
+
+test(
+  'removing or replacing a pass cancels relay invitations and never selects direct',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 5000);
+    const port = await listen(t, server);
+    const family = '127.0.0.1:' + port;
+    for (const env of [
+      { CG_TV_TEST_REVOKE_RELAY_MS: '200' },
+      { CG_TV_TEST_REPLACE_RELAY_MS: '200' },
+    ]) {
+      const b = await screen(t, port, token, '--answer-relay', env);
+      const started = once(server, 'request');
+      const waiting = listener(
+        t,
+        port,
+        token,
+        {
+          ...env,
+          CG_TV_TEST_RELAY_ADDRESS: relay,
+        },
+        '--listen-relay',
+      );
+      await started;
+      assert.equal(await waiting, 'FAILED\n');
+      assert.deepEqual(await b('options'), {});
+      assert.deepEqual(
+        await b('options'),
+        env.CG_TV_TEST_REVOKE_RELAY_MS ? { family } : { family, relay },
+      );
+    }
   },
 );

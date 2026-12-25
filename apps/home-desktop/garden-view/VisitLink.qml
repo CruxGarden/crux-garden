@@ -13,10 +13,13 @@ C.Popup {
     signal ring()
     property bool allowPrompt: false
     readonly property string family: link?.familyHost || ""
+    readonly property string relay: link?.familyRelay || ""
+    readonly property bool offerRelay: !!family && !!relay && !waiting && !prompt && !calling && choosing
     readonly property bool waiting: !!link?.listening
     readonly property bool invited: !!link?.invited
     property bool prompt: false
     property string caller: ""
+    property string callerRelay: ""
     readonly property bool canPrompt: invited && allowPrompt && host.active && !visible && !calling
     onCanPromptChanged: if (canPrompt) Qt.callLater(present)
     function present() {
@@ -30,11 +33,13 @@ C.Popup {
             // press before showing the invitation in its place.
             prompt=true
             caller=family
+            callerRelay=relay
             reset()
             dismiss.forceActiveFocus(Qt.TabFocusReason)
             if (host.active && opened) ring()
         }
     }
+    onRelayChanged: if (visible && choosing) ++inputRevision
     onFamilyChanged: if (visible && choosing) ++inputRevision
     onWaitingChanged: if (visible && choosing) ++inputRevision
 
@@ -57,6 +62,7 @@ C.Popup {
     readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
     readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
     readonly property var options: calling ? [cancel] : prompt ? [dismiss,join] :
+                                  offerRelay ? [call,computer,waitHere,waitRelay,cancel] :
                                   choosing ? (family ? [call,computer,waitHere,cancel] : [call,computer,cancel]) :
                                   shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
@@ -106,6 +112,7 @@ C.Popup {
         choosing=calling || !!link?.canCallFromTV()
         prompt=choosing && invited
         caller=prompt ? family : ""
+        callerRelay=prompt ? relay : ""
         if (choosing && !prompt && !calling) link.checkFamily()
         prefix=choosing ? "" : link?.addressPrefix() || ""
         handedOff=false
@@ -163,6 +170,7 @@ C.Popup {
         if (prompt) {
             prompt=false
             caller=""
+            callerRelay=""
             link?.stopWaiting()
         }
         if (!handedOff) link?.cancel()
@@ -221,20 +229,23 @@ C.Popup {
         if (button===cancel || button===dismiss) close()
         else if (button===join && prompt) {
             const reviewed=caller
+            const endpoint=callerRelay
             prompt=false
             caller=""
+            callerRelay=""
             reset()
-            if (!link?.answerDirect(reviewed)) {
+            if (!link?.answerCall(reviewed,endpoint)) {
                 link?.stopWaiting()
                 warning="This invitation has ended."
             }
-        } else if (button===waitHere) {
+        } else if (button===waitHere || button===waitRelay) {
+            if (button===waitRelay && !offerRelay) return
             if (waiting) {
                 link.stopWaiting()
                 reset()
                 warning="Stopped waiting."
                 link.checkFamily()
-            } else if (link.waitForCall(family)) close()
+            } else if (link.waitForCall(family,button===waitRelay ? relay : "")) close()
             else {
                 warning="Couldn’t wait for a call. Try again."
                 reset()
@@ -418,10 +429,15 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:panel.calling ? "Opening the call window…" :
-                         panel.prompt ? "Join directly through "+panel.caller+"? Compare numbers, then approve your microphone and camera separately. "+(panel.link?.ringSeconds || 0)+"s left." :
-                         panel.choosing && panel.waiting ? "Waiting for one invitation through "+panel.family+". "+Math.ceil(panel.link.ringSeconds/60)+" min left." :
+                         panel.prompt ? (panel.callerRelay ? "Invitation through "+panel.caller+". Send audio and video via "+panel.callerRelay+"?" :
+                            "Join directly through "+panel.caller+"?")+
+                            " Compare numbers, then approve your microphone and camera separately. "+(panel.link?.ringSeconds || 0)+"s left." :
+                         panel.choosing && panel.waiting ? "Waiting through "+panel.family+
+                            (panel.relay ? " for a call via "+panel.relay : " for a direct call")+". "+Math.ceil(panel.link.ringSeconds/60)+" min left." :
                          panel.choosing && panel.family ? (panel.warning ? panel.warning+" " : "")+
-                         "Wait for one invitation through "+panel.family+" for 15 minutes while browsing Home. Nothing answers automatically." :
+                            "Wait for one invitation through "+panel.family+" for 15 minutes."+
+                            (panel.offerRelay ? " Calls are direct unless you choose to send audio and video via "+panel.relay+"." :
+                             " Nothing answers automatically.") :
                          panel.choosing ? panel.warning ||
                          "Call another TV on the same network or use a connection your household set up. Saved contacts and history stay private." :
                          panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
@@ -472,6 +488,13 @@ C.Popup {
                 text:panel.waiting ? "Stop waiting" : "Wait for a call"
             }
             Choice {
+                id:waitRelay
+                objectName:"visitLinkWaitRelay"
+                visible:panel.offerRelay
+                width:body.width
+                text:"Wait via relay"
+            }
+            Choice {
                 id:dismiss
                 objectName:"visitLinkDismiss"
                 visible:panel.prompt
@@ -483,7 +506,7 @@ C.Popup {
                 objectName:"visitLinkJoin"
                 visible:panel.prompt
                 width:body.width
-                text:"Join direct"
+                text:panel.callerRelay ? "Join via relay" : "Join direct"
             }
             Choice {
                 id:recent

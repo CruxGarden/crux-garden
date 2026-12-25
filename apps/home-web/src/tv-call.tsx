@@ -92,15 +92,17 @@ function connect(
       state: 'failed',
       message: connected
         ? 'The other TV left or the connection was lost.'
-        : meeting?.ring
-          ? rang
-            ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+        : meeting?.ring && !rang
+          ? meeting.server.relay
+            ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
             : 'No answer. Ask the other home to select Wait for a call in Visit family.'
           : meeting?.server.relay
             ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
-            : meeting
-              ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-              : failure,
+            : rang
+              ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+              : meeting
+                ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+                : failure,
     });
   }
   async function answer() {
@@ -157,9 +159,8 @@ function connect(
     if (meeting?.ring) {
       // Send a single invitation before starting WebRTC. No ICE discovery,
       // relay or media access is needed to get the other TV's attention.
-      if (!meeting.host || meeting.server.discovery || meeting.server.relay)
-        throw Error();
-      await exchange({ action: 'ring', family: meeting.server.family }, signal);
+      if (!meeting.host || meeting.server.discovery) throw Error();
+      await exchange({ action: 'ring', ...meeting.server }, signal);
       if (signal.aborted) return;
       rang = true;
       show({ state: 'invited' });
@@ -394,15 +395,22 @@ function TVCall() {
       show({ state: 'start' });
     }, 4000);
     void exchange({ action: 'options' }, controller.signal)
-      .then(({ family, discovery, relay, answerDirect }) => {
+      .then(({ family, discovery, relay, answerDirect, answerRelay }) => {
         if (controller.signal.aborted) return;
         if (typeof family === 'string' && family) {
           configure({ family, discovery, relay });
-          // Only a native Join direct approval can arm this one launch.
-          // Never use a route from the remote invitation or the page URL.
-          if (answerDirect === true && !document.hidden) {
-            start({ host: false, server: { family } });
-            return;
+          // Native consent covers one exact route. A stale or ambiguous
+          // instruction must never start a visit on another route.
+          if (!document.hidden) {
+            if (answerDirect === true && answerRelay === undefined)
+              return start({ host: false, server: { family } });
+            if (
+              answerDirect !== true &&
+              typeof relay === 'string' &&
+              relay &&
+              answerRelay === relay
+            )
+              return start({ host: false, server: { family, relay } });
           }
         }
         show({ state: 'start' });
@@ -416,10 +424,11 @@ function TVCall() {
       controller.abort();
     };
   }, []);
-  function meet(host: boolean) {
-    if (options)
+  function meet(host: boolean, ring = false) {
+    if (options && (route !== 'relay' || options.relay))
       start({
         host,
+        ring,
         server: {
           family: options.family,
           discovery: route === 'lookup' ? options.discovery : undefined,
@@ -556,29 +565,23 @@ function TVCall() {
               )}
             </div>
             <p>
-              {route === 'relay'
-                ? 'Both TVs must choose Family relay. Encrypted calls go through ' +
-                  options.relay +
-                  '.'
-                : route === 'lookup'
-                  ? 'Ask ' +
-                    options.discovery +
-                    ' for your network address to try a direct call.'
-                  : 'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'}
+              {route === 'relay' ? (
+                <>
+                  Encrypted calls go through <bdi>{options.relay}</bdi>. Ring if
+                  they chose Wait via relay. Otherwise both TVs choose Family
+                  relay here.
+                </>
+              ) : route === 'lookup' ? (
+                'Ask ' +
+                options.discovery +
+                ' for your network address to try a direct call.'
+              ) : (
+                'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'
+              )}
             </p>
             <div className="visit-choices">
-              {route === 'direct' && (
-                <button
-                  onClick={() =>
-                    start({
-                      host: true,
-                      ring: true,
-                      server: { family: options.family },
-                    })
-                  }
-                >
-                  Ring at Home
-                </button>
+              {route !== 'lookup' && (
+                <button onClick={() => meet(true, true)}>Ring at Home</button>
               )}
               <button onClick={() => meet(true)}>Invite the other TV</button>
               <button onClick={() => meet(false)}>Wait for invitation</button>

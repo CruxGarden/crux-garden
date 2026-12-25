@@ -8,11 +8,16 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
 
-async function nativeFixture(t, port, token, relay, answerDirect) {
+async function nativeFixture(t, port, token, relay, answering) {
   if (!process.env.CG_TV_CALL_EXCHANGE) return;
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
-    port ? [answerDirect ? '--answer' : '--serve', String(port)] : ['--serve'],
+    port
+      ? [
+          answering ? (relay ? '--answer-relay' : '--answer') : '--serve',
+          String(port),
+        ]
+      : ['--serve'],
     {
       env: {
         ...process.env,
@@ -48,12 +53,16 @@ async function shot(page, name) {
     });
 }
 
-async function listenForRing(t, port, token) {
+async function listenForRing(t, port, token, relay) {
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
-    ['--listen', String(port)],
+    [relay ? '--listen-relay' : '--listen', String(port)],
     {
-      env: { ...process.env, CG_TV_TEST_MEETING_TOKEN: token },
+      env: {
+        ...process.env,
+        CG_TV_TEST_MEETING_TOKEN: token,
+        CG_TV_TEST_RELAY_ADDRESS: relay,
+      },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
   );
@@ -65,7 +74,7 @@ async function listenForRing(t, port, token) {
 }
 
 const routes = ['Local network', 'Family meeting', 'Ring at Home'];
-if (process.env.CG_TV_RELAY_BIN) routes.push('Family relay');
+if (process.env.CG_TV_RELAY_BIN) routes.push('Family relay', 'Ring via relay');
 for (const routeName of routes)
   test(
     routeName +
@@ -73,10 +82,10 @@ for (const routeName of routes)
     { timeout: 90000 },
     async (t) => {
       const family = routeName !== 'Local network';
-      const ring = routeName === 'Ring at Home';
+      const ring = routeName.startsWith('Ring');
       const errors = [];
       let relay, grants;
-      if (routeName === 'Family relay') {
+      if (routeName.endsWith('relay')) {
         const fs = require('node:fs');
         const dir = fs.mkdtempSync(
           join(fs.realpathSync(require('node:os').tmpdir()), 'tv-relay-'),
@@ -149,8 +158,8 @@ for (const routeName of routes)
       });
       const address = '192.168.1.20';
       async function tv(n) {
-        const answerDirect = ring && n === 1;
-        const native = await nativeFixture(t, port, token, relay, answerDirect);
+        const answering = ring && n === 1;
+        const native = await nativeFixture(t, port, token, relay, answering);
         const origin = native || 'http://127.0.0.1:' + (3020 + n);
         const page = await browser.newPage({
           permissions: ['local-network-access', 'microphone', 'camera'],
@@ -185,7 +194,11 @@ for (const routeName of routes)
           const request = req.postDataJSON();
           if (request.action === 'ring') {
             knocks.push(request);
-            assert.deepEqual(request, { action: 'ring', family: familyName });
+            assert.deepEqual(request, {
+              action: 'ring',
+              family: familyName,
+              ...(relay && { relay }),
+            });
           }
           if (request.action === 'stop') return route.fulfill({ json: {} });
           if (native) {
@@ -211,7 +224,8 @@ for (const routeName of routes)
                 json: family
                   ? {
                       family: familyName,
-                      answerDirect,
+                      answerDirect: answering && !relay,
+                      answerRelay: answering ? relay : undefined,
                       relay,
                       discovery: 'stun:family.example:3478',
                     }
@@ -300,7 +314,7 @@ for (const routeName of routes)
           }
         });
         await page.goto(origin);
-        if (!answerDirect)
+        if (!answering)
           await page.getByText('Call from TV', { exact: true }).waitFor();
         assert.equal(
           await page.locator('input,textarea,[role=log]').count(),
@@ -318,18 +332,19 @@ for (const routeName of routes)
           assert.equal(await a.getByText('Ring at Home').count(), 0);
           await press(a, 'Direct');
         }
-        await shot(a, 'family-choice');
+        if (relay) await press(a, 'Family relay');
+        await shot(a, relay ? 'relay-choice' : 'family-choice');
         assert.equal(traffic, 0);
         await press(a, 'Ring at Home');
         await a.getByText('Ringing the other TV…').waitFor();
         assert.equal(await a.evaluate(() => !!window.pc), false);
         assert.deepEqual(await a.evaluate(() => requests), []);
-        if (port) await listenForRing(t, port, token);
+        if (port) await listenForRing(t, port, token, relay);
         else acknowledge();
         await a.getByText('Invitation delivered').waitFor();
         assert.equal(knocks.length, 1);
         assert.deepEqual(await a.evaluate(() => requests), []);
-        // Simulate the separate, local Join direct decision on Home.
+        // Simulate the separate, matching Join decision on Home.
         b = await tv(1);
       } else b = await tv(1);
       if (family && !ring) {
@@ -374,7 +389,10 @@ for (const routeName of routes)
       assert.ok(/^\d{4} \d{4}$/.test(numbers[0]) && numbers[0] === numbers[1]);
       for (const p of [a, b]) {
         assert.deepEqual(await p.evaluate(() => requests), []);
-        if (ring) assert.deepEqual(await p.evaluate(() => servers), []);
+        const servers = await p.evaluate(() =>
+          window.servers.map((s) => s.urls),
+        );
+        assert.deepEqual(servers, relay ? [relay] : []);
         if (relay) {
           assert.equal(
             await p.evaluate(() => pc.getConfiguration().iceTransportPolicy),
@@ -399,7 +417,7 @@ for (const routeName of routes)
             }),
             true,
           );
-        } else assert.deepEqual(await p.evaluate(() => window.servers), []);
+        }
         assert.equal(await p.locator(':focus').innerText(), 'Leave visit');
       }
       assert.equal(traffic > 0, family);
@@ -469,7 +487,12 @@ test(
   async (t) => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
-    for (const cancel of [true, false]) {
+    for (const [cancel, viaRelay] of [
+      [true, false],
+      [false, false],
+      [true, true],
+      [false, true],
+    ]) {
       const page = await browser.newPage({
         viewport: { width: 960, height: 540 },
         reducedMotion: 'reduce',
@@ -508,6 +531,10 @@ test(
       });
       await page.addInitScript(() => {
         window.forbidden = [];
+        window.prompt = () => {
+          forbidden.push('ticket');
+          return null;
+        };
         window.RTCPeerConnection = class {
           constructor() {
             forbidden.push('peer');
@@ -524,15 +551,22 @@ test(
       assert.deepEqual(actions, ['options']);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await shot(page, 'family-small');
-      await press(page, 'Family relay');
+      await press(page, 'Address lookup');
       assert.equal(await page.getByText('Ring at Home').count(), 0);
-      await press(page, 'Direct');
-      const sent = page.waitForRequest(
-        (req) =>
-          req.method() === 'POST' && req.postDataJSON().action === 'ring',
-      );
-      await press(page, 'Ring at Home');
-      await sent;
+      await press(page, viaRelay ? 'Family relay' : 'Direct');
+      if (viaRelay) await shot(page, 'relay-small');
+      const [sent] = await Promise.all([
+        page.waitForRequest(
+          (req) =>
+            req.method() === 'POST' && req.postDataJSON().action === 'ring',
+        ),
+        press(page, 'Ring at Home'),
+      ]);
+      assert.deepEqual(sent.postDataJSON(), {
+        action: 'ring',
+        family: 'family.example',
+        ...(viaRelay && { relay: 'turns:relay.example:5349' }),
+      });
       if (cancel) {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => document.title === 'Visit ended');
@@ -542,6 +576,75 @@ test(
       await page.waitForLoadState('networkidle');
       assert.deepEqual(actions, ['options', 'ring', 'stop']);
       assert.deepEqual(await page.evaluate(() => forbidden), []);
+      await page.close();
+    }
+  },
+);
+
+test(
+  'a stale, ambiguous or revoked relay approval never falls back to direct',
+  { timeout: 30000 },
+  async (t) => {
+    const browser = await chromium.launch();
+    t.after(() => browser.close());
+    const relay = 'turns:relay.example:5349';
+    const origin = 'http://127.0.0.1:3110';
+    for (const instruction of [
+      { answerRelay: 'turns:old.example:5349' },
+      { answerDirect: true, answerRelay: relay },
+      { answerRelay: relay },
+    ]) {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      page.setDefaultTimeout(6000);
+      const actions = [];
+      await page.route('**/*', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        assert.equal(url.origin, origin);
+        const asset =
+          url.pathname === '/' ? 'visit.html' : url.pathname.slice(1);
+        if (['visit.html', 'visit.js', 'visit.css', 'face.ttf'].includes(asset))
+          return route.fulfill({ path: join(process.env.CG_TV_VISIT, asset) });
+        if (asset !== 'exchange') return route.abort();
+        const { action } = request.postDataJSON();
+        actions.push(action);
+        return route.fulfill({
+          json:
+            action === 'options'
+              ? { family: 'family.example', relay, ...instruction }
+              : {},
+        });
+      });
+      await page.addInitScript(() => {
+        window.used = [];
+        window.prompt = (prompt, address) => {
+          used.push(address);
+          return null;
+        };
+        window.RTCPeerConnection = class {
+          constructor() {
+            used.push('peer');
+            throw Error();
+          }
+        };
+        navigator.mediaDevices.getUserMedia = async () => {
+          used.push('capture');
+          throw Error();
+        };
+      });
+      await page.goto(origin);
+      if (instruction.answerRelay === relay && !instruction.answerDirect) {
+        await page
+          .getByText(/Couldn’t connect through the family relay/)
+          .waitFor();
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(await page.evaluate(() => used), [relay]);
+        assert.deepEqual(actions, ['options', 'stop']);
+      } else {
+        await page.getByRole('button', { name: 'Another home' }).waitFor();
+        assert.deepEqual(await page.evaluate(() => used), []);
+        assert.deepEqual(actions, ['options']);
+      }
       await page.close();
     }
   },

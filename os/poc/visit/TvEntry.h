@@ -1,32 +1,56 @@
 #pragma once
 #include <QCoreApplication>
+#include <QJsonObject>
 #include <QTimer>
 #include <cstdio>
 
 // Parse before Qt can consume command-line options. Only a family already
 // provisioned on this TV can be selected, never a user-supplied endpoint.
 struct TvEntry {
-    enum Mode { Invalid, Visit, FamilyName, Listen, AnswerDirect } mode = Invalid;
-    QString family;
+    enum Mode { Invalid, Visit, FamilyName, Listen, ListenRelay, AnswerDirect, AnswerRelay } mode = Invalid;
+    QString family, relay;
+
+    bool listening() const { return mode == Listen || mode == ListenRelay; }
+    bool answering() const { return mode == AnswerDirect || mode == AnswerRelay; }
 
     static TvEntry parse(int argc, char **argv) {
-        if (argc == 1) return {Visit, {}};
-        if (argc == 2 && QByteArrayView(argv[1]) == "--family-name") return {FamilyName, {}};
-        if (argc != 3 || !*argv[2] || QByteArrayView(argv[2]).size() > 259) return {};
-        if (QByteArrayView(argv[1]) == "--listen") return {Listen, QString::fromLatin1(argv[2])};
-        if (QByteArrayView(argv[1]) == "--answer-direct") return {AnswerDirect, QString::fromLatin1(argv[2])};
+        if (argc == 1) return {Visit, {}, {}};
+        if (argc == 2 && QByteArrayView(argv[1]) == "--family-name") return {FamilyName, {}, {}};
+        if ((argc != 3 && argc != 4) || !*argv[2] || QByteArrayView(argv[2]).size() > 259) return {};
+        const auto command = QByteArrayView(argv[1]);
+        const auto host = QString::fromLatin1(argv[2]);
+        if (argc == 3) {
+            if (command == "--listen") return {Listen, host, {}};
+            if (command == "--answer-direct") return {AnswerDirect, host, {}};
+            return {};
+        }
+        if (!*argv[3] || QByteArrayView(argv[3]).size() > 265) return {};
+        const auto address = QString::fromLatin1(argv[3]);
+        if (command == "--listen-relay") return {ListenRelay, host, address};
+        if (command == "--answer-relay") return {AnswerRelay, host, address};
         return {};
     }
 
-    // A short-lived, headless process reports only a display name or an
+    // A short-lived, headless process reports only display addresses or an
     // invitation exit status. Unrelated event-loop exits never count as calls.
     template<class Meeting>
     int runHeadless(Meeting &meeting, FILE *out = stdout) const {
-        const auto name = meeting.options().value("family").toString();
+        const auto options = meeting.options();
+        const auto name = options.value("family").toString();
         if (name.isEmpty()) return 2;
-        if (mode == FamilyName)
-            return std::fprintf(out, "%s\n", name.toLatin1().constData()) > 0 && !std::fflush(out) ? 0 : 2;
-        if (mode != Listen || family != name) return 2;
+        const auto address = options.value("relay").toString();
+        if (mode == FamilyName) {
+            // A provisioned relay address is public. Never serialize the
+            // profile, discovery settings or the credentials themselves.
+            auto text = name.toLatin1() + '\n';
+            if (!address.isEmpty()) text += address.toLatin1() + '\n';
+            const auto size = static_cast<size_t>(text.size());
+            return std::fwrite(text.constData(), 1, size, out) == size && !std::fflush(out) ? 0 : 2;
+        }
+        if (!listening() || family != name) return 2;
+        if (mode == ListenRelay &&
+            (relay.isEmpty() || relay != address || !meeting.matches({{"family", family}, {"relay", relay}})))
+            return 2;
         bool invited = false;
         QTimer::singleShot(0, &meeting, [&] {
             meeting.listenForRing([&](bool valid) {

@@ -12,7 +12,7 @@ Window {
         else if (seenFocus) Qt.quit()
     }
 
-    // The answer page can initiate a direct connection. Never start it
+    // The answer page can initiate the approved connection. Never start it
     // behind another window, even when the compositor refuses focus.
     Timer {
         running: !window.seenFocus

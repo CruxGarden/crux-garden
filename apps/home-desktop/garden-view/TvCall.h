@@ -47,8 +47,8 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
     child.setStandardErrorFile(QProcess::nullDevice());
 }
 
-// A display name is the only information the Home process receives. The
-// helper separately checks it against the provisioned endpoint at each step.
+// Only the two display addresses reach Home. The helper checks its
+// independently provisioned grants again before listening and answering.
 inline QString familyName(const QByteArray &line) {
     if (line.isEmpty() || line.size()>260 || !line.endsWith('\n')) return {};
     const auto host=QString::fromLatin1(line.chopped(1));
@@ -59,13 +59,36 @@ inline QString familyName(const QByteArray &line) {
     return host;
 }
 
+struct Destinations {
+    QString family;
+    QString relay;
+};
+
+// Mirror tvRelayPass in the OS helper. Reject the entire record on malformed
+// output so a rejected relay can never silently turn into a direct route.
+inline Destinations destinations(const QByteArray &output) {
+    if (output.size()>526) return {};
+    const auto newline=output.indexOf('\n');
+    if (newline<0) return {};
+    const QString host=familyName(output.left(newline+1));
+    if (host.isEmpty()) return {};
+    if (newline+1==output.size()) return {host,{}};
+    if (!output.endsWith('\n')) return {};
+    const auto relay=QString::fromLatin1(output.mid(newline+1).chopped(1));
+    static const QRegularExpression tls(
+        R"(\Aturns:((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}):([1-9][0-9]{0,4})\z)");
+    const auto match=tls.match(relay);
+    if (!match.hasMatch() || match.captured(1).size()>253 || !match.captured(2).toUShort()) return {};
+    return {host,relay};
+}
+
 // A single opt-in listen. Neither querying the name nor receiving an
 // invitation runs a call window. Dismissal and expiry consume the offer.
 class Listener final : public QObject {
     enum Phase { Off, Reading, Ready, Waiting, Prompt };
     Phase phase=Off;
     QProcess *task=nullptr;
-    QString host;
+    Destinations route;
     QElapsedTimer elapsed;
     qint64 started=0;
     int budget=0, remaining=0;
@@ -80,7 +103,7 @@ class Listener final : public QObject {
     }
     void enter(Phase next,int ms=0) {
         phase=next;
-        if (phase==Off) host.clear();
+        if (phase==Off) route={};
         clock.stop();
         budget=ms;
         remaining=(ms+999)/1000;
@@ -100,8 +123,8 @@ class Listener final : public QObject {
             task=nullptr;
             if (ok && left()>0) {
                 if (phase==Reading) {
-                    host=familyName(child->readAllStandardOutput());
-                    if (!host.isEmpty()) return enter(Ready);
+                    route=destinations(child->readAllStandardOutput());
+                    if (!route.family.isEmpty()) return enter(Ready);
                 } else if (phase==Waiting) {
                     return enter(Prompt,40000);
                 }
@@ -140,23 +163,30 @@ public:
     }
     void inspect() {
         if (phase==Waiting || phase==Prompt || phase==Reading) return;
-        host.clear();
+        route={};
         enter(Reading,5000);
         if (phase==Reading) run({"--family-name"});
     }
-    QString family() const { return host; }
+    QString family() const { return route.family; }
+    QString relay() const { return route.relay; }
     bool waiting() const { return phase==Waiting; }
     bool pending() const { return phase==Prompt; }
     int seconds() const { return remaining; }
-    bool listen(const QString &reviewed) {
-        if (phase!=Ready || reviewed!=host) return false;
+    bool listen(const QString &reviewed,const QString &relay={}) {
+        if (phase!=Ready || reviewed!=route.family || (!relay.isEmpty() && relay!=route.relay)) return false;
+        // Pin this attempt to the chosen route. A direct invitation can
+        // never use even a configured relay, or vice versa.
+        if (relay.isEmpty()) route.relay.clear();
         enter(Waiting,15*60000);
-        if (waiting()) run({"--listen",host});
+        if (waiting()) run(route.relay.isEmpty() ? QStringList{"--listen",route.family} :
+                           QStringList{"--listen-relay",route.family,route.relay});
         return waiting();
     }
-    QString take(const QString &reviewed) {
-        if (!pending() || reviewed!=host) return {};
-        const QString accepted=left()>0 ? host : QString();
+    QStringList take(const QString &reviewed,const QString &relay={}) {
+        if (!pending() || reviewed!=route.family || relay!=route.relay) return {};
+        QStringList accepted;
+        if (left()>0) accepted=relay.isEmpty() ? QStringList{"--answer-direct",reviewed} :
+                                               QStringList{"--answer-relay",reviewed,relay};
         stop();
         return accepted;
     }

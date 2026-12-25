@@ -21,6 +21,8 @@ refuse env CRUX_OS_SESSION=1 "$client" "$2"
 refuse "$client" --family-name
 refuse "$client" --listen home.example
 refuse "$client" --answer-direct home.example
+refuse "$client" --listen-relay home.example turns:relay.example:5349
+refuse "$client" --answer-relay home.example turns:relay.example:5349
 if [[ -x "$bin/crux-tv-call" ]]; then
   if [[ -e /etc/crux-garden || -L /etc/crux-garden ]]; then
     echo 'Run the installed helper checks only inside the unprovisioned Fedora fixture' >&2
@@ -34,6 +36,8 @@ if [[ -x "$bin/crux-tv-call" ]]; then
   refuse "${device[@]}" "$bin/crux-tv-call" --family-name
   refuse "${device[@]}" "$bin/crux-tv-call" --listen home.example
   refuse "${device[@]}" "$bin/crux-tv-call" --answer-direct home.example
+  refuse "${device[@]}" "$bin/crux-tv-call" --listen-relay home.example turns:relay.example:5349
+  refuse "${device[@]}" "$bin/crux-tv-call" --answer-relay home.example turns:relay.example:5349
   refuse "${device[@]}" QTWEBENGINE_DISABLE_SANDBOX=1 "$bin/crux-tv-call"
   refuse "${device[@]}" QTWEBENGINE_CHROMIUM_FLAGS=--use-fake-device-for-media-stream "$bin/crux-tv-call"
 fi

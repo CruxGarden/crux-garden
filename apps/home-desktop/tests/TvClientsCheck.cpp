@@ -134,6 +134,7 @@ int main(int argc,char **argv) {
     if (application.arguments().contains("--child-error")) return 1;
     if (application.arguments().contains("--mock-family")) {
         std::puts("family.example:9443");
+        if (application.arguments().contains("--relay")) std::puts("turns:Relay.example:5349");
         return 0;
     }
     if (!approvals()) return 43;
@@ -141,12 +142,22 @@ int main(int argc,char **argv) {
                           "test/path\n","test..example\n","test name\n","test:12x\n","name@example\n"})
         if (!TvCall::familyName(bad).isEmpty()) return 60;
     const QString host="family.example:9443";
+    const QString relay="turns:Relay.example:5349";
+    const QByteArray prefix=host.toLatin1()+"\n";
+    for (const auto &bad:{"\n","turn:relay.example:3478\n","turns:relay:53\n",
+            "turns:relay.example:0\n","turns:relay.example:65536\n","turns:relay.example:0123\n",
+            "turns:relay.example:12\nextra\n","turns:user@relay.example:12\n","turns:relay.example:12",
+            "turns:relay.example:12?transport=tcp\n","turns:relay.example:12\r\n"}) {
+        const auto invalid=TvCall::destinations(prefix+bad);
+        if (!invalid.family.isEmpty() || !invalid.relay.isEmpty()) return 64;
+    }
     QStringList sent;
-    bool accept=true;
+    bool accept=true,provisioned=false;
     TvCall::Listener listener([]{},[&](QProcess &child,const QStringList &args) {
         sent=args;
-        child.start(QCoreApplication::applicationFilePath(),QStringList{
-            args.first()=="--family-name" ? "--mock-family" : (accept ? "--child-ok" : "--child-error")});
+        QStringList mock{args.first()=="--family-name" ? "--mock-family" : (accept ? "--child-ok" : "--child-error")};
+        if (provisioned) mock.append("--relay");
+        child.start(QCoreApplication::applicationFilePath(),mock);
     });
     auto waitFor=[](auto condition) {
         QElapsedTimer timer;
@@ -160,17 +171,29 @@ int main(int argc,char **argv) {
     auto listen=[&] {
         listener.inspect();
         return sent==QStringList{"--family-name"} && waitFor([&]{ return listener.family()==host; }) &&
-            !listener.listen("other.example") && listener.listen(host) && listener.waiting() &&
+            !listener.listen("other.example") && !listener.listen(host,"turns:other.example:5349") &&
+            listener.listen(host) && listener.waiting() &&
             !listener.listen(host) && sent==QStringList{"--listen",host};
     };
     if (!listen() || !waitFor([&]{ return listener.pending(); }) || listener.seconds()!=40 ||
-        !listener.take("other.example").isEmpty() || listener.take(host)!=host ||
+        !listener.take("other.example").isEmpty() || listener.take(host)!=QStringList{"--answer-direct",host} ||
         !listener.take(host).isEmpty() || listener.pending() || listener.waiting()) return 61;
     if (!listen()) return 62;
     listener.stop(); // The stale process cannot turn a new, failed attempt into a ring.
     accept=false;
     if (!listen() || !waitFor([&]{ return !listener.waiting(); }) || listener.pending() ||
         !listener.family().isEmpty() || !listener.take(host).isEmpty()) return 63;
+    accept=provisioned=true;
+    if (!listen() || !waitFor([&]{ return listener.pending(); }) || !listener.relay().isEmpty() ||
+        !listener.take(host,relay).isEmpty() || listener.take(host)!=QStringList{"--answer-direct",host}) return 65;
+    listener.inspect();
+    if (!waitFor([&]{ return listener.family()==host && listener.relay()==relay; }) ||
+        listener.listen(host,relay.toLower()) || listener.listen("wrong.example",relay) ||
+        !listener.listen(host,relay) || sent!=QStringList{"--listen-relay",host,relay} ||
+        !waitFor([&]{ return listener.pending(); }) || !listener.take(host).isEmpty() ||
+        !listener.take(host,relay.toLower()).isEmpty() || !listener.take("wrong.example",relay).isEmpty() ||
+        listener.take(host,relay)!=QStringList{"--answer-relay",host,relay} ||
+        !listener.take(host,relay).isEmpty() || !listener.relay().isEmpty()) return 66;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

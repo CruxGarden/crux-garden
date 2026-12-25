@@ -93,21 +93,23 @@ int main(int argc, char **argv) {
     // it out of Qt's option parser and Chromium's child process arguments.
     argc = 1;
     argv[1] = nullptr;
-    if (entry.mode == TvEntry::FamilyName || entry.mode == TvEntry::Listen) {
+    if (entry.mode == TvEntry::FamilyName || entry.listening()) {
         // Home may kill a listener on cancellation. Leave no scratch
         // directory behind and never inherit the household profile.
         if (!isolate("/dev/null")) return 2;
         QCoreApplication app(argc, argv);
-        if (entry.mode == TvEntry::Listen &&
+        if (entry.listening() &&
             !QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
             return 2;
         TvMeeting meeting;
         return entry.runHeadless(meeting);
     }
-    if (entry.mode == TvEntry::AnswerDirect &&
-        tvMeetingOptions(QJsonDocument::fromJson(tvProvision("tv-call.json")).object())
-            .value("family").toString() != entry.family)
-        return 2;
+    if (entry.answering()) {
+        const auto config = QJsonDocument::fromJson(tvProvision("tv-call.json")).object();
+        if (tvMeetingOptions(config).value("family").toString() != entry.family ||
+            (entry.mode == TvEntry::AnswerRelay && tvRelayAddress() != entry.relay))
+            return 2;
+    }
 #endif
     QTemporaryDir scratch;
     if (!scratch.isValid() || !isolate(QFile::encodeName(scratch.path())))
@@ -150,7 +152,7 @@ int main(int argc, char **argv) {
         return 2;
     TvExchange exchange;
 #ifdef VISIT_DEVICE
-    if (entry.mode == TvEntry::AnswerDirect && !exchange.authorizeAnswer(entry.family))
+    if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay))
         return 2;
 #endif
 #endif

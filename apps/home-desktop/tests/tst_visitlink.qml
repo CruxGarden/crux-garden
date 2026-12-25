@@ -24,14 +24,17 @@ Item {
         property int cancels:0
         property int successes:0
         property string familyHost:""
+        property string familyRelay:""
+        property string answeredVia:""
         property bool listening:false
         property bool invited:false
         property int ringSeconds:0
         property int rings:0
         property int answers:0
         function checkFamily() {}
-        function waitForCall(host) {
-            if (!host || host!==familyHost) return false
+        function waitForCall(host,relay) {
+            if (!host || host!==familyHost || (relay && relay!==familyRelay)) return false
+            familyRelay=relay
             ringSeconds=900
             listening=true
             return true
@@ -47,8 +50,9 @@ Item {
             ringSeconds=40
             invited=true
         }
-        function answerDirect(host) {
-            if (!invited || !host || host!==familyHost) return false
+        function answerCall(host,relay) {
+            if (!invited || !host || host!==familyHost || relay!==familyRelay) return false
+            answeredVia=relay
             stopWaiting()
             ++answers
             return callFromTV()
@@ -123,6 +127,7 @@ Item {
             service.stopWaiting()
             service.rings=service.answers=0
             service.familyHost=""
+            service.familyRelay=service.answeredVia=""
             service.canCall=service.tvCalling=false
             service.launches=0
             service.writeFailure=false
@@ -168,7 +173,7 @@ Item {
             compare(item("Code").text,"")
             tryCompare(source,"activeFocus",true,500)
         }
-        function listen() {
+        function listen(useRelay=false) {
             service.familyHost="family.example:8443"
             service.canCall=true
             show()
@@ -178,10 +183,61 @@ Item {
             for (let n=0;n<3;n++) keyClick(Qt.Key_Down)
             focused("Wait")
             compare(item("Wait").text,"Wait for a call")
+            compare(item("WaitRelay").visible,!!service.familyRelay)
+            if (useRelay) {
+                verify(item("Status").Accessible.name.includes(service.familyRelay))
+                keyClick(Qt.Key_Down)
+                focused("WaitRelay")
+                compare(item("WaitRelay").text,"Wait via relay")
+            }
             keyClick(Qt.Key_Return)
             tryCompare(panel,"visible",false)
             verify(service.listening)
             compare(service.launches,0)
+        }
+        function test_relay_data() {
+            return ["direct","join","dismiss","changed","stop"].map(tag=>({tag,result:tag}))
+        }
+        function test_relay(data) {
+            const address="turns:Relay.example:5349"
+            const direct=data.result==="direct"
+            service.familyRelay=address
+            listen(!direct)
+            compare(service.familyRelay,direct ? "" : address)
+            show()
+            compare(item("Status").Accessible.name.includes(address),!direct)
+            verify(!item("WaitRelay").visible)
+            if (data.result==="stop") {
+                for (let i=0;i<3;i++) keyClick(Qt.Key_Down)
+                focused("Wait")
+                keyClick(Qt.Key_Return)
+                verify(!service.listening)
+                service.invite()
+                compare(service.rings,0)
+                return
+            }
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            panel.allowPrompt=true
+            service.invite()
+            tryCompare(panel,"opened",true)
+            focused("Dismiss")
+            verify(item("Status").Accessible.name.includes(service.familyHost))
+            compare(item("Status").Accessible.name.includes(address),!direct)
+            compare(item("Join").text,direct ? "Join direct" : "Join via relay")
+            verify(!item("WaitRelay").visible)
+            if (data.result!=="dismiss") {
+                keyClick(Qt.Key_Down)
+                focused("Join")
+                if (data.result==="changed") service.familyRelay=address.toLowerCase()
+            }
+            keyClick(Qt.Key_Return)
+            const joined=direct || data.result==="join"
+            compare(service.launches,joined ? 1 : 0)
+            compare(service.answeredVia,data.result==="join" ? address : "")
+            verify(!service.invited)
+            compare(service.rings,1)
+            if (joined) service.finishCall(true)
         }
         function test_stopWaiting() {
             listen()

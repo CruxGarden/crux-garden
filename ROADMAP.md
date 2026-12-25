@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-**December 25 · [Ring at Home](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** A viewer on the OS branch can receive one invitation while browsing Home for 15 minutes. The other TV chooses **Another home → Direct → Ring at Home**. The receiver can dismiss or join directly within 40 seconds. Compare digits before starting the call and approve devices independently. This requires the preconfigured family meeting service. It does not add an always-on listener, saved callers, groups or automatic relay selection. Physical TVs and separate networks still need a trial.
+**December 25 · [TV invitations through a family relay](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS branch, two configured TVs can meet directly or use a family relay if direct calls fail. A viewer chooses **Wait via relay** for one invitation while browsing Home for 15 minutes. The caller selects **Another home → Family relay → Ring at Home**. Only the same route can ring. The viewer can dismiss or join within 40 seconds. Both still compare digits and approve devices. Public downloads predate this change. Saved callers, groups without a computer and a trial between real households remain open.
 
 **December 25 · [Call from TV](apps/home-desktop/README.md#call-from-tv).** The device branch now supports a one-to-one call from both remotes with no personal computer open. Use a short join code on one local network. Across networks a family operator must first configure [private introductions](os/poc/visit/README.md#another-home). Each TV chooses its route and approves its own devices. Both screens must confirm the visit before exchanging audio or video. Saved contacts and groups on the TV alone remain open. The public downloads still predate this change.
 
@@ -1956,6 +1956,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Ring through the selected route](docs/adr/0114-garden-visits.md).** A dedicated pass on both TVs lets viewers choose an explicitly relayed call even when a direct route fails. The introduction service handles the invitation. A mismatched listener stays silent. In isolated tests each TV used only the chosen relay for the call. Next, simplify owner setup and verify a saved contact from a TV without revealing a private profile. Exercise internet calls with physical remotes and cameras before calling this ready.
 
 **December 25 · [One invitation from Home](os/poc/visit/README.md#another-home).** A fresh family invitation can reach an opted-in TV outside the visit panel. Tests cover cancellation, expiry, replay, changed configuration and a direct call after approval. Continue with privately approved saved contacts, setup from the couch and TV groups. Preserve individual device consent and an explicit choice of route. Keep the real hardware acceptance checks open.
 

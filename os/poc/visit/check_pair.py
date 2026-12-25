@@ -74,11 +74,13 @@ class TV:
 
 
 def run(a, b):
+    for tv in (a, b):
+        tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
+        if tv.state['captures'] or tv.review or tv.approvals:
+            raise RuntimeError('Unexpected capture during relay startup')
     a.press('Host a visit')
     a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
     b.press('Join a visit')
-    for tv in (a, b):
-        tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket')
     code = a.state['code']
     for i, digit in enumerate(code):
         b.press(digit)

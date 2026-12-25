@@ -34,7 +34,7 @@ class TvExchange final : private QTcpServer {
     enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
                  FamilyConnecting, FamilyAnswering };
     TvMeeting meeting;
-    QString authorizedFamily;
+    QString authorizedFamily, authorizedRelay;
     bool discovery = false;
     bool relayOnly = false;
     State state = Idle;
@@ -132,6 +132,7 @@ class TvExchange final : private QTcpServer {
         state = Idle;
         meeting.cancel();
         authorizedFamily.clear();
+        authorizedRelay.clear();
         discovery = false;
         relayOnly = false;
         timer.stop();
@@ -345,13 +346,17 @@ class TvExchange final : private QTcpServer {
         if (state != Idle) return respond(s, 409);
         if (action == "options" && data.size() == 1) {
             const auto host = std::exchange(authorizedFamily, QString());
+            const auto relay = std::exchange(authorizedRelay, QString());
             auto options = meeting.options(!host.isEmpty());
-            if (!host.isEmpty() && options.value("family").toString() == host)
-                options.insert("answerDirect", true);
+            if (!host.isEmpty() && options.value("family").toString() == host) {
+                if (relay.isEmpty()) options.insert("answerDirect", true);
+                else if (options.value("relay").toString() == relay) options.insert("answerRelay", relay);
+            }
             return respond(s, 200, options);
         }
         if (action == "ring") {
-            if (data.size() != 2 || !meeting.matches(data)) return respond(s, 403);
+            if (data.size() != (data.contains("relay") ? 3 : 2) || !meeting.matches(data))
+                return respond(s, 403);
             state = FamilyConnecting;
             expiry = QDeadlineTimer(45000, Qt::PreciseTimer);
             until = QDateTime::currentMSecsSinceEpoch() + 45000;
@@ -420,13 +425,16 @@ public:
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
     ~TvExchange() override { reset(); }
-    // The native helper alone can authorize a direct answer. The browser
-    // may read this hint but cannot set it or name another family.
-    bool authorizeAnswer(const QString &host) {
+    // Only the native helper can authorize an answer on the selected route.
+    // The browser receives a single hint, never the underlying grant.
+    bool authorizeAnswer(const QString &host, const QString &relay = {}) {
         authorizedFamily.clear();
+        authorizedRelay.clear();
         if (state != Idle || host.isEmpty() || meeting.options().value("family").toString() != host)
             return false;
+        if (!relay.isEmpty() && !meeting.matches({{"family", host}, {"relay", relay}})) return false;
         authorizedFamily = host;
+        authorizedRelay = relay;
         return true;
     }
     // Called by the local static server after headers arrive. Partial POSTs

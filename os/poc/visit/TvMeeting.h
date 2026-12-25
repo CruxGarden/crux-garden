@@ -51,7 +51,7 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config) {
 class TvMeeting final : public QObject {
     struct Profile {
         QString origin, family, discovery, relay;
-        QByteArray token;
+        QByteArray token, relayRevision;
     };
     Profile profile;
     QNetworkAccessManager http;
@@ -71,14 +71,15 @@ class TvMeeting final : public QObject {
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         // No owner file in the standalone loopback test.
         const auto args = QCoreApplication::arguments();
-        if (args.size() != 3 || (args.at(1) != "--serve" && args.at(1) != "--listen" && args.at(1) != "--answer") ||
-            !args.at(2).toUShort()) return {};
+        const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay"};
+        if (args.size() != 3 || !modes.contains(args.at(1)) || !args.at(2).toUShort()) return {};
         p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
         p.origin = "http://" + p.family;
         p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
         if (!QRegularExpression(R"(\A[a-zA-Z0-9_-]{43,128}\z)").match(QString::fromLatin1(p.token)).hasMatch())
             return {};
         p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
+        p.relayRevision = qgetenv("CG_TV_TEST_RELAY_REVISION");
 #else
         const auto bytes = tvProvision("tv-call.json");
         const auto config = QJsonDocument::fromJson(bytes).object();
@@ -88,7 +89,12 @@ class TvMeeting final : public QObject {
         p.token = config.value("token").toString().toLatin1();
         p.family = options.value("family").toString();
         p.discovery = options.value("discovery").toString();
-        p.relay = tvRelayAddress();
+        const auto pass = tvRelayPass();
+        p.relay = pass.value("address").toString();
+        // This digest stays local. Each TV has a separate grant, and replacing
+        // it at the same address must also cancel a pending relay invitation.
+        p.relayRevision = QCryptographicHash::hash(QJsonDocument(pass).toJson(QJsonDocument::Compact),
+                                                  QCryptographicHash::Sha256);
 #endif
         return p;
     }
@@ -96,14 +102,16 @@ class TvMeeting final : public QObject {
         const auto next = load();
         return !profile.token.isEmpty() && profile.token == next.token &&
                profile.origin == next.origin && profile.discovery == next.discovery &&
-               (!relayOnly || profile.relay == next.relay);
+               (!relayOnly || (!profile.relay.isEmpty() && profile.relay == next.relay &&
+                               profile.relayRevision == next.relayRevision));
     }
     // Existing /v1/meet exchanges one bounded value each way. Neither the
     // service nor an old HTTP reply can choose the next address or phase.
     void post(int side, const QByteArray &phase, const QByteArray &data, Callback done,
               bool listening = false) {
         if (pending || !current()) return done(std::nullopt);
-        const QByteArray mode = ringDone ? "notify/" : relayOnly ? "relay/" : "direct/";
+        QByteArray mode = relayOnly ? "relay/" : "direct/";
+        if (ringDone) mode = relayOnly ? "notify-relay/" + profile.relay.toUtf8() + "/" : "notify/";
         const auto room = QCryptographicHash::hash("crux-tv-pair-1/" + mode + phase + "/" + profile.token +
                                                   "/" + attempt, QCryptographicHash::Sha256).toHex();
         const auto body = QJsonDocument(QJsonObject{{"room", QString::fromLatin1(room)}, {"side", side},
@@ -215,7 +223,10 @@ public:
     QJsonObject options(bool retainProfile = false) {
         if (ringDone || pending) return {};
         if (retainProfile && !current()) return {};
-        if (!retainProfile) profile = load();
+        if (!retainProfile) {
+            profile = load();
+            relayOnly = false;
+        }
         if (profile.token.isEmpty()) return {};
         QJsonObject result{{"family", profile.family}};
         if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);

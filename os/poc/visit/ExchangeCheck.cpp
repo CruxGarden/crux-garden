@@ -68,9 +68,21 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
         qFatal("Qt OpenSSL backend required");
-    if (app.arguments().contains("--listen")) {
+    const auto mode = app.arguments().value(1);
+    const auto family = "127.0.0.1:" + app.arguments().value(2);
+    const bool viaRelay = mode == "--listen-relay" || mode == "--answer-relay";
+    const auto relay = viaRelay ? QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS")) : QString();
+    if (viaRelay && relay.isEmpty()) return 2;
+    const auto revokeRelay = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_RELAY_MS");
+    if (revokeRelay > 0)
+        QTimer::singleShot(revokeRelay, &app, [] { qunsetenv("CG_TV_TEST_RELAY_ADDRESS"); });
+    const auto replaceRelay = qEnvironmentVariableIntValue("CG_TV_TEST_REPLACE_RELAY_MS");
+    if (replaceRelay > 0)
+        QTimer::singleShot(replaceRelay, &app, [] { qputenv("CG_TV_TEST_RELAY_REVISION", "replaced"); });
+    if (mode == "--listen" || mode == "--listen-relay") {
         TvMeeting listener;
-        if (listener.options().isEmpty()) return 2;
+        if (listener.options().value("family").toString() != family) return 2;
+        if (viaRelay && !listener.matches({{"family", family}, {"relay", relay}})) return 2;
         const auto revoke = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_MS");
         if (revoke > 0)
             QTimer::singleShot(revoke, &listener, [] { qunsetenv("CG_TV_TEST_MEETING_TOKEN"); });
@@ -84,9 +96,9 @@ int main(int argc, char **argv) {
         return app.exec();
     }
     Fixture a;
-    const bool answerMode = app.arguments().contains("--answer");
-    if (answerMode || app.arguments().contains("--serve")) {
-        if (answerMode && !a.exchange.authorizeAnswer("127.0.0.1:" + app.arguments().value(2))) return 2;
+    const bool answerMode = mode == "--answer" || mode == "--answer-relay";
+    if (answerMode || mode == "--serve") {
+        if (answerMode && !a.exchange.authorizeAnswer(family, relay)) return 2;
         puts(a.host.constData());
         fflush(stdout);
         return app.exec();

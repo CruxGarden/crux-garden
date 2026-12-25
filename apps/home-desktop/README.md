@@ -64,14 +64,19 @@ This mode has no access to your private conversations or files. Closing the visi
 
 ### Receive a visit while browsing Home
 
-On two TVs with [family setup](../../os/poc/visit/README.md#another-home), you can leave the call screen and wait for one invitation.
+After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If your networks block direct calls and both TVs have a family relay pass, you can use that relay instead.
 
-1. **Receiving TV** — Open **Apps → Visit family → Wait for a call**. Check the family server name. You can browse Home for up to 15 minutes. Choose **Stop waiting** in Visit family to cancel early.
-2. **Calling TV** — Open **Apps → Visit family → Call from TV → Another home**. Keep **Direct** selected and choose **Ring at Home**. An invitation can reach a waiting TV without anyone turning on a microphone or camera.
-3. **Receiving TV** — When **Incoming visit** appears, choose **Join direct** within 40 seconds. **Dismiss** is selected initially. Home can defer the prompt while another activity has focus. If time runs out, start again.
-4. Compare all eight digits with the other person over a separate trusted channel. If they match, confirm on both screens. Either TV can now start an audio or video call. Each viewer still chooses what to share.
+| Route | Receiving TV under **Apps → Visit family** | Calling TV under **Apps → Visit family → Call from TV → Another home** |
+| --- | --- | --- |
+| Direct | Wait for a call | Direct → Ring at Home |
+| Family relay | Wait via relay | Family relay → Ring at Home |
 
-The invitation ends after one use. To try address lookup or a family relay, open **Another home** on both TVs and choose the same route manually. There is no automatic fallback.
+1. On the receiving TV, check the server name before waiting. For relay calls, check that both TVs show the same relay address. You can browse Home for 15 minutes or choose **Stop waiting** to cancel early.
+2. Ring from the calling TV. If the routes differ, the TVs won't meet. Neither TV switches routes automatically.
+3. When **Incoming visit** appears, choose **Join direct** or **Join via relay** within 40 seconds. **Dismiss** is selected initially. Another activity can delay the prompt. If time runs out, start a fresh wait.
+4. Check all eight digits with the other person over a separate trusted channel. Confirm on both screens only if they match. Either TV can now start an audio or video call. Each viewer still chooses what to share.
+
+Each wait accepts one invitation. For **Address lookup**, open **Another home** on both TVs and use the planned visit steps above.
 
 ### Focus on a call
 

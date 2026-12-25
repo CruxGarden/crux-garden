@@ -2,6 +2,7 @@
 // loopback. Give the two screens a common example subnet for code entry.
 (() => {
   const exchange = window.fetch.bind(window);
+  let ticket = false;
   window.fetch = async (url, options) => {
     if (url !== '/exchange') throw Error('Unexpected request');
     const request = JSON.parse(options.body);
@@ -12,16 +13,17 @@
     const response = await exchange(url, { ...options, body: JSON.stringify(request) });
     if (!response.ok) return response;
     const data = await response.json();
+    if (request.action === 'options') {
+      // Home can approve Answer before this window exists. Exercise Qt's
+      // native dialog on startup without a click or a real relay pass.
+      const address = 'turns:relay.example:5349';
+      const take = () => window.prompt('TV family relay', address);
+      ticket = !document.hidden && !window.prompt('Unrelated', address) &&
+        JSON.parse(take() || '{}').fixture === true && !take();
+    }
     if (data.address === '127.0.0.1') data.address = '192.168.1.20';
     return new Response(JSON.stringify(data));
   };
-  let ticket = false;
-  document.addEventListener('click', () => {
-    const address = 'turns:relay.example:5349';
-    const take = () => window.prompt('TV family relay', address);
-    ticket = !window.prompt('Unrelated', address) &&
-      JSON.parse(take() || '{}').fixture === true && !take();
-  }, { capture: true, once: true });
   const tracks = [];
   let captures = 0;
   const devices = navigator.mediaDevices;
