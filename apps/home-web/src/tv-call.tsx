@@ -434,7 +434,9 @@ function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
-  const [groupProfile, setGroup] = useState<Family & { seat: number }>();
+  const [groupProfile, setGroup] = useState<
+    Family & { seat: number; incoming?: Route }
+  >();
   const [route, choose] = useState<Route>('direct');
   const [notice, report] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -454,17 +456,43 @@ function TVCall() {
         const { family, discovery, relay } = options;
         if (typeof family === 'string' && family) {
           if (options.groupSeat !== undefined) {
+            const seat = options.groupSeat;
+            const fields = Object.keys(options);
             if (
-              [0, 1, 2].includes(options.groupSeat) &&
-              Object.keys(options).every((k) =>
-                ['family', 'groupSeat', 'discovery', 'relay'].includes(k),
-              ) &&
-              (discovery === undefined ||
-                (typeof discovery === 'string' && discovery.length > 0)) &&
-              (relay === undefined ||
-                (typeof relay === 'string' && relay.length > 0))
+              ![0, 1, 2].includes(seat) ||
+              fields.some(
+                (k) =>
+                  ![
+                    'family',
+                    'groupSeat',
+                    'discovery',
+                    'relay',
+                    'answerDirect',
+                    'answerDiscovery',
+                    'answerRelay',
+                  ].includes(k),
+              ) ||
+              (discovery !== undefined &&
+                (!discovery || typeof discovery !== 'string')) ||
+              (relay !== undefined && (!relay || typeof relay !== 'string'))
             )
-              setGroup({ family, discovery, relay, seat: options.groupSeat });
+              throw Error();
+            if (fields.some((k) => k.startsWith('answer'))) {
+              const approved = approvedAnswer(options);
+              if (seat === 0 || !approved || document.hidden) throw Error();
+              // Show the people and fixed route again before starting WebRTC.
+              setGroup({
+                ...approved,
+                seat,
+                incoming: approved.relay
+                  ? 'relay'
+                  : approved.discovery
+                    ? 'lookup'
+                    : 'direct',
+              });
+              return show({ state: 'group' });
+            }
+            setGroup({ family, discovery, relay, seat });
             return show({ state: 'start' });
           }
           if (options.paired !== undefined && options.paired !== true)

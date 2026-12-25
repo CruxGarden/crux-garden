@@ -147,6 +147,8 @@ int main(int argc,char **argv) {
         if (std::puts("family.example:9443")==EOF) return 2;
         if (application.arguments().contains("--relay") && std::puts("turns:Relay.example:5349")==EOF) return 2;
         if (application.arguments().contains("--lookup") && std::puts("stun:family.example:3478")==EOF) return 2;
+        if (application.arguments().contains("--guest") &&
+            std::puts(("group:"+application.arguments().last()+":"+QString(64,'a')).toLatin1().constData())==EOF) return 2;
         return std::fflush(stdout)==0 ? 0 : 2;
     }
     if (!approvals()) return 43;
@@ -170,6 +172,12 @@ int main(int argc,char **argv) {
         const auto invalid=TvCall::destinations(prefix+bad);
         if (!invalid.family.isEmpty() || !invalid.relay.isEmpty() || !invalid.lookup.isEmpty()) return 64;
     }
+    const QByteArray digest(64,'a');
+    for (const QByteArray &bad:{"group:1:"+digest, "group:2:"+digest.chopped(1), "group:3:"+digest.toUpper(),
+                                "group:2:"+digest+"\ngroup:3:"+digest, "group:2:"+digest+"\n"+lookup.toLatin1()}) {
+        if (!TvCall::destinations(prefix+bad+"\n").family.isEmpty()) return 70;
+    }
+    int seat=0;
     QStringList sent;
     bool accept=true,provisioned=false,discovery=false;
     TvCall::Listener listener([]{},[&](QProcess &child,const QStringList &args) {
@@ -177,6 +185,7 @@ int main(int argc,char **argv) {
         QStringList mock{args.first()=="--family-name" ? "--mock-family" : (accept ? "--child-ok" : "--child-error")};
         if (provisioned) mock.append("--relay");
         if (discovery) mock.append("--lookup");
+        if (seat) mock << "--guest" << QString::number(seat);
         child.start(QCoreApplication::applicationFilePath(),mock);
     });
     auto waitFor=[](auto condition) {
@@ -237,6 +246,36 @@ int main(int argc,char **argv) {
     if (!waitFor([&]{ return listener.lookup()==lookup; }) || !listener.listen(host,lookup) ||
         !waitFor([&]{ return !listener.waiting(); }) || sent!=QStringList{"--listen-lookup",host,lookup} ||
         listener.pending() || !listener.family().isEmpty() || listener.listen(host,relay) || listener.listen(host)) return 69;
+    // Both guests must carry the public tag and only the chosen route
+    // through waiting, the incoming prompt and one foreground acceptance.
+    accept=true;
+    for (int guest:{2,3}) {
+        seat=guest;
+        const auto tag="group:"+QString::number(guest)+":"+QString::fromLatin1(digest);
+        for (const auto &endpoint:{QString{},lookup,relay}) {
+            const bool direct=endpoint.isEmpty(), via=endpoint==relay;
+            provisioned=discovery=!direct;
+            QStringList args{direct ? "--listen" : via ? "--listen-relay" : "--listen-lookup",host};
+            if (!direct) args.append(endpoint);
+            args.append(tag);
+            listener.inspect();
+            if (!waitFor([&]{return listener.family()==host && listener.groupSeat()==guest;}) ||
+                !listener.listen(host,endpoint) || sent!=args || listener.groupSeat()!=guest ||
+                !waitFor([&]{return listener.pending();}) || listener.groupSeat()!=guest ||
+                !listener.take(host,via ? lookup : relay).isEmpty()) return 71;
+            args[0]=direct ? "--answer-direct" : via ? "--answer-relay" : "--answer-lookup";
+            if (listener.take(host,endpoint)!=args || listener.groupSeat()!=0 ||
+                !listener.take(host,endpoint).isEmpty()) return 72;
+        }
+    }
+    listener.inspect();
+    if (!waitFor([&]{return listener.groupSeat()==3;}) || !listener.listen(host,lookup)) return 73;
+    listener.stop();
+    if (!waitFor([&]{
+        for (auto child:listener.findChildren<QProcess *>())
+            if (child->state()!=QProcess::NotRunning) return false;
+        return true;
+    }) || listener.groupSeat()!=0 || listener.pending() || !listener.take(host,lookup).isEmpty()) return 74;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

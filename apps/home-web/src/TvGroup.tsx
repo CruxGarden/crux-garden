@@ -8,6 +8,7 @@ import { Playback } from './PeerCall';
 type Display = { seat: number; stream: MediaStream };
 type View =
   | 'review'
+  | 'ringing'
   | 'connecting'
   | 'choose'
   | 'waiting'
@@ -27,11 +28,16 @@ type Member = {
 type Post = (
   body: object,
   signal?: AbortSignal,
-) => Promise<{ code?: unknown; verifiedPair?: unknown }>;
+) => Promise<{
+  code?: unknown;
+  verifiedPair?: unknown;
+  verifiedGroup?: unknown;
+}>;
 
 function room(
   seat: number,
   selected: Family,
+  ring: boolean,
   post: Post,
   change: (phase: View, reason?: string) => void,
   play: (tiles: Display[]) => void,
@@ -40,11 +46,11 @@ function room(
   const { signal } = control;
   const members: Member[] = [];
   const nonce = crypto.randomUUID();
-  const relay = takeRelay(selected.relay);
+  let relay: RTCIceServer | undefined;
   let session = '',
     mode: Mode | undefined,
     local: MediaStream | undefined;
-  let state: View = 'connecting';
+  let state: View = ring ? 'ringing' : 'connecting';
   const timer = window.setTimeout(
     () => leave('The three TVs didn’t meet in time. Start again together.'),
     120000,
@@ -66,6 +72,10 @@ function room(
     change('ended', reason);
   }
   function fail() {
+    if (state === 'ringing')
+      return leave(
+        'Both TVs need to be waiting on the same connection. Check with your family and try again.',
+      );
     if (state === 'connecting' && selected.relay)
       return leave(
         'Couldn’t reach all three TVs. Check that everyone chose the same family relay and has a valid pass.',
@@ -201,6 +211,22 @@ function room(
     await linked;
   }
   async function connect() {
+    if (ring) {
+      if (seat !== 0) throw Error();
+      // Wait for both authenticated receipts before contacting the address
+      // helper, taking a relay pass, or preparing either peer connection.
+      const result = await post({ action: 'group-ring', ...selected }, signal);
+      if (result.verifiedGroup !== true || signal.aborted || document.hidden)
+        throw Error();
+      phase('connecting');
+    }
+    try {
+      relay = takeRelay(selected.relay);
+    } catch {
+      return leave(
+        'The family relay pass is missing or expired. Ask the owner for a new pass.',
+      );
+    }
     for (const other of [0, 1, 2]) {
       if (other !== seat) await connectOne(other);
       if (signal.aborted) return;
@@ -301,14 +327,17 @@ function room(
 
 export function TvGroup({
   seat,
+  incoming,
   post,
   ...options
 }: Family & {
   seat: number;
+  incoming?: Route;
   post: Post;
 }) {
   const { family, relay, discovery } = options;
-  const [route, choose] = useState<Route>('direct');
+  const [route, choose] = useState<Route>(incoming ?? 'direct');
+  const [inviting, markInviting] = useState(false);
   const [phase, setPhase] = useState<View>('review');
   const [reason, setReason] = useState('');
   const [tiles, play] = useState<Display[]>([]);
@@ -316,9 +345,10 @@ export function TvGroup({
   const [camera, video] = useState(false);
   const call = useRef<ReturnType<typeof room> | null>(null);
   const panel = useRef<HTMLDivElement>(null);
-  function start() {
+  function start(ring = false) {
     if (call.current || document.hidden) return;
-    setPhase('connecting');
+    markInviting(ring);
+    setPhase(ring ? 'ringing' : 'connecting');
     try {
       if ((route === 'lookup' && !discovery) || (route === 'relay' && !relay))
         throw Error();
@@ -329,6 +359,7 @@ export function TvGroup({
           ...(route === 'lookup' && { discovery }),
           ...(route === 'relay' && { relay }),
         },
+        ring,
         post,
         (next, message) => {
           setPhase(next);
@@ -339,13 +370,20 @@ export function TvGroup({
     } catch {
       setPhase('ended');
       setReason(
-        route === 'relay'
-          ? 'The family relay pass is missing or expired. Ask the owner for a new pass.'
-          : 'Couldn’t use this connection. Check your setup and start a new visit.',
+        'Couldn’t use this connection. Check your setup and start a new visit.',
       );
     }
   }
   useLayoutEffect(() => () => call.current?.close(), []);
+  useLayoutEffect(() => {
+    if (!incoming || phase !== 'review') return;
+    const expire = window.setTimeout(() => {
+      if (call.current) return;
+      setReason('This invitation expired. Ask TV 1 to ring again.');
+      setPhase('ended');
+    }, 40000);
+    return () => window.clearTimeout(expire);
+  }, [incoming, phase]);
   useLayoutEffect(() => {
     const dialog = panel.current?.closest('dialog');
     dialog
@@ -365,7 +403,7 @@ export function TvGroup({
           <p>
             <bdi>{family}</bdi> introduces the three TVs and sees your address.
           </p>
-          {(discovery || relay) && (
+          {!incoming && (discovery || relay) && (
             <RoutePicker options={options} route={route} choose={choose} />
           )}
           <p role="status">
@@ -384,13 +422,33 @@ export function TvGroup({
             )}
           </p>
           <p>
-            Choose the same connection on all three TVs. Leaving ends the call
-            for everyone.
+            {incoming
+              ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
+              : seat === 0
+                ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
+                : 'Choose the same connection on all three TVs.'}{' '}
+            Leaving ends the call for everyone.
           </p>
-          <button onClick={start}>Start together</button>
+          <div className="visit-choices">
+            {seat === 0 && (
+              <button onClick={() => start(true)}>Ring both TVs</button>
+            )}
+            <button onClick={() => start()}>Start together</button>
+          </div>
         </>
       )}
-      {phase === 'connecting' && <p role="status">Checking all three TVs…</p>}
+      {phase === 'ringing' && (
+        <p role="status">
+          Ringing TVs 2 and 3… Your microphone and camera are off.
+        </p>
+      )}
+      {phase === 'connecting' && (
+        <p role="status">
+          {inviting
+            ? 'Both invitations delivered. Waiting for everyone to join…'
+            : 'Checking all three TVs…'}
+        </p>
+      )}
       {phase === 'choose' && (
         <>
           <p>

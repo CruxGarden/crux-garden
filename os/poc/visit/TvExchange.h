@@ -364,31 +364,35 @@ class TvExchange final : private QTcpServer {
         }
         if (state != Idle) return respond(s, 409);
         if (action == "options" && data.size() == 1) {
-            if (meeting.inGroup()) return respond(s, 409);
+            if (meeting.inGroup() && authorizedAnswer.isEmpty()) return respond(s, 409);
             const auto answer = std::exchange(authorizedAnswer, QJsonObject());
             auto options = meeting.options(!answer.isEmpty());
-            if (!options.isEmpty() && !answer.isEmpty() && meeting.matches(answer)) {
+            if (!options.isEmpty() && !answer.isEmpty() && (meeting.inGroup() || meeting.matches(answer))) {
                 if (answer.contains("discovery")) options.insert("answerDiscovery", answer.value("discovery"));
                 else if (answer.contains("relay")) options.insert("answerRelay", answer.value("relay"));
                 else options.insert("answerDirect", true);
             }
             return respond(s, 200, options);
         }
-        if (action == "ring") {
+        if (action == "ring" || action == "group-ring") {
+            const bool group = action == "group-ring";
             if (data.size() != 2 + int(data.contains("discovery") || data.contains("relay")) ||
-                !meeting.matches(data))
+                !(group ? meeting.prepareGroupRing(data) : meeting.matches(data)))
                 return respond(s, 403);
             state = FamilyConnecting;
             expiry = QDeadlineTimer(45000, Qt::PreciseTimer);
             until = QDateTime::currentMSecsSinceEpoch() + 45000;
             awaitReply(s);
             arm(45000);
-            meeting.ring([this](bool matched) {
-                if (expired()) return reset();
+            auto done = [this, group](bool matched) {
+                if (expired() || (group && !matched)) return reset();
                 timer.stop();
                 state = Idle;
-                finish(matched ? 200 : 409);
-            });
+                if (group) finish(200, {{"verifiedGroup", true}});
+                else finish(matched ? 200 : 409);
+            };
+            if (group) meeting.ringGroup(done);
+            else meeting.ring(done);
             return;
         }
         if (action == "local" && data.size() == 1) {
@@ -450,13 +454,14 @@ public:
     ~TvExchange() override { reset(); }
     // Only the native helper can authorize an answer on the selected route.
     // The browser receives a single hint, never the underlying grant.
-    bool authorizeAnswer(const QString &host, const QString &relay = {}, const QString &discovery = {}) {
+    bool authorizeAnswer(const QString &host, const QString &relay = {}, const QString &discovery = {},
+                         const QString &groupTag = {}) {
         authorizedAnswer = {};
         if (state != Idle || host.isEmpty() || meeting.options().isEmpty()) return false;
         QJsonObject route{{"family", host}};
         if (!relay.isEmpty()) route.insert("relay", relay);
         if (!discovery.isEmpty()) route.insert("discovery", discovery);
-        if (!meeting.matches(route)) return false;
+        if (groupTag.isEmpty() ? !meeting.matches(route) : !meeting.approveGroup(route, groupTag)) return false;
         authorizedAnswer = route;
         return true;
     }

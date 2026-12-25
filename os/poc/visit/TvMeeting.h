@@ -56,7 +56,13 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
     return result;
 }
 
-// A dedicated family meeting service exchanges one pair at a time.
+inline QString tvGroupTag(const QJsonObject &config) {
+    TvPair keys;
+    if (tvMeetingOptions(config, &keys).isEmpty()) return {};
+    return keys.groupTag();
+}
+
+// The family service handles only pairwise signaling, even for a group.
 // The browser can select only the provisioned endpoint. It never gets the
 // bearer token, supplies a URL, or asks the service to carry audio or video.
 class TvMeeting final : public QObject {
@@ -81,6 +87,13 @@ class TvMeeting final : public QObject {
     bool groupLocked = false;
     int groupPeer = -1;
     int groupRound = 0;
+    bool groupRoutePinned = false;
+    // Seat 0 uses two independent signed challenges. The two short-lived
+    // children have distinct nonces, HTTP requests and cancellation timers.
+    TvMeeting *organizer = nullptr;
+    TvMeeting *guests[2]{};
+    std::function<void(bool)> invitationDone;
+    int prepared = 0, receipts = 0, delivered = 0;
 
     static Profile load() {
         Profile p;
@@ -88,7 +101,9 @@ class TvMeeting final : public QObject {
         // No owner file in the standalone loopback test.
         const auto args = QCoreApplication::arguments();
         const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay",
-                                "--listen-lookup", "--answer-lookup"};
+                                "--listen-lookup", "--answer-lookup", "--listen-group", "--answer-group",
+                                "--listen-group-lookup", "--answer-group-lookup",
+                                "--listen-group-relay", "--answer-group-relay"};
         const auto port = args.size() == 3 && modes.contains(args.at(1))
             ? args.at(2).toUShort()
             : args.size() == 2 && args.at(1).startsWith('/') ? qgetenv("CG_TV_TEST_GROUP_PORT").toUShort() : 0;
@@ -141,8 +156,14 @@ class TvMeeting final : public QObject {
         }
         return Direct;
     }
-    bool current() const {
-        const auto next = load();
+    bool pinInvitation(const QJsonObject &data) {
+        if (!groupLocked || groupRoutePinned || groupRound || groupPeer >= 0) return false;
+        route = selectedRoute(data);
+        groupRoutePinned = current();
+        return groupRoutePinned;
+    }
+    bool current() const { return currentProfile(load()); }
+    bool currentProfile(const Profile &next) const {
         return route != Invalid && !profile.token.isEmpty() && profile.token == next.token &&
                profile.origin == next.origin && profile.discovery == next.discovery &&
                profile.pair.sameKeys(next.pair) &&
@@ -168,7 +189,7 @@ class TvMeeting final : public QObject {
             if (route == Relay && !ringDone) mode += profile.relay.toUtf8() + "/";
             prefix = "crux-tv-auth-1/" + profile.family.toUtf8() + "/";
             if (groupLocked) {
-                if (groupPeer < 0 || ringDone) return done(std::nullopt);
+                if (groupPeer < 0 || (ringDone && !groupRoutePinned)) return done(std::nullopt);
                 prefix = "crux-tv-group-1/" + profile.family.toUtf8() + "/" +
                          profile.pair.groupContext(groupPeer);
             }
@@ -239,6 +260,51 @@ class TvMeeting final : public QObject {
         abortPending();
         done(success);
     }
+    void clearGuests() {
+        for (auto *&guest : guests) {
+            if (!guest) continue;
+            guest->cancel();
+            guest->deleteLater();
+            guest = nullptr;
+        }
+    }
+    void finishInvitation(bool success) {
+        if (!invitationDone) return;
+        auto done = std::move(invitationDone);
+        invitationDone = {};
+        clearGuests();
+        if (!success) cancel();
+        done(success);
+    }
+    // Both listeners must prove freshness before either is sent an invite.
+    // Neither shows a prompt until both have returned signed receipts.
+    void bothReady(bool received) {
+        if (!current()) return finishInvitation(false);
+        if (++(received ? receipts : prepared) != 2) return;
+        for (auto *guest : guests) {
+            if (!guest) return; // A synchronous failure cancelled both.
+            if (received) guest->displayInvitation();
+            else guest->sendInvitation();
+        }
+    }
+    void displayInvitation() {
+        const bool host = organizer != nullptr;
+        post(host ? 0 : 1, "display", host ? "ring" : "waiting", [this, host](Result reply) {
+            endRing(ringValid() && reply && *reply == (host ? "waiting" : "ring"));
+        });
+    }
+    void sendInvitation() {
+        const bool host = organizer != nullptr;
+        const int side = host ? 0 : 1;
+        post(side, "invite", host ? "invite" : "waiting", [this, host, side](Result reply) {
+            if (!ringValid() || !reply || *reply != (host ? "waiting" : "invite")) return endRing(false);
+            post(side, "receipt", host ? "ack" : "received", [this, host](Result receipt) {
+                if (!ringValid() || !receipt || *receipt != (host ? "received" : "ack")) return endRing(false);
+                if (host) organizer->bothReady(true);
+                else displayInvitation();
+            });
+        });
+    }
     // Neither side supplies a name, address or call description. Confirm a
     // current match in a second, single-use room derived from both nonces.
     void knock(bool listen) {
@@ -254,12 +320,22 @@ class TvMeeting final : public QObject {
                 return endRing(false);
             attempt = side == 0 ? nonce + other : other + nonce;
             post(side, "confirm", "confirm." + other, [this, nonce](Result reply) {
-                endRing(ringValid() && reply && *reply == "confirm." + nonce);
+                if (!ringValid() || !reply || *reply != "confirm." + nonce) return endRing(false);
+                if (!groupLocked) return endRing(true);
+                if (organizer) organizer->bothReady(false);
+                else sendInvitation();
             });
         }, listen);
     }
     void beginRing(bool listen, std::function<void(bool)> done) {
-        if (groupLocked || pending || ringDone || !attempt.isEmpty() || !current()) return done(false);
+        if (pending || ringDone || !attempt.isEmpty() || !current()) return done(false);
+        if (groupLocked) {
+            if (!groupRoutePinned || groupRound || (groupPeer >= 0 && !organizer)) return done(false);
+            if (listen) {
+                if (groupTag().isEmpty()) return done(false);
+                groupPeer = 0;
+            } else if (!organizer) return done(false);
+        }
         int limit = listen ? 900000 : 45000;
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         const auto testLimit = qEnvironmentVariableIntValue("CG_TV_TEST_RING_MS");
@@ -294,7 +370,7 @@ public:
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
     bool verifiedPair() const { return proofVerified; }
     QJsonObject options(bool retainProfile = false) {
-        if (groupLocked || ringDone || pending) return {};
+        if ((groupLocked && !retainProfile) || ringDone || pending) return {};
         if (retainProfile && !current()) return {};
         if (!retainProfile) {
             profile = load();
@@ -314,6 +390,37 @@ public:
     }
     bool inGroup() const { return groupLocked; }
     int activePeer() const { return groupPeer; }
+    QString groupTag() const { return profile.pair.groupTag(); }
+    bool approveGroup(const QJsonObject &data, const QString &tag) {
+        if (tag.isEmpty() || tag != groupTag() ||
+            data.size() != 1 + int(data.contains("discovery") || data.contains("relay"))) return false;
+        return pinInvitation(data);
+    }
+    bool prepareGroupRing(const QJsonObject &data) {
+        return profile.pair.groupSeat() == 0 && pinInvitation(data);
+    }
+    void ringGroup(std::function<void(bool)> done) {
+        if (!groupRoutePinned || profile.pair.groupSeat() != 0 || invitationDone || groupRound ||
+            groupPeer >= 0 || prepared || !current()) return done(false);
+        invitationDone = std::move(done);
+        for (int i = 0; i < 2; ++i) {
+            auto *guest = guests[i] = new TvMeeting;
+            guest->setParent(this);
+            guest->organizer = this;
+            guest->groupPeer = i + 1;
+            guest->groupLocked = guest->groupRoutePinned = true;
+            guest->route = route;
+            guest->profile = load();
+            if (!currentProfile(guest->profile)) return finishInvitation(false);
+        }
+        for (auto *guest : guests) {
+            if (!guest) return;
+            guest->beginRing(false, [this](bool ok) {
+                if (!ok || !current()) return finishInvitation(false);
+                if (++delivered == 2) finishInvitation(true);
+            });
+        }
+    }
 
     // Each TV visits the two other seats in ascending order. Together
     // these are 0-1, 0-2 and 1-2. A stopped or failed attempt never unlocks
@@ -326,7 +433,8 @@ public:
         // Both links must use the same explicit route and exact endpoint.
         // Verify the grant again before each exchange, including the first.
         const auto selected = selectedRoute(data);
-        if (selected == Invalid || (groupRound && selected != route)) return false;
+        if (selected == Invalid || invitationDone || ((groupRound || groupRoutePinned) && selected != route))
+            return false;
         route = selected;
         if (!current()) {
             cancel();
@@ -347,6 +455,8 @@ public:
         return current();
     }
     void cancel() {
+        invitationDone = {};
+        clearGuests();
         ringCheck.stop();
         ringDone = {};
         retryListen = false;

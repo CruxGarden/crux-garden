@@ -27,8 +27,15 @@ class TvPair {
 public:
     bool configured() const { return local && !peers.empty(); }
     int groupSeat() const { return seat; }
+    QByteArray rosterDigest() const {
+        return QCryptographicHash::hash(roster, QCryptographicHash::Sha256).toHex();
+    }
+    QString groupTag() const {
+        if (seat < 1) return {};
+        return "group:" + QString::number(seat + 1) + ":" + QString::fromLatin1(rosterDigest());
+    }
     QByteArray groupContext(int other) const {
-        return QCryptographicHash::hash(roster, QCryptographicHash::Sha256).toHex() + "/" +
+        return rosterDigest() + "/" +
                QByteArray::number(qMin(seat, other)) + "-" + QByteArray::number(qMax(seat, other)) + "/";
     }
     bool sameKeys(const TvPair &other) const {

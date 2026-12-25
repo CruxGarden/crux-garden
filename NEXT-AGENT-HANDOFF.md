@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Ring both TVs](apps/home-desktop/README.md#meet-on-three-tvs).** TV 1 can now invite two waiting family TVs with the remote after owner setup. Each guest reviews the call before joining. Direct and family relay calls passed on three simulated Qt TVs. This is on the development branch. A real call across households remains unverified.
+
 **December 25 · [Three-TV connections](apps/home-desktop/README.md#meet-on-three-tvs).** Scheduled three-TV calls on the OS feature branch now offer Direct, optional Address lookup and an optional Family relay. All three viewers choose the same route. Three simulated Qt TVs held a relayed call and controlled it with remote keys. Family server setup is still required. Incoming group rings, real household networks, physical devices and a public build remain open.
 
 **December 25 · [Family call on three TVs](apps/home-desktop/README.md#meet-on-three-tvs).** The OS development branch supports a planned call with just the remotes after owner setup. Three simulated Qt TVs exchanged audio and video with separate permission prompts. A real three-household call is unverified. The trio requires three direct connections and replaces the private pair profile. Incoming rings, address lookup and family relays remain two-TV features.
@@ -2098,6 +2100,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · Incoming group visits.** [Home](apps/home-desktop/garden-view/VisitLink.qml) offers a 15-minute wait on TV 2 and TV 3. [TV 1](apps/home-web/src/TvGroup.tsx) checks both receipts before connecting. Each guest must explicitly join on the reviewed route. [ADR 0114](docs/adr/0114-garden-visits.md) covers delivery failures. The three-TV setup still occupies the same slot as a private pair. Next, simplify owner setup and let households choose a saved pair or trio without exposing private calls to the group. Check remote focus, camera and microphone prompts, real NAT and relay behavior across three homes before release.
+
+Isolated evidence on macOS with Qt 6.9.3. The [native and browser tests](os/poc/visit/README.md#prepare-three-tvs) passed 53/53, including lookup, replay, cancellation, invalid seats and changed grants. Qt Quick passed 220 checks each with Basic and Fusion. Three simulated WebEngine windows verified incoming direct and relay calls with separate approvals, playback, mute, camera stop and Back. Planned direct and two-TV checks also passed. Root offline npm ci and npm run verify passed. At this checkpoint [the previous OS run](https://github.com/CruxGarden/crux-garden/actions/runs/51832598349) passed x86-64 with ARM64 still running. This change still needs its own builds.
 
 **December 25 · [Three-TV address lookup and family relay](os/poc/visit/README.md#prepare-three-tvs).** Start Direct, opt in before each new attempt, never change routes mid-call. See [TV checks](os/poc/visit/README.md#check-two-tvs) and [ADR 0114](docs/adr/0114-garden-visits.md). A single window takes its own relay pass once, with two simultaneous connections. The relay never needs the TV signing keys. The fixed trio still occupies the paired profile slot, has no group listener and ends on loss. Next tackle group invitations with sender, recipient set, route and expiry review. Keep a group invitation out of the private pair flow.
 

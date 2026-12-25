@@ -23,6 +23,7 @@ Item {
         property var attempts:[]
         property int cancels:0
         property int successes:0
+        property int groupSeat:0
         property string familyHost:""
         property string familyRelay:""
         property string familyLookup:""
@@ -43,6 +44,7 @@ Item {
         }
         function stopWaiting() {
             invited=false
+            groupSeat=0
             listening=false
             ringSeconds=0
         }
@@ -203,6 +205,105 @@ Item {
             verify(hint.includes("Check the other TV"))
             verify(hint.includes("approve your microphone and camera separately"))
             verify(!/paired|trusted|verified|compare numbers/i.test(hint))
+        }
+        function test_groupHostCannotWait() {
+            service.canCall=true
+            service.familyHost="family.example:9443"
+            service.familyRelay="turns:relay.example:5349"
+            service.familyLookup="stun:family.example:3478"
+            service.groupSeat=1
+            show()
+            for (const name of ["Wait","WaitLookup","WaitRelay"]) verify(!item(name).visible)
+            keyClick(Qt.Key_Down)
+            focused("Call")
+            keyClick(Qt.Key_Down)
+            focused("Computer")
+            keyClick(Qt.Key_Down)
+            focused("Cancel")
+        }
+        function test_groupRing_data() {
+            return [
+                {tag:"direct",seat:2,route:"Wait",action:"Review direct call"},
+                {tag:"lookup",seat:3,route:"WaitLookup",action:"Review with lookup"},
+                {tag:"relay",seat:2,route:"WaitRelay",action:"Review via relay"},
+                {tag:"dismiss",seat:3,route:"Wait",action:"Review direct call"},
+                {tag:"changed",seat:2,route:"WaitRelay",action:"Review via relay"},
+                {tag:"expired",seat:3,route:"WaitLookup",action:"Review with lookup"},
+            ]
+        }
+        function test_groupRing(data) {
+            const relay="turns:Relay.example:5349",lookup="stun:family.example:3478"
+            const endpoint=data.route==="WaitRelay" ? relay : data.route==="WaitLookup" ? lookup : ""
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                if (data.tag==="relay") { window.width=320; window.height=180 }
+                if (data.tag==="lookup") { window.width=1920; window.height=1080 }
+                service.canCall=true
+                service.familyHost="family.example:9443"
+                service.familyRelay=relay
+                service.familyLookup=lookup
+                service.groupSeat=data.seat
+                show()
+                const status=item("Status")
+                function checkGroup(expiry) {
+                    const hint=status.Accessible.name
+                    for (const text of ["TV 1","TVs 2 and 3","You’re TV "+data.seat,service.familyHost,expiry])
+                        verify(hint.includes(text),text)
+                }
+                checkGroup("15 minutes")
+                compare(item("Wait").text,"Wait direct")
+                for (let n=0;n<20 && !item(data.route).activeFocus;n++) keyClick(Qt.Key_Down)
+                focused(data.route)
+                keyClick(Qt.Key_Select)
+                tryCompare(panel,"visible",false)
+                verify(service.listening)
+                compare(service.familyLookup || service.familyRelay,endpoint)
+                show()
+                checkGroup("15 min left")
+                if (data.tag!=="dismiss") {
+                    keyClick(Qt.Key_Back)
+                    tryCompare(panel,"visible",false)
+                    panel.allowPrompt=true
+                }
+                service.invite()
+                tryCompare(panel,"opened",true)
+                focused("Dismiss")
+                panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+                focused("Dismiss")
+                checkGroup("40s left")
+                const hint=status.Accessible.name
+                verify(hint.includes("Start together"))
+                verify(hint.includes("microphone and camera"))
+                compare(hint.includes(relay),endpoint===relay)
+                compare(hint.includes(lookup),endpoint===lookup)
+                if (!endpoint) verify(hint.includes("direct"))
+                compare(item("Join").text,data.action)
+                compare(service.rings,1)
+                compare(service.launches,0)
+                if (data.tag!=="dismiss") {
+                    keyClick(Qt.Key_Down)
+                    focused("Join")
+                    verify(!item("Join").contentItem.truncated)
+                    panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                    compare(service.launches,0)
+                }
+                if (data.tag==="expired") {
+                    service.stopWaiting()
+                    tryCompare(panel,"visible",false)
+                } else {
+                    if (data.tag==="changed") service.groupSeat=3
+                    keyClick(Qt.Key_Select)
+                }
+                const review=["direct","relay","lookup"].includes(data.tag)
+                compare(service.answers,review ? 1 : 0)
+                compare(service.launches,service.answers)
+                compare(service.answeredVia,review ? endpoint : "")
+                verify(!service.invited && !service.listening)
+                if (review) service.finishCall(true)
+            } finally {
+                window.width=w
+                window.height=h
+            }
         }
         function test_lookup_data() {
             return ["small","large","changed","dismiss","direct","relay"].map(tag=>({tag,result:tag}))

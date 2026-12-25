@@ -47,7 +47,7 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
     child.setStandardErrorFile(QProcess::nullDevice());
 }
 
-// Only public display addresses reach Home. The helper checks its
+// Only public addresses and the group roster tag reach Home. The helper checks its
 // independently provisioned grants again before listening and answering.
 inline QString familyName(const QByteArray &line) {
     if (line.isEmpty() || line.size()>260 || !line.endsWith('\n')) return {};
@@ -63,17 +63,23 @@ struct Destinations {
     QString family;
     QString relay;
     QString lookup;
+    QString groupTag;
 };
 
-// Match the helper's exact family, optional relay, optional lookup order.
+// Match the helper's exact family, optional relay, optional lookup, guest tag order.
 // Malformed or unrequested routes must never turn into direct calls.
 inline Destinations destinations(const QByteArray &output) {
-    if (output.size()>791 || !output.endsWith('\n')) return {};
+    if (output.size()>864 || !output.endsWith('\n')) return {};
     auto lines=output.chopped(1).split('\n');
-    if (lines.isEmpty() || lines.size()>3) return {};
+    if (lines.isEmpty() || lines.size()>4) return {};
     Destinations result;
     result.family=familyName(lines.takeFirst()+'\n');
     if (result.family.isEmpty()) return {};
+    if (!lines.isEmpty() && lines.last().startsWith("group:")) {
+        result.groupTag=QString::fromLatin1(lines.takeLast());
+        static const QRegularExpression guest(R"(\Agroup:[23]:[0-9a-f]{64}\z)");
+        if (!guest.match(result.groupTag).hasMatch()) return {};
+    }
     if (!lines.isEmpty() && lines.first().startsWith("turns:")) {
         result.relay=QString::fromLatin1(lines.takeFirst());
         static const QRegularExpression tls(
@@ -178,6 +184,7 @@ public:
     QString family() const { return route.family; }
     QString relay() const { return route.relay; }
     QString lookup() const { return route.lookup; }
+    int groupSeat() const { return route.groupTag.isEmpty() ? 0 : route.groupTag.at(6).digitValue(); }
     bool waiting() const { return phase==Waiting; }
     bool pending() const { return phase==Prompt; }
     int seconds() const { return remaining; }
@@ -200,11 +207,15 @@ public:
     }
 private:
     QStringList arguments(bool answer) const {
+        QStringList args;
         if (!route.lookup.isEmpty())
-            return {answer ? "--answer-lookup" : "--listen-lookup",route.family,route.lookup};
-        if (!route.relay.isEmpty())
-            return {answer ? "--answer-relay" : "--listen-relay",route.family,route.relay};
-        return {answer ? "--answer-direct" : "--listen",route.family};
+            args={answer ? "--answer-lookup" : "--listen-lookup",route.family,route.lookup};
+        else if (!route.relay.isEmpty())
+            args={answer ? "--answer-relay" : "--listen-relay",route.family,route.relay};
+        else
+            args={answer ? "--answer-direct" : "--listen",route.family};
+        if (!route.groupTag.isEmpty()) args.append(route.groupTag);
+        return args;
     }
 };
 }

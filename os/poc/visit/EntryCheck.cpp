@@ -7,6 +7,13 @@ struct Meeting : QObject {
     QString family = "home.example:8443";
     QString relay, discovery;
     QJsonObject expectedRoute;
+    QString tag;
+    int groupReviews = 0;
+    QString groupTag() const { return tag; }
+    bool approveGroup(const QJsonObject &route, const QString &requested) {
+        ++groupReviews;
+        return current && tag == requested && !tag.isEmpty() && route == expectedRoute;
+    }
     int polls = 0, reviews = 0;
     int groupSeat = -1;
     bool current = true;
@@ -114,8 +121,8 @@ int main(int argc, char **argv) {
     checkNames("home.example:8443\nturns:relay.example:5349\nstun:home.example:3478\n");
     if (!answerLookup.approved(meeting.options()) || !answerRelay.approved(meeting.options()) ||
         !answer.approved(meeting.options())) qFatal("Valid answer route refused");
-    // Seat zero is a valid group member too. No background listening,
-    // automatic answer or one-to-one fallback on any private route.
+    // No untagged background listening, automatic answer or private
+    // fallback. The host and any guest without a valid tag cannot wait.
     for (int seat : {0, 1, 2}) {
         meeting.groupSeat = seat;
         if (family.runHeadless(meeting) != 2 || listen.runHeadless(meeting) != 2 ||
@@ -124,6 +131,19 @@ int main(int argc, char **argv) {
             answerRelay.approved(meeting.options()) || meeting.polls || meeting.reviews)
             qFatal("Group profile accepted a private invitation");
     }
+    const auto digest = QByteArray(64,'f');
+    for (const QByteArray &bad : { "group:1:" + digest, "group:4:" + digest, "group:2:" + digest.toUpper(),
+                                   "group:3:" + digest.chopped(1), "group:3:" + digest + "\n" }) {
+        if (parse({"tv","--listen","home.example",bad}).mode != TvEntry::Invalid ||
+            parse({"tv","--answer-relay","home.example","turns:relay.example:5349",bad}).mode != TvEntry::Invalid)
+            qFatal("Bad roster tag accepted");
+    }
+    meeting.groupSeat = 1;
+    meeting.tag = QString::fromLatin1("group:2:" + digest);
+    checkNames("home.example:8443\nturns:relay.example:5349\nstun:home.example:3478\ngroup:2:" + digest + "\n");
+    meeting.groupSeat = 2;
+    if (family.runHeadless(meeting) != 2) qFatal("Seat mismatch exposed a waiting option");
+    meeting.tag.clear();
     meeting.groupSeat = -1;
     meeting.family.clear();
     if (family.runHeadless(meeting) != 2 || listen.runHeadless(meeting) != 2 || meeting.polls)
@@ -164,5 +184,45 @@ int main(int argc, char **argv) {
     meeting.valid = false;
     if (lookup.runHeadless(meeting) != 2 || meeting.polls != 7 || meeting.reviews != 6)
         qFatal("Failed lookup invitation fell back or skipped review");
-    qInfo("PASS: TV commands, display addresses, direct, relay and lookup invitations, revocation and interruption");
+    for (int guest : {2, 3}) {
+        meeting.groupSeat = guest - 1;
+        const auto tag = "group:" + QByteArray::number(guest) + ":" + digest;
+        const auto name = meeting.family.toLatin1();
+        for (const auto &endpoint : {QString{}, meeting.relay, meeting.discovery}) {
+            const bool direct = endpoint.isEmpty();
+            const bool relay = endpoint == meeting.relay;
+            QList<QByteArray> args{"tv", direct ? "--listen" : relay ? "--listen-relay" : "--listen-lookup", name};
+            meeting.expectedRoute = {{"family", meeting.family}};
+            if (!direct) {
+                args.append(endpoint.toLatin1());
+                meeting.expectedRoute.insert(relay ? "relay" : "discovery", endpoint);
+            }
+            args.append(tag);
+            const auto wait = parse(args);
+            args[1] = direct ? "--answer-direct" : relay ? "--answer-relay" : "--answer-lookup";
+            const auto join = parse(args);
+            const auto polls = meeting.polls, reviews = meeting.groupReviews;
+            meeting.tag = QString::fromLatin1(tag);
+            if (!wait.listening() || !join.answering() || !join.approved(meeting.options(), meeting.tag) ||
+                answer.approved(meeting.options(), meeting.tag)) qFatal("Guest answer validation failed");
+            meeting.tag.replace('f','a');
+            if (wait.runHeadless(meeting) != 2 || join.approved(meeting.options(), meeting.tag))
+                qFatal("Changed roster accepted");
+            meeting.tag.clear();
+            meeting.groupSeat = -1;
+            if (wait.runHeadless(meeting) != 2 || join.approved(meeting.options()) ||
+                meeting.polls != polls || meeting.groupReviews != reviews) qFatal("Guest invitation became private");
+            meeting.groupSeat = guest - 1;
+            meeting.tag = QString::fromLatin1(tag);
+            meeting.current = false;
+            if (wait.runHeadless(meeting) != 2 || meeting.polls != polls)
+                qFatal("Revoked guest route reached network");
+            meeting.current = true;
+            meeting.valid = true;
+            if (wait.runHeadless(meeting) != 0 || meeting.polls != polls + 1 ||
+                meeting.groupReviews != reviews + 2 || meeting.reviews != 6)
+                qFatal("Guest route or roster lost");
+        }
+    }
+    qInfo("PASS: TV commands, display addresses, private and group invitations, route and roster checks");
 }

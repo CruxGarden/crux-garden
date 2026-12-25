@@ -21,6 +21,7 @@ class VisitLinkSession final : public QObject {
     Q_PROPERTY(QString familyHost READ familyHost NOTIFY ringChanged)
     Q_PROPERTY(QString familyRelay READ familyRelay NOTIFY ringChanged)
     Q_PROPERTY(QString familyLookup READ familyLookup NOTIFY ringChanged)
+    Q_PROPERTY(int groupSeat READ groupSeat NOTIFY ringChanged)
     Q_PROPERTY(bool listening READ listening NOTIFY ringChanged)
     Q_PROPERTY(bool invited READ invited NOTIFY ringChanged)
     Q_PROPERTY(int ringSeconds READ ringSeconds NOTIFY ringChanged)
@@ -88,6 +89,7 @@ public:
     QString familyHost() const { return listener.family(); }
     QString familyRelay() const { return listener.relay(); }
     QString familyLookup() const { return listener.lookup(); }
+    int groupSeat() const { return listener.groupSeat(); }
     bool listening() const { return listener.waiting(); }
     bool invited() const { return listener.pending(); }
     int ringSeconds() const { return listener.seconds(); }

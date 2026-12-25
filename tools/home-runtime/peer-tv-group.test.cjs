@@ -12,7 +12,13 @@ const { configureMeeting, meetingServer } = require('./visit-meeting.cjs');
 
 const { addressHelper, familyRelay } = require('./tv-call-fixtures.cjs');
 
-async function setup(t, options) {
+function answerOptions(options, route) {
+  if (route === 'relay') return { answerRelay: options.relay };
+  if (route === 'lookup') return { answerDiscovery: options.discovery };
+  return { answerDirect: true };
+}
+
+async function setup(t, options, ring) {
   const dir = fs.mkdtempSync(
     join(fs.realpathSync(require('node:os').tmpdir()), 'tv-group-'),
   );
@@ -34,29 +40,51 @@ async function setup(t, options) {
       const { signingKey, groupKeys } = JSON.parse(
         fs.readFileSync(join(dest, side, 'family.json'), 'utf8'),
       );
-      const child = spawn(
-        process.env.CG_TV_CALL_EXCHANGE,
-        ['--serve', String(service.address().port)],
-        {
-          env: {
-            ...process.env,
-            CG_TV_TEST_MEETING_TOKEN: token,
-            CG_TV_TEST_DISCOVERY: options.discovery,
-            CG_TV_TEST_RELAY_ADDRESS: options.relay,
-            CG_TV_TEST_SIGNING_KEY: signingKey,
-            CG_TV_TEST_GROUP_KEYS: groupKeys.join(','),
+      const guest = ring && index !== 0;
+      const suffix = ring === 'direct' ? '' : '-' + ring;
+      const env = {
+        ...process.env,
+        CG_TV_TEST_MEETING_TOKEN: token,
+        CG_TV_TEST_DISCOVERY: options.discovery,
+        CG_TV_TEST_RELAY_ADDRESS: options.relay,
+        CG_TV_TEST_SIGNING_KEY: signingKey,
+        CG_TV_TEST_GROUP_KEYS: groupKeys.join(','),
+      };
+      async function launch(mode) {
+        const child = spawn(
+          process.env.CG_TV_CALL_EXCHANGE,
+          [mode, String(service.address().port)],
+          {
+            env,
+            stdio: ['ignore', 'pipe', 'inherit'],
           },
-          stdio: ['ignore', 'pipe', 'inherit'],
-        },
-      );
-      t.after(() => child.kill());
-      const [host] = await once(
-        createInterface({ input: child.stdout }),
-        'line',
-      );
-      assert.match(host, /^127\.0\.0\.1:\d+$/);
-      const origin = 'http://' + host;
+        );
+        t.after(() => child.kill());
+        const lines = createInterface({ input: child.stdout });
+        const exit = once(child, 'exit');
+        const line = await Promise.race([
+          once(lines, 'line'),
+          once(lines, 'close'),
+        ]);
+        if (!line.length) throw Error('TV helper exited before ' + mode);
+        if (mode.startsWith('--listen')) {
+          assert.equal(line[0], 'RING');
+          assert.equal((await exit)[0], 0);
+        }
+        return line[0];
+      }
+      // Each isolated OS listener must signal an actual invitation before
+      // its corresponding guest can launch a call window.
+      const ready = guest
+        ? launch('--listen-group' + suffix).then(() =>
+            launch('--answer-group' + suffix),
+          )
+        : launch('--serve');
+      ready.catch(() => {}); // surfaced below when this TV opens
       return async (body) => {
+        const host = await ready;
+        assert.match(host, /^127\.0\.0\.1:\d+$/);
+        const origin = 'http://' + host;
         const response = await fetch(origin + '/exchange', {
           method: 'POST',
           headers: { origin, 'Content-Type': 'application/json' },
@@ -69,18 +97,27 @@ async function setup(t, options) {
             family: '127.0.0.1:' + service.address().port,
             groupSeat: index,
             ...options,
+            ...(guest && answerOptions(options, ring)),
           });
+        else if (body.action === 'group-ring')
+          assert.deepEqual(data, { verifiedGroup: true });
         else if (body.action !== 'stop') assert.equal(data.verifiedPair, true);
         return data;
       };
     }),
   );
 }
-function mockExchange(options) {
+function mockExchange(options, ring) {
   const pending = new Map();
   return [0, 1, 2].map((seat) => async ({ action, code, other }) => {
     if (action === 'options')
-      return { family: 'family.example', groupSeat: seat, ...options };
+      return {
+        family: 'family.example',
+        groupSeat: seat,
+        ...options,
+        ...(ring && seat !== 0 && answerOptions(options, ring)),
+      };
+    if (action === 'group-ring') return { verifiedGroup: true };
     if (action === 'stop') return {};
     const key = [seat, other].sort().join();
     if (!pending.has(key))
@@ -116,16 +153,26 @@ async function press(page, name) {
 for (const scenario of [
   'mixed audio and video',
   'address lookup',
+  'ring direct',
+  'ring lookup',
   'expired relay pass',
-  ...(process.env.CG_TV_RELAY_BIN ? ['family relay', 'revoked pass'] : []),
+  ...(process.env.CG_TV_RELAY_BIN
+    ? ['family relay', 'revoked pass', 'ring relay']
+    : []),
   'denied camera',
   'different visit IDs',
   'disconnected TV',
 ]) {
   test('Three TVs · ' + scenario, { timeout: 70000 }, async (t) => {
-    const lookup = scenario === 'address lookup';
+    const ring = scenario.startsWith('ring ') ? scenario.slice(5) : '';
+    const lookup = scenario === 'address lookup' || ring === 'lookup';
+    const notified = Promise.withResolvers();
+    const release = Promise.withResolvers();
     const expired = scenario === 'expired relay pass';
-    const relayed = scenario === 'family relay' || scenario === 'revoked pass';
+    const relayed =
+      scenario === 'family relay' ||
+      scenario === 'revoked pass' ||
+      ring === 'relay';
     const helper = await addressHelper(t);
     const { relay, grants, revoke } = relayed
       ? await familyRelay(t, 3)
@@ -133,8 +180,8 @@ for (const scenario of [
     const options = { discovery: helper.address, relay };
     const tickets = [0, 0, 0];
     const clients = process.env.CG_TV_CALL_EXCHANGE
-      ? await setup(t, options)
-      : mockExchange(options);
+      ? await setup(t, options, ring)
+      : mockExchange(options, ring);
     const errors = [];
     const browser = await chromium.launch({
       args: [
@@ -225,7 +272,14 @@ for (const scenario of [
                   !expired && !('credential' in body) && !('user' in body),
                 );
               }
-              return await r.fulfill({ json: await post(body) });
+              const reply = await post(body);
+              if (body.action === 'group-ring') {
+                assert.equal(seat, 0);
+                assert.ok(ring);
+                notified.resolve();
+                await release.promise;
+              }
+              return await r.fulfill({ json: reply });
             } catch (e) {
               errors.push(e.message);
               return r.abort();
@@ -273,6 +327,24 @@ for (const scenario of [
             mix: scenario === 'different visit IDs' && seat === 0,
           },
         );
+        if (ring && seat !== 0) {
+          await notified.promise;
+          await page.goto(origin);
+          await page.getByText(/TV 1 invited TVs 2 and 3/).waitFor();
+          assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+          assert.equal(await page.locator('[aria-pressed]').count(), 0);
+          assert.equal(await page.getByText('Ring both TVs').count(), 0);
+          await page
+            .getByText(
+              relayed
+                ? /Encrypted calls go through/
+                : lookup
+                  ? /for your public address/
+                  : /Calls go directly/,
+            )
+            .waitFor();
+          return page;
+        }
         await page.goto(origin);
         await press(page, 'Family call');
         await page.getByText('Family call · TV ' + (seat + 1)).waitFor();
@@ -297,6 +369,11 @@ for (const scenario of [
             .locator('dialog')
             .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
         );
+        assert.equal(
+          await page.getByText('Ring both TVs').count(),
+          seat === 0 ? 1 : 0,
+        );
+        if (ring) await press(page, 'Ring both TVs');
         return page;
       }),
     );
@@ -313,7 +390,18 @@ for (const scenario of [
       );
     };
     assert.equal(helper.clients.size, 0);
-    await all((p) => press(p, 'Start together'));
+    if (ring) {
+      await pages[0].getByText(/Ringing TVs 2 and 3/).waitFor();
+      for (const p of pages)
+        assert.deepEqual(
+          await p.evaluate(() => [requests.length, peers.length]),
+          [0, 0],
+        );
+      assert.deepEqual(tickets, [0, 0, 0]);
+      release.resolve();
+      await pages[0].getByText(/Both invitations delivered/).waitFor();
+      for (const p of pages.slice(1)) await press(p, 'Start together');
+    } else await all((p) => press(p, 'Start together'));
     if (expired) {
       await all(ended);
       assert.deepEqual(tickets, [1, 1, 1]);
@@ -468,3 +556,129 @@ for (const scenario of [
     await all(ended);
   });
 }
+
+// No simulated peer is available in these cases. Even a delayed answer
+// after Back must not request a pass, an ICE route or any devices.
+test(
+  'Three TVs reject ambiguous, expired and cancelled invitations',
+  { timeout: 45000 },
+  async (t) => {
+    const browser = await chromium.launch({
+      args: ['--disable-webgl', '--use-fake-device-for-media-stream'],
+    });
+    t.after(() => browser.close());
+    for (const mode of [
+      'ambiguous',
+      'stale',
+      'wrong seat',
+      'private',
+      'expired',
+      'declined',
+      'late',
+      'missing receipt',
+    ]) {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      page.setDefaultTimeout(5000);
+      const receiver = !['late', 'missing receipt'].includes(mode);
+      const events = [];
+      const origin = 'http://127.0.0.1:3116';
+      const reply = Promise.withResolvers();
+      const requested = Promise.withResolvers();
+      const relay = 'turns:relay.example:5349';
+      const options = {
+        family: 'family.example',
+        groupSeat: receiver ? 2 : 0,
+        relay,
+        ...(receiver && { answerRelay: relay }),
+      };
+      if (mode === 'ambiguous') options.answerDirect = true;
+      if (mode === 'stale') options.answerRelay = 'turns:other.example:5349';
+      if (mode === 'wrong seat') options.groupSeat = 0;
+      if (mode === 'private') options.paired = true;
+      page.on('pageerror', (e) => events.push(e.message));
+      page.on('dialog', async (d) => {
+        events.push('relay prompt');
+        await d.dismiss();
+      });
+      await page.route('**/*', async (r) => {
+        const req = r.request(),
+          url = new URL(req.url());
+        const asset =
+          url.pathname === '/' ? 'visit.html' : url.pathname.slice(1);
+        if (
+          url.origin === origin &&
+          ['visit.html', 'visit.js', 'visit.css', 'face.ttf'].includes(asset)
+        )
+          return r.fulfill({ path: join(process.env.CG_TV_VISIT, asset) });
+        if (
+          url.origin === origin &&
+          asset === 'exchange' &&
+          req.method() === 'POST'
+        ) {
+          const body = req.postDataJSON();
+          if (body.action === 'options') return r.fulfill({ json: options });
+          if (body.action === 'stop') return r.fulfill({ json: {} });
+          if (!receiver && body.action === 'group-ring') {
+            assert.deepEqual(body, {
+              family: 'family.example',
+              action: 'group-ring',
+              relay,
+            });
+            requested.resolve();
+            return r.fulfill({ json: await reply.promise });
+          }
+        }
+        events.push('Unexpected request');
+        return r.abort();
+      });
+      await page.addInitScript(() => {
+        window.opened = 0;
+        window.RTCPeerConnection = class {
+          constructor() {
+            window.opened++;
+            throw Error();
+          }
+        };
+        navigator.mediaDevices.getUserMedia = async () => {
+          window.opened++;
+          throw Error();
+        };
+      });
+      await page.clock.install();
+      await page.goto(origin);
+      if (!receiver) {
+        await press(page, 'Family call');
+        await press(page, 'Family relay');
+        await press(page, 'Ring both TVs');
+        await requested.promise;
+        if (mode === 'late') {
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => document.title === 'Visit ended');
+          reply.resolve({ verifiedGroup: true });
+        } else {
+          reply.resolve({ verifiedPair: true });
+          await page.getByRole('alert').waitFor();
+        }
+      } else if (mode === 'expired' || mode === 'declined') {
+        await page.getByText(/TV 1 invited TVs 2 and 3/).waitFor();
+        assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+        if (mode === 'expired') {
+          await page.clock.fastForward(41000);
+          await page.getByText(/invitation expired/).waitFor();
+          assert.equal(await page.getByText('Start together').count(), 0);
+        } else {
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.title === 'Visit ended');
+        }
+      } else {
+        await page.getByRole('heading', { name: 'Call from TV' }).waitFor();
+        assert.equal(await page.getByText('Family call').count(), 0);
+        assert.equal(await page.getByText('Start together').count(), 0);
+      }
+      await page.clock.fastForward(1000);
+      assert.equal(await page.evaluate(() => window.opened), 0, mode);
+      assert.deepEqual(events, [], mode);
+      await page.close();
+    }
+  },
+);

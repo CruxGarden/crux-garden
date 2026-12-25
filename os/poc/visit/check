@@ -17,6 +17,16 @@ refuse() {
   "$@" || code=$?
   if [[ $code != 2 ]]; then echo 'Unexpected TV call launch' >&2; exit 1; fi
 }
+refuse_group() {
+  local tag=group:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  refuse "$@" --listen home.example "$tag"
+  refuse "$@" --answer-direct home.example "$tag"
+  refuse "$@" --listen-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --answer-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --listen-lookup home.example stun:home.example:3478 "$tag"
+  refuse "$@" --answer-lookup home.example stun:home.example:3478 "$tag"
+}
+refuse_group "$client"
 refuse env CRUX_OS_SESSION=1 "$client" "$2"
 refuse "$client" --family-name
 refuse "$client" --listen home.example
@@ -35,6 +45,7 @@ if [[ -x "$bin/crux-tv-call" ]]; then
   refuse "${device[@]}" "$bin/crux-tv-call" "$2"
   # The disposable Fedora image contains no family meeting profile or display.
   # A valid command must return a clean refusal without starting a window.
+  refuse_group "${device[@]}" "$bin/crux-tv-call"
   refuse "${device[@]}" "$bin/crux-tv-call" --family-name
   refuse "${device[@]}" "$bin/crux-tv-call" --listen home.example
   refuse "${device[@]}" "$bin/crux-tv-call" --answer-direct home.example

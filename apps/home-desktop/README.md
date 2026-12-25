@@ -66,21 +66,36 @@ This mode has no access to your private conversations or files. Closing the visi
 
 ### Meet on three TVs
 
-This preview requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). Agree on a time in advance. Nobody receives a ring. Direct is selected each time.
+This preview requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
 
-1. On each TV, open **Apps → Visit family → Call from TV → Family call**. Check the TV number and family server. Choose the same connection on all three screens, then **Start together**.
-   - Try **Direct** first. Each TV needs a working path to the other two.
-   - If that fails, start a new visit and try **Address lookup**. The listed helper learns your public address. Audio and video still travel directly between TVs.
-   - If a network blocks the call, start a new visit and choose **Family relay** on all three TVs. The relay forwards encrypted calls and sees connection details. Every TV needs its own valid pass for that relay.
+**To ring the other two TVs**
 
-   Only connections set up by the owner appear. Nobody changes routes automatically.
-2. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
-3. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
-4. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If someone loses their connection, start a fresh visit together.
+1. On **TV 2 and TV 3**, open **Apps → Visit family**. Choose **Wait direct**, **Wait with lookup** or **Wait via relay**. Each TV waits for one invitation for up to 15 minutes. You can browse Home or choose **Stop waiting**.
+2. On **TV 1**, open **Apps → Visit family → Call from TV → Family call**. Check the family server. Choose the same connection as the other two TVs and select **Ring both TVs**.
+3. On each receiving TV, look for **Three-TV call**. Check the TV number, the invitation from TV 1 and the connection. **Dismiss** is selected. Choose **Review direct call**, **Review with lookup** or **Review via relay** within 40 seconds.
+4. Check the connection again and choose **Start together** promptly on both receiving TVs. The review closes after 40 seconds and the caller can time out sooner. If anyone misses the call, start a fresh wait on both TVs and try again. No microphone or camera turns on during review.
 
-If you see **Another home** instead, that TV has a two-TV setup. The group setup occupies the same slot. Leave that setup in place if you need private calls between homes or incoming rings. You can still [use a computer for a group call](#group-calls-on-a-connected-tv).
+**To start together without ringing**
+
+On each TV, open **Apps → Visit family → Call from TV → Family call**. Check the TV number and family server. Choose the same connection on all three screens, then **Start together**.
+
+- Try **Direct** first. Each TV needs a working path to the other two.
+- If that fails, start a new visit and try **Address lookup**. The listed helper learns your public address. Audio and video still travel directly between TVs.
+- If a network blocks the call, start a new visit and choose **Family relay** on all three TVs. The relay forwards encrypted calls and sees connection details. Every TV needs its own valid pass for that relay.
+
+Only connections set up by the owner appear. Nobody changes routes automatically.
+
+**Once everyone joins by either method**
+
+1. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
+2. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
+3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If someone loses their connection, start a fresh visit together.
+
+If you see **Another home** instead, that TV has a two-TV setup. The group setup occupies the same slot. Keep the two-TV setup for private calls between homes. You can still [use a computer for a group call](#group-calls-on-a-connected-tv).
 
 ### Receive a visit while browsing Home
+
+For three TVs, use [Ring both TVs](#meet-on-three-tvs). For two TVs, follow these steps.
 
 After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If the TVs cannot connect, **Address lookup** can help them find each other across two routers. The lookup server learns your public address. Audio and video still travel directly between TVs. If your networks block that connection, both viewers can choose **Family relay** with their own relay passes.
 

@@ -1,4 +1,4 @@
-"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay] /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring]] /path/to/check-tv-pair /path/to/tv-call."""
 import contextlib
 import json
 import os
@@ -151,7 +151,7 @@ def group_passes(cleanup):
     return result
 
 
-def run_group(binary, assets, cleanup, use_relay):
+def run_group(binary, assets, cleanup, use_relay, ring):
     # Supply the real introduction server with an ephemeral token. Only
     # synthetic TVs ever receive these in-memory test keys.
     server = cleanup.enter_context(subprocess.Popen(['node', '-e', """
@@ -172,20 +172,46 @@ def run_group(binary, assets, cleanup, use_relay):
     cleanup.callback(server.terminate)
     config = json.loads(server.stdout.readline())
     passes = group_passes(cleanup) if use_relay else None
-    tvs = []
+    profiles = []
+    listeners = []
     for i, seat in enumerate(config['seats']):
         group = dict(CG_TV_TEST_GROUP_PORT=config['port'], CG_TV_TEST_SIGNING_KEY=seat,
                      CG_TV_TEST_GROUP_KEYS=config['roster'], CG_TV_TEST_MEETING_TOKEN=config['token'])
         if passes:
             group.update(passes[i])
+        if ring and i:
+            mode = '--listen-group-relay' if use_relay else '--listen-group'
+            listener = cleanup.enter_context(subprocess.Popen([
+                binary.with_name('check-exchange'), mode, config['port']
+            ], env=dict(os.environ, **group), stdout=subprocess.PIPE, text=True))
+            cleanup.callback(listener.terminate)
+            listeners.append(listener)
+            group['CG_TV_TEST_GROUP_ANSWER'] = '1'
+        profiles.append(group)
+
+    tvs = []
+    for i, group in enumerate(profiles):
+        if ring and i == 1:
+            tvs[0].press('Ring both TVs')
+            for listener in listeners:
+                output, _ = listener.communicate(timeout=48)
+                if output.strip() != 'RING' or listener.returncode:
+                    raise RuntimeError('A group listener did not receive the invitation')
+            tvs[0].wait(lambda d: 'Both invitations delivered' in d['text'], 'invitation receipts')
         tv = cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group)))
         tvs.append(tv)
-        tv.press('Family call')
+        if ring and i:
+            tv.wait(lambda d: 'TV 1 invited TVs 2 and 3' in d.get('text', ''), 'guest review')
+            if tv.state['focus'] != 'Return Home' or 'Direct' in tv.state['buttons'] or tv.review:
+                raise RuntimeError('Guest review must start on Return Home with a fixed route')
+        else:
+            tv.press('Family call')
+            if use_relay:
+                tv.press('Family relay')
         tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
         if use_relay:
-            tv.press('Family relay')
             tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'family relay review')
-    for tv in reversed(tvs):
+    for tv in reversed(tvs[1:] if ring else tvs):
         tv.press('Start together')
     for tv in tvs:
         tv.wait(lambda d: 'Audio only' in d['buttons'], 'group verification')
@@ -223,6 +249,9 @@ if __name__ == '__main__':
     group_test = use_relay or sys.argv[1:2] == ['--group']
     if group_test:
         sys.argv.pop(1)
+    ring = group_test and sys.argv[1:2] == ['--ring']
+    if ring:
+        sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
     if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
         sys.exit('Requires the synthetic pair driver outside the Home session')
@@ -233,8 +262,8 @@ if __name__ == '__main__':
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if group_test:
-            run_group(binary, assets, cleanup, use_relay)
-            print('PASS: three TV windows,', 'relay' if use_relay else 'direct',
+            run_group(binary, assets, cleanup, use_relay, ring)
+            print('PASS: three TV windows,', 'incoming' if ring else 'planned', 'relay' if use_relay else 'direct',
                   'verification, separate approvals, playback, mute, camera and Back')
             sys.exit(0)
         a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))

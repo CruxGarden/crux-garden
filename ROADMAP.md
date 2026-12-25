@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Ring both TVs](apps/home-desktop/README.md#meet-on-three-tvs).** TV 1 can now invite two waiting family TVs with the remote after owner setup. Each guest reviews the call before joining. Direct and family relay calls passed on three simulated Qt TVs. This is on the development branch. A real call across households remains unverified.
+
 **December 25 · [Three-TV connections](apps/home-desktop/README.md#meet-on-three-tvs).** Scheduled three-TV calls on the OS feature branch now offer Direct, optional Address lookup and an optional Family relay. All three viewers choose the same route. Three simulated Qt TVs held a relayed call and controlled it with remote keys. Family server setup is still required. Incoming group rings, real household networks, physical devices and a public build remain open.
 
 **December 25 · [Family call on three TVs](apps/home-desktop/README.md#meet-on-three-tvs).** The OS development branch supports a planned call with just the remotes after owner setup. Three simulated Qt TVs exchanged audio and video with separate permission prompts. A real three-household call is unverified. The trio requires three direct connections and replaces the private pair profile. Incoming rings, address lookup and family relays remain two-TV features.
@@ -1966,6 +1968,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Incoming group visits.** [Home](apps/home-desktop/garden-view/VisitLink.qml) offers a 15-minute wait on TV 2 and TV 3. [TV 1](apps/home-web/src/TvGroup.tsx) checks both receipts before connecting. Each guest must explicitly join on the reviewed route. [ADR 0114](docs/adr/0114-garden-visits.md) covers delivery failures. The three-TV setup still occupies the same slot as a private pair. Next, simplify owner setup and let households choose a saved pair or trio without exposing private calls to the group. Check remote focus, camera and microphone prompts, real NAT and relay behavior across three homes before release.
 
 **December 25 · [Reach three TVs](docs/adr/0114-garden-visits.md).** The group can retry on an owner-provided address helper or relay. Route agreement applies to both links per TV. Revoking one pass ends the call without exposing a direct route. Next prioritize an explicit group invitation from Home that identifies the audience and route before joining. Keep private pair invitations distinct. Each TV still sends two outgoing streams. Measure on modest hardware before increasing group size or choosing a forwarding host.
 

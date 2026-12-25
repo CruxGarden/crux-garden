@@ -2,7 +2,7 @@
 // helper. Only a generated token and loopback meeting server are used.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { generateKeyPairSync, randomBytes } = require('node:crypto');
+const { createHash, generateKeyPairSync, randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const { createServer } = require('node:http');
 const { createInterface } = require('node:readline');
@@ -1176,5 +1176,224 @@ test(
       await a('group-host', offer, 403);
       assert.equal(server.packets.length, 8);
     }
+  },
+);
+
+function guestProfile(ids, seat) {
+  const digest = createHash('sha256')
+    .update(
+      Buffer.from(ids[seat].CG_TV_TEST_GROUP_KEYS.replaceAll(',', ''), 'hex'),
+    )
+    .digest('hex');
+  return {
+    ...routes,
+    ...ids[seat],
+    CG_TV_TEST_GROUP_TAG: 'group:' + (seat + 1) + ':' + digest,
+  };
+}
+
+test(
+  'only the first TV rings both approved guests, then visits on the same route',
+  options,
+  async (t) => {
+    for (const [suffix, selected, answer] of [
+      ['', {}, { answerDirect: true }],
+      ['-lookup', { discovery: lookup }, { answerDiscovery: lookup }],
+      ['-relay', { relay }, { answerRelay: relay }],
+    ]) {
+      const server = await pairServer(t);
+      const { family, port, token } = server;
+      const ids = groupKeys();
+      const host = await groupScreen(t, server, ids, 0, routes);
+      const wrong = selected.relay ? { discovery: lookup } : { relay };
+      await host('group-ring', { family, relay, discovery: lookup }, 403);
+      await host('group-ring', { family, other: 1 }, 403);
+      const waiting = [1, 2].map((seat) =>
+        listener(
+          t,
+          port,
+          token,
+          guestProfile(ids, seat),
+          '--listen-group' + suffix,
+        ),
+      );
+      assert.deepEqual(await host('group-ring', { family, ...selected }), {
+        verifiedGroup: true,
+      });
+      assert.deepEqual(await Promise.all(waiting), ['RING\n', 'RING\n']);
+      assert.equal(server.packets.length, 20);
+      await host('group-ring', { family, ...selected }, 403);
+      await host(
+        'group-host',
+        { family, ...wrong, other: 1, code: code('offer', ['host', 'relay']) },
+        403,
+      );
+      const screens = [host];
+      for (const seat of [1, 2]) {
+        const guest = await screen(
+          t,
+          port,
+          token,
+          '--answer-group' + suffix,
+          guestProfile(ids, seat),
+        );
+        assert.deepEqual(await guest('options'), {
+          family,
+          groupSeat: seat,
+          discovery: lookup,
+          relay,
+          ...answer,
+        });
+        await guest('options', {}, 409);
+        await guest('group-ring', { family, ...selected }, 403);
+        await guest('group-join', { family, ...wrong, other: 0 }, 403);
+        screens.push(guest);
+      }
+      for (const [lo, hi] of [
+        [0, 1],
+        [0, 2],
+        [1, 2],
+      ])
+        await groupExchange(family, screens, lo, hi, selected);
+    }
+  },
+);
+
+test(
+  'absent or wrong-route group guests cannot cause a partial ring',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { family, port, token } = server;
+    const ids = groupKeys();
+    const host = await groupScreen(t, server, ids, 0, {
+      ...routes,
+      CG_TV_TEST_RING_MS: '600',
+    });
+    const guest = await groupScreen(t, server, ids, 2, routes);
+    await guest('group-ring', { family }, 403);
+    assert.equal(server.packets.length, 0);
+    const waiting = [1, 2].map((seat) =>
+      listener(
+        t,
+        port,
+        token,
+        { ...guestProfile(ids, seat), CG_TV_TEST_RING_MS: '1200' },
+        seat === 1 ? '--listen-group' : '--listen-group-relay',
+      ),
+    );
+    assert.deepEqual(await host('group-ring', { family }, 409), {});
+    assert.deepEqual(await Promise.all(waiting), ['FAILED\n', 'FAILED\n']);
+    await host('group-ring', { family }, 403);
+    await host(
+      'group-host',
+      { family, other: 1, code: code('offer', ['host']) },
+      403,
+    );
+  },
+);
+
+test(
+  'a cancelled or revoked group ring cannot succeed later',
+  options,
+  async (t) => {
+    for (const revoke of [false, true]) {
+      const server = await pairServer(t);
+      const { family, port, token } = server;
+      const ids = groupKeys();
+      const host = await groupScreen(t, server, ids, 0, {
+        ...routes,
+        ...(revoke ? { CG_TV_TEST_REVOKE_RELAY_MS: '350' } : {}),
+      });
+      const waiting = listener(
+        t,
+        port,
+        token,
+        { ...guestProfile(ids, 1), CG_TV_TEST_RING_MS: '1500' },
+        '--listen-group-relay',
+      );
+      const pending = host('group-ring', { family, relay }, 409);
+      if (!revoke) {
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        await host('stop');
+      }
+      assert.deepEqual(await pending, {});
+      assert.equal(await waiting, 'FAILED\n');
+      await host(
+        'group-host',
+        { family, relay, other: 1, code: code('offer', ['relay']) },
+        403,
+      );
+    }
+  },
+);
+
+test(
+  'one replayed group receipt prevents both prompts and a success report',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { family, port, token } = server;
+    const ids = groupKeys();
+    let old;
+    for (const replay of [false, true]) {
+      const host = await groupScreen(t, server, ids, 0);
+      let receipts = 0;
+      server.change = (side, index, data) => {
+        if (side === 0 && data.endsWith('.received')) {
+          receipts++;
+          if (replay && receipts === 2) return old;
+          if (!replay && receipts === 2) old = data;
+        }
+        return data;
+      };
+      const waiting = [1, 2].map((seat) =>
+        listener(t, port, token, guestProfile(ids, seat), '--listen-group'),
+      );
+      assert.deepEqual(
+        await host('group-ring', { family }, replay ? 409 : 200),
+        replay ? {} : { verifiedGroup: true },
+      );
+      assert.equal(receipts, 2);
+      assert.deepEqual(
+        await Promise.all(waiting),
+        replay ? ['FAILED\n', 'FAILED\n'] : ['RING\n', 'RING\n'],
+      );
+    }
+  },
+);
+
+test(
+  'answer or listen requires the exact guest tag, and a rotated roster cancels pre-approval',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { port, token } = server;
+    const ids = groupKeys();
+    const otherTag = guestProfile(ids, 2).CG_TV_TEST_GROUP_TAG;
+    for (const mode of ['--listen-group', '--answer-group']) {
+      const helper = spawn(fixture, [mode, String(port)], {
+        env: {
+          ...process.env,
+          ...guestProfile(ids, 1),
+          CG_TV_TEST_MEETING_TOKEN: token,
+          CG_TV_TEST_GROUP_TAG: otherTag,
+        },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      t.after(() => helper.kill());
+      let output = '';
+      helper.stdout.on('data', (chunk) => (output += chunk));
+      assert.deepEqual(await once(helper, 'close'), [2, null]);
+      assert.equal(output, '');
+    }
+    const guest = await screen(t, port, token, '--answer-group', {
+      ...guestProfile(ids, 1),
+      CG_TV_TEST_CHANGE_ROSTER_MS: '160',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    assert.deepEqual(await guest('options'), {});
+    await guest('options', {}, 409);
+    assert.equal(server.packets.length, 0);
   },
 );

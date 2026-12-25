@@ -12,7 +12,10 @@ C.Popup {
     signal connected()
     signal ring()
     property bool allowPrompt: false
-    readonly property string family: link?.familyHost || ""
+    readonly property int groupSeat: link?.groupSeat || 0
+    readonly property bool guest: groupSeat===2 || groupSeat===3
+    // Only TV 1 can ring the group. Private calls have no seat number.
+    readonly property string family: (guest || !groupSeat) ? (link?.familyHost || "") : ""
     readonly property string relay: link?.familyRelay || ""
     readonly property string lookup: link?.familyLookup || ""
     readonly property bool offerRoutes: !!family && !waiting && !prompt && !calling && choosing
@@ -21,6 +24,7 @@ C.Popup {
     readonly property bool waiting: !!link?.listening
     readonly property bool invited: !!link?.invited
     property bool prompt: false
+    property int reviewedSeat: 0
     property string caller: ""
     property string callerEndpoint: ""
     readonly property bool withLookup: callerEndpoint.startsWith("stun:")
@@ -32,10 +36,11 @@ C.Popup {
     }
     onInvitedChanged: {
         if (!invited && prompt) close()
-        else if (invited && visible && choosing && !calling) {
+        else if (invited && family && visible && choosing && !calling) {
             // If the viewer is on this menu, discard the current button
             // press before showing the invitation in its place.
             prompt=true
+            reviewedSeat=groupSeat
             caller=family
             callerEndpoint=lookup || relay
             reset()
@@ -43,6 +48,7 @@ C.Popup {
             if (host.active && opened) ring()
         }
     }
+    onGroupSeatChanged: if (visible && choosing) ++inputRevision
     onLookupChanged: if (visible && choosing) ++inputRevision
     onRelayChanged: if (visible && choosing) ++inputRevision
     onFamilyChanged: if (visible && choosing) ++inputRevision
@@ -116,7 +122,8 @@ C.Popup {
     }
     onAboutToShow: {
         choosing=calling || !!link?.canCallFromTV()
-        prompt=choosing && invited
+        prompt=choosing && invited && !!family
+        reviewedSeat=prompt ? groupSeat : 0
         caller=prompt ? family : ""
         callerEndpoint=prompt ? (lookup || relay) : ""
         if (choosing && !prompt && !calling) link.checkFamily()
@@ -175,6 +182,7 @@ C.Popup {
         warning=""
         if (prompt) {
             prompt=false
+            reviewedSeat=0
             caller=""
             callerEndpoint=""
             link?.stopWaiting()
@@ -231,17 +239,24 @@ C.Popup {
         }
     }
     function invitationHint() {
+        if (reviewedSeat) return "You’re TV "+reviewedSeat+". TV 1 invited TVs 2 and 3 through "+caller+". "+
+            (withLookup ? "Ask "+callerEndpoint+" for your public address to try a direct call." :
+             callerEndpoint ? "Audio and video go via "+callerEndpoint+"." : "Calls go directly between the TVs.")+
+            " Review first, then choose Start together. Your microphone and camera stay off until you approve each. "+
+            (link?.ringSeconds || 0)+"s left."
         const route=withLookup ? "Use "+callerEndpoint+" to find your public address for a direct call?" :
             callerEndpoint ? "Send audio and video via "+callerEndpoint+"?" : "Join directly?"
         return "Invitation through "+caller+". "+route+
             " Check the other TV, then approve your microphone and camera separately. "+(link?.ringSeconds || 0)+"s left."
     }
     function waitingHint() {
+        const group=guest ? "You’re TV "+groupSeat+". TV 1 can invite TVs 2 and 3. " : ""
         if (waiting) {
             const route=lookup ? " with lookup at "+lookup : relay ? " via "+relay : " for a direct call"
-            return "Waiting through "+family+route+". "+Math.ceil(link.ringSeconds/60)+" min left."
+            return group+"Waiting through "+family+route+". "+Math.ceil(link.ringSeconds/60)+" min left."
         }
-        return (warning ? warning+" " : "")+"Wait for one invitation through "+family+" for 15 minutes."+
+        return (warning ? warning+" " : "")+group+"Wait for one invitation through "+family+" for 15 minutes."+
+            (guest ? " Choose the same connection on all three TVs." : "")+
             (offerLookup ? " Lookup asks "+lookup+" for your public address." : "")+
             (offerRelay ? " Relay sends audio and video via "+relay+"." : "")+
             (!offerLookup && !offerRelay ? " Nothing answers automatically." : "")
@@ -250,13 +265,15 @@ C.Popup {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel || button===dismiss) close()
         else if (button===join && prompt) {
+            const seat=reviewedSeat
             const reviewed=caller
             const endpoint=callerEndpoint
             prompt=false
+            reviewedSeat=0
             caller=""
             callerEndpoint=""
             reset()
-            if (!link?.answerCall(reviewed,endpoint)) {
+            if (!invited || seat!==groupSeat || !link?.answerCall(reviewed,endpoint)) {
                 link?.stopWaiting()
                 warning="This invitation has ended."
             }
@@ -434,7 +451,8 @@ C.Popup {
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
-                    text:panel.calling ? "TV call" : panel.prompt ? "Incoming visit" : panel.choosing ? "Visit family" :
+                    text:panel.calling ? "TV call" : panel.prompt ? (panel.reviewedSeat ? "Three-TV call" : "Incoming visit") :
+                         panel.choosing ? "Visit family" :
                          panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
                          panel.phase==="returning" || panel.phase==="compare" ? "Confirm on the computer" :
                          panel.phase==="remembered" ? "Computer remembered" :
@@ -502,7 +520,7 @@ C.Popup {
                 objectName:"visitLinkWait"
                 visible:panel.choosing && !panel.calling && !panel.prompt && !!panel.family
                 width:body.width
-                text:panel.waiting ? "Stop waiting" : "Wait for a call"
+                text:panel.waiting ? "Stop waiting" : panel.guest ? "Wait direct" : "Wait for a call"
             }
             Choice {
                 id:waitLookup
@@ -532,7 +550,9 @@ C.Popup {
                 objectName:"visitLinkJoin"
                 visible:panel.prompt
                 width:body.width
-                text:panel.withLookup ? "Join with lookup" : panel.callerEndpoint ? "Join via relay" : "Join direct"
+                text:panel.reviewedSeat ? (panel.withLookup ? "Review with lookup" : panel.callerEndpoint ?
+                     "Review via relay" : "Review direct call") :
+                     panel.withLookup ? "Join with lookup" : panel.callerEndpoint ? "Join via relay" : "Join direct"
                 Accessible.description:panel.callerEndpoint
             }
             Choice {

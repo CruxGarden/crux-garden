@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
         const auto config = QJsonDocument::fromJson(tvProvision("tv-call.json")).object();
         auto options = tvMeetingOptions(config);
         if (entry.mode == TvEntry::AnswerRelay) options.insert("relay", tvRelayAddress());
-        if (!entry.approved(options)) return 2;
+        if (!entry.approved(options, tvGroupTag(config))) return 2;
     }
 #endif
     QTemporaryDir scratch;
@@ -152,8 +152,18 @@ int main(int argc, char **argv) {
         return 2;
     TvExchange exchange;
 #ifdef VISIT_DEVICE
-    if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery))
+    if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery, entry.groupTag))
         return 2;
+#elif defined(TV_EXCHANGE_LOOPBACK_TEST)
+    // check_pair.py launches this guest only after a synthetic listener rang.
+    if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_ANSWER")) {
+        TvMeeting fixture;
+        const auto options = fixture.options();
+        const auto family = options.value("family").toString();
+        const auto tag = fixture.groupTag();
+        const auto relay = options.value("relay").toString();
+        if (tag.isEmpty() || !exchange.authorizeAnswer(family, relay, {}, tag)) return 2;
+    }
 #endif
 #endif
     QTcpServer server;

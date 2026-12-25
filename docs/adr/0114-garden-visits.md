@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Incoming three-TV calls](../../apps/home-desktop/README.md#meet-on-three-tvs).** Designate TV 1 as the caller to avoid competing rings. Each other TV explicitly waits for one invitation on the same route. Bind the listener and review to the ordered group, guest position and endpoint. Require independent fresh challenges and signed receipts from both guests before requesting either prompt. The last deliveries can fail independently. Never treat delivery as acceptance or downgrade a group to a private call. Each guest can dismiss, review or join. Keep media consent separate on every TV. Planned calls remain available without a ring.
+
 **December 25 · [Connection choice for three TVs](../../apps/home-desktop/README.md#meet-on-three-tvs).** Keep the same three verified participants and direct calling by default. If the owner has configured alternatives, let each viewer choose address lookup or a family relay before starting. Bind the choice and exact service to both authenticated connections per TV. Require agreement on all three links. A failed route ends the attempt. Start a new visit to change it.
 
 [Qt](../../os/poc/visit/TvMeeting.h) rechecks the profile and any selected grant for each exchange. One TV takes its own pass once through the isolated window and reuses it for its two relay allocations. The relay forwards encrypted traffic and learns addresses, timing and volume. Each TV still uploads to two others. This addresses reachability. For a lower upload requirement, evaluate an explicitly approved forwarding host separately. In the [group test](../../tools/home-runtime/peer-tv-group.test.cjs), loss of one pass closes the call and releases devices without attempting a direct route.

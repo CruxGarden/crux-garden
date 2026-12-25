@@ -55,7 +55,9 @@ For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three
 3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Remove an existing relay pass and two-TV setup first. Check the number and address. Type `GROUP` to accept or `REPLACE GROUP` to replace an existing group. If using a relay, reinsert the drive and use option 2 to review the separate pass on each TV. Confirm with `SAVE`. Choose **Family call** when you return to Home. Each TV needs two outgoing streams. Expiration or revocation of one pass during a relayed call can end the entire visit.
 4. To leave, remove any relay pass with option 4, then remove the family server with option 5 and type `LEAVE`. This removes only the local file. Anyone with a copy can act as that TV. If a file is lost or a household changes, replace the server token, restart the service and provision all three TVs again.
 
-The group has no incoming rings or private invitations between homes. Local code entry remains separate. All three households must take part.
+After setup, [TV 1 can ring TVs 2 and 3](../../../apps/home-desktop/README.md#meet-on-three-tvs) while both are waiting on the same route. All three households must take part. For a private visit, use a separate two-TV setup. Local code entry remains separate.
+
+The Home listener and answer command bind each guest to its seat and a fingerprint of the ordered public keys. The helper checks those again on launch along with the chosen server and route. A changed group or route needs a fresh wait. TV 1 waits for both signed receipts before requesting either prompt. If the last delivery fails, one TV may still see a prompt. That alone cannot start a call.
 
 ### Set up a TV from USB
 
@@ -72,6 +74,8 @@ To disconnect a TV, end any visit and stop waiting first. In `tvfamily`, choose 
 If the drive cannot be read, check that exactly one eligible USB partition is available and the file is at the top level. If storage permissions fail, the helper leaves the existing files alone. It expects `/etc/crux-garden` owned by root and group greetd with mode 0750. The files `tv-call.json` and `tv-relay.json` use the same ownership and mode 0640. It never automatically fixes unsafe permissions.
 
 ### Receive a visit
+
+For a group, follow [Prepare three TVs](#prepare-three-tvs). The steps below apply to two TVs.
 
 For a planned visit, open the panel within 45 seconds of each other. Alternatively, [wait for a visit while browsing Home](../../../apps/home-desktop/README.md#receive-a-visit-while-browsing-home). Choose the same route on both TVs. Direct needs only the family meeting service. Address lookup also requires a working STUN service on the configured host. The meeting service alone cannot answer STUN queries. Update both TVs before using lookup for a ring or a planned visit. Each viewer can also opt into the same family relay if both have valid passes.
 
@@ -93,6 +97,8 @@ node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs tools/
 python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group-relay /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group --ring /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group-relay --ring /tmp/visit-build/check-tv-pair "$work/assets"
 ```
 
 The last two commands launch three simulated TV windows with independent permissions and remote input. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.

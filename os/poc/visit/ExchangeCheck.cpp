@@ -68,7 +68,9 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
         qFatal("Qt OpenSSL backend required");
-    const auto mode = app.arguments().value(1);
+    auto mode = app.arguments().value(1);
+    const bool group = mode.contains("-group");
+    if (group) mode.remove("-group");
     const auto family = "127.0.0.1:" + app.arguments().value(2);
     const bool viaRelay = mode == "--listen-relay" || mode == "--answer-relay";
     const auto relay = viaRelay ? QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS")) : QString();
@@ -100,8 +102,13 @@ int main(int argc, char **argv) {
     if (mode == "--listen" || mode == "--listen-relay" || mode == "--listen-lookup") {
         TvMeeting listener;
         if (listener.options().value("family").toString() != family) return 2;
-        if (viaRelay && !listener.matches({{"family", family}, {"relay", relay}})) return 2;
-        if (lookup && !listener.matches({{"family", family}, {"discovery", discovery}})) return 2;
+        QJsonObject route{{"family", family}};
+        if (viaRelay) route.insert("relay", relay);
+        if (lookup) route.insert("discovery", discovery);
+        if (group) {
+            const auto tag = qEnvironmentVariable("CG_TV_TEST_GROUP_TAG", listener.groupTag());
+            if (!listener.approveGroup(route, tag)) return 2;
+        } else if ((viaRelay || lookup) && !listener.matches(route)) return 2;
         const auto revoke = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_MS");
         if (revoke > 0)
             QTimer::singleShot(revoke, &listener, [] { qunsetenv("CG_TV_TEST_MEETING_TOKEN"); });
@@ -117,7 +124,14 @@ int main(int argc, char **argv) {
     Fixture a;
     const bool answerMode = mode == "--answer" || mode == "--answer-relay" || mode == "--answer-lookup";
     if (answerMode || mode == "--serve") {
-        if (answerMode && !a.exchange.authorizeAnswer(family, relay, discovery)) return 2;
+        QString tag;
+        if (group) {
+            TvMeeting profile;
+            if (profile.options().isEmpty()) return 2;
+            tag = qEnvironmentVariable("CG_TV_TEST_GROUP_TAG", profile.groupTag());
+            if (tag.isEmpty()) return 2;
+        }
+        if (answerMode && !a.exchange.authorizeAnswer(family, relay, discovery, tag)) return 2;
         puts(a.host.constData());
         fflush(stdout);
         return app.exec();
