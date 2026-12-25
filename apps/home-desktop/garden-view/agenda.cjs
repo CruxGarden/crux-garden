@@ -571,19 +571,22 @@ function createAgenda({ db, profile, now = Date.now }) {
   // while listeners close or writes drain. Preserve that delivery unless
   // an active client already claimed it. Never replay an earlier reminder.
   async function quitDeadlines(requestedAt) {
+    // Validate the handoff on receipt. A slow final read or save can age
+    // the request past the window while crossing a still-fresh deadline.
+    const received = now();
+    const validRequest =
+      time(requestedAt) &&
+      requestedAt <= received &&
+      received - requestedAt <= alertWindowMs;
     const { items } = await enqueue({ op: 'tick' }, { closing: true });
     const current = now();
-    const since =
-      time(requestedAt) &&
-      requestedAt <= current &&
-      current - requestedAt <= alertWindowMs
-        ? requestedAt
-        : current;
+    const since = validRequest && requestedAt <= current ? requestedAt : current;
     const seconds = new Set();
     for (const item of items) {
       if (
         item.kind !== 'reminder' ||
         item.at <= since ||
+        current - item.at > alertWindowMs ||
         (item.due && (item.at > current || dueOnOpen.has(item.id))) ||
         // After a rollback a later save for a played or expired instant
         // may still be pending. Check before rounding to UTC seconds.

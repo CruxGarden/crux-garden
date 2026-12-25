@@ -246,6 +246,10 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
           fields.every((k) => Object.hasOwn(body, k)),
       );
     }
+    if (action === 'check') {
+      exact();
+      return { time, relay: !!grants };
+    }
     if (action === 'create') {
       exact('key');
       create(time);

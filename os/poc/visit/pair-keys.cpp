@@ -26,6 +26,8 @@ static void exercise() {
             return;
         }
         if (key == 'r') QTest::keyClick(window, Qt::Key_Right);
+        if (key == 'm') QTest::keyClick(window, Qt::Key_F6);
+        if (key == 'v') QTest::keyClick(window, Qt::Key_F7);
         if (key == 'i') QTest::keyClick(window, Qt::Key_F8);
         if (key == 'c') QTest::keyClick(window, Qt::Key_F9);
         if (key == 'f') QTest::keyClick(window, Qt::Key_F10);

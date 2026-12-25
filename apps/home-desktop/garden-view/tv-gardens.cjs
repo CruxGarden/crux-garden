@@ -213,11 +213,12 @@ function tvGardens(
     timer,
     closed = false,
     online = true,
+    serviceCheck = '',
     backoff = 4000;
   let state = 'idle',
     message = '',
     revision = 0;
-  function publish(next = state, text = '') {
+  function publish(next = state, text = '', missed = false) {
     if (closed) return;
     state = next;
     message = text;
@@ -225,7 +226,9 @@ function tvGardens(
       view: {
         state,
         message,
+        ...(missed ? { missed: true } : {}),
         online,
+        serviceCheck,
         enabled: !!data?.enabled,
         available: !!data?.available,
         relay: !!data?.relay,
@@ -251,6 +254,7 @@ function tvGardens(
     data = next;
   }
   function advance() {
+    serviceCheck = '';
     clearTimeout(timer);
     return ++revision;
   }
@@ -286,10 +290,10 @@ function tvGardens(
     if (call?.id) void endRoom(call.item, call.id).catch(() => {});
     pending = call = undefined;
   }
-  function finish(reason = '') {
+  function finish(reason = '', missed = false) {
     advance();
     release();
-    publish(reason ? 'error' : 'idle', reason);
+    publish(reason ? 'error' : 'idle', reason, missed);
     // Error feedback must not block future rings if the panel was closed
     // or a call ended while Home was in the background.
     listen();
@@ -321,6 +325,42 @@ function tvGardens(
           'Could not connect. Check your connection and try again.',
       );
     });
+  }
+  // This one-shot check must never suspend incoming rings, send a ticket,
+  // grant a relay pass or choose a connection. Ignore results after navigation
+  // into a call, a change of settings or shutdown.
+  async function checkService(at) {
+    if (serviceCheck === 'checking') return;
+    serviceCheck = 'checking';
+    publish();
+    let result;
+    try {
+      const response = await transport({ action: 'check' });
+      check(
+        Number.isSafeInteger(response.time) &&
+          typeof response.relay === 'boolean',
+      );
+      result =
+        Math.abs(now() - response.time) > 120000
+          ? 'clock'
+          : response.relay
+            ? 'relay'
+            : 'direct';
+    } catch (error) {
+      result =
+        error.status === 403
+          ? 'restricted'
+          : error.status === 429
+            ? 'busy'
+            : 'offline';
+    }
+    if (closed || revision !== at || state !== 'idle') return;
+    serviceCheck = result;
+    if (['clock', 'direct', 'relay'].includes(result)) {
+      online = true;
+      backoff = 4000;
+    }
+    publish();
   }
   function listen() {
     if (
@@ -389,12 +429,34 @@ function tvGardens(
       relay: data.relay && response.relay,
       until: now() + 60000,
     };
+    serviceCheck = '';
     publish('incoming');
     wait(1500, status);
   }
+  // The broker may commit the operation just before Wi-Fi drops. Replay
+  // only an idempotent read or an already approved, identical decision.
+  // Creating an invitation, joining and ringing must never be retried here.
+  async function recoverReply(at, body, until) {
+    check(['pair', 'confirm', 'status', 'answer'].includes(body.action));
+    try {
+      return await transport(body);
+    } catch (e) {
+      if (at !== revision || closed) return;
+      if (e.status && ![408, 502, 503, 504].includes(e.status)) throw e;
+      if (now() + 500 >= until) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (at !== revision || closed) return;
+      if (now() >= until) throw e;
+      return transport(body);
+    }
+  }
   async function pair(at) {
     check(now() < pending.until);
-    const result = await transport({ action: 'pair', secret: pending.secret });
+    const result = await recoverReply(
+      at,
+      { action: 'pair', secret: pending.secret },
+      pending.until,
+    );
     if (at !== revision) return;
     if (result.state === 'waiting') check(!pending.peerKey);
     else {
@@ -501,17 +563,28 @@ function tvGardens(
   }
   async function status(at, answer = false) {
     if (now() >= call.until)
-      return finish(call.host ? 'No answer. Try calling again.' : '');
-    const result = await transport({
+      return finish(
+        call.host ? 'No answer. Try calling again.' : '',
+        state === 'incoming',
+      );
+    const body = {
       action: answer ? 'answer' : 'status',
       ticket: call.item.ticket,
       id: call.id,
       ...(answer ? { relay: call.relay } : {}),
-    });
+    };
+    // A passive receiver must dismiss a stale ring if the caller disappears.
+    const result =
+      call.host || answer
+        ? await recoverReply(at, body, call.until)
+        : await transport(body);
     if (at !== revision) return;
     check(result.id === call.id);
     if (result.state === 'ended')
-      return finish(call.host ? 'The other TV didn’t answer.' : '');
+      return finish(
+        call.host ? 'The other TV didn’t answer.' : '',
+        state === 'incoming',
+      );
     if (result.state === 'ringing' && !answer) return wait(1500, status);
     check(
       result.state === 'connected' &&
@@ -574,6 +647,7 @@ function tvGardens(
           listen();
         }, advance());
       if (!data.enabled) return;
+      if (op === 'check') return checkService(revision);
       const item = data.contacts.find((c) => c.id === req.id);
       if (
         (op === 'availability' || op === 'relay') &&
@@ -645,11 +719,15 @@ function tvGardens(
       pending.avatar = req.avatar;
       publish('confirming');
       return run(async (at) => {
-        await transport({
-          action: 'confirm',
-          secret: pending.secret,
-          peerKey: pending.peerKey,
-        });
+        await recoverReply(
+          at,
+          {
+            action: 'confirm',
+            secret: pending.secret,
+            peerKey: pending.peerKey,
+          },
+          pending.until,
+        );
         if (at === revision) wait(400, pair);
       }, advance());
     }

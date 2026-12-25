@@ -168,6 +168,8 @@ C.Popup {
         property string reviewing:""
         property string handled:""
         property bool automatic:false
+        property bool interruptedDraft:false
+        readonly property bool drafting:page==="enter" || !!editSource
         property string pendingAction:""
         readonly property bool sending:!!pendingAction
         readonly property var contact:contacts.find(person=>person.id===selected)
@@ -178,7 +180,7 @@ C.Popup {
         readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
             panel.host.active && !panel.calling && !panel.invited && !panel.waiting &&
             !sending && !panel.pending && !panel.showingSetup &&
-            (panel.visible ? panel.opened && panel.activeFocus && primary && page==="home" : panel.allowPrompt)
+            (panel.visible ? panel.opened && panel.activeFocus && primary && (page==="home" || drafting) : panel.allowPrompt)
         readonly property string phase:data.state==="incoming" ? (incoming ? "incoming" : "idle") : data.state || "idle"
         readonly property string safety:/^[0-9]{8}$/.test(data.safety || "") ? data.safety : ""
         readonly property string screen:phase==="idle" ? page :
@@ -305,7 +307,21 @@ C.Popup {
             case "settings":return card("Call settings",
                 "connect.crux.garden introduces saved TVs. Turning calls off keeps your saved TVs here.",
                 [["Availability",available ? "Stop incoming calls" : "Allow incoming calls"],
-                 ["Relay",data.relay ? "Turn off relay" : "Allow relay"],["Disable","Turn off TV connections"],back])
+                 ["Relay",data.relay ? "Turn off relay" : "Allow relay"],["Check","Check connection"],["Disable","Turn off TV connections"],back])
+            case "connection": {
+                if (sending || data.serviceCheck==="checking")
+                    return card("Checking connection","Contacting the TV service. No call will be placed.",[back])
+                const results=[
+                    ["direct","TV service reached","You can try pairing. This service offers direct calls only. Calls remain untested."],
+                    ["relay","TV service reached","You can try pairing. A relay is configured. Calls and relay access remain untested."],
+                    ["clock","Check the clock","The TV and service clocks differ by over two minutes. Check the date and time before calling."],
+                    ["restricted","Network unavailable","The TV service does not allow this network. Ask the person who set up calling."],
+                    ["busy","Service busy","Wait a minute before checking again."]
+                ]
+                const row=results.find(r=>r[0]===data.serviceCheck)
+                return card(row ? row[1] : "Service unavailable",row ? row[2] :
+                    "Check Wi-Fi or Ethernet and try again. The TV service may be offline.",[back,["Check","Check again"]])
+            }
             case "availability":return card("Allow incoming calls?",
                 "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
                 [["Allow","Allow incoming calls"],back])
@@ -351,6 +367,7 @@ C.Popup {
         }
         function labelFor(person) { return JSON.stringify([person.id,person.name,person.avatar]) }
         function clear() {
+            interruptedDraft=false
             callTarget=editSource=""
             returnToSaved=false
             page="home"
@@ -410,6 +427,7 @@ C.Popup {
             else if (key==="Keep" && contact) navigate("contact")
             else if (key==="Remove" && contact) send("forget",{id:selected})
             else if (key==="Settings") navigate("settings")
+            else if (key==="Check") { navigate("connection"); send("check") }
             else if (key==="Availability") available ? send("availability",{value:false}) : navigate("availability")
             else if (key==="Relay") data.relay ? send("relay",{value:false}) : navigate("relay")
             else if (key==="Allow" || key==="AllowRelay") {
@@ -451,7 +469,7 @@ C.Popup {
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
             if (screen==="forget") return navigate("contact")
-            if (["availability","relay","disable"].includes(screen)) return navigate("settings")
+            if (["availability","relay","disable","connection"].includes(screen)) return navigate("settings")
             // Back reviews the saved TV. Redial always takes a fresh press.
             if (screen==="error" && lastTV) returnToSaved=true
             if (phase!=="idle") return send("cancel")
@@ -482,6 +500,14 @@ C.Popup {
             pendingAction=""
             if (data.state==="idle" && automatic && !reviewing && panel.opened) panel.close()
             if (enabled && data.state==="calling" && data.contactId===selected) callTarget=selected
+            // A ring can interrupt typing before an invitation was submitted.
+            // Restore only the local draft. Never restore a confirmation or focus.
+            const resume=interruptedDraft && data.state==="idle" && enabled
+            interruptedDraft=data.state==="incoming" && enabled && drafting && panel.visible && primary
+            if (interruptedDraft || resume) {
+                panel.reset()
+                return
+            }
             if (page!=="pair" || !enabled || data.state!=="idle" || (data.contacts || []).length) {
                 selected=typed=aliasName=compared=editSource=""
                 avatar=0
@@ -555,7 +581,8 @@ C.Popup {
             // Read once. Never select a previous audience, reopen a route or
             // assume that a changed setup still reaches the original caller.
             const kind=link.takeMissedInvitation()
-            if (kind==="group") missed="Missed a three-TV invitation. Start waiting with your group, then ask TV 1 to ring again."
+            if (kind==="saved") missed="Missed a call from a saved TV."
+            else if (kind==="group") missed="Missed a three-TV invitation. Start waiting with your group, then ask TV 1 to ring again."
             else if (kind==="private") missed="Missed a private invitation. Wait for a private call, then ask them to ring again."
         }
     }

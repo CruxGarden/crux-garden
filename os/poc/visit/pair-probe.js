@@ -62,11 +62,28 @@
     if (event.key === 'F10') connection('failed');
   });
   const tracks = [];
+  let unavailable;
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'F6' && event.key !== 'F7') return;
+    const kind = event.key === 'F6' ? 'audio' : 'video';
+    const track = tracks.find(t => t.kind === kind && t.readyState === 'live');
+    if (!track) throw Error('Missing test capture');
+    unavailable = kind;
+    // stop() alone does not emit the ended event a physical unplug triggers.
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+  });
   let captures = 0;
   const devices = navigator.mediaDevices;
   const capture = devices.getUserMedia.bind(devices);
   devices.getUserMedia = async (constraints) => {
     captures++;
+    // First retry is too early. Only the next retry finds a working device.
+    if (unavailable && constraints[unavailable]) {
+      const reason = unavailable === 'audio' ? 'NotFoundError' : 'NotReadableError';
+      unavailable = undefined;
+      throw new DOMException('Synthetic device failure', reason);
+    }
     // The second TV asks for its microphone after the first recovery.
     // Simulate another loss while Qt is still awaiting a decision.
     if (reconnected && captures === 2) setTimeout(() => connection('disconnected'), 750);

@@ -27,6 +27,13 @@ int main(int argc,char **argv) {
     CHECK(VisitLinkSession::commonPrefix({entry("172.31.254.30")})=="172.31.254.");
     CHECK(VisitLinkSession::commonPrefix({entry("127.0.0.1"),entry("169.254.1.5"),
         entry("192.0.2.1"),entry("172.32.0.2"),entry("fd00::123",64)}).isEmpty());
+    TvCall::Audience audience([]{});
+    audience.savedMissed();
+    CHECK(audience.takeMissed()=="saved");
+    CHECK(audience.takeMissed().isEmpty());
+    audience.savedMissed();
+    audience.stop();
+    CHECK(audience.takeMissed().isEmpty());
     VisitLinkSession recent;
     CHECK(!recent.canCallFromTV() && !recent.callFromTV() && !recent.tvCalling());
     CHECK(!recent.checkCallSetup() && recent.callSetup().isEmpty());
@@ -34,10 +41,11 @@ int main(int argc,char **argv) {
     // The QML menu must only see display fields, even on a malformed pipe response.
     QJsonObject command;
     recent.postGardens=[&](QJsonObject request) {command=request;return true;};
-    recent.receiveGardens({{"view",QJsonObject{{"state","idle"},{"ticket","private"},
+    recent.receiveGardens({{"view",QJsonObject{{"state","idle"},{"ticket","private"},{"serviceCheck","direct"},
         {"contacts",QJsonArray{QJsonObject{{"id","known"},{"name","Family"},{"silenced",true},{"signingKey","private"}}}}}}});
     CHECK(recent.gardens().value("state")=="idle");
     CHECK(!recent.gardens().contains("ticket"));
+    CHECK(recent.gardens().value("serviceCheck")=="direct");
     CHECK(!recent.gardens().value("contacts").toList().first().toMap().contains("signingKey"));
     CHECK(recent.gardens().value("contacts").toList().first().toMap().value("silenced").toBool());
     recent.gardenAction({{"action","call"},{"id","known"}});

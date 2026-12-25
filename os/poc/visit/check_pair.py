@@ -188,6 +188,30 @@ def check_recovery(a, b):
     b.back()
 
 
+def check_devices(a, b):
+    for key, label, retry, stop in (('m', 'Microphone', 'Unmute', 'Mute'),
+                                    ('v', 'Camera', 'Start video', 'Stop video')):
+        captures = a.state['captures']
+        a.key(key)
+        a.wait(lambda d: d['live'] == 1 and f'{label} disconnected' in d['text']
+               and retry in d['text'] and retry in d['buttons'], 'device loss instructions', timeout=6)
+        if key == 'm':
+            b.wait(lambda d: d['video'] and 'Their microphone is off' in d['text'], 'peer lost mic only')
+        else:
+            b.wait(lambda d: not d['video'] and 'Their microphone is on' in d['text'], 'peer lost camera only')
+        if a.review or a.state['captures'] != captures or b.state['live'] != 1 or b.review:
+            raise RuntimeError('Device loss requested capture without a remote action')
+        a.press(retry)
+        a.wait(lambda d: d['live'] == 1 and f'{label} unavailable' in d['text']
+               and d['captures'] == captures + 1 and retry in d['buttons'], 'retry before device returns')
+        a.press(retry)
+        a.approve()
+        a.wait(lambda d: d['live'] == 2 and stop in d['buttons'] and 'unavailable' not in d['text']
+               and 'disconnected' not in d['text'] and d['captures'] == captures + 2,
+               'retry after reconnecting the device')
+        b.wait(lambda d: d['video'] and 'Their microphone is on' in d['text'], 'peer has both devices again')
+
+
 def run_contact(binary, assets, cleanup, mode):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
@@ -240,7 +264,7 @@ def run_contact(binary, assets, cleanup, mode):
     a.press('Unmute')
     a.wait(lambda _: a.review, 'native mic review')
     a.key('n')
-    a.wait(lambda d: not a.review and 'Microphone off.' in d['text'], 'declining the mic')
+    a.wait(lambda d: not a.review and 'Microphone off. Choose Unmute' in d['text'], 'declining the mic')
     if a.approvals or a.state['live'] or b.state['live']:
         raise RuntimeError('A denied microphone started capture')
     a.press('Unmute')
@@ -260,6 +284,8 @@ def run_contact(binary, assets, cleanup, mode):
         raise RuntimeError('Wrong number of media approvals')
     if mode == 'recovery':
         return check_recovery(a, b)
+    if mode == 'direct':
+        check_devices(a, b)
     a.press('Mute')
     a.wait(lambda d: d['live'] == 1, 'mute releases microphone')
     a.press('Stop video')

@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [Check TV connections and recover lost replies](../../apps/home-desktop/README.md#pair-with-the-remote).** A remote request can check admission and clock skew through the restricted introduction service without a ticket or contact identifier. Relay configuration is informational. It cannot change the viewer’s choice or reserve a pass. Normal incoming calls take priority over the check.
+
+Retry a lost reply once within the original operation for a pairing read, local confirmation, caller status or explicit answer. Keep the same peer and relay choice. Back, shutdown, expiration and explicit refusals stop recovery. Never repeat invitation creation, joining or ringing. The [packaged owner test](../../tools/home-runtime/tv-installed.test.cjs) drops successful confirmation and answer replies after the broker acts. A missed saved-TV call uses the same anonymous, temporary notice policy as group invitations.
+
 For the two-TV pilot the broker accepts requests only through a trusted proxy for explicitly approved network addresses. Shared and changing IPs limit this to controlled trials. The [operator guide](../../os/poc/visit/README.md#tv-introductions) covers separate relay restrictions. A media interruption ends local capture and pending approvals. Only the same verified peer can resume, with fresh media consent. A failed call never redials as a side effect of navigating back.
 
 **December 25 · [Pair with the remote](../../apps/home-desktop/README.md#pair-with-the-remote).** Introduce an optional operator-assisted path for two OS TVs alongside the existing family server and local flow. Manual provisioning prevented a household from completing setup with a remote. Public discovery or a permanent account directory would expose household relationships. A [broker](../../tools/home-runtime/tv-connect-server.cjs) provides short-lived introductions, signed ring delivery and an isolated meeting channel per call. It learns connection metadata and can correlate polling tickets. It is trusted to handle initial introductions. Private code exchange and the separate comparison on both screens are essential.

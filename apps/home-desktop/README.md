@@ -66,6 +66,12 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 4. Choose the saved TV and **Call**. The other person selects **Answer** or **Decline**. Both start with the microphone and camera off. Each person can turn on either one, mute, stop video and hang up using the remote.
 5. If a direct call fails, both homes can choose **Call settings → Allow relay** and retry. The next call tries a direct connection first. If that fails, an available relay can forward encrypted traffic. It sees addresses, timing and traffic volume.
 
+**Before pairing or troubleshooting a call**, open **Visit family → Call settings → Check connection** after enabling TV connections. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
+
+If a call interrupts typing a name or invitation code, declining or missing it returns to the draft. A missed call leaves a single notice in **Visit family** for up to 15 minutes. It contains no name or callback link. Open a saved TV yourself to call back.
+
+If a microphone or camera disconnects, plug it in again. Choose **Unmute** or **Start video** and approve that device again. The other device can stay on during the interruption.
+
 Choose a saved TV → **Edit name or portrait** → **Save changes** to update its label on this TV. If a call fails, **Back to [name]** selects that TV again. Press **Call** to retry or choose **All saved TVs**. After a connection interruption, approve your microphone and camera again if you want to use them. If recovery fails, select **Return Home**.
 
 To pause incoming calls from just one household, select the saved TV and choose **Silence calls from this TV**. You can still call them. Choose **Allow calls from this TV** to resume. If you stopped all incoming calls in **Call settings**, that setting still applies. These choices stay on this TV after restart.

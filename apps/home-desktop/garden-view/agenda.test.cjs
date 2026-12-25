@@ -552,6 +552,45 @@ test('quit deadlines respect final cancellations, time bounds and the 32 slot li
   await assert.rejects(run({ op: 'quitDeadlines' }), /Invalid schedule/);
 });
 
+test('a slow final read or save preserves only fresh deadlines crossed during shutdown', async () => {
+  for (const phase of ['read', 'save']) {
+    let draining = false;
+    const pause = () => {
+      if (draining) at(friday + 2000);
+    };
+    const { run, at, quitDeadlines } = fixture(
+      phase === 'read' ? pause : undefined,
+      phase === 'save' ? pause : undefined,
+    );
+    const requested = friday - 14000;
+    await run({ ...reminder, at: requested });
+    await run({ ...reminder, at: requested + 500 });
+    await run(reminder);
+    await run({ ...reminder, at: friday + 5000 });
+    // The shutdown request is still valid when received. The last DB
+    // operation pushes it past 15s while crossing a new deadline.
+    at(friday - 1000);
+    draining = true;
+    assert.deepEqual(
+      await quitDeadlines(requested),
+      [friday / 1000, friday / 1000 + 5],
+      phase,
+    );
+  }
+});
+
+test('a future shutdown bound cannot become valid during the final read', async () => {
+  let draining = false;
+  const { run, at, quitDeadlines } = fixture(() => {
+    if (draining) at(friday + 1000);
+  });
+  await run(reminder);
+  await run({ ...reminder, at: friday + 5000 });
+  at(friday - 1000);
+  draining = true;
+  assert.deepEqual(await quitDeadlines(friday - 500), [friday / 1000 + 5]);
+});
+
 test('a late save cannot repeat a chime after the original reminder is dismissed', async () => {
   const { run, at, quitDeadlines } = fixture();
   const claim = ({ id, at }) => run({ op: 'chime', deadlines: [{ id, at }] });

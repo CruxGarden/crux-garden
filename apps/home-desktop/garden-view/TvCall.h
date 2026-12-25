@@ -402,7 +402,15 @@ class Audience final {
     std::function<void()> notify;
     Listener primary, trio;
     bool selected=false;
+    // A saved-TV call carries no caller, address or callback authority here.
+    QElapsedTimer savedAge;
+    qint64 savedAt=0;
 public:
+    void savedMissed() {
+        savedAt=QDateTime::currentMSecsSinceEpoch();
+        savedAge.start();
+    }
+    void clearSavedMissed() { savedAge.invalidate(); }
     explicit Audience(std::function<void()> update,Launch start=launchHelper)
         : notify(std::move(update)),primary(notify,start),trio(notify,std::move(start),true) {}
     Listener &current() { return selected ? trio : primary; }
@@ -411,6 +419,13 @@ public:
         // Inspection can reset the selected slot before the menu opens.
         const auto first=primary.takeMissed();
         const auto second=trio.takeMissed();
+        if (savedAge.isValid()) {
+            constexpr int limit=15*60000;
+            const auto wall=QDateTime::currentMSecsSinceEpoch()-savedAt;
+            const bool recent=wall>=0 && wall<limit && savedAge.elapsed()<limit;
+            clearSavedMissed();
+            if (recent && first.isEmpty() && second.isEmpty()) return "saved";
+        }
         return second.isEmpty() ? first : second;
     }
     bool reading() const { return primary.reading() || trio.reading(); }
@@ -430,6 +445,7 @@ public:
         trio.inspect();
     }
     void stop() {
+        clearSavedMissed();
         trio.stop();
         primary.stop();
         if (selected) {

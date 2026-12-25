@@ -15,7 +15,7 @@ const { randomBytes } = require('node:crypto');
 const { tvConnectServer } = require('./tv-connect-server.cjs');
 
 test(
-  'packaged TV owners pair over TLS and can redial after both exit mid-call',
+  'packaged TV owners survive lost approvals over TLS and can redial after both exit mid-call',
   { timeout: 50000 },
   async (t) => {
     const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-owners-')));
@@ -59,12 +59,19 @@ test(
     broker.listen(0, '127.0.0.1');
     await once(broker, 'listening');
     let requests = 0;
+    // Simulate Wi-Fi dropping a successful response after the broker commits.
+    const drop = new Set(['confirm', 'answer']);
+    const counts = new Map();
     proxy = https.createServer(
       { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
       (req, res) => {
         requests++;
         assert.equal(req.method, 'POST');
         assert.equal(req.url, '/v1/tv');
+        let body = '';
+        req.on('data', (chunk) => {
+          body += chunk;
+        });
         const forward = http.request(
           {
             hostname: '127.0.0.1',
@@ -78,6 +85,13 @@ test(
             },
           },
           (response) => {
+            const { action } = JSON.parse(body);
+            counts.set(action, (counts.get(action) || 0) + 1);
+            if (response.statusCode === 200 && drop.delete(action)) {
+              response.resume();
+              res.destroy();
+              return;
+            }
             res.writeHead(response.statusCode, response.headers);
             response.pipe(res);
           },
@@ -189,6 +203,10 @@ test(
       assert.equal((await tv.read('idle')).enabled, true);
     }
     assert.equal(requests, 0);
+    a.act('check');
+    assert.equal((await a.read('idle')).serviceCheck, 'checking');
+    assert.equal((await a.read('idle')).serviceCheck, 'direct');
+    assert.equal(requests, 1);
     a.act('create');
     first.act('join', { code: (await a.read('invite')).code });
     const { safety } = await a.read('verify');
@@ -217,6 +235,12 @@ test(
     assert.ok(left.host && !right.host);
     assert.ok(left.profile.token && left.profile.token === right.profile.token);
     assert.ok(!left.profile.pass && !right.profile.pass);
+    assert.equal(drop.size, 0);
+    assert.equal(counts.get('create'), 1);
+    assert.equal(counts.get('join'), 1);
+    assert.equal(counts.get('confirm'), 3);
+    assert.equal(counts.get('ring'), 1);
+    assert.equal(counts.get('answer'), 2);
     // Neither side can send a hang-up. A normal startup and an explicit
     // redial must recover without resetting the broker or pairing again.
     await Promise.all([a.powerLoss(), b.powerLoss()]);

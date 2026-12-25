@@ -544,7 +544,7 @@ function ContactCall({ peer }: { peer: GardenPeer }) {
   );
   const [sharing, setSharing] = useState('00');
   const [remote, setRemote] = useState('00');
-  const [failure, report] = useState('');
+  const [issues, setIssues] = useState({ audio: '', video: '' });
   const busy = useRef(false);
   const closed = useRef(false);
   const stream = useMemo(
@@ -584,6 +584,10 @@ function ContactCall({ peer }: { peer: GardenPeer }) {
   async function toggle(kind: 'audio' | 'video') {
     if (closed.current || busy.current || document.hidden) return;
     busy.current = true;
+    const device = kind === 'audio' ? 'Microphone' : 'Camera';
+    const retry = kind === 'audio' ? 'Unmute' : 'Start video';
+    const report = (message: string) =>
+      setIssues((previous) => ({ ...previous, [kind]: message }));
     report('');
     const sender = peer[kind].sender;
     let capture: MediaStream | undefined;
@@ -610,17 +614,27 @@ function ContactCall({ peer }: { peer: GardenPeer }) {
       if (closed.current || document.hidden || track.readyState !== 'live')
         throw Error();
       track.onended = () => {
-        if (local.current[kind] !== track) return;
+        if (closed.current || local.current[kind] !== track) return;
         delete local.current[kind];
         publish();
+        // A replacement device needs a new remote action and native approval.
+        report(`${device} disconnected. Reconnect it and choose ${retry}.`);
       };
       local.current[kind] = track;
       track.enabled = true;
       publish();
-    } catch {
+    } catch (error) {
       capture?.getTracks().forEach((t) => t.stop());
-      if (!closed.current)
-        report(kind === 'audio' ? 'Microphone off.' : 'Camera off.');
+      if (!closed.current) {
+        const unavailable =
+          error instanceof DOMException &&
+          (error.name === 'NotFoundError' || error.name === 'NotReadableError');
+        report(
+          unavailable
+            ? `${device} unavailable. Check the device and choose ${retry}.`
+            : `${device} off. Choose ${retry} to try again.`,
+        );
+      }
     } finally {
       busy.current = false;
     }
@@ -634,7 +648,7 @@ function ContactCall({ peer }: { peer: GardenPeer }) {
         </figure>
       )}
       <p role="status">
-        {failure ||
+        {[issues.audio, issues.video].filter(Boolean).join(' ') ||
           (remote === '00'
             ? 'Their microphone and camera are off.'
             : remote[0] === '0'

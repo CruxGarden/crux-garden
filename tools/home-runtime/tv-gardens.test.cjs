@@ -187,7 +187,7 @@ for (const mode of ['direct', 'one relay opt-in', 'two relay opt-ins'])
   );
 
 test('reject forged and repeated rings, stale answers, withdrawn calls and late poll results', async (t) => {
-  const { a, b, client, pair, send, settle } = await fixture(t);
+  const { a, b, client, pair, send, settle, requests } = await fixture(t);
   await pair();
   let saved;
   b.request = async (body) => {
@@ -204,6 +204,7 @@ test('reject forged and repeated rings, stale answers, withdrawn calls and late 
   assert.equal(b.view.state, 'incoming');
   const args = { id: b.view.contactId, inviteId: b.view.inviteId };
   await b.act('decline', args);
+  assert.ok(!b.view.missed);
   await settle();
   await a.step();
   assert.equal(a.view.state, 'error');
@@ -223,6 +224,11 @@ test('reject forged and repeated rings, stale answers, withdrawn calls and late 
   await settle();
   await c.step();
   assert.equal(c.view.state, 'idle');
+  assert.equal(c.view.missed, true);
+  assert.equal(c.view.inviteId, '');
+  assert.equal(c.view.contactId, '');
+  assert.ok(!a.view.missed);
+  assert.doesNotMatch(JSON.stringify(requests), /missed/);
   let complete;
   c.request = () =>
     new Promise((resolve) => {
@@ -560,4 +566,165 @@ test('interrupted TV cleanup respects silence and a cancelled redial', async (t)
   assert.equal(requests.length, before + 1);
   assert.equal(requests.at(-1).action, 'end');
   assert.equal(tv.launches.length, 0);
+});
+
+test('a lost confirmation or pairing reply still saves the same relationship on both TVs', async (t) => {
+  const { a, b, pair, send, requests } = await fixture(t);
+  let confirmLost = false,
+    ticketLost = false;
+  b.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'confirm' && !confirmLost) {
+      confirmLost = true;
+      throw Error('reply lost after approval');
+    }
+    if (result.state === 'paired' && !ticketLost) {
+      ticketLost = true;
+      throw Object.assign(Error('proxy interrupted'), { status: 502 });
+    }
+    return result;
+  };
+  await pair();
+  assert.ok(confirmLost && ticketLost);
+  for (const action of ['create', 'join'])
+    assert.equal(requests.filter((r) => r.action === action).length, 1);
+  for (const tv of [a, b]) {
+    assert.equal(tv.view.contacts.length, 1);
+    assert.equal(tv.launches.length, 0);
+  }
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+});
+
+test('a lost answer and caller status reply reuse a single approved call and relay pass pair', async (t) => {
+  const { a, b, pair, send, requests, grants } = await fixture(t);
+  await pair();
+  for (const tv of [a, b]) await tv.act('relay', { value: true });
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  for (const tv of [a, b]) {
+    let lost = false;
+    tv.request = async (body) => {
+      const result = await send(body);
+      if (result.state === 'connected' && !lost) {
+        lost = true;
+        throw Error('lost connected reply');
+      }
+      return result;
+    };
+  }
+  await b.act('answer', { id: b.view.contactId, inviteId: b.view.inviteId });
+  await a.step();
+  for (const tv of [a, b]) assert.equal(tv.launches.length, 1);
+  assert.equal(a.launches[0].profile.token, b.launches[0].profile.token);
+  assert.equal(fs.readdirSync(grants).length, 2);
+  assert.equal(requests.filter((r) => r.action === 'ring').length, 1);
+  for (const action of ['answer', 'status']) {
+    const sent = requests.filter((r) => r.action === action);
+    assert.equal(sent.length, 2);
+    assert.deepEqual(sent[0], sent[1]);
+  }
+});
+
+test('Back while recovering a lost answer stops the retry and launches nothing', async (t) => {
+  const { a, b, pair, send, requests, settle } = await fixture(t);
+  await pair();
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  let dropped;
+  const lost = new Promise((resolve) => {
+    dropped = resolve;
+  });
+  b.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'answer') {
+      dropped();
+      throw Error('no answer reply');
+    }
+    return result;
+  };
+  const pickingUp = b.act('answer', {
+    id: b.view.contactId,
+    inviteId: b.view.inviteId,
+  });
+  await lost;
+  await new Promise((resolve) => setImmediate(resolve));
+  await b.act('cancel');
+  await pickingUp;
+  await settle();
+  await a.step();
+  assert.equal(b.view.state, 'idle');
+  assert.equal(a.view.state, 'error');
+  assert.equal(requests.filter((r) => r.action === 'answer').length, 1);
+  assert.equal(a.launches.length + b.launches.length, 0);
+});
+
+test('TV connection check is explicit, anonymous and independent of call permissions', async (t) => {
+  const { a, b, pair, requests, grants } = await fixture(t);
+  await a.act('check');
+  assert.equal(requests.length, 0);
+  await a.act('enable');
+  await a.act('check');
+  assert.equal(a.view.serviceCheck, 'relay');
+  assert.deepEqual(requests, [{ action: 'check' }]);
+  assert.deepEqual(fs.readdirSync(grants), []);
+  assert.equal(a.view.relay, false);
+  await pair();
+  await b.act('availability', { value: false });
+  const count = requests.length;
+  await b.act('check', { id: b.view.contacts[0].id, relay: true });
+  assert.deepEqual(requests.slice(count), [{ action: 'check' }]);
+  assert.equal(b.view.available, false);
+  assert.equal(b.view.relay, false);
+  assert.equal(b.launches.length, 0);
+});
+
+test('TV connection check reports only fixed outcomes and cannot overwrite a call or disabled profile', async (t) => {
+  const { a, b, pair, send } = await fixture(t);
+  await pair();
+  for (const [reply, result] of [
+    [{ time: Date.now(), relay: false }, 'direct'],
+    [{ time: Date.now() - 300000, relay: true }, 'clock'],
+    [{ time: 'PRIVATE', relay: true }, 'offline'],
+    [403, 'restricted'],
+    [429, 'busy'],
+    [502, 'offline'],
+  ]) {
+    a.request = async () => {
+      if (typeof reply === 'number')
+        throw Object.assign(Error('PRIVATE'), { status: reply });
+      return reply;
+    };
+    await a.act('check');
+    assert.equal(a.view.serviceCheck, result);
+    assert.doesNotMatch(JSON.stringify(a.view), /PRIVATE/);
+  }
+  let resolve,
+    checks = 0;
+  a.request = (body) =>
+    body.action === 'check'
+      ? new Promise((done) => {
+          checks++;
+          resolve = done;
+        })
+      : send(body);
+  const pending = a.act('check');
+  await a.act('check');
+  assert.equal(checks, 1);
+  assert.equal(a.view.serviceCheck, 'checking');
+  await b.act('call', { id: b.view.contacts[0].id });
+  await a.step();
+  assert.equal(a.view.state, 'incoming');
+  resolve({ time: Date.now(), relay: true });
+  await pending;
+  assert.equal(a.view.state, 'incoming');
+  assert.ok(!a.view.serviceCheck);
+  await a.act('decline', { id: a.view.contactId, inviteId: a.view.inviteId });
+  const late = a.act('check');
+  await a.act('disable');
+  resolve({ time: Date.now(), relay: false });
+  await late;
+  assert.equal(a.view.enabled, false);
+  assert.ok(!a.view.serviceCheck);
 });

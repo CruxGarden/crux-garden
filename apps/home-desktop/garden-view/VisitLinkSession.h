@@ -89,7 +89,7 @@ public:
     QVariantMap gardens() const { return gardenView; }
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
-        static const QStringList allowed={"enable","disable","availability","relay","rename","silence","forget",
+        static const QStringList allowed={"enable","disable","check","availability","relay","rename","silence","forget",
             "create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
         const bool host=op=="call";
@@ -116,7 +116,7 @@ public:
         if (packet.value("view").isObject()) {
             const auto view=packet.value("view").toObject();
             QVariantMap next;
-            for (const auto *key:{"state","enabled","available","relay","online","code","safety","message","contactId","inviteId"})
+            for (const auto *key:{"state","enabled","available","relay","online","serviceCheck","code","safety","message","contactId","inviteId"})
                 if (view.value(key).isBool() || view.value(key).isString()) next.insert(key,view.value(key).toVariant());
             QVariantList contacts;
             for (const auto &row:view.value("contacts").toArray()) {
@@ -126,6 +126,14 @@ public:
                     {"silenced",item.value("silenced").toBool()}});
             }
             next.insert("contacts",contacts);
+            if (!next.value("enabled").toBool() || !next.value("available").toBool() ||
+                next.value("state")=="incoming" || next.value("state")=="calling" ||
+                gardenView.value("contacts")!=contacts) {
+                audience.clearSavedMissed();
+            } else if (gardenView.value("state")=="incoming" && next.value("state")=="idle" &&
+                       view.value("missed").toBool()) {
+                audience.savedMissed();
+            }
             gardenView=next;
             if (next.value("state")=="idle" || next.value("state")=="error") expectedCall.clear();
             emit gardensChanged();

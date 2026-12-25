@@ -3295,6 +3295,46 @@ Item {
             keyClick(data.back)
             tryCompare(panel,"visible",false)
         }
+        function test_tvSameNameGames_data() { return test_tvInstalledGames_data() }
+        function test_tvSameNameGames(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"123",title:"Fir",installed:true},{id:"17",title:"Oak",installed:true},
+                            {id:"89",title:"Oak",installed:true},{id:"8",title:"Fir",installed:false}]
+            tv()
+            for (let i=0;i<data.moves;i++) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            const games=control("tvGames")
+            compare(games.currentItem.text,"Play  ·  Fir")
+            const prefix=panel.steam ? "Steam ID " : "GOG ID "
+            keyClick(Qt.Key_Down)
+            verify(games.currentItem.text.includes(prefix+"17"))
+            keyClick(Qt.Key_Down)
+            verify(games.currentItem.text.includes(prefix+"89"))
+            session.deferLaunch=true
+            keyClick(Qt.Key_Select)
+            focused("companionLaunchStatus")
+            verify(control("companionLaunchStatus").text.includes(prefix+"89"))
+            compare(root.played,"89")
+            session.finishLaunch()
+            session.exitClient()
+            focused("tvGames")
+            verify(games.currentItem.text.includes(prefix+"89"))
+            // Refresh after the other edition disappears. Keep the selected
+            // installation, and drop the extra text once the name is unique.
+            root.installed=[root.installed[2],root.installed[0]]
+            keyClick(Qt.Key_Back)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused(data.scan)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            compare(games.currentIndex,0)
+            compare(games.currentItem.text,"Play  ·  Oak")
+            compare(session.launches,1)
+        }
         function test_tvRefreshReturn_data() {
             const cases=[]
             for (const client of test_tvInstalledGames_data()) {

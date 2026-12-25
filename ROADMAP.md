@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Calling from the couch](apps/home-desktop/README.md#pair-with-the-remote).** Check access to the TV service and time settings with the remote. Recover interrupted pairing, lost answer replies and disconnected microphones or cameras. A missed call leaves a temporary anonymous notice. The shutdown path keeps fresh reminders through slow writes. Duplicate Steam and GOG titles show their store IDs. Isolated tests passed. Real household networks, physical controllers, notification delivery and public service rollout remain open.
+
 **December 25 · [Call again after a power cut](apps/home-desktop/README.md#pair-with-the-remote).** Saved TVs recover from a simultaneous restart and require a fresh answer. The remote distinguishes households that share a name. Repeated OK stays on the installation result. Expired chimes remain silent after the clock moves backward. Tested with isolated owners only. Physical remotes, household networks and OS notification delivery after quit remain open.
 
 **December 25 · Living room controls.** [Visit family](apps/home-desktop/README.md#pair-with-the-remote) can silence one saved TV without affecting the others. An old ring no longer hides another household. Timer confirmation retries reject a conflicting duration. The install approval message fits a shorter screen. Hardware verification is still open.

@@ -517,6 +517,7 @@ test('both broker endpoints require proxy authentication and exactly one approve
     { [ip]: '::ffff:' + ipv4 },
   ]) {
     await post(create, 403, '/v1/tv', fields);
+    await post({ action: 'check' }, 403, '/v1/tv', fields);
     await post(room, 403, '/v1/meet', { ...auth, ...fields });
   }
   const joined = await Promise.all([
@@ -544,4 +545,13 @@ test('loopback-only endpoints, strict inputs and bounded guesses', async (t) => 
   await send('join', { code: '00000000', key: publicKey() }, 429);
   advance(minute);
   await send('join', { code: '00000000', key: publicKey() }, 410);
+});
+
+test('TV service check returns only clock and relay configuration and needs no ticket', async (t) => {
+  const { post } = await fixture(t);
+  const result = await post({ action: 'check' });
+  assert.deepEqual(result, { time: result.time, relay: false });
+  assert.ok(Number.isSafeInteger(result.time));
+  await post({ action: 'check', ticket: random() }, 400);
+  await post({ action: 'check' }, 403, '/v1/tv', { Origin: 'https://tv.test' });
 });

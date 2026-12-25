@@ -364,6 +364,28 @@ Item {
                 compare(service.actions[1],{action:"cancel"})
             } finally { window.width=w; window.height=h }
         }
+        function test_gardenServiceCheck() {
+            saved({contacts:[]})
+            show()
+            pick("Settings")
+            verify(item("GardenCheck"))
+            compare(service.actions,[])
+            pick("Check")
+            saved({contacts:[],serviceCheck:"checking"})
+            verify(item("Status").Accessible.name.includes("Checking"))
+            verify(!item("GardenCheck"))
+            saved({contacts:[],serviceCheck:"relay"})
+            verify(item("Status").Accessible.name.includes("relay"))
+            verify(item("Status").Accessible.name.includes("untested"))
+            pick("Check")
+            saved({contacts:[],serviceCheck:"restricted"})
+            verify(item("Status").Accessible.name.includes("network"))
+            saved({contacts:[],serviceCheck:"PRIVATE"})
+            verify(!item("Status").Accessible.name.includes("PRIVATE"))
+            keyClick(Qt.Key_Back)
+            verify(!!item("GardenAvailability"))
+            compare(service.actions,[{action:"check"},{action:"check"}])
+        }
         function test_gardenSettings() {
             saved()
             show()
@@ -704,6 +726,51 @@ Item {
             verify(panel.visible)
             compare(service.actions.length,1)
             compare(service.cancels,0)
+        }
+        function test_gardenInterruptedDraft_data() {
+            return ["pair","name"].map(tag=>({tag}))
+        }
+        function test_gardenInterruptedDraft(data) {
+            saved()
+            show()
+            if (data.tag==="pair") {
+                pick("Pair")
+                pick("Enter")
+            } else {
+                pick("Saved0")
+                pick("Edit")
+                pick("Name")
+                pick("Custom")
+            }
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Select)
+            const draft=item("Value").text
+            verify(draft.startsWith(data.tag==="pair" ? "12" : "Ab"))
+            incoming()
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            if (data.tag==="name") keyClick(Qt.Key_Back)
+            saved({contactId:"",inviteId:""})
+            focused("Status")
+            compare(item("Value").text,draft)
+            compare(service.actions,data.tag==="pair" ? [] : [{action:"decline",id:family.id,inviteId:"once"}])
+            keyClick(Qt.Key_Down)
+            focused(data.tag==="pair" ? "GardenKey1" : "GardenKeyA")
+        }
+        function test_gardenMissedHint() {
+            saved()
+            service.missed="saved"
+            show()
+            const hint=item("Status").Accessible.name
+            verify(hint.includes("Missed a call from a saved TV"))
+            verify(!hint.includes(family.name) && !hint.includes(family.id))
+            compare(service.rings,0)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            show()
+            verify(!item("Status").Accessible.name.includes("Missed"))
+            compare(service.actions,[])
         }
         function test_gardenInMenu() {
             saved()

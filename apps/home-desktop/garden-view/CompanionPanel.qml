@@ -200,6 +200,21 @@ C.Popup {
     property bool backupRequested:false
     property bool checkedGames:false
     property var titles:[]
+    // Keep the native launch records unchanged. Compute collisions once
+    // per scan, after excluding games that cannot be played on this TV.
+    readonly property var duplicateTitles: {
+        const seen=new Set(),duplicates=new Set()
+        if (television) for (const game of titles) {
+            if (seen.has(game.title)) duplicates.add(game.title)
+            else seen.add(game.title)
+        }
+        return duplicates
+    }
+    function gameLabel(game) {
+        if (!game) return ""
+        return duplicateTitles.has(game.title) ?
+            game.title+(steam ? "  ·  Steam ID " : "  ·  GOG ID ")+game.id : game.title
+    }
     readonly property var library: {
         const term=search.text.trim().toLowerCase()
         return term ? titles.filter(game=>game.title.toLowerCase().includes(term)) : titles
@@ -926,7 +941,7 @@ C.Popup {
             GuideStep {
                 id:launchStatus; objectName:"companionLaunchStatus"
                 visible:panel.starting
-                readonly property string title:visible && panel.fromTitle ? panel.titles[tvGames.currentIndex]?.title || "" : ""
+                readonly property string title:visible && panel.fromTitle ? panel.gameLabel(panel.titles[tvGames.currentIndex]) : ""
                 wrapMode:Text.Wrap
                 text:panel.helper+(title ? "\n"+title : "")
                 KeyNavigation.up:closeButton
@@ -1285,7 +1300,7 @@ C.Popup {
                                 focusPolicy:Qt.NoFocus
                                 wrapLabel:index===tvGames.currentIndex
                                 remoteFocus:tvGames.activeFocus && index===tvGames.currentIndex
-                                text:"Play  ·  "+modelData.title
+                                text:"Play  ·  "+panel.gameLabel(modelData)
                                 onClicked:{ tvGames.currentIndex=index; tvGames.play() }
                             }
                         }
