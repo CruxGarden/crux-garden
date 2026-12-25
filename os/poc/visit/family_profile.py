@@ -30,7 +30,13 @@ def _unique(pairs):
 def _meeting(profile):
     # Mirror tvMeetingOptions. Neither Qt nor the owner may see a different
     # host through URL normalization, integer addresses or shorthand IPv4.
-    _require(profile.keys() in ({'origin', 'token'}, {'origin', 'token', 'discovery'}))
+    fields = {'origin', 'token'}
+    if 'discovery' in profile:
+        fields.add('discovery')
+    paired = 'signingKey' in profile or 'peerKey' in profile
+    if paired:
+        fields.update(('signingKey', 'peerKey'))
+    _require(profile.keys() == fields)
     _require(re.fullmatch(r'[a-zA-Z0-9_-]{43,128}', profile['token']))
     match = _ORIGIN.fullmatch(profile['origin'])
     _require(match)
@@ -47,7 +53,17 @@ def _meeting(profile):
         _require(address and address[1] == host and int(address[2]) <= 65535)
         summary += ' ' + discovery
     _require(profile['token'].lower() not in summary.lower())
+    if paired:
+        keys = (profile['signingKey'], profile['peerKey'])
+        _require(all(re.fullmatch(r'[0-9a-f]{64}', key) and key != '0' * 64 for key in keys))
+        _require(len({*keys, profile['token'].lower()}) == 3)
+        _require(all(key not in summary.lower() for key in keys))
     return summary
+
+
+def paired_tv(data: bytes) -> bool:
+    canonical, _ = parse_profile('meeting', data)
+    return 'peerKey' in json.loads(canonical)
 
 
 def _relay(profile):

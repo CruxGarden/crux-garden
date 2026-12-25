@@ -74,6 +74,33 @@ class FamilySetup(unittest.TestCase):
         for private in ('a'*64, 'b'*32, 'c'*64):
             self.assertNotIn(private, text)
 
+    def test_review_pairing_replacement_and_explicit_removal(self):
+        first = json.dumps(dict(json.loads(meeting), signingKey='1'*64, peerKey='2'*64)).encode()
+        changed = json.dumps(dict(json.loads(meeting), signingKey='3'*64, peerKey='4'*64)).encode()
+        self.review('1', meeting, 'SAVE')
+        with self.assertRaises(app.Cancelled):
+            self.review('1', first, 'SAVE')
+        self.review('1', first, 'PAIR')
+        before = self.server.read_bytes()
+        self.review('3')
+        self.assertFalse(self.review('1', meeting, 'SAVE'))
+        self.assertTrue(self.server.read_bytes() == before)
+        for word in ('SAVE', 'PAIR'):
+            with self.assertRaises(app.Cancelled):
+                self.review('1', changed, word)
+        self.review('1', changed, 'REPLACE')
+        self.assertTrue(json.loads(self.server.read_bytes()) == json.loads(changed))
+        with self.assertRaises(app.Cancelled):
+            self.review('5', word='REMOVE')
+        self.review('5', word='UNPAIR')
+        self.assertFalse(self.server.exists())
+        self.review('1', meeting, 'SAVE')
+        text = self.output.getvalue()
+        for expected in ('paired TV', 'instead of comparing digits', 'replaces the current pairing',
+                         'no longer trust', 'Compare the digits', 'Rotate the server token'):
+            self.assertIn(expected, text)
+        self.assertFalse(any(c*64 in text for c in '1234a'))
+
     def test_cancel_corruption_expiry_and_retry(self):
         for response in ('', 'save', 'SAVE ', 'REMOVE'):
             with self.assertRaises(app.Cancelled):

@@ -198,6 +198,12 @@ Item {
             verify(service.listening)
             compare(service.launches,0)
         }
+        function verifyInvitation() {
+            const hint=item("Status").Accessible.name
+            verify(hint.includes("Check the other TV"))
+            verify(hint.includes("approve your microphone and camera separately"))
+            verify(!/paired|trusted|verified|compare numbers/i.test(hint))
+        }
         function test_lookup_data() {
             return ["small","large","changed","dismiss","direct","relay"].map(tag=>({tag,result:tag}))
         }
@@ -254,6 +260,7 @@ Item {
                 service.invite()
                 tryCompare(panel,"opened",true)
                 visibleChoice("Dismiss")
+                verifyInvitation()
                 compare(item("Status").Accessible.name.includes(address),endpoint===address)
                 compare(item("Status").Accessible.name.includes(relay),viaRelay)
                 compare(item("Join").text,direct ? "Join direct" : viaRelay ? "Join via relay" : "Join with lookup")
@@ -300,6 +307,7 @@ Item {
             service.invite()
             tryCompare(panel,"opened",true)
             focused("Dismiss")
+            verifyInvitation()
             verify(item("Status").Accessible.name.includes(service.familyHost))
             compare(item("Status").Accessible.name.includes(address),!direct)
             compare(item("Join").text,direct ? "Join direct" : "Join via relay")
@@ -331,6 +339,25 @@ Item {
             wait(30)
             compare(service.rings,0)
             compare(service.launches,0)
+        }
+        function test_invitationIgnoresHeldInput() {
+            listen()
+            panel.allowPrompt=true
+            service.invite()
+            tryCompare(panel,"opened",true)
+            focused("Dismiss")
+            for (const key of [Qt.Key_Down,Qt.Key_Right,Qt.Key_Up,Qt.Key_Left]) {
+                panel.handle({key,isAutoRepeat:true})
+                compare(item("Dismiss").activeFocus,true)
+            }
+            keyClick(Qt.Key_Down)
+            focused("Join")
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            compare(service.launches,0)
+            verify(panel.opened)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            verify(!service.invited)
         }
         function test_invitationDuringMenu() {
             listen()
@@ -384,7 +411,7 @@ Item {
             focused("Dismiss")
             compare(service.rings,1)
             verify(item("Status").Accessible.name.includes("family.example:8443"))
-            verify(item("Status").Accessible.name.includes("Compare numbers"))
+            verifyInvitation()
             panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
             verify(panel.opened)
             verify(!item("Call").visible)

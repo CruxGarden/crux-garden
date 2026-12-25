@@ -234,7 +234,7 @@ C.Popup {
         const route=withLookup ? "Use "+callerEndpoint+" to find your public address for a direct call?" :
             callerEndpoint ? "Send audio and video via "+callerEndpoint+"?" : "Join directly?"
         return "Invitation through "+caller+". "+route+
-            " Compare numbers, then approve your microphone and camera separately. "+(link?.ringSeconds || 0)+"s left."
+            " Check the other TV, then approve your microphone and camera separately. "+(link?.ringSeconds || 0)+"s left."
     }
     function waitingHint() {
         if (waiting) {
@@ -349,6 +349,8 @@ C.Popup {
         if (key===Qt.Key_Escape || key===Qt.Key_Back) {
             if (!event.isAutoRepeat) close()
         } else if (!opened || !host.active) return
+        // A direction held while browsing must not move Dismiss to Join.
+        else if (prompt && event.isAutoRepeat) return
         else if (key===Qt.Key_Down) move(0,1)
         else if (key===Qt.Key_Up) move(0,-1)
         else if (key===Qt.Key_Left) move(-1,0)

@@ -99,7 +99,7 @@ jobs:
           node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs
           node --test tools/home-runtime/peer-group-size.test.cjs
           node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
-          node --test tools/home-runtime/peer-meeting-setup.test.cjs
+          node --test tools/home-runtime/peer-meeting-setup.test.cjs tools/home-runtime/visit-pair.test.cjs
           bash tools/home-runtime/family-room/ci-server
           export LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server"
           node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs

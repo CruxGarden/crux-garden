@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Paired TV calls](os/poc/visit/README.md#pair-two-tvs).** On the OS development branch, owners can now pair two TVs once with separate private files. After setup both people can ring, confirm and call with just their remotes. A verified pair can skip the separate phone check. Each person still approves the visit and devices. Local codes and unpaired visits still require comparison. A trusted setup computer, family meeting service and administrator keyboard are needed for pairing. The public builds predate this work.
+
 **December 25 · [Ring with address lookup](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS development branch a family can now ring and answer from the remotes with the same address helper selected on both TVs. It can help find a direct route across routers. It carries no media. Both TVs need the updated helper and a family server. Eight-digit comparison over a trusted channel and local device approval still apply. TV-only groups, real household network tests and release validation remain open.
 
 **December 25 · [Family setup by USB](os/poc/visit/README.md#set-up-a-tv-from-usb).** On the development branch, **Call from TV → Set up another home** explains how to import the family server and optional relay pass. On the installed OS an administrator uses a keyboard and `tvfamily` once per TV. Everyday one-to-one calls use the remotes. Setup still needs a family-run server and private files for each TV. Physical USB setup, separate networks and TV-only groups remain open. Public downloads are unchanged.
@@ -1960,6 +1962,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Recognize a paired TV](docs/adr/0114-garden-visits.md).** Two owner-approved TV profiles can authenticate visits without a second call. Possession of the private profile establishes which TV is calling. Anyone at that TV can answer. A held remote direction no longer shifts an incoming invitation from Dismiss toward Join. Direct and relayed visits passed with synthetic cameras and microphones. Next prove the experience with physical devices on separate networks, and extend the one-pair model to explicit group membership with individual removal, device consent and reconnect. Group calls on TV still need a linked computer.
 
 **December 25 · [Wait with lookup](docs/adr/0114-garden-visits.md).** Viewers can choose one incoming direct, address-assisted or relayed invitation while browsing Home. Changing the address or switching routes requires a new choice on both screens. Two isolated browsers made audio and video calls using a loopback STUN responder. This does not establish whether a particular home router permits a direct path. Next verify the two-household flow and give returning viewers a way to recognize a previously approved TV without exposing anyone’s contact list.
 

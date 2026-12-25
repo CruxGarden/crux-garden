@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TvPair.h"
 #ifndef TV_EXCHANGE_LOOPBACK_TEST
 #include "TvRelay.h"
 #include "TvProvision.h"
@@ -21,14 +22,15 @@
 
 // Only the canonical display name and optional discovery address may leave
 // native code. A dedicated token is required even when discovery is off.
-inline QJsonObject tvMeetingOptions(const QJsonObject &config) {
+inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nullptr) {
     const auto origin = config.value("origin").toString();
     const QUrl url(origin, QUrl::StrictMode);
     const auto name = url.host(QUrl::EncodeUnicode);
     static const QRegularExpression hostname(
         R"(\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z)");
     static const QRegularExpression token(R"(\A[a-zA-Z0-9_-]{43,128}\z)");
-    if (config.size() != (config.contains("discovery") ? 3 : 2) ||
+    const bool paired = config.contains("signingKey") || config.contains("peerKey");
+    if (config.size() != 2 + int(config.contains("discovery")) + (paired ? 2 : 0) ||
         !token.match(config.value("token").toString()).hasMatch() ||
         !url.isValid() || name.size() > 253 || url.port() == 0 || url.port() == 443 ||
         !hostname.match(name).hasMatch())
@@ -42,6 +44,12 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config) {
         if (!port || discovery != "stun:" + name + ":" + QString::number(port)) return {};
         result.insert("discovery", discovery);
     }
+    TvPair pair;
+    if (paired) {
+        if (!pair.load(config)) return {};
+        result.insert("paired", true);
+    }
+    if (keys) *keys = std::move(pair);
     return result;
 }
 
@@ -52,6 +60,7 @@ class TvMeeting final : public QObject {
     struct Profile {
         QString origin, family, discovery, relay;
         QByteArray token, relayRevision;
+        TvPair pair;
     };
     Profile profile;
     QNetworkAccessManager http;
@@ -65,6 +74,7 @@ class TvMeeting final : public QObject {
     QDeadlineTimer ringDeadline;
     qint64 ringUntil = 0;
     bool retryListen = false;
+    bool proofVerified = false;
 
     static Profile load() {
         Profile p;
@@ -77,17 +87,20 @@ class TvMeeting final : public QObject {
         p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
         p.origin = "http://" + p.family;
         p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
-        if (!QRegularExpression(R"(\A[a-zA-Z0-9_-]{43,128}\z)").match(QString::fromLatin1(p.token)).hasMatch())
-            return {};
         p.discovery = QString::fromLatin1(qgetenv("CG_TV_TEST_DISCOVERY"));
-        if (!p.discovery.isEmpty() && tvMeetingOptions({{"origin", "https://127.0.0.1"},
-                {"token", QString::fromLatin1(p.token)}, {"discovery", p.discovery}}).isEmpty()) return {};
+        QJsonObject config{{"origin", "https://127.0.0.1"}, {"token", QString::fromLatin1(p.token)}};
+        if (!p.discovery.isEmpty()) config.insert("discovery", p.discovery);
+        if (qEnvironmentVariableIsSet("CG_TV_TEST_SIGNING_KEY"))
+            config.insert("signingKey", QString::fromLatin1(qgetenv("CG_TV_TEST_SIGNING_KEY")));
+        if (qEnvironmentVariableIsSet("CG_TV_TEST_PEER_KEY"))
+            config.insert("peerKey", QString::fromLatin1(qgetenv("CG_TV_TEST_PEER_KEY")));
+        if (tvMeetingOptions(config, &p.pair).isEmpty()) return {};
         p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
         p.relayRevision = qgetenv("CG_TV_TEST_RELAY_REVISION");
 #else
         const auto bytes = tvProvision("tv-call.json");
         const auto config = QJsonDocument::fromJson(bytes).object();
-        const auto options = tvMeetingOptions(config);
+        const auto options = tvMeetingOptions(config, &p.pair);
         if (options.isEmpty()) return {};
         p.origin = config.value("origin").toString();
         p.token = config.value("token").toString().toLatin1();
@@ -106,6 +119,7 @@ class TvMeeting final : public QObject {
         const auto next = load();
         return route != Invalid && !profile.token.isEmpty() && profile.token == next.token &&
                profile.origin == next.origin && profile.discovery == next.discovery &&
+               profile.pair.sameKeys(next.pair) &&
                (route != Relay || (!profile.relay.isEmpty() && profile.relay == next.relay &&
                                profile.relayRevision == next.relayRevision));
     }
@@ -113,6 +127,7 @@ class TvMeeting final : public QObject {
     // service nor an old HTTP reply can choose the next address or phase.
     void post(int side, const QByteArray &phase, const QByteArray &data, Callback done,
               bool listening = false) {
+        proofVerified = false;
         if (pending || !current()) return done(std::nullopt);
         // Lookup is a separate opt-in for both the ring and the call.
         // Provisioning an address alone never moves a direct visit to it.
@@ -121,10 +136,21 @@ class TvMeeting final : public QObject {
             mode = ringDone ? "notify-relay/" + profile.relay.toUtf8() + "/" : "relay/";
         if (route == Lookup)
             mode = (ringDone ? "notify-lookup/" : "lookup/") + profile.discovery.toUtf8() + "/";
-        const auto room = QCryptographicHash::hash("crux-tv-pair-1/" + mode + phase + "/" + profile.token +
-                                                  "/" + attempt, QCryptographicHash::Sha256).toHex();
+        QByteArray prefix = "crux-tv-pair-1/";
+        const bool paired = profile.pair.configured();
+        if (paired) {
+            if (route == Relay && !ringDone) mode += profile.relay.toUtf8() + "/";
+            prefix = "crux-tv-auth-1/" + profile.family.toUtf8() + "/";
+            if ((phase == "ready") != attempt.isEmpty()) return done(std::nullopt);
+        }
+        const auto path = prefix + mode + phase + "/";
+        const auto room = QCryptographicHash::hash(path + profile.token + "/" + attempt,
+                                                  QCryptographicHash::Sha256).toHex();
+        const auto context = path + room + "/";
+        const auto wire = paired ? profile.pair.seal(context, side, data) : Result(data);
+        if (!wire || wire->size() > 65536) return done(std::nullopt);
         const auto body = QJsonDocument(QJsonObject{{"room", QString::fromLatin1(room)}, {"side", side},
-                                                    {"data", QString::fromLatin1(data)}}).toJson(QJsonDocument::Compact);
+                                                    {"data", QString::fromLatin1(*wire)}}).toJson(QJsonDocument::Compact);
         QNetworkRequest request(QUrl(profile.origin + "/v1/meet"));
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
         request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
@@ -139,7 +165,7 @@ class TvMeeting final : public QObject {
         connect(reply, &QNetworkReply::readyRead, reply, [reply] {
             if (reply->bytesAvailable() > 66000) reply->abort();
         });
-        connect(reply, &QNetworkReply::finished, this, [this, reply, done, listening] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, done, listening, context, side, paired] {
             if (reply != pending) return;
             pending = nullptr;
             reply->deleteLater();
@@ -154,7 +180,12 @@ class TvMeeting final : public QObject {
                 return done(std::nullopt);
             const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("data");
             if (!data.isString() || data.toString().size() > 65536) return done(std::nullopt);
-            done(data.toString().toLatin1());
+            const auto bytes = data.toString().toLatin1();
+            if (!paired) return done(bytes);
+            if (QString::fromLatin1(bytes) != data.toString()) return done(std::nullopt);
+            const auto payload = profile.pair.open(context, 1 - side, bytes);
+            proofVerified = payload.has_value() && attempt.size() == 64;
+            done(payload);
         });
     }
     static QByteArray freshNonce() {
@@ -173,6 +204,7 @@ class TvMeeting final : public QObject {
         ringCheck.stop();
         retryListen = false;
         attempt.clear();
+        proofVerified = false;
         abortPending();
         done(success);
     }
@@ -229,6 +261,7 @@ public:
     ~TvMeeting() override { cancel(); }
     void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
+    bool verifiedPair() const { return proofVerified; }
     QJsonObject options(bool retainProfile = false) {
         if (ringDone || pending) return {};
         if (retainProfile && !current()) return {};
@@ -238,6 +271,7 @@ public:
         }
         if (profile.token.isEmpty()) return {};
         QJsonObject result{{"family", profile.family}};
+        if (profile.pair.configured()) result.insert("paired", true);
         if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);
         if (!profile.relay.isEmpty()) result.insert("relay", profile.relay);
         return result;
@@ -265,6 +299,7 @@ public:
         retryListen = false;
         abortPending();
         attempt.clear();
+        proofVerified = false;
         route = Direct;
         profile = {};
     }
@@ -278,11 +313,18 @@ public:
             if (!other || other->size() != 32 || *other == nonce ||
                 QByteArray::fromHex(*other).toHex() != *other) return done(std::nullopt);
             attempt = side == 0 ? nonce + *other : *other + nonce;
-            post(side, "offer", offer, [this, side, done](Result value) {
-                if (side == 1) return done(value);
-                if (!value || !value->isEmpty()) return done(std::nullopt);
-                post(0, "answer", {}, done);
-            });
+            // A replayed ready packet cannot solicit an SDP. The peer must
+            // first sign a confirmation bound to this TV's fresh nonce.
+            auto sendOffer = [this, side, offer, done](Result receipt) {
+                if (!receipt || !receipt->isEmpty()) return done(std::nullopt);
+                post(side, "offer", offer, [this, side, done](Result value) {
+                    if (side == 1) return done(value);
+                    if (!value || !value->isEmpty()) return done(std::nullopt);
+                    post(0, "answer", {}, done);
+                });
+            };
+            if (profile.pair.configured()) post(side, "confirm", {}, sendOffer);
+            else sendOffer(QByteArray());
         });
     }
     void answer(const QByteArray &code, Callback done) {

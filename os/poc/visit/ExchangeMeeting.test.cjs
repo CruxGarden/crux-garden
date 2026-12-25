@@ -2,7 +2,7 @@
 // helper. Only a generated token and loopback meeting server are used.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
+const { generateKeyPairSync, randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const { createServer } = require('node:http');
 const { createInterface } = require('node:readline');
@@ -32,6 +32,8 @@ async function screen(t, port, token, mode = '--serve', env = {}) {
       CG_TV_TEST_MEETING_TOKEN: token,
       CG_TV_TEST_RELAY_ADDRESS: relay,
       CG_TV_TEST_DISCOVERY: '',
+      CG_TV_TEST_SIGNING_KEY: undefined,
+      CG_TV_TEST_PEER_KEY: undefined,
       ...env,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -185,6 +187,8 @@ function listener(t, port, token, env = {}, mode = '--listen') {
       ...process.env,
       CG_TV_TEST_MEETING_TOKEN: token,
       CG_TV_TEST_DISCOVERY: '',
+      CG_TV_TEST_SIGNING_KEY: undefined,
+      CG_TV_TEST_PEER_KEY: undefined,
       ...env,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -534,5 +538,271 @@ test(
     assert.equal(await waiting, 'FAILED\n');
     assert.deepEqual(await b('options'), {});
     assert.deepEqual(await b('options'), { family, relay });
+  },
+);
+
+function pairKeys() {
+  const key = () => {
+    const { d, x } = generateKeyPairSync('ed25519').privateKey.export({
+      format: 'jwk',
+    });
+    return {
+      seed: Buffer.from(d, 'base64url').toString('hex'),
+      pub: Buffer.from(x, 'base64url').toString('hex'),
+    };
+  };
+  const [a, b] = [key(), key()];
+  return [
+    { CG_TV_TEST_SIGNING_KEY: a.seed, CG_TV_TEST_PEER_KEY: b.pub },
+    { CG_TV_TEST_SIGNING_KEY: b.seed, CG_TV_TEST_PEER_KEY: a.pub },
+  ];
+}
+
+// Keep the real rendezvous server, but allow a test to replace its response.
+// Each round exchanges one packet per side. Never print keys or token data.
+async function pairServer(t) {
+  const token = randomBytes(32).toString('hex');
+  const server = meetingServer(token, 800);
+  const port = await listen(t, server);
+  const pair = {
+    token,
+    port,
+    family: '127.0.0.1:' + port,
+    keys: pairKeys(),
+    replies: [[], []],
+    packets: [],
+  };
+  server.prependListener('request', (req, res) => {
+    let body = '',
+      receiver;
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      receiver = JSON.parse(body).side;
+      pair.packets.push(body);
+    });
+    const send = res.end;
+    res.end = function (payload, ...args) {
+      if (payload && res.statusCode === 200) {
+        const { data } = JSON.parse(payload);
+        const index = pair.replies[receiver].push(data) - 1;
+        if (pair.change)
+          payload = JSON.stringify({
+            data: pair.change(receiver, index, data),
+          });
+      }
+      return send.call(this, payload, ...args);
+    };
+  });
+  return pair;
+}
+
+test(
+  'paired TVs verify the ring, offer, answer and empty receipts without exposing keys',
+  options,
+  async (t) => {
+    const pair = await pairServer(t);
+    const { token, port, family, keys } = pair;
+    const a = await screen(t, port, token, '--serve', keys[0]);
+    const visible = { family, relay, paired: true };
+    assert.deepEqual(await a('options'), visible);
+    const waiting = listener(t, port, token, keys[1]);
+    assert.deepEqual(await a('ring', { family }), {});
+    assert.equal(await waiting, 'RING\n');
+    const b = await screen(t, port, token, '--answer', keys[1]);
+    assert.deepEqual(await b('options'), { ...visible, answerDirect: true });
+    for (const route of [{ family }, { family, relay }]) {
+      assert.deepEqual(await a('options'), visible);
+      assert.deepEqual(await b('options'), visible);
+      const kind = route.relay ? 'relay' : 'host';
+      const offer = code('offer', [kind]),
+        answer = code('answer', [kind]);
+      const pending = a('family-host', { ...route, code: offer });
+      assert.deepEqual(await b('family-join', route), {
+        code: offer,
+        verifiedPair: true,
+      });
+      assert.deepEqual(await b('family-reply', { code: answer }), {
+        verifiedPair: true,
+      });
+      assert.deepEqual(await pending, { code: answer, verifiedPair: true });
+    }
+    assert.equal(pair.packets.length, 20);
+    for (const body of pair.packets) {
+      assert.ok(
+        !keys.some((key) =>
+          Object.values(key).some((value) => body.includes(value)),
+        ),
+      );
+      assert.match(JSON.parse(body).data, /^[a-zA-Z0-9+/]{86}==\./);
+    }
+  },
+);
+
+test(
+  'partial, invalid and self identities are never treated as an unpaired TV',
+  options,
+  async (t) => {
+    const { token, port, keys } = await pairServer(t);
+    const [a, b] = keys;
+    for (const invalid of [
+      { CG_TV_TEST_SIGNING_KEY: a.CG_TV_TEST_SIGNING_KEY },
+      { CG_TV_TEST_PEER_KEY: a.CG_TV_TEST_PEER_KEY },
+      { ...a, CG_TV_TEST_SIGNING_KEY: 'a'.repeat(63) },
+      { ...a, CG_TV_TEST_SIGNING_KEY: token },
+      { ...a, CG_TV_TEST_PEER_KEY: 'F'.repeat(64) },
+      { ...a, CG_TV_TEST_PEER_KEY: '0'.repeat(64) },
+      { ...a, CG_TV_TEST_PEER_KEY: b.CG_TV_TEST_PEER_KEY },
+    ]) {
+      const client = await screen(t, port, token, '--serve', invalid);
+      assert.deepEqual(await client('options'), {});
+    }
+  },
+);
+
+test(
+  'mismatched peers, unsigned peers and revoked pair profiles cannot ring',
+  options,
+  async (t) => {
+    const pair = await pairServer(t);
+    const { token, port, family, keys } = pair;
+    const a = await screen(t, port, token, '--serve', keys[0]);
+    await a('options');
+    for (const other of [pairKeys()[1], {}]) {
+      const waiting = listener(t, port, token, {
+        ...other,
+        CG_TV_TEST_RING_MS: '1200',
+      });
+      await a('ring', { family }, 409);
+      assert.equal(await waiting, 'FAILED\n');
+    }
+    const b = await screen(t, port, token, '--answer', {
+      ...keys[1],
+      CG_TV_TEST_REVOKE_PAIR_MS: '200',
+    });
+    const waiting = listener(t, port, token, {
+      ...keys[1],
+      CG_TV_TEST_REVOKE_PAIR_MS: '200',
+    });
+    assert.equal(await waiting, 'FAILED\n');
+    assert.deepEqual(await b('options'), {});
+  },
+);
+
+test(
+  'an old signed ring confirmation cannot satisfy a new nonce pair',
+  options,
+  async (t) => {
+    const pair = await pairServer(t);
+    const { token, port, family, keys } = pair;
+    const a = await screen(t, port, token, '--serve', keys[0]);
+    await a('options');
+    const first = listener(t, port, token, keys[1]);
+    await a('ring', { family });
+    assert.equal(await first, 'RING\n');
+    pair.change = (side, index, data) =>
+      index === 3 ? pair.replies[side][1] : data;
+    const second = listener(t, port, token, keys[1]);
+    await a('ring', { family }, 409);
+    assert.equal(await second, 'FAILED\n');
+  },
+);
+
+test(
+  'tampered SDP or a signature from an earlier empty receipt fails closed',
+  options,
+  async (t) => {
+    for (const direction of ['offer', 'answer', 'receipt']) {
+      const pair = await pairServer(t);
+      const { token, port, family, keys } = pair;
+      const a = await screen(t, port, token, '--serve', keys[0]);
+      const b = await screen(t, port, token, '--serve', keys[1]);
+      await a('options');
+      await b('options');
+      const offer = code('offer', ['host']),
+        answer = code('answer', ['host']);
+      // Substitute an otherwise valid description with a different candidate.
+      const replace = (wire) => {
+        const [signature, tag, encoded] = wire.split('.');
+        const value = JSON.parse(Buffer.from(encoded, 'base64'));
+        value.sdp = value.sdp.replace('54444', '54445');
+        return [
+          signature,
+          tag,
+          Buffer.from(JSON.stringify(value)).toString('base64'),
+        ].join('.');
+      };
+      pair.change = (side, index, data) => {
+        if (direction === 'offer' && side === 1 && index === 2)
+          return replace(data);
+        if (direction === 'answer' && side === 0 && index === 3)
+          return replace(data);
+        if (direction === 'receipt' && side === 1 && index === 3)
+          return pair.replies[1][1];
+        return data;
+      };
+      const pending = a(
+        'family-host',
+        { family, code: offer },
+        direction === 'receipt' ? 200 : 409,
+      );
+      if (direction === 'offer') {
+        assert.deepEqual(await b('family-join', { family }, 409), {});
+      } else {
+        assert.deepEqual(await b('family-join', { family }), {
+          code: offer,
+          verifiedPair: true,
+        });
+        const receipt = await b(
+          'family-reply',
+          { code: answer },
+          direction === 'receipt' ? 409 : 200,
+        );
+        assert.deepEqual(
+          receipt,
+          direction === 'receipt' ? {} : { verifiedPair: true },
+        );
+      }
+      assert.deepEqual(
+        await pending,
+        direction === 'receipt' ? { code: answer, verifiedPair: true } : {},
+      );
+    }
+  },
+);
+
+test(
+  'replaying signed readiness and confirmation cannot solicit a new offer',
+  options,
+  async (t) => {
+    const pair = await pairServer(t);
+    const { token, port, family, keys } = pair;
+    const a = await screen(t, port, token, '--serve', keys[0]);
+    const b = await screen(t, port, token, '--serve', keys[1]);
+    for (const replay of [false, true]) {
+      await a('options');
+      await b('options');
+      const start = pair.packets.length;
+      if (replay) pair.change = (side, index) => pair.replies[side][index - 4];
+      const pending = a(
+        'family-host',
+        { family, code: code('offer', ['host']) },
+        replay ? 409 : 200,
+      );
+      const invitation = await b('family-join', { family }, replay ? 409 : 200);
+      if (replay) {
+        assert.deepEqual(invitation, {});
+        assert.deepEqual(await pending, {});
+        assert.equal(pair.packets.length - start, 4);
+        assert.ok(
+          !pair.packets
+            .slice(start)
+            .some((data) => data.includes('crux-visit-1.')),
+        );
+      } else {
+        assert.equal(invitation.verifiedPair, true);
+        await b('family-reply', { code: code('answer', ['host']) });
+        assert.equal((await pending).verifiedPair, true);
+      }
+    }
   },
 );

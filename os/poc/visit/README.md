@@ -12,28 +12,46 @@ See [Call from TV](../../../apps/home-desktop/README.md#call-from-tv) for the re
 
 This is optional operator setup. An unconfigured TV contacts no introduction service. Keep its Home credentials and any saved personal relay passes out of this setup.
 
-1. On your family server, create a new private folder (0700). Use a dedicated pair of TVs for this endpoint. Run the following from a checkout, substituting your own private path and HTTPS hostname.
+1. On a trusted Mac or Linux computer, create a private directory (0700). From a checkout, create one server file for these two TVs. Substitute an absolute private path and your own HTTPS address.
 
    ```sh
    node tools/home-runtime/visit-meeting.cjs --create /private/path/family.json https://meet.example.org
+   ```
+
+2. Optionally add a `discovery` field to the original JSON before creating the TV files. Use the same host, for example `"discovery": "stun:meet.example.org:3478"`. This requires a working STUN service.
+3. For calls without a separate phone check, [make the two TV files](#pair-two-tvs) below. For manual comparison on every visit, use the original file on each TV instead.
+4. Transfer only the original server file to the family server. Keep it private (0600 in a 0700 directory). Start the service from a checkout on that server.
+
+   ```sh
    node tools/home-runtime/visit-meeting.cjs --serve /private/path/family.json
    ```
 
-2. Serve the loopback listener at 127.0.0.1 port 8774 behind HTTPS at that exact origin. Forward POST /v1/meet without redirects, allow long requests and exclude tokens and bodies from logs. The introduction service sees network addresses and call setup information. Media travels between the TVs unless both people choose the family relay.
-3. Prepare a private USB drive with one FAT32 or exFAT partition. Place the generated `family.json` at its top level for each TV. The file contains the meeting address and secret for this pair. If you run a STUN service, you can add a `discovery` field to the TV copy, such as `stun:meet.example.org:3478`, using the same host as the meeting server. Rotate the token on the server and both TVs if the file is lost.
-4. Optionally run a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay). Use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) with `issue-family` for a separate 90-day pass per TV. Put only that TV's client pass on its drive as `relay.json`. Keep the grant directory on the server. Check both TV clocks before installing.
+5. Serve the loopback listener at 127.0.0.1 port 8774 behind HTTPS at the exact configured origin. Forward POST /v1/meet without redirects, allow long requests and exclude tokens and bodies from logs. The introduction service sees network addresses, timing and call setup information. Media travels between the TVs unless both people choose the family relay.
+6. Optionally run a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay). Use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) with `issue-family` for a separate 90-day pass per TV. Put only that TV's client pass on its drive as `relay.json`. Keep the grant directory on the server. Check both TV clocks before installing.
+
+### Pair two TVs
+
+Use the trusted computer offline. Both households must trust whoever prepares the USB drives. Use a new output directory for each pair.
+
+```sh
+node tools/home-runtime/visit-meeting.cjs --pair-tvs /private/path/family.json /private/path/pair
+```
+
+Copy `pair/first/family.json` to one private USB drive and `pair/second/family.json` to another. Each drive needs a single FAT32 or exFAT partition with its file named `family.json` at the top level. Give one to each owner. Keep these files off the family server. Every copy lets its holder act as that TV. If a file is lost or copied unexpectedly, disconnect both TVs, issue a new server token with **--create** at a fresh path, replace the server file, restart the service and generate a new pair for both TVs.
+
+Each [native helper](TvPair.h) signs its part of the invitation and connection setup. During a successful paired visit both people choose **Continue visit** without needing a second phone call. Approval still applies to each visit, microphone and camera. A TV cannot tell which person is in front of the other screen.
 
 ### Set up a TV from USB
 
 This requires an OS build with [tvfamily](tvfamily), the administrator password and a keyboard. Same-network calls work without this setup. For calls between homes, set up each TV once.
 
 1. Finish any active visit and stop waiting for calls. In Home, close any open USB volumes. Disconnect other storage drives after safely ejecting them.
-2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert the private setup drive. Keep the files out of shared storage.
-3. Type `tvfamily` and press Enter. Choose **1** for the family server. Confirm the administrator password when prompted. Verify the address with the person running the family server. Type `SAVE` only if it matches. Press Enter with the field empty to cancel.
+2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert this TV’s private setup drive. Keep the files out of shared storage.
+3. Type `tvfamily` and press Enter. Choose **1** for the family server. Confirm the administrator password when prompted. Verify the address with the person running the family server. Check the requested mode. Type `PAIR` for a new pair, `REPLACE` to trust a replacement, or `SAVE` for manual digit comparison. Press Enter with the field empty to cancel.
 4. If you have a relay pass, run `tvfamily` again and choose **2**. Check the relay, family server and expiration before saving. Both TVs must choose the same relay for a relayed call.
 5. Run `tvfamily` and choose **3** to check the addresses. No call starts. After a successful import the drive has been unmounted. Remove it and keep it private. Type `exit` to sign out and press **Ctrl+Alt+F1**. Reopen **Apps → Visit family → Call from TV → Another home**.
 
-To disconnect a TV, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Each removal requires typing `REMOVE`. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
+To disconnect a TV, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Use `UNPAIR` for a paired TV and `REMOVE` for a relay pass or unpaired profile. To return to manual comparison, unpair first and install the original file on both TVs. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
 
 If the drive cannot be read, check that exactly one eligible USB partition is available and the file is at the top level. If storage permissions fail, the helper leaves the existing files alone. It expects `/etc/crux-garden` owned by root and group greetd with mode 0750. The files `tv-call.json` and `tv-relay.json` use the same ownership and mode 0640. It never automatically fixes unsafe permissions.
 
@@ -43,7 +61,7 @@ For a planned visit, open the panel within 45 seconds of each other. Alternative
 
 The installed helper can report the configured family server, lookup and relay addresses without network access. Choosing **Wait for a call**, **Wait with lookup** or **Wait via relay** starts a separate process without a display or media capture. It checks that same destination for one invitation and exits within 15 minutes. Only a normal empty wait timeout can repeat the request. Stopping, expiration, a changed profile or a network failure ends the wait. The server sees addresses and timing. The invitation itself carries no name, connection offer, chat or device permissions.
 
-The other TV chooses **Ring at Home**. The sender waits up to 45 seconds for the listener. A delivery acknowledgement only tells the caller a TV was waiting. Home offers **Join direct**, **Join with lookup** or **Join via relay** for up to 40 seconds, starting on **Dismiss**. Joining opens a fresh, foreground call screen. The helper checks the approved destinations again and consumes the answer instruction once. Only a matching route can ring. The invitation goes through the family meeting service without a lookup or relay allocation. For lookup, the caller queries the configured STUN service after delivery. The receiver queries it only after joining. The service sees public addresses and carries no media. The call page requests its own local relay pass after delivery on the sending TV and after explicit acceptance on the receiving TV. Separate number comparison and device prompts still apply. A dismissal or missed prompt may appear to the sender as a timeout.
+The other TV chooses **Ring at Home**. The sender waits up to 45 seconds for the listener. A delivery acknowledgement only tells the caller a TV was waiting. Home offers **Join direct**, **Join with lookup** or **Join via relay** for up to 40 seconds, starting on **Dismiss**. Joining opens a fresh, foreground call screen. The helper checks the approved destinations again and consumes the answer instruction once. Only a matching route can ring. The invitation goes through the family meeting service without a lookup or relay allocation. For lookup, the caller queries the configured STUN service after delivery. The receiver queries it only after joining. The service sees public addresses and carries no media. The call page requests its own local relay pass after delivery on the sending TV and after explicit acceptance on the receiving TV. Unpaired TVs still require a separate number comparison. Both modes require device prompts. A dismissal or missed prompt may appear to the sender as a timeout.
 
 ## Check two TVs
 

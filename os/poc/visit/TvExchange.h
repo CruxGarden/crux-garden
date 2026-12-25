@@ -20,10 +20,9 @@
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 
-// One short-lived introduction between TVs. Both descriptions are UNTRUSTED.
-// TLS protects against passive listeners. There is no prior certificate or
-// account relationship. Both people must still compare the WebRTC session's
-// digits before any call. This socket never carries media or Home commands.
+// One short-lived introduction between TVs. Unpaired descriptions still
+// require out-of-band comparison. Only the authenticated family path can
+// attest to the other TV. This socket never carries media or Home commands.
 class TvExchange final : private QTcpServer {
 #if defined(TV_EXCHANGE_LOOPBACK_TEST) && defined(VISIT_DEVICE)
 #error Never enable the loopback test in an installed helper
@@ -288,6 +287,10 @@ class TvExchange final : private QTcpServer {
         waiting = s;
         connect(s, &QTcpSocket::disconnected, this, [this, s] { if (waiting == s) reset(); });
     }
+    void finishFamily(QJsonObject result = {}) {
+        if (meeting.verifiedPair()) result.insert("verifiedPair", true);
+        finish(200, result);
+    }
     void familyRequest(QTcpSocket *s, const QJsonObject &data, bool host) {
         if (data.size() != (host ? 3 : 2) + int(data.contains("discovery") || data.contains("relay")) ||
             !meeting.matches(data)) return respond(s, 403);
@@ -301,7 +304,7 @@ class TvExchange final : private QTcpServer {
         meeting.start(host, offer, [this, host](std::optional<QByteArray> result) {
             if (expired() || !result || !validCode(*result, host ? "answer" : "offer", {}))
                 return reset();
-            finish(200, {{"code", QString::fromLatin1(*result)}});
+            finishFamily({{"code", QString::fromLatin1(*result)}});
             if (host) return reset();
             state = FamilyAnswering;
             arm(40000);
@@ -337,7 +340,7 @@ class TvExchange final : private QTcpServer {
             awaitReply(s);
             arm(15000);
             meeting.answer(answer, [this](std::optional<QByteArray> result) {
-                if (result && result->isEmpty() && !expired()) finish(200);
+                if (result && result->isEmpty() && !expired()) finishFamily();
                 reset();
             });
             return;

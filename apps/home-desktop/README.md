@@ -56,7 +56,9 @@ On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each T
 
 1. On both TVs open **Apps → Visit family → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
 2. For two different homes, use **Another home** instead. If you see **Set up another home**, open it for [owner setup from USB](../../os/poc/visit/README.md#set-up-a-tv-from-usb) first. Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
-3. Compare the new eight digits in person or over a separate call with someone you recognize. Only choose **Numbers match** on both screens if all eight agree. Otherwise leave.
+3. Check both screens before you continue.
+   - **Paired TV verified** means the other TV has the matching [owner-installed setup file](../../os/poc/visit/README.md#pair-two-tvs). Anyone there can answer. If you expect this visit, choose **Continue visit** on both TVs. No phone call is needed.
+   - **Compare both screens** means you must check all eight digits with someone you recognize, in person or by phone. Choose **Numbers match** on both TVs only if they agree. Leave if you expected a paired TV or anything looks wrong.
 4. Either person can now choose **Audio call** or **Video call**. The other TV rings in the open visit. Decline is selected initially. You can answer video with **Audio only**. Each TV then asks about its own microphone or camera. Move right from **Cancel** to **Allow once** and press OK to share.
 5. **Mute** silences your microphone. **End call** stops capture and leaves both TVs available for a callback. **Back** during the call leaves the visit. Back during a device prompt cancels that prompt.
 
@@ -75,7 +77,7 @@ After [family setup](../../os/poc/visit/README.md#another-home), agree on a rout
 1. On the receiving TV, check the server name before waiting. For lookup or relay calls, check that both TVs show the same helper or relay address. You can browse Home for 15 minutes or choose **Stop waiting** to cancel early.
 2. Ring from the calling TV. If the routes differ, the TVs won't meet. Neither TV switches routes automatically.
 3. When **Incoming visit** appears, choose **Join direct**, **Join with lookup** or **Join via relay** within 40 seconds. **Dismiss** is selected initially. Another activity can delay the prompt. If time runs out, start a fresh wait.
-4. Check all eight digits with the other person over a separate trusted channel. Confirm on both screens only if they match. Either TV can now start an audio or video call. Each viewer still chooses what to share.
+4. Check the [visit screen](#call-from-tv). Both viewers must continue. Only **Paired TV verified** lets you skip the phone check. Either TV can now start an audio or video call. Each viewer still chooses what to share.
 
 Each wait accepts one invitation. If **Wait with lookup** is missing, check that both TVs have the updated helper and that the owner configured the same address lookup service on each TV.
 

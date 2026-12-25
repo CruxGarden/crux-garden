@@ -44,6 +44,23 @@ class FamilyProfile(unittest.TestCase):
         self.assertEqual(parse_profile('meeting', canonical), (canonical, label))
         self.assertEqual(parse_profile('meeting', encode(data).ljust(4096)), (canonical, label))
 
+    def test_pair_requires_both_private_and_peer_fields_and_redacts_them(self):
+        paired = dict(MEETING, signingKey='1' * 64, peerKey='2' * 64)
+        raw, label = parse_profile('meeting', encode(paired))
+        self.assertTrue(json.loads(raw) == paired)
+        self.assertTrue(module.paired_tv(raw))
+        self.assertFalse(module.paired_tv(encode(MEETING)))
+        self.assertEqual(label, MEETING['origin'])
+        for field in ('signingKey', 'peerKey'):
+            missing = paired.copy()
+            del missing[field]
+            self.reject('meeting', encode(missing))
+            for bad in ('0' * 64, 'a' * 63, 'A' * 64, 'b' * 65, 0, None, [], {}):
+                self.reject('meeting', encode(dict(paired, **{field: bad})))
+            self.reject('meeting', encode(dict(paired, token=paired[field])))
+        self.reject('meeting', encode(dict(paired, peerKey=paired['signingKey'])))
+        self.reject('meeting', encode(dict(paired, unknown='not accepted')))
+
     def test_reject_ambiguous_or_unexpected_input(self):
         encoded = encode(MEETING)
         for data in (b'', None, encoded.decode(), b'\xff', b'[]', b'null', b'7',
@@ -124,6 +141,15 @@ class FamilyProfile(unittest.TestCase):
                 else:
                     self.assertRegex(label, r'^turns:relay\.example:5349 expires [0-9T:-]+Z$')
             self.reject('relay', next((path / 'grants').glob('*.json')).read_bytes())
+            pair = path / 'pair'
+            subprocess.run(['node', tools / 'visit-meeting.cjs', '--pair-tvs', meeting, pair],
+                           cwd=path, check=True, timeout=10, capture_output=True)
+            for side in ('first', 'second'):
+                data = (pair / side / 'family.json').read_bytes()
+                canonical, label = parse_profile('meeting', data)
+                self.assertTrue(module.paired_tv(canonical))
+                self.assertEqual(label, MEETING['origin'])
+                self.assertTrue(json.loads(canonical) == json.loads(data))
 
 
 if __name__ == '__main__':

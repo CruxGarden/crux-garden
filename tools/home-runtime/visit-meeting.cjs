@@ -2,7 +2,13 @@
 // of loopback. Never serve the Home API or store offers here.
 'use strict';
 const http = require('node:http');
-const { timingSafeEqual } = require('node:crypto');
+const {
+  generateKeyPairSync,
+  randomBytes,
+  timingSafeEqual,
+} = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 
 function meetingServer(token, timeout = 45000) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{43,128}$/.test(token))
@@ -76,21 +82,18 @@ function meetingServer(token, timeout = 45000) {
   return server;
 }
 
-// The operator can provision both Homes without putting a credential on a
-// command line. File mode requires a private directory on the trusted host.
-function configureMeeting(args) {
-  if (!args.length) return meetingServer(process.env.CRUX_MEETING_TOKEN);
-  const {
-    createMeeting,
-    readMeetingFile,
-  } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
+// Only the offline operator commands read files. The server learns the
+// shared meeting token, never either TV's private or verification key.
+function privateParent(file) {
   const {
     folder,
   } = require('../../apps/home-desktop/garden-view/home-backup-profile.cjs');
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const [command, file, origin] = args;
-  if (!file || !path.isAbsolute(file)) throw Error();
+  if (
+    !file ||
+    !path.isAbsolute(file) ||
+    ['.', '..', ''].includes(path.basename(file))
+  )
+    throw Error();
   const dir = folder(path.dirname(file));
   const info = fs.statSync(dir);
   if (
@@ -98,26 +101,128 @@ function configureMeeting(args) {
     (info.uid !== process.getuid() || info.mode & 0o077)
   )
     throw Error();
+}
+
+function serverFile(file) {
+  const {
+    withInput,
+    readAt,
+  } = require('../../apps/home-desktop/garden-view/home-backup-profile.cjs');
+  const {
+    createMeeting,
+  } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
+  return withInput(
+    file,
+    (fd, size) => {
+      const info = fs.fstatSync(fd);
+      if (
+        process.platform !== 'win32' &&
+        (info.uid !== process.getuid() || info.mode & 0o077)
+      )
+        throw Error();
+      const source = readAt(fd, size).toString('utf8');
+      let config;
+      try {
+        config = JSON.parse(source);
+      } catch {
+        throw Error(); // JSON parse exceptions can quote private input.
+      }
+      // A flat file of plain strings. Reject duplicate or escaped keys and
+      // extra fields instead of silently stripping a TV's identity on --serve.
+      if (
+        !config ||
+        JSON.stringify(config) !== source.replace(/[ \r\n\t]/g, '') ||
+        Object.keys(config).some(
+          (k) => !['origin', 'token', 'discovery'].includes(k),
+        ) ||
+        !createMeeting(config.origin, config.token) ||
+        !config.origin.startsWith('https://')
+      )
+        throw Error();
+      const { hostname } = new URL(config.origin);
+      if (Object.hasOwn(config, 'discovery')) {
+        const port = Number(String(config.discovery).split(':').at(-1));
+        if (
+          !Number.isInteger(port) ||
+          port < 1 ||
+          port > 65535 ||
+          config.discovery !== 'stun:' + hostname + ':' + port
+        )
+          throw Error();
+      }
+      return config;
+    },
+    4096,
+  );
+}
+
+function identity() {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  const { d, x } = privateKey.export({ format: 'jwk' });
+  return {
+    seed: Buffer.from(d, 'base64url').toString('hex'),
+    publicKey: Buffer.from(x, 'base64url').toString('hex'),
+  };
+}
+
+function pairTVs(config, output) {
+  // POSIX modes are required to keep these files private. The target must
+  // be new, even if a previous pair used the same name or creation failed.
+  if (process.platform === 'win32') throw Error();
+  privateParent(output);
+  const { hostname, port } = new URL(config.origin);
+  if (
+    hostname.length > 253 ||
+    port === '0' ||
+    hostname
+      .split('.')
+      .some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
+    config.origin.includes(config.token.toLowerCase())
+  )
+    throw Error();
+  const a = identity(),
+    b = identity();
+  fs.mkdirSync(output, { mode: 0o700 });
+  for (const [side, local, peer] of [
+    ['first', a, b],
+    ['second', b, a],
+  ]) {
+    const dir = path.join(output, side);
+    fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(dir, 'family.json'),
+      JSON.stringify({
+        ...config,
+        signingKey: local.seed,
+        peerKey: peer.publicKey,
+      }) + '\n',
+      { mode: 0o600, flag: 'wx', flush: true },
+    );
+  }
+}
+
+function configureMeeting(args) {
+  if (!args.length) return meetingServer(process.env.CRUX_MEETING_TOKEN);
+  const {
+    createMeeting,
+  } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
+  const [command, file, value] = args;
+  privateParent(file);
   if (command === '--create' && args.length === 3) {
-    const token = require('node:crypto').randomBytes(32).toString('hex');
-    if (!createMeeting(origin, token) || !origin.startsWith('https://'))
+    const token = randomBytes(32).toString('hex');
+    if (!createMeeting(value, token) || !value.startsWith('https://'))
       throw Error();
-    fs.writeFileSync(file, JSON.stringify({ origin, token }), {
+    fs.writeFileSync(file, JSON.stringify({ origin: value, token }), {
       mode: 0o600,
       flag: 'wx',
       flush: true,
     });
     return;
   }
-  if (command === '--serve' && args.length === 2) {
-    const config = readMeetingFile(file);
-    if (
-      config &&
-      createMeeting(config.origin, config.token) &&
-      config.origin.startsWith('https://')
-    )
-      return meetingServer(config.token);
-  }
+  if (command === '--serve' && args.length === 2)
+    return meetingServer(serverFile(file).token);
+  if (command === '--pair-tvs' && args.length === 3)
+    return pairTVs(serverFile(file), value);
   throw Error();
 }
 
@@ -126,13 +231,17 @@ if (require.main === module) {
   try {
     const server = configureMeeting(process.argv.slice(2));
     if (server) server.listen(8774, '127.0.0.1');
+    else if (process.argv[2] === '--pair-tvs')
+      console.log(
+        'Created first/family.json and second/family.json. Give each TV its own file. Keep both private and off the server.',
+      );
     else
       console.log(
         'Created the private family server file. Share it only with trusted owners.',
       );
   } catch {
     console.error(
-      'Use --create /private/path/family.json https://your-server or --serve /private/path/family.json. Use a private directory and a new filename when creating.',
+      'Use --create /private/path/family.json https://your-server, --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
     );
     process.exitCode = 1;
   }

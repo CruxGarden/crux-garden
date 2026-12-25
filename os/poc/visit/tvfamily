@@ -11,7 +11,7 @@ import textwrap
 # Fixed installed modules only. No helpers or executable paths from the USB.
 if __name__ == '__main__':
     sys.path.insert(0, '/usr/libexec/crux-home')
-from family_profile import parse_profile
+from family_profile import paired_tv, parse_profile
 from family_store import Store
 
 
@@ -54,7 +54,10 @@ def describe(kind, data):
     if data is None:
         return 'not configured'
     try:
-        return parse_profile(kind, data)[1]
+        summary = parse_profile(kind, data)[1]
+        if kind == 'meeting':
+            summary += ' (paired TV)' if paired_tv(data) else ' (compare digits each visit)'
+        return summary
     except ValueError:
         return 'unusable or expired'
 
@@ -94,6 +97,31 @@ def review(choice, data, tty):
             print('Remove the old relay pass before changing the family server.')
             return
         word = action.upper()
+        if kind == 'meeting':
+            # A missing, corrupt or legacy file must never silently replace
+            # a pairing. Unpair first, then approve a new unpaired profile.
+            try:
+                trusted = previous is not None and paired_tv(previous)
+            except ValueError:
+                if action == 'save':
+                    print('Remove the unreadable family setup before replacing it.')
+                    return
+                trusted = True
+            if action == 'remove' and trusted:
+                word = 'UNPAIR'
+                lines.extend(['This TV will no longer trust the paired TV.',
+                              'This does not revoke copies. Rotate the server token if a file was lost.'])
+            elif action == 'save' and paired_tv(proposed):
+                word = 'REPLACE' if trusted else 'PAIR'
+                if trusted:
+                    lines.append('This replaces the current pairing. The old pair may stop connecting.')
+                lines.extend(['Trust the other TV installed by its owner instead of comparing digits each family visit.',
+                              'Use a different file from this pair on each TV. Anyone with a copy can act as that TV.'])
+            elif action == 'save' and trusted:
+                print('Remove the paired setup before switching to manual digit comparison.')
+                return
+            elif action == 'save':
+                lines.append('Compare the digits with your family on every visit.')
         if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
             raise Cancelled()
         if action == 'save':

@@ -10,7 +10,9 @@ import './tv-call.css';
 
 type Place = { address: string; port: number };
 type Family = { family: string; discovery?: string; relay?: string };
+type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
+  paired?: true;
   answerDirect?: true;
   answerRelay?: string;
   answerDiscovery?: string;
@@ -43,7 +45,12 @@ function approvedAnswer(options: FamilyOptions): Family | undefined {
     return { family, relay };
 }
 
-type Meeting = { server: Family; host: boolean; ring?: boolean };
+type Meeting = {
+  server: Family;
+  host: boolean;
+  ring?: boolean;
+  paired: boolean;
+};
 type Screen =
   | {
       state:
@@ -58,7 +65,8 @@ type Screen =
         | 'connected';
     }
   | { state: 'hosting'; place: Place }
-  | { state: 'compare' | 'waiting' | 'failed'; message: string };
+  | { state: 'compare' | 'waiting'; message: string; verified: boolean }
+  | { state: 'failed'; message: string };
 
 function privateAddress(address: string) {
   const bytes = address.split('.');
@@ -112,6 +120,20 @@ function connect(
   let rang = false;
   let compared = false;
   let peer: GardenPeer;
+  // WebRTC can open before the joining TV receives the native helper's
+  // last response. Hold the review screen until that receipt is checked.
+  let receipt: Promise<void> | undefined;
+  let unexpectedPair = false;
+  function verifyResponse(result: { verifiedPair?: unknown }) {
+    if (
+      meeting?.paired
+        ? result.verifiedPair !== true
+        : result.verifiedPair !== undefined
+    ) {
+      unexpectedPair = true;
+      throw Error();
+    }
+  }
   function stop() {
     if (signal.aborted) return;
     controller.abort();
@@ -124,21 +146,23 @@ function connect(
     stop();
     show({
       state: 'failed',
-      message: connected
-        ? 'The other TV left or the connection was lost.'
-        : meeting?.ring && !rang
-          ? meeting.server.relay
-            ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
-            : meeting.server.discovery
-              ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
-              : 'No answer. Ask the other home to select Wait for a call in Visit family.'
-          : meeting?.server.relay
-            ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
-            : rang
-              ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
-              : meeting
-                ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-                : failure,
+      message: unexpectedPair
+        ? 'Couldn’t verify the other TV. Check that each TV has its own setup file from the same pair.'
+        : connected
+          ? 'The other TV left or the connection was lost.'
+          : meeting?.ring && !rang
+            ? meeting.server.relay
+              ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
+              : meeting.server.discovery
+                ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
+                : 'No answer. Ask the other home to select Wait for a call in Visit family.'
+            : meeting?.server.relay
+              ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
+              : rang
+                ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+                : meeting
+                  ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+                  : failure,
     });
   }
   async function answer() {
@@ -154,13 +178,14 @@ function connect(
     switch (event.state) {
       case 'invite': {
         if (meeting) {
-          const { code } = await exchange(
+          const result = await exchange(
             { action: 'family-host', ...meeting.server, code: event.value },
             signal,
           );
           if (signal.aborted) return;
-          if (typeof code !== 'string') return fail();
-          return peer.finish(code);
+          verifyResponse(result);
+          if (typeof result.code !== 'string') return fail();
+          return peer.finish(result.code);
         }
         const target: Place = await exchange(
           { action: 'host', code: event.value },
@@ -172,15 +197,24 @@ function connect(
         return answer();
       }
       case 'reply':
-        await exchange(
+        receipt = exchange(
           { action: meeting ? 'family-reply' : 'reply', code: event.value },
           signal,
-        );
-        return;
+        ).then(verifyResponse);
+        return receipt;
       case 'compare':
       case 'waiting':
+        if (meeting && !meeting.host) {
+          if (!receipt) return fail();
+          await receipt;
+          if (signal.aborted) return;
+        }
         compared = true;
-        show({ state: event.state, message: event.value! });
+        show({
+          state: event.state,
+          message: event.value!,
+          verified: meeting?.paired === true,
+        });
         return;
       case 'connected':
         connected = true;
@@ -235,15 +269,16 @@ function connect(
       !!relay,
     );
     if (!target || meeting?.host) return peer.start();
-    const { code } = await exchange(
+    const result = await exchange(
       meeting
         ? { action: 'family-join', ...meeting.server }
         : { action: 'join', ...target },
       signal,
     );
     if (signal.aborted) return;
-    if (typeof code !== 'string') return fail();
-    await peer.start(code);
+    verifyResponse(result);
+    if (typeof result.code !== 'string') return fail();
+    await peer.start(result.code);
   }
   void start().catch(fail);
   return {
@@ -417,7 +452,7 @@ function exit() {
 function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
-  const [options, configure] = useState<Family>();
+  const [options, configure] = useState<FamilyProfile>();
   const [route, choose] = useState<'direct' | 'lookup' | 'relay'>('direct');
   const [notice, report] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -436,9 +471,13 @@ function TVCall() {
         if (controller.signal.aborted) return;
         const { family, discovery, relay } = options;
         if (typeof family === 'string' && family) {
-          configure({ family, discovery, relay });
+          if (options.paired !== undefined && options.paired !== true)
+            throw Error();
+          const paired = options.paired === true;
+          configure({ family, discovery, relay, paired });
           const server = approvedAnswer(options);
-          if (server && !document.hidden) return start({ host: false, server });
+          if (server && !document.hidden)
+            return start({ host: false, server, paired });
         }
         show({ state: 'start' });
       })
@@ -460,6 +499,7 @@ function TVCall() {
       start({
         host,
         ring,
+        paired: options.paired,
         server: {
           family: options.family,
           discovery: route === 'lookup' ? options.discovery : undefined,
@@ -546,8 +586,10 @@ function TVCall() {
               other.
             </p>
             <p>
-              Both people check the numbers before calling. Your microphone and
-              camera stay off until you allow them.
+              {options?.paired
+                ? 'Choose Another home for your paired TV.'
+                : 'Both people check the numbers before calling.'}{' '}
+              Your microphone and camera stay off until you allow them.
             </p>
             <div className="visit-choices">
               <button data-default className="primary" onClick={() => start()}>
@@ -568,8 +610,8 @@ function TVCall() {
           <>
             <h2>Call between homes</h2>
             <p>
-              Ask the person running your family server for a trusted USB drive
-              with family.json. Keep it private.
+              Get this TV’s private family.json on USB from someone you trust.
+              For a paired visit, each TV needs its own file.
             </p>
             <p>
               On each TV, return Home. With a keyboard, press Ctrl+Alt+F2 and
@@ -588,7 +630,7 @@ function TVCall() {
         )}
         {view.state === 'family' && options && (
           <>
-            <h2>Meet another home</h2>
+            <h2>{options.paired ? 'Visit paired TV' : 'Meet another home'}</h2>
             <p>
               <bdi>{options.family}</bdi> exchanges invitations and sees network
               addresses.
@@ -673,14 +715,19 @@ function TVCall() {
         )}
         {(view.state === 'compare' || view.state === 'waiting') && (
           <>
-            <h2>Compare both screens</h2>
+            <h2>
+              {view.verified ? 'Paired TV verified' : 'Compare both screens'}
+            </h2>
             <p>
-              Check all eight digits directly with the other person, in person
-              or by phone. If any differ, leave the visit.
+              {view.verified
+                ? 'Anyone at the paired TV can answer. Continue only if you expect this visit. Comparing numbers is optional.'
+                : 'Check all eight digits directly with the other person, in person or by phone. If any differ, leave the visit.'}
             </p>
             <strong className="visit-number">{view.message}</strong>
             {view.state === 'compare' ? (
-              <button onClick={() => peer?.confirm()}>Numbers match</button>
+              <button onClick={() => peer?.confirm()}>
+                {view.verified ? 'Continue visit' : 'Numbers match'}
+              </button>
             ) : (
               <p role="status">Waiting for confirmation…</p>
             )}

@@ -39,7 +39,43 @@ async function addressHelper(t) {
   return { address: 'stun:127.0.0.1:' + socket.address().port, clients };
 }
 
-async function nativeFixture(t, port, token, relay, discovery, answering) {
+// Exercise the actual offline generator. Only the corresponding native
+// helper receives each disposable TV's keys.
+function pairedProfiles(t, token) {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(
+    join(fs.realpathSync(require('node:os').tmpdir()), 'tv-pair-'),
+  );
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'server.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ origin: 'https://family.example', token }),
+    { mode: 0o600 },
+  );
+  const pairDir = join(dir, 'pair');
+  require('./visit-meeting.cjs').configureMeeting([
+    '--pair-tvs',
+    file,
+    pairDir,
+  ]);
+  return ['first', 'second'].map((side) => {
+    const { signingKey, peerKey } = JSON.parse(
+      fs.readFileSync(join(pairDir, side, 'family.json'), 'utf8'),
+    );
+    return { CG_TV_TEST_SIGNING_KEY: signingKey, CG_TV_TEST_PEER_KEY: peerKey };
+  });
+}
+
+async function nativeFixture(
+  t,
+  port,
+  token,
+  relay,
+  discovery,
+  answering,
+  identity,
+) {
   if (!process.env.CG_TV_CALL_EXCHANGE) return;
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
@@ -61,6 +97,7 @@ async function nativeFixture(t, port, token, relay, discovery, answering) {
         CG_TV_TEST_MEETING_TOKEN: token,
         CG_TV_TEST_RELAY_ADDRESS: relay,
         CG_TV_TEST_DISCOVERY: discovery,
+        ...identity,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
@@ -91,7 +128,7 @@ async function shot(page, name) {
     });
 }
 
-async function listenForRing(t, port, token, relay, discovery) {
+async function listenForRing(t, port, token, relay, discovery, identity) {
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
     [
@@ -104,6 +141,7 @@ async function listenForRing(t, port, token, relay, discovery) {
         CG_TV_TEST_MEETING_TOKEN: token,
         CG_TV_TEST_RELAY_ADDRESS: relay,
         CG_TV_TEST_DISCOVERY: discovery,
+        ...identity,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
@@ -120,16 +158,23 @@ const routes = [
   'Family meeting',
   'Ring at Home',
   'Ring with lookup',
+  'Ring paired',
+  'Ring paired with missing receipt',
 ];
-if (process.env.CG_TV_RELAY_BIN) routes.push('Family relay', 'Ring via relay');
+if (process.env.CG_TV_RELAY_BIN)
+  routes.push('Family relay', 'Ring via relay', 'Ring paired via relay');
 for (const routeName of routes)
   test(
-    routeName +
-      ' · two TVs make calls both ways with a remote and no private browser',
+    routeName.endsWith('missing receipt')
+      ? 'Missing paired receipt blocks Continue and manual comparison'
+      : routeName +
+          ' · two TVs make calls both ways with a remote and no private browser',
     { timeout: 90000 },
     async (t) => {
       const family = routeName !== 'Local network';
       const ring = routeName.startsWith('Ring');
+      const paired = routeName.includes('paired');
+      const missingReceipt = routeName.endsWith('missing receipt');
       const errors = [];
       const helper = routeName.endsWith('lookup')
         ? await addressHelper(t)
@@ -169,6 +214,10 @@ for (const routeName of routes)
         });
       }
       const token = require('node:crypto').randomBytes(32).toString('hex');
+      const identities =
+        paired && process.env.CG_TV_CALL_EXCHANGE
+          ? pairedProfiles(t, token)
+          : undefined;
       let port,
         traffic = 0;
       if (family && process.env.CG_TV_CALL_EXCHANGE) {
@@ -210,6 +259,10 @@ for (const routeName of routes)
       });
       let offer, reply;
       const knocks = [];
+      let releaseReceipt;
+      const waitForReceipt = new Promise((resolve) => {
+        releaseReceipt = resolve;
+      });
       let acknowledge;
       const delivered = new Promise((resolve) => {
         acknowledge = resolve;
@@ -224,6 +277,7 @@ for (const routeName of routes)
           relay,
           discovery,
           answering,
+          identities?.[n],
         );
         const origin = native || 'http://127.0.0.1:' + (3020 + n);
         const page = await browser.newPage({
@@ -279,6 +333,21 @@ for (const routeName of routes)
               body: JSON.stringify(request),
             });
             const json = await res.json();
+            if (identities) {
+              for (const identity of identities)
+                for (const key of Object.values(identity))
+                  assert.ok(
+                    !JSON.stringify(json).includes(key),
+                    'native pairing key disclosed',
+                  );
+              if (request.action === 'options') assert.equal(json.paired, true);
+              if (request.action.startsWith('family-'))
+                assert.equal(json.verifiedPair, true);
+              if (request.action === 'family-reply' && missingReceipt) {
+                await waitForReceipt;
+                delete json.verifiedPair;
+              }
+            }
             if (!res.ok)
               errors.push('Exchange failed during ' + request.action);
             if (json.address === '127.0.0.1') json.address = address;
@@ -290,6 +359,7 @@ for (const routeName of routes)
                 json: family
                   ? {
                       family: familyName,
+                      paired: paired || undefined,
                       answerDirect:
                         answering && !relay && !discovery ? true : undefined,
                       answerDiscovery: answering ? discovery : undefined,
@@ -310,7 +380,9 @@ for (const routeName of routes)
               );
               traffic++;
               sendOffer(request.code);
-              return route.fulfill({ json: { code: await answer } });
+              return route.fulfill({
+                json: { code: await answer, verifiedPair: paired || undefined },
+              });
             case 'family-join':
               assert.ok(
                 family &&
@@ -318,10 +390,20 @@ for (const routeName of routes)
                   request.discovery === discovery,
               );
               traffic++;
-              return route.fulfill({ json: { code: await invitation } });
+              return route.fulfill({
+                json: {
+                  code: await invitation,
+                  verifiedPair: paired || undefined,
+                },
+              });
             case 'family-reply':
               sendAnswer(request.code);
-              return route.fulfill({ json: {} });
+              if (paired) await waitForReceipt;
+              return route.fulfill({
+                json: {
+                  verifiedPair: (paired && !missingReceipt) || undefined,
+                },
+              });
             case 'local':
               return route.fulfill({ json: { address } });
             case 'host':
@@ -415,7 +497,15 @@ for (const routeName of routes)
         assert.equal(await a.evaluate(() => !!window.pc), false);
         assert.deepEqual(await a.evaluate(() => requests), []);
         if (helper) assert.equal(helper.clients.size, 0);
-        if (port) await listenForRing(t, port, token, relay, discovery);
+        if (port)
+          await listenForRing(
+            t,
+            port,
+            token,
+            relay,
+            discovery,
+            identities?.[1],
+          );
         else acknowledge();
         await a.getByText('Invitation delivered').waitFor();
         assert.equal(knocks.length, 1);
@@ -471,6 +561,30 @@ for (const routeName of routes)
         await shot(b, 'code');
         await press(b, 'Connect');
       }
+      if (paired && (!port || missingReceipt)) {
+        // The host may have the answer while the guest is still waiting
+        // for the native confirmation of its final receipt.
+        await a.getByText('Paired TV verified').waitFor();
+        assert.equal(await b.locator('strong.visit-number').count(), 0);
+        assert.equal(await b.getByText('Continue visit').count(), 0);
+        releaseReceipt();
+        if (missingReceipt) {
+          await b
+            .getByRole('alert')
+            .filter({ hasText: 'Couldn’t verify the other TV' })
+            .waitFor();
+          for (const label of [
+            'Continue visit',
+            'Numbers match',
+            'Audio call',
+            'Video call',
+          ])
+            assert.equal(await b.getByText(label, { exact: true }).count(), 0);
+          for (const p of [a, b])
+            assert.deepEqual(await p.evaluate(() => requests), []);
+          return;
+        }
+      }
       const numbers = await Promise.all(
         [a, b].map((p) =>
           p.locator('strong.visit-number').innerText({ timeout: 34000 }),
@@ -512,6 +626,19 @@ for (const routeName of routes)
           );
         }
         assert.equal(await p.locator(':focus').innerText(), 'Leave visit');
+        assert.equal(
+          await p.getByText('Paired TV verified').count(),
+          paired ? 1 : 0,
+        );
+        assert.equal(
+          await p.getByText('Numbers match').count(),
+          paired ? 0 : 1,
+        );
+        assert.equal(
+          await p.getByText('Continue visit').count(),
+          paired ? 1 : 0,
+        );
+        assert.equal(await p.getByText('Audio call').count(), 0);
       }
       if (helper)
         assert.ok(
@@ -519,10 +646,12 @@ for (const routeName of routes)
           'both TVs queried the address helper',
         );
       assert.equal(traffic > 0, family);
-      await press(a, 'Numbers match');
+      if (paired) await shot(b, 'paired-visit');
+      const confirm = paired ? 'Continue visit' : 'Numbers match';
+      await press(a, confirm);
       await a.getByText('Waiting for confirmation…').waitFor();
       assert.equal(await a.getByText('Audio call').count(), 0);
-      await press(b, 'Numbers match');
+      await press(b, confirm);
       await press(a, 'Video call');
       await b.getByText('Incoming video call').waitFor();
       assert.equal(await b.locator(':focus').innerText(), 'Decline');

@@ -1,0 +1,169 @@
+// Offline provisioning only. No port, household configuration or device.
+'use strict';
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const {
+  createPrivateKey,
+  createPublicKey,
+  sign,
+  verify,
+} = require('node:crypto');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { test } = require('node:test');
+const { configureMeeting } = require('./visit-meeting.cjs');
+
+function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-pair-')));
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }));
+  const file = join(root, 'family.json');
+  const pair = join(root, 'pair');
+  configureMeeting(['--create', file, 'https://family.example:8443']);
+  return { root, file, pair };
+}
+
+function invoke(args) {
+  const proc = spawnSync(
+    process.execPath,
+    [require.resolve('./visit-meeting.cjs'), ...args],
+    {
+      encoding: 'utf8',
+      timeout: 5000,
+    },
+  );
+  assert.ifError(proc.error);
+  return { status: proc.status, output: proc.stdout + proc.stderr };
+}
+
+function raw(key) {
+  return Buffer.from(key, 'hex').toString('base64url');
+}
+
+function checkPair(local, remote) {
+  const peer = { kty: 'OKP', crv: 'Ed25519', x: raw(remote.peerKey) };
+  const privateKey = createPrivateKey({
+    format: 'jwk',
+    key: { ...peer, d: raw(local.signingKey) },
+  });
+  const publicKey = createPublicKey({ format: 'jwk', key: peer });
+  const message = Buffer.from('Isolated TV fixture');
+  assert.ok(verify(null, message, publicKey, sign(null, message, privateKey)));
+}
+
+const posix = { skip: process.platform === 'win32' };
+
+test(
+  'two independent TV identities verify each other and never reach the server',
+  posix,
+  (t) => {
+    const { file, pair } = fixture(t);
+    const server = {
+      ...JSON.parse(fs.readFileSync(file)),
+      discovery: 'stun:family.example:3478',
+    };
+    const original = JSON.stringify(server, null, 2);
+    fs.writeFileSync(file, original);
+    const result = invoke(['--pair-tvs', file, pair]);
+    assert.equal(result.status, 0);
+    const duplicate = invoke(['--pair-tvs', file, pair]);
+    assert.equal(duplicate.status, 1);
+    assert.ok(fs.readFileSync(file, 'utf8') === original);
+    assert.equal(fs.statSync(pair).mode & 0o777, 0o700);
+    const [first, second] = ['first', 'second'].map((side) => {
+      const dir = join(pair, side);
+      const profile = join(dir, 'family.json');
+      assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(profile).mode & 0o777, 0o600);
+      const data = JSON.parse(fs.readFileSync(profile));
+      const { signingKey, peerKey, ...settings } = data;
+      assert.ok(JSON.stringify(settings) === JSON.stringify(server));
+      assert.throws(() => configureMeeting(['--serve', profile]));
+      assert.throws(() =>
+        configureMeeting(['--pair-tvs', profile, join(dir, 'copy')]),
+      );
+      const invalid = invoke(['--pair-tvs', profile, join(dir, 'copy')]);
+      assert.equal(invalid.status, 1);
+      for (const key of [signingKey, peerKey, server.token]) {
+        assert.ok(/^[a-f0-9]{64}$/.test(key));
+        assert.ok(
+          !(result.output + duplicate.output + invalid.output).includes(key),
+        );
+      }
+      return data;
+    });
+    assert.equal(
+      new Set([
+        first.signingKey,
+        second.signingKey,
+        first.peerKey,
+        second.peerKey,
+      ]).size,
+      4,
+    );
+    checkPair(first, second);
+    checkPair(second, first);
+  },
+);
+
+test(
+  'rejects unsafe paths, permissions, links and existing output',
+  posix,
+  (t) => {
+    const { root, file, pair } = fixture(t);
+    const run = (source = file, out = pair) =>
+      configureMeeting(['--pair-tvs', source, out]);
+    const alias = join(root, 'alias');
+    fs.symlinkSync(file, alias);
+    assert.throws(() => run(alias));
+    fs.unlinkSync(alias);
+    fs.linkSync(file, alias);
+    assert.throws(() => run());
+    fs.unlinkSync(alias);
+    fs.symlinkSync(root, alias, 'dir');
+    assert.throws(() => run(join(alias, 'family.json')));
+    assert.throws(() => run(file, join(alias, 'pair')));
+    assert.throws(() => run(file, alias));
+    assert.throws(() => run(file, 'pair'));
+    fs.chmodSync(file, 0o644);
+    assert.throws(() => run());
+    fs.chmodSync(file, 0o600);
+    const shared = join(root, 'shared');
+    fs.mkdirSync(shared);
+    fs.chmodSync(shared, 0o755);
+    assert.throws(() => run(file, join(shared, 'pair')));
+    assert.ok(!fs.existsSync(pair));
+    fs.mkdirSync(pair);
+    assert.throws(() => run());
+    assert.deepEqual(fs.readdirSync(pair), []);
+  },
+);
+
+test(
+  'reject malformed, ambiguous or non-server files before creating output',
+  posix,
+  (t) => {
+    const { file, pair } = fixture(t);
+    const original = fs.readFileSync(file, 'utf8');
+    const server = JSON.parse(original);
+    for (const source of [
+      original.slice(0, -1),
+      original.padEnd(4097),
+      '{"token":"ambiguous",' + original.slice(1),
+      ...[
+        { extra: true },
+        { origin: 'http://127.0.0.1' },
+        { origin: 'https://family.example:0' },
+        { origin: 'https://bad-host-.example' },
+        { discovery: 'stun:other.example:3478' },
+        { discovery: 'stun:family.example:0' },
+        { discovery: 'stun:family.example:65536' },
+        { token: 'short' },
+      ].map((update) => JSON.stringify({ ...server, ...update })),
+    ]) {
+      fs.writeFileSync(file, source);
+      assert.throws(() => configureMeeting(['--pair-tvs', file, pair]));
+      assert.ok(!fs.existsSync(pair));
+    }
+  },
+);
