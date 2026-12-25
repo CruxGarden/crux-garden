@@ -338,54 +338,67 @@ export function connectGroupMesh({
     to: MediaStreamTrack,
     cameraStopped?: AbortSignal,
   ) {
-    if (
-      signal.aborted ||
-      cameraStopped?.aborted ||
-      from.kind !== to.kind ||
-      !live ||
-      from.enabled ||
-      to.enabled ||
-      to.readyState !== 'live' ||
-      links.size !== cameras.length - 1
-    )
-      return false;
+    if (!live || links.size !== cameras.length - 1) return false;
     const senders = Array.from(links.values(), (link) =>
       to.kind === 'video' ? link.camera : link.microphone,
     );
-    return new Promise<boolean>((resolve) => {
-      const closed = () => finish(false);
-      const timer = window.setTimeout(cameraStopped ? closed : fail, 4000);
-      function finish(ok: boolean) {
-        window.clearTimeout(timer);
-        signal.removeEventListener('abort', closed);
-        cameraStopped?.removeEventListener('abort', closed);
-        resolve(ok);
-      }
-      signal.addEventListener('abort', closed);
-      cameraStopped?.addEventListener('abort', closed);
-      const changes = senders.map(async (sender) => {
-        if (!sender) throw Error();
-        if (sender.track === to) return; // Already restored on a failed peer.
-        if (sender.track !== from) throw Error();
-        await sender.replaceTrack(to);
-        if (sender.track !== to) throw Error();
-      });
-      const switched = cameraStopped
-        ? Promise.all(changes).then(
-            () => true,
-            () => false,
-          )
-        : Promise.allSettled(changes).then((results) =>
-            results.every((result) => result.status === 'fulfilled'),
-          );
-      void switched.then((ok) =>
-        finish(
-          ok &&
-            senders.every((sender) => sender?.track === to) &&
-            to.readyState === 'live',
-        ),
-      );
-    });
+    return switchSenders(senders, from, to, signal, fail, cameraStopped);
   }
   return { receive, close, replaceTrack };
+}
+
+// Both direct and forwarded calls keep each existing sender. Neither source
+// may send until the caller has rechecked the local permission and device.
+export async function switchSenders(
+  senders: (RTCRtpSender | undefined)[],
+  from: MediaStreamTrack,
+  to: MediaStreamTrack,
+  signal: AbortSignal,
+  fail: () => void,
+  cameraStopped?: AbortSignal,
+) {
+  if (
+    signal.aborted ||
+    cameraStopped?.aborted ||
+    from.kind !== to.kind ||
+    !senders.length ||
+    from.enabled ||
+    to.enabled ||
+    to.readyState !== 'live'
+  )
+    return false;
+  return new Promise<boolean>((resolve) => {
+    const closed = () => finish(false);
+    const timer = window.setTimeout(cameraStopped ? closed : fail, 4000);
+    function finish(ok: boolean) {
+      window.clearTimeout(timer);
+      signal.removeEventListener('abort', closed);
+      cameraStopped?.removeEventListener('abort', closed);
+      resolve(ok);
+    }
+    signal.addEventListener('abort', closed);
+    cameraStopped?.addEventListener('abort', closed);
+    const changes = senders.map(async (sender) => {
+      if (!sender) throw Error();
+      if (sender.track === to) return; // Already restored on a failed peer.
+      if (sender.track !== from) throw Error();
+      await sender.replaceTrack(to);
+      if (sender.track !== to) throw Error();
+    });
+    const switched = cameraStopped
+      ? Promise.all(changes).then(
+          () => true,
+          () => false,
+        )
+      : Promise.allSettled(changes).then((results) =>
+          results.every((result) => result.status === 'fulfilled'),
+        );
+    void switched.then((ok) =>
+      finish(
+        ok &&
+          senders.every((sender) => sender?.track === to) &&
+          to.readyState === 'live',
+      ),
+    );
+  });
 }

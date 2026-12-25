@@ -161,7 +161,7 @@ For files over 16 MiB, both people need the updated Home. The receiving browser 
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 
-Recovery saves complete 256 KiB blocks after a connection loss. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
+Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
 
 ### Share privately during group chat
 
@@ -267,7 +267,7 @@ For a group with limited upload speed, each computer can send a single stream to
 1. Set up [Family call service](#family-call-service) and complete [Check room](#check-room). Choose **Check for video** during the host check if you want cameras.
 2. After **Room check passed**, the organizer opens **Call through the family service** and chooses **Invite via service · Microphone** or **Invite via service · Mic and camera**.
 3. Check the service address before joining. Choose **Join via service · Microphone** to keep your camera off, even on a video call. To share your picture choose **Join via service · Mic and camera**. **Decline call** cancels for everyone.
-4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). Keep using the computer’s microphone and camera. TV device requests have no effect during a family service call.
+4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). To use a [TV microphone](#talk-to-a-group-from-the-tv) or [TV camera](#share-the-tv-camera-with-a-group), request each separately. The family service operator can hear or see the room when you share it.
 5. **End group call** ends it for everyone. If a connection fails, Home stops the call. Reconnect to chat if needed and repeat the checks for a new invitation.
 
 ### Control a group call from a Crux Garden TV
@@ -283,7 +283,7 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 
 1. [Link the TV for this call](#control-a-group-call-from-a-crux-garden-tv). On the TV, choose **Play on this TV**.
 2. Check who can see and hear the TV. On your computer, choose **Play group call on TV**. Keep the call page visible. If that choice is missing, try the personal Home page in Chromium.
-3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. For regular calls only, you can separately [switch the microphone](#talk-to-a-group-from-the-tv) or [switch the camera](#share-the-tv-camera-with-a-group).
+3. You should hear the other participants on the TV and see their shared cameras. The computer’s call audio goes quiet. Your camera preview, names and chat stay on the computer. You can separately [switch the microphone](#talk-to-a-group-from-the-tv) or [switch the camera](#share-the-tv-camera-with-a-group).
 4. Press **Back** on the TV or **Stop TV playback** on the computer to disconnect the TV. You should hear the call on the computer again. A new call needs new approval.
 
 ### Talk to a group from the TV

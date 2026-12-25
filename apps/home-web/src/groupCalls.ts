@@ -455,11 +455,11 @@ export class GroupCalls {
     signal: AbortSignal,
   ): Promise<boolean> {
     const s = this.current;
-    const mesh = s?.mesh;
+    const transport = s?.mesh ?? s?.forward;
     const [mic] = local.getAudioTracks();
     if (
       !s ||
-      !mesh ||
+      !transport ||
       s.releaseMic ||
       signal.aborted ||
       document.hidden ||
@@ -478,7 +478,7 @@ export class GroupCalls {
     let revoked = false;
     const restore = async () => {
       if (s !== this.current) return;
-      const restored = await mesh.replaceTrack(track, mic);
+      const restored = await transport.replaceTrack(track, mic);
       if (s !== this.current) return;
       if (!restored || local.getAudioTracks()[0] !== mic)
         return this.end('Couldn’t restore the microphone. The call ended.');
@@ -500,7 +500,7 @@ export class GroupCalls {
     mic.enabled = false;
     track.enabled = false;
     this.show(s);
-    const replaced = await mesh.replaceTrack(mic, track);
+    const replaced = await transport.replaceTrack(mic, track);
     if (
       !replaced ||
       revoked ||
@@ -534,11 +534,11 @@ export class GroupCalls {
     signal: AbortSignal,
   ): Promise<boolean> {
     const s = this.current;
-    const mesh = s?.mesh;
+    const transport = s?.mesh ?? s?.forward;
     const [camera] = local.getVideoTracks();
     if (
       !s ||
-      !mesh ||
+      !transport ||
       s.releaseCamera ||
       signal.aborted ||
       document.hidden ||
@@ -574,7 +574,11 @@ export class GroupCalls {
     camera.onended = null;
     camera.stop();
     this.show(s);
-    const replaced = await mesh.replaceTrack(camera, track, stopped.signal);
+    const replaced = await transport.replaceTrack(
+      camera,
+      track,
+      stopped.signal,
+    );
     if (
       !replaced ||
       stopped.signal.aborted ||

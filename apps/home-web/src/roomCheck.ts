@@ -9,13 +9,15 @@ import {
   setLogLevel,
 } from 'livekit-client';
 
-import type { Media } from './serviceReview';
+import { switchSenders } from './groupMesh';
+import type { Media, ReplaceSource } from './serviceReview';
 type Forward = Media & {
   seat: number;
   roster?: string[];
   prepare: (
     publish: () => Promise<void>,
     unpublish: () => Promise<void>,
+    replace: ReplaceSource,
   ) => void;
 };
 type Ticket = { room: string; sid: string; identity: string; token: string };
@@ -317,6 +319,30 @@ export async function joinCheck(
           const camera = tracks.find((track) => track.kind === 'video');
           if (camera && !closed)
             await room.localParticipant.unpublishTrack(camera);
+        },
+        async (from, to, cameraStopped) => {
+          if (
+            !valid() ||
+            !joined ||
+            !(await direct(room).catch(() => false)) ||
+            !valid()
+          )
+            return false;
+          // LiveKit's LocalTrack.replaceTrack can re-enable a muted source.
+          // Swap the existing sender directly, without republishing or giving
+          // the service any new tracks. Keep the original SDK capture disabled.
+          const track = tracks.find((t) => t.kind === from.kind);
+          if (!track || track.mediaStreamTrack.enabled) return false;
+          const sender = track.sender;
+          const changed = await switchSenders(
+            [sender],
+            from,
+            to,
+            signal,
+            lost,
+            cameraStopped,
+          );
+          return changed && valid() && sender === track.sender;
         },
       );
     } else {

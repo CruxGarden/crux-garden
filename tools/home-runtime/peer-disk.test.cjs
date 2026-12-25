@@ -303,6 +303,23 @@ test(
         });
         window.showSaveFilePicker = async () => target;
         window.showOpenFilePicker = async () => [target];
+        if (mode.startsWith('final-')) {
+          // Only finish flushes this file's 19-byte tail. Hold the real
+          // writer's acknowledgement after the browser has staged the bytes.
+          const open = target.createWritable.bind(target);
+          target.createWritable = async (options) => {
+            const writer = await open(options);
+            const write = writer.write.bind(writer);
+            writer.write = async (bytes) => {
+              await write(bytes);
+              if (bytes.size === 19)
+                await new Promise((resolve) => {
+                  window.releaseTail = resolve;
+                });
+            };
+            return writer;
+          };
+        }
         window.received = 0;
         channel.addEventListener('message', ({ data }) => {
           if (typeof data === 'string') return;
@@ -336,7 +353,27 @@ test(
           { exact: true },
         )
         .click();
-      if (mode === 'drop' || mode === 'again') {
+      if (mode.startsWith('final-')) {
+        await b.waitForFunction(() => !!window.releaseTail);
+        if (mode === 'final-cancel') {
+          await b.getByText('Cancel receipt').click();
+          await a.getByText('Recipient cancelled.').waitFor();
+          await b.getByText('Receipt cancelled.').waitFor();
+        } else {
+          await b.evaluate(
+            () =>
+              new Promise((resolve) => {
+                channel.addEventListener('close', () => resolve(), {
+                  once: true,
+                });
+                channel.close();
+              }),
+          );
+        }
+        await b.evaluate(() => releaseTail());
+        if (mode === 'final-drop')
+          await b.getByText(/Ask for the same file again/).waitFor();
+      } else if (mode === 'drop' || mode === 'again') {
         await b.waitForFunction(() => channel.readyState === 'closed');
         await b.evaluate(async (minimum) => {
           const limit = performance.now() + 5000;
@@ -382,9 +419,14 @@ test(
     assert.equal(stopped.digest, part.digest);
     const second = await offer('again');
     assert.ok(second.size > part.size && second.size % batch === 0);
+    const cancelled = await offer('final-cancel');
+    assert.deepEqual(cancelled, { ...second, bytes: size - second.size });
+    const last = await offer('final-drop');
+    assert.equal(last.bytes, size - second.size);
+    assert.equal(last.size, size - 19);
     assert.deepEqual(await offer('resume'), {
       size,
-      bytes: size - second.size,
+      bytes: size - last.size,
       digest: expected,
     });
     assert.deepEqual(errors, []);

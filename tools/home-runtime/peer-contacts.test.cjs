@@ -3740,6 +3740,7 @@ test(
       const mediaMode = process.env.CG_ROOM_MEDIA;
       if (room && mediaMode) {
         const audio = mediaMode === 'audio';
+        for (const p of pages) await p.evaluate(() => { window.media = []; });
         assert.equal(await attemptCount(), chatConnections);
         for (const p of pages)
           assert.equal(await p.evaluate(() => window.deviceRequests), 0);
@@ -3833,10 +3834,37 @@ test(
           const screen = await linkGroupTV(
             audio ? 'groupLive' : 'groupLiveVideo',
           );
+          await c.getByText(/family service operator can hear or see/).waitFor({
+            timeout: 5000,
+          });
           await approvePlayback(screen);
           await frames(screen.tv, !audio);
-          assert.equal(await screen.act('leave'), 'closed');
-          await remoteSound(false);
+          if (audio) {
+            await handOverMic(screen, 1);
+            assert.equal(await screen.act('leave'), 'closed');
+            await restoredMic(1);
+            await click(c, 'Unmute microphone');
+          } else {
+            const sending = await handOverCamera(screen, 1);
+            try {
+              assert.equal(await screen.act('leave'), 'closed');
+              await remoteSound(false);
+              await button(c, 'Turn camera off').waitFor({
+                state: 'hidden',
+                timeout: 5000,
+              });
+              for (const p of pages)
+                await p.waitForFunction(
+                  () => document.querySelectorAll('.group-tile video').length === 1,
+                  null,
+                  { timeout: 5000 },
+                );
+            } finally {
+              clearInterval(sending);
+            }
+          }
+          for (const p of pages)
+            assert.equal(await p.evaluate(() => window.deviceRequests), 1);
         }
         await click(c, 'Mute microphone');
         if (!audio) await click(a, 'Turn camera off');
@@ -3891,6 +3919,7 @@ test(
               microphones: 3,
               renewed: true,
               stalled: tlsRoom,
+              tvSource: split ? null : audio ? 'microphone' : 'camera',
               passed: true,
             }),
         );
@@ -4323,7 +4352,7 @@ test(
     }
     // A private TV preview must not become a group picture. Verify the
     // decoded image at both other Homes after the TV shares its camera.
-    async function handOverCamera({ tv, act, input }) {
+    async function handOverCamera({ tv, act, input }, senders = 2) {
       const allow = button(c, 'Allow TV camera once');
       const state = () => c.evaluate(() => {
         const local = window.captures.at(-1);
@@ -4338,13 +4367,13 @@ test(
       assert.equal(await allow.count(), 0);
       input('requestCamera');
       await allow.waitFor({ timeout: 5000 });
-      assert.deepEqual(await state(), ['live', 2, true, true, true]);
+      assert.deepEqual(await state(), ['live', senders, true, true, true]);
       await allow.click();
       const digits = c.locator('strong').filter({ hasText: /^[0-9]{8}$/ });
       await digits.waitFor({ timeout: 8000 });
       assert.equal(tv.status.find(m => m.state === 'compareCamera')?.code, await digits.innerText());
       assert.equal(await act('poll'), 'groupLiveVideo');
-      assert.deepEqual(await state(), ['ended', 2, false, true, true]);
+      assert.deepEqual(await state(), ['ended', senders, false, true, true]);
       assert.equal(await panel(c).locator('video').count(), 1);
       const live = c.getByText('TV camera live.', { exact: true });
       assert.equal(await live.count(), 0);
@@ -4391,7 +4420,7 @@ test(
     // The third Home's original computer mic must go silent on both links
     // before the TV sees comparison digits. Each other Home must hear the
     // TV track through its own WebRTC receiver, never a local monitor.
-    async function handOverMic({ tv, act, input }) {
+    async function handOverMic({ tv, act, input }, senders = 2) {
       const allow = button(c, 'Allow TV mic once');
       assert.equal(await allow.count(), 0);
       input('requestMic');
@@ -4402,7 +4431,7 @@ test(
           .map(pc => pc.getSenders().find(s => s.track?.kind === 'audio')?.track);
         return [mic.enabled, tracks.length, tracks.every(t => t === mic), tracks.every(t => t && t === tracks[0])];
       });
-      assert.deepEqual(await senderState(), [true, 2, true, true]);
+      assert.deepEqual(await senderState(), [true, senders, true, true]);
       await allow.click();
       const digits = c.locator('strong').filter({ hasText: /^[0-9]{8}$/ });
       await digits.waitFor({ timeout: 8000 });
@@ -4410,7 +4439,7 @@ test(
       assert.ok(comparison >= 0);
       assert.equal(tv.status.splice(comparison, 1)[0].code, await digits.innerText());
       assert.equal(await act('poll'), 'groupMuted');
-      assert.deepEqual(await senderState(), [false, 2, false, true]);
+      assert.deepEqual(await senderState(), [false, senders, false, true]);
       assert.equal(await button(c, 'Unmute microphone').count(), 0);
       const live = c.getByText('TV microphone live.', { exact: true });
       assert.equal(await live.count(), 0);
@@ -4437,15 +4466,15 @@ test(
       }
       assert.fail('TV audio did not reach both other Homes');
     }
-    async function restoredMic() {
+    async function restoredMic(senders = 2) {
       await remoteSound(false);
       await button(c, 'Unmute microphone').waitFor({ timeout: 5000 });
-      assert.ok(await c.evaluate(() => {
+      assert.ok(await c.evaluate((count) => {
         const mic = window.captures.at(-1).getAudioTracks()[0];
         const active = window.media.filter(pc => pc.connectionState === 'connected');
-        return !mic.enabled && active.length === 2 &&
+        return !mic.enabled && active.length === count &&
           active.every(pc => pc.getSenders().some(s => s.track === mic));
-      }));
+      }, senders));
       await connected();
     }
     let screen;

@@ -59,7 +59,20 @@ int main(int argc,char **argv) {
     if (next.token!=plan.token || !next.sound || next.times!=plan.times) return 5;
     if (next.claim(path,99) || next.claim(path,116)!=100 || next.times.size()!=3) return 6;
     if (next.claim(path,202)!=201 || Plan::read(path).claim(path,202)) return 7;
-    if (!Plan::read(path).claim(path,300) || QFile::exists(path)) return 8;
+    if (!Plan::read(path).claim(path,300)) return 8;
+    // Simulate a crash after consuming the final deadline. The token
+    // survives for cancellation but authorizes no second delivery.
+    const auto crashed=Plan::read(path);
+    int replay=0;
+    deliverDue(path,plan.token,[]{ return qint64(300); },[&](bool){ ++replay; });
+    if (replay || crashed.token!=plan.token || crashed.sound || !crashed.times.isEmpty()) return 73;
+    {
+        TestOwner owner;
+        QuitAlerts reopened;
+        reopened.connectOwner(owner,true);
+        owner.setReady(true);
+        if (QFile::exists(path)) return 76;
+    }
     // The outgoing owner releases its profile before the adapter saves
     // the quit plan. Reopen while registration holds the lock but before
     // the first marker exists. A verified session must retire that plan.
@@ -236,9 +249,60 @@ int main(int argc,char **argv) {
     const auto reopenedPlan=Plan::read(path);
     if (sent || !replaced || reopenedPlan.token!=replacement.token ||
         reopenedPlan.times!=replacement.times || !QFile::remove(path)) return 66;
+    // Reopening can also win after the claim when no other deadline
+    // crossed. Removing a pending schedule or publishing a replacement
+    // must silence the old helper before it starts a notification.
+    for (const bool last:{false,true}) {
+        for (const bool replace:{false,true}) {
+            Plan old{plan.token,true,last ? QJsonArray{100} : QJsonArray{100,300}};
+            Plan muted{replacement.token,false,{200}};
+            if (!old.save(path)) return 69;
+            sent=0;
+            int samples=0;
+            bool retired=false;
+            const auto takeoverClock=[&] {
+                if (++samples==2) {
+                    TestOwner owner;
+                    QuitAlerts reopened;
+                    reopened.connectOwner(owner);
+                    owner.setReady(true);
+                    reopened.calendarReady();
+                    retired=!QFile::exists(path) && (!replace || muted.save(path));
+                }
+                return qint64(100);
+            };
+            deliverDue(path,old.token,takeoverClock,[&](bool){ ++sent; });
+            if (!retired || sent) {
+                qWarning("Retired Calendar helper sent %d notifications",sent);
+                return 70;
+            }
+            if (replace) {
+                audible=false;
+                deliverDue(path,muted.token,[]{ return qint64(200); },[&](bool sound){ ++sent; audible|=sound; });
+                if (sent!=1 || audible) return 71;
+            }
+            if (QFile::exists(path)) return 72;
+        }
+    }
+    // A competing wake between the final claim and submission must
+    // neither notify nor retire the first helper's token.
+    for (const qint64 ready:{115,116}) {
+        Plan single{plan.token,true,{100}};
+        if (!single.save(path)) return 74;
+        sent=0;
+        int samples=0;
+        const auto competingWake=[&] {
+            if (++samples==2)
+                deliverDue(path,single.token,[]{ return qint64(100); },[&](bool){ ++replay; });
+            return samples<3 ? qint64(100) : ready;
+        };
+        deliverDue(path,single.token,competingWake,[&](bool sound){ ++sent; audible=sound; });
+        if (replay || sent!=(ready==115 ? 1 : 0) || (sent && !audible) || QFile::exists(path)) return 75;
+    }
     // Consuming an already expired slot can span a fresh deadline too.
     // systemd cannot launch a second helper while this one is running.
     sent=0;
+    audible=false;
     interrupted.times={100,117,300};
     if (!interrupted.save(path)) return 46;
     now=116;

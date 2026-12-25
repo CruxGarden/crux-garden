@@ -20,6 +20,11 @@ type State = {
 type Pass = { identity: string; token: string };
 type Tickets = { room: string; sid: string; tickets: Pass[] };
 type Ticket = Pass & { room: string; sid: string; roster?: string[] };
+export type ReplaceSource = (
+  from: MediaStreamTrack,
+  to: MediaStreamTrack,
+  cameraStopped?: AbortSignal,
+) => Promise<boolean>;
 export type Media = {
   video: boolean[];
   stream: MediaStream;
@@ -82,6 +87,17 @@ export class ServiceReview {
   private publish?: () => Promise<void>;
   private renewal?: number;
   private unpublish?: () => Promise<void>;
+  private replaceSource?: ReplaceSource;
+  async replaceTrack(...args: Parameters<ReplaceSource>) {
+    if (
+      !this.media ||
+      !this.replaceSource ||
+      !this.ready() ||
+      this.state.phase !== 'joined'
+    )
+      return false;
+    return this.replaceSource(...args);
+  }
   cameraOff() {
     const remove = this.unpublish;
     this.unpublish = undefined;
@@ -529,7 +545,8 @@ export class ServiceReview {
               ...this.media,
               seat: this.seat,
               roster: ticket.roster,
-              prepare: (publish, unpublish) => {
+              prepare: (publish, unpublish, replace) => {
+                this.replaceSource = replace;
                 this.publish = publish;
                 this.unpublish = unpublish;
               },
@@ -583,6 +600,7 @@ export class ServiceReview {
     window.clearTimeout(this.renewal);
     this.pending.clear();
     this.controller.abort();
+    this.replaceSource = undefined;
     this.unpublish = undefined;
     this.publish = undefined;
     this.disconnect?.();

@@ -211,7 +211,7 @@ export function GroupCallPanel({
           {!lease && controlToken && view.phase === 'live' && view.local && (
             <GroupTVControls
               key={view.local.id}
-              playbackOnly={!!view.service}
+              forwarded={!!view.service}
               token={controlToken}
               calls={calls}
               round={view.round}

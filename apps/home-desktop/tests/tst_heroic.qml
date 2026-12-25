@@ -1465,7 +1465,13 @@ Item {
                 compare(control("companionOpen").text,data.success ? "Open Steam" : "Check again")
             } finally { window.width=w; window.height=h }
         }
-        function test_tvFirstLaunchHelp_data() { return test_tvInstall_data() }
+        function test_tvFirstLaunchHelp_data() {
+            return test_tvInstall_data().concat([
+                {tag:"Steam after quit",id:"steam",area:"games",moves:3,returned:true},
+                {tag:"RetroArch after quit",id:"retroarch",area:"games",moves:4,returned:true},
+                {tag:"Jellyfin after quit",id:"jellyfin",area:"music",moves:0,returned:true}
+            ])
+        }
         function test_tvFirstLaunchHelp(data) {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height
@@ -1480,6 +1486,15 @@ Item {
                 session.finishInstall(true)
                 for (let i=0;i<8 && message.activeFocus;i++) keyClick(Qt.Key_Down)
                 focused("companionOpen")
+                if (data.returned) {
+                    // Quit the newly installed app to reread how to use it.
+                    keyClick(Qt.Key_Return)
+                    compare(session.runningClient,data.id)
+                    root.active=false
+                    session.exitClient()
+                    root.active=true
+                    focused("companionOpen")
+                }
                 // Fit the return shortcut beside Open for two clients. The
                 // other two need a separate reading stop for both paragraphs.
                 const clipped=data.id==="retroarch" || data.id==="jellyfin"
@@ -1490,7 +1505,8 @@ Item {
                 keyClick(Qt.Key_Up)
                 if (clipped) {
                     focused("companionStatus")
-                    verify(message.text.includes("Guide") && message.text.includes("quit"))
+                    if (data.returned) verify(message.text.includes("closed"))
+                    else verify(message.text.includes("Guide") && message.text.includes("quit"))
                     keyClick(Qt.Key_Select)
                     for (let i=0;i<8 && message.activeFocus;i++) keyClick(Qt.Key_Up)
                 }
@@ -1504,7 +1520,7 @@ Item {
                 focused("companionOpen")
                 fullyVisible("companionOpen")
                 if (!clipped) fullyVisible("companionStatus")
-                compare(session.launches,0)
+                compare(session.launches,data.returned ? 1 : 0)
                 compare(session.installs,0)
                 keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Left)

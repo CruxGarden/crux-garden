@@ -58,7 +58,7 @@ type Incoming = Offer & {
   credited: number;
   chunks?: ArrayBuffer[];
   preparing?: boolean;
-  finishing?: boolean;
+  finishing?: 'draining' | 'closing';
   sink?: Sink;
   writing?: Promise<void>;
   written: number;
@@ -391,7 +391,14 @@ export function PeerFiles({
     function interruptReceipt() {
       const item = incoming;
       if (!item) return;
-      if (!item.recovery || !item.sink || !item.chunks || item.finishing)
+      // The sender can finish while the final disk writes are still pending.
+      // Keep confirmed batches until close() takes ownership of the commit.
+      if (
+        !item.recovery ||
+        !item.sink ||
+        !item.chunks ||
+        item.finishing === 'closing'
+      )
         return endReceipt('File transfer interrupted.');
       item.recovery.abort();
       clearTimeout(receiveTimer);
@@ -887,7 +894,7 @@ export function PeerFiles({
     async function finish(item: Incoming) {
       if (item.offset !== item.size)
         return cancelReceipt(item, 'Incomplete file.');
-      item.finishing = true;
+      item.finishing = 'draining';
       try {
         const sink = item.sink;
         if (!sink)
@@ -902,6 +909,7 @@ export function PeerFiles({
         if (incoming !== item) return;
         if (item.written !== item.size) throw Error();
         clearTimeout(receiveTimer);
+        item.finishing = 'closing';
         showIn({ text: 'Finishing save…' });
         await sink.writer.close();
         if (incoming !== item) return;

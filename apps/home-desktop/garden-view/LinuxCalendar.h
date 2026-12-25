@@ -61,7 +61,9 @@ struct Plan {
         }
         const auto json=QJsonDocument::fromJson(file.read(2049)).object();
         Plan plan{json["token"].toString(),json["sound"].toBool(),json["times"].toArray()};
-        if (!validToken(plan.token) || plan.times.isEmpty() || plan.times.size()>maxSlots) return {};
+        if (!validToken(plan.token)) return {};
+        if (json.size()==1) return plan; // Final claim awaiting verification.
+        if (plan.times.isEmpty() || plan.times.size()>maxSlots) return {};
         qint64 last=0;
         for (auto value:std::as_const(plan.times)) {
             const auto stamp=value.toInteger();
@@ -72,9 +74,14 @@ struct Plan {
     }
 
     bool save(const QString &path) const {
-        if (times.isEmpty()) return QFile::remove(path);
-        const auto bytes=QJsonDocument(QJsonObject{{"token",token},{"sound",sound},{"times",times}})
-            .toJson(QJsonDocument::Compact);
+        // Leave only the token during the last claim. Reopening can still
+        // cancel it, but a competing helper or a restart cannot replay it.
+        QJsonObject record{{"token",token}};
+        if (!times.isEmpty()) {
+            record.insert("sound",sound);
+            record.insert("times",times);
+        }
+        const auto bytes=QJsonDocument(record).toJson(QJsonDocument::Compact);
         // QSaveFile resolves destination links, even dangling ones. Publish
         // a private file atomically over the directory entry itself instead.
         QTemporaryFile file(path+".XXXXXX");
@@ -130,7 +137,7 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // Wait out registration, then read the current generation and clock.
         if (!lock.tryLock(registrationTimeoutMs+300)) return;
         auto plan=Plan::read(path);
-        if (token!=plan.token) return;
+        if (token!=plan.token || plan.times.isEmpty()) return;
         const auto started=now();
         const auto at=plan.claim(path,started);
         if (!at) return;
@@ -142,7 +149,17 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // recheck the generation and claim it before sending one alert for
         // the whole group. Slots reached during notify still get a follow-up.
         if (!plan.times.isEmpty() && plan.times.first().toInteger()<=current) continue;
-        if (at<=current && at>=qMax(started,current)-15) notify(plan.sound);
+        // Home can retire the generation while the helper is paused.
+        // Verify ownership before removing a final token, and release
+        // the lock before the potentially slow notification call.
+        if (!lock.tryLock(registrationTimeoutMs+300)) return;
+        const auto remaining=Plan::read(path);
+        if (remaining.token!=token || remaining.times!=plan.times) return;
+        const auto ready=now();
+        if (!plan.times.isEmpty() && plan.times.first().toInteger()<=ready) continue;
+        if (plan.times.isEmpty() && !QFile::remove(path)) return;
+        lock.unlock();
+        if (at<=current && at<=ready && at>=qMax(started,qMax(current,ready))-15) notify(plan.sound);
         if (plan.times.isEmpty() || plan.times.first().toInteger()>now()) return;
     }
 }

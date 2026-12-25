@@ -1002,9 +1002,9 @@ C.Popup {
                             padding:0
                             visible:!panel.listing && !panel.approved && !panel.checkInstall && !panel.installing
                             text:panel.descriptions[panel.client] || ""
-                            // Open can push both first-launch instructions and the way
-                            // back to Home offscreen. Keep Left as a direct way out.
-                            readonly property bool separate:television && panel.status==="ready" && visible &&
+                            // Keep clipped instructions reachable both before launch
+                            // and after quitting the app. Left remains a direct way out.
+                            readonly property bool separate:television && panel.tvReady && visible &&
                                 height+clientStatus.height+2*copy.spacing+action.height>panel.viewportLimit
                             KeyNavigation.up:action.KeyNavigation.left
                             KeyNavigation.left:KeyNavigation.up
