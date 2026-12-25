@@ -6,6 +6,8 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QThread>
+#include <cstdio>
 
 // Exercise a disposable Flatpak tree only. Never launch or probe a real app.
 static bool writeFile(const QString &path,const QByteArray &contents) {
@@ -130,7 +132,45 @@ int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
+    if (application.arguments().contains("--mock-family")) {
+        std::puts("family.example:9443");
+        return 0;
+    }
     if (!approvals()) return 43;
+    for (const auto &bad:{"family.example","two\nlines\n","-test\n","test:65536\n","test:0\n",
+                          "test/path\n","test..example\n","test name\n","test:12x\n","name@example\n"})
+        if (!TvCall::familyName(bad).isEmpty()) return 60;
+    const QString host="family.example:9443";
+    QStringList sent;
+    bool accept=true;
+    TvCall::Listener listener([]{},[&](QProcess &child,const QStringList &args) {
+        sent=args;
+        child.start(QCoreApplication::applicationFilePath(),QStringList{
+            args.first()=="--family-name" ? "--mock-family" : (accept ? "--child-ok" : "--child-error")});
+    });
+    auto waitFor=[](auto condition) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!condition() && timer.elapsed()<3000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(3);
+        }
+        return condition();
+    };
+    auto listen=[&] {
+        listener.inspect();
+        return sent==QStringList{"--family-name"} && waitFor([&]{ return listener.family()==host; }) &&
+            !listener.listen("other.example") && listener.listen(host) && listener.waiting() &&
+            !listener.listen(host) && sent==QStringList{"--listen",host};
+    };
+    if (!listen() || !waitFor([&]{ return listener.pending(); }) || listener.seconds()!=40 ||
+        !listener.take("other.example").isEmpty() || listener.take(host)!=host ||
+        !listener.take(host).isEmpty() || listener.pending() || listener.waiting()) return 61;
+    if (!listen()) return 62;
+    listener.stop(); // The stale process cannot turn a new, failed attempt into a ring.
+    accept=false;
+    if (!listen() || !waitFor([&]{ return !listener.waiting(); }) || listener.pending() ||
+        !listener.family().isEmpty() || !listener.take(host).isEmpty()) return 63;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

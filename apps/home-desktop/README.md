@@ -62,6 +62,17 @@ On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each T
 
 This mode has no access to your private conversations or files. Closing the visit stops incoming calls. For a saved person or group, keep using the linked computer steps below.
 
+### Receive a visit while browsing Home
+
+On two TVs with [family setup](../../os/poc/visit/README.md#another-home), you can leave the call screen and wait for one invitation.
+
+1. **Receiving TV** — Open **Apps → Visit family → Wait for a call**. Check the family server name. You can browse Home for up to 15 minutes. Choose **Stop waiting** in Visit family to cancel early.
+2. **Calling TV** — Open **Apps → Visit family → Call from TV → Another home**. Keep **Direct** selected and choose **Ring at Home**. An invitation can reach a waiting TV without anyone turning on a microphone or camera.
+3. **Receiving TV** — When **Incoming visit** appears, choose **Join direct** within 40 seconds. **Dismiss** is selected initially. Home can defer the prompt while another activity has focus. If time runs out, start again.
+4. Compare all eight digits with the other person over a separate trusted channel. If they match, confirm on both screens. Either TV can now start an audio or video call. Each viewer still chooses what to share.
+
+The invitation ends after one use. To try address lookup or a family relay, open **Another home** on both TVs and choose the same route manually. There is no automatic fallback.
+
 ### Focus on a call
 
 In a one-to-one call on your personal Home browser, choose **Focus call**. The call fills the window. Check your microphone and camera status at the top. Use the arrow keys and Enter or a controller to mute, pause video, switch to audio or hang up. Choose **Show visit** to return to messages while you keep talking.

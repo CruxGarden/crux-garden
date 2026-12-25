@@ -18,6 +18,10 @@
 // and child pipe stay private, including across cancel and immediate retry.
 class VisitLinkSession final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString familyHost READ familyHost NOTIFY ringChanged)
+    Q_PROPERTY(bool listening READ listening NOTIFY ringChanged)
+    Q_PROPERTY(bool invited READ invited NOTIFY ringChanged)
+    Q_PROPERTY(int ringSeconds READ ringSeconds NOTIFY ringChanged)
     Q_PROPERTY(bool tvCalling READ tvCalling NOTIFY changed)
     Q_PROPERTY(QString state READ state NOTIFY changed)
     Q_PROPERTY(QString code READ code NOTIFY changed)
@@ -79,10 +83,33 @@ public:
     Q_INVOKABLE bool canCallFromTV() const {
         return !call && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
     }
+    QString familyHost() const { return listener.family(); }
+    bool listening() const { return listener.waiting(); }
+    bool invited() const { return listener.pending(); }
+    int ringSeconds() const { return listener.seconds(); }
+    Q_INVOKABLE void checkFamily() {
+        if (canCallFromTV()) listener.inspect();
+    }
+    Q_INVOKABLE void stopWaiting() { listener.stop(); }
+    Q_INVOKABLE bool waitForCall(const QString &shown) {
+        return canCallFromTV() && listener.listen(shown);
+    }
+    Q_INVOKABLE bool answerDirect(const QString &shown) {
+        if (!canCallFromTV()) return false;
+        const auto host=listener.take(shown);
+        return !host.isEmpty() && launchTV({"--answer-direct",host});
+    }
     Q_INVOKABLE bool callFromTV() {
         if (!canCallFromTV()) return false;
+        listener.stop();
+        return launchTV({});
+    }
+private:
+    TvCall::Listener listener{[this]{ emit ringChanged(); }};
+    bool launchTV(const QStringList &args) {
         call=new QProcess(this);
         TvCall::prepare(*call,QProcessEnvironment::systemEnvironment());
+        call->setArguments(args);
         TvSession::watch(call,this,[this](bool ok) {
             call->deleteLater();
             call=nullptr;
@@ -93,6 +120,7 @@ public:
         emit changed();
         return true;
     }
+public:
     // A typing aid only. Do not discover peers, persist a previous address
     // or infer the destination. Fall back to manual entry when ambiguous.
     static QString commonPrefix(const QList<QNetworkAddressEntry> &entries) {
@@ -270,6 +298,7 @@ public:
         return shortcut.isActive() && elapsed>=0 && elapsed<shortcut.interval();
     }
     void reset() {
+        listener.stop();
         if (call) call->kill();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();
@@ -302,6 +331,7 @@ private:
     QString attempt;
     void begin(const QString &action,const QString &address) {
         if (call || !id.isEmpty() || !post || address.size()>21) return;
+        listener.stop();
         id=QUuid::createUuid().toString(QUuid::Id128);
         attempt=action;
         phase="connecting";
@@ -406,6 +436,7 @@ public:
         emit changed();
     }
 signals:
+    void ringChanged();
     void tvCallFinished(bool ok);
     void changed();
 private:

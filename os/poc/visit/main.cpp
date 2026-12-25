@@ -19,6 +19,7 @@
 #include "RelayTicket.h"
 #endif
 #ifdef VISIT_DEVICE
+#include "TvEntry.h"
 #include <sys/prctl.h>
 #include <signal.h>
 #include <unistd.h>
@@ -61,7 +62,8 @@ int main(int argc, char **argv) {
         return 2;
 #ifdef VISIT_DEVICE
     const auto parent = getppid();
-    if (argc != 1 || getuid() == 0 || qgetenv("CRUX_OS_SESSION") != "1" ||
+    const auto entry = TvEntry::parse(argc, argv);
+    if (entry.mode == TvEntry::Invalid || getuid() == 0 || qgetenv("CRUX_OS_SESSION") != "1" ||
         qgetenv("QT_QPA_PLATFORM") != "wayland" ||
         qEnvironmentVariableIsSet("QTWEBENGINE_CHROMIUM_FLAGS") ||
         qEnvironmentVariableIsSet("QTWEBENGINE_REMOTE_DEBUGGING") ||
@@ -81,11 +83,35 @@ int main(int argc, char **argv) {
     // Only the standalone probe permits test inputs and simulated capture.
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream");
 #endif
-    QTemporaryDir scratch;
-    if (!scratch.isValid())
+    const auto isolate = [](const QByteArray &path) {
+        for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"})
+            if (!qputenv(key, path)) return false;
+        return true;
+    };
+#ifdef VISIT_DEVICE
+    // The host is only a confirmation of the provisioned destination. Keep
+    // it out of Qt's option parser and Chromium's child process arguments.
+    argc = 1;
+    argv[1] = nullptr;
+    if (entry.mode == TvEntry::FamilyName || entry.mode == TvEntry::Listen) {
+        // Home may kill a listener on cancellation. Leave no scratch
+        // directory behind and never inherit the household profile.
+        if (!isolate("/dev/null")) return 2;
+        QCoreApplication app(argc, argv);
+        if (entry.mode == TvEntry::Listen &&
+            !QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
+            return 2;
+        TvMeeting meeting;
+        return entry.runHeadless(meeting);
+    }
+    if (entry.mode == TvEntry::AnswerDirect &&
+        tvMeetingOptions(QJsonDocument::fromJson(tvProvision("tv-call.json")).object())
+            .value("family").toString() != entry.family)
         return 2;
-    for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"})
-        qputenv(key, QFile::encodeName(scratch.path()));
+#endif
+    QTemporaryDir scratch;
+    if (!scratch.isValid() || !isolate(QFile::encodeName(scratch.path())))
+        return 2;
 
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
@@ -123,6 +149,10 @@ int main(int argc, char **argv) {
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
         return 2;
     TvExchange exchange;
+#ifdef VISIT_DEVICE
+    if (entry.mode == TvEntry::AnswerDirect && !exchange.authorizeAnswer(entry.family))
+        return 2;
+#endif
 #endif
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost))

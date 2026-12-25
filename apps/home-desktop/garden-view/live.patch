@@ -143,7 +143,7 @@
 +    readonly property var shelfCatalog: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
          {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
          {role:"music",title:"Music"}, {role:"films",title:"Films"},
-@@ -286,4 +337,41 @@
+@@ -286,4 +337,51 @@
          {role:"books",title:"Books"}, {role:"smartHome",title:"Smart Home"}
      ]
 +    // The private browser can authorise one request without exposing its owner session.
@@ -158,6 +158,16 @@
 +        id: visitSetup
 +        host: win
 +        link: win.visitOnTV ? fileSession.visitLink : null
++        // Wake the automatic idle animation only. A manually hidden UI,
++        // active game, approval or other open panel stays undisturbed.
++        allowPrompt: win.visitOnTV && win.active && !win.showingDemo && !win.clientForeground &&
++                     !win.changingGarden && !gardenNav.busy && !gardenNav.error && !visitRemote.session?.available &&
++                     (win.headerEnabled || (win.exploring && !win.menuOpen && !win.customizing &&
++                      !win.filesOpen && !win.mapOpen && !win.engaged && win.preview<0))
++        onRing: {
++            win.activity()
++            if (!win.muted && !win.args.includes("--silent")) win.timerChimeCount++
++        }
 +        onConnected: { close(); visitRemote.open() }
 +    }
 +    Connections {

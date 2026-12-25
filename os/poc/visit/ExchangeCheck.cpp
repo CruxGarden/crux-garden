@@ -68,8 +68,25 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
         qFatal("Qt OpenSSL backend required");
+    if (app.arguments().contains("--listen")) {
+        TvMeeting listener;
+        if (listener.options().isEmpty()) return 2;
+        const auto revoke = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_MS");
+        if (revoke > 0)
+            QTimer::singleShot(revoke, &listener, [] { qunsetenv("CG_TV_TEST_MEETING_TOKEN"); });
+        QTimer::singleShot(0, &listener, [&] {
+            listener.listenForRing([&](bool ok) {
+                puts(ok ? "RING" : "FAILED");
+                fflush(stdout);
+                app.quit();
+            });
+        });
+        return app.exec();
+    }
     Fixture a;
-    if (app.arguments().contains("--serve")) {
+    const bool answerMode = app.arguments().contains("--answer");
+    if (answerMode || app.arguments().contains("--serve")) {
+        if (answerMode && !a.exchange.authorizeAnswer("127.0.0.1:" + app.arguments().value(2))) return 2;
         puts(a.host.constData());
         fflush(stdout);
         return app.exec();
@@ -95,6 +112,13 @@ int main(int argc, char **argv) {
     config.insert("token", "short");
     CHECK(tvMeetingOptions(config).isEmpty());
     Fixture b;
+    TvMeeting noOptions;
+    bool refused = false;
+    noOptions.listenForRing([&](bool ok) { refused = !ok; });
+    CHECK(refused);
+    CHECK(!a.exchange.authorizeAnswer(""));
+    CHECK(!a.exchange.authorizeAnswer("family.example"));
+    a.post({{"action", "ring"}, {"family", "unknown.example"}}, 403);
     CHECK(a.post({{"action", "options"}}).isEmpty());
     a.post({{"action", "family-join"}, {"family", "unconfigured.example"}}, 403);
     const auto offer = description("offer", 60000, "12345678-abcd-1234-9876-1234567890ab.local");

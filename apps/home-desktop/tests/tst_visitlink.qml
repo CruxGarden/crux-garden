@@ -23,6 +23,36 @@ Item {
         property var attempts:[]
         property int cancels:0
         property int successes:0
+        property string familyHost:""
+        property bool listening:false
+        property bool invited:false
+        property int ringSeconds:0
+        property int rings:0
+        property int answers:0
+        function checkFamily() {}
+        function waitForCall(host) {
+            if (!host || host!==familyHost) return false
+            ringSeconds=900
+            listening=true
+            return true
+        }
+        function stopWaiting() {
+            invited=false
+            listening=false
+            ringSeconds=0
+        }
+        function invite() {
+            if (!listening) return
+            listening=false
+            ringSeconds=40
+            invited=true
+        }
+        function answerDirect(host) {
+            if (!invited || !host || host!==familyHost) return false
+            stopWaiting()
+            ++answers
+            return callFromTV()
+        }
         property bool canCall:false
         property bool tvCalling:false
         property int launches:0
@@ -60,6 +90,7 @@ Item {
         id:panel
         host:root
         link:service
+        onRing:++service.rings
         onConnected: {
             ++service.successes
             close()
@@ -88,6 +119,10 @@ Item {
             service.attempts=[]
             service.cancels=0
             service.successes=0
+            panel.allowPrompt=false
+            service.stopWaiting()
+            service.rings=service.answers=0
+            service.familyHost=""
             service.canCall=service.tvCalling=false
             service.launches=0
             service.writeFailure=false
@@ -132,6 +167,122 @@ Item {
             compare(panel.address,"")
             compare(item("Code").text,"")
             tryCompare(source,"activeFocus",true,500)
+        }
+        function listen() {
+            service.familyHost="family.example:8443"
+            service.canCall=true
+            show()
+            verify(item("Status").Accessible.name.includes(service.familyHost))
+            verify(item("Status").Accessible.name.includes("15 minutes"))
+            verify(!service.listening)
+            for (let n=0;n<3;n++) keyClick(Qt.Key_Down)
+            focused("Wait")
+            compare(item("Wait").text,"Wait for a call")
+            keyClick(Qt.Key_Return)
+            tryCompare(panel,"visible",false)
+            verify(service.listening)
+            compare(service.launches,0)
+        }
+        function test_stopWaiting() {
+            listen()
+            show()
+            for (let n=0;n<3;n++) keyClick(Qt.Key_Down)
+            focused("Wait")
+            compare(item("Wait").text,"Stop waiting")
+            keyClick(Qt.Key_Return)
+            verify(!service.listening)
+            keyClick(Qt.Key_Back)
+            panel.allowPrompt=true
+            service.invite()
+            wait(30)
+            compare(service.rings,0)
+            compare(service.launches,0)
+        }
+        function test_invitationDuringMenu() {
+            listen()
+            show()
+            keyClick(Qt.Key_Down)
+            focused("Call")
+            service.invite()
+            focused("Dismiss")
+            compare(service.rings,1)
+            keyClick(Qt.Key_Return)
+            tryCompare(panel,"visible",false)
+            compare(service.launches,0)
+            verify(!service.invited)
+        }
+        function test_switchToComputer() {
+            listen()
+            show()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            focused("Computer")
+            keyClick(Qt.Key_Return)
+            verify(!service.listening)
+            verify(!panel.choosing)
+            service.invite()
+            compare(service.rings,0)
+            compare(service.launches,0)
+        }
+        function test_invitation_data() {
+            return ["dismiss","back","expire","busy","join","stale","focus"].map(v=>({tag:v,result:v}))
+        }
+        function test_invitation(data) {
+            listen()
+            root.active=false
+            service.invite()
+            wait(20)
+            verify(!panel.visible)
+            root.active=true
+            wait(20)
+            verify(!panel.visible)
+            compare(service.rings,0)
+            if (data.result==="busy") {
+                service.stopWaiting()
+                panel.allowPrompt=true
+                wait(20)
+                verify(!panel.visible)
+                compare(service.rings,0)
+                return
+            }
+            panel.allowPrompt=true
+            tryCompare(panel,"opened",true)
+            focused("Dismiss")
+            compare(service.rings,1)
+            verify(item("Status").Accessible.name.includes("family.example:8443"))
+            verify(item("Status").Accessible.name.includes("Compare numbers"))
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            verify(panel.opened)
+            verify(!item("Call").visible)
+            if (data.result==="expire") service.stopWaiting()
+            else if (data.result==="focus") {
+                keyClick(Qt.Key_Down)
+                focused("Join")
+                root.active=false
+                tryCompare(panel,"visible",false)
+                root.active=true
+                wait(30)
+                verify(!panel.visible)
+            }
+            else if (data.result==="dismiss") keyClick(Qt.Key_Return)
+            else if (data.result==="back") keyClick(Qt.Key_Back)
+            else {
+                keyClick(Qt.Key_Down)
+                focused("Join")
+                if (data.result==="stale") service.familyHost="another.example"
+                keyClick(Qt.Key_Return)
+                if (data.result==="join") {
+                    compare(service.answers,1)
+                    compare(service.launches,1)
+                    verify(!service.invited)
+                    service.finishCall(true)
+                }
+                keyClick(Qt.Key_Back)
+            }
+            tryCompare(panel,"visible",false)
+            compare(service.launches,data.result==="join" ? 1 : 0)
+            verify(!service.listening && !service.invited)
+            compare(service.rings,1)
         }
         function test_tvCall_data() {
             return [{tag:"finished",ok:true},{tag:"failed",ok:false}]
@@ -498,6 +649,10 @@ Item {
             enter(address)
             keyClick(Qt.Key_Return)
             if (!service.writeFailure) service.state=data.tag
+            panel.allowPrompt=false
+            service.stopWaiting()
+            service.rings=service.answers=0
+            service.familyHost=""
             service.canCall=service.tvCalling=false
             service.launches=0
             service.writeFailure=false
@@ -555,6 +710,10 @@ Item {
             keyClick(Qt.Key_Select)
             compare(service.attempts.length,2)
             verify(item("Status").Accessible.name.includes("try again"))
+            panel.allowPrompt=false
+            service.stopWaiting()
+            service.rings=service.answers=0
+            service.familyHost=""
             service.canCall=service.tvCalling=false
             service.launches=0
             service.writeFailure=false

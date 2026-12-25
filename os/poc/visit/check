@@ -8,6 +8,7 @@ fi
 client=$(realpath "$1")
 here=$(cd "$(dirname "$0")" && pwd)
 bin=$(dirname "$client")
+"$bin/check-visit-entry"
 "$bin/check-exchange"
 # The Fedora fixture compiles the live client but never enables real devices.
 # Both builds must reject the wrong launch context before Qt starts.
@@ -17,10 +18,22 @@ refuse() {
   if [[ $code != 2 ]]; then echo 'Unexpected TV call launch' >&2; exit 1; fi
 }
 refuse env CRUX_OS_SESSION=1 "$client" "$2"
+refuse "$client" --family-name
+refuse "$client" --listen home.example
+refuse "$client" --answer-direct home.example
 if [[ -x "$bin/crux-tv-call" ]]; then
+  if [[ -e /etc/crux-garden || -L /etc/crux-garden ]]; then
+    echo 'Run the installed helper checks only inside the unprovisioned Fedora fixture' >&2
+    exit 2
+  fi
   refuse env -u CRUX_OS_SESSION "$bin/crux-tv-call"
   device=(env CRUX_OS_SESSION=1 QT_QPA_PLATFORM=wayland)
   refuse "${device[@]}" "$bin/crux-tv-call" "$2"
+  # The disposable Fedora image contains no family meeting profile or display.
+  # A valid command must return a clean refusal without starting a window.
+  refuse "${device[@]}" "$bin/crux-tv-call" --family-name
+  refuse "${device[@]}" "$bin/crux-tv-call" --listen home.example
+  refuse "${device[@]}" "$bin/crux-tv-call" --answer-direct home.example
   refuse "${device[@]}" QTWEBENGINE_DISABLE_SANDBOX=1 "$bin/crux-tv-call"
   refuse "${device[@]}" QTWEBENGINE_CHROMIUM_FLAGS=--use-fake-device-for-media-stream "$bin/crux-tv-call"
 fi

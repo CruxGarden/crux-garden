@@ -6,6 +6,9 @@
 #endif
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDeadlineTimer>
+#include <QDateTime>
+#include <QTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -57,13 +60,19 @@ class TvMeeting final : public QObject {
     bool relayOnly = false;
     using Result = std::optional<QByteArray>;
     using Callback = std::function<void(Result)>;
+    std::function<void(bool)> ringDone;
+    QTimer ringCheck;
+    QDeadlineTimer ringDeadline;
+    qint64 ringUntil = 0;
+    bool retryListen = false;
 
     static Profile load() {
         Profile p;
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         // No owner file in the standalone loopback test.
         const auto args = QCoreApplication::arguments();
-        if (args.size() != 3 || args.at(1) != "--serve" || !args.at(2).toUShort()) return {};
+        if (args.size() != 3 || (args.at(1) != "--serve" && args.at(1) != "--listen" && args.at(1) != "--answer") ||
+            !args.at(2).toUShort()) return {};
         p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
         p.origin = "http://" + p.family;
         p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
@@ -91,9 +100,10 @@ class TvMeeting final : public QObject {
     }
     // Existing /v1/meet exchanges one bounded value each way. Neither the
     // service nor an old HTTP reply can choose the next address or phase.
-    void post(int side, const QByteArray &phase, const QByteArray &data, Callback done) {
+    void post(int side, const QByteArray &phase, const QByteArray &data, Callback done,
+              bool listening = false) {
         if (pending || !current()) return done(std::nullopt);
-        const QByteArray mode = relayOnly ? "relay/" : "direct/";
+        const QByteArray mode = ringDone ? "notify/" : relayOnly ? "relay/" : "direct/";
         const auto room = QCryptographicHash::hash("crux-tv-pair-1/" + mode + phase + "/" + profile.token +
                                                   "/" + attempt, QCryptographicHash::Sha256).toHex();
         const auto body = QJsonDocument(QJsonObject{{"room", QString::fromLatin1(room)}, {"side", side},
@@ -112,12 +122,17 @@ class TvMeeting final : public QObject {
         connect(reply, &QNetworkReply::readyRead, reply, [reply] {
             if (reply->bytesAvailable() > 66000) reply->abort();
         });
-        connect(reply, &QNetworkReply::finished, this, [this, reply, done] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, done, listening] {
             if (reply != pending) return;
             pending = nullptr;
             reply->deleteLater();
-            if (reply->error() != QNetworkReply::NoError ||
-                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200 ||
+            const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            // Only the server's empty 408 releases a listening slot for another poll.
+            if (listening && status == 408 && !reply->bytesAvailable() && ringValid()) {
+                retryListen = true;
+                return;
+            }
+            if (reply->error() != QNetworkReply::NoError || status != 200 ||
                 reply->bytesAvailable() > 66000 || !current())
                 return done(std::nullopt);
             const auto data = QJsonDocument::fromJson(reply->readAll()).object().value("data");
@@ -125,10 +140,82 @@ class TvMeeting final : public QObject {
             done(data.toString().toLatin1());
         });
     }
+    static QByteArray freshNonce() {
+        quint32 words[4];
+        QRandomGenerator::system()->fillRange(words);
+        return QByteArray(reinterpret_cast<const char *>(words), sizeof(words)).toHex();
+    }
+    bool ringValid() const {
+        return ringDone && !ringDeadline.hasExpired() && QDateTime::currentMSecsSinceEpoch() < ringUntil &&
+               current();
+    }
+    void endRing(bool success) {
+        if (!ringDone) return;
+        auto done = std::move(ringDone);
+        ringDone = {};
+        ringCheck.stop();
+        retryListen = false;
+        attempt.clear();
+        abortPending();
+        done(success);
+    }
+    // Neither side supplies a name, address or call description. Confirm a
+    // current match in a second, single-use room derived from both nonces.
+    void knock(bool listen) {
+        if (!ringValid()) return endRing(false);
+        const auto nonce = freshNonce();
+        const int side = listen ? 1 : 0;
+        const QByteArray sent = listen ? "listen." : "knock.";
+        const QByteArray expected = listen ? "knock." : "listen.";
+        post(side, "ready", sent + nonce, [this, nonce, side, expected](Result value) {
+            if (!ringValid() || !value || !value->startsWith(expected)) return endRing(false);
+            const auto other = value->sliced(expected.size());
+            if (other.size() != 32 || other == nonce || QByteArray::fromHex(other).toHex() != other)
+                return endRing(false);
+            attempt = side == 0 ? nonce + other : other + nonce;
+            post(side, "confirm", "confirm." + other, [this, nonce](Result reply) {
+                endRing(ringValid() && reply && *reply == "confirm." + nonce);
+            });
+        }, listen);
+    }
+    void beginRing(bool listen, std::function<void(bool)> done) {
+        if (pending || ringDone || !attempt.isEmpty() || !current()) return done(false);
+        int limit = listen ? 900000 : 45000;
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        const auto testLimit = qEnvironmentVariableIntValue("CG_TV_TEST_RING_MS");
+        if (testLimit > 0) limit = qMin(limit, testLimit);
+#endif
+        ringDone = std::move(done);
+        ringDeadline = QDeadlineTimer(limit, Qt::PreciseTimer);
+        ringUntil = QDateTime::currentMSecsSinceEpoch() + limit;
+        ringCheck.start(qMin(1000, limit));
+        knock(listen);
+    }
+    void abortPending() {
+        if (!pending) return;
+        auto *old = pending;
+        pending = nullptr;
+        old->abort();
+        old->deleteLater();
+    }
 public:
-    TvMeeting() { http.setProxy(QNetworkProxy::NoProxy); }
-    QJsonObject options() {
-        profile = load();
+    TvMeeting() {
+        http.setProxy(QNetworkProxy::NoProxy);
+        ringCheck.setTimerType(Qt::PreciseTimer);
+        connect(&ringCheck, &QTimer::timeout, this, [this] {
+            if (!ringValid()) return endRing(false);
+            if (!retryListen) return;
+            retryListen = false;
+            knock(true);
+        });
+    }
+    ~TvMeeting() override { cancel(); }
+    void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
+    void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
+    QJsonObject options(bool retainProfile = false) {
+        if (ringDone || pending) return {};
+        if (retainProfile && !current()) return {};
+        if (!retainProfile) profile = load();
         if (profile.token.isEmpty()) return {};
         QJsonObject result{{"family", profile.family}};
         if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);
@@ -136,6 +223,7 @@ public:
         return result;
     }
     bool matches(const QJsonObject &data) {
+        if (ringDone || pending) return false;
         relayOnly = data.contains("relay");
         if (relayOnly && (data.contains("discovery") || profile.relay.isEmpty() ||
                           data.value("relay").toString() != profile.relay)) return false;
@@ -144,23 +232,20 @@ public:
              (!profile.discovery.isEmpty() && data.value("discovery").toString() == profile.discovery));
     }
     void cancel() {
-        if (pending) {
-            auto *old = pending;
-            pending = nullptr;
-            old->abort();
-            old->deleteLater();
-        }
+        ringCheck.stop();
+        ringDone = {};
+        retryListen = false;
+        abortPending();
         attempt.clear();
         relayOnly = false;
         profile = {};
     }
     void start(bool host, const QByteArray &offer, Callback done) {
+        if (ringDone) return done(std::nullopt);
         // A readiness exchange binds both subsequent rooms to fresh random
         // values from both TVs, even when someone reconnects immediately.
         const int side = host ? 0 : 1;
-        quint32 words[4];
-        QRandomGenerator::system()->fillRange(words);
-        const auto nonce = QByteArray(reinterpret_cast<const char *>(words), sizeof(words)).toHex();
+        const auto nonce = freshNonce();
         post(side, "ready", nonce, [this, side, nonce, offer, done](Result other) {
             if (!other || other->size() != 32 || *other == nonce ||
                 QByteArray::fromHex(*other).toHex() != *other) return done(std::nullopt);
@@ -173,6 +258,7 @@ public:
         });
     }
     void answer(const QByteArray &code, Callback done) {
+        if (ringDone) return done(std::nullopt);
         post(1, "answer", code, done);
     }
 };

@@ -12,6 +12,14 @@ Window {
         else if (seenFocus) Qt.quit()
     }
 
+    // The answer page can initiate a direct connection. Never start it
+    // behind another window, even when the compositor refuses focus.
+    Timer {
+        running: !window.seenFocus
+        interval: 10000
+        onTriggered: Qt.exit(2)
+    }
+
     WebEngineProfile {
         id: temporary
         offTheRecord: true
@@ -28,7 +36,7 @@ Window {
         settings.localContentCanAccessFileUrls: false
         settings.screenCaptureEnabled: false
         focus: true
-        url: visitOrigin + "/"
+        url: window.seenFocus ? visitOrigin + "/" : ""
         onTitleChanged: if (title === "Visit ended") {
             console.info("Visit closed by page")
             Qt.quit()

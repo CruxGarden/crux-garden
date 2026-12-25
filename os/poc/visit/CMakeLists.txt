@@ -25,6 +25,8 @@ qt_add_resources(crux-visit ui PREFIX "/" FILES Visit.qml)
 
 # The automated key presses are confined to a separate test executable.
 if(VISIT_CHECK)
+    qt_add_executable(check-visit-entry EntryCheck.cpp)
+    target_link_libraries(check-visit-entry PRIVATE Qt6::Core)
     qt_add_executable(check-exchange ExchangeCheck.cpp)
     target_link_libraries(check-exchange PRIVATE Qt6::Core Qt6::Network OpenSSL::Crypto)
     find_package(Qt6 REQUIRED COMPONENTS Test)

@@ -24,7 +24,11 @@ This is optional operator setup. An unconfigured TV contacts no introduction ser
 4. For a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay), use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) to issue a separate revocable pass per TV with a `turns:hostname:port` address. Install each client pass as `/etc/crux-garden/tv-relay.json`. Never copy the server grant directory. Both TVs must explicitly choose **Family relay** for this visit.
 5. The directory must be root-owned and writable only by root. Each file must be a regular file without links, owned by root with group greetd and mode 0640. Reopen **Call from TV** after changes. Removing these files prevents future use. Leave an active call to stop it now.
 
-The service only introduces two people who open the panel together. Start within 45 seconds of each other. Calls can ring during the confirmed visit. There is no background listener for saved callers.
+For a planned visit, open the panel within 45 seconds of each other. Alternatively, [wait for a visit while browsing Home](../../../apps/home-desktop/README.md#receive-a-visit-while-browsing-home). This second option works only for the configured pair and a direct connection.
+
+The installed helper can report the configured server name without network access. Choosing **Wait for a call** starts a separate process without a display or media capture. It checks that same destination for one invitation and exits within 15 minutes. Only a normal empty wait timeout can repeat the request. Stopping, expiration, a changed profile or a network failure ends the wait. The server sees addresses and timing. The invitation itself carries no name, connection offer, chat or device permissions.
+
+The other TV chooses **Ring at Home**. The sender waits up to 45 seconds for the listener. A delivery acknowledgement only tells the caller a TV was waiting. Home offers **Join direct** for up to 40 seconds, starting on **Dismiss**. Joining opens a fresh, foreground call screen. The helper checks the approved server again and consumes the direct answer instruction once. Separate number comparison and device prompts still apply. A dismissal or missed prompt may appear to the sender as a timeout.
 
 ## Check two TVs
 
@@ -51,7 +55,7 @@ In a fresh **test environment** install the dependencies before disconnecting it
 ```sh
 dnf -y --setopt=install_weak_deps=False --exclude='openh264*' \
   --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' install \
-  noopenh264 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
+  noopenh264 nodejs22 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
   cage mesa-dri-drivers gcc-c++ cmake ninja-build
 ```
 

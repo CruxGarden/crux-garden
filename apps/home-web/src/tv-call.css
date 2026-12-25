@@ -62,3 +62,23 @@
 .tv-direct output.visit-number {
   margin: 0.65em 0;
 }
+
+.tv-direct .tv-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+.tv-direct .tv-routes button {
+  margin: 0;
+  padding-inline: 0.8em;
+}
+.tv-direct .visit-choices {
+  max-height: none;
+  gap: 0.45em;
+}
+.tv-direct .visit-choices button {
+  margin: 0;
+}
+.tv-direct bdi {
+  overflow-wrap: anywhere;
+}

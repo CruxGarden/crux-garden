@@ -10,6 +10,33 @@ C.Popup {
     required property var host
     required property var link
     signal connected()
+    signal ring()
+    property bool allowPrompt: false
+    readonly property string family: link?.familyHost || ""
+    readonly property bool waiting: !!link?.listening
+    readonly property bool invited: !!link?.invited
+    property bool prompt: false
+    property string caller: ""
+    readonly property bool canPrompt: invited && allowPrompt && host.active && !visible && !calling
+    onCanPromptChanged: if (canPrompt) Qt.callLater(present)
+    function present() {
+        if (!canPrompt || !family || !link.canCallFromTV()) return
+        open()
+    }
+    onInvitedChanged: {
+        if (!invited && prompt) close()
+        else if (invited && visible && choosing && !calling) {
+            // If the viewer is on this menu, discard the current button
+            // press before showing the invitation in its place.
+            prompt=true
+            caller=family
+            reset()
+            dismiss.forceActiveFocus(Qt.TabFocusReason)
+            if (host.active && opened) ring()
+        }
+    }
+    onFamilyChanged: if (visible && choosing) ++inputRevision
+    onWaitingChanged: if (visible && choosing) ++inputRevision
 
     property string address: ""
     property string prefix: ""
@@ -29,7 +56,8 @@ C.Popup {
     readonly property string phase: link?.state || "idle"
     readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
     readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
-    readonly property var options: calling ? [cancel] : choosing ? [call,computer,cancel] :
+    readonly property var options: calling ? [cancel] : prompt ? [dismiss,join] :
+                                  choosing ? (family ? [call,computer,waitHere,cancel] : [call,computer,cancel]) :
                                   shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
         /^[0-9]{8}$/.test(link.code) ? link.code : ""
@@ -76,6 +104,9 @@ C.Popup {
     }
     onAboutToShow: {
         choosing=calling || !!link?.canCallFromTV()
+        prompt=choosing && invited
+        caller=prompt ? family : ""
+        if (choosing && !prompt && !calling) link.checkFamily()
         prefix=choosing ? "" : link?.addressPrefix() || ""
         handedOff=false
         manual=false
@@ -83,7 +114,13 @@ C.Popup {
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
-    onOpened: reset()
+    onOpened: {
+        reset()
+        if (prompt && invited && host.active) {
+            dismiss.forceActiveFocus(Qt.TabFocusReason)
+            ring()
+        }
+    }
     onShortcutChanged: if (visible) reset()
     onPhaseChanged: if (visible) {
         reset()
@@ -104,7 +141,9 @@ C.Popup {
     Connections {
         target:panel.host
         function onActiveChanged() {
-            if (panel.visible && !panel.host.active) panel.reset()
+            if (!panel.visible || panel.host.active) return
+            if (panel.prompt) panel.close()
+            else panel.reset()
         }
     }
     Connections {
@@ -121,6 +160,11 @@ C.Popup {
         address=""
         prefix=""
         warning=""
+        if (prompt) {
+            prompt=false
+            caller=""
+            link?.stopWaiting()
+        }
         if (!handedOff) link?.cancel()
     }
     onClosed: {
@@ -174,12 +218,33 @@ C.Popup {
     }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
-        if (button===cancel) close()
-        else if (button===call) {
+        if (button===cancel || button===dismiss) close()
+        else if (button===join && prompt) {
+            const reviewed=caller
+            prompt=false
+            caller=""
+            reset()
+            if (!link?.answerDirect(reviewed)) {
+                link?.stopWaiting()
+                warning="This invitation has ended."
+            }
+        } else if (button===waitHere) {
+            if (waiting) {
+                link.stopWaiting()
+                reset()
+                warning="Stopped waiting."
+                link.checkFamily()
+            } else if (link.waitForCall(family)) close()
+            else {
+                warning="Couldn’t wait for a call. Try again."
+                reset()
+            }
+        } else if (button===call) {
             reset()
             warning=""
             if (!link?.callFromTV()) warning="Home couldn’t open calls. Check the TV installation."
         } else if (button===computer) {
+            link.stopWaiting()
             warning=""
             prefix=link?.addressPrefix() || ""
             choosing=false
@@ -230,7 +295,7 @@ C.Popup {
         const forward=dx+dy>0
         const option=options.findIndex(item=>item.activeFocus)
         const firstKey=prefixKey.visible ? prefixKey : keys.itemAt(0)
-        if (status.activeFocus) target=forward ? (editing ? firstKey : options[0]) : cancel
+        if (status.activeFocus) target=forward ? (editing ? firstKey : options[0]) : options[options.length-1]
         else if (prefixKey.activeFocus) target=forward ? keys.itemAt(0) : status
         else if (option>=0) target=forward ? (options[option+1] || status) :
             (options[option-1] || (editing ? keys.itemAt(keys.count-1) : status))
@@ -261,7 +326,8 @@ C.Popup {
             if (prefixKey.activeFocus) choose(prefixKey)
             else if (option) choose(option)
             else if (status.activeFocus) {
-                if (typing && (key===Qt.Key_Return || key===Qt.Key_Enter)) start()
+                if (prompt) close()
+                else if (typing && (key===Qt.Key_Return || key===Qt.Key_Enter)) start()
             } else {
                 for (let i=0;i<keys.count;++i)
                     if (keys.itemAt(i).activeFocus) choose(keys.itemAt(i))
@@ -333,7 +399,7 @@ C.Popup {
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
-                    text:panel.calling ? "TV call" : panel.choosing ? "Visit family" :
+                    text:panel.calling ? "TV call" : panel.prompt ? "Incoming visit" : panel.choosing ? "Visit family" :
                          panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
                          panel.phase==="returning" || panel.phase==="compare" ? "Confirm on the computer" :
                          panel.phase==="remembered" ? "Computer remembered" :
@@ -352,6 +418,10 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:panel.calling ? "Opening the call window…" :
+                         panel.prompt ? "Join directly through "+panel.caller+"? Compare numbers, then approve your microphone and camera separately. "+(panel.link?.ringSeconds || 0)+"s left." :
+                         panel.choosing && panel.waiting ? "Waiting for one invitation through "+panel.family+". "+Math.ceil(panel.link.ringSeconds/60)+" min left." :
+                         panel.choosing && panel.family ? (panel.warning ? panel.warning+" " : "")+
+                         "Wait for one invitation through "+panel.family+" for 15 minutes while browsing Home. Nothing answers automatically." :
                          panel.choosing ? panel.warning ||
                          "Call another TV on the same network or use a connection your household set up. Saved contacts and history stay private." :
                          panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
@@ -383,16 +453,37 @@ C.Popup {
             Choice {
                 id:call
                 objectName:"visitLinkCall"
-                visible:panel.choosing && !panel.calling
+                visible:panel.choosing && !panel.calling && !panel.prompt
                 width:body.width
                 text:"Call from TV"
             }
             Choice {
                 id:computer
                 objectName:"visitLinkComputer"
-                visible:panel.choosing && !panel.calling
+                visible:panel.choosing && !panel.calling && !panel.prompt
                 width:body.width
                 text:"Link to computer"
+            }
+            Choice {
+                id:waitHere
+                objectName:"visitLinkWait"
+                visible:panel.choosing && !panel.calling && !panel.prompt && !!panel.family
+                width:body.width
+                text:panel.waiting ? "Stop waiting" : "Wait for a call"
+            }
+            Choice {
+                id:dismiss
+                objectName:"visitLinkDismiss"
+                visible:panel.prompt
+                width:body.width
+                text:"Dismiss"
+            }
+            Choice {
+                id:join
+                objectName:"visitLinkJoin"
+                visible:panel.prompt
+                width:body.width
+                text:"Join direct"
             }
             Choice {
                 id:recent
@@ -452,6 +543,7 @@ C.Popup {
             Choice {
                 id:cancel
                 objectName:"visitLinkCancel"
+                visible:!panel.prompt
                 width:body.width
                 text:"Cancel"
             }

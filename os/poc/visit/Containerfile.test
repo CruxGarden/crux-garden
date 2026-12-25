@@ -10,7 +10,7 @@ RUN set -eu; \
   done; \
   dnf -y --setopt=updates.skip_if_unavailable=False --setopt=install_weak_deps=False --exclude='openh264*' \
   --exclude='mozilla-openh264' --exclude='gstreamer1-plugin-openh264' install \
-  noopenh264 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
+  noopenh264 nodejs22 qt6-qtwebengine-devel openssl-devel qt6-qtdeclarative-devel qt6-qtwayland \
   cage mesa-dri-drivers gcc-c++ cmake ninja-build && dnf clean all
 WORKDIR /src
 COPY os/poc/visit os/poc/visit

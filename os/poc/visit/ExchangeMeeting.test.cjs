@@ -25,12 +25,13 @@ async function listen(t, server) {
   return server.address().port;
 }
 
-async function screen(t, port, token) {
-  const child = spawn(fixture, ['--serve', String(port)], {
+async function screen(t, port, token, mode = '--serve', env = {}) {
+  const child = spawn(fixture, [mode, String(port)], {
     env: {
       ...process.env,
       CG_TV_TEST_MEETING_TOKEN: token,
       CG_TV_TEST_RELAY_ADDRESS: relay,
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -174,5 +175,146 @@ test(
     const { family } = await call('options');
     await call('family-join', { family }, 409);
     assert.equal(forwarded, 0);
+  },
+);
+
+function listener(t, port, token, env = {}) {
+  const child = spawn(fixture, ['--listen', String(port)], {
+    env: { ...process.env, CG_TV_TEST_MEETING_TOKEN: token, ...env },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(() => child.kill());
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  return once(child, 'close').then(([status]) => {
+    assert.equal(status, 0);
+    return output;
+  });
+}
+
+test(
+  'one knock after an idle poll, followed by an independent visit',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 500);
+    const port = await listen(t, server);
+    const family = '127.0.0.1:' + port;
+    const a = await screen(t, port, token);
+    const requests = [];
+    server.on('request', (req) => {
+      let body = '';
+      req.on('data', (chunk) => (body += chunk));
+      req.on('end', () => requests.push(JSON.parse(body)));
+    });
+    await a('ring', { family }, 403);
+    assert.deepEqual(await a('options'), { family, relay });
+    await a('ring', { family: 'other.example' }, 403);
+    for (const extra of [
+      { relay },
+      { discovery: 'stun:other:3478' },
+      { code: code('offer', ['host']) },
+    ])
+      await a('ring', { family, ...extra }, 403);
+    assert.equal(requests.length, 0);
+    const first = once(server, 'request');
+    const waiting = listener(t, port, token);
+    await first;
+    await once(server, 'request');
+    assert.deepEqual(await a('ring', { family }), {});
+    assert.equal(await waiting, 'RING\n');
+    assert.equal(requests.length, 5);
+    assert.equal(requests[0].room, requests[1].room);
+    assert.notEqual(requests[0].data, requests[1].data);
+    for (const packet of requests)
+      assert.match(packet.data, /^(listen|knock|confirm)\.[a-f0-9]{32}$/);
+    const b = await screen(t, port, token, '--answer');
+    assert.deepEqual(await b('options'), { family, relay, answerDirect: true });
+    assert.deepEqual(await b('options'), { family, relay });
+    const pending = a('family-host', { family, code: code('offer', ['host']) });
+    check(await b('family-join', { family }), 'host');
+    await b('family-reply', { code: code('answer', ['host']) });
+    check(await pending, 'host');
+    assert.notEqual(requests[0].room, requests[5].room);
+  },
+);
+
+test(
+  'failed or cancelled outgoing requests never retry or notify a late listener',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 500);
+    const port = await listen(t, server);
+    const a = await screen(t, port, token);
+    let requests = 0;
+    server.on('request', () => requests++);
+    const { family } = await a('options');
+    await a('ring', { family }, 409);
+    assert.equal(requests, 1);
+    const started = once(server, 'request');
+    const pending = a('ring', { family }, 409);
+    await started;
+    await a('ring', { family }, 409);
+    await a('stop');
+    await pending;
+    assert.equal(requests, 2);
+    assert.equal(
+      await listener(t, port, token, { CG_TV_TEST_RING_MS: '250' }),
+      'FAILED\n',
+    );
+    assert.equal(requests, 3);
+  },
+);
+
+test(
+  'listening closes on a revoked profile, bad reply or non-idle error',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    let requests = 0;
+    const server = createServer((req, res) => {
+      requests++;
+      if (requests === 1) return; // Stay pending until the token disappears.
+      if (requests === 2) return res.writeHead(503).end();
+      res.writeHead(200).end(JSON.stringify({ data: 'knock.unknown' }));
+    });
+    const port = await listen(t, server);
+    assert.equal(
+      await listener(t, port, token, { CG_TV_TEST_REVOKE_MS: '180' }),
+      'FAILED\n',
+    );
+    assert.equal(await listener(t, port, token), 'FAILED\n');
+    assert.equal(await listener(t, port, token), 'FAILED\n');
+    assert.equal(requests, 3);
+  },
+);
+
+test(
+  'a prior knock cannot satisfy the fresh confirmation',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const seen = [];
+    const port = await listen(
+      t,
+      createServer(async (req, res) => {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const { data, room } = JSON.parse(body);
+        seen.push(room);
+        const value = data.startsWith('listen.')
+          ? 'knock.' + 'a'.repeat(32)
+          : 'confirm.' + 'b'.repeat(32);
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ data: value }));
+      }),
+    );
+    assert.equal(await listener(t, port, token), 'FAILED\n');
+    assert.equal(await listener(t, port, token), 'FAILED\n');
+    assert.equal(seen.length, 4);
+    assert.equal(seen[0], seen[2]);
+    assert.notEqual(seen[1], seen[3]);
   },
 );

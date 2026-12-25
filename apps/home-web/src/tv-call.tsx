@@ -10,9 +10,19 @@ import './tv-call.css';
 
 type Place = { address: string; port: number };
 type Family = { family: string; discovery?: string; relay?: string };
-type Meeting = { server: Family; host: boolean };
+type Meeting = { server: Family; host: boolean; ring?: boolean };
 type Screen =
-  | { state: 'start' | 'enter' | 'family' | 'connecting' | 'connected' }
+  | {
+      state:
+        | 'loading'
+        | 'start'
+        | 'enter'
+        | 'family'
+        | 'ringing'
+        | 'invited'
+        | 'connecting'
+        | 'connected';
+    }
   | { state: 'hosting'; place: Place }
   | { state: 'compare' | 'waiting' | 'failed'; message: string };
 
@@ -65,6 +75,7 @@ function connect(
   const { signal } = controller;
   let poll: number | undefined;
   let connected = false;
+  let rang = false;
   let compared = false;
   let peer: GardenPeer;
   function stop() {
@@ -81,11 +92,15 @@ function connect(
       state: 'failed',
       message: connected
         ? 'The other TV left or the connection was lost.'
-        : meeting?.server.relay
-          ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
-          : meeting
-            ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-            : failure,
+        : meeting?.ring
+          ? rang
+            ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
+            : 'No answer. Ask the other home to select Wait for a call in Visit family.'
+          : meeting?.server.relay
+            ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
+            : meeting
+              ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
+              : failure,
     });
   }
   async function answer() {
@@ -139,6 +154,16 @@ function connect(
     }
   }
   async function start() {
+    if (meeting?.ring) {
+      // Send a single invitation before starting WebRTC. No ICE discovery,
+      // relay or media access is needed to get the other TV's attention.
+      if (!meeting.host || meeting.server.discovery || meeting.server.relay)
+        throw Error();
+      await exchange({ action: 'ring', family: meeting.server.family }, signal);
+      if (signal.aborted) return;
+      rang = true;
+      show({ state: 'invited' });
+    }
     const address = meeting?.server.relay;
     let relay: RTCIceServer | undefined;
     if (address) {
@@ -352,7 +377,7 @@ function exit() {
 }
 
 function TVCall() {
-  const [view, show] = useState<Screen>({ state: 'start' });
+  const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<Family>();
   const [route, choose] = useState<'direct' | 'lookup' | 'relay'>('direct');
@@ -364,15 +389,32 @@ function TVCall() {
   // secret never reaches Chromium. There is no request to either service yet.
   useLayoutEffect(() => {
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      show({ state: 'start' });
+    }, 4000);
     void exchange({ action: 'options' }, controller.signal)
-      .then(({ family, discovery, relay }) => {
-        if (typeof family === 'string' && family && !controller.signal.aborted)
+      .then(({ family, discovery, relay, answerDirect }) => {
+        if (controller.signal.aborted) return;
+        if (typeof family === 'string' && family) {
           configure({ family, discovery, relay });
+          // Only a native Join direct approval can arm this one launch.
+          // Never use a route from the remote invitation or the page URL.
+          if (answerDirect === true && !document.hidden) {
+            start({ host: false, server: { family } });
+            return;
+          }
+        }
+        show({ state: 'start' });
       })
       .catch(() => {
-        /* LAN visits still work without provisioning. */
-      });
-    return () => controller.abort();
+        if (!controller.signal.aborted) show({ state: 'start' });
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
   function meet(host: boolean) {
     if (options)
@@ -387,7 +429,10 @@ function TVCall() {
   }
   function start(target?: Place | Meeting) {
     if (session.current) return;
-    show({ state: 'connecting' });
+    show({
+      state:
+        target && 'ring' in target && target.ring ? 'ringing' : 'connecting',
+    });
     session.current = connect(target, show, report);
   }
   useLayoutEffect(() => {
@@ -435,6 +480,24 @@ function TVCall() {
         aria-label="Call from TV"
         onCancel={exit}
       >
+        {view.state === 'loading' && <p role="status">Opening TV calls…</p>}
+        {view.state === 'ringing' && (
+          <>
+            <h2>Ringing the other TV…</h2>
+            <p role="status">
+              Waiting for the other TV to receive your invitation.
+            </p>
+          </>
+        )}
+        {view.state === 'invited' && (
+          <>
+            <h2>Invitation delivered</h2>
+            <p role="status">
+              Waiting for the other person to join. Your camera and microphone
+              are off.
+            </p>
+          </>
+        )}
         {view.state === 'start' && (
           <>
             <h2>Call from TV</h2>
@@ -465,11 +528,10 @@ function TVCall() {
           <>
             <h2>Meet another home</h2>
             <p>
-              One TV invites and the other waits. Start within 45 seconds.{' '}
               <bdi>{options.family}</bdi> exchanges invitations and sees network
               addresses.
             </p>
-            <div className="visit-choices">
+            <div className="tv-routes" role="group" aria-label="Connection">
               <button
                 aria-pressed={route === 'direct'}
                 onClick={() => choose('direct')}
@@ -502,9 +564,22 @@ function TVCall() {
                   ? 'Ask ' +
                     options.discovery +
                     ' for your network address to try a direct call.'
-                  : 'Try a direct call without a relay.'}
+                  : 'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'}
             </p>
             <div className="visit-choices">
+              {route === 'direct' && (
+                <button
+                  onClick={() =>
+                    start({
+                      host: true,
+                      ring: true,
+                      server: { family: options.family },
+                    })
+                  }
+                >
+                  Ring at Home
+                </button>
+              )}
               <button onClick={() => meet(true)}>Invite the other TV</button>
               <button onClick={() => meet(false)}>Wait for invitation</button>
             </div>
@@ -582,7 +657,11 @@ function TVCall() {
         <button
           key={view.state}
           data-default={
-            view.state !== 'start' && view.state !== 'enter' ? true : undefined
+            view.state !== 'start' &&
+            view.state !== 'enter' &&
+            view.state !== 'loading'
+              ? true
+              : undefined
           }
           onClick={exit}
         >
