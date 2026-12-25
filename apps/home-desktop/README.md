@@ -270,6 +270,20 @@ For a group with limited upload speed, each computer can send a single stream to
 4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). To use a [TV microphone](#talk-to-a-group-from-the-tv) or [TV camera](#share-the-tv-camera-with-a-group), request each separately. The family service operator can hear or see the room when you share it.
 5. **End group call** ends it for everyone, even with backup audio ready. If the service goes down without a working backup, use chat to invite everyone again.
 
+### Move audio to another family service
+
+Use this if you want a different person to host while everyone is still on the call. You need two family-operated LiveKit services with different addresses and different hosts. Each caller needs their own computer. Allow one move per call.
+
+1. **Before starting the call**, set up the [first service](#family-call-service). On each computer open **Visit → Groups → More call options → Second family service**. Enter the same second address. Only the second host should enter their own server’s credentials. Choose **Use until Home quits**, then **Reload and return to Groups**.
+2. [Call through the first service](#call-through-the-family-service). Keep the group chat connected and the page visible. Return any TV microphone or camera to the computer. Remove any direct audio backup before starting the check.
+3. The organizer opens **Check another family host → Check for audio**. A different person volunteers. Everyone reviews the host and selects **Share choices**. The organizer tests the connection and [checks upload](#check-upload). The volunteer chooses **Check room**. Each person decides whether to allow each check. The new server can see your network address during the room check.
+4. After **Room check passed**, the organizer chooses **Suggest the second service**. Read the new host and address. **The new operator can hear the call after the switch.** Everyone, including the organizer, must select **Move my audio**. Choose **Keep this service** to decline. You can keep talking during the checks.
+5. When you see **Audio moved to the second service**, listen on your computer. Cameras and TV playback stop. Mute stays as you set it. The original host stays in the chat and on the call.
+
+If the replacement room cannot open, keep using the first service. If Home loses contact during final confirmation, the call can end. Reinvite everyone from chat. For an unexpected outage, [prepare backup audio](#prepare-backup-audio) separately.
+
+To clear only the second address, open **Second family service → Forget service** after the call and confirm. For managed setup, use the [same private file rules](#check-room) with `CRUX_HOME_SECOND_CALL_SERVICE_FILE` for the second service. Setting either startup file puts both settings under startup control.
+
 ### Prepare backup audio
 
 If your family service stops working, you can keep talking on direct connections. Everyone needs to opt in for this call. Your network addresses will be visible to one another as soon as Home tests those connections.
@@ -1151,6 +1165,8 @@ This is branch work. The current team downloads predate these controls.
 - With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. Only Guide also works when a supported TV client has focus.
 
 #### From the couch
+
+On a short screen, watch the message above **Cancel** after owner approval. Wait for **Down for Install**. Press Down, check the selected app, then press OK to install it. Approval alone leaves **Cancel** selected.
 
 This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth** with a remote, keyboard or USB controller. Put the new controller in pairing mode, select **Scan**, choose its name and confirm **Pair**. For the standalone app, use your computer’s Bluetooth settings.
 

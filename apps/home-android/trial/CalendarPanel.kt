@@ -242,7 +242,8 @@ internal class CalendarPanel(
         val ticket = ++serial
         fun current() = active && serial == ticket && !host.isFinishing && !host.isDestroyed
         val op = input.getString("op")
-        val upload = PendingGrant.Calendar.uploadFor(op) { gyro.beginReview() }
+        val grant = PendingGrant.Calendar()
+        val upload = grant.uploadFor(op) { gyro.beginReview() }
         val preview = op == "reviewTimer"
         val mutation = upload != null && !preview
         writing = upload != null
@@ -261,8 +262,14 @@ internal class CalendarPanel(
             clearData()
             notice.text = denied
         }
-        if (needsAccessCheck(upload, background, agenda != null))
-            watchAccess(PendingGrant.Calendar, checkGrant, upload, ::deny)
+        if (needsAccessCheck(upload, background, agenda != null)) {
+            watchAccess(grant, { status ->
+                checkGrant(status)
+                // A reply can finish and retire its timer while this access
+                // check is in flight. Only clear the matching request.
+                if (current()) deny()
+            }, upload, ::deny)
+        }
         val requestStartedAt = System.currentTimeMillis()
         Thread {
             val result = runCatching {
@@ -277,9 +284,8 @@ internal class CalendarPanel(
             host.runOnUiThread {
                 checkGrant((result.exceptionOrNull() as? HomeLink.Failure)?.status)
                 if (!current()) return@runOnUiThread
-                // The permission worker can cancel an unsent upload before
-                // its refusal reaches the UI. Never offer Retry for it.
-                if (upload?.cancelled == true) return@runOnUiThread deny()
+                // The worker can see a refusal before its UI callback runs.
+                if (grant.refused || upload?.cancelled == true) return@runOnUiThread deny()
                 accessCheck.cancel()
                 writing = false
                 if (preview && (result.isSuccess || (result.exceptionOrNull() as? HomeLink.Failure)?.status == 400)) {

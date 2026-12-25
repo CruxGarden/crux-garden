@@ -454,6 +454,18 @@ test('only a personal owner can set up a room, forget it or reload with its exac
   const info = await read.json();
   assert.deepEqual(info, {managed:false,url,canHost:true,revision:info.revision});
   assert.ok((await policy()).endsWith("connect-src 'self' " + url));
+  const second = { alternate:true };
+  const other = 'wss://second.example.org';
+  assert.equal((await post({...save,...second,url:other},{Authorization:'Bearer viewer'})).status,401);
+  assert.equal((await post({...save,...second,url:other,approved:false})).status,400);
+  assert.equal((await post({op:'configure',approved:true,url:other,...second})).status,200);
+  const detail = await (await post({op:'setup',...second})).json();
+  assert.deepEqual(detail,{managed:false,url:other,canHost:false,revision:detail.revision});
+  assert.notEqual(detail.revision,info.revision);
+  assert.ok((await policy()).endsWith("connect-src 'self' " + url + ' ' + other));
+  assert.equal((await post({op:'forget',approved:true,...second,revision:info.revision})).status,409);
+  assert.equal((await post({op:'forget',approved:true,...second,revision:detail.revision})).status,200);
+  assert.deepEqual(await (await post({op:'setup'})).json(), info);
   assert.equal((await post({op:'forget', approved:true, revision:info.revision})).status, 200);
   assert.doesNotMatch(await policy(), /wss?:/);
   assert.equal((await post(save)).status, 200);

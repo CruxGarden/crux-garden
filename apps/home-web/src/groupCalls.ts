@@ -1,5 +1,6 @@
 import { connectGroupMesh } from './groupMesh';
 import { DirectMove, type MoveView } from './directMove';
+import { ServiceMove } from './serviceMove';
 import { HostReview } from './hostReview';
 
 import type { Route, ServiceReview } from './serviceReview';
@@ -7,7 +8,9 @@ import type { Route, ServiceReview } from './serviceReview';
 export type CallView = {
   service?: { url: string; host: number };
   move?: MoveView;
-  moveResult?: 'stayed' | 'moved' | 'recovered';
+  moveResult?: 'stayed' | 'moved' | 'recovered' | 'second';
+  other?: HostReview;
+  switching?: ReturnType<ServiceMove['view']>;
   round: symbol;
   phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
   video: boolean;
@@ -23,6 +26,8 @@ type Session = CallView & {
   route?: Route;
   forward?: ServiceReview;
   moving?: DirectMove;
+  change?: ServiceMove;
+  secondId?: string;
   sequence: number;
   recovery?: { pending: Map<number, string>; timer: number };
   choices: Map<number, boolean>;
@@ -76,6 +81,8 @@ export class GroupCalls {
       this.update(
         {
           move: s.moving?.view(),
+          other: s.other,
+          switching: s.change?.view(),
           moveResult: s.moveResult,
           round: s.round,
           service: s.route && { host: s.route.host, url: s.route.url },
@@ -277,17 +284,7 @@ export class GroupCalls {
               if (this.active(s)) this.arrived(s, this.seat);
             },
             lost: (controlExpired) => {
-              if (this.current !== s || !s.route) return;
-              if (!controlExpired && s.moving?.armedForCommit) return;
-              if (!controlExpired && s.moving?.serviceLost()) {
-                // Close the service sources now, even when disposal lags.
-                // The independent backup stays silent until all reply.
-                stop(s.local);
-                return;
-              }
-              this.end(
-                'Family service disconnected. Chat stays open. The organizer can invite everyone again.',
-              );
+              if (!s.secondId) this.serviceLost(s, controlExpired);
             },
           },
           () => this.active(s),
@@ -356,9 +353,135 @@ export class GroupCalls {
     s.expires = undefined;
     if (s.forward && !s.forward.live()) return this.end();
     s.phase = 'live';
+    this.prepareSecond(s);
     for (const track of s.pendingTracks) track.enabled = true;
     s.pendingTracks = undefined;
     this.show(s);
+  }
+  private serviceLost(s: Session, controlExpired: boolean) {
+    if (this.current !== s || !s.route) return;
+    if (!controlExpired && (s.moving?.armedForCommit || s.change?.switching))
+      return;
+    if (!controlExpired && s.moving?.serviceLost()) {
+      // The independent backup stays silent until all reply.
+      stop(s.local);
+      return;
+    }
+    this.end(
+      'Family service disconnected. Chat stays open. The organizer can invite everyone again.',
+    );
+  }
+  private prepareSecond(s: Session) {
+    if (!s.route || this.relay) return;
+    s.other = new HostReview(
+      this.seat,
+      this.size,
+      (to, frame) => {
+        if (this.current === s) this.send(to, [s.id, 'other', frame]);
+      },
+      () =>
+        this.current === s &&
+        !!s.forward &&
+        !s.moving &&
+        !s.releaseCamera &&
+        !s.releaseMic,
+      undefined,
+      { host: s.route.host, url: s.route.url },
+    );
+  }
+  suggestService(round: symbol, review: string) {
+    const s = this.current;
+    if (!s || s.round !== round || this.seat || document.hidden) return;
+    const id = crypto.randomUUID();
+    if (this.offerService(s, review, id))
+      this.everyone(s, 'suggest-service', review, id);
+  }
+  answerService(id: string, approve: boolean) {
+    const change = this.current?.change;
+    if (change?.id !== id) return;
+    if (approve) void change.approve();
+    else change.cancel();
+  }
+  private offerService(s: Session, review: string, id: string) {
+    const other = s.other;
+    if (
+      !other ||
+      !s.route ||
+      s.phase !== 'live' ||
+      !s.forward ||
+      s.change ||
+      s.moving ||
+      !s.local ||
+      s.releaseMic ||
+      s.releaseCamera ||
+      document.hidden ||
+      other.snapshot()?.id !== review ||
+      id === s.id ||
+      id === review ||
+      !/^[a-f0-9-]{36}$/.test(id)
+    )
+      return false;
+    const route = other.service?.route();
+    if (!route || route.url === s.route.url || route.host === s.route.host)
+      return false;
+    const [microphone] = s.local.getAudioTracks();
+    if (microphone?.readyState !== 'live') return false;
+    s.moveResult = undefined;
+    const change: ServiceMove = new ServiceMove(id, {
+      seat: this.seat,
+      size: this.size,
+      route,
+      microphone,
+      send: (to, action) => {
+        if (this.current === s)
+          this.send(to, [s.id, 'service-vote', id, action]);
+      },
+      current: () =>
+        this.current === s &&
+        s.change === change &&
+        other.snapshot()?.id === review,
+      show: () => this.show(s),
+      cancel: () => {
+        if (s.change !== change) return;
+        s.change = undefined;
+        s.moveResult = 'stayed';
+        this.show(s);
+      },
+      end: (controlExpired = false) => {
+        if (this.current !== s) return;
+        if (s.secondId === id) this.serviceLost(s, controlExpired);
+        else this.end('The new service disconnected. You can still chat.');
+      },
+      commit: (room, stream, remote) => {
+        if (this.current !== s || s.change !== change) return room.close();
+        const enabled = microphone.enabled;
+        microphone.enabled = false;
+        stop(s.local);
+        const old = s.forward;
+        s.change = undefined;
+        s.secondId = id;
+        s.route = route;
+        s.forward = room;
+        s.local = stream;
+        s.remote = remote;
+        s.round = Symbol();
+        s.video = false;
+        s.choices.forEach((_, seat) => s.choices.set(seat, false));
+        s.moveResult = 'second';
+        s.other = undefined;
+        other.close();
+        old?.close();
+        if (this.current !== s) return;
+        const [track] = stream.getAudioTracks();
+        if (track?.readyState !== 'live') return this.end();
+        this.watch(s, track);
+        track.enabled = enabled;
+        this.show(s);
+      },
+    });
+    s.change = change;
+    change.start();
+    return s.change === change;
   }
   suggestDirect(round: symbol, video = false, backup = false) {
     const s = this.current;
@@ -396,6 +519,7 @@ export class GroupCalls {
       s.phase !== 'live' ||
       !s.local ||
       s.moving ||
+      s.change ||
       sequence !== s.sequence + 1
     )
       return;
@@ -408,6 +532,7 @@ export class GroupCalls {
       (!allowed(0) || !camera?.enabled || camera.readyState !== 'live')
     )
       return;
+    s.other?.endForCall();
     s.sequence = sequence;
     s.moveResult = undefined;
     const [microphone] = s.local.getAudioTracks();
@@ -460,6 +585,8 @@ export class GroupCalls {
         stop(s.local);
         const previous = s.forward;
         s.forward = undefined;
+        s.other?.close();
+        s.other = undefined;
         s.route = undefined;
         s.moving = undefined;
         s.moveResult = backup ? 'recovered' : 'moved';
@@ -553,7 +680,36 @@ export class GroupCalls {
         return;
       }
     }
+    // A second service never receives frames from the previous room.
     if (
+      this.seat
+        ? from === 0
+        : Number.isInteger(from) && from > 0 && from < this.size
+    ) {
+      if (kind === 'other' && Array.isArray(arg) && arg.length === 4) {
+        if (arg[1] === 'call-service') {
+          if (s.secondId && arg[0] === s.secondId)
+            s.forward?.receive(from, arg[2], arg[3]);
+          else if (s.change && arg[0] === s.change.id)
+            s.change.control(from, arg[2], arg[3]);
+        } else if (!s.change) s.other?.receive(from, arg);
+        return;
+      }
+      if (
+        kind === 'suggest-service' &&
+        this.seat &&
+        typeof arg === 'string' &&
+        typeof desc === 'string'
+      ) {
+        if (!this.offerService(s, arg, desc))
+          this.send(0, [id, 'service-vote', desc, 'stop']);
+        return;
+      }
+      if (kind === 'service-vote' && s.change && arg === s.change.id)
+        return s.change.receive(from, desc);
+    }
+    if (
+      !s.secondId &&
       kind === 'call-service' &&
       (this.seat === 0 ? from > 0 && from < this.size : from === 0)
     )
@@ -660,6 +816,8 @@ export class GroupCalls {
       !s ||
       !transport ||
       s.moving ||
+      s.change ||
+      s.other?.snapshot() ||
       s.releaseMic ||
       signal.aborted ||
       document.hidden ||
@@ -740,6 +898,8 @@ export class GroupCalls {
       !s ||
       !transport ||
       s.moving ||
+      s.change ||
+      s.other?.snapshot() ||
       s.releaseCamera ||
       signal.aborted ||
       document.hidden ||
@@ -823,6 +983,8 @@ export class GroupCalls {
     this.current = undefined;
     window.clearInterval(s.recovery?.timer);
     s.moving?.close();
+    s.change?.close();
+    s.other?.close();
     s.releaseMic?.();
     s.releaseCamera?.();
     document.removeEventListener('visibilitychange', this.visibilityChanged);

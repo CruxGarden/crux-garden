@@ -31,7 +31,14 @@ internal class ReviewUpload(
 
 /** These reads inspect permission only. Never repeat a pending change or publish a second snapshot. */
 internal sealed class PendingGrant(val path: String, val op: String) {
-    object Calendar : PendingGrant("/api/agenda", "list") {
+    class Calendar : PendingGrant("/api/agenda", "list") {
+        // Per request. A refusal can arrive after the upload has already
+        // been sent, or during a refresh that has no upload to cancel.
+        @Volatile var refused = false
+            private set
+
+        fun interrupt() { refused = true }
+
         // Reads can still report a late refusal. Reviews and changes belong
         // to this visit until their bytes have reached the output stream.
         fun uploadFor(operation: String, review: () -> ReviewUpload): ReviewUpload? = when (operation) {
@@ -75,7 +82,10 @@ internal sealed class PendingGrant(val path: String, val op: String) {
             else -> true
         }
         if (allowed == false) {
-            if (this is Devices) interrupt(changed)
+            when (this) {
+                is Calendar -> interrupt()
+                is Devices -> interrupt(changed)
+            }
             upload?.cancel()
         }
         return allowed

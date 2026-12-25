@@ -126,6 +126,7 @@ export class ServiceReview {
           this.host,
           this.send,
           active,
+          this.alternate,
         );
         next.media = media;
         next.token = this.token;
@@ -161,6 +162,7 @@ export class ServiceReview {
     private host: number,
     private send: (to: number, frame: unknown[]) => void,
     private active: () => boolean,
+    readonly alternate = false,
   ) {}
 
   snapshot = () => this.state;
@@ -218,8 +220,9 @@ export class ServiceReview {
         Authorization: 'Bearer ' + this.token,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(
-        op === 'status'
+      body: JSON.stringify({
+        ...(this.alternate && { alternate: true }),
+        ...(op === 'status'
           ? { op }
           : op === 'start'
             ? {
@@ -230,8 +233,8 @@ export class ServiceReview {
                 approved: true,
                 revision: this.revision,
               }
-            : { op, id: this.id, revision: this.revision },
-      ),
+            : { op, id: this.id, revision: this.revision }),
+      }),
     });
     if (!response.ok) throw Error();
     return response.json();

@@ -42,7 +42,16 @@ const saltName = createHash('sha256')
   .update('Crux Garden Home backup v1 salt')
   .digest('hex');
 const publicHeader = Buffer.from('CGHB1');
+const headerSize = publicHeader.length + 32 + 32; // salt and verifier
 const driveRoots = new WeakMap();
+function checkHeader(header) {
+  check(
+    Buffer.isBuffer(header) &&
+      header.length === headerSize &&
+      header.subarray(0, publicHeader.length).equals(publicHeader),
+    wrongKey,
+  );
+}
 function identifier(id) {
   check(hex(id), corrupt);
   return id;
@@ -191,7 +200,7 @@ async function driveStore(directory) {
     async get(id) {
       const file = object(id, false);
       check(file && stat(file), corrupt);
-      return read(file, maxObject);
+      return read(file, id === saltName ? headerSize : maxObject);
     },
     async commit(id) {
       checkManifest(id);
@@ -215,6 +224,16 @@ async function driveStore(directory) {
           // A torn date or missing manifest must not hide older copies.
           // Never repair or follow an unreadable entry during discovery.
           unreadableSnapshots++;
+        }
+      }
+      if (snapshots.length) {
+        // Every date depends on the same recovery header. Only its shape
+        // can be checked before the owner enters the recovery phrase.
+        try {
+          checkHeader(await store.get(saltName));
+        } catch {
+          unreadableSnapshots += snapshots.length;
+          snapshots.length = 0;
         }
       }
       // Losing the selected archive invalidates the entire listing.
@@ -269,12 +288,7 @@ async function vault(store, passphrase, initialize) {
   }
   // Concurrent initialization can only adopt the first published salt.
   const header = await store.get(saltName);
-  check(
-    Buffer.isBuffer(header) &&
-      header.length === 69 &&
-      header.subarray(0, 5).equals(publicHeader),
-    wrongKey,
-  );
+  checkHeader(header);
   if (!generated || !generated.equals(header))
     key = await derive(header.subarray(5, 37));
   check(timingSafeEqual(header.subarray(37), verifier(key)), wrongKey);
@@ -336,6 +350,12 @@ async function vault(store, passphrase, initialize) {
     save,
     manifest,
     fetch,
+    async commit(id) {
+      // A long transfer can outlive the drive header we unlocked.
+      if (driveRoots.has(store))
+        check(header.equals(await store.get(saltName)), wrongKey);
+      return store.commit(id);
+    },
     close() {
       key.fill(0);
     },
@@ -437,7 +457,7 @@ async function backup({
     await yieldToOwner();
     progress?.(progressOf(totals));
     checkClosed();
-    const receipt = await store.commit(id);
+    const receipt = await keys.commit(id);
     check(receipt.id === id, corrupt);
     return { ...totals, id, createdAt: receipt.createdAt };
   } finally {

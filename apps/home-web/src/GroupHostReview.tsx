@@ -50,29 +50,31 @@ function Choices({
       <p>The organizer sees each list. Your upload speed stays on this Home.</p>
       <fieldset>
         <legend>Who would you allow to host?</legend>
-        {names.map((name, i) => (
-          <label key={i}>
-            <input
-              type="checkbox"
-              checked={allowed.includes(i)}
-              onChange={(e) => {
-                if (i === seat) edit('');
-                choose(
-                  e.target.checked
-                    ? [...allowed, i]
-                    : allowed.filter((n) => n !== i),
-                );
-              }}
-            />
-            {i === seat ? (
-              'Volunteer this Home'
-            ) : (
-              <>
-                Allow <bdi>{name}</bdi> to host
-              </>
-            )}
-          </label>
-        ))}
+        {names.map((name, i) =>
+          i === review.replacing?.host ? null : (
+            <label key={i}>
+              <input
+                type="checkbox"
+                checked={allowed.includes(i)}
+                onChange={(e) => {
+                  if (i === seat) edit('');
+                  choose(
+                    e.target.checked
+                      ? [...allowed, i]
+                      : allowed.filter((n) => n !== i),
+                  );
+                }}
+              />
+              {i === seat ? (
+                'Volunteer this Home'
+              ) : (
+                <>
+                  Allow <bdi>{name}</bdi> to host
+                </>
+              )}
+            </label>
+          ),
+        )}
       </fieldset>
       {volunteer && (
         <>
@@ -242,9 +244,11 @@ function RoomCheck({
   video,
   organizer,
   service,
+  previousUrl,
   token,
 }: Invite & {
   service: ServiceReview;
+  previousUrl?: string;
   id: string;
   video: boolean;
   organizer: boolean;
@@ -257,6 +261,19 @@ function RoomCheck({
   useLayoutEffect(() => {
     void service.attach(token);
   }, [service, token]);
+  if (
+    service.alternate &&
+    phase === 'idle' &&
+    service.volunteerSeat &&
+    service.snapshot().configured &&
+    (!canHost || !url || url === previousUrl)
+  )
+    return (
+      <p role="status">
+        This Home needs a different family service with hosting enabled. Set it
+        up in Groups before the next visit.
+      </p>
+    );
   if (phase === 'idle')
     return canHost && url && service.volunteerSeat ? (
       <div>
@@ -303,24 +320,30 @@ function RoomCheck({
   return (
     <>
       <p role="status">{statuses[phase]}</p>
-      {phase === 'passed' && organizer && (
-        <details>
-          <summary>Call through the family service</summary>
-          <p>
-            Everyone sends one stream to <bdi>{url}</bdi>. Only use a service
-            you trust. Its operator can access the sound and picture. Everyone
-            must agree again. Anyone can end the call.
-          </p>
+      {phase === 'passed' &&
+        organizer &&
+        (service.alternate ? (
           <button onClick={() => invite(id, false)}>
-            Invite via service · Microphone
+            Suggest the second service
           </button>
-          {video && (
-            <button onClick={() => invite(id, true)}>
-              Invite via service · Mic and camera
+        ) : (
+          <details>
+            <summary>Call through the family service</summary>
+            <p>
+              Everyone sends one stream to <bdi>{url}</bdi>. Only use a service
+              you trust. Its operator can access the sound and picture. Everyone
+              must agree again. Anyone can end the call.
+            </p>
+            <button onClick={() => invite(id, false)}>
+              Invite via service · Microphone
             </button>
-          )}
-        </details>
-      )}
+            {video && (
+              <button onClick={() => invite(id, true)}>
+                Invite via service · Mic and camera
+              </button>
+            )}
+          </details>
+        ))}
     </>
   );
 }
@@ -336,17 +359,24 @@ export function GroupHostReview({
   if (!view)
     return seat === 0 ? (
       <details>
-        <summary>Check possible hosts</summary>
+        <summary>
+          {review.replacing
+            ? 'Check another family host'
+            : 'Check possible hosts'}
+        </summary>
         <p>
-          Ask the group who could forward a future call. This check won’t start
-          or move a call.
+          {review.replacing
+            ? 'Check who can host audio on the second family service. Everyone needs to set it up before the visit. The current call stays connected during the check.'
+            : 'Ask the group who could forward a future call. This check won’t start or move a call.'}
         </p>
         <button type="button" onClick={() => review.start(false)}>
           Check for audio
         </button>
-        <button type="button" onClick={() => review.start(true)}>
-          Check for video
-        </button>
+        {!review.replacing && (
+          <button type="button" onClick={() => review.start(true)}>
+            Check for video
+          </button>
+        )}
       </details>
     ) : null;
 
@@ -355,8 +385,10 @@ export function GroupHostReview({
   return (
     <div role="region" aria-label="Possible hosts">
       <p>
-        {view.video ? 'Video' : 'Audio'} planning only. This check won’t start
-        or move a call. Losing the host would end the call.
+        {review.replacing
+          ? 'Checking a different host for audio only. This check won’t move the call.'
+          : (view.video ? 'Video' : 'Audio') +
+            ' planning only. This check won’t start or move a call. Losing the host would end the call.'}
       </p>
       {test ? (
         <>
@@ -422,7 +454,7 @@ export function GroupHostReview({
             </>
           ) : plan && test.phase === 'passed' && token ? (
             <>
-              {test.host === seat && (
+              {test.host === seat && !review.replacing && (
                 <LocalServiceCheck
                   key={view.id}
                   token={token}
@@ -433,6 +465,7 @@ export function GroupHostReview({
               {review.service && (
                 <RoomCheck
                   service={review.service}
+                  previousUrl={review.replacing?.url}
                   token={token}
                   invite={invite}
                   id={view.id}

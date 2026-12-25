@@ -9,9 +9,11 @@ type Setup = {
 
 export function CallServiceSettings({
   token,
+  alternate,
   back,
 }: {
   token: string;
+  alternate: boolean;
   back: () => void;
 }) {
   const [settings, setSettings] = useState<Setup>();
@@ -33,7 +35,7 @@ export function CallServiceSettings({
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(input),
+      body: JSON.stringify(alternate ? { ...input, alternate: true } : input),
     });
     if (!result.ok) throw Error(String(result.status));
     return result.json();
@@ -93,7 +95,13 @@ export function CallServiceSettings({
       <button autoFocus onClick={back} disabled={busy}>
         Back to Groups
       </button>
-      <h3>Family call service</h3>
+      <h3>{alternate ? 'Second family service' : 'Family call service'}</h3>
+      {alternate && (
+        <p>
+          For a planned switch during a call. Choose another family server with
+          a different host. Everyone must check and approve it separately.
+        </p>
+      )}
       {changed ? (
         <>
           <p role="status">

@@ -623,6 +623,7 @@ public:
             env.remove("CRUX_FAMILY_MEETING_FILE");
             env.remove("CRUX_HOME_LIVEKIT_SERVER");
             env.remove("CRUX_HOME_CALL_SERVICE_FILE");
+            env.remove("CRUX_HOME_SECOND_CALL_SERVICE_FILE");
         }
         if (!expectedProfile.isEmpty()) env.insert("CRUX_HOME_EXPECTED_PROFILE",expectedProfile);
         child.setProcessEnvironment(env);

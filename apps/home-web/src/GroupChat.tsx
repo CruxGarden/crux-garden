@@ -308,6 +308,21 @@ export function GroupChat({
                   seat={plan.seat}
                 />
               )}
+              {call?.other &&
+                !call.switching &&
+                !call.move &&
+                !call.tvMic &&
+                !call.tvCamera && (
+                  <GroupHostReview
+                    review={call.other}
+                    invite={(id) =>
+                      room.current?.calls?.suggestService(call.round, id)
+                    }
+                    token={token}
+                    names={plan.names}
+                    seat={plan.seat}
+                  />
+                )}
               {room.current?.calls && (
                 <GroupCallPanel
                   calls={room.current.calls}

@@ -269,6 +269,7 @@ async function startHome(
     meetingFile,
     forwarderBinary,
     serviceFile,
+    secondServiceFile,
     offerDisplay,
     offerLink,
     loopbackPairing = false,
@@ -370,7 +371,12 @@ async function startHome(
     ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
     : undefined;
   const roomService = personal && !tv
-    ? require('../../../tools/home-runtime/visit-service.cjs').createService(serviceFile)
+    ? require('../../../tools/home-runtime/visit-service.cjs').createService(serviceFile ?? (secondServiceFile !== undefined ? null : undefined))
+    : undefined;
+  // A managed setup must explicitly opt in to both addresses.
+  const secondService = personal && !tv
+    ? require('../../../tools/home-runtime/visit-service.cjs').createService(
+        secondServiceFile ?? (serviceFile !== undefined ? null : undefined))
     : undefined;
   const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
   // Only the installed TV's private child pipe can operate a shared remote.
@@ -558,8 +564,8 @@ async function startHome(
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
           "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" +
-          (!phone && req.url === '/' && status === 200 && roomService?.url
-            ? "; connect-src 'self' " + roomService.url : ''),
+          (!phone && req.url === '/' && status === 200 && (roomService?.url || secondService?.url)
+            ? "; connect-src 'self' " + [roomService.url, secondService.url].filter(Boolean).join(' ') : ''),
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
       });
@@ -829,7 +835,9 @@ async function startHome(
         res.once('close', () => {
           if (!res.writableFinished) disconnected.abort();
         });
-        const [status, result] = await roomService.handle(input, disconnected.signal);
+        const destination = input.alternate === true ? secondService : roomService;
+        if (input.alternate === true) delete input.alternate;
+        const [status, result] = await destination.handle(input, disconnected.signal);
         if (res.destroyed) return;
         return send(status, JSON.stringify(result), 'application/json');
       }
@@ -1144,6 +1152,7 @@ async function startHome(
       displays?.close?.();
       if (forwarder) await forwarder.close();
       if (roomService) await roomService.close();
+      if (secondService) await secondService.close();
       if (vault) await vault.close();
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
@@ -1208,6 +1217,7 @@ if (require.main === module) {
     meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
     forwarderBinary: process.env.CRUX_HOME_LIVEKIT_SERVER,
     serviceFile: process.env.CRUX_HOME_CALL_SERVICE_FILE,
+    secondServiceFile: process.env.CRUX_HOME_SECOND_CALL_SERVICE_FILE,
     offerDisplay: (visitDisplay) => send({ visitDisplay }),
     offerLink: (visitLink) => send({ visitLink }),
     progress: (done, total) => send({ done, total }),

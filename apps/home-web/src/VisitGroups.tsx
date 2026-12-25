@@ -21,7 +21,7 @@ export function VisitGroups({
   token: string;
   back: (person?: Contact) => void;
 }) {
-  const [service, configure] = useState(false);
+  const [service, configure] = useState<'first' | 'second'>();
   const [checking, check] = useState<Group | 'invitation'>();
   const [groups, setGroups] = useState<Group[]>();
   const [people, setPeople] = useState<Contact[]>([]);
@@ -89,7 +89,13 @@ export function VisitGroups({
     back(person);
   }
   if (service)
-    return <CallServiceSettings token={token} back={() => configure(false)} />;
+    return (
+      <CallServiceSettings
+        token={token}
+        alternate={service === 'second'}
+        back={() => configure(undefined)}
+      />
+    );
   if (checking)
     return (
       <GroupReview
@@ -231,9 +237,15 @@ export function VisitGroups({
           >
             I have an invitation
           </button>
-          <button disabled={busy} onClick={() => configure(true)}>
+          <button disabled={busy} onClick={() => configure('first')}>
             Family call service
           </button>
+          <details>
+            <summary>More call options</summary>
+            <button disabled={busy} onClick={() => configure('second')}>
+              Second family service
+            </button>
+          </details>
           {groups.length === 0 ? (
             <p>No groups yet.</p>
           ) : (

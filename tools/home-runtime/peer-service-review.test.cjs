@@ -387,3 +387,142 @@ test('a guest cannot use earlier consent after the same address is set up again'
     ['start', 'stop'],
   );
 });
+
+const moveScript = buildSync({
+  entryPoints: [join(__dirname, '../../apps/home-web/src/serviceMove.ts')],
+  bundle: true,
+  globalName: 'switches',
+  write: false,
+}).outputFiles[0].text;
+
+function switching(t, routeCurrent = true) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const document = new EventTarget();
+  const ServiceMove = runInNewContext(moveScript + '\nswitches.ServiceMove', {
+    Date,
+    document,
+    window: { setTimeout, clearTimeout },
+    MediaStream: class {
+      constructor(tracks) {
+        this.tracks = tracks;
+      }
+      getTracks() {
+        return this.tracks;
+      }
+    },
+  });
+  const events = [];
+  const copy = {
+    readyState: 'live',
+    enabled: true,
+    stop() {
+      this.readyState = 'ended';
+    },
+  };
+  let current = true;
+  let room;
+  const move = new ServiceMove(id, {
+    seat: 2,
+    size: 3,
+    route: {
+      url,
+      host: 1,
+      current: async () => routeCurrent,
+      connect(roomId, media) {
+        assert.equal(roomId, id);
+        assert.equal(media.video.some(Boolean), false);
+        assert.deepEqual([...media.stream.getTracks()], [copy]);
+        assert.equal(copy.enabled, false);
+        room = media;
+        events.push('joined');
+        return { close: () => events.push('closed'), live: () => true };
+      },
+    },
+    microphone: { readyState: 'live', clone: () => copy },
+    send: (to, action) => {
+      assert.equal(to, 0);
+      events.push(action);
+    },
+    current: () => current,
+    show: () => {},
+    cancel: () => events.push('cancelled'),
+    end: () => {
+      move.close();
+      events.push('ended');
+    },
+    commit: () => events.push('commit'),
+  });
+  move.start();
+  return {
+    move,
+    events,
+    document,
+    copy,
+    expire: () => {
+      current = false;
+    },
+    arrive: () => {
+      room.remote(0, {});
+      room.remote(1, {});
+      room.arrived();
+    },
+  };
+}
+
+test('a room check, early start and delayed approval cannot authorize moving sound', async (t) => {
+  const pending = Promise.withResolvers();
+  const { move, events, expire } = switching(t, pending.promise);
+  move.receive(0, 'begin');
+  const vote = move.approve();
+  move.receive(0, 'begin');
+  assert.deepEqual(events, []);
+  expire();
+  pending.resolve(true);
+  await vote;
+  move.receive(0, 'begin');
+  assert.deepEqual(events, ['stop', 'cancelled']);
+});
+
+test('hiding a second room before the switch closes the silent copy', async (t) => {
+  const { move, events, copy, document, arrive } = switching(t);
+  await move.approve();
+  move.receive(0, 'begin');
+  move.receive(0, 'arm');
+  arrive();
+  move.receive(0, 'commit');
+  assert.deepEqual(events, ['yes', 'joined', 'ready']);
+  document.hidden = true;
+  document.dispatchEvent(new Event('visibilitychange'));
+  move.receive(0, 'arm');
+  move.receive(0, 'commit');
+  assert.deepEqual(events, [
+    'yes',
+    'joined',
+    'ready',
+    'stop',
+    'closed',
+    'cancelled',
+  ]);
+  assert.equal(copy.readyState, 'ended');
+  assert.equal(copy.enabled, false);
+});
+
+test('lost confirmation ends an armed service change without enabling the microphone', async (t) => {
+  const { move, events, copy, arrive } = switching(t);
+  await move.approve();
+  move.receive(0, 'begin');
+  arrive();
+  move.receive(0, 'arm');
+  t.mock.timers.tick(5000);
+  move.receive(0, 'commit');
+  assert.deepEqual(events, [
+    'yes',
+    'joined',
+    'ready',
+    'armed',
+    'closed',
+    'ended',
+  ]);
+  assert.equal(copy.readyState, 'ended');
+  assert.equal(copy.enabled, false);
+});

@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Short installation screens.** Keep the app name, countdown and status visible above the focused Cancel button while checking approval. Announce them with the button. Only show Down for Install when confirmation is available. Require a fresh Down and OK. Up from Install returns to Cancel with the status in view.
+
 **December 25 · [GOG codes on a short screen](../../apps/home-desktop/tests/tst_heroic.qml).** When the code and destination cannot fit together, stop on the complete code before the address and any backup action. OK on the code keeps it visible. Returning from another window cannot turn that action into a backup. Keep the full-height shortcut when everything fits.
 
 **December 24 · [Reading a long game title](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Keep the first line visible when the list moves after selection. If a player has scrolled within a long title, preserve that position across later layout changes. Reset it when the player chooses a different game.

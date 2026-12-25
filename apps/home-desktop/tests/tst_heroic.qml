@@ -577,6 +577,46 @@ Item {
                 fullyVisible("companionSetup")
             } finally { window.width=w; window.height=h }
         }
+        function test_tvShortReviewCheck_data() {
+            return [{tag:"Jellyfin",area:"films",id:"jellyfin"},
+                    {tag:"Steam",area:"games",id:"steam"}]
+        }
+        function test_tvShortReviewCheck(data) {
+            const session=root.appHandoff,window=root.Window.window
+            const w=window.width,h=window.height
+            const timer=control("companionApprovalTime")
+            function feedback(message,time) {
+                focused("companionInstallCancel")
+                fullyVisible("companionInstallCancel")
+                fullyVisible("companionApprovalTime")
+                verify(timer.text.includes(message),timer.text)
+                verify(timer.text.includes(data.tag) && timer.text.includes(time),timer.text)
+                compare(control("companionInstallCancel").Accessible.description,timer.text)
+            }
+            try {
+                window.width=224
+                window.height=160
+                session.held=data.id
+                session.deferReview=true
+                session.approvalSeconds=42
+                tv(data.area)
+                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                keyClick(Qt.Key_Select)
+                feedback("Checking","0:42")
+                keyClick(Qt.Key_Down)
+                session.approvalSeconds=40
+                session.replyToHeld(true)
+                feedback("Down","0:40")
+                keyClick(Qt.Key_Down)
+                focused("companionInstallConfirm")
+                keyClick(Qt.Key_Up)
+                feedback("Down","0:40")
+                keyClick(Qt.Key_Select)
+                focused("companionOpen")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvConfirmCountdown_data() {
             return [{tag:"short",area:"music",id:"jellyfin",w:260,h:182},
                     {tag:"narrow",area:"games",id:"retroarch",w:202,h:178,withdraw:true},

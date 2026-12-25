@@ -1033,6 +1033,73 @@ test('a reconnected drive skips missing or truncated snapshot manifests without 
   assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
 });
 
+function driveHeader(drive) {
+  const id = digest('Crux Garden Home backup v1 salt');
+  return join(drive, 'Crux Garden Backups', 'objects', id.slice(0, 2), id);
+}
+
+test('a drive cannot publish a snapshot after the recovery header changes', async (t) => {
+  const { directory, drive } = fixture(t);
+  const store = await driveStore(drive);
+  const original = await backup({ directory, store, passphrase });
+  const header = driveHeader(drive);
+  const before = fs.readFileSync(header);
+  const changed = Buffer.from(before);
+  changed[5] ^= 1;
+  let replaced = false;
+  await assert.rejects(
+    backup({
+      directory,
+      store,
+      passphrase,
+      progress() {
+        if (replaced) return;
+        replaced = true;
+        fs.writeFileSync(header, changed);
+      },
+    }),
+    /passphrase|damaged/,
+  );
+  assert.ok(replaced);
+  assert.deepEqual(fs.readFileSync(header), changed);
+  assert.deepEqual(
+    fs.readdirSync(join(drive, 'Crux Garden Backups', 'snapshots')),
+    [original.id],
+  );
+});
+
+test('a missing or damaged recovery header makes all drive dates unreadable until it returns', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const original = await backup({ directory, store, passphrase });
+  await backup({ directory, store, passphrase });
+  const header = driveHeader(drive);
+  const saved = fs.readFileSync(header);
+  const unreadable = { snapshots: [], unreadableSnapshots: 2 };
+  fs.writeFileSync(header, Buffer.alloc(saved.length));
+  const reconnected = await driveStore(drive);
+  assert.deepEqual(await reconnected.list(), unreadable);
+  fs.writeFileSync(header, saved.subarray(0, 12));
+  assert.deepEqual(await reconnected.list(), unreadable);
+  fs.unlinkSync(header);
+  assert.deepEqual(await reconnected.list(), unreadable);
+  await assert.rejects(
+    backup({ directory, store: reconnected, passphrase }),
+    /passphrase/,
+  );
+  assert.ok(!fs.existsSync(header));
+  fs.writeFileSync(header, saved);
+  assert.equal((await reconnected.list()).snapshots.length, 2);
+  const dest = join(root, 'recovered');
+  await restore({
+    directory: dest,
+    store: reconnected,
+    passphrase,
+    id: original.id,
+  });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
 test('a drive cannot publish a snapshot after its manifest is truncated', async (t) => {
   const { drive } = scratch(t);
   const store = await driveStore(drive);

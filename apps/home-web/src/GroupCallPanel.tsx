@@ -214,7 +214,47 @@ export function GroupCallPanel({
           !view.cameraOff.has(seat) ? (
             <button onClick={() => calls.stopCamera()}>Turn camera off</button>
           ) : null}
+          {view.switching && (
+            <div key={view.switching.id}>
+              {view.switching.step === 'ask' ? (
+                <>
+                  <p>
+                    Move audio to <bdi>{names[view.switching.host]}</bdi>’s
+                    service at <bdi>{view.switching.url}</bdi>? Its operator can
+                    access your sound and network address. Your microphone keeps
+                    its mute setting. Cameras and TV playback stop on the
+                    switch.
+                  </p>
+                  <button
+                    onClick={(e) => {
+                      if (e.detail <= 1)
+                        calls.answerService(view.switching!.id, true);
+                    }}
+                  >
+                    Move my audio
+                  </button>
+                </>
+              ) : (
+                <p role="status">
+                  {view.switching.step === 'waiting'
+                    ? 'Waiting for everyone to agree…'
+                    : 'Checking the new audio connection…'}
+                </p>
+              )}
+              {view.switching.step !== 'armed' && (
+                <button
+                  onClick={() => calls.answerService(view.switching!.id, false)}
+                >
+                  Keep this service
+                </button>
+              )}
+            </div>
+          )}
+          {view.moveResult === 'second' && (
+            <p role="status">Audio moved to the second service.</p>
+          )}
           {view.phase === 'live' &&
+            !view.switching &&
             view.service &&
             !relay &&
             (view.move ? (

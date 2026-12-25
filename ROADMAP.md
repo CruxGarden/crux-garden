@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Change the family call host](apps/home-desktop/README.md#move-audio-to-another-family-service).** Three isolated Homes moved audio between two self-hosted services with everyone’s approval. Declining or failing to open the second room kept the original video call running. A successful move kept mute and the chat draft, and stopped cameras and TV playback. Each caller still needs a private computer. TV installation prompts, Android Calendar access checks and drive recovery checks also improved. Development branch only.
+
 **December 25 · [Backup audio for a family call](apps/home-desktop/README.md#prepare-backup-audio).** After everyone opted in, three isolated Homes recovered direct audio when their family server crashed. Cameras stopped, mute and the chat draft survived, and losing the independent control link stopped the microphones. Setup still requires a private computer. TV installation progress, late Fedora reminders and failed backup writes also have fixes. This is branch work. Physical TV, independent household networks and release checks remain open.
 
 **December 25 · [Move a family call to direct video](apps/home-desktop/README.md#move-a-family-call-to-direct-video).** Three isolated Homes switched a live video call from a family server to direct connections. Both guests saw the organizer, one stayed muted and neither shared a camera. Turning a camera off during the first vote canceled that proposal and kept the original call going. This requires a private computer at each Home. A real internet call, switching hosts and automatic recovery remain open.
@@ -1191,6 +1193,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · Owner approval, Calendar and external backups.** Short TV layouts keep Cancel focused and reveal how to reach Install. Android discards late Calendar results when an access denial is already known for that request. Drive backups recheck the recovery header before publishing a date and flag unreadable histories. Physical controllers, Android devices and external drives still need trials.
+
 **December 25 · Installation, reminders and backup writes.** On short TV layouts, open progress from the installing app with OK or Right. Fedora checks whether a wake passed while registering the timer at exit. Drives without hard links now remove a failed write when Home can still verify the file belongs to that attempt. Verify on a TV, a logged-in Fedora session and a removable drive before release.
 
 **December 25 · TV, backups and alerts.** Returning to the same launcher row before an installation reply settles now requires another deliberate OK to open the app. A missing or truncated encrypted drive manifest no longer presents an unusable snapshot as ready. Restore still checks the contents. An iOS simulator verified a rejected completion refreshes due items without retrying the change. Physical controller, removable drive and phone checks remain open.
@@ -1885,6 +1889,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Planned host change](apps/home-desktop/README.md#move-audio-to-another-family-service).** The private browser supports one approved audio move between different family services during a call. Three isolated Homes exercised both guest and organizer destinations. The chat organizer stays connected. No automatic handoff to another server. Next cover camera consent and video continuity, then simplify setup on TV. Keep deliberate hangup, planned change and abrupt outage distinct. Validate across actual homes separately.
 
 **December 25 · [Opt-in backup audio](apps/home-desktop/README.md#prepare-backup-audio).** The bundled browser can recover an active family service call on direct voice with advance agreement. Three local Homes exercised refusal, withdrawal, service crash and control failure. The organizer and direct chat must survive. Next exercise planned replacement of a family service with a new consenting host. Keep a person leaving distinct from the service going away. Check real household networks and TV controls separately.
 

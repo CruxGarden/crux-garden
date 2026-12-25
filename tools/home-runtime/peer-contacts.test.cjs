@@ -285,6 +285,13 @@ test(
       await window.hold(-1);
       await window.hold(13);
     });
+    assert.equal(await p.locator('dialog :focus').innerText(), 'More call options');
+    // A closed disclosure takes one stop and skips the second service.
+    assert.equal(await p.locator('dialog :focus').evaluate(el => el.parentElement.open), false);
+    await p.evaluate(async () => {
+      await window.hold(-1);
+      await window.hold(13);
+    });
     assert.equal(await p.locator('dialog :focus').innerText(), 'Visit Fern');
     await p.evaluate(async () => {
       await window.hold(-1);
@@ -2955,9 +2962,9 @@ async function roomFixture(t, binary) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'visit-room-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return {
-    config(id) {
+    config(id, owner = 'oak') {
       const serviceFile = join(dir, id + '.json');
-      const config = id === 'oak' ? { url, apiKey, secret } : { url };
+      const config = id === owner ? { url, apiKey, secret } : { url };
       fs.writeFileSync(serviceFile, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
       return { serviceFile };
     },
@@ -3043,11 +3050,15 @@ test(
     const room = tlsRoom || (roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY)
       ? await roomFixture(t, roomBinary)
       : null;
+    const guestHost = process.env.CG_ROOM_MEDIA === 'handoff-guest';
+    const otherRoom = (guestHost || process.env.CG_ROOM_MEDIA === 'handoff') && roomBinary
+      ? await roomFixture(t, roomBinary) : null;
     const roomStarts = [];
     const homes = await Promise.all(
       ['ash', 'oak', 'elm'].map((id) =>
         start(id, {
           ...(room && !tlsRoom && room.config(id)),
+          ...(otherRoom && { secondServiceFile: otherRoom.config(id, guestHost ? 'elm' : 'ash').serviceFile }),
           ...(forwarderBinary && { forwarderBinary }),
           ...(id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
             loopbackPairing: true,
@@ -3843,6 +3854,106 @@ test(
               null,
               { timeout: 8000 },
             );
+        if (otherRoom) {
+          await click(c, 'Mute microphone');
+          await a.getByText('Check another family host', {exact:true}).click({timeout:6000});
+          await click(a, 'Check for audio');
+          const nextHost = guestHost ? c : a;
+          const name = guestHost ? 'Blue Sky' : 'Red River';
+          await volunteer(nextHost,'1');
+          for (const p of pages) {
+            assert.equal(await hosts(p).getByText('Allow Tall Tree to host').count(),0);
+            if (p !== nextHost) await allow(p, 'Allow '+name+' to host');
+          }
+          for (const p of pages) await click(p,'Share choices');
+          await click(a, 'Test connection to '+name);
+          for (const p of pages) await click(p, consent);
+          await click(a, 'Check upload');
+          for (const p of pages) await click(p, allowUpload);
+          await button(nextHost,'Check room').waitFor({timeout:18000});
+          await click(nextHost,'Check room');
+          for (const p of pages) await click(p,'Allow room check');
+          for (const p of pages) {
+            await hosts(p).getByText('Room check passed',{exact:true}).waitFor({timeout:18000});
+            await otherRoom.checkPrivate(p);
+          }
+          // Reject one attempt to open the replacement. Do not drop the
+          // current video call or share sound before the last vote.
+          const propose = async () => {
+            await click(a, 'Suggest the second service');
+            for (const p of pages) {
+              await button(p, 'Move my audio').waitFor({timeout:6000});
+              assert.equal(await p.locator('.group-tile video').count(),2);
+            }
+            await click(a, 'Move my audio');
+            await click(b, 'Move my audio');
+            await otherRoom.checkEmpty();
+          };
+          await propose();
+          await click(c,'Keep this service');
+          for (const p of pages)
+            await p.getByText('Staying on the family service.',{exact:true}).waitFor({timeout:6000});
+          await otherRoom.checkEmpty();
+          await nextHost.evaluate(() => {
+            const send = window.fetch;
+            window.fetch = async (path, init) => {
+              if (path === '/api/visit-service') {
+                const { op, alternate } = JSON.parse(init.body);
+                if (alternate && op === 'startCall') {
+                  window.fetch = send;
+                  return new Response('{}', {status:503});
+                }
+              }
+              return send(path,init);
+            };
+          });
+          await propose();
+          await click(c,'Move my audio');
+          for (const p of pages) {
+            await p.getByText('Staying on the family service.',{exact:true}).waitFor({timeout:8000});
+            assert.equal(await p.locator('.group-tile video').count(),2);
+          }
+          await otherRoom.checkEmpty();
+          for (const p of pages) await p.evaluate(() => {window.media = [];});
+          await propose();
+          await click(c, 'Move my audio');
+          for (const p of pages) {
+            await p.getByText('Audio moved to the second service.',{exact:true}).waitFor({timeout:18000});
+            assert.equal(await p.locator('.group-tile video').count(),0);
+            assert.deepEqual(await p.evaluate(() => [window.deviceRequests,
+              window.captures[0].getTracks().every(t=>t.readyState==='ended')]),[1,true]);
+            await otherRoom.checkPrivate(p);
+          }
+          await room.checkEmpty(true);
+          await click(c,'Unmute microphone');
+          // Each new service connection must carry real synthetic audio.
+          // The first service had a different owner, so only the new one
+          // can renew from this browser.
+          for(const p of pages) await p.waitForFunction(async () => {
+            let count=0;
+            for(const pc of window.media) {
+              if(pc.connectionState!=='connected')continue;
+              for(const r of pc.getReceivers()) {
+                const stats=await r.getStats();
+                if([...stats.values()].some(s=>s.type==='inbound-rtp' &&
+                    s.kind==='audio' && s.totalAudioEnergy>0)) count++;
+              }
+            }
+            return count>=2;
+          },null,{timeout:9000});
+          await nextHost.waitForFunction(()=>window.renewed>0,null,{timeout:12000});
+          if (guestHost) {
+            // Losing independent control must close media on the new host.
+            await c.evaluate(() => { RTCDataChannel.prototype.send = () => {}; });
+          } else await click(b,'End group call');
+          for (const p of pages)
+            await button(p,'End group call').waitFor({state:'hidden',timeout:9000});
+          await otherRoom.checkEmpty(true);
+          assert.equal(await field(b,'Message everyone').inputValue(),'unfinished draft');
+          assert.deepEqual(errors,[]);
+          t.diagnostic('Planned change between two family services passed.');
+          return;
+        }
         if (!split && ['backup', 'backup-end', 'backup-control'].includes(mediaMode)) {
           const allow = 'Allow automatic audio';
           const ready = 'Backup audio ready.';
@@ -6077,6 +6188,24 @@ test('personal room setup and forgetting stay local until a separate check', { t
   await click('Use until Home quits');
   await reload();
   await page.getByText(/Can join checks and calls/).waitFor({timeout:6000});
+  await click('Back to Groups');
+  const other = async () => {
+    await page.getByText('More call options',{exact:true}).click();
+    await click('Second family service');
+  };
+  await other();
+  await page.getByLabel(open).fill('wss://backup.invalid');
+  await click('Use until Home quits');
+  await reload();
+  await page.getByText('wss://family.invalid',{exact:true}).waitFor({timeout:6000});
+  await click('Back to Groups');
+  await other();
+  await page.getByText('wss://backup.invalid',{exact:true}).waitFor({timeout:6000});
+  assert.ok(await fits());
+  await click('Forget service');
+  await click('Confirm forget');
+  await reload();
+  await page.getByText('wss://family.invalid',{exact:true}).waitFor({timeout:6000});
   await click('Forget service');
   await click('Keep service');
   await click('Forget service');

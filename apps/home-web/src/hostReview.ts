@@ -57,6 +57,7 @@ export class HostReview {
     private send: (to: number, frame: unknown[]) => void,
     private available: () => boolean = () => true,
     private relay?: RTCIceServer,
+    readonly replacing?: { host: number; url: string },
   ) {}
 
   get relayed() {
@@ -140,6 +141,7 @@ export class HostReview {
       !Number.isInteger(this.size) ||
       this.size < 3 ||
       this.size > 8 ||
+      (this.replacing && video) ||
       typeof video !== 'boolean'
     )
       return;
@@ -159,7 +161,9 @@ export class HostReview {
       availableMbps !== undefined &&
       Number.isFinite(availableMbps) &&
       availableMbps >= hostUploadMbps(this.size, view.video);
-    const ballot = list.filter((n) => n !== this.seat || willing);
+    const ballot = list.filter(
+      (n) => n !== this.replacing?.host && (n !== this.seat || willing),
+    );
     this.choices.set(this.seat, ballot);
     this.show({ ...view, submitted: true });
     if (this.seat === 0) this.finish(id);
@@ -258,8 +262,13 @@ export class HostReview {
     this.stopTest();
     if (phase === 'passed' && view.test.upload && !this.relayed) {
       this.service = new ServiceReview(
-        view.id, this.seat, this.size, host, this.send,
+        view.id,
+        this.seat,
+        this.size,
+        host,
+        this.send,
         () => this.active(view.id),
+        !!this.replacing,
       );
     }
     this.show({ ...view, test: { ...view.test, phase } });
@@ -358,7 +367,9 @@ export class HostReview {
       from === this.seat ||
       (this.seat !== 0 && from !== 0) ||
       frame.length !== 4 ||
-      (frame[1] !== 'host-review' && frame[1] !== 'host-upload' && frame[1] !== 'host-service')
+      (frame[1] !== 'host-review' &&
+        frame[1] !== 'host-upload' &&
+        frame[1] !== 'host-service')
     )
       return;
     const [id, channel, kind, data] = frame;
@@ -370,6 +381,7 @@ export class HostReview {
         data.length === 2 &&
         Number.isSafeInteger(data[0]) &&
         data[0] > this.sequence &&
+        (!this.replacing || data[1] === false) &&
         typeof data[1] === 'boolean'
       )
         this.begin(id, data[0], data[1]);

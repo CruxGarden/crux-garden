@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+A group can [move audio to a second family service](../../apps/home-desktop/README.md#move-audio-to-another-family-service) from the callers’ private computers. Return any TV camera or microphone first. After a successful switch, listen on the computer. The TV stops playing the call.
+
 To [prepare backup audio](../../apps/home-desktop/README.md#prepare-backup-audio), return TV capture to the computer first. Everyone must approve on their own computer. If the family service fails and the call continues on direct audio, listen on the computer. TV playback and cameras stop. Ending the call from the TV must never trigger recovery.
 
 Try [moving to direct video](../../apps/home-desktop/README.md#move-a-family-call-to-direct-video) in a three-Home family service call. Return from TV capture. With two people on camera, have the guest sharing video agree with camera, then turn it off before the other guest answers. The service call should continue with just the organizer on camera. Propose again. Neither guest should see a camera option. Mute one guest, agree on both computers and check that both see the organizer on the direct call. Verify mute and the chat draft survived. Stop the organizer’s picture and check all screens.

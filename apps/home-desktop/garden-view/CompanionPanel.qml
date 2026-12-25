@@ -480,7 +480,9 @@ C.Popup {
         }
         // Show the result with Refresh games when both fit on the TV.
         const bottom=pos+(item===scan && empty.showWithScan ? empty.combinedHeight : item.height)
-        if (pos<view.contentY) view.contentY=pos
+        // Up from Install should also bring the approval status back into view.
+        const top=item===installCancel && !approvalTimeLabel.separate ? approvalTimeLabel.mapToItem(body,0,0).y : pos
+        if (top<view.contentY) view.contentY=top
         if (bottom>view.contentY+view.height) view.contentY=bottom-view.height
     }
     // Keep a line of context when a paragraph or game title needs scrolling.
@@ -831,12 +833,17 @@ C.Popup {
                     padding:0
                     KeyNavigation.up:installDetails
                     KeyNavigation.down:installCancel
-                    text:panel.approvalTime
+                    // Cancel keeps focus while the check runs. The entire
+                    // second button can be below a short screen, even on success.
+                    text:panel.approved && installCancel.activeFocus && reviewGuide.stepped ?
+                        panel.labels[panel.client]+" · "+panel.approvalClock+" left\n"+
+                        (panel.canConfirm ? "Down for Install" : "Checking approval…") : panel.approvalTime
                 }
                 Choice {
                     id:installCancel; objectName:"companionInstallCancel"
                     visible:panel.reviewingInstall; width:parent.width; centered:true
                     text:"Cancel"
+                    Accessible.description:approvalTimeLabel.text
                     onClicked:panel.back()
                     KeyNavigation.up:!reviewGuide.stepped ? closeButton : approvalTimeLabel.separate ? approvalTimeLabel : installDetails
                     Keys.onDownPressed:e=>{

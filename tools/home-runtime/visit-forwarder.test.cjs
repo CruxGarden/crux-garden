@@ -184,12 +184,17 @@ test(
     // The shared endpoint is already running. Keep the credentials outside
     // the disposable Garden and override inherited settings for both checks.
     const serviceFile = join(scratch(t), 'call.json');
+    const secondServiceFile = join(scratch(t), 'second.json');
+    const secondUrl = 'wss://second.example.org';
     let service;
     if (process.getuid) {
       const { startHost } = await import('./family-room/host.mjs');
       service = await startHost();
       const { url, apiKey, secret } = service;
       writeFileSync(serviceFile, JSON.stringify({ url, apiKey, secret }), {
+        mode: 0o600,
+      });
+      writeFileSync(secondServiceFile, JSON.stringify({ url: secondUrl }), {
         mode: 0o600,
       });
       t.after(service.stop);
@@ -209,6 +214,7 @@ test(
           ...process.env,
           CRUX_HOME_LIVEKIT_SERVER: process.env.LIVEKIT_SERVER,
           CRUX_HOME_CALL_SERVICE_FILE: serviceFile,
+          CRUX_HOME_SECOND_CALL_SERVICE_FILE: secondServiceFile,
           LIVEKIT_SERVER: '',
           HOME: dir,
         },
@@ -256,6 +262,10 @@ test(
         assert.deepEqual(await room({ op: 'status' }), {
           url: service.url,
           canHost: true,
+        });
+        assert.deepEqual(await room({ op: 'status', alternate: true }), {
+          url: secondUrl,
+          canHost: false,
         });
         const id = require('node:crypto').randomUUID();
         const result = await room({ op: 'start', approved: true, id, size: 3 });

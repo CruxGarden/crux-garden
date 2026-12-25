@@ -105,7 +105,7 @@ jobs:
           node --jitless --test tools/home-runtime/visit-forwarder.test.cjs tools/home-runtime/visit-service.test.cjs
           node --test --test-concurrency=1 tools/home-runtime/visit-service.test.cjs tools/home-runtime/peer-room-check.test.cjs tools/home-runtime/peer-service-review.test.cjs
           # Check refusal, TV handoffs, a planned route change and loss mid-handoff.
-          for mode in '' decline audio 1 loss video-move backup backup-end backup-control; do
+          for mode in '' decline audio 1 loss video-move backup backup-end backup-control handoff handoff-guest; do
             CG_ROOM_MEDIA="$mode" CG_TEST_ROOM_SERVER="$LIVEKIT_SERVER" CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
           done
           CG_LINUX_LIVEKIT="$LIVEKIT_SERVER" tools/home-runtime/check-room-networks

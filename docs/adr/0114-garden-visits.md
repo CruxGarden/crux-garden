@@ -4,6 +4,12 @@
 
 ## Decision
 
+**December 25 · [Planned voice handoff](../../apps/home-web/src/serviceMove.ts).** Keep the direct group chat, its organizer, roster and independent control checks in place. One planned change of forwarding host per call requires a second volunteer and a different configured service. Keep the two settings, revisions, operator secrets and room leases separate. The private owner page can configure each temporarily. Supplying either startup file makes both settings managed.
+
+Require fresh host, path, upload and empty room checks. Then require a new vote from each caller, bound to the current call and move, with operator and address disclosure. Recheck the local service setting on approval. Only after unanimity may the new room receive disabled microphone copies. Keep the old room audible until every caller reports ready and acknowledges the final switch. Preserve mute. Release old tracks and stop cameras and TV playback. Never reopen devices or grant control of the chat to the new host.
+
+On refusal or failed admission, close the attempted connections and stay on the first service. Once the final switch has begun, end the call if confirmation fails. Hanging up remains final. [Direct recovery](../../apps/home-desktop/README.md#prepare-backup-audio) requires a separate vote.
+
 **December 25 · [Optional standby audio](../../apps/home-web/src/directMove.ts).** A deliberate move and recovery from service loss require different votes. Only a unanimous backup vote for the current forwarded call authorizes automatic direct audio. Require direct group chat and private computer capture. Show address disclosure before opening connections. Test links with disabled microphone copies and keep them silent after all checks pass. Do not add video. Cancel preparation on withdrawal, hidden page or failed check. Do not infer permission from a disconnect.
 
 After the first failure report, allow five seconds for all Homes to report loss. Require fresh replies to a new challenge from the organizer over the independent group chat within another five seconds. Close original service sources on failure. Preserve the latest mute state and stop TV playback on recovery. [Home](../../apps/home-web/src/groupCalls.ts) continues checking each organizer–guest control connection in both directions with fresh challenges and a five-second deadline. An explicit hangup or lost control ends media, even if the direct path still works. This exception applies only to a prepared backup during the same call. Changing service hosts remains separate.

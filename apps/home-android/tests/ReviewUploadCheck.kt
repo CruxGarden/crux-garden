@@ -50,6 +50,7 @@ fun main() {
     pendingAccess()
     manualRefresh()
     calendarUploads()
+    calendarReplies()
 }
 
 private fun manualRefresh() {
@@ -58,7 +59,7 @@ private fun manualRefresh() {
     val devices = PendingGrant.Devices(until, "shown", writing = false)
     check(!needsAccessCheck(null, background = true, hasSnapshot = true))
     check(!needsAccessCheck(null, background = false, hasSnapshot = false))
-    for (grant in listOf(PendingGrant.Calendar, devices)) {
+    for (grant in listOf(PendingGrant.Calendar(), devices)) {
         val timers = mutableListOf<Runnable>()
         val access = PendingAccessCheck({ task, delay ->
             check(delay == 15_000L && timers.isEmpty())
@@ -89,13 +90,12 @@ private fun manualRefresh() {
 }
 
 private fun calendarUploads() {
-    val calendar = PendingGrant.Calendar
     val access = PendingAccessCheck({ _, _ -> }, {})
-    check(calendar.uploadFor("list") { error("Review on a read") } == null)
+    check(PendingGrant.Calendar().uploadFor("list") { error("Review on a read") } == null)
     for (op in listOf("timer", "add", "edit", "snooze", "complete", "dismiss", "cancel", "reviewTimer")) {
         val bytes = op.toByteArray()
         val sink = ByteArrayOutputStream()
-        fun begin(): ReviewUpload {
+        fun begin(calendar: PendingGrant.Calendar): ReviewUpload {
             val review = ReviewUpload()
             val upload = checkNotNull(calendar.uploadFor(op) { review })
             check((upload === review) == (op == "reviewTimer"))
@@ -106,13 +106,15 @@ private fun calendarUploads() {
         // Return the stream after the panel closed or the permission
         // worker observed withdrawal. A quick regrant cannot revive it.
         for (status in listOf(null, 401, 403)) {
-            val pending = begin()
+            val calendar = PendingGrant.Calendar()
+            val pending = begin(calendar)
             val result = runCatching {
                 pending.send(bytes) {
                     if (status == null) access.cancel()
                     else {
                         check(calendar.observe(status, null, pending) == false)
                         check(calendar.observe(null, { true }, pending) == true)
+                        check(calendar.refused)
                     }
                     sink
                 }
@@ -121,7 +123,8 @@ private fun calendarUploads() {
             check(pending.cancelled && sink.size() == 0)
         }
 
-        val fresh = begin()
+        val calendar = PendingGrant.Calendar()
+        val fresh = begin(calendar)
         fresh.send(bytes) {
             check(calendar.observe(500, null, fresh) == null)
             sink
@@ -133,8 +136,28 @@ private fun calendarUploads() {
     }
 }
 
+private fun calendarReplies() {
+    for (op in listOf("list", "reviewTimer", "timer", "complete")) {
+        for (status in listOf(401, 403)) {
+            val grant = PendingGrant.Calendar()
+            val upload = grant.uploadFor(op) { ReviewUpload() }
+            val bytes = ByteArrayOutputStream()
+            upload?.send(byteArrayOf(1)) { bytes }
+            check(grant.observe(500, null, upload) == null && !grant.refused)
+            // The original success is queued first. Even a sent upload
+            // must not yield a confirmation or snapshot after refusal.
+            check(grant.observe(status, null, upload) == false)
+            check(upload == null || (upload.claimed && !upload.cancelled && bytes.size() == 1))
+            check(grant.refused)
+            val reconnected = PendingGrant.Calendar()
+            check(reconnected.observe(null, { true }, null) == true)
+            check(!reconnected.refused && grant.refused)
+        }
+    }
+}
+
 private fun pendingAccess() {
-    val calendar = PendingGrant.Calendar
+    val calendar = PendingGrant.Calendar()
     check(calendar.path == "/api/agenda" && calendar.op == "list")
     check(calendar.observe(null, { error("A permission check cannot use a schedule") }, null) == true)
     check(calendar.observe(403, null, null) == false)
