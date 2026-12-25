@@ -2993,6 +2993,12 @@ async function roomFixture(t, binary) {
       const text = await page.locator('body').innerText();
       assert.ok(!text.includes(apiKey) && !text.includes(secret));
     },
+    async disconnect() {
+      assert.ok(binary);
+      const rooms = await service.listRooms();
+      assert.equal(rooms.length, 1);
+      await service.deleteRoom(rooms[0].name);
+    },
     async checkEmpty(waitForCleanup = false) {
       // A failed check stops the service asynchronously. Verify removal
       // before tearing down the browsers or their Home processes.
@@ -3839,6 +3845,92 @@ test(
           });
           await approvePlayback(screen);
           await frames(screen.tv, !audio);
+          if (mediaMode === 'loss') {
+            // Interrupt an approved TV camera replacement before the sender
+            // can publish it. Releasing the late promise cannot revive capture.
+            const prior = await Promise.all(
+              pages.map((p) => p.evaluate(() => window.media.length)),
+            );
+            await c.evaluate(() => {
+              const proto = RTCRtpSender.prototype;
+              const replace = proto.replaceTrack;
+              proto.replaceTrack = async function (track) {
+                if (track?.kind === 'video') {
+                  proto.replaceTrack = replace;
+                  window.heldCamera = track;
+                  await new Promise((resolve) => {
+                    window.resumeCamera = resolve;
+                  });
+                }
+                return replace.call(this, track);
+              };
+            });
+            screen.input('requestCamera');
+            await click(c, 'Allow TV camera once');
+            await c.waitForFunction(() => window.heldCamera?.enabled === false, null, {
+              timeout: 5000,
+            });
+            await room.disconnect();
+            for (const p of pages) {
+              await button(p, 'End group call').waitFor({
+                state: 'hidden',
+                timeout: 9000,
+              });
+              assert.ok(
+                await p.evaluate(() =>
+                  window.captures.every((s) =>
+                    s.getTracks().every((t) => t.readyState === 'ended'),
+                  ),
+                ),
+              );
+            }
+            await c.evaluate(() => window.resumeCamera());
+            await c.waitForFunction(
+              () =>
+                !window.heldCamera.enabled && window.heldCamera.readyState === 'ended',
+              null,
+              { timeout: 3000 },
+            );
+            assert.deepEqual(
+              await Promise.all(pages.map((p) => p.evaluate(() => window.media.length))),
+              prior,
+            );
+            assert.equal(
+              await field(b, 'Message everyone').inputValue(),
+              'unfinished draft',
+            );
+            // The organizer can ask for an ordinary call on the same chat.
+            // Even after a failure the original agreement is not reusable.
+            await click(a, inviteAudio);
+            await click(b, voice);
+            for (const p of pages)
+              assert.equal(await p.evaluate(() => window.deviceRequests), 1);
+            await click(c, voice);
+            for (const p of pages) {
+              await p.getByText(live, { exact: true }).waitFor({ timeout: 25000 });
+              assert.equal(await p.evaluate(() => window.deviceRequests), 2);
+            }
+            await click(b, 'End group call');
+            for (const p of pages) {
+              await button(p, 'End group call').waitFor({
+                state: 'hidden',
+                timeout: 7000,
+              });
+              assert.ok(
+                await p.evaluate(() =>
+                  window.captures.every((s) =>
+                    s.getTracks().every((t) => t.readyState === 'ended'),
+                  ),
+                ),
+              );
+            }
+            await room.checkEmpty(true);
+            assert.deepEqual(errors, []);
+            t.diagnostic(
+              'Room loss during TV camera replacement stopped capture. Fresh direct consent passed.',
+            );
+            return;
+          }
           if (audio) {
             await handOverMic(screen, 1);
             assert.equal(await screen.act('leave'), 'closed');
@@ -3886,6 +3978,91 @@ test(
         });
         for (const p of pages)
           assert.ok(await button(p, 'End group call').isVisible());
+        if (!split && audio) {
+          const request = async () => {
+            await a.getByText('Change call route', { exact: true }).click();
+            await click(a, 'Suggest direct audio');
+            await click(b, 'Agree to direct audio');
+          };
+          const stay = async () => {
+            for (const p of pages) {
+              await p
+                .getByText('Staying on the family service.', { exact: true })
+                .waitFor({ timeout: 5000 });
+              assert.equal(
+                await p.evaluate(
+                  () => window.captures[0].getAudioTracks()[0].readyState,
+                ),
+                'live',
+              );
+            }
+          };
+          const count = () =>
+            Promise.all(pages.map((p) => p.evaluate(() => window.media.length)));
+          const before = await count();
+          await request();
+          await click(c, 'Stay on service');
+          await stay();
+          assert.deepEqual(await count(), before);
+          // Make the first new direct route unavailable. Old audio stays put.
+          await a.evaluate(() => {
+            const proto = RTCPeerConnection.prototype;
+            const describe = proto.setLocalDescription;
+            proto.setLocalDescription = async () => {
+              proto.setLocalDescription = describe;
+              throw Error('Unavailable test path');
+            };
+          });
+          await request();
+          await click(c, 'Agree to direct audio');
+          await stay();
+          assert.ok((await count())[0] > before[0]);
+          await request();
+          await click(c, 'Agree to direct audio');
+          for (const p of pages) {
+            await p
+              .getByText('Direct audio connected.', { exact: true })
+              .waitFor({ timeout: 15000 });
+            assert.deepEqual(
+              await p.evaluate(() => [
+                window.deviceRequests,
+                window.captures[0].getAudioTracks()[0].readyState,
+                window.media.slice(-2).map((pc) => pc.getSenders()[0]?.track?.enabled),
+              ]),
+              [1, 'ended', [p !== c, p !== c]],
+            );
+          }
+          await room.checkEmpty(true);
+          await remoteSound(false);
+          await click(c, 'Unmute microphone');
+          // A successful switch needs audible sound from the moved source
+          // at both other Homes after unmuting, even with new sender IDs.
+          for (const p of [a, b])
+            await p.waitForFunction(
+              async () => {
+                const tile = [...document.querySelectorAll('.group-tile')].at(-1);
+                const track = tile.querySelector('audio').srcObject.getAudioTracks()[0];
+                const receiver = window.media
+                  .slice(-2)
+                  .flatMap((pc) => pc.getReceivers())
+                  .find((r) => r.track === track);
+                if (!receiver) return false;
+                const stats = await receiver.getStats();
+                return [...stats.values()].some(
+                  (s) =>
+                    s.type === 'inbound-rtp' &&
+                    s.kind === 'audio' &&
+                    s.totalAudioEnergy > 0,
+                );
+              },
+              null,
+              { timeout: 5000 },
+            );
+          await click(c, 'Mute microphone');
+          t.diagnostic(
+            'Direct audio move kept mute, required every vote and survived a failed test path.',
+          );
+        }
         if (tlsRoom) {
           await c.evaluate(() => {
             RTCDataChannel.prototype.send = () => {};

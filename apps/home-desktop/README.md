@@ -161,7 +161,7 @@ For files over 16 MiB, both people need the updated Home. The receiving browser 
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 
-Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
+Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Avoid editing this file in another app. Home checks the size and modification time before saving. If it detects a change, check the file on disk before retrying. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
 
 ### Share privately during group chat
 
@@ -269,6 +269,16 @@ For a group with limited upload speed, each computer can send a single stream to
 3. Check the service address before joining. Choose **Join via service · Microphone** to keep your camera off, even on a video call. To share your picture choose **Join via service · Mic and camera**. **Decline call** cancels for everyone.
 4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). To use a [TV microphone](#talk-to-a-group-from-the-tv) or [TV camera](#share-the-tv-camera-with-a-group), request each separately. The family service operator can hear or see the room when you share it.
 5. **End group call** ends it for everyone. If a connection fails, Home stops the call. Reconnect to chat if needed and repeat the checks for a new invitation.
+
+### Move a family call to direct audio
+
+Use this while the family service is still working. Each person’s computer will send audio directly to every other computer. Everyone in the group can see your network address. Check the upload estimate before agreeing.
+
+1. Return from any TV microphone or camera first. On the organizer’s computer choose **Change call route → Suggest direct audio**.
+2. Each guest chooses **Agree to direct audio** or **Stay on service**. Keep the page visible. No direct link opens until everyone agrees.
+3. Keep talking while Home tests the links with silence. A refusal or a failed connection test leaves the service call running. After **Direct audio connected**, the family service, cameras and TV playback stop. The same chat stays open and anyone muted stays muted.
+
+If the service goes away before the group agrees, Home stops the call. If chat still works, the organizer can choose **Invite everyone · Microphone**. Everyone must accept again. If you lose chat too, start a new visit.
 
 ### Control a group call from a Crux Garden TV
 

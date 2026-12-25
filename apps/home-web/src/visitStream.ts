@@ -67,6 +67,7 @@ export type Sink = {
   writer: FileSystemWritableFileStream;
   // No file handle or path crosses the peer link.
   temporary?: FileSystemFileHandle;
+  unchanged?: () => Promise<boolean>;
   discard: () => void;
 };
 

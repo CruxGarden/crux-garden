@@ -234,7 +234,8 @@ internal class CalendarPanel(
     private fun request(
         input: JSONObject = JSONObject().put("op", "list"),
         background: Boolean = false,
-        scheduled: CalendarPoll? = null
+        scheduled: CalendarPoll? = null,
+        afterRejection: Boolean = false
     ) {
         if (!active || writing) return
         cancelPoll()
@@ -318,6 +319,7 @@ internal class CalendarPanel(
                         }
                         render()
                     }
+                    if (afterRejection) notice.text = "Home didn’t apply that change. ${notice.text}".trimEnd()
                     schedulePoll(requestStartedAt)
                 }.onFailure { error ->
                     fun failed() {
@@ -327,12 +329,12 @@ internal class CalendarPanel(
                             op == "add" && input.has("creationId") -> input
                             else -> unconfirmed
                         }
-                        // Home can mark a timer due just before processing Stop.
-                        // Recover the interrupted deadline read without resending Stop.
-                        val refresh = scheduledRead?.refreshAfterRejectedCancel(op, status, System.currentTimeMillis()) == true
+                        // A task or reminder becoming due can invalidate the
+                        // reviewed revision. Restore only the lost deadline read.
+                        val refresh = scheduledRead?.refreshAfterRejectedChange(op, status, System.currentTimeMillis()) == true
                         erase()
                         unconfirmed = retry
-                        if (refresh) return request()
+                        if (refresh) return request(afterRejection = true)
                         notice.text = when (status) {
                             401, 403 -> denied
                             400, 409, 422 -> "The schedule may have changed. Refresh Calendar and check the details."

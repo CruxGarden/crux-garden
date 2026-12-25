@@ -50,6 +50,8 @@ function pauseLabel(pause: Pause | undefined, peer: string) {
   return 'Paused by you';
 }
 type Recovery = 'new' | 'continue';
+const destinationChanged =
+  'Save stopped. The file changed on disk or is no longer available. Check it before trying again.';
 type Incoming = Offer & {
   recovery?: AbortController;
   initial?: number;
@@ -416,11 +418,13 @@ export function PeerFiles({
         savingProgress = false;
         if (mounted)
           reportCheckpoint(
-            n
-              ? 'Saved ' +
-                  n.toLocaleString() +
-                  ' bytes. Ask for the same file again and choose Continue from disk.'
-              : 'No new progress saved. Check the file on disk before trying again.',
+            n === 'changed'
+              ? destinationChanged
+              : n
+                ? 'Saved ' +
+                    n.toLocaleString() +
+                    ' bytes. Ask for the same file again and choose Continue from disk.'
+                : 'No new progress saved. Check the file on disk before trying again.',
           );
       });
       showIn(undefined);
@@ -908,6 +912,11 @@ export function PeerFiles({
         await item.writing;
         if (incoming !== item) return;
         if (item.written !== item.size) throw Error();
+        if (sink.unchanged) {
+          const current = await sink.unchanged();
+          if (incoming !== item) return;
+          if (!current) return cancelReceipt(item, destinationChanged);
+        }
         clearTimeout(receiveTimer);
         item.finishing = 'closing';
         showIn({ text: 'Finishing save…' });

@@ -913,3 +913,62 @@ test(
     assert.deepEqual(errors, []);
   },
 );
+
+test('a move ignores unapproved, misdirected and expired commands and never opens a muted test source', async (t) => {
+  const { page, errors } = await meshPage(t);
+  const code = buildSync({
+    entryPoints: [join(__dirname, '../../apps/home-web/src/directAudioMove.ts')],
+    bundle: true,
+    globalName: 'moves',
+    write: false,
+  }).outputFiles[0].text;
+  await page.addScriptTag({ content: code });
+  await page.evaluate(() => {
+    window.links = [];
+    window.flow = true;
+    window.outgoing = 'host';
+    window.source = makeMic();
+    window.actions = [];
+    window.move = new moves.DirectAudioMove(1, {
+      seat: 2,
+      size: 3,
+      microphone: source,
+      send: (to, [op]) => actions.push(op),
+      show: () => {},
+      cancelled: () => actions.push('cancelled'),
+      failed: () => { actions.push('failed'); move.close(); },
+      commit: () => actions.push('commit'),
+    });
+    move.start();
+    move.receive(0, ['begin']);
+    move.receive(0, ['commit']);
+  });
+  assert.deepEqual(await page.evaluate(() => [links.length, actions]), [0, []]);
+  await page.evaluate(() => {
+    move.agree();
+    move.agree();
+    move.receive(1, ['begin']);
+  });
+  assert.deepEqual(await page.evaluate(() => [links.length, actions]), [0, ['yes']]);
+  await page.evaluate(() => {
+    move.receive(0, ['begin']);
+    move.receive(0, ['commit']);
+    for (const i of [0, 1]) move.receive(0, ['signal', i, offerDescription()]);
+  });
+  await page.clock.runFor(600);
+  assert.deepEqual(await page.evaluate(() => [
+    actions.includes('ready'), actions.includes('commit'),
+    links.map(pc => pc.sender.track.enabled),
+  ]), [true, false, [false, false]]);
+  await page.evaluate(() => {
+    move.receive(0, ['arm']);
+    move.receive(1, ['commit']);
+  });
+  // The organizer vanished once closing the old service was possible.
+  await page.clock.runFor(5100);
+  await page.evaluate(() => move.receive(0, ['commit']));
+  assert.deepEqual(await page.evaluate(() => [
+    actions.slice(-2), links.map(pc => pc.sender.track.readyState), source.enabled,
+  ]), [['armed', 'failed'], ['ended', 'ended'], true]);
+  assert.deepEqual(errors, []);
+});

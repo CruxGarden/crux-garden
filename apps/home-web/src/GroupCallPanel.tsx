@@ -208,6 +208,76 @@ export function GroupCallPanel({
           !view.cameraOff.has(seat) ? (
             <button onClick={() => calls.stopCamera()}>Turn camera off</button>
           ) : null}
+          {view.phase === 'live' &&
+            view.service &&
+            !relay &&
+            (view.move ? (
+              <div key={view.move.sequence}>
+                <p role="status">
+                  {view.move.stage === 'switching'
+                    ? 'Switching to direct audio…'
+                    : view.move.stage === 'checking'
+                      ? 'Checking direct audio. Keep this page visible.'
+                      : view.move.stage === 'waiting'
+                        ? 'Waiting for everyone to agree to direct audio…'
+                        : 'Switch to direct audio? Each Home will see your network address. Video and TV playback will stop. Your microphone keeps its mute setting.'}
+                </p>
+                {view.move.stage === 'ask' && (
+                  <p>
+                    Allow {uploadMbps(false)} Mbps upload. If the check fails,
+                    the current call continues.
+                  </p>
+                )}
+                {view.move.stage !== 'switching' && (
+                  <button
+                    onClick={() =>
+                      calls.answerMove(view.round, view.move!.sequence, false)
+                    }
+                  >
+                    Stay on service
+                  </button>
+                )}
+                {view.move.stage === 'ask' && (
+                  <button
+                    onClick={(e) => {
+                      if (e.detail <= 1)
+                        calls.answerMove(view.round, view.move!.sequence, true);
+                    }}
+                  >
+                    Agree to direct audio
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {view.moveResult === 'stayed' && (
+                  <p role="status">Staying on the family service.</p>
+                )}
+                {seat === 0 && (
+                  <details>
+                    <summary>Change call route</summary>
+                    {view.tvMic || view.tvCamera ? (
+                      <p>Return from the TV before changing the route.</p>
+                    ) : (
+                      <>
+                        <p>
+                          Switch to direct audio if everyone agrees. Each Home
+                          sees your network address. Video and TV playback stop
+                          once connected. Your microphone keeps its mute
+                          setting. Allow {uploadMbps(false)} Mbps upload.
+                        </p>
+                        <button onClick={() => calls.suggestDirect(view.round)}>
+                          Suggest direct audio
+                        </button>
+                      </>
+                    )}
+                  </details>
+                )}
+              </>
+            ))}
+          {view.moveResult === 'moved' && (
+            <p role="status">Direct audio connected.</p>
+          )}
           {!lease && controlToken && view.phase === 'live' && view.local && (
             <GroupTVControls
               key={view.local.id}

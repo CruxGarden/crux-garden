@@ -80,14 +80,18 @@ export async function recoveryFile(
   const writer = await handle.createWritable(options);
   try {
     signal.throwIfAborted();
+    const sameVersion = (file: File) =>
+      file.size === original.size && file.lastModified === original.lastModified;
     const snapshot = await handle.getFile();
-    if (
-      snapshot.size !== original.size ||
-      snapshot.lastModified !== original.lastModified
-    )
-      throw Error();
+    if (!sameVersion(snapshot)) throw Error();
     if (resume) await writer.seek(snapshot.size);
-    const sink: Sink = { writer, discard: () => {} };
+    const sink: Sink = {
+      writer,
+      // A long pause gives other writers time to replace the destination.
+      // Keep requesting exclusive access, but also recheck before close().
+      unchanged: () => handle.getFile().then(sameVersion, () => false),
+      discard: () => {},
+    };
     return { sink, snapshot };
   } catch (error) {
     await writer.abort().catch(() => {});
@@ -102,7 +106,7 @@ export async function keepPrefix(
   size: number,
   written: number,
   initial: number,
-) {
+): Promise<number | 'changed' | undefined> {
   const end = Math.floor(Math.min(written, size - 1) / batch) * batch;
   if (end <= initial) {
     await sink.writer.abort().catch(() => {});
@@ -110,6 +114,10 @@ export async function keepPrefix(
   }
   try {
     await sink.writer.truncate(end);
+    if (sink.unchanged && !(await sink.unchanged())) {
+      await sink.writer.abort().catch(() => {});
+      return 'changed';
+    }
     await sink.writer.close();
     return end;
   } catch {

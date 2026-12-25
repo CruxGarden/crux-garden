@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Move to direct audio](apps/home-desktop/README.md#move-a-family-call-to-direct-audio).** The organizer can now ask everyone on a family service call to move to direct audio. Three isolated Homes kept talking through a refusal and a failed check, then moved with mute and the chat draft intact. In a separate test the family service disappeared while the TV camera was switching. All capture stopped. A new invitation worked without rebuilding the chat. These are private browser checks with synthetic devices. A real household call, automatic recovery and replacing a video host remain open.
+
 **December 25 · [Using TV devices on a family call](apps/home-desktop/README.md#call-through-the-family-service).** Three isolated Homes tested a simulated TV microphone and camera through an existing family server. Each device requires fresh approval on the private computer. Back returns the microphone muted or stops the picture. In a separate [file recovery test](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file), a new visit recovered 17 MiB and transferred just the last 19 bytes. The tests used simulated devices and files. A real call between households and setup entirely from a TV remain open.
 
 **December 25 · [Call through the family service](apps/home-desktop/README.md#call-through-the-family-service).** Three isolated Homes made group audio and video calls through an existing family-operated LiveKit server. Each person approves the service and chooses a microphone or a microphone and camera. Approved TV playback works with the computer handling capture. Declining left all devices closed. Interrupting the control connection stopped media and preserved the draft. After fixing an audio disconnect during a network check, simultaneous audio and video trials both stayed connected for two minutes. This is branch work. Two-household internet tests, a physical TV and automatic host changes are still ahead.
@@ -1185,6 +1187,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · Recovery across screens.** Keep the original Steam game selected after browsing another launcher, even when two titles match. Android Calendar reads once after a rejected change if the deadline has passed. It never repeats the edit. File recovery rechecks the size and modification time before saving a partial or finished receipt. A writer that preserves both values or changes the file during the final commit can still evade this check.
+
 **December 25 · Living room and recovery.** In addition to family service TV controls, the [Fedora reminder helper](apps/home-desktop/garden-view/LinuxCalendar.h) checks whether Home retired the schedule between claiming and sending an alert. Keep a private token until the last claim is verified. A crash can lose a notification, and the next helper cannot replay it. On short TVs, Up from Open reaches clipped launcher instructions again after exiting Steam, Jellyfin or RetroArch. [Save with recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) keeps completed blocks during an interrupted final write. Explicit cancellation still keeps only the earlier checkpoint.
 
 **December 25 · Group calling, TV and background reminders.** The bundled browser can now forward a call through a family server after a successful room check and fresh permission. Keep long audio calls under test. After a games list refresh, moving left from Open no longer activates the previous action on the TV. The local reminder owner remembers the latest 200 claimed times through a clock correction, including dismissed reminders, while running. Verify both on a physical system.
@@ -1873,6 +1877,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Moving from a family service to direct audio](apps/home-desktop/README.md#move-a-family-call-to-direct-audio).** Everyone agrees before direct connections open. A failed check keeps the original service call running. A successful move keeps the chat and mute settings. If the room vanishes during a TV camera request, release the devices and let the organizer invite everyone again. Next test taking over from a live host, sustained video and recovery with advance permission. No automatic fallback in the installed client.
 
 **December 25 · [TV devices on a family service call](apps/home-desktop/README.md#call-through-the-family-service).** Reused the same group approval, microphone and camera controls on the chosen service route. Three personal Homes verified actual audio energy and decoded pictures from a simulated TV. Back restored a muted microphone or stopped the shared picture. Owner approval still needs a separate computer. Next prove interruption while switching devices, recovery on a previously approved route and cross-household use.
 

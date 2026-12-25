@@ -3757,6 +3757,9 @@ Item {
         }
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
+                    {tag:"Steam after browsing Heroic",index:3,browse:true},
+                    {tag:"Game removed while browsing Heroic",index:3,browse:true,removed:true},
+                    {tag:"Steam after revisiting setup",index:3,browse:true,pending:true,backToGame:true,installing:true},
                     {tag:"Steam exits while Games closes",index:3,closing:true},
                     {tag:"Heroic exits while Games closes, game removed",index:2,closing:true,removed:true},
                     {tag:"Steam exits while Games closes during setup",index:3,closing:true,pending:true,backToGame:true,installing:true},
@@ -3888,6 +3891,16 @@ Item {
                 focused("companion_steam")
                 if (data.installing) compare(session.installingClient,"heroic")
             }
+            if (data.browse) {
+                // Look at Heroic without starting another app or reading
+                // Steam's library. The game we just left still matters.
+                keyClick(Qt.Key_Up)
+                focused("companion_heroic")
+                keyClick(Qt.Key_Down)
+                focused("companion_steam")
+                compare(root.requests,1)
+                compare(session.launches,1)
+            }
             if (data.switchClient) {
                 keyClick(Qt.Key_Up)
                 focused("companion_heroic")
@@ -3904,11 +3917,17 @@ Item {
             const games=control("tvGames")
             const restore=data.backToGame ? !data.replaced && !data.otherLaunch : !data.switchClient && !data.pending
             compare(games.currentIndex,data.removed ? -1 : restore ? 2 : 0)
+            if (data.browse) compare(panel.pendingGameReturn,null)
             if (data.removed) {
                 focused("companionStatus")
                 keyClick(Qt.Key_Select)
             } else focused("tvGames")
             compare(session.launches,data.otherLaunch ? 2 : 1)
+            if (data.browse && !data.removed && !data.installing) {
+                keyClick(Qt.Key_Return)
+                compare(session.launches,2)
+                compare(root.played,"8")
+            }
             if (data.installing) {
                 keyClick(Qt.Key_Back)
                 keyClick(Qt.Key_Back)

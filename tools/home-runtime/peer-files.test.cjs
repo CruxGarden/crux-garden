@@ -774,6 +774,68 @@ test('stop with progress only keeps confirmed writes, even during a pause and a 
   assert.equal(await page.getByText(/Ask for the same file again/).count(), 0);
 });
 
+test('saving a paused receipt on a new visit cannot overwrite a newer disk checkpoint', async (t) => {
+  const page = await client(t);
+  const batch = 256 * 1024;
+  const stop = page.getByText('Save progress and stop');
+  async function pause(resume) {
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      window.part = await root.getFileHandle('private.part', { create: true });
+      window.showSaveFilePicker = async () => part;
+      // Simulate a picker that ignores exclusive mode. Both writers below
+      // still use Chromium's real private disk, never a user-selected file.
+      window.showOpenFilePicker = async () => [{
+        getFile: () => part.getFile(),
+        createWritable: ({ keepExistingData }) => part.createWritable({ keepExistingData }),
+      }];
+      window.id = crypto.randomUUID();
+      channel.receive({
+        type: 'offer', id, name: 'Trip.mov', size: 17000000,
+        stream: 1, pause: 1, recovery: 1,
+      });
+    });
+    await page.getByText('Keep progress if disconnected').click();
+    await page.getByText(resume ? 'Continue from disk' : 'Save with recovery').click();
+    if (resume) {
+      await page.waitForFunction(() => channel.packets[0]?.type === 'check');
+      assert.equal(await page.evaluate(() => channel.packets[0].written), batch);
+      await page.evaluate(async (written) => {
+        const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(32 + written));
+        const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+        channel.receive({ type: 'prefix', id, written, digest });
+      }, batch);
+    }
+    await page.getByText('Pause receipt').click();
+    await page.evaluate(() => {
+      for (let n = 0; n < 16; n++) channel.receive(new ArrayBuffer(16384));
+    });
+    await stop.waitFor();
+  }
+
+  await pause(false);
+  await stop.click();
+  await page.getByText(/Ask for the same file again/).waitFor();
+  await page.reload();
+  await page.addScriptTag({ content: script });
+  await page.getByLabel('Send file').waitFor();
+  await pause(true);
+  await page.evaluate(async (size) => {
+    const newer = await part.createWritable();
+    await newer.write(new Uint8Array(size).fill(41));
+    await newer.close();
+  }, 3 * batch);
+  await stop.click();
+  await page.getByText(/Ask for the same file again|file changed on disk/).waitFor();
+  assert.equal(await page.evaluate(async () => (await part.getFile()).size), 3 * batch);
+  assert.ok(await page.evaluate(async () =>
+    new Uint8Array(await (await part.getFile()).arrayBuffer()).every(b => b === 41),
+  ));
+  await page.getByText(/file changed on disk/).waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)),
+    ['check', 'accept', 'pause-receipt', 'stop']);
+});
+
 test('family selections stay local until review, then need individual receipts and consent', async (t) => {
   const page = await client(t);
   const pick = page.getByLabel('Send file', { exact: true });

@@ -389,6 +389,9 @@ C.Popup {
             panel.titles=television ? games.filter(game=>game.installed===true) : games
             panel.checkedGames=true
             if (television) {
+                // Browsing launchers can cross this row several times. Consume
+                // the game return only when this launcher's library arrives.
+                if (panel.pendingGameReturn?.client===panel.client) panel.pendingGameReturn=null
                 // An empty or incomplete scan can be followed by another
                 // refresh. Keep the ID until it returns or a new game is chosen.
                 tvGames.currentIndex=selectedId ? panel.titles.findIndex(game=>game.id===selectedId) : 0
@@ -440,7 +443,7 @@ C.Popup {
     function restoreGameSelection() {
         if (!games || pendingGameReturn?.client!==client) return
         if (running || tvReady) retryGameId=pendingGameReturn.id
-        pendingGameReturn=null
+        else pendingGameReturn=null
     }
     function choose(i) {
         if (running || i<0 || i>=choices.length) return

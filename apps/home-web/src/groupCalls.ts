@@ -1,10 +1,13 @@
 import { connectGroupMesh } from './groupMesh';
+import { DirectAudioMove, type MoveView } from './directAudioMove';
 import { HostReview } from './hostReview';
 
 import type { Route, ServiceReview } from './serviceReview';
 
 export type CallView = {
   service?: { url: string; host: number };
+  move?: MoveView;
+  moveResult?: 'stayed' | 'moved';
   round: symbol;
   phase: 'invite' | 'waiting' | 'permission' | 'connecting' | 'live';
   video: boolean;
@@ -19,6 +22,8 @@ type Session = CallView & {
   id: string;
   route?: Route;
   forward?: ServiceReview;
+  moving?: DirectAudioMove;
+  sequence: number;
   choices: Map<number, boolean>;
   prepared: Set<number>;
   arrived: Set<number>;
@@ -69,6 +74,8 @@ export class GroupCalls {
     if (this.current === s)
       this.update(
         {
+          move: s.moving?.view(),
+          moveResult: s.moveResult,
           round: s.round,
           service: s.route && { host: s.route.host, url: s.route.url },
           phase: s.phase,
@@ -119,6 +126,7 @@ export class GroupCalls {
     // Close the check and discard all of its earlier decisions.
     this.hostReview.endForCall();
     const s: Session = {
+      sequence: 0,
       round: Symbol(),
       route,
       id,
@@ -231,8 +239,9 @@ export class GroupCalls {
     if (s.prepared.has(seat)) return;
     s.prepared.add(seat);
     if (s.prepared.size !== this.size) return;
-    const choices = Array.from({ length: this.size }, (_, i) =>
-      s.choices.get(i)!,
+    const choices = Array.from(
+      { length: this.size },
+      (_, i) => s.choices.get(i)!,
     );
     this.everyone(s, 'begin', choices);
     this.connect(s, choices);
@@ -264,8 +273,10 @@ export class GroupCalls {
               if (this.active(s)) this.arrived(s, this.seat);
             },
             lost: () => {
-              if (this.current === s)
-                this.end('Family service disconnected. You can still chat.');
+              if (this.current === s && s.route && !s.moving?.armedForCommit)
+                this.end(
+                  'Family service disconnected. Chat stays open. The organizer can invite everyone again.',
+                );
             },
           },
           () => this.active(s),
@@ -338,6 +349,89 @@ export class GroupCalls {
     s.pendingTracks = undefined;
     this.show(s);
   }
+  suggestDirect(round: symbol) {
+    const s = this.current;
+    if (
+      !s ||
+      s.round !== round ||
+      this.seat ||
+      document.hidden ||
+      s.releaseMic ||
+      s.releaseCamera
+    )
+      return;
+    this.propose(s, s.sequence + 1);
+  }
+  answerMove(round: symbol, sequence: number, agree: boolean) {
+    const s = this.current;
+    if (!s || s.round !== round || s.sequence !== sequence) return;
+    if (agree) s.moving?.agree();
+    else s.moving?.cancel();
+  }
+  private propose(s: Session, sequence: number) {
+    if (
+      this.relay ||
+      !s.forward ||
+      s.phase !== 'live' ||
+      !s.local ||
+      s.moving ||
+      sequence !== s.sequence + 1
+    )
+      return;
+    s.sequence = sequence;
+    s.moveResult = undefined;
+    const [microphone] = s.local.getAudioTracks();
+    const send = (to: number, data: unknown[]) => {
+      if (this.current === s)
+        this.send(to, [s.id, 'direct-audio', sequence, data]);
+    };
+    if (!microphone || s.releaseMic || s.releaseCamera) {
+      s.moveResult = 'stayed';
+      this.show(s);
+      if (this.seat) send(0, ['stop']);
+      return;
+    }
+    const move = new DirectAudioMove(sequence, {
+      seat: this.seat,
+      size: this.size,
+      microphone,
+      send,
+      show: () => this.show(s),
+      cancelled: () => {
+        if (s.moving !== move) return;
+        s.moving = undefined;
+        s.moveResult = 'stayed';
+        this.show(s);
+      },
+      failed: () => {
+        if (this.current === s)
+          this.end('The call lost a connection. You can still chat.');
+      },
+      commit: (mesh, stream, remote) => {
+        if (this.current !== s || s.moving !== move) return;
+        const next = stream.getAudioTracks()[0]!;
+        const enabled = microphone.enabled;
+        microphone.enabled = false;
+        stop(s.local);
+        const previous = s.forward;
+        s.forward = undefined;
+        s.route = undefined;
+        s.moving = undefined;
+        s.moveResult = 'moved';
+        s.round = Symbol();
+        s.mesh = mesh;
+        s.local = stream;
+        s.remote = remote;
+        s.video = false;
+        s.choices.clear();
+        previous?.close();
+        next.enabled = enabled;
+        this.show(s);
+      },
+    });
+    s.moving = move;
+    move.start();
+  }
   // No guest can relay control commands or select a sender identity.
   receive(from: number, frame: unknown) {
     if (this.closed || !Array.isArray(frame) || frame.length > 4) return;
@@ -379,6 +473,17 @@ export class GroupCalls {
       (this.seat === 0 ? from > 0 && from < this.size : from === 0)
     )
       return s.forward?.receive(from, arg, desc);
+    if (
+      kind === 'direct-audio' &&
+      s.phase === 'live' &&
+      s.forward &&
+      Number.isSafeInteger(arg)
+    ) {
+      if (this.seat && from === 0 && Array.isArray(desc) && desc[0] === 'ask')
+        return this.propose(s, arg);
+      if (arg === s.sequence) s.moving?.receive(from, desc);
+      return;
+    }
     if (kind === 'end') return this.end('Group call ended.', this.seat === 0);
     if (!this.seat) {
       if (from <= 0 || from >= this.size) return;
@@ -460,6 +565,7 @@ export class GroupCalls {
     if (
       !s ||
       !transport ||
+      s.moving ||
       s.releaseMic ||
       signal.aborted ||
       document.hidden ||
@@ -539,6 +645,7 @@ export class GroupCalls {
     if (
       !s ||
       !transport ||
+      s.moving ||
       s.releaseCamera ||
       signal.aborted ||
       document.hidden ||
@@ -618,6 +725,7 @@ export class GroupCalls {
     const s = this.current;
     if (!s) return;
     this.current = undefined;
+    s.moving?.close();
     s.releaseMic?.();
     s.releaseCamera?.();
     document.removeEventListener('visibilitychange', this.visibilityChanged);

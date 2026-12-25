@@ -5,21 +5,23 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-private fun checkRejectedStop(now: Long) {
-    // Stop cancels the pending read. Home can cross the deadline and
-    // reject this revision before the phone receives the response.
+private fun checkRejectedChange(now: Long) {
+    // A task and timer fall due together. Home can reject Complete
+    // because the task is now due. Both still need a fresh list.
     val at = now + 2_000
-    val poll = calendarPoll(now, listOf(at))
-    val stop = occurrenceAction("cancel", "timer", at, 0L).getValue("op") as String
-    for (status in listOf(400, 409, 422)) {
-        check(poll.refreshAfterRejectedCancel(stop, status, at))
-        check(!poll.refreshAfterRejectedCancel(stop, status, at - 1))
-        check(!poll.refreshAfterRejectedCancel("list", status, at + 100))
-        check(!poll.refreshAfterRejectedCancel("timer", status, at + 100))
-        check(!calendarPoll(now, emptyList()).refreshAfterRejectedCancel(stop, status, at))
+    val poll = calendarPoll(now, listOf(at, at))
+    val idle = calendarPoll(now, emptyList())
+    for (op in listOf("complete", "cancel", "dismiss", "snooze", "edit")) {
+        for (status in listOf(400, 409, 422)) {
+            check(poll.refreshAfterRejectedChange(op, status, at))
+            check(!poll.refreshAfterRejectedChange(op, status, at - 1))
+            check(!idle.refreshAfterRejectedChange(op, status, at))
+        }
+        for (status in listOf(null, 401, 403, 500))
+            check(!poll.refreshAfterRejectedChange(op, status, at + 100))
     }
-    for (status in listOf(null, 401, 403, 500))
-        check(!poll.refreshAfterRejectedCancel(stop, status, at + 100))
+    for (op in listOf("list", "timer", "add", "reviewTimer", "chime"))
+        check(!poll.refreshAfterRejectedChange(op, 400, at + 100))
 }
 
 // Compile with trial/AgendaMonth.kt. No emulator or paired owner needed.
@@ -144,7 +146,7 @@ fun main() {
     check(calendarPoll(now + 1_000, listOf(deadlineAt, later), now + 1_000) == CalendarPoll(5_600, later))
 
     val timeout = java.net.SocketTimeoutException()
-    checkRejectedStop(now)
+    checkRejectedChange(now)
     // Refresh at +1.6 seconds replaces the seven-second timer check.
     val manual = calendarPoll(now + 1_600, listOf(now + 7_000))
     check(!manual.mayRetry("list", timeout, now + 6_999))

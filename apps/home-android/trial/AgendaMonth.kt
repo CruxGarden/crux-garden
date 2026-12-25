@@ -86,9 +86,11 @@ internal fun occurrenceAction(op: String, id: String, occurrence: Long, revision
 internal data class CalendarPoll(val delay: Long, val deadline: Long? = null, private val isRetry: Boolean = false) {
     fun retry() = copy(delay = 1_000, isRetry = true)
 
-    fun refreshAfterRejectedCancel(op: String, status: Int?, now: Long) =
-        op == "cancel" && deadline != null && deadline <= now &&
-            (status == 400 || status == 409 || status == 422)
+    fun refreshAfterRejectedChange(op: String, status: Int?, now: Long) = when (op) {
+        "cancel", "complete", "dismiss", "snooze", "edit" ->
+            deadline != null && deadline <= now && (status == 400 || status == 409 || status == 422)
+        else -> false
+    }
 
     // Permission, certificate and malformed-response failures must surface
     // immediately. Never retry a write or a poll before the deadline.
