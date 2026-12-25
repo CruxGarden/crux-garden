@@ -86,7 +86,7 @@ async function receiving(receiver: RTCRtpReceiver) {
 
 // Descriptions restrict the offered paths. Verify what the browser actually
 // selected on both ends of the bundled transport without retaining addresses.
-async function selectedPath(pc: RTCPeerConnection, relay: boolean) {
+export async function selectedPath(pc: RTCPeerConnection, relay: boolean) {
   const stats = await pc.getStats();
   let selected = false;
   for (const row of stats.values()) {

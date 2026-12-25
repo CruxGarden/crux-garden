@@ -1,12 +1,18 @@
-// Planning only. This uses the existing group control channels and cannot
-// start capture, run a server, change the agreed route or grant access.
+import { hostProbe } from './hostProbe';
+
+// Host selection never starts a connection. Each person separately agrees
+// to a single data-only test of one candidate on the existing route.
+type Phase =
+  'asking' | 'waiting' | 'running' | 'passed' | 'failed' | 'declined';
 type Review = {
   id: string;
   video: boolean;
   submitted: boolean;
   result?: readonly number[];
+  test?: { host: number; phase: Phase };
 };
-type Action = 'ask' | 'answer' | 'cancel' | 'result';
+type Action =
+  'ask' | 'answer' | 'cancel' | 'result' | 'test' | 'run' | 'finish';
 
 // Same planning rates as family-room/policy.mjs. Each remote Home receives
 // everyone except itself. Keep one fifth of available upload free.
@@ -35,6 +41,11 @@ export class HostReview {
   private timer?: number;
   private closed = false;
   private choices = new Map<number, number[]>();
+  private approvals = new Set<number>();
+  private successes = new Set<number>();
+  private descriptions = new Set<number>();
+  private probe?: ReturnType<typeof hostProbe>;
+  private timeout?: number;
   private listeners = new Set<() => void>();
 
   constructor(
@@ -42,7 +53,12 @@ export class HostReview {
     private size: number,
     private send: (to: number, frame: unknown[]) => void,
     private available: () => boolean = () => true,
+    private relay?: RTCIceServer,
   ) {}
+
+  get relayed() {
+    return !!this.relay;
+  }
 
   snapshot = () => this.view;
   subscribe = (callback: () => void) => {
@@ -58,8 +74,17 @@ export class HostReview {
   }
   private reset() {
     window.clearTimeout(this.timer);
+    this.stopTest();
     this.choices.clear();
     this.show();
+  }
+  private stopTest() {
+    window.clearTimeout(this.timeout);
+    this.probe?.close();
+    this.probe = undefined;
+    this.approvals.clear();
+    this.successes.clear();
+    this.descriptions.clear();
   }
   // The invitation itself ends planning on each ordered link. No extra
   // cancellation traffic may interfere with the new round of device consent.
@@ -144,6 +169,138 @@ export class HostReview {
     this.broadcast(id, 'result', result);
   }
 
+  requestTest(id: string, host: number) {
+    if (this.seat !== 0 || !this.active(id)) return;
+    if (this.ask(host)) this.broadcast(id, 'test', host);
+  }
+
+  private ask(host: number) {
+    const view = this.view;
+    if (view?.test || !view?.result?.includes(host)) return false;
+    this.show({ ...view, test: { host, phase: 'asking' } });
+    return true;
+  }
+
+  answerTest(id: string, allow: boolean) {
+    if (
+      !this.active(id) ||
+      this.view?.test?.phase !== 'asking' ||
+      typeof allow !== 'boolean'
+    )
+      return;
+    const { host } = this.view.test;
+    if (!allow) {
+      // A delayed launch must never be able to cross a local refusal.
+      this.finishTest('declined');
+      if (this.seat !== 0)
+        this.send(0, [id, 'host-review', 'vote', [host, false]]);
+      return;
+    }
+    this.show({ ...this.view, test: { host, phase: 'waiting' } });
+    if (this.seat === 0) this.vote(0, allow);
+    else this.send(0, [id, 'host-review', 'vote', [host, allow]]);
+  }
+
+  private vote(from: number, allow: boolean) {
+    const view = this.view;
+    if (!view?.test || !['asking', 'waiting'].includes(view.test.phase)) return;
+    if (!allow) return this.finishTest('declined');
+    this.approvals.add(from);
+    if (this.approvals.size !== this.size) return;
+    // Queue launch on every ordered chat link before routing descriptions.
+    this.broadcast(view.id, 'run', view.test.host);
+    this.runTest();
+  }
+
+  private finishTest(phase: 'declined' | 'failed' | 'passed') {
+    const view = this.view;
+    if (
+      !view?.test ||
+      !['asking', 'waiting', 'running'].includes(view.test.phase)
+    )
+      return;
+    const { host } = view.test;
+    this.stopTest();
+    this.show({ ...view, test: { host, phase } });
+    if (this.seat === 0) this.broadcast(view.id, 'finish', [host, phase]);
+  }
+
+  private report(from: number, ok: boolean) {
+    if (this.view?.test?.phase !== 'running') return;
+    if (!ok) return this.finishTest('failed');
+    this.successes.add(from);
+    if (this.successes.size === this.size) this.finishTest('passed');
+  }
+
+  private runTest() {
+    const view = this.view;
+    if (view?.test?.phase !== 'waiting') return;
+    const {
+      id,
+      test: { host },
+    } = view;
+    this.show({ ...view, test: { host, phase: 'running' } });
+    const running = () =>
+      this.active(id) && this.view?.test?.phase === 'running';
+    const done = (ok: boolean) => {
+      if (!running()) return;
+      if (this.seat === 0) return this.report(0, ok);
+      if (ok) this.successes.add(this.seat);
+      else this.finishTest('failed');
+      this.send(0, [id, 'host-review', 'report', [host, ok]]);
+    };
+    this.timeout = window.setTimeout(() => done(false), 30000);
+    try {
+      const probe = hostProbe({
+        seat: this.seat,
+        size: this.size,
+        host,
+        relay: this.relay,
+        done,
+        send: (to, desc) => {
+          if (!running()) return;
+          if (this.seat === 0)
+            this.send(to, [id, 'host-review', 'path', [0, desc]]);
+          else this.send(0, [id, 'host-review', 'path', [to, desc]]);
+        },
+      });
+      if (running()) this.probe = probe;
+      else probe.close();
+    } catch {
+      done(false);
+    }
+  }
+
+  // Guests can only signal the selected host. The organizer derives the
+  // source from the admitted link, and forwards one offer/answer per pair.
+  private path(from: number, other: number, desc: RTCSessionDescriptionInit) {
+    const view = this.view;
+    if (
+      view?.test?.phase !== 'running' ||
+      !Number.isInteger(other) ||
+      other < 0 ||
+      other >= this.size
+    )
+      return;
+    const source = this.seat === 0 ? from : other;
+    const to = this.seat === 0 ? other : this.seat;
+    const { host } = view.test;
+    if (
+      source === to ||
+      (source !== host && to !== host) ||
+      desc?.type !== (source === host ? 'offer' : 'answer') ||
+      typeof desc.sdp !== 'string' ||
+      desc.sdp.length > 8192
+    )
+      return;
+    const pair = source * this.size + to;
+    if (this.descriptions.has(pair)) return;
+    this.descriptions.add(pair);
+    const message = { type: desc.type, sdp: desc.sdp };
+    if (to === this.seat) this.probe?.receive(source, message);
+    else this.send(to, [view.id, 'host-review', 'path', [source, message]]);
+  }
+
   // The organizer sees individual lists. Guests get the intersection only.
   // Attribute every reply to its admitted channel, never a claimed identity.
   receive(from: number, frame: unknown[]) {
@@ -177,6 +334,26 @@ export class HostReview {
     if (kind === 'cancel' && data === null) {
       if (this.seat === 0) this.cancel(id);
       else this.reset();
+      return;
+    }
+    if (kind === 'test' && from === 0 && typeof data === 'number')
+      return void this.ask(data);
+    const test = this.view.test;
+    if (test) {
+      if (kind === 'run' && from === 0 && data === test.host)
+        return this.runTest();
+      if (!Array.isArray(data) || data.length !== 2) return;
+      const [host, value] = data;
+      if (kind === 'path') return this.path(from, host, value);
+      if (host !== test.host) return;
+      if (this.seat === 0 && typeof value === 'boolean') {
+        if (kind === 'vote') this.vote(from, value);
+        if (kind === 'report') this.report(from, value);
+      } else if (from === 0 && kind === 'finish') {
+        if (value === 'declined' || value === 'failed') this.finishTest(value);
+        else if (value === 'passed' && this.successes.has(this.seat))
+          this.finishTest('passed');
+      }
       return;
     }
     if (!validChoices(data, this.size)) return;

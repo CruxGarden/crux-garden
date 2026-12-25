@@ -207,7 +207,16 @@ In a connected group chat, the organizer can open **Check possible hosts** and c
 2. Choose **Share choices** or **Allow no hosts**. The organizer sees your choices. Your speed stays on your computer.
 3. After everyone answers, the group sees only volunteers who meet the estimate and have everyone’s approval. Anyone can choose **Cancel host check**. The check clears after two minutes or when a call starts.
 
-This is for planning. It doesn’t measure your connection, move the call or turn on any devices. Calls still use the route approved for chat. If the organizer disconnects, everyone needs to review the group again.
+The list uses the speeds you entered. You can make a regular call without testing a host. If the organizer disconnects, everyone needs to review the group again.
+
+### Test a possible host
+
+1. After [checking possible hosts](#check-possible-hosts), the organizer chooses **Test connection to** beside a name. Everyone should use the same version of Home.
+2. Check the name and route on your own computer. With **Direct**, the volunteer and each other Home share network addresses. **Family relay** uses the same relay as chat. The organizer can see connection details.
+3. Choose **Allow connection test** or **Decline test**. Everyone must agree, including the organizer. The volunteer sends up to 128 KiB of test data to each other Home. Your files, microphone and camera stay private.
+4. **Connection test passed** means the data reached everyone. Video may still need more upload speed. If the test fails, you can continue chatting. To try again, choose **Cancel host check** and start a fresh review.
+
+The test ends when a call starts or the two-minute host check expires. It never moves a call or authorizes anyone to forward it.
 
 ### Control a group call from a Crux Garden TV
 

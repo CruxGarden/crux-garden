@@ -327,3 +327,163 @@ test('waking to a delayed last vote cannot publish an expired host', async (t) =
   assert.equal(outcome.published, false);
   assert.ok(outcome.states.every((s) => !s));
 });
+
+test('a refusal is final even before the organizer receives it', async (t) => {
+  const page = await roomPage(t);
+  const result = await page.evaluate(() => {
+    let opened = 0;
+    window.RTCPeerConnection = class {
+      constructor() {
+        opened++;
+        throw Error('unexpected probe');
+      }
+    };
+    const { start, homes, flush, states } = room;
+    const id = start();
+    for (const home of homes) home.submit(id, [1], 20);
+    flush();
+    const [owner, guest, other] = homes;
+    owner.requestTest(id, 2);
+    other.requestTest(id, 1);
+    flush();
+    if (states().some((s) => s.test)) throw Error('Invalid proposal');
+    owner.requestTest(id, 1);
+    flush();
+    const run = [id, 'host-review', 'run', 1];
+    guest.receive(0, run);
+    guest.answerTest(id, false);
+    guest.receive(0, run);
+    guest.answerTest(id, true);
+    flush();
+    for (const home of homes) home.receive(0, run);
+    return { opened, phases: states().map((s) => s.test.phase) };
+  });
+  assert.deepEqual(result, { opened: 0, phases: Array(3).fill('declined') });
+});
+
+test('a test can only start once and a call or expiry closes every link', async (t) => {
+  const page = await roomPage(t);
+  const initial = await page.evaluate(() => {
+    window.links = [];
+    window.RTCPeerConnection = class {
+      constructor() {
+        window.links.push(this);
+      }
+      createDataChannel() {
+        return { close() {} };
+      }
+      close() {
+        this.closed = true;
+      }
+      setLocalDescription() {
+        return new Promise(() => {});
+      }
+    };
+    window.runCheck = (host) => {
+      const { homes, flush, start, states } = room;
+      const id = start();
+      for (const home of homes) home.submit(id, [host], 10);
+      flush();
+      homes[0].requestTest(id, host);
+      flush();
+      homes[1].answerTest(id, true);
+      homes[2].answerTest(id, true);
+      flush();
+      homes[0].receive(1, [id, 'host-review', 'vote', [host, true]]);
+      if (states().some((s) => s.test.phase === 'running'))
+        throw Error('early start');
+      homes[0].answerTest(id, true);
+      flush();
+      for (const guest of homes.slice(1)) {
+        guest.receive(0, [id, 'host-review', 'run', host]);
+        guest.receive(0, [id, 'host-review', 'finish', [host, 'passed']]);
+      }
+      return states().map((s) => s.test.phase);
+    };
+    return window.runCheck(0);
+  });
+  assert.deepEqual(initial, Array(3).fill('running'));
+  assert.deepEqual(
+    await page.evaluate(() => {
+      room.homes.forEach((home) => home.endForCall());
+      return [
+        links.length,
+        links.every((link) => link.closed),
+        room.states().every((s) => !s),
+      ];
+    }),
+    [4, true, true],
+  );
+  await page.clock.fastForward(30000);
+  await page.evaluate(() => window.runCheck(2));
+  await page.clock.fastForward(31000);
+  assert.deepEqual(
+    await page.evaluate(() => {
+      room.flush();
+      return [
+        links.length,
+        links.every((link) => link.closed),
+        room.states().map((s) => s.test.phase),
+      ];
+    }),
+    [8, true, Array(3).fill('failed')],
+  );
+});
+
+test(
+  'eight Homes test the organizer and then a different volunteer on fresh links',
+  { timeout: 75000 },
+  async (t) => {
+    const page = await roomPage(t, 8);
+    await page.clock.resume();
+    await page.evaluate(() => {
+      window.links = [];
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(config) {
+          super(config);
+          window.links.push(this);
+        }
+      };
+    });
+    for (const host of [0, 7]) {
+      await page.evaluate((host) => {
+        const { homes, start, flush } = room;
+        window.links = [];
+        const id = start(true);
+        for (const home of homes) home.submit(id, [0, 7], 130);
+        flush();
+        homes[0].requestTest(id, host);
+        flush();
+        for (const home of homes) home.answerTest(id, true);
+        flush();
+      }, host);
+      await page.waitForFunction(
+        () => {
+          room.flush();
+          return room
+            .states()
+            .every((s) => ['passed', 'failed'].includes(s?.test?.phase));
+        },
+        null,
+        { timeout: 35000 },
+      );
+      const report = await page.evaluate(() => {
+        const state = room.states();
+        room.homes[3].cancel(state[3].id);
+        room.flush();
+        return {
+          tests: state.map((s) => s.test),
+          closed: links.filter((pc) => pc.connectionState === 'closed').length,
+          total: links.length,
+          cleared: room.states().every((s) => !s),
+        };
+      });
+      assert.deepEqual(report, {
+        tests: Array(8).fill({ host, phase: 'passed' }),
+        closed: 14,
+        total: 14,
+        cleared: true,
+      });
+    }
+  },
+);

@@ -3,6 +3,15 @@ import { type HostReview, hostUploadMbps } from './hostReview';
 
 type Props = { review: HostReview; names: string[]; seat: number };
 
+const testStatus = {
+  asking: 'Allow a short connection test?',
+  waiting: 'Waiting for everyone to allow the test…',
+  running: 'Testing the connection…',
+  passed: 'Connection test passed',
+  failed: 'Connection test failed',
+  declined: 'Connection test declined',
+};
+
 function Choices({
   review,
   names,
@@ -110,29 +119,80 @@ export function GroupHostReview({ review, names, seat }: Props) {
       </details>
     ) : null;
 
+  const test = view.test;
   return (
     <div role="region" aria-label="Possible hosts">
       <p>
         {view.video ? 'Video' : 'Audio'} planning only. This check won’t start
         or move a call. Losing the host would end the call.
       </p>
-      {view.result ? (
-        <div role="status">
-          {view.result.length ? (
+      {test ? (
+        <>
+          <p role="status">{testStatus[test.phase]}</p>
+          <p>
+            Each other Home connects only to <bdi>{names[test.host]}</bdi>
+            {test.host === seat && ' (this Home)'} for the test.{' '}
+            {review.relayed
+              ? 'Family relay. The test uses the same relay as chat.'
+              : 'Direct. The host and each other Home share network addresses.'}
+          </p>
+          <p>
+            After everyone agrees, the host sends up to 128 KiB to each other
+            Home in a short data-only test. No microphone or camera. A pass
+            doesn’t guarantee enough speed or authorize forwarding a call.
+          </p>
+          {test.phase === 'asking' ? (
             <>
-              Possible hosts
-              <ul>
-                {view.result.map((i) => (
-                  <li key={i}>
-                    <bdi>{names[i]}</bdi>
-                  </li>
-                ))}
-              </ul>
+              <button
+                type="button"
+                onClick={() => review.answerTest(view.id, true)}
+              >
+                Allow connection test
+              </button>
+              <button
+                type="button"
+                onClick={() => review.answerTest(view.id, false)}
+              >
+                Decline test
+              </button>
             </>
-          ) : (
-            'No Home qualified.'
+          ) : test.phase === 'waiting' || test.phase === 'running' ? null : (
+            <p>To test again, cancel and start a new host check.</p>
           )}
-        </div>
+        </>
+      ) : view.result ? (
+        <>
+          <div role="status">
+            {view.result.length ? (
+              <>
+                Possible hosts
+                <ul>
+                  {view.result.map((i) => (
+                    <li key={i}>
+                      <bdi>{names[i]}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              'No Home qualified.'
+            )}
+          </div>
+          {seat === 0 && view.result.length > 0 && (
+            <>
+              <p>Choose one optional test. Everyone must agree separately.</p>
+              {view.result.map((i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => review.requestTest(view.id, i)}
+                >
+                  Test connection to <bdi>{names[i]}</bdi>
+                </button>
+              ))}
+            </>
+          )}
+        </>
       ) : view.submitted ? (
         <p role="status">Waiting for everyone’s choices…</p>
       ) : (

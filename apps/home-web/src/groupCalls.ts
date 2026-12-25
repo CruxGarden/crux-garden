@@ -48,6 +48,7 @@ export class GroupCalls {
       size,
       send,
       () => !this.closed && !this.current,
+      relay,
     );
   }
   // A local confirmation cannot transfer to the next call in this chat.

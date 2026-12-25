@@ -2977,7 +2977,8 @@ test(
           window.RTCPeerConnection = class extends RTCPeerConnection {
             constructor(...args) {
               super(...args);
-              if (window.media) window.media.push(this);
+              if (window.hostTests) window.hostTests.push(this);
+              else if (window.media) window.media.push(this);
               else {
                 window.attempts++;
                 window.links.push(this);
@@ -3327,21 +3328,72 @@ test(
       return devices;
     }
     assert.equal(await button(a, 'Check for video').isVisible(), false);
-    await planHosts('video');
-    await volunteer(a, '10.3');
-    await allow(a, 'Allow Tree to host');
-    await volunteer(b, '10.4');
-    await allow(b, 'Allow River to host');
-    await allow(c, 'Allow River to host');
-    await allow(c, 'Allow Tree to host');
-    for (const p of pages) await click(p, 'Share choices');
-    for (const p of pages) {
-      const list = hosts(p).getByRole('listitem');
-      await list.first().waitFor({ timeout: 6000 });
-      assert.deepEqual(await list.allTextContents(), ['Tree']);
-      if (p !== a) assert.ok(!(await hosts(p).innerText()).includes('10.3'));
+    const chatConnections = connections.reduce((sum, n) => sum + n, 0);
+    const consent = 'Allow connection test';
+    for (const decline of [true, false]) {
+      await planHosts('video');
+      await volunteer(a, '10.3');
+      await allow(a, 'Allow Tree to host');
+      await volunteer(b, '10.4');
+      await allow(b, 'Allow River to host');
+      await allow(c, 'Allow River to host');
+      await allow(c, 'Allow Tree to host');
+      for (const p of pages) await click(p, 'Share choices');
+      for (const p of pages) {
+        const list = hosts(p).getByRole('listitem');
+        await list.first().waitFor({ timeout: 6000 });
+        assert.deepEqual(await list.allTextContents(), ['Tree']);
+        if (p !== a) assert.ok(!(await hosts(p).innerText()).includes('10.3'));
+      }
+      await click(a, 'Test connection to Tree');
+      for (const p of pages) {
+        await button(p, consent).waitFor({ timeout: 6000 });
+        const text = (await hosts(p).innerText()).replace(/\s+/g, ' ');
+        assert.ok(text.includes('Tree'));
+        assert.ok(text.includes(relay ? 'Family relay.' : 'Direct.'));
+        assert.ok(text.includes('128 KiB') && text.includes('No microphone or camera.'));
+      }
+      // Choosing the test is not consent. On the second round leave
+      // the organizer's decision until after both guests have agreed.
+      await click(b, consent);
+      await click(decline ? a : c, consent);
+      assert.equal(await attemptCount(), chatConnections);
+      if (decline) {
+        await click(c, 'Decline test');
+        for (const p of pages)
+          await hosts(p).getByText('Connection test declined', { exact: true })
+            .waitFor({ timeout: 6000 });
+        await withdraw(c);
+        assert.equal(await attemptCount(), chatConnections);
+        continue;
+      }
+      // Keep just the approved probe separate from the chat and file
+      // connection counts used by the later admission checks.
+      for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
+      await click(a, consent);
+      for (const p of pages) {
+        await hosts(p).getByText('Connection test passed', { exact: true })
+          .waitFor({ timeout: 30000 });
+        await p.waitForFunction(
+          () => window.hostTests.every((pc) => pc.connectionState === 'closed'),
+          null,
+          { timeout: 5000 },
+        );
+        const probes = await p.evaluate(() => window.hostTests.map((pc) => {
+          const { iceServers, iceTransportPolicy } = pc.getConfiguration();
+          return [iceTransportPolicy, iceServers.length > 0, pc.getTransceivers().length];
+        }));
+        assert.equal(probes.length, p === b ? 2 : 1);
+        for (const probe of probes)
+          assert.deepEqual(probe, relay ? ['relay', true, 0] : ['all', false, 0]);
+        await p.evaluate(() => { window.hostTests = null; });
+      }
+      const requests = await withdraw(b);
+      assert.equal(await attemptCount(), chatConnections);
+      t.diagnostic('VISIT_HOST_PROBE ' + JSON.stringify({
+        homes: pages.length, host: 1, devices: requests, passed: true,
+      }));
     }
-    await withdraw(b);
     await planHosts('audio');
     await volunteer(b, '1');
     await allow(a, 'Allow Tree to host');
@@ -3355,7 +3407,7 @@ test(
       assert.equal(await hosts(p).getByRole('listitem').count(), 0);
     }
     const devices = await withdraw(c);
-    assert.equal(await attemptCount(), connections.reduce((sum, n) => sum + n, 0));
+    assert.equal(await attemptCount(), chatConnections);
     t.diagnostic('VISIT_HOST_REVIEW ' + JSON.stringify({
       homes: pages.length, video: [1], audio: [], withdrawn: true, devices,
     }));
