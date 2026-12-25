@@ -917,7 +917,7 @@ test(
 test('a move ignores unapproved, misdirected and expired commands and never opens a muted test source', async (t) => {
   const { page, errors } = await meshPage(t);
   const code = buildSync({
-    entryPoints: [join(__dirname, '../../apps/home-web/src/directAudioMove.ts')],
+    entryPoints: [join(__dirname, '../../apps/home-web/src/directMove.ts')],
     bundle: true,
     globalName: 'moves',
     write: false,
@@ -929,10 +929,12 @@ test('a move ignores unapproved, misdirected and expired commands and never open
     window.outgoing = 'host';
     window.source = makeMic();
     window.actions = [];
-    window.move = new moves.DirectAudioMove(1, {
+    window.move = new moves.DirectMove(1, {
       seat: 2,
       size: 3,
       microphone: source,
+      video: false,
+      allowed: () => false,
       send: (to, [op]) => actions.push(op),
       show: () => {},
       cancelled: () => actions.push('cancelled'),
@@ -970,5 +972,82 @@ test('a move ignores unapproved, misdirected and expired commands and never open
   assert.deepEqual(await page.evaluate(() => [
     actions.slice(-2), links.map(pc => pc.sender.track.readyState), source.enabled,
   ]), [['armed', 'failed'], ['ended', 'ended'], true]);
+  assert.deepEqual(errors, []);
+});
+
+test('a direct video check respects the camera vote and releases disabled copies on cancellation', async (t) => {
+  const { page, errors } = await meshPage(t);
+  const code = buildSync({
+    entryPoints: [join(__dirname, '../../apps/home-web/src/directMove.ts')],
+    bundle: true,
+    globalName: 'moves',
+    write: false,
+  }).outputFiles[0].text;
+  await page.addScriptTag({ content: code });
+  const run = (cameraVote, cameras, stop = false) =>
+    page.evaluate(({ cameraVote, cameras, stop }) => {
+      window.links = [];
+      window.flow = true;
+      window.outgoing = 'host';
+      const microphone = makeMic();
+      const camera = makeCamera();
+      const copies = [];
+      const actions = [];
+      for (const source of [microphone, camera]) {
+        const clone = source.clone.bind(source);
+        source.clone = () => {
+          const copy = clone();
+          copies.push(copy);
+          return copy;
+        };
+      }
+      const move = new moves.DirectMove(1, {
+        seat: 2,
+        size: 3,
+        microphone,
+        camera,
+        video: true,
+        allowed: (i) => i !== 1,
+        send: (to, [op]) => actions.push(op),
+        show: () => {},
+        cancelled: () => actions.push('cancel'),
+        failed: () => actions.push('failed'),
+        commit: () => actions.push('commit'),
+      });
+      move.start();
+      move.agree(cameraVote);
+      if (stop) camera.stop();
+      move.receive(0, ['begin', cameras]);
+      const prepared = copies.map((track) => [track.kind, track.enabled]);
+      const before = actions.slice();
+      move.cancel();
+      const result = {
+        before, links: links.length, prepared,
+        released: copies.every((track) => track.readyState === 'ended'),
+        original: [microphone.readyState, camera.readyState],
+      };
+      microphone.stop();
+      camera.stop();
+      return result;
+    }, { cameraVote, cameras, stop });
+
+  const refused = {
+    before: ['yes', 'stop', 'cancel'], links: 0, prepared: [],
+    released: true, original: ['live', 'live'],
+  };
+  const requested = [true, false, true];
+  assert.deepEqual(await run(false, requested), refused);
+  assert.deepEqual(await run(true, [true, true, true]), refused);
+  assert.deepEqual(await run(true, [false, false, true]), refused);
+  assert.deepEqual(await run(true, requested, true), {
+    ...refused, original: ['live', 'ended'],
+  });
+  assert.deepEqual(await run(true, requested), {
+    ...refused, before: ['yes'], links: 2,
+    prepared: [['audio', false], ['video', false]],
+  });
+  assert.deepEqual(await run(false, [true, false, false]), {
+    ...refused, before: ['yes'], links: 2, prepared: [['audio', false]],
+  });
   assert.deepEqual(errors, []);
 });

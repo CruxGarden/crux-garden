@@ -930,6 +930,44 @@ test('a damaged snapshot record cannot hide the remaining recoverable drive copi
   assert.equal(fs.readFileSync(other, 'utf8'), original.createdAt);
 });
 
+test('a reconnected drive skips missing or truncated snapshot manifests without hiding an older copy', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const options = { directory, store, passphrase };
+  const intact = await backup(options);
+  const missing = await backup(options);
+  const torn = await backup(options);
+  const archive = join(drive, 'Crux Garden Backups');
+  const manifest = ({ id }) => join(archive, 'objects', id.slice(0, 2), id);
+  // The dates survived the interruption, but both newer roots are unusable.
+  fs.unlinkSync(manifest(missing));
+  fs.truncateSync(manifest(torn), 12);
+  const reconnected = await driveStore(drive);
+  assert.deepEqual(await reconnected.list(), {
+    snapshots: [{ id: intact.id, createdAt: intact.createdAt }],
+    unreadableSnapshots: 2,
+  });
+  assert.equal(fs.statSync(manifest(torn)).size, 12);
+  assert.ok(!fs.existsSync(manifest(missing)));
+  const dest = join(root, 'recovered');
+  await restore({
+    directory: dest,
+    store: reconnected,
+    passphrase,
+    id: intact.id,
+  });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
+test('a drive cannot publish a snapshot after its manifest is truncated', async (t) => {
+  const { drive } = scratch(t);
+  const store = await driveStore(drive);
+  const id = digest('short manifest');
+  await store.put(id, Buffer.alloc(12));
+  await assert.rejects(store.commit(id), /damaged/);
+  assert.deepEqual(await store.list(), { snapshots: [] });
+});
+
 test('a drive with only unreadable records must not initialize a fresh archive over them', async (t) => {
   const { directory, drive } = fixture(t);
   const archive = join(drive, 'Crux Garden Backups');

@@ -159,6 +159,13 @@ async function driveStore(directory) {
       if (error.code !== 'EEXIST') throw error;
     }
   }
+  function checkManifest(id) {
+    // A date can survive a lost object. Without the passphrase we can
+    // still require a regular file with room for the nonce, tag and body.
+    const file = object(id, false);
+    const info = file && stat(file);
+    check(info && regular(info, chunk + 28) > 28, corrupt);
+  }
   function record(file, id) {
     const createdAt = read(file, 64).toString('utf8');
     check(
@@ -187,7 +194,7 @@ async function driveStore(directory) {
       return read(file, maxObject);
     },
     async commit(id) {
-      check(!(await store.missing([id])).length, corrupt);
+      checkManifest(id);
       const file = path.join(location(['snapshots'], true), identifier(id));
       publish(file, Buffer.from(new Date().toISOString()));
       return record(file, id);
@@ -201,9 +208,11 @@ async function driveStore(directory) {
       location(['snapshots']);
       for (const id of ids) {
         try {
-          snapshots.push(record(path.join(dir, id), id));
+          const receipt = record(path.join(dir, id), id);
+          checkManifest(id);
+          snapshots.push(receipt);
         } catch {
-          // A torn date record must not hide independent, older copies.
+          // A torn date or missing manifest must not hide older copies.
           // Never repair or follow an unreadable entry during discovery.
           unreadableSnapshots++;
         }

@@ -87,6 +87,12 @@ export function GroupCallPanel({
   // Use the family-room policy's planning rates, once per outgoing stream.
   const uploadMbps = (camera: boolean) =>
     ((others * (80 + (camera ? 2000 : 0))) / 1000 / 0.8).toFixed(1);
+  const canShareCamera =
+    view?.video &&
+    !view.tvCamera &&
+    !view.cameraOff.has(seat) &&
+    view.local?.getVideoTracks()[0]?.readyState === 'live';
+  const routeName = view?.move?.video ? 'direct video' : 'direct audio';
   const consent = view?.service ? (
     <p>
       Send one stream through <bdi>{names[view.service.host]}</bdi>’s family
@@ -215,23 +221,31 @@ export function GroupCallPanel({
               <div key={view.move.sequence}>
                 <p role="status">
                   {view.move.stage === 'switching'
-                    ? 'Switching to direct audio…'
+                    ? 'Switching to ' + routeName + '…'
                     : view.move.stage === 'checking'
-                      ? 'Checking direct audio. Keep this page visible.'
+                      ? 'Checking ' + routeName + '. Keep this page visible.'
                       : view.move.stage === 'waiting'
-                        ? 'Waiting for everyone to agree to direct audio…'
-                        : 'Switch to direct audio? Each Home will see your network address. Video and TV playback will stop. Your microphone keeps its mute setting.'}
+                        ? 'Waiting for everyone to agree to ' + routeName + '…'
+                        : 'Switch to ' +
+                          routeName +
+                          '? Each Home will see your network address. TV playback will stop. Your microphone keeps its mute setting.'}
                 </p>
                 {view.move.stage === 'ask' && (
                   <p>
-                    Allow {uploadMbps(false)} Mbps upload. If the check fails,
-                    the current call continues.
+                    Allow {uploadMbps(false)} Mbps upload for audio
+                    {view.move.video &&
+                      canShareCamera &&
+                      ' or ' + uploadMbps(true) + ' Mbps with your camera'}
+                    .{' '}
+                    {canShareCamera &&
+                      'If you choose audio only, your camera stays on the family service until the switch. '}
+                    If the check fails, the current call continues.
                   </p>
                 )}
                 {view.move.stage !== 'switching' && (
                   <button
                     onClick={() =>
-                      calls.answerMove(view.round, view.move!.sequence, false)
+                      calls.answerMove(view.round, view.move!.sequence, 'stay')
                     }
                   >
                     Stay on service
@@ -241,12 +255,34 @@ export function GroupCallPanel({
                   <button
                     onClick={(e) => {
                       if (e.detail <= 1)
-                        calls.answerMove(view.round, view.move!.sequence, true);
+                        calls.answerMove(
+                          view.round,
+                          view.move!.sequence,
+                          'microphone',
+                        );
                     }}
                   >
-                    Agree to direct audio
+                    {view.move.video
+                      ? 'Agree with microphone only'
+                      : 'Agree to direct audio'}
                   </button>
                 )}
+                {view.move.stage === 'ask' &&
+                  view.move.video &&
+                  canShareCamera && (
+                    <button
+                      onClick={(e) => {
+                        if (e.detail <= 1)
+                          calls.answerMove(
+                            view.round,
+                            view.move!.sequence,
+                            'camera',
+                          );
+                      }}
+                    >
+                      Agree with mic and camera
+                    </button>
+                  )}
               </div>
             ) : (
               <>
@@ -261,14 +297,28 @@ export function GroupCallPanel({
                     ) : (
                       <>
                         <p>
-                          Switch to direct audio if everyone agrees. Each Home
-                          sees your network address. Video and TV playback stop
-                          once connected. Your microphone keeps its mute
-                          setting. Allow {uploadMbps(false)} Mbps upload.
+                          Everyone must agree. Each Home sees your network
+                          address. TV playback stops on connection and your
+                          microphone keeps its mute setting. Allow{' '}
+                          {uploadMbps(false)} Mbps upload for audio
+                          {canShareCamera &&
+                            ' or ' +
+                              uploadMbps(true) +
+                              ' Mbps to keep sharing your camera. Audio only stops your camera once connected'}
+                          .
                         </p>
                         <button onClick={() => calls.suggestDirect(view.round)}>
                           Suggest direct audio
                         </button>
+                        {canShareCamera && (
+                          <button
+                            onClick={() =>
+                              calls.suggestDirect(view.round, true)
+                            }
+                          >
+                            Suggest direct video
+                          </button>
+                        )}
                       </>
                     )}
                   </details>
@@ -276,7 +326,11 @@ export function GroupCallPanel({
               </>
             ))}
           {view.moveResult === 'moved' && (
-            <p role="status">Direct audio connected.</p>
+            <p role="status">
+              {view.video
+                ? 'Direct video connected.'
+                : 'Direct audio connected.'}
+            </p>
           )}
           {!lease && controlToken && view.phase === 'live' && view.local && (
             <GroupTVControls

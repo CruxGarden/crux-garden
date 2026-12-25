@@ -308,8 +308,11 @@ C.Popup {
     // Async replies set local focus so any dialog above keeps the remote.
     function focusAfterCheck(source) {
         const selection=client
+        const rowChanges=options.focusChanges
         Qt.callLater(()=>{
             if (!panel.opened || !panel.host.active || panel.client!==selection || !source?.focus) return
+            // Returning to the same row is a new selection, even within one input batch.
+            if (source!==view && options.focusChanges!==rowChanges) return
             // The native scan emits libraryReady just after the ready status.
             // Choose one target after both replies and any intervening D-pad move.
             if (source===view && panel.listing && panel.tvReady) panel.focusGames()
@@ -933,6 +936,7 @@ C.Popup {
                         // Key navigation needs the new delegate after a catalog
                         // refresh even if the selected index stayed the same.
                         readonly property Item selectedRow:count>panel.current ? itemAt(panel.current) : null
+                        property int focusChanges:0
                         model:panel.games ? panel.choices : []
                         // Rebuilding the catalog destroys even an unchanged
                         // launcher row. Carry its focus into the replacement
@@ -960,7 +964,10 @@ C.Popup {
                             chosen:index===panel.current
                             Accessible.checked:chosen
                             // Returning from progress with Left is a new selection.
-                            onFocusChanged:if (!focus && panel.progressClient===modelData) panel.progressClient=""
+                            onFocusChanged:if (!focus) {
+                                ++options.focusChanges
+                                if (panel.progressClient===modelData) panel.progressClient=""
+                            }
                             onClicked:{
                                 panel.choose(index)
                                 if (storeCode.visible) storeCode.forceActiveFocus(Qt.TabFocusReason)

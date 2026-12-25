@@ -3836,6 +3836,112 @@ test(
               null,
               { timeout: 8000 },
             );
+        if (!split && mediaMode === 'video-move') {
+          const propose = async () => {
+            await a.getByText('Change call route', { exact: true }).click();
+            await click(a, 'Suggest direct video');
+            await button(b, 'Agree with microphone only').waitFor({ timeout: 5000 });
+            assert.equal(await button(b, 'Agree with mic and camera').count(), 0);
+          };
+          // A camera withdrawal after voting must cancel the pending move.
+          const count = () =>
+            Promise.all(pages.map((p) => p.evaluate(() => window.media.length)));
+          const prior = await count();
+          await propose();
+          await click(c, 'Agree with mic and camera');
+          await click(c, 'Turn camera off');
+          for (const p of pages)
+            await p
+              .getByText('Staying on the family service.', { exact: true })
+              .waitFor({ timeout: 5000 });
+          assert.deepEqual(await count(), prior);
+          await propose();
+          assert.equal(await button(c, 'Agree with mic and camera').count(), 0);
+          await click(b, 'Agree with microphone only');
+          await click(c, 'Mute microphone');
+          await click(c, 'Agree with microphone only');
+          for (const p of pages) {
+            await p
+              .getByText('Direct video connected.', { exact: true })
+              .waitFor({ timeout: 15000 });
+            assert.deepEqual(
+              await p.evaluate(() => [
+                window.deviceRequests,
+                window.captures[0].getTracks().every((t) => t.readyState === 'ended'),
+                window.media.slice(-2).map((pc) =>
+                  pc
+                    .getSenders()
+                    .filter((s) => s.track)
+                    .map((s) => [s.track.kind, s.track.enabled])
+                    .sort(),
+                ),
+              ]),
+              [
+                1,
+                true,
+                Array(2).fill(
+                  p === a
+                    ? [
+                        ['audio', true],
+                        ['video', true],
+                      ]
+                    : [['audio', p !== c]],
+                ),
+              ],
+            );
+          }
+          await room.checkEmpty(true);
+          for (const p of [b, c])
+            await p.waitForFunction(
+              async () => {
+                const player = document.querySelector('.group-tile video');
+                if (!player?.videoWidth || player.paused) return false;
+                const track = player.srcObject.getVideoTracks()[0];
+                const receiver = window.media
+                  .slice(-2)
+                  .flatMap((pc) => pc.getReceivers())
+                  .find((r) => r.track === track);
+                if (!receiver) return false;
+                const stats = await receiver.getStats();
+                return [...stats.values()].some(
+                  (s) =>
+                    s.type === 'inbound-rtp' &&
+                    s.kind === 'video' &&
+                    s.framesDecoded > 2,
+                );
+              },
+              null,
+              { timeout: 8000 },
+            );
+          await click(a, 'Turn camera off');
+          for (const p of pages)
+            await p.waitForFunction(
+              () => !document.querySelector('.group-tile video'),
+              null,
+              { timeout: 5000 },
+            );
+          assert.equal(
+            await field(b, 'Message everyone').inputValue(),
+            'unfinished draft',
+          );
+          await click(b, 'End group call');
+          for (const p of pages) {
+            await button(p, 'End group call').waitFor({
+              state: 'hidden',
+              timeout: 8000,
+            });
+            assert.ok(
+              await p.evaluate(() =>
+                window.media.slice(-2).every((pc) => pc.connectionState === 'closed'),
+              ),
+            );
+          }
+          assert.deepEqual(errors, []);
+          t.diagnostic(
+            'Direct video preserved mute and camera withdrawal, both receivers decoded the moved video.',
+          );
+          return;
+        }
         if (!split) {
           const screen = await linkGroupTV(
             audio ? 'groupLive' : 'groupLiveVideo',

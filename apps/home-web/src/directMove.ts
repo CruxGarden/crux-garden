@@ -4,6 +4,7 @@ type Mesh = ReturnType<typeof connectGroupMesh>;
 type Step = 'vote' | 'testing' | 'ready' | 'armed' | 'direct' | 'closed';
 export type MoveView = {
   sequence: number;
+  video: boolean;
   stage: 'ask' | 'waiting' | 'checking' | 'switching';
 };
 
@@ -11,6 +12,9 @@ type Options = {
   seat: number;
   size: number;
   microphone: MediaStreamTrack;
+  camera?: MediaStreamTrack;
+  allowed: (seat: number) => boolean;
+  video: boolean;
   send: (to: number, data: unknown[]) => void;
   show: () => void;
   cancelled: () => void;
@@ -19,14 +23,19 @@ type Options = {
     mesh: Mesh,
     stream: MediaStream,
     remote: Map<number, MediaStream>,
+    cameras: boolean[],
   ) => void;
 };
 
 // Only the authenticated, ordered group chat carries proposals, votes and
 // readiness. A failure of the forwarding service is never a vote to switch.
-export class DirectAudioMove {
+export class DirectMove {
   private step: Step = 'vote';
-  private votes = new Set<number>();
+  private votes = new Map<number, boolean>();
+  private cameras: boolean[] = [];
+  get video() {
+    return this.options.video;
+  }
   private ready = new Set<number>();
   private armed = new Set<number>();
   private local?: MediaStream;
@@ -45,16 +54,17 @@ export class DirectAudioMove {
     document.addEventListener('visibilitychange', this.check);
     if (!this.check()) return;
     if (!this.options.seat) {
-      this.votes.add(0);
+      this.votes.set(0, this.video);
       this.broadcast(['ask']);
     }
     this.options.show();
   }
   view(): MoveView {
     if (this.armedForCommit)
-      return { sequence: this.sequence, stage: 'switching' };
+      return { sequence: this.sequence, video: this.video, stage: 'switching' };
     return {
       sequence: this.sequence,
+      video: this.video,
       stage:
         this.step !== 'vote'
           ? 'checking'
@@ -74,7 +84,10 @@ export class DirectAudioMove {
       document.hidden ||
       Date.now() >= this.deadline ||
       this.options.microphone.readyState !== 'live' ||
-      (this.local && this.local.getAudioTracks()[0]?.readyState !== 'live')
+      (this.votes.get(this.options.seat) &&
+        (!this.options.camera?.enabled ||
+          this.options.camera.readyState !== 'live')) ||
+      this.local?.getTracks().some((track) => track.readyState !== 'live')
     ) {
       this.cancel();
       return false;
@@ -85,13 +98,21 @@ export class DirectAudioMove {
     for (let i = 1; i < this.options.size && this.step !== 'closed'; i++)
       this.options.send(i, data);
   }
-  agree() {
+  agree(camera = false) {
     const { seat, send, show } = this.options;
     if (!seat || this.step !== 'vote' || this.votes.has(seat) || !this.check())
       return;
-    this.votes.add(seat);
+    if (
+      camera &&
+      (!this.video ||
+        !this.options.allowed(seat) ||
+        !this.options.camera?.enabled ||
+        this.options.camera.readyState !== 'live')
+    )
+      return;
+    this.votes.set(seat, camera);
     show();
-    send(0, ['yes']);
+    send(0, this.video ? ['yes', camera] : ['yes']);
   }
   receive(from: number, data: unknown) {
     const { seat, size, send } = this.options;
@@ -122,11 +143,20 @@ export class DirectAudioMove {
       return;
     }
     if (!seat) {
-      if (action === 'yes' && this.step === 'vote') {
-        this.votes.add(from);
+      if (action === 'yes' && this.step === 'vote' && !this.votes.has(from)) {
+        if (
+          this.video &&
+          (typeof other !== 'boolean' || (other && !this.options.allowed(from)))
+        )
+          return this.cancel();
+        this.votes.set(from, this.video && other);
         if (this.votes.size === size) {
-          this.broadcast(['begin']);
-          this.begin();
+          const cameras = Array.from(
+            { length: size },
+            (_, i) => this.votes.get(i)!,
+          );
+          this.broadcast(this.video ? ['begin', cameras] : ['begin']);
+          this.begin(cameras);
         }
       } else if (
         action === 'ready' &&
@@ -145,15 +175,28 @@ export class DirectAudioMove {
       this.step === 'vote' &&
       this.votes.has(seat)
     )
-      this.begin();
+      this.begin(this.video ? other : Array(size).fill(false));
     else if (action === 'arm' && this.step === 'ready') {
       this.arm();
       send(0, ['armed']);
     } else if (action === 'commit' && this.step === 'armed') this.commit();
   }
-  private begin() {
+  private begin(cameras: unknown) {
     if (!this.check()) return;
     const { seat, size, microphone, send, show, failed } = this.options;
+    // The organizer cannot promote a listener, a withdrawn camera, or a
+    // local microphone-only vote to a sending camera.
+    if (
+      !Array.isArray(cameras) ||
+      cameras.length !== size ||
+      cameras[0] !== this.video ||
+      cameras[seat] !== this.votes.get(seat) ||
+      !cameras.every(
+        (v, i) => typeof v === 'boolean' && (!v || this.options.allowed(i)),
+      )
+    )
+      return this.cancel();
+    this.cameras = cameras.slice();
     this.step = 'testing';
     this.limit(30000);
     show();
@@ -161,9 +204,14 @@ export class DirectAudioMove {
       const clone = microphone.clone();
       clone.enabled = false;
       this.local = new MediaStream([clone]);
+      if (this.cameras[seat]) {
+        const camera = this.options.camera!.clone();
+        camera.enabled = false;
+        this.local.addTrack(camera);
+      }
       const mesh = connectGroupMesh({
         seat,
-        video: Array(size).fill(false),
+        video: this.cameras,
         stream: this.local,
         relay: undefined,
         send: (to, desc) => {
@@ -206,7 +254,7 @@ export class DirectAudioMove {
     if (!this.check() || !this.local || !this.mesh) return;
     this.step = 'direct';
     this.clearTimer();
-    this.options.commit(this.mesh, this.local, this.remote);
+    this.options.commit(this.mesh, this.local, this.remote, this.cameras);
   }
   cancel() {
     if (this.step === 'closed' || this.step === 'direct') return;

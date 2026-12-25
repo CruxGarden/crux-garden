@@ -2144,17 +2144,25 @@ Item {
             compare(session.heldProbes,0)
             tryCompare(panel,"visible",false,500)
         }
-        function test_tvInstallLateFocus() {
+        function test_tvInstallLateFocus_data() {
+            return [{tag:"moved",row:"retroarch"}, {tag:"moved back",row:"steam"}]
+        }
+        function test_tvInstallLateFocus(data) {
             const session=root.appHandoff
             session.installingClient="steam"
             tv()
             panel.choose(3)
             session.finishInstall(true)
-            // Change rows before the queued layout and focus update runs.
+            // The controller can deliver Down and Up in one batch before
+            // the installation result's queued focus update runs.
             panel.choose(4)
+            if (data.row==="steam") panel.choose(3)
             wait(0)
-            verify(control("companion_retroarch").activeFocus)
+            verify(control("companion_"+data.row).activeFocus)
+            keyClick(Qt.Key_Select)
             compare(session.launches,0)
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Open "+panel.labels[data.row])
         }
         function test_tvInstallationLabels_data() {
             return [{tag:"View pending installation",pending:true},{tag:"Install approved app",pending:false}]

@@ -1,5 +1,5 @@
 import { connectGroupMesh } from './groupMesh';
-import { DirectAudioMove, type MoveView } from './directAudioMove';
+import { DirectMove, type MoveView } from './directMove';
 import { HostReview } from './hostReview';
 
 import type { Route, ServiceReview } from './serviceReview';
@@ -22,7 +22,7 @@ type Session = CallView & {
   id: string;
   route?: Route;
   forward?: ServiceReview;
-  moving?: DirectAudioMove;
+  moving?: DirectMove;
   sequence: number;
   choices: Map<number, boolean>;
   prepared: Set<number>;
@@ -220,11 +220,7 @@ export class GroupCalls {
       for (const track of stream.getTracks()) {
         if (track.readyState !== 'live') return this.end();
         track.enabled = false;
-        track.onended = () => {
-          if (this.current !== s) return;
-          if (track.kind === 'video' && s.phase === 'live') this.stopCamera();
-          else this.end('A device disconnected. The call ended.');
-        };
+        this.watch(s, track);
       }
       s.phase = 'connecting';
       this.show(s);
@@ -234,6 +230,13 @@ export class GroupCalls {
       if (this.current === s)
         this.end('Couldn’t open the selected devices. You can still chat.');
     }
+  }
+  private watch(s: Session, track: MediaStreamTrack) {
+    track.onended = () => {
+      if (this.current !== s || !s.local?.getTracks().includes(track)) return;
+      if (track.kind === 'video' && s.phase === 'live') this.stopCamera();
+      else this.end('A device disconnected. The call ended.');
+    };
   }
   private prepared(s: Session, seat: number) {
     if (s.prepared.has(seat)) return;
@@ -258,6 +261,7 @@ export class GroupCalls {
     this.timeout(s, 30000);
     try {
       if (s.route) {
+        choices.forEach((v, i) => s.choices.set(i, v));
         const room = s.route.connect(
           s.id,
           {
@@ -349,7 +353,7 @@ export class GroupCalls {
     s.pendingTracks = undefined;
     this.show(s);
   }
-  suggestDirect(round: symbol) {
+  suggestDirect(round: symbol, video = false) {
     const s = this.current;
     if (
       !s ||
@@ -360,15 +364,19 @@ export class GroupCalls {
       s.releaseCamera
     )
       return;
-    this.propose(s, s.sequence + 1);
+    this.propose(s, s.sequence + 1, video);
   }
-  answerMove(round: symbol, sequence: number, agree: boolean) {
+  answerMove(
+    round: symbol,
+    sequence: number,
+    choice: 'stay' | 'microphone' | 'camera',
+  ) {
     const s = this.current;
     if (!s || s.round !== round || s.sequence !== sequence) return;
-    if (agree) s.moving?.agree();
-    else s.moving?.cancel();
+    if (choice === 'stay') s.moving?.cancel();
+    else s.moving?.agree(choice === 'camera');
   }
-  private propose(s: Session, sequence: number) {
+  private propose(s: Session, sequence: number, video: boolean) {
     if (
       this.relay ||
       !s.forward ||
@@ -378,23 +386,45 @@ export class GroupCalls {
       sequence !== s.sequence + 1
     )
       return;
+    const allowed = (i: number) =>
+      s.choices.get(i) === true && !s.cameraOff.has(i);
+    const camera = s.local.getVideoTracks()[0];
+    if (
+      !this.seat &&
+      video &&
+      (!allowed(0) || !camera?.enabled || camera.readyState !== 'live')
+    )
+      return;
     s.sequence = sequence;
     s.moveResult = undefined;
     const [microphone] = s.local.getAudioTracks();
     const send = (to: number, data: unknown[]) => {
       if (this.current === s)
-        this.send(to, [s.id, 'direct-audio', sequence, data]);
+        this.send(to, [
+          s.id,
+          video ? 'direct-video' : 'direct-audio',
+          sequence,
+          data,
+        ]);
     };
-    if (!microphone || s.releaseMic || s.releaseCamera) {
+    if (
+      !microphone ||
+      s.releaseMic ||
+      s.releaseCamera ||
+      (video && !allowed(0))
+    ) {
       s.moveResult = 'stayed';
       this.show(s);
       if (this.seat) send(0, ['stop']);
       return;
     }
-    const move = new DirectAudioMove(sequence, {
+    const move = new DirectMove(sequence, {
       seat: this.seat,
       size: this.size,
       microphone,
+      camera,
+      allowed,
+      video,
       send,
       show: () => this.show(s),
       cancelled: () => {
@@ -407,11 +437,12 @@ export class GroupCalls {
         if (this.current === s)
           this.end('The call lost a connection. You can still chat.');
       },
-      commit: (mesh, stream, remote) => {
+      commit: (mesh, stream, remote, cameras) => {
         if (this.current !== s || s.moving !== move) return;
         const next = stream.getAudioTracks()[0]!;
         const enabled = microphone.enabled;
         microphone.enabled = false;
+        if (camera) camera.enabled = false;
         stop(s.local);
         const previous = s.forward;
         s.forward = undefined;
@@ -422,10 +453,14 @@ export class GroupCalls {
         s.mesh = mesh;
         s.local = stream;
         s.remote = remote;
-        s.video = false;
-        s.choices.clear();
+        s.video = video;
+        cameras.forEach((v, i) => s.choices.set(i, v));
         previous?.close();
+        if (this.current !== s) return;
+        for (const track of stream.getTracks()) this.watch(s, track);
         next.enabled = enabled;
+        const picture = stream.getVideoTracks()[0];
+        if (picture) picture.enabled = true;
         this.show(s);
       },
     });
@@ -474,14 +509,16 @@ export class GroupCalls {
     )
       return s.forward?.receive(from, arg, desc);
     if (
-      kind === 'direct-audio' &&
+      (kind === 'direct-audio' || kind === 'direct-video') &&
       s.phase === 'live' &&
       s.forward &&
       Number.isSafeInteger(arg)
     ) {
+      const video = kind === 'direct-video';
       if (this.seat && from === 0 && Array.isArray(desc) && desc[0] === 'ask')
-        return this.propose(s, arg);
-      if (arg === s.sequence) s.moving?.receive(from, desc);
+        return this.propose(s, arg, video);
+      if (arg === s.sequence && s.moving?.video === video)
+        s.moving.receive(from, desc);
       return;
     }
     if (kind === 'end') return this.end('Group call ended.', this.seat === 0);
@@ -710,6 +747,8 @@ export class GroupCalls {
       s.cameraOff.has(this.seat)
     )
       return;
+    if (s.moving?.video) s.moving.cancel();
+    if (this.current !== s) return;
     s.releaseCamera?.();
     if (camera) {
       camera.onended = null;

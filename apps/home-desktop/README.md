@@ -270,6 +270,16 @@ For a group with limited upload speed, each computer can send a single stream to
 4. Keep the page visible. Once everyone agrees, allow the requested devices and wait for **Group call connected**. You can mute, stop your camera or [play the call on a TV](#play-a-group-call-on-the-tv). To use a [TV microphone](#talk-to-a-group-from-the-tv) or [TV camera](#share-the-tv-camera-with-a-group), request each separately. The family service operator can hear or see the room when you share it.
 5. **End group call** ends it for everyone. If a connection fails, Home stops the call. Reconnect to chat if needed and repeat the checks for a new invitation.
 
+### Move a family call to direct video
+
+Use this while the [family service call](#call-through-the-family-service) and direct group chat are still working. Every computer will send directly to the others. Everyone will see your network address. Check the upload estimate before you agree.
+
+1. Return from any TV microphone or camera. With the organizer’s computer camera already on, choose **Change call route → Suggest direct video**.
+2. On each private computer, choose **Agree with microphone only** or **Stay on service**. If you’re already sharing video you can also choose **Agree with mic and camera**. Choosing microphone only leaves your existing picture on the service until the switch. To stop it immediately, choose **Turn camera off**. That cancels the pending vote.
+3. Keep the page visible. Everyone can keep talking while Home checks the connections. A refusal or failed check leaves the call on the service. When you see **Direct video connected**, TV playback stops and the service leaves the call. Your chat and mute setting stay the same.
+
+If the final switch is interrupted the call can end. Start a new invitation from the chat. Home won’t start a different route on its own.
+
 ### Move a family call to direct audio
 
 Use this while the family service is still working. Each person’s computer will send audio directly to every other computer. Everyone in the group can see your network address. Check the upload estimate before agreeing.
