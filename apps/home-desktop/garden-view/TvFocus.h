@@ -84,6 +84,7 @@ public:
     }
     bool available() const { return bridge && view!=View::Starting; }
     bool canResume() const { return bridge && view==View::Home; }
+    bool clientActive() const { return bridge && view==View::Away; }
     QString notice() const { return problem; }
     void resume() { if (canResume()) send("resume\n"); }
     void home() { if (bridge && view==View::Away) send("home\n"); }

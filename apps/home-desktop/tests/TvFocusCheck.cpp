@@ -67,7 +67,7 @@ int main(int argc,char **argv) {
     };
     const auto stop=[&] {
         focus.stop();
-        if (focus.available() || focus.canResume() || !focus.notice().isEmpty()) return false;
+        if (focus.available() || focus.canResume() || focus.clientActive() || !focus.notice().isEmpty()) return false;
         return wait([&]{
             QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
             return focus.findChildren<QProcess *>().isEmpty();
@@ -79,9 +79,10 @@ int main(int argc,char **argv) {
         return fail(1,"ready and away");
     focus.home();
     focus.home();
-    if (!wait([&]{return focus.canResume();}) || updates!=2) return fail(2,"home");
+    if (!wait([&]{return focus.canResume();}) || updates!=2 || focus.clientActive()) return fail(2,"home");
     focus.resume();
-    if (!wait([&]{return !focus.canResume();}) || updates!=3 || !focus.available()) return fail(3,"resume");
+    if (focus.clientActive()) return fail(3,"unconfirmed resume");
+    if (!wait([&]{return focus.clientActive();}) || updates!=3 || focus.canResume()) return fail(3,"resume");
     if (!stop() || launches!=1) return fail(4,"stop");
 
     for (const auto mode:{"bad","crlf","early-exit","absent","hang"}) {
@@ -99,7 +100,8 @@ int main(int argc,char **argv) {
         if (QString(mode)=="closed") {
             if (!wait([&]{return focus.canResume();})) return fail(7,"home before close");
             focus.resume();
-            if (!wait([&]{return !focus.canResume();}) || !focus.notice().isEmpty()) return fail(8,"window lost");
+            if (!wait([&]{return !focus.canResume();}) || focus.clientActive() ||
+                !focus.notice().isEmpty()) return fail(8,"window lost");
         } else if (!wait([&]{return !focus.notice().isEmpty();}) || focus.canResume()) return fail(9,"switch failed");
         if (!stop() || launches!=prior+1) return fail(10,"stop after switch");
     }

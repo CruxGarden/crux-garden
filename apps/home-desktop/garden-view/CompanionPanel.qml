@@ -424,11 +424,10 @@ C.Popup {
     Connections {
         target:appHandoff
         function onChanged() {
-            // A timed-out window switch leaves Resume focused for another
-            // attempt. Protect that OK again, even on an identical timeout.
-            if (panel.opened && !panel.resumeVisit && resumeButton.focus &&
-                    appHandoff.canResume && appHandoff.resumeProblem)
-                panel.resumeFocus=resumeButton
+            // Keep OK off Play until the compositor confirms the switch.
+            // A lost window, timeout or client exit can all race Resume.
+            if (panel.resumeFocus===resumeButton && appHandoff.clientActive)
+                panel.resumeFocus=null
         }
         function onLibraryReady(games) {
             if (!panel.opened || !panel.hasLibrary || (television && !panel.tvReady)) return
@@ -977,7 +976,6 @@ C.Popup {
                     KeyNavigation.up:runningStatus.separate ? runningStatus :
                         resumeNotice.visible && resumeNotice.height+parent.spacing+height>panel.viewportLimit ? resumeNotice : closeButton
                     onClicked:if (panel.canResume && panel.opened && panel.host.active) {
-                        panel.resumeFocus=null
                         appHandoff.resume()
                     }
                 }

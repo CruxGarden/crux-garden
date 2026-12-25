@@ -31,6 +31,8 @@ Item {
         signal libraryReady(var games)
         property string client:""
         property bool canResume:false
+        property bool clientActive:false
+        onCanResumeChanged:if (canResume) clientActive=false
         property bool guideAvailable:false
         property string runningClient:""
         property string resumeProblem:""
@@ -142,10 +144,13 @@ Item {
             if (deferResume) return
             resumeProblem=""
             canResume=false
+            clientActive=true
+            changed()
         }
         function exitClient(success=true) {
             const same=client===runningClient
             canResume=false
+            clientActive=false
             runningClient=""
             resumeProblem=""
             // Match the native exit watcher when the panel was reopened on
@@ -201,6 +206,7 @@ Item {
             root.launched=""
             root.installed=[]
             root.appHandoff.resumptions=0
+            root.appHandoff.clientActive=false
             root.appHandoff.deferResume=false
             root.appHandoff.launches=0
             root.appHandoff.deferLaunch=false
@@ -3998,9 +4004,13 @@ Item {
                 {tag:"Steam crash",id:"steam",area:"games",moves:3,crash:true},
                 {tag:"Jellyfin under dialog",id:"jellyfin",area:"films",covered:true},
                 {tag:"Steam title under dialog",id:"steam",area:"games",moves:3,title:true,covered:true,lost:true},
+                {tag:"Jellyfin exits before Resume confirms",id:"jellyfin",area:"films",pending:true},
+                {tag:"Steam loses game window during Resume",id:"steam",area:"games",moves:3,title:true,pending:true,lost:true},
+                {tag:"Heroic exits under dialog during Resume",id:"heroic",area:"games",moves:2,title:true,pending:true,covered:true},
                 {tag:"Jellyfin Resume timed out",id:"jellyfin",area:"films",timeouts:1},
                 {tag:"Steam retry timed out",id:"steam",area:"games",moves:3,title:true,timeouts:2,lost:true},
                 {tag:"Resume retry accepted",id:"jellyfin",area:"music",timeouts:1,resume:true},
+                {tag:"Steam returns after a confirmed Resume",id:"steam",area:"games",moves:3,title:true,resume:true},
                 {tag:"Resume accepted",id:"jellyfin",area:"films",resume:true}
             ])
         }
@@ -4053,8 +4063,17 @@ Item {
                 keyClick(Qt.Key_Select)
                 compare(session.resumptions,timeouts+1)
                 session.exitClient()
-                focused("companionOpen")
+                focused(data.title ? "tvGames" : "companionOpen")
+                if (data.title) compare(control("tvGames").currentIndex,1)
                 return
+            }
+            if (data.pending) {
+                // Resume sent a command, but the compositor has not switched.
+                // Another OK must not relaunch an app that exits in that gap.
+                session.deferResume=true
+                keyClick(Qt.Key_Select)
+                compare(session.resumptions,1)
+                focused("companionResume")
             }
             // The client can exit while OK intended for Resume is in flight.
             if (data.inactive) root.active=false
@@ -4070,7 +4089,7 @@ Item {
             wait(0)
             keyClick(Qt.Key_Select)
             compare(session.launches,1)
-            compare(session.resumptions,timeouts)
+            compare(session.resumptions,data.pending ? 1 : timeouts)
             compare(session.installs,0)
             focused("companionStatus")
             fullyVisible("companionStatus")

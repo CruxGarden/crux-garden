@@ -29,6 +29,7 @@ class AppHandoff final : public QObject {
     Q_PROPERTY(bool reviewReady READ reviewReady NOTIFY changed)
     Q_PROPERTY(QString installingClient READ installingClient NOTIFY changed)
     Q_PROPERTY(bool canResume READ canResume NOTIFY changed)
+    Q_PROPERTY(bool clientActive READ clientActive NOTIFY changed)
     Q_PROPERTY(bool guideAvailable READ guideAvailable NOTIFY changed)
     Q_PROPERTY(QString runningClient READ runningClient NOTIFY changed)
     Q_PROPERTY(QString resumeProblem READ resumeProblem NOTIFY changed)
@@ -279,6 +280,13 @@ public:
     bool canResume() const {
 #ifdef HOME_DEVICE
         return !launched.isEmpty() && focus.canResume();
+#else
+        return false;
+#endif
+    }
+    bool clientActive() const {
+#ifdef HOME_DEVICE
+        return !launched.isEmpty() && focus.clientActive();
 #else
         return false;
 #endif
