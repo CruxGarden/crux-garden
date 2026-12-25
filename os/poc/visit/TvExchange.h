@@ -34,7 +34,7 @@ class TvExchange final : private QTcpServer {
     enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
                  FamilyConnecting, FamilyAnswering };
     TvMeeting meeting;
-    QString authorizedFamily, authorizedRelay;
+    QJsonObject authorizedAnswer;
     bool discovery = false;
     bool relayOnly = false;
     State state = Idle;
@@ -131,8 +131,7 @@ class TvExchange final : private QTcpServer {
     void reset() {
         state = Idle;
         meeting.cancel();
-        authorizedFamily.clear();
-        authorizedRelay.clear();
+        authorizedAnswer = {};
         discovery = false;
         relayOnly = false;
         timer.stop();
@@ -345,17 +344,18 @@ class TvExchange final : private QTcpServer {
         }
         if (state != Idle) return respond(s, 409);
         if (action == "options" && data.size() == 1) {
-            const auto host = std::exchange(authorizedFamily, QString());
-            const auto relay = std::exchange(authorizedRelay, QString());
-            auto options = meeting.options(!host.isEmpty());
-            if (!host.isEmpty() && options.value("family").toString() == host) {
-                if (relay.isEmpty()) options.insert("answerDirect", true);
-                else if (options.value("relay").toString() == relay) options.insert("answerRelay", relay);
+            const auto answer = std::exchange(authorizedAnswer, QJsonObject());
+            auto options = meeting.options(!answer.isEmpty());
+            if (!options.isEmpty() && !answer.isEmpty() && meeting.matches(answer)) {
+                if (answer.contains("discovery")) options.insert("answerDiscovery", answer.value("discovery"));
+                else if (answer.contains("relay")) options.insert("answerRelay", answer.value("relay"));
+                else options.insert("answerDirect", true);
             }
             return respond(s, 200, options);
         }
         if (action == "ring") {
-            if (data.size() != (data.contains("relay") ? 3 : 2) || !meeting.matches(data))
+            if (data.size() != 2 + int(data.contains("discovery") || data.contains("relay")) ||
+                !meeting.matches(data))
                 return respond(s, 403);
             state = FamilyConnecting;
             expiry = QDeadlineTimer(45000, Qt::PreciseTimer);
@@ -427,14 +427,14 @@ public:
     ~TvExchange() override { reset(); }
     // Only the native helper can authorize an answer on the selected route.
     // The browser receives a single hint, never the underlying grant.
-    bool authorizeAnswer(const QString &host, const QString &relay = {}) {
-        authorizedFamily.clear();
-        authorizedRelay.clear();
-        if (state != Idle || host.isEmpty() || meeting.options().value("family").toString() != host)
-            return false;
-        if (!relay.isEmpty() && !meeting.matches({{"family", host}, {"relay", relay}})) return false;
-        authorizedFamily = host;
-        authorizedRelay = relay;
+    bool authorizeAnswer(const QString &host, const QString &relay = {}, const QString &discovery = {}) {
+        authorizedAnswer = {};
+        if (state != Idle || host.isEmpty() || meeting.options().isEmpty()) return false;
+        QJsonObject route{{"family", host}};
+        if (!relay.isEmpty()) route.insert("relay", relay);
+        if (!discovery.isEmpty()) route.insert("discovery", discovery);
+        if (!meeting.matches(route)) return false;
+        authorizedAnswer = route;
         return true;
     }
     // Called by the local static server after headers arrive. Partial POSTs

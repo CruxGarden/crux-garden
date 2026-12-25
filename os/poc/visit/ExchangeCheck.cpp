@@ -72,17 +72,23 @@ int main(int argc, char **argv) {
     const auto family = "127.0.0.1:" + app.arguments().value(2);
     const bool viaRelay = mode == "--listen-relay" || mode == "--answer-relay";
     const auto relay = viaRelay ? QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS")) : QString();
-    if (viaRelay && relay.isEmpty()) return 2;
+    const bool lookup = mode == "--listen-lookup" || mode == "--answer-lookup";
+    const auto discovery = lookup ? QString::fromLatin1(qgetenv("CG_TV_TEST_DISCOVERY")) : QString();
+    if ((viaRelay && relay.isEmpty()) || (lookup && discovery.isEmpty())) return 2;
+    const auto revokeLookup = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_LOOKUP_MS");
+    if (revokeLookup > 0)
+        QTimer::singleShot(revokeLookup, &app, [] { qunsetenv("CG_TV_TEST_DISCOVERY"); });
     const auto revokeRelay = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_RELAY_MS");
     if (revokeRelay > 0)
         QTimer::singleShot(revokeRelay, &app, [] { qunsetenv("CG_TV_TEST_RELAY_ADDRESS"); });
     const auto replaceRelay = qEnvironmentVariableIntValue("CG_TV_TEST_REPLACE_RELAY_MS");
     if (replaceRelay > 0)
         QTimer::singleShot(replaceRelay, &app, [] { qputenv("CG_TV_TEST_RELAY_REVISION", "replaced"); });
-    if (mode == "--listen" || mode == "--listen-relay") {
+    if (mode == "--listen" || mode == "--listen-relay" || mode == "--listen-lookup") {
         TvMeeting listener;
         if (listener.options().value("family").toString() != family) return 2;
         if (viaRelay && !listener.matches({{"family", family}, {"relay", relay}})) return 2;
+        if (lookup && !listener.matches({{"family", family}, {"discovery", discovery}})) return 2;
         const auto revoke = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_MS");
         if (revoke > 0)
             QTimer::singleShot(revoke, &listener, [] { qunsetenv("CG_TV_TEST_MEETING_TOKEN"); });
@@ -96,9 +102,9 @@ int main(int argc, char **argv) {
         return app.exec();
     }
     Fixture a;
-    const bool answerMode = mode == "--answer" || mode == "--answer-relay";
+    const bool answerMode = mode == "--answer" || mode == "--answer-relay" || mode == "--answer-lookup";
     if (answerMode || mode == "--serve") {
-        if (answerMode && !a.exchange.authorizeAnswer(family, relay)) return 2;
+        if (answerMode && !a.exchange.authorizeAnswer(family, relay, discovery)) return 2;
         puts(a.host.constData());
         fflush(stdout);
         return app.exec();

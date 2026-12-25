@@ -8,13 +8,50 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
 
-async function nativeFixture(t, port, token, relay, answering) {
+// Reply to Chromium's STUN Binding requests over loopback. Advertise only
+// the source socket we just observed. This exercises discovery, not a NAT.
+async function addressHelper(t) {
+  const socket = require('node:dgram').createSocket('udp4');
+  const clients = new Set();
+  socket.on('message', (data, remote) => {
+    if (
+      remote.address !== '127.0.0.1' ||
+      data.length < 20 ||
+      data.readUInt16BE() !== 1 ||
+      data.readUInt32BE(4) !== 0x2112a442
+    )
+      return;
+    clients.add(remote.port);
+    // Success, 12 bytes of attributes, echoed cookie and transaction,
+    // XOR-MAPPED-ADDRESS, IPv4.
+    const reply = Buffer.alloc(32);
+    reply.writeUInt32BE(0x0101000c);
+    data.copy(reply, 4, 4, 20);
+    reply.writeUInt32BE(0x00200008, 20);
+    reply.writeUInt16BE(1, 24);
+    reply.writeUInt16BE(remote.port ^ 0x2112, 26);
+    reply.writeUInt32BE(0x7f000001 ^ 0x2112a442, 28);
+    socket.send(reply, remote.port, remote.address);
+  });
+  socket.bind(0, '127.0.0.1');
+  await once(socket, 'listening');
+  t.after(() => socket.close());
+  return { address: 'stun:127.0.0.1:' + socket.address().port, clients };
+}
+
+async function nativeFixture(t, port, token, relay, discovery, answering) {
   if (!process.env.CG_TV_CALL_EXCHANGE) return;
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
     port
       ? [
-          answering ? (relay ? '--answer-relay' : '--answer') : '--serve',
+          answering
+            ? relay
+              ? '--answer-relay'
+              : discovery
+                ? '--answer-lookup'
+                : '--answer'
+            : '--serve',
           String(port),
         ]
       : ['--serve'],
@@ -23,6 +60,7 @@ async function nativeFixture(t, port, token, relay, answering) {
         ...process.env,
         CG_TV_TEST_MEETING_TOKEN: token,
         CG_TV_TEST_RELAY_ADDRESS: relay,
+        CG_TV_TEST_DISCOVERY: discovery,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
@@ -53,15 +91,19 @@ async function shot(page, name) {
     });
 }
 
-async function listenForRing(t, port, token, relay) {
+async function listenForRing(t, port, token, relay, discovery) {
   const child = spawn(
     process.env.CG_TV_CALL_EXCHANGE,
-    [relay ? '--listen-relay' : '--listen', String(port)],
+    [
+      relay ? '--listen-relay' : discovery ? '--listen-lookup' : '--listen',
+      String(port),
+    ],
     {
       env: {
         ...process.env,
         CG_TV_TEST_MEETING_TOKEN: token,
         CG_TV_TEST_RELAY_ADDRESS: relay,
+        CG_TV_TEST_DISCOVERY: discovery,
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     },
@@ -73,7 +115,12 @@ async function listenForRing(t, port, token, relay) {
   assert.equal((await exit)[0], 0);
 }
 
-const routes = ['Local network', 'Family meeting', 'Ring at Home'];
+const routes = [
+  'Local network',
+  'Family meeting',
+  'Ring at Home',
+  'Ring with lookup',
+];
 if (process.env.CG_TV_RELAY_BIN) routes.push('Family relay', 'Ring via relay');
 for (const routeName of routes)
   test(
@@ -84,6 +131,10 @@ for (const routeName of routes)
       const family = routeName !== 'Local network';
       const ring = routeName.startsWith('Ring');
       const errors = [];
+      const helper = routeName.endsWith('lookup')
+        ? await addressHelper(t)
+        : undefined;
+      const discovery = helper?.address;
       let relay, grants;
       if (routeName.endsWith('relay')) {
         const fs = require('node:fs');
@@ -144,6 +195,13 @@ for (const routeName of routes)
           '--use-fake-ui-for-media-stream',
           '--use-fake-device-for-media-stream',
           '--disable-features=WebRtcHideLocalIpsWithMdns',
+          // Capture permission makes Chromium bind ICE to each interface.
+          // Keep the lookup fixture on a loopback socket even then.
+          ...(discovery
+            ? [
+                '--force-webrtc-ip-handling-policy=default_public_and_private_interfaces',
+              ]
+            : []),
         ],
       });
       t.after(async () => {
@@ -159,7 +217,14 @@ for (const routeName of routes)
       const address = '192.168.1.20';
       async function tv(n) {
         const answering = ring && n === 1;
-        const native = await nativeFixture(t, port, token, relay, answering);
+        const native = await nativeFixture(
+          t,
+          port,
+          token,
+          relay,
+          discovery,
+          answering,
+        );
         const origin = native || 'http://127.0.0.1:' + (3020 + n);
         const page = await browser.newPage({
           permissions: ['local-network-access', 'microphone', 'camera'],
@@ -198,6 +263,7 @@ for (const routeName of routes)
               action: 'ring',
               family: familyName,
               ...(relay && { relay }),
+              ...(discovery && { discovery }),
             });
           }
           if (request.action === 'stop') return route.fulfill({ json: {} });
@@ -224,10 +290,12 @@ for (const routeName of routes)
                 json: family
                   ? {
                       family: familyName,
-                      answerDirect: answering && !relay,
+                      answerDirect:
+                        answering && !relay && !discovery ? true : undefined,
+                      answerDiscovery: answering ? discovery : undefined,
                       answerRelay: answering ? relay : undefined,
                       relay,
-                      discovery: 'stun:family.example:3478',
+                      discovery: discovery || 'stun:family.example:3478',
                     }
                   : {},
               });
@@ -236,14 +304,18 @@ for (const routeName of routes)
               return route.fulfill({ json: {} });
             case 'family-host':
               assert.ok(
-                family && request.family === familyName && !request.discovery,
+                family &&
+                  request.family === familyName &&
+                  request.discovery === discovery,
               );
               traffic++;
               sendOffer(request.code);
               return route.fulfill({ json: { code: await answer } });
             case 'family-join':
               assert.ok(
-                family && request.family === familyName && !request.discovery,
+                family &&
+                  request.family === familyName &&
+                  request.discovery === discovery,
               );
               traffic++;
               return route.fulfill({ json: { code: await invitation } });
@@ -327,19 +399,23 @@ for (const routeName of routes)
       let b;
       if (ring) {
         await press(a, 'Another home');
-        if (!port) {
-          await press(a, 'Address lookup');
-          assert.equal(await a.getByText('Ring at Home').count(), 0);
-          await press(a, 'Direct');
-        }
+        if (discovery) await press(a, 'Address lookup');
         if (relay) await press(a, 'Family relay');
-        await shot(a, relay ? 'relay-choice' : 'family-choice');
+        await shot(
+          a,
+          relay
+            ? 'relay-choice'
+            : discovery
+              ? 'lookup-choice'
+              : 'family-choice',
+        );
         assert.equal(traffic, 0);
         await press(a, 'Ring at Home');
         await a.getByText('Ringing the other TV…').waitFor();
         assert.equal(await a.evaluate(() => !!window.pc), false);
         assert.deepEqual(await a.evaluate(() => requests), []);
-        if (port) await listenForRing(t, port, token, relay);
+        if (helper) assert.equal(helper.clients.size, 0);
+        if (port) await listenForRing(t, port, token, relay, discovery);
         else acknowledge();
         await a.getByText('Invitation delivered').waitFor();
         assert.equal(knocks.length, 1);
@@ -406,7 +482,10 @@ for (const routeName of routes)
         const servers = await p.evaluate(() =>
           window.servers.map((s) => s.urls),
         );
-        assert.deepEqual(servers, relay ? [relay] : []);
+        assert.deepEqual(
+          servers,
+          relay ? [relay] : discovery ? [[discovery]] : [],
+        );
         if (relay) {
           assert.equal(
             await p.evaluate(() => pc.getConfiguration().iceTransportPolicy),
@@ -434,6 +513,11 @@ for (const routeName of routes)
         }
         assert.equal(await p.locator(':focus').innerText(), 'Leave visit');
       }
+      if (helper)
+        assert.ok(
+          helper.clients.size >= 2,
+          'both TVs queried the address helper',
+        );
       assert.equal(traffic > 0, family);
       await press(a, 'Numbers match');
       await a.getByText('Waiting for confirmation…').waitFor();
@@ -501,12 +585,16 @@ test(
   async (t) => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
-    for (const [cancel, viaRelay] of [
-      [true, false],
-      [false, false],
-      [true, true],
-      [false, true],
-    ]) {
+    for (const [cancel, choice] of [
+      'Direct',
+      'Family relay',
+      'Address lookup',
+    ].flatMap((choice) => [
+      [true, choice],
+      [false, choice],
+    ])) {
+      const viaRelay = choice === 'Family relay';
+      const lookup = choice === 'Address lookup';
       const page = await browser.newPage({
         viewport: { width: 960, height: 540 },
         reducedMotion: 'reduce',
@@ -565,9 +653,8 @@ test(
       assert.deepEqual(actions, ['options']);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await shot(page, 'family-small');
-      await press(page, 'Address lookup');
-      assert.equal(await page.getByText('Ring at Home').count(), 0);
-      await press(page, viaRelay ? 'Family relay' : 'Direct');
+      await press(page, choice);
+      if (lookup) await shot(page, 'lookup-small');
       if (viaRelay) await shot(page, 'relay-small');
       const [sent] = await Promise.all([
         page.waitForRequest(
@@ -580,6 +667,7 @@ test(
         action: 'ring',
         family: 'family.example',
         ...(viaRelay && { relay: 'turns:relay.example:5349' }),
+        ...(lookup && { discovery: 'stun:family.example:3478' }),
       });
       if (cancel) {
         await page.keyboard.press('Escape');
@@ -596,14 +684,19 @@ test(
 );
 
 test(
-  'a stale, ambiguous or revoked relay approval never falls back to direct',
+  'stale, ambiguous or revoked approvals never start another route',
   { timeout: 30000 },
   async (t) => {
     const browser = await chromium.launch();
     t.after(() => browser.close());
     const relay = 'turns:relay.example:5349';
+    const discovery = 'stun:family.example:3478';
     const origin = 'http://127.0.0.1:3110';
     for (const instruction of [
+      { answerDiscovery: 'stun:family.example:4000' },
+      { answerDiscovery: discovery, discovery: undefined },
+      { answerDirect: true, answerDiscovery: discovery },
+      { answerRelay: relay, answerDiscovery: discovery },
       { answerRelay: 'turns:old.example:5349' },
       { answerDirect: true, answerRelay: relay },
       { answerRelay: relay },
@@ -625,7 +718,7 @@ test(
         return route.fulfill({
           json:
             action === 'options'
-              ? { family: 'family.example', relay, ...instruction }
+              ? { family: 'family.example', relay, discovery, ...instruction }
               : {},
         });
       });
@@ -647,7 +740,11 @@ test(
         };
       });
       await page.goto(origin);
-      if (instruction.answerRelay === relay && !instruction.answerDirect) {
+      if (
+        instruction.answerRelay === relay &&
+        !instruction.answerDirect &&
+        !instruction.answerDiscovery
+      ) {
         await page
           .getByText(/Couldn’t connect through the family relay/)
           .waitFor();

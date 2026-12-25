@@ -10,6 +10,39 @@ import './tv-call.css';
 
 type Place = { address: string; port: number };
 type Family = { family: string; discovery?: string; relay?: string };
+type FamilyOptions = Family & {
+  answerDirect?: true;
+  answerRelay?: string;
+  answerDiscovery?: string;
+};
+
+// The installed helper authorizes exactly one incoming route. A stale
+// endpoint or conflicting instruction must leave the TV at the menu.
+function approvedAnswer(options: FamilyOptions): Family | undefined {
+  const {
+    family,
+    discovery,
+    relay,
+    answerDirect,
+    answerDiscovery,
+    answerRelay,
+  } = options;
+  if (
+    [answerDirect, answerDiscovery, answerRelay].filter((v) => v !== undefined)
+      .length !== 1
+  )
+    return;
+  if (answerDirect === true) return { family };
+  if (
+    typeof discovery === 'string' &&
+    discovery &&
+    answerDiscovery === discovery
+  )
+    return { family, discovery };
+  if (typeof relay === 'string' && relay && answerRelay === relay)
+    return { family, relay };
+}
+
 type Meeting = { server: Family; host: boolean; ring?: boolean };
 type Screen =
   | {
@@ -96,7 +129,9 @@ function connect(
         : meeting?.ring && !rang
           ? meeting.server.relay
             ? 'No answer. Ask the other home to choose Wait via relay with the same family relay.'
-            : 'No answer. Ask the other home to select Wait for a call in Visit family.'
+            : meeting.server.discovery
+              ? 'No answer. Ask the other home to choose Wait with lookup using the same address helper.'
+              : 'No answer. Ask the other home to select Wait for a call in Visit family.'
           : meeting?.server.relay
             ? 'Couldn’t connect through the family relay. Check both passes and choose the same route on both TVs.'
             : rang
@@ -160,7 +195,8 @@ function connect(
     if (meeting?.ring) {
       // Send a single invitation before starting WebRTC. No ICE discovery,
       // relay or media access is needed to get the other TV's attention.
-      if (!meeting.host || meeting.server.discovery) throw Error();
+      if (!meeting.host || (meeting.server.discovery && meeting.server.relay))
+        throw Error();
       await exchange({ action: 'ring', ...meeting.server }, signal);
       if (signal.aborted) return;
       rang = true;
@@ -396,23 +432,13 @@ function TVCall() {
       show({ state: 'start' });
     }, 4000);
     void exchange({ action: 'options' }, controller.signal)
-      .then(({ family, discovery, relay, answerDirect, answerRelay }) => {
+      .then((options: FamilyOptions) => {
         if (controller.signal.aborted) return;
+        const { family, discovery, relay } = options;
         if (typeof family === 'string' && family) {
           configure({ family, discovery, relay });
-          // Native consent covers one exact route. A stale or ambiguous
-          // instruction must never start a visit on another route.
-          if (!document.hidden) {
-            if (answerDirect === true && answerRelay === undefined)
-              return start({ host: false, server: { family } });
-            if (
-              answerDirect !== true &&
-              typeof relay === 'string' &&
-              relay &&
-              answerRelay === relay
-            )
-              return start({ host: false, server: { family, relay } });
-          }
+          const server = approvedAnswer(options);
+          if (server && !document.hidden) return start({ host: false, server });
         }
         show({ state: 'start' });
       })
@@ -426,7 +452,11 @@ function TVCall() {
     };
   }, []);
   function meet(host: boolean, ring = false) {
-    if (options && (route !== 'relay' || options.relay))
+    if (
+      options &&
+      (route !== 'relay' || options.relay) &&
+      (route !== 'lookup' || options.discovery)
+    )
       start({
         host,
         ring,
@@ -595,17 +625,16 @@ function TVCall() {
                   relay here.
                 </>
               ) : route === 'lookup' ? (
-                'Ask ' +
-                options.discovery +
-                ' for your network address to try a direct call.'
+                <>
+                  Ask <bdi>{options.discovery}</bdi> for your address to try a
+                  direct call. Ring if they chose Wait with lookup.
+                </>
               ) : (
                 'If they chose Wait for a call, ring them at Home. If you’re both here, one invites and the other waits.'
               )}
             </p>
             <div className="visit-choices">
-              {route !== 'lookup' && (
-                <button onClick={() => meet(true, true)}>Ring at Home</button>
-              )}
+              <button onClick={() => meet(true, true)}>Ring at Home</button>
               <button onClick={() => meet(true)}>Invite the other TV</button>
               <button onClick={() => meet(false)}>Wait for invitation</button>
             </div>

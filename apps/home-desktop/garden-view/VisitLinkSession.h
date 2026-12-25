@@ -20,6 +20,7 @@ class VisitLinkSession final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString familyHost READ familyHost NOTIFY ringChanged)
     Q_PROPERTY(QString familyRelay READ familyRelay NOTIFY ringChanged)
+    Q_PROPERTY(QString familyLookup READ familyLookup NOTIFY ringChanged)
     Q_PROPERTY(bool listening READ listening NOTIFY ringChanged)
     Q_PROPERTY(bool invited READ invited NOTIFY ringChanged)
     Q_PROPERTY(int ringSeconds READ ringSeconds NOTIFY ringChanged)
@@ -86,6 +87,7 @@ public:
     }
     QString familyHost() const { return listener.family(); }
     QString familyRelay() const { return listener.relay(); }
+    QString familyLookup() const { return listener.lookup(); }
     bool listening() const { return listener.waiting(); }
     bool invited() const { return listener.pending(); }
     int ringSeconds() const { return listener.seconds(); }
@@ -93,12 +95,12 @@ public:
         if (canCallFromTV()) listener.inspect();
     }
     Q_INVOKABLE void stopWaiting() { listener.stop(); }
-    Q_INVOKABLE bool waitForCall(const QString &shown,const QString &relay) {
-        return canCallFromTV() && listener.listen(shown,relay);
+    Q_INVOKABLE bool waitForCall(const QString &shown,const QString &endpoint) {
+        return canCallFromTV() && listener.listen(shown,endpoint);
     }
-    Q_INVOKABLE bool answerCall(const QString &shown,const QString &relay) {
+    Q_INVOKABLE bool answerCall(const QString &shown,const QString &endpoint) {
         if (!canCallFromTV()) return false;
-        const auto args=listener.take(shown,relay);
+        const auto args=listener.take(shown,endpoint);
         return !args.isEmpty() && launchTV(args);
     }
     Q_INVOKABLE bool callFromTV() {

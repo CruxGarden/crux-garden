@@ -31,6 +31,7 @@ async function screen(t, port, token, mode = '--serve', env = {}) {
       ...process.env,
       CG_TV_TEST_MEETING_TOKEN: token,
       CG_TV_TEST_RELAY_ADDRESS: relay,
+      CG_TV_TEST_DISCOVERY: '',
       ...env,
     },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -180,7 +181,12 @@ test(
 
 function listener(t, port, token, env = {}, mode = '--listen') {
   const child = spawn(fixture, [mode, String(port)], {
-    env: { ...process.env, CG_TV_TEST_MEETING_TOKEN: token, ...env },
+    env: {
+      ...process.env,
+      CG_TV_TEST_MEETING_TOKEN: token,
+      CG_TV_TEST_DISCOVERY: '',
+      ...env,
+    },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   t.after(() => child.kill());
@@ -423,5 +429,110 @@ test(
         env.CG_TV_TEST_REVOKE_RELAY_MS ? { family } : { family, relay },
       );
     }
+  },
+);
+
+test(
+  'lookup rings and call descriptions require the same explicit STUN choice',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 1200);
+    const port = await listen(t, server);
+    const family = '127.0.0.1:' + port;
+    const discovery = 'stun:127.0.0.1:3478';
+    const other = 'stun:127.0.0.1:3479';
+    const env = { CG_TV_TEST_DISCOVERY: discovery };
+    const a = await screen(t, port, token, '--serve', env);
+    let requests = 0;
+    server.on('request', () => requests++);
+    await a('ring', { family, discovery }, 403);
+    assert.deepEqual(await a('options'), { family, discovery, relay });
+    for (const fields of [
+      { discovery: other },
+      { discovery: '' },
+      { discovery: null },
+      { discovery: 'stun:other.example:3478' },
+      { discovery, relay },
+      { discovery, code: code('offer', ['srflx']) },
+    ])
+      await a('ring', { family, ...fields }, 403);
+    assert.equal(requests, 0);
+    const waiting = [];
+    for (const [mode, address] of [
+      ['--listen', discovery],
+      ['--listen-relay', discovery],
+      ['--listen-lookup', other],
+      ['--listen-lookup', discovery],
+    ]) {
+      const started = once(server, 'request');
+      waiting.push(
+        listener(
+          t,
+          port,
+          token,
+          {
+            CG_TV_TEST_DISCOVERY: address,
+            CG_TV_TEST_RELAY_ADDRESS: relay,
+            CG_TV_TEST_RING_MS: '1500',
+          },
+          mode,
+        ),
+      );
+      await started;
+    }
+    assert.deepEqual(await a('ring', { family, discovery }), {});
+    assert.equal(await waiting[3], 'RING\n');
+    const b = await screen(t, port, token, '--answer-lookup', env);
+    assert.deepEqual(await b('options'), {
+      family,
+      discovery,
+      relay,
+      answerDiscovery: discovery,
+    });
+    assert.deepEqual(await b('options'), { family, discovery, relay });
+    const offer = code('offer', ['relay', 'srflx']);
+    const pending = a('family-host', { family, discovery, code: offer });
+    check(await b('family-join', { family, discovery }), 'srflx');
+    await b('family-reply', { code: code('answer', ['relay', 'srflx']) });
+    check(await pending, 'srflx');
+    assert.deepEqual(await Promise.all(waiting), [
+      'FAILED\n',
+      'FAILED\n',
+      'FAILED\n',
+      'RING\n',
+    ]);
+    await a('options');
+    await b('options');
+    await Promise.all([
+      a(
+        'family-host',
+        { family, discovery, code: code('offer', ['host', 'srflx']) },
+        409,
+      ),
+      b('family-join', { family }, 409),
+    ]);
+  },
+);
+
+test(
+  'revoking lookup cancels a pending ring and its one-use answer',
+  options,
+  async (t) => {
+    const token = randomBytes(32).toString('hex');
+    const server = meetingServer(token, 5000);
+    const port = await listen(t, server);
+    const family = '127.0.0.1:' + port;
+    const env = {
+      CG_TV_TEST_DISCOVERY: 'stun:127.0.0.1:3478',
+      CG_TV_TEST_REVOKE_LOOKUP_MS: '200',
+    };
+    const b = await screen(t, port, token, '--answer-lookup', env);
+    const started = once(server, 'request');
+    const waiting = listener(t, port, token, env, '--listen-lookup');
+    await started;
+    assert.equal(await waiting, 'FAILED\n');
+    assert.deepEqual(await b('options'), {});
+    assert.deepEqual(await b('options'), { family, relay });
   },
 );

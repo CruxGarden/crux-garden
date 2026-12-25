@@ -14,12 +14,16 @@ C.Popup {
     property bool allowPrompt: false
     readonly property string family: link?.familyHost || ""
     readonly property string relay: link?.familyRelay || ""
-    readonly property bool offerRelay: !!family && !!relay && !waiting && !prompt && !calling && choosing
+    readonly property string lookup: link?.familyLookup || ""
+    readonly property bool offerRoutes: !!family && !waiting && !prompt && !calling && choosing
+    readonly property bool offerRelay: offerRoutes && !!relay
+    readonly property bool offerLookup: offerRoutes && !!lookup
     readonly property bool waiting: !!link?.listening
     readonly property bool invited: !!link?.invited
     property bool prompt: false
     property string caller: ""
-    property string callerRelay: ""
+    property string callerEndpoint: ""
+    readonly property bool withLookup: callerEndpoint.startsWith("stun:")
     readonly property bool canPrompt: invited && allowPrompt && host.active && !visible && !calling
     onCanPromptChanged: if (canPrompt) Qt.callLater(present)
     function present() {
@@ -33,12 +37,13 @@ C.Popup {
             // press before showing the invitation in its place.
             prompt=true
             caller=family
-            callerRelay=relay
+            callerEndpoint=lookup || relay
             reset()
             dismiss.forceActiveFocus(Qt.TabFocusReason)
             if (host.active && opened) ring()
         }
     }
+    onLookupChanged: if (visible && choosing) ++inputRevision
     onRelayChanged: if (visible && choosing) ++inputRevision
     onFamilyChanged: if (visible && choosing) ++inputRevision
     onWaitingChanged: if (visible && choosing) ++inputRevision
@@ -62,7 +67,8 @@ C.Popup {
     readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
     readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
     readonly property var options: calling ? [cancel] : prompt ? [dismiss,join] :
-                                  offerRelay ? [call,computer,waitHere,waitRelay,cancel] :
+                                  offerRoutes ? [call,computer,waitHere].concat(offerLookup ? [waitLookup] : [],
+                                      offerRelay ? [waitRelay] : [],[cancel]) :
                                   choosing ? (family ? [call,computer,waitHere,cancel] : [call,computer,cancel]) :
                                   shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
@@ -112,7 +118,7 @@ C.Popup {
         choosing=calling || !!link?.canCallFromTV()
         prompt=choosing && invited
         caller=prompt ? family : ""
-        callerRelay=prompt ? relay : ""
+        callerEndpoint=prompt ? (lookup || relay) : ""
         if (choosing && !prompt && !calling) link.checkFamily()
         prefix=choosing ? "" : link?.addressPrefix() || ""
         handedOff=false
@@ -170,7 +176,7 @@ C.Popup {
         if (prompt) {
             prompt=false
             caller=""
-            callerRelay=""
+            callerEndpoint=""
             link?.stopWaiting()
         }
         if (!handedOff) link?.cancel()
@@ -224,28 +230,44 @@ C.Popup {
             warning=retryHint
         }
     }
+    function invitationHint() {
+        const route=withLookup ? "Use "+callerEndpoint+" to find your public address for a direct call?" :
+            callerEndpoint ? "Send audio and video via "+callerEndpoint+"?" : "Join directly?"
+        return "Invitation through "+caller+". "+route+
+            " Compare numbers, then approve your microphone and camera separately. "+(link?.ringSeconds || 0)+"s left."
+    }
+    function waitingHint() {
+        if (waiting) {
+            const route=lookup ? " with lookup at "+lookup : relay ? " via "+relay : " for a direct call"
+            return "Waiting through "+family+route+". "+Math.ceil(link.ringSeconds/60)+" min left."
+        }
+        return (warning ? warning+" " : "")+"Wait for one invitation through "+family+" for 15 minutes."+
+            (offerLookup ? " Lookup asks "+lookup+" for your public address." : "")+
+            (offerRelay ? " Relay sends audio and video via "+relay+"." : "")+
+            (!offerLookup && !offerRelay ? " Nothing answers automatically." : "")
+    }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel || button===dismiss) close()
         else if (button===join && prompt) {
             const reviewed=caller
-            const endpoint=callerRelay
+            const endpoint=callerEndpoint
             prompt=false
             caller=""
-            callerRelay=""
+            callerEndpoint=""
             reset()
             if (!link?.answerCall(reviewed,endpoint)) {
                 link?.stopWaiting()
                 warning="This invitation has ended."
             }
-        } else if (button===waitHere || button===waitRelay) {
-            if (button===waitRelay && !offerRelay) return
+        } else if (button===waitHere || button===waitRelay || button===waitLookup) {
+            if ((button===waitRelay && !offerRelay) || (button===waitLookup && !offerLookup)) return
             if (waiting) {
                 link.stopWaiting()
                 reset()
                 warning="Stopped waiting."
                 link.checkFamily()
-            } else if (link.waitForCall(family,button===waitRelay ? relay : "")) close()
+            } else if (link.waitForCall(family,button===waitLookup ? lookup : button===waitRelay ? relay : "")) close()
             else {
                 warning="Couldn’t wait for a call. Try again."
                 reset()
@@ -429,15 +451,8 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:panel.calling ? "Opening the call window…" :
-                         panel.prompt ? (panel.callerRelay ? "Invitation through "+panel.caller+". Send audio and video via "+panel.callerRelay+"?" :
-                            "Join directly through "+panel.caller+"?")+
-                            " Compare numbers, then approve your microphone and camera separately. "+(panel.link?.ringSeconds || 0)+"s left." :
-                         panel.choosing && panel.waiting ? "Waiting through "+panel.family+
-                            (panel.relay ? " for a call via "+panel.relay : " for a direct call")+". "+Math.ceil(panel.link.ringSeconds/60)+" min left." :
-                         panel.choosing && panel.family ? (panel.warning ? panel.warning+" " : "")+
-                            "Wait for one invitation through "+panel.family+" for 15 minutes."+
-                            (panel.offerRelay ? " Calls are direct unless you choose to send audio and video via "+panel.relay+"." :
-                             " Nothing answers automatically.") :
+                         panel.prompt ? panel.invitationHint() :
+                         panel.choosing && panel.family ? panel.waitingHint() :
                          panel.choosing ? panel.warning ||
                          "Call another TV on the same network or use a connection your household set up. Saved contacts and history stay private." :
                          panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
@@ -488,11 +503,20 @@ C.Popup {
                 text:panel.waiting ? "Stop waiting" : "Wait for a call"
             }
             Choice {
+                id:waitLookup
+                objectName:"visitLinkWaitLookup"
+                visible:panel.offerLookup
+                width:body.width
+                text:"Wait with lookup"
+                Accessible.description:panel.lookup
+            }
+            Choice {
                 id:waitRelay
                 objectName:"visitLinkWaitRelay"
                 visible:panel.offerRelay
                 width:body.width
                 text:"Wait via relay"
+                Accessible.description:panel.relay
             }
             Choice {
                 id:dismiss
@@ -506,7 +530,8 @@ C.Popup {
                 objectName:"visitLinkJoin"
                 visible:panel.prompt
                 width:body.width
-                text:panel.callerRelay ? "Join via relay" : "Join direct"
+                text:panel.withLookup ? "Join with lookup" : panel.callerEndpoint ? "Join via relay" : "Join direct"
+                Accessible.description:panel.callerEndpoint
             }
             Choice {
                 id:recent

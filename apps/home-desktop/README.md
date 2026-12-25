@@ -64,19 +64,20 @@ This mode has no access to your private conversations or files. Closing the visi
 
 ### Receive a visit while browsing Home
 
-After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If your networks block direct calls and both TVs have a family relay pass, you can use that relay instead.
+After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If the TVs cannot connect, **Address lookup** can help them find each other across two routers. The lookup server learns your public address. Audio and video still travel directly between TVs. If your networks block that connection, both viewers can choose **Family relay** with their own relay passes.
 
 | Route | Receiving TV under **Apps → Visit family** | Calling TV under **Apps → Visit family → Call from TV → Another home** |
 | --- | --- | --- |
 | Direct | Wait for a call | Direct → Ring at Home |
+| Address lookup | Wait with lookup | Address lookup → Ring at Home |
 | Family relay | Wait via relay | Family relay → Ring at Home |
 
-1. On the receiving TV, check the server name before waiting. For relay calls, check that both TVs show the same relay address. You can browse Home for 15 minutes or choose **Stop waiting** to cancel early.
+1. On the receiving TV, check the server name before waiting. For lookup or relay calls, check that both TVs show the same helper or relay address. You can browse Home for 15 minutes or choose **Stop waiting** to cancel early.
 2. Ring from the calling TV. If the routes differ, the TVs won't meet. Neither TV switches routes automatically.
-3. When **Incoming visit** appears, choose **Join direct** or **Join via relay** within 40 seconds. **Dismiss** is selected initially. Another activity can delay the prompt. If time runs out, start a fresh wait.
+3. When **Incoming visit** appears, choose **Join direct**, **Join with lookup** or **Join via relay** within 40 seconds. **Dismiss** is selected initially. Another activity can delay the prompt. If time runs out, start a fresh wait.
 4. Check all eight digits with the other person over a separate trusted channel. Confirm on both screens only if they match. Either TV can now start an audio or video call. Each viewer still chooses what to share.
 
-Each wait accepts one invitation. For **Address lookup**, open **Another home** on both TVs and use the planned visit steps above.
+Each wait accepts one invitation. If **Wait with lookup** is missing, check that both TVs have the updated helper and that the owner configured the same address lookup service on each TV.
 
 ### Focus on a call
 

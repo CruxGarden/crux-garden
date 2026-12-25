@@ -138,7 +138,7 @@ int main(int argc,char **argv) {
     if (application.arguments().contains("--child-error")) return 1;
     if (application.arguments().contains("--mock-family")) {
 #ifdef Q_OS_WIN
-        // Match the OS helper's LF framing for both lines on redirected stdout.
+        // Match the OS helper's LF framing for all lines on redirected stdout.
         if (_setmode(_fileno(stdout),_O_BINARY)==-1) {
             std::perror("TV family helper could not set binary stdout");
             return 2;
@@ -146,6 +146,7 @@ int main(int argc,char **argv) {
 #endif
         if (std::puts("family.example:9443")==EOF) return 2;
         if (application.arguments().contains("--relay") && std::puts("turns:Relay.example:5349")==EOF) return 2;
+        if (application.arguments().contains("--lookup") && std::puts("stun:family.example:3478")==EOF) return 2;
         return std::fflush(stdout)==0 ? 0 : 2;
     }
     if (!approvals()) return 43;
@@ -154,20 +155,28 @@ int main(int argc,char **argv) {
         if (!TvCall::familyName(bad).isEmpty()) return 60;
     const QString host="family.example:9443";
     const QString relay="turns:Relay.example:5349";
+    const QString lookup="stun:family.example:3478";
     const QByteArray prefix=host.toLatin1()+"\n";
     for (const auto &bad:{"\n","turn:relay.example:3478\n","turns:relay:53\n",
+            "stun:family.example:3478\r\n","stun:other.example:3478\n","stun:family.example:3478",
+            "stun:family.example:0\n","stun:family.example:0123\n","stun:family.example:65536\n",
+            "stuns:family.example:3478\n","stun:Family.example:3478\n","stun:family.example:3478\n\n",
+            "stun:family.example:3478\nturns:relay.example:5349\n",
+            "stun:family.example:3478\nstun:family.example:3478\n",
+            "turns:relay.example:5349\nstun:wrong.example:3478\n",
             "turns:relay.example:0\n","turns:relay.example:65536\n","turns:relay.example:0123\n",
             "turns:relay.example:12\nextra\n","turns:user@relay.example:12\n","turns:relay.example:12",
             "turns:relay.example:12?transport=tcp\n","turns:relay.example:12\r\n"}) {
         const auto invalid=TvCall::destinations(prefix+bad);
-        if (!invalid.family.isEmpty() || !invalid.relay.isEmpty()) return 64;
+        if (!invalid.family.isEmpty() || !invalid.relay.isEmpty() || !invalid.lookup.isEmpty()) return 64;
     }
     QStringList sent;
-    bool accept=true,provisioned=false;
+    bool accept=true,provisioned=false,discovery=false;
     TvCall::Listener listener([]{},[&](QProcess &child,const QStringList &args) {
         sent=args;
         QStringList mock{args.first()=="--family-name" ? "--mock-family" : (accept ? "--child-ok" : "--child-error")};
         if (provisioned) mock.append("--relay");
+        if (discovery) mock.append("--lookup");
         child.start(QCoreApplication::applicationFilePath(),mock);
     });
     auto waitFor=[](auto condition) {
@@ -183,6 +192,7 @@ int main(int argc,char **argv) {
         listener.inspect();
         return sent==QStringList{"--family-name"} && waitFor([&]{ return listener.family()==host; }) &&
             !listener.listen("other.example") && !listener.listen(host,"turns:other.example:5349") &&
+            (discovery || !listener.listen(host,lookup)) &&
             listener.listen(host) && listener.waiting() &&
             !listener.listen(host) && sent==QStringList{"--listen",host};
     };
@@ -205,6 +215,28 @@ int main(int argc,char **argv) {
         !listener.take(host,relay.toLower()).isEmpty() || !listener.take("wrong.example",relay).isEmpty() ||
         listener.take(host,relay)!=QStringList{"--answer-relay",host,relay} ||
         !listener.take(host,relay).isEmpty() || !listener.relay().isEmpty()) return 66;
+    discovery=true;
+    for (const bool relayAvailable:{true,false}) {
+        provisioned=relayAvailable;
+        listener.inspect();
+        if (!waitFor([&]{ return listener.family()==host && listener.lookup()==lookup; }) ||
+            listener.relay()!=(relayAvailable ? relay : QString()) ||
+            listener.listen(host,"stun:family.example:3479") || listener.listen("other.example",lookup) ||
+            !listener.listen(host,lookup) || sent!=QStringList{"--listen-lookup",host,lookup} ||
+            !listener.relay().isEmpty() || !waitFor([&]{ return listener.pending(); }) ||
+            !listener.take(host).isEmpty() || !listener.take(host,relay).isEmpty() ||
+            !listener.take(host,"stun:family.example:3479").isEmpty() ||
+            listener.take(host,lookup)!=QStringList{"--answer-lookup",host,lookup} ||
+            !listener.take(host,lookup).isEmpty() || !listener.lookup().isEmpty()) return 67;
+    }
+    if (!listen() || !waitFor([&]{ return listener.pending(); }) || !listener.lookup().isEmpty() ||
+        !listener.take(host,lookup).isEmpty() || listener.take(host)!=QStringList{"--answer-direct",host}) return 68;
+    provisioned=true;
+    accept=false;
+    listener.inspect();
+    if (!waitFor([&]{ return listener.lookup()==lookup; }) || !listener.listen(host,lookup) ||
+        !waitFor([&]{ return !listener.waiting(); }) || sent!=QStringList{"--listen-lookup",host,lookup} ||
+        listener.pending() || !listener.family().isEmpty() || listener.listen(host,relay) || listener.listen(host)) return 69;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

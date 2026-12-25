@@ -106,9 +106,9 @@ int main(int argc, char **argv) {
     }
     if (entry.answering()) {
         const auto config = QJsonDocument::fromJson(tvProvision("tv-call.json")).object();
-        if (tvMeetingOptions(config).value("family").toString() != entry.family ||
-            (entry.mode == TvEntry::AnswerRelay && tvRelayAddress() != entry.relay))
-            return 2;
+        auto options = tvMeetingOptions(config);
+        if (entry.mode == TvEntry::AnswerRelay) options.insert("relay", tvRelayAddress());
+        if (!entry.approved(options)) return 2;
     }
 #endif
     QTemporaryDir scratch;
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
         return 2;
     TvExchange exchange;
 #ifdef VISIT_DEVICE
-    if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay))
+    if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery))
         return 2;
 #endif
 #endif

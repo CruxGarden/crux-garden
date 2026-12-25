@@ -57,7 +57,7 @@ class TvMeeting final : public QObject {
     QNetworkAccessManager http;
     QNetworkReply *pending = nullptr;
     QByteArray attempt;
-    bool relayOnly = false;
+    enum Route { Direct, Lookup, Relay, Invalid } route = Direct;
     using Result = std::optional<QByteArray>;
     using Callback = std::function<void(Result)>;
     std::function<void(bool)> ringDone;
@@ -71,13 +71,17 @@ class TvMeeting final : public QObject {
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         // No owner file in the standalone loopback test.
         const auto args = QCoreApplication::arguments();
-        const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay"};
+        const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay",
+                                "--listen-lookup", "--answer-lookup"};
         if (args.size() != 3 || !modes.contains(args.at(1)) || !args.at(2).toUShort()) return {};
         p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
         p.origin = "http://" + p.family;
         p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
         if (!QRegularExpression(R"(\A[a-zA-Z0-9_-]{43,128}\z)").match(QString::fromLatin1(p.token)).hasMatch())
             return {};
+        p.discovery = QString::fromLatin1(qgetenv("CG_TV_TEST_DISCOVERY"));
+        if (!p.discovery.isEmpty() && tvMeetingOptions({{"origin", "https://127.0.0.1"},
+                {"token", QString::fromLatin1(p.token)}, {"discovery", p.discovery}}).isEmpty()) return {};
         p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
         p.relayRevision = qgetenv("CG_TV_TEST_RELAY_REVISION");
 #else
@@ -100,9 +104,9 @@ class TvMeeting final : public QObject {
     }
     bool current() const {
         const auto next = load();
-        return !profile.token.isEmpty() && profile.token == next.token &&
+        return route != Invalid && !profile.token.isEmpty() && profile.token == next.token &&
                profile.origin == next.origin && profile.discovery == next.discovery &&
-               (!relayOnly || (!profile.relay.isEmpty() && profile.relay == next.relay &&
+               (route != Relay || (!profile.relay.isEmpty() && profile.relay == next.relay &&
                                profile.relayRevision == next.relayRevision));
     }
     // Existing /v1/meet exchanges one bounded value each way. Neither the
@@ -110,8 +114,13 @@ class TvMeeting final : public QObject {
     void post(int side, const QByteArray &phase, const QByteArray &data, Callback done,
               bool listening = false) {
         if (pending || !current()) return done(std::nullopt);
-        QByteArray mode = relayOnly ? "relay/" : "direct/";
-        if (ringDone) mode = relayOnly ? "notify-relay/" + profile.relay.toUtf8() + "/" : "notify/";
+        // Lookup is a separate opt-in for both the ring and the call.
+        // Provisioning an address alone never moves a direct visit to it.
+        QByteArray mode = ringDone ? "notify/" : "direct/";
+        if (route == Relay)
+            mode = ringDone ? "notify-relay/" + profile.relay.toUtf8() + "/" : "relay/";
+        if (route == Lookup)
+            mode = (ringDone ? "notify-lookup/" : "lookup/") + profile.discovery.toUtf8() + "/";
         const auto room = QCryptographicHash::hash("crux-tv-pair-1/" + mode + phase + "/" + profile.token +
                                                   "/" + attempt, QCryptographicHash::Sha256).toHex();
         const auto body = QJsonDocument(QJsonObject{{"room", QString::fromLatin1(room)}, {"side", side},
@@ -225,7 +234,7 @@ public:
         if (retainProfile && !current()) return {};
         if (!retainProfile) {
             profile = load();
-            relayOnly = false;
+            route = Direct;
         }
         if (profile.token.isEmpty()) return {};
         QJsonObject result{{"family", profile.family}};
@@ -235,12 +244,20 @@ public:
     }
     bool matches(const QJsonObject &data) {
         if (ringDone || pending) return false;
-        relayOnly = data.contains("relay");
-        if (relayOnly && (data.contains("discovery") || profile.relay.isEmpty() ||
-                          data.value("relay").toString() != profile.relay)) return false;
-        return current() && data.value("family").toString() == profile.family &&
-            (!data.contains("discovery") ||
-             (!profile.discovery.isEmpty() && data.value("discovery").toString() == profile.discovery));
+        route = Invalid;
+        if (data.value("family").toString() != profile.family) return false;
+        if (data.contains("relay")) {
+            if (data.contains("discovery") || profile.relay.isEmpty() ||
+                data.value("relay").toString() != profile.relay) return false;
+            route = Relay;
+        } else if (data.contains("discovery")) {
+            if (profile.discovery.isEmpty() || data.value("discovery").toString() != profile.discovery)
+                return false;
+            route = Lookup;
+        } else {
+            route = Direct;
+        }
+        return current();
     }
     void cancel() {
         ringCheck.stop();
@@ -248,7 +265,7 @@ public:
         retryListen = false;
         abortPending();
         attempt.clear();
-        relayOnly = false;
+        route = Direct;
         profile = {};
     }
     void start(bool host, const QByteArray &offer, Callback done) {

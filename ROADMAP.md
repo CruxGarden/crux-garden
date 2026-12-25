@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Ring with address lookup](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS development branch a family can now ring and answer from the remotes with the same address helper selected on both TVs. It can help find a direct route across routers. It carries no media. Both TVs need the updated helper and a family server. Eight-digit comparison over a trusted channel and local device approval still apply. TV-only groups, real household network tests and release validation remain open.
+
 **December 25 · [Family setup by USB](os/poc/visit/README.md#set-up-a-tv-from-usb).** On the development branch, **Call from TV → Set up another home** explains how to import the family server and optional relay pass. On the installed OS an administrator uses a keyboard and `tvfamily` once per TV. Everyday one-to-one calls use the remotes. Setup still needs a family-run server and private files for each TV. Physical USB setup, separate networks and TV-only groups remain open. Public downloads are unchanged.
 
 **December 25 · [TV invitations through a family relay](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS branch, two configured TVs can meet directly or use a family relay if direct calls fail. A viewer chooses **Wait via relay** for one invitation while browsing Home for 15 minutes. The caller selects **Another home → Family relay → Ring at Home**. Only the same route can ring. The viewer can dismiss or join within 40 seconds. Both still compare digits and approve devices. Public downloads predate this change. Saved callers, groups without a computer and a trial between real households remain open.
@@ -1958,6 +1960,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Wait with lookup](docs/adr/0114-garden-visits.md).** Viewers can choose one incoming direct, address-assisted or relayed invitation while browsing Home. Changing the address or switching routes requires a new choice on both screens. Two isolated browsers made audio and video calls using a loopback STUN responder. This does not establish whether a particular home router permits a direct path. Next verify the two-household flow and give returning viewers a way to recognize a previously approved TV without exposing anyone’s contact list.
 
 **December 25 · [USB setup for a pair of TVs](os/poc/visit/README.md#set-up-a-tv-from-usb).** The OS branch can import, inspect, replace and remove a privately supplied meeting profile and optional relay pass. A viewer can read setup steps from the TV. Only an administrator can make the change. This does not host a server or create a contact. Next validate the installed path and help a family authorize return visits privately, preserving fresh media approval and a way to forget the other TV.
 

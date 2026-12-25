@@ -5,20 +5,22 @@
 
 struct Meeting : QObject {
     QString family = "home.example:8443";
-    QString relay;
+    QString relay, discovery;
+    QJsonObject expectedRoute;
     int polls = 0, reviews = 0;
     bool current = true;
     bool valid = false;
     bool interrupt = false;
     QJsonObject options() const {
         if (family.isEmpty()) return {};
-        QJsonObject publicOptions{{"family", family}, {"discovery", "unrelated"}};
+        QJsonObject publicOptions{{"family", family}, {"unrelated", "never print this"}};
         if (!relay.isEmpty()) publicOptions.insert("relay", relay);
+        if (!discovery.isEmpty()) publicOptions.insert("discovery", discovery);
         return publicOptions;
     }
     bool matches(const QJsonObject &route) {
         ++reviews;
-        return current && route == QJsonObject{{"family", family}, {"relay", relay}};
+        return current && route == expectedRoute;
     }
     void listenForRing(std::function<void(bool)> done) {
         ++polls;
@@ -42,6 +44,20 @@ int main(int argc, char **argv) {
     const auto answer = parse({"tv", "--answer-direct", "home.example:8443"});
     const auto viaRelay = parse({"tv", "--listen-relay", "home.example:8443", "turns:relay.example:5349"});
     const auto answerRelay = parse({"tv", "--answer-relay", "home.example:8443", "turns:relay.example:5349"});
+    const auto lookup = parse({"tv", "--listen-lookup", "home.example:8443", "stun:home.example:3478"});
+    const auto answerLookup = parse({"tv", "--answer-lookup", "home.example:8443", "stun:home.example:3478"});
+    if (!lookup.listening() || !answerLookup.answering() || lookup.answering() || answerLookup.listening() ||
+        lookup.family != meeting.family || answerLookup.family != meeting.family ||
+        !lookup.relay.isEmpty() || !answerLookup.relay.isEmpty() ||
+        lookup.discovery != "stun:home.example:3478" || answerLookup.discovery != lookup.discovery ||
+        !listen.discovery.isEmpty() || !answer.discovery.isEmpty() ||
+        !viaRelay.discovery.isEmpty() || !answerRelay.discovery.isEmpty() ||
+        parse({"tv", "--listen-lookup", "home.example"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--answer-lookup", "home.example", ""}).mode != TvEntry::Invalid ||
+        parse({"tv", "--listen-lookup", "home.example", "turns:relay.example:5349"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--answer-relay", "home.example", "stun:home.example:3478"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--answer-lookup", "home.example", "stun:home.example:3478", "extra"}).mode != TvEntry::Invalid)
+        qFatal("Unexpected address lookup command or route");
     if (parse({"tv"}).mode != TvEntry::Visit ||
         family.mode != TvEntry::FamilyName || listen.mode != TvEntry::Listen ||
         answer.mode != TvEntry::AnswerDirect || answer.family != meeting.family ||
@@ -67,7 +83,7 @@ int main(int argc, char **argv) {
         if (!out || family.runHeadless(meeting, out) != 0 || meeting.polls || meeting.reviews)
             qFatal("Name query failed or contacted the network");
         std::rewind(out);
-        char buffer[600];
+        char buffer[800];
         const auto length = std::fread(buffer, 1, sizeof(buffer), out);
         std::fclose(out);
         if (QByteArrayView(buffer, length) != expected)
@@ -81,11 +97,27 @@ int main(int argc, char **argv) {
         qFatal("Changed relay port did not fail closed");
     meeting.relay = viaRelay.relay;
     checkNames("home.example:8443\nturns:relay.example:5349\n");
+    if (lookup.runHeadless(meeting) != 2 || answerLookup.approved(meeting.options()))
+        qFatal("Missing lookup fell back to relay or direct");
+    meeting.discovery = "stun:home.example:3479";
+    if (lookup.runHeadless(meeting) != 2 || answerLookup.approved(meeting.options()))
+        qFatal("Changed lookup port did not fail closed");
+    meeting.discovery = "stun:other.example:3478";
+    if (lookup.runHeadless(meeting) != 2 || answerLookup.approved(meeting.options()))
+        qFatal("Changed lookup host did not fail closed");
+    meeting.discovery = lookup.discovery;
+    meeting.relay.clear();
+    checkNames("home.example:8443\nstun:home.example:3478\n");
+    meeting.relay = viaRelay.relay;
+    checkNames("home.example:8443\nturns:relay.example:5349\nstun:home.example:3478\n");
+    if (!answerLookup.approved(meeting.options()) || !answerRelay.approved(meeting.options()) ||
+        !answer.approved(meeting.options())) qFatal("Valid answer route refused");
     meeting.family.clear();
     if (family.runHeadless(meeting) != 2 || listen.runHeadless(meeting) != 2 || meeting.polls)
         qFatal("Missing profile did not fail closed");
     meeting.family = "home.example";
-    if (listen.runHeadless(meeting) != 2 || viaRelay.runHeadless(meeting) != 2 || meeting.polls)
+    if (listen.runHeadless(meeting) != 2 || viaRelay.runHeadless(meeting) != 2 ||
+        lookup.runHeadless(meeting) != 2 || answerLookup.approved(meeting.options()) || meeting.polls)
         qFatal("Changed host or port did not fail closed");
     meeting.family = answer.family;
     if (listen.runHeadless(meeting) != 2 || meeting.polls != 1)
@@ -98,6 +130,7 @@ int main(int argc, char **argv) {
         qFatal("Event loop exit was treated as an invitation");
     if (meeting.reviews) qFatal("Direct invitation silently selected relay");
     meeting.interrupt = false;
+    meeting.expectedRoute = {{"family", meeting.family}, {"relay", meeting.relay}};
     meeting.current = false;
     if (viaRelay.runHeadless(meeting) != 2 || meeting.polls != 3 || meeting.reviews != 1)
         qFatal("Revoked relay passed review");
@@ -107,5 +140,16 @@ int main(int argc, char **argv) {
     meeting.valid = false;
     if (viaRelay.runHeadless(meeting) != 2 || meeting.polls != 5 || meeting.reviews != 3)
         qFatal("Failed relay invitation fell back or skipped review");
-    qInfo("PASS: TV commands, display addresses, direct and relay invitations, revocation and interruption");
+    meeting.expectedRoute = {{"family", meeting.family}, {"discovery", meeting.discovery}};
+    meeting.current = false;
+    if (lookup.runHeadless(meeting) != 2 || meeting.polls != 5 || meeting.reviews != 4)
+        qFatal("Revoked lookup passed review");
+    meeting.current = true;
+    meeting.valid = true;
+    if (lookup.runHeadless(meeting) != 0 || meeting.polls != 6 || meeting.reviews != 5)
+        qFatal("Approved lookup route not used");
+    meeting.valid = false;
+    if (lookup.runHeadless(meeting) != 2 || meeting.polls != 7 || meeting.reviews != 6)
+        qFatal("Failed lookup invitation fell back or skipped review");
+    qInfo("PASS: TV commands, display addresses, direct, relay and lookup invitations, revocation and interruption");
 }

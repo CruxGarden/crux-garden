@@ -25,6 +25,7 @@ Item {
         property int successes:0
         property string familyHost:""
         property string familyRelay:""
+        property string familyLookup:""
         property string answeredVia:""
         property bool listening:false
         property bool invited:false
@@ -32,9 +33,10 @@ Item {
         property int rings:0
         property int answers:0
         function checkFamily() {}
-        function waitForCall(host,relay) {
-            if (!host || host!==familyHost || (relay && relay!==familyRelay)) return false
-            familyRelay=relay
+        function waitForCall(host,endpoint) {
+            if (!host || host!==familyHost || (endpoint && endpoint!==familyRelay && endpoint!==familyLookup)) return false
+            if (endpoint!==familyRelay) familyRelay=""
+            if (endpoint!==familyLookup) familyLookup=""
             ringSeconds=900
             listening=true
             return true
@@ -50,9 +52,9 @@ Item {
             ringSeconds=40
             invited=true
         }
-        function answerCall(host,relay) {
-            if (!invited || !host || host!==familyHost || relay!==familyRelay) return false
-            answeredVia=relay
+        function answerCall(host,endpoint) {
+            if (!invited || !host || host!==familyHost || endpoint!==(familyLookup || familyRelay)) return false
+            answeredVia=endpoint
             stopWaiting()
             ++answers
             return callFromTV()
@@ -127,7 +129,7 @@ Item {
             service.stopWaiting()
             service.rings=service.answers=0
             service.familyHost=""
-            service.familyRelay=service.answeredVia=""
+            service.familyRelay=service.familyLookup=service.answeredVia=""
             service.canCall=service.tvCalling=false
             service.launches=0
             service.writeFailure=false
@@ -184,6 +186,7 @@ Item {
             focused("Wait")
             compare(item("Wait").text,"Wait for a call")
             compare(item("WaitRelay").visible,!!service.familyRelay)
+            compare(item("WaitLookup").visible,!!service.familyLookup)
             if (useRelay) {
                 verify(item("Status").Accessible.name.includes(service.familyRelay))
                 keyClick(Qt.Key_Down)
@@ -194,6 +197,81 @@ Item {
             tryCompare(panel,"visible",false)
             verify(service.listening)
             compare(service.launches,0)
+        }
+        function test_lookup_data() {
+            return ["small","large","changed","dismiss","direct","relay"].map(tag=>({tag,result:tag}))
+        }
+        function test_lookup(data) {
+            const window=root.Window.window,w=window.width,h=window.height
+            const address="stun:family.example:3478",relay="turns:Relay.example:5349"
+            const viaRelay=data.result==="relay",direct=data.result==="direct"
+            const endpoint=direct ? "" : viaRelay ? relay : address
+            function visibleChoice(name) {
+                focused(name)
+                const view=panel.contentItem,button=item(name)
+                tryVerify(()=>{
+                    const top=button.mapToItem(view,0,0).y
+                    return top>=-1 && top+button.height<=view.height+1
+                },500,name)
+                verify(!button.contentItem.truncated)
+            }
+            try {
+                if (data.result==="small") { window.width=320; window.height=180 }
+                if (data.result==="large") { window.width=1920; window.height=1080 }
+                service.canCall=true
+                service.familyHost="family.example:9443"
+                service.familyLookup=address
+                if (data.result!=="small") service.familyRelay=relay
+                show()
+                verify(item("Status").Accessible.name.includes(address))
+                verify(item("Status").Accessible.name.includes("public address"))
+                verify(!service.listening)
+                for (let i=0;i<12 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
+                for (const choice of ["Call","Computer"]) {
+                    visibleChoice(choice)
+                    keyClick(Qt.Key_Down)
+                }
+                visibleChoice("Wait")
+                if (!direct) {
+                    keyClick(Qt.Key_Down)
+                    visibleChoice("WaitLookup")
+                    compare(item("WaitLookup").text,"Wait with lookup")
+                    if (viaRelay) {
+                        keyClick(Qt.Key_Down)
+                        visibleChoice("WaitRelay")
+                    }
+                }
+                keyClick(Qt.Key_Return)
+                tryCompare(panel,"visible",false)
+                verify(service.listening)
+                compare(service.familyLookup || service.familyRelay,endpoint)
+                show()
+                verify(!item("WaitLookup").visible && !item("WaitRelay").visible)
+                compare(item("Status").Accessible.name.includes(address),endpoint===address)
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                panel.allowPrompt=true
+                service.invite()
+                tryCompare(panel,"opened",true)
+                visibleChoice("Dismiss")
+                compare(item("Status").Accessible.name.includes(address),endpoint===address)
+                compare(item("Status").Accessible.name.includes(relay),viaRelay)
+                compare(item("Join").text,direct ? "Join direct" : viaRelay ? "Join via relay" : "Join with lookup")
+                if (data.result!=="dismiss") {
+                    keyClick(Qt.Key_Down)
+                    visibleChoice("Join")
+                }
+                if (data.result==="changed") service.familyLookup="stun:family.example:3479"
+                keyClick(Qt.Key_Return)
+                const join=data.result!=="changed" && data.result!=="dismiss"
+                compare(service.launches,join ? 1 : 0)
+                compare(service.answeredVia,join ? endpoint : "")
+                verify(!service.invited && !service.listening)
+                if (join) service.finishCall(true)
+            } finally {
+                window.width=w
+                window.height=h
+            }
         }
         function test_relay_data() {
             return ["direct","join","dismiss","changed","stop"].map(tag=>({tag,result:tag}))

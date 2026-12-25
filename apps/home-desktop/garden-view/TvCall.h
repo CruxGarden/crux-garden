@@ -47,7 +47,7 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
     child.setStandardErrorFile(QProcess::nullDevice());
 }
 
-// Only the two display addresses reach Home. The helper checks its
+// Only public display addresses reach Home. The helper checks its
 // independently provisioned grants again before listening and answering.
 inline QString familyName(const QByteArray &line) {
     if (line.isEmpty() || line.size()>260 || !line.endsWith('\n')) return {};
@@ -62,24 +62,32 @@ inline QString familyName(const QByteArray &line) {
 struct Destinations {
     QString family;
     QString relay;
+    QString lookup;
 };
 
-// Mirror tvRelayPass in the OS helper. Reject the entire record on malformed
-// output so a rejected relay can never silently turn into a direct route.
+// Match the helper's exact family, optional relay, optional lookup order.
+// Malformed or unrequested routes must never turn into direct calls.
 inline Destinations destinations(const QByteArray &output) {
-    if (output.size()>526) return {};
-    const auto newline=output.indexOf('\n');
-    if (newline<0) return {};
-    const QString host=familyName(output.left(newline+1));
-    if (host.isEmpty()) return {};
-    if (newline+1==output.size()) return {host,{}};
-    if (!output.endsWith('\n')) return {};
-    const auto relay=QString::fromLatin1(output.mid(newline+1).chopped(1));
-    static const QRegularExpression tls(
-        R"(\Aturns:((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}):([1-9][0-9]{0,4})\z)");
-    const auto match=tls.match(relay);
-    if (!match.hasMatch() || match.captured(1).size()>253 || !match.captured(2).toUShort()) return {};
-    return {host,relay};
+    if (output.size()>791 || !output.endsWith('\n')) return {};
+    auto lines=output.chopped(1).split('\n');
+    if (lines.isEmpty() || lines.size()>3) return {};
+    Destinations result;
+    result.family=familyName(lines.takeFirst()+'\n');
+    if (result.family.isEmpty()) return {};
+    if (!lines.isEmpty() && lines.first().startsWith("turns:")) {
+        result.relay=QString::fromLatin1(lines.takeFirst());
+        static const QRegularExpression tls(
+            R"(\Aturns:((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}):([1-9][0-9]{0,4})\z)");
+        const auto match=tls.match(result.relay);
+        if (!match.hasMatch() || match.captured(1).size()>253 || !match.captured(2).toUShort()) return {};
+    }
+    if (!lines.isEmpty()) {
+        if (lines.size()!=1) return {};
+        result.lookup=QString::fromLatin1(lines.first());
+        const auto port=result.lookup.section(':',-1).toUShort();
+        if (!port || result.lookup!="stun:"+result.family.section(':',0,0)+":"+QString::number(port)) return {};
+    }
+    return result;
 }
 
 // A single opt-in listen. Neither querying the name nor receiving an
@@ -169,26 +177,34 @@ public:
     }
     QString family() const { return route.family; }
     QString relay() const { return route.relay; }
+    QString lookup() const { return route.lookup; }
     bool waiting() const { return phase==Waiting; }
     bool pending() const { return phase==Prompt; }
     int seconds() const { return remaining; }
-    bool listen(const QString &reviewed,const QString &relay={}) {
-        if (phase!=Ready || reviewed!=route.family || (!relay.isEmpty() && relay!=route.relay)) return false;
-        // Pin this attempt to the chosen route. A direct invitation can
-        // never use even a configured relay, or vice versa.
-        if (relay.isEmpty()) route.relay.clear();
+    bool listen(const QString &reviewed,const QString &endpoint={}) {
+        if (phase!=Ready || reviewed!=route.family ||
+            (!endpoint.isEmpty() && endpoint!=route.relay && endpoint!=route.lookup)) return false;
+        // Keep only the chosen endpoint for this one invitation.
+        if (endpoint!=route.relay) route.relay.clear();
+        if (endpoint!=route.lookup) route.lookup.clear();
         enter(Waiting,15*60000);
-        if (waiting()) run(route.relay.isEmpty() ? QStringList{"--listen",route.family} :
-                           QStringList{"--listen-relay",route.family,route.relay});
+        if (waiting()) run(arguments(false));
         return waiting();
     }
-    QStringList take(const QString &reviewed,const QString &relay={}) {
-        if (!pending() || reviewed!=route.family || relay!=route.relay) return {};
-        QStringList accepted;
-        if (left()>0) accepted=relay.isEmpty() ? QStringList{"--answer-direct",reviewed} :
-                                               QStringList{"--answer-relay",reviewed,relay};
+    QStringList take(const QString &reviewed,const QString &endpoint={}) {
+        if (!pending() || reviewed!=route.family ||
+            endpoint!=(route.relay.isEmpty() ? route.lookup : route.relay)) return {};
+        const auto accepted=left()>0 ? arguments(true) : QStringList{};
         stop();
         return accepted;
+    }
+private:
+    QStringList arguments(bool answer) const {
+        if (!route.lookup.isEmpty())
+            return {answer ? "--answer-lookup" : "--listen-lookup",route.family,route.lookup};
+        if (!route.relay.isEmpty())
+            return {answer ? "--answer-relay" : "--listen-relay",route.family,route.relay};
+        return {answer ? "--answer-direct" : "--listen",route.family};
     }
 };
 }
