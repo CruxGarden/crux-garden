@@ -1170,6 +1170,14 @@ test('one local chime across desktop and browser, never claimed by a paired phon
   const late = await create();
   now += 15001;
   assert.deepEqual(await web('agenda', packet([late])), quiet);
+  // Re-establishing the correct clock cannot bring that stale notification
+  // back on a different client. A distinct delivery still has its own window.
+  now -= 15000;
+  assert.deepEqual(await native('agenda', packet([late])), quiet);
+  const fresh = await create();
+  now += 15000;
+  assert.deepEqual(await native('agenda', packet([fresh])), { play: true });
+  assert.deepEqual(await web('agenda', packet([fresh])), quiet);
 });
 
 test('desktop and web chime once even when each observes a different reminder at the same instant', async (t) => {

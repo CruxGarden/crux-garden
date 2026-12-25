@@ -227,6 +227,12 @@ C.Popup {
         if (appHandoff.approvedFor(role,client)) appHandoff.installApproved()
         else appHandoff.select(role,client)
         reviewingInstall=false
+        // A last-moment deployment found by the native recheck bypasses
+        // installation. Keep the next OK off Open or Check again.
+        if (status==="ready" || status==="incomplete") {
+            clientStatus.focus=true
+            return
+        }
         focusTV()
     }
     function back() {

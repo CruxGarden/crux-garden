@@ -106,6 +106,13 @@ Item {
             return !installingClient && offer.valid && status==="approved" && role===area && id===client && id===held
         }
         function installApproved() {
+            // AppHandoff checks deployment again just before sending INSTALL.
+            if (manualDeployment===client || incompleteClient===client) {
+                held=""
+                reviewReady=false
+                status=incompleteClient===client ? "incomplete" : "ready"
+                return
+            }
             installs++
             status="installing"
             installingClient=client
@@ -1210,6 +1217,41 @@ Item {
             compare(control("companionOpen").text,"Open "+panel.labels[data.id])
             keyClick(Qt.Key_Select)
             compare(root.launched,data.id)
+        }
+        function test_tvDeploymentAtConfirm_data() {
+            return [{tag:"Jellyfin appeared",area:"films",id:"jellyfin"},
+                    {tag:"Steam appeared",area:"games",id:"steam"},
+                    {tag:"Jellyfin damaged",area:"music",id:"jellyfin",damaged:true},
+                    {tag:"Steam damaged",area:"games",id:"steam",damaged:true}]
+        }
+        function test_tvDeploymentAtConfirm(data) {
+            const session=root.appHandoff
+            session.held=data.id
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("companionInstallConfirm")
+            // The owner installs independently while the TV displays Install.
+            if (data.damaged) session.incompleteClient=data.id
+            else session.manualDeployment=data.id
+            keyClick(Qt.Key_Select)
+            compare(session.status,data.damaged ? "incomplete" : "ready")
+            verify(!panel.reviewingInstall)
+            switchWindows()
+            keyClick(Qt.Key_Select)
+            compare(session.installs,0)
+            compare(session.launches,0)
+            focused("companionStatus")
+            fullyVisible("companionStatus")
+            keyClick(Qt.Key_Down)
+            focused("companionOpen")
+            compare(control("companionOpen").text,data.damaged ? "Check again" : "Open "+panel.labels[data.id])
+            if (!data.damaged) {
+                keyClick(Qt.Key_Select)
+                compare(root.launched,data.id)
+                compare(session.launches,1)
+            }
         }
         function test_tvInstallRevalidate() {
             const session=root.appHandoff

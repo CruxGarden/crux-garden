@@ -15,7 +15,7 @@ const { randomBytes } = require('node:crypto');
 const { tvConnectServer } = require('./tv-connect-server.cjs');
 
 test(
-  'packaged TV owners pair over TLS, restart and answer using only the Home pipe',
+  'packaged TV owners pair over TLS and can redial after both exit mid-call',
   { timeout: 50000 },
   async (t) => {
     const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-owners-')));
@@ -167,6 +167,12 @@ test(
           act('init');
           return read('idle');
         },
+        async powerLoss() {
+          const exit = once(child, 'exit');
+          assert.ok(child.kill('SIGKILL'));
+          await exit;
+          owners.delete(child);
+        },
         async close() {
           const exit = once(child, 'exit');
           child.stdin.end();
@@ -211,7 +217,26 @@ test(
     assert.ok(left.host && !right.host);
     assert.ok(left.profile.token && left.profile.token === right.profile.token);
     assert.ok(!left.profile.pass && !right.profile.pass);
-    for (const tv of [a, b]) {
+    // Neither side can send a hang-up. A normal startup and an explicit
+    // redial must recover without resetting the broker or pairing again.
+    await Promise.all([a.powerLoss(), b.powerLoss()]);
+    const nextA = owner('a'),
+      nextB = owner('b');
+    await Promise.all([nextA.start(), nextB.start()]);
+    nextA.act('call', { id: caller.id });
+    const again = await nextB.read('incoming');
+    assert.equal(again.contactId, guest.id);
+    assert.notEqual(again.inviteId, invite.inviteId);
+    nextB.act('answer', { id: guest.id, inviteId: invite.inviteId });
+    nextB.act('answer', { id: guest.id, inviteId: again.inviteId });
+    const [host, participant] = await Promise.all([
+      nextA.read('launch'),
+      nextB.read('launch'),
+    ]);
+    assert.ok(host.host && !participant.host);
+    assert.notEqual(host.profile.token, left.profile.token);
+    assert.equal(host.profile.token, participant.profile.token);
+    for (const tv of [nextA, nextB]) {
       tv.act('finished', { ok: true });
       await tv.read('idle');
       await tv.close();

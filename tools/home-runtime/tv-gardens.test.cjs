@@ -102,7 +102,7 @@ async function fixture(t) {
   }
   const a = client('a'),
     b = client('b');
-  async function pair(first = a, second = b) {
+  async function pair(first = a, second = b, label = 'Lake House') {
     const a = first,
       b = second;
     const count = a.view.contacts.length;
@@ -122,11 +122,11 @@ async function fixture(t) {
     await a.step();
     assert.equal(a.view.state, 'confirming');
     assert.equal(a.view.contacts.length, count);
-    await b.act('confirm', { name: 'Lake House', avatar: 5, safety });
+    await b.act('confirm', { name: label, avatar: 5, safety });
     await a.step();
     await b.step();
     assert.equal(a.view.contacts.at(-1).name, 'River House');
-    assert.equal(b.view.contacts.at(-1).name, 'Lake House');
+    assert.equal(b.view.contacts.at(-1).name, label);
     assert.doesNotMatch(
       JSON.stringify(requests),
       /River House|Lake House|signingKey|avatar/,
@@ -272,6 +272,37 @@ test('abandoned code, offline recovery, private storage and do not disturb', asy
   assert.equal(requests.length, count);
 });
 
+test('a local name collision cannot confirm or rename a different TV', async (t) => {
+  const { b, client, pair, requests } = await fixture(t);
+  const c = client('c');
+  await pair();
+  await c.act('enable');
+  await c.act('create');
+  await b.act('join', { code: c.view.code });
+  await c.step();
+  await b.step();
+  const safety = b.view.safety;
+  const before = requests.length;
+  await b.act('confirm', { name: '  lake   HOUSE ', avatar: 6, safety });
+  assert.equal(b.view.state, 'verify');
+  assert.equal(b.view.safety, safety);
+  assert.equal(requests.length, before);
+  await b.act('confirm', { name: 'Hill House', avatar: 6, safety });
+  await c.act('confirm', { name: 'Lake House', avatar: 2, safety });
+  await b.step();
+  assert.equal(b.view.contacts.length, 2);
+  const rows = b.view.contacts;
+  const id = rows[1].id;
+  await b.act('rename', { id, name: 'Lake House', avatar: 2 });
+  assert.deepEqual(b.view.contacts, rows);
+  await b.act('rename', { id, name: 'HILL HOUSE', avatar: 4 });
+  assert.equal(b.view.contacts[1].name, 'HILL HOUSE');
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /Hill House|lake   HOUSE|HILL HOUSE/,
+  );
+});
+
 test('editing a saved TV changes only local presentation, even after restart', async (t) => {
   const { a, b, client, pair, requests } = await fixture(t);
   await pair();
@@ -365,7 +396,7 @@ test('silence only one saved TV, including in-flight rings and restarts, while o
   const { a, b, pair, client, requests, send, settle } = await fixture(t);
   const c = client('c');
   await pair();
-  await pair(c, b);
+  await pair(c, b, 'Hill House');
   const [one, two] = b.view.contacts;
   await a.act('call', { id: a.view.contacts[0].id });
   const gate = Promise.withResolvers();
@@ -425,7 +456,7 @@ test('a stale ring cannot hide a second household that is calling', async (t) =>
   const { a, b, client, pair, send } = await fixture(t);
   const c = client('c');
   await pair();
-  await pair(c, b);
+  await pair(c, b, 'Hill House');
   const [one, two] = b.view.contacts;
   await a.act('call', { id: a.view.contacts[0].id });
   await b.step();
@@ -441,4 +472,92 @@ test('a stale ring cannot hide a second household that is calling', async (t) =>
   assert.equal(b.view.contactId, two.id);
   assert.equal(b.views.filter((v) => v.state === 'incoming').length, 2);
   assert.equal(b.launches.length, 0);
+});
+
+test('after both TVs go offline mid-call, a restart and redial clear only the old room', async (t) => {
+  const { a, b, client, pair, send, settle, grants, requests } =
+    await fixture(t);
+  await pair();
+  const id = a.view.contacts[0].id;
+  for (const tv of [a, b]) await tv.act('relay', { value: true });
+  await a.act('call', { id });
+  await b.step();
+  await b.act('answer', { id: b.view.contactId, inviteId: b.view.inviteId });
+  await a.step();
+  assert.equal(fs.readdirSync(grants).length, 2);
+  const oldRoom = a.launches[0].profile.token;
+  for (const tv of [a, b]) {
+    tv.request = async () => {
+      throw Error('network lost');
+    };
+    tv.close();
+  }
+  await settle();
+  const caller = client('a');
+  const guest = client('b');
+  // Redial before the next idle poll. Relay consent has changed.
+  await caller.act('relay', { value: false });
+  await caller.act('call', { id });
+  assert.equal(caller.view.state, 'calling');
+  assert.equal(fs.readdirSync(grants).length, 0);
+  const oldEnd = requests.find((r) => r.action === 'end');
+  assert.ok(oldEnd);
+  assert.ok(!JSON.stringify(caller.views).includes(oldEnd.id));
+  await guest.step();
+  assert.equal(guest.view.state, 'incoming');
+  assert.equal(guest.launches.length, 0);
+  await guest.act('answer', {
+    id: guest.view.contactId,
+    inviteId: guest.view.inviteId,
+  });
+  await caller.step();
+  await send(oldEnd);
+  assert.equal(caller.view.state, 'active');
+  assert.notEqual(caller.launches[0].profile.token, oldRoom);
+  assert.equal(
+    caller.launches[0].profile.token,
+    guest.launches[0].profile.token,
+  );
+  assert.equal(caller.launches[0].profile.pass, undefined);
+  assert.equal(guest.launches[0].profile.pass, undefined);
+});
+
+test('interrupted TV cleanup respects silence and a cancelled redial', async (t) => {
+  const { a, b, client, pair, requests, send, settle } = await fixture(t);
+  await pair();
+  const id = a.view.contacts[0].id;
+  await a.act('call', { id });
+  await b.step();
+  await b.act('answer', { id: b.view.contactId, inviteId: b.view.inviteId });
+  await a.step();
+  a.request = async () => {
+    throw Error('offline');
+  };
+  await a.act('finished', { ok: true });
+  await settle();
+  await a.act('silence', { id, value: true });
+  a.close();
+  const tv = client('a');
+  const before = requests.length;
+  assert.equal(tv.view.contacts[0].silenced, true);
+  await tv.act('availability', { value: false });
+  assert.equal(requests.length, before);
+  let unblock;
+  const barrier = new Promise((resolve) => {
+    unblock = resolve;
+  });
+  tv.request = async (body) => {
+    assert.equal(body.action, 'end');
+    await barrier;
+    return send(body);
+  };
+  const redial = tv.act('call', { id });
+  assert.equal(tv.view.contactId, id);
+  await tv.act('cancel');
+  unblock();
+  await redial;
+  assert.equal(tv.view.state, 'idle');
+  assert.equal(requests.length, before + 1);
+  assert.equal(requests.at(-1).action, 'end');
+  assert.equal(tv.launches.length, 0);
 });

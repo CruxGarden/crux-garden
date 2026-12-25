@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Call again after a power cut](apps/home-desktop/README.md#pair-with-the-remote).** Saved TVs recover from a simultaneous restart and require a fresh answer. The remote distinguishes households that share a name. Repeated OK stays on the installation result. Expired chimes remain silent after the clock moves backward. Tested with isolated owners only. Physical remotes, household networks and OS notification delivery after quit remain open.
+
 **December 25 · Living room controls.** [Visit family](apps/home-desktop/README.md#pair-with-the-remote) can silence one saved TV without affecting the others. An old ring no longer hides another household. Timer confirmation retries reject a conflicting duration. The install approval message fits a shorter screen. Hardware verification is still open.
 
 **December 25 · [Plasma listening room](docs/projects/home/design/README.md#listen-to-the-studies).** Six fully synthesized stereo mixes are ready for review. The live experiment has eight adjustable layers, effects, stereo width and time transitions. Home integration follows listening tests.
@@ -1986,6 +1988,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Saved TV recovery.** Reproduced an orphaned room blocking a return call after both owners lost connectivity. An eligible poll or a deliberate redial retires the old room by ID. Verified [new rooms and relay cleanup](tools/home-runtime/tv-gardens.test.cjs), including cancellation while waiting for cleanup. The [paired owner test](tools/home-runtime/tv-installed.test.cjs) uses two processes behind local TLS. The paired TV service still needs a private operator. This does not provision groups, a relay or a public service.
 
 **December 25 · Incoming preferences.** Select a saved TV to silence or restore only its calls. [Home](apps/home-desktop/garden-view/tv-gardens.cjs) keeps preferences local, omits silenced relationships from incoming checks and stops polling when all are silenced. A late reply cannot override the change. A missed hangup no longer hides the next household behind an already seen invitation. Tested with [three isolated owners](tools/home-runtime/tv-gardens.test.cjs).
 

@@ -206,8 +206,28 @@ C.Popup {
         // Hold focus while typing or when the service repeats an unchanged view.
         readonly property string rows:JSON.stringify(cardView?.choices || [])
         readonly property var choices:JSON.parse(rows || '[]')
+        // An updated suggestion or a newly conflicting label can remove the
+        // focused Save button. Keep the remote on the explanation instead.
+        onRowsChanged:if (panel.visible && primary && (screen==="label" || screen==="names")) panel.reset()
         function digits(s) { return s.slice(0,4)+" "+s.slice(4) }
-        function who(person) { return person ? person.name : "Saved TV" }
+        function labelKey(name) { return name.trim().replace(/\s+/g," ").toLowerCase() }
+        function taken(name) {
+            const key=labelKey(name)
+            return contacts.some(p=>(!editSource || p.id!==selected) && labelKey(p.name)===key)
+        }
+        function suggestion(base) {
+            let name=base
+            for (let i=2;taken(name);++i) name=base+" "+i
+            return name
+        }
+        function who(person) {
+            if (!person) return "Saved TV"
+            // Older local profiles can have identical labels. Keep both
+            // visible and distinguish the same TV on the incoming screen.
+            const key=labelKey(person.name)
+            const same=contacts.filter(p=>labelKey(p.name)===key)
+            return same.length<2 ? person.name : person.name+" (TV "+(same.findIndex(p=>p.id===person.id)+1)+")"
+        }
         function content() {
             function card(title,hint,choices=[],code="") { return {title,hint,choices,code} }
             const back=["Back","Back"]
@@ -247,20 +267,26 @@ C.Popup {
                 safety ? [cancel,["Match","Digits match"]] : [cancel],safety ? digits(safety) : "")
             case "label": {
                 const fields=[["Name",aliasName || "Choose a name"],["Portrait",portraits[avatar],avatar]]
+                if (taken(aliasName)) return card("Choose another name",
+                    "A saved TV already uses this name. Choose a different one.",
+                    [fields[0],editSource ? back : cancel])
                 if (editSource && contact) {
-                    if (aliasName!==current || avatar!==contact.avatar) fields.push(["Rename","Save changes"])
+                    if (aliasName!==contact.name || avatar!==contact.avatar) fields.push(["Rename","Save changes"])
                     return card("Edit saved TV","The name and portrait change only on this TV.",fields.concat([back]))
                 }
                 return card("Save this TV","Choose a name and picture for the other TV. They stay here. Anyone using this TV can call it.",
                     fields.concat([["Confirm","Save TV"],cancel]))
             }
             case "names": {
-                const names=["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,v])
+                const names=["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,suggestion(v)])
                 if (editSource) names.unshift(["Correct","Edit current name"])
                 return card("Choose a name","For this TV only.",names.concat([["Custom","Type a name"],back]))
             }
-            case "name":return card("Type a name","Up to 32 characters.",
-                typed.trim() ? [["UseName","Use name"],back] : [back])
+            case "name": {
+                const used=taken(typed)
+                return card("Type a name",used ? "A saved TV already uses this name. Keep typing or choose another." :
+                    "Up to 32 characters.",typed.trim() && !used ? [["UseName","Use name"],back] : [back])
+            }
             case "portraits":return card("Choose a portrait","For this TV only.",
                 portraits.map((v,i)=>["Avatar"+i,v,i]).concat([back]))
             case "confirming":return card("Waiting for confirmation","The other TV must confirm too.",[cancel])
@@ -356,8 +382,7 @@ C.Popup {
             else if (key==="Enter") { typed=""; navigate("enter") }
             else if (key==="Join" && /^[0-9]{8}$/.test(typed)) send("join",{code:typed})
             else if (key==="Match" && safety) {
-                aliasName="Family"
-                for (let i=2;contacts.some(person=>who(person)===aliasName);++i) aliasName="Family "+i
+                aliasName=suggestion("Family")
                 compared=safety
                 navigate("label")
             } else if (key==="Name") navigate("names")

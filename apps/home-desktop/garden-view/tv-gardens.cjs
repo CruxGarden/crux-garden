@@ -29,6 +29,13 @@ const labelOk = (value) =>
   value.length <= 32 &&
   !!value.trim() &&
   !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value);
+// Match the remote's local name check. Never rely on a portrait to tell
+// callers apart. Leave the verified invitation open for a corrected choice.
+const labelKey = (name) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+function labelTaken(contacts, name, editing) {
+  const key = labelKey(name);
+  return contacts.some((c) => c !== editing && labelKey(c.name) === key);
+}
 const portraitOk = (n) => Number.isInteger(n) && n >= 0 && n < 8;
 const nonce = () => randomBytes(32).toString('base64url');
 const jwk = (obj) => ({
@@ -121,6 +128,7 @@ function settings(home, profile) {
             hex(c.peerKey) &&
             c.key !== c.peerKey &&
             chars(c.ticket, 86) &&
+            (c.room === undefined || chars(c.room, 43)) &&
             Number.isSafeInteger(c.last) &&
             c.last >= 0 &&
             publicHex(createPublicKey(privateKey(c))) === c.key,
@@ -246,17 +254,36 @@ function tvGardens(
     clearTimeout(timer);
     return ++revision;
   }
+  // A picked-up room can stay busy for four hours if both TVs lose power.
+  // Keep just its opaque id beside the existing private ticket until the
+  // broker acknowledges end. Never persist media permission or a room token.
+  const ending = new Map();
+  function endRoom(item, id) {
+    const previous = ending.get(item.id);
+    if (previous?.id === id) return previous.done;
+    const done = transport({ action: 'end', ticket: item.ticket, id })
+      .then(() => {
+        if (closed) return;
+        const current = data.contacts.find((c) => c.id === item.id);
+        if (current?.room !== id) return;
+        save({
+          contacts: data.contacts.map((c) =>
+            c === current ? { ...c, room: undefined } : c,
+          ),
+        });
+      })
+      .finally(() => {
+        if (ending.get(item.id)?.id === id) ending.delete(item.id);
+      });
+    ending.set(item.id, { id, done });
+    return done;
+  }
   function release() {
     if (pending?.secret)
       void transport({ action: 'cancel', secret: pending.secret }).catch(
         () => {},
       );
-    if (call?.id)
-      void transport({
-        action: 'end',
-        ticket: call.item.ticket,
-        id: call.id,
-      }).catch(() => {});
+    if (call?.id) void endRoom(call.item, call.id).catch(() => {});
     pending = call = undefined;
   }
   function finish(reason = '') {
@@ -309,6 +336,10 @@ function tvGardens(
     // The broker returns an index into this exact request. Never send the
     // ticket of a silenced contact or resolve that index in the full list.
     const eligible = data.contacts.filter((c) => !c.silenced);
+    // Retry one interrupted hang-up alongside a normal poll, without
+    // contacting silenced households or delaying another incoming call.
+    const stale = eligible.find((c) => c.room);
+    if (stale) void endRoom(stale, stale.room).catch(() => {});
     // The broker reports only the first pending caller. After an invalid or
     // already seen ring, start with the next TV on the next scheduled poll.
     const offset = eligible.findIndex((c) => c.id === pollAfter) + 1;
@@ -345,7 +376,9 @@ function tvGardens(
     // Record before surfacing, including across restarts. Never ring twice.
     save({
       contacts: data.contacts.map((c) =>
-        c === item ? { ...c, last: response.stamp } : c,
+        c.id === item.id
+          ? { ...c, last: response.stamp, room: response.id }
+          : c,
       ),
     });
     call = {
@@ -433,6 +466,13 @@ function tvGardens(
     wait(500, pair);
   }
   async function ring(at, item) {
+    call = { item, host: true, relay: data.relay };
+    publish('calling');
+    // A manual call may arrive before the first poll after a restart.
+    if (item.room) {
+      await endRoom(item, item.room);
+      if (at !== revision) return;
+    }
     const body = {
       action: 'ring',
       ticket: item.ticket,
@@ -445,13 +485,17 @@ function tvGardens(
       ringText(item.key, item.peerKey, body),
       privateKey(item),
     ).toString('base64url');
-    call = { item, host: true, relay: data.relay, until: now() + 60000 };
-    publish('calling');
+    call.until = now() + 60000;
     const result = await transport(body);
     check(chars(result.id, 43) && result.state === 'ringing');
     if (at !== revision)
       return transport({ action: 'end', ticket: item.ticket, id: result.id });
     call.id = result.id;
+    save({
+      contacts: data.contacts.map((c) =>
+        c.id === item.id ? { ...c, room: result.id } : c,
+      ),
+    });
     online = true;
     wait(1200, status);
   }
@@ -541,6 +585,13 @@ function tvGardens(
           listen();
         }, advance());
       if (
+        op === 'rename' &&
+        item &&
+        labelOk(req.name) &&
+        labelTaken(data.contacts, req.name, item)
+      )
+        return publish();
+      if (
         item &&
         ((op === 'rename' && labelOk(req.name) && portraitOk(req.avatar)) ||
           (op === 'silence' && typeof req.value === 'boolean'))
@@ -589,6 +640,7 @@ function tvGardens(
       labelOk(req.name) &&
       portraitOk(req.avatar)
     ) {
+      if (labelTaken(data.contacts, req.name)) return publish();
       pending.name = req.name.trim();
       pending.avatar = req.avatar;
       publish('confirming');

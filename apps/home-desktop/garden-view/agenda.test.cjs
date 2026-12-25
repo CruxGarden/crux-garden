@@ -584,6 +584,41 @@ test('a due reminder keeps its chime claim when the clock moves back', async () 
   assert.deepEqual(await quitDeadlines(friday - 1), []);
 });
 
+test('an expired alert cannot become fresh again when the clock is corrected', async () => {
+  // A muted window or a paired phone may be the first to see the stale
+  // reminder. Neither needs to request playback.
+  for (const op of ['tick', 'dueCount', 'chime']) {
+    let correct = false;
+    const { run, at, quitDeadlines } = fixture(() => {
+      if (correct) at(friday + 500);
+    });
+    const { items: [item] } = await run(reminder);
+    const claim = { op: 'chime', deadlines: [{ id: item.id, at: friday }] };
+    at(friday);
+    await run(tick);
+    at(friday + 15001);
+    correct = true;
+    const response = await run(op === 'chime' ? claim : { op });
+    correct = false;
+    if (op === 'chime') assert.deepEqual(response, { play: false });
+    // A quit requested before delivery cannot hand a stale alert to the OS.
+    assert.deepEqual(await quitDeadlines(friday - 1), [], op);
+    assert.deepEqual(await run(claim), { play: false }, op);
+    const { due: [due] } = await run(list);
+    assert.equal(due.id, item.id);
+    // A real snooze of the same reminder is a fresh delivery.
+    await run({
+      op: 'snooze', id: due.id, occurrence: due.occurrence,
+      revision: due.revision, seconds: 1,
+    });
+    at(friday + 1500);
+    await run(tick);
+    const fresh = { op: 'chime', deadlines: [{ id: item.id, at: friday + 1500 }] };
+    assert.deepEqual(await run(fresh), { play: true }, op);
+    assert.deepEqual(await run(fresh), { play: false }, op);
+  }
+});
+
 test('quit omits a pending save for an instant already played before a clock rollback', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);

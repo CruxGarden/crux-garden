@@ -358,6 +358,8 @@ The invitation and reply contain session descriptions, including connectivity in
 
 ## Data and controls
 
+**December 25 · End interrupted calls.** The private owner retains the opaque call ID beside its contact ticket until the broker acknowledges hangup. No saved room token, microphone or camera approval is needed for cleanup. The next eligible incoming check can retry one hangup, or an explicit redial can wait for the old ID to close. The broker matches the ID before releasing the room and relay grants. A delayed reply cannot clear a newer ID or undo a local contact edit. The [packaged owner test](../../tools/home-runtime/tv-installed.test.cjs) stops both processes without a graceful exit and checks a new invitation on restart.
+
 **December 23 · [Sending an original from Files](../../apps/home-desktop/garden-view/visit-files.cjs).** Only the personal owner browser can ask the loopback service for a page of local folder and file choices or one reviewed original. Recheck the Files revision, ID, title, byte count, visible membership and content head before replying. Reject folders, note bodies, versions, Trash and path arguments. The inline read path is limited to 16 MiB. Larger originals use the streaming path above. Mark replies private to the current request with no caching. A changed revision requires a new review. Cancelling or leaving discards a delayed result.
 
 **Offer file** lets the browser prepare a copy and send its name, size and a temporary transfer ID over the existing visit. Send bytes only after acceptance. Keep the selection, search terms, path, local IDs and owner credentials off the peer channel. The TV client, phone grants and group call trial receive no new permissions.

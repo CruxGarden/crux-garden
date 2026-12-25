@@ -54,6 +54,10 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 #### Pair with the remote
 
+Give each household a different local name so you know who is calling. If a name is already taken, choose a numbered suggestion or type another name. You can keep the invitation open while correcting it.
+
+If both TVs lose power during a call, open the saved contact and choose **Call** again. Home clears the interrupted call. The other TV must answer the new invitation. You can still cancel before the call goes out.
+
 This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv-introductions) running. The operator sets it up once. Nobody at home needs a server address, a USB file or a keyboard. You still need a private way to share a short code and check that you are talking to the right person.
 
 1. On each TV, open **Apps → Visit family → Connect TVs**. Review the service and choose **Enable and continue**. If already enabled, choose **Pair a TV**.
@@ -1297,6 +1301,8 @@ This is branch work. The current team downloads predate these controls.
 - With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. Only Guide also works when a supported TV client has focus.
 
 #### From the couch
+
+If the app finishes installing while you are reviewing the request, Home shows the result. Press Down to choose **Open** or **Check again**, then OK. Pressing OK again on the result alone does nothing.
 
 If a game launcher needs repair, check again after the repair and scan for games. Home looks for the same game by ID. If it’s gone, select another game before pressing OK.
 
