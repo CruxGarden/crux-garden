@@ -1,0 +1,130 @@
+"""TV owner setup, using temporary files and synthetic credentials only."""
+
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('family_profile', HERE / 'family_profile.py')
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+parse_profile = module.parse_profile
+
+MEETING = {'origin': 'https://meet.example:8443', 'token': 'a' * 43}
+NOW = 1704067200
+RELAY = {'format': 'crux-family-relay-1', 'address': 'turns:relay.example:5349',
+         'user': 'a' * 32, 'credential': 'b' * 64, 'expires': NOW + 60}
+
+
+def encode(value):
+    return json.dumps(value).encode()
+
+
+class FamilyProfile(unittest.TestCase):
+    def reject(self, kind, data):
+        with self.assertRaises(ValueError) as failure:
+            parse_profile(kind, data)
+        self.assertEqual(str(failure.exception), 'Invalid TV family profile.')
+        self.assertIsNone(failure.exception.__context__)
+
+    def test_meeting(self):
+        for origin in ('https://meet.example', 'https://192.0.2.3:1', 'https://server:65535'):
+            data = dict(MEETING, origin=origin, token='A0-_' * 32)
+            self.assertEqual(parse_profile('meeting', encode(data))[1], origin)
+        data = dict(MEETING, discovery='stun:meet.example:3478')
+        canonical, label = parse_profile('meeting', encode(data))
+        self.assertEqual(label, 'https://meet.example:8443 stun:meet.example:3478')
+        self.assertEqual(json.loads(canonical), data)
+        self.assertEqual(parse_profile('meeting', canonical), (canonical, label))
+        self.assertEqual(parse_profile('meeting', encode(data).ljust(4096)), (canonical, label))
+
+    def test_reject_ambiguous_or_unexpected_input(self):
+        encoded = encode(MEETING)
+        for data in (b'', None, encoded.decode(), b'\xff', b'[]', b'null', b'7',
+                     b'[' * 1800 + b']' * 1800, b'{"private":NaN}', encoded.ljust(4097),
+                     b'{"token":"secret",' + encoded[1:], b'{"\\u0074oken":"secret",' + encoded[1:],
+                     encoded + encoded, encoded + b'\x00', encode(dict(MEETING, extra=True))):
+            self.reject('meeting', data)
+        self.reject('unknown', encoded)
+        self.reject('relay', encoded)
+        self.reject('meeting', encode(RELAY))
+
+    def test_no_implicit_origin_changes_or_unsafe_summary(self):
+        for origin in ('http://meet.example', 'https://User@example', 'https://Example.org',
+                       'https://meet.example/', 'https://meet.example:443', 'https://host:0',
+                       'https://host:0080', 'https://host:65536', 'https://a.b#fragment',
+                       'https://host?query', 'https://h%6fst', 'https://ecł.example', 'https://-x.org',
+                       'https://a..b', 'https://x-.org', 'https://host.', 'https://' + 'a' * 64,
+                       'https://' + 'a.' * 127 + 'b', 'https://meet.example\r\n', 'https://\x1b[2J',
+                       'https://' + MEETING['token'] + '.example', None, [], 0):
+            self.reject('meeting', encode(dict(MEETING, origin=origin)))
+        for ip in ('127.1', '127.0.0.01', '127.0.0.256', '2130706433', '017700000001',
+                   '0x7f000001', '0x7f.0.0.1', '1.2.3.4.5', '[::1]'):
+            self.reject('meeting', encode(dict(MEETING, origin='https://' + ip)))
+        for token in ('a' * 42, 'a' * 129, 'a' * 43 + '=', 'a' * 43 + '\n', 42, None):
+            self.reject('meeting', encode(dict(MEETING, token=token)))
+        for discovery in ('stun:other.example:3478', 'stun:meet.example:0', 'stun:meet.example:1\n',
+                          'stun:meet.example:65536', 'stun:meet.example:01', 'turns:meet.example:3478',
+                          'stun:meet.example', '', [], None):
+            self.reject('meeting', encode(dict(MEETING, discovery=discovery)))
+
+    @patch('time.time', return_value=NOW)
+    def test_relay(self, _):
+        canonical, label = parse_profile('relay', encode(RELAY))
+        self.assertEqual(label, 'turns:relay.example:5349 expires 2024-01-01T00:01:00Z')
+        self.assertEqual(json.loads(canonical), RELAY)
+        self.assertEqual(parse_profile('relay', canonical), (canonical, label))
+        for expires in (NOW + 1, NOW + 90 * 86400):
+            parse_profile('relay', encode(dict(RELAY, expires=expires)))
+
+    @patch('time.time', return_value=NOW)
+    def test_refuse_stale_pass_and_unsupported_relay(self, _):
+        for field, invalid in {
+            'expires': [NOW, NOW - 1, NOW + 90 * 86400 + 1, str(NOW + 1), NOW + 1.2, True],
+            'credential': [None, 'b' * 63, 'c' * 65, 'A' * 64, 'd' * 64 + '\n'],
+            'user': [0, 'a' * 31, 'a' * 33, 'g' * 32],
+            'format': ['other'],
+            'extra': [True],
+            'address': ['turn:127.0.0.1:3478?transport=tcp', 'turns:relay:5349', 'turns:127.0.0.1:5349',
+                        'turns:relay.example:0', 'turns:relay.example:65536', 'turns:relay.example:03478',
+                        'turns:relay.example:3478\n', 'turns:user@relay.example:3478',
+                        'turns:' + RELAY['user'] + '.example:3478', None],
+        }.items():
+            for value in invalid:
+                self.reject('relay', encode(dict(RELAY, **{field: value})))
+        self.reject('relay', b'{"credential":"secret",' + encode(RELAY)[1:])
+
+    @unittest.skipUnless(shutil.which('node'), 'requires the Node operator tools')
+    def test_generated_owner_files(self):
+        tools = HERE.parents[2] / 'tools' / 'home-runtime'
+        if not (tools / 'visit-meeting.cjs').is_file():
+            self.skipTest('The device-only source kit excludes operator tools')
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch).resolve()
+            meeting = path / 'meeting.json'
+            relay = path / 'relay.json'
+            for args in (
+                [tools / 'visit-meeting.cjs', '--create', meeting, MEETING['origin']],
+                [tools / 'family-pass.cjs', 'issue-family', path / 'grants', RELAY['address'], relay],
+            ):
+                subprocess.run(['node', *args], cwd=path, check=True, timeout=10, capture_output=True)
+            for kind, file in [('meeting', meeting), ('relay', relay)]:
+                data = file.read_bytes()
+                canonical, label = parse_profile(kind, data)
+                self.assertTrue(json.loads(canonical) == json.loads(data))
+                self.assertTrue(label.isascii() and label.isprintable())
+                if kind == 'meeting':
+                    self.assertEqual(label, MEETING['origin'])
+                else:
+                    self.assertRegex(label, r'^turns:relay\.example:5349 expires [0-9T:-]+Z$')
+            self.reject('relay', next((path / 'grants').glob('*.json')).read_bytes())
+
+
+if __name__ == '__main__':
+    unittest.main()

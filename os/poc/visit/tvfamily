@@ -1,0 +1,170 @@
+#!/usr/bin/python3 -I
+"""Local TV owner setup. The shared Home session never runs this command."""
+import os
+import pwd
+import select
+import subprocess
+import sys
+import termios
+import textwrap
+
+# Fixed installed modules only. No helpers or executable paths from the USB.
+if __name__ == '__main__':
+    sys.path.insert(0, '/usr/libexec/crux-home')
+from family_profile import parse_profile
+from family_store import Store
+
+
+ACTIONS = {'1': ('save', 'meeting'), '2': ('save', 'relay'), '3': ('status', None),
+           '4': ('remove', 'relay'), '5': ('remove', 'meeting')}
+FILES = {'meeting': 'family.json', 'relay': 'relay.json'}
+LABELS = {'meeting': 'Family server', 'relay': 'Relay pass'}
+
+
+class Cancelled(Exception):
+    pass
+
+
+def ask(tty, lines, prompt):
+    """Only a fresh decision on the foreground terminal. Never read it from the profile."""
+    def check():
+        if os.tcgetpgrp(tty) != os.getpgrp():
+            raise Cancelled()
+        return os.get_terminal_size(tty)
+
+    size = check()
+    if size.columns < 40:
+        raise Cancelled()
+    rows = [row for line in lines for row in textwrap.wrap(line, size.columns - 1,
+                                                           break_on_hyphens=False)]
+    if len(rows) + 3 > size.lines:
+        raise Cancelled()
+    os.write(tty, ('\n' + '\n'.join(rows) + '\n').encode('ascii'))
+    termios.tcflush(tty, termios.TCIFLUSH)
+    os.write(tty, prompt.encode('ascii'))
+    if not select.select([tty], [], [], 90)[0] or check() != size:
+        raise Cancelled()
+    answer = os.read(tty, 32)
+    if not answer.endswith(b'\n') or check() != size:
+        raise Cancelled()
+    return answer[:-1].decode('ascii')
+
+
+def describe(kind, data):
+    if data is None:
+        return 'not configured'
+    try:
+        return parse_profile(kind, data)[1]
+    except ValueError:
+        return 'unusable or expired'
+
+
+def review(choice, data, tty):
+    action, kind = ACTIONS[choice]
+    if (action == 'save') != bool(data):
+        raise ValueError()
+    with Store() as store:
+        meeting = store.read('meeting')
+        relay = store.read('relay')
+        if action == 'status':
+            print('Family server:', describe('meeting', meeting))
+            print('Relay pass:', describe('relay', relay))
+            return
+        previous = meeting if kind == 'meeting' else relay
+        lines = [LABELS[kind] + ' on this TV', 'Current: ' + describe(kind, previous)]
+        if action == 'save':
+            proposed, summary = parse_profile(kind, data)
+            if proposed == previous:
+                print('Already configured. Nothing changed.')
+                return
+            if kind == 'relay':
+                if meeting is None:
+                    print('Set up the family server first.')
+                    return
+                lines.append('Family server: ' + parse_profile('meeting', meeting)[1])
+            lines.extend(['New: ' + summary,
+                          'Check the address with your family. Anyone at this TV can use this setup.',
+                          'The server sees connection details. The relay carries calls only when chosen.'])
+        elif previous is None:
+            print('Already removed.')
+            return
+        else:
+            lines.append('Remove for future visits. End any open visit on the TV separately.')
+        if kind == 'meeting' and relay is not None:
+            print('Remove the old relay pass before changing the family server.')
+            return
+        word = action.upper()
+        if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
+            raise Cancelled()
+        if action == 'save':
+            # A pass can expire during review. Recheck before installing.
+            parse_profile(kind, proposed)
+            store.replace(kind, proposed, previous, other=meeting if kind == "relay" else None)
+        else:
+            store.remove(kind, previous, other=meeting if kind == "relay" else None)
+    print('Saved.' if action == 'save' else 'Removed.',
+          'Stop waiting and reopen Visit family on the TV.')
+
+
+def menu(tty):
+    choice = ask(tty, [
+        'Family calls on this TV',
+        'Use a trusted USB drive with one FAT or exFAT partition. Close it in Home first.',
+        '1  Set up family server from family.json',
+        '2  Set up optional relay from relay.json',
+        '3  Show current setup',
+        '4  Remove relay pass',
+        '5  Remove family server',
+    ], 'Choose a number or Enter to cancel: ')
+    if choice not in ACTIONS:
+        raise Cancelled()
+    action, kind = ACTIONS[choice]
+    profile = b''
+    if action == 'save':
+        from family_usb import read_profile
+        try:
+            profile = read_profile(kind)
+            parse_profile(kind, profile)
+        except Exception:
+            print('Could not load', FILES[kind] + '. Check the drive, file and expiry. No change made.')
+            return 1
+    # The signed-in user has already unmounted the drive. Send only the
+    # selected data over a pipe, never on the command line or in a temp file.
+    return subprocess.run(['/usr/bin/sudo', '-k', '--', '/usr/bin/tvfamily', '--review', choice],
+                          input=profile, check=False).returncode
+
+
+def main(args):
+    os.chdir('/')
+    os.umask(0o077)
+    root = os.geteuid() == 0
+    uid = int(os.environ.get('SUDO_UID', '0')) if root else os.geteuid()
+    if (uid <= 0 or uid == pwd.getpwnam('greetd').pw_uid or
+            not os.isatty(1) or not os.isatty(2) or os.ttyname(1) != os.ttyname(2)):
+        raise ValueError()
+    if not root:
+        if args or not all(os.path.samefile(fd, '/dev/tty2') for fd in range(3)):
+            raise ValueError()
+    elif (len(args) != 2 or args[0] != '--review' or args[1] not in ACTIONS
+          or os.isatty(0)):
+        raise ValueError()
+    os.environ.clear()
+    os.environ.update(PATH='/usr/bin:/bin', LANG='C.UTF-8')
+    tty = os.open('/dev/tty', os.O_RDWR | os.O_CLOEXEC)
+    try:
+        if not root:
+            return menu(tty)
+        review(args[1], sys.stdin.buffer.read(4097), tty)
+        return 0
+    finally:
+        os.close(tty)
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Cancelled, KeyboardInterrupt):
+        sys.exit('Cancelled. Check the current setup before retrying.')
+    except Exception:
+        sys.exit('Setup unavailable. Sign in as the administrator on Ctrl+Alt+F2 and run tvfamily. '
+                 'Check file permissions and any other setup in progress.')

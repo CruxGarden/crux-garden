@@ -157,6 +157,13 @@ class ProfileTests(unittest.TestCase):
         approval = tools / 'crux-approve-client'
         approval.write_bytes((HERE / 'approve-client').read_bytes())
         approval.chmod(0o755)
+        family = tools / 'tvfamily'
+        family.write_bytes((HERE / 'visit/tvfamily').read_bytes())
+        family.chmod(0o755)
+        for name in ('family_store.py', 'family_profile.py', 'family_usb.py'):
+            path = app / name
+            path.write_bytes((HERE / 'visit' / name).read_bytes())
+            path.chmod(0o644)
         for name in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
             path = tools / name
             path.write_text('fixture')
@@ -164,7 +171,8 @@ class ProfileTests(unittest.TestCase):
         probe.check_console(usr, owner)
         with self.assertRaises(ValueError):
             probe.check_console(usr, owner + 1)
-        for target, mode in ((approval, 0o775), (approval, 0o644), (shortcut, 0o666), (tools / 'cage', 0o644), (app / 'session', 0o644),
+        for target, mode in ((family, 0o4755), (family, 0o644), (app / 'family_usb.py', 0o666),
+                             (approval, 0o775), (approval, 0o644), (shortcut, 0o666), (tools / 'cage', 0o644), (app / 'session', 0o644),
                              (app / 'bluetooth.py', 0o664), (app / 'wifi.py', 0o664), (app / 'usb.py', 0o666)):
             old = target.stat().st_mode
             target.chmod(mode)

@@ -367,6 +367,20 @@ for (const routeName of routes)
         await press(a, 'Invite the other TV');
       } else if (!family) {
         await shot(a, 'start');
+        await press(b, 'Set up another home');
+        await b.getByText('tvfamily', { exact: true }).waitFor();
+        assert.equal(await b.locator(':focus').innerText(), 'Return Home');
+        assert.equal(
+          await b
+            .locator('dialog')
+            .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+          true,
+        );
+        await shot(b, 'family-setup');
+        await press(b, 'Back to calls');
+        assert.deepEqual(await b.evaluate(() => requests), []);
+        assert.equal(await b.evaluate(() => !!window.pc), false);
+        assert.equal(traffic, 0);
         await press(a, 'Host a visit');
         const code = (await a.getByLabel('Join code').innerText()).replace(
           ' ',

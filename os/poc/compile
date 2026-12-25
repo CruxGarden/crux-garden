@@ -37,5 +37,9 @@ install -Dm644 os/poc/usb.py "$PWD/payload/usr/libexec/crux-home/usb.py"
 install -Dm644 os/poc/wifi.py "$PWD/payload/usr/libexec/crux-home/wifi.py"
 install -Dm644 os/poc/bluetooth.py "$PWD/payload/usr/libexec/crux-home/bluetooth.py"
 install -Dm755 os/poc/approve-client "$PWD/payload/usr/bin/crux-approve-client"
+install -Dm755 os/poc/visit/tvfamily "$PWD/payload/usr/bin/tvfamily"
+for module in family_profile family_store family_usb; do
+  install -Dm644 "os/poc/visit/$module.py" "$PWD/payload/usr/libexec/crux-home/$module.py"
+done
 install -Dm644 os/poc/tv-setup.sh "$PWD/payload/etc/profile.d/crux-tv.sh"
 os/poc/update/install "$PWD/payload"

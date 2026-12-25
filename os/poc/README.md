@@ -6,6 +6,10 @@ A Fedora 44 bootc experiment for OS-13. For tagged public previews see [OS relea
 
 The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DEVICE=ON`. Both distribution paths use the same entry point, 960 × 540 scaled composition, Plasma plugin, forest, Gyro, weather and synthesized sound. The device session starts fullscreen with audio muted. Press M for sound. F8 toggles performance stats. F12 or Q opens the system menu. See the [interactive demo controls](../../experiments/plasma-daylight/README.md#try-the-demo). The encounter is scripted.
 
+## Set up calls between TVs
+
+Use [Call from TV](../../apps/home-desktop/README.md#call-from-tv) on the same network with just the remotes. For different networks, the owner can [import the family server settings and an optional relay pass from USB](visit/README.md#set-up-a-tv-from-usb). This requires a keyboard once per TV and a private meeting service for the pair.
+
 ## Pair a controller
 
 On an OS build with **Bluetooth** in Settings, use a remote, keyboard or USB controller for setup.

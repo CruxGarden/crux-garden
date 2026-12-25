@@ -18,6 +18,7 @@ type Screen =
         | 'start'
         | 'enter'
         | 'family'
+        | 'setup'
         | 'ringing'
         | 'invited'
         | 'connecting'
@@ -525,12 +526,34 @@ function TVCall() {
               <button onClick={() => show({ state: 'enter' })}>
                 Join a visit
               </button>
-              {options && (
-                <button onClick={() => show({ state: 'family' })}>
-                  Another home
-                </button>
-              )}
+              <button
+                onClick={() => show({ state: options ? 'family' : 'setup' })}
+              >
+                {options ? 'Another home' : 'Set up another home'}
+              </button>
             </div>
+          </>
+        )}
+        {view.state === 'setup' && (
+          <>
+            <h2>Call between homes</h2>
+            <p>
+              Ask the person running your family server for a trusted USB drive
+              with family.json. Keep it private.
+            </p>
+            <p>
+              On each TV, return Home. With a keyboard, press Ctrl+Alt+F2 and
+              sign in as the administrator. Insert the drive and run{' '}
+              <b>tvfamily</b>. Choose 1 and check the server address before
+              saving.
+            </p>
+            <p>
+              Type <b>exit</b> to sign out. Press Ctrl+Alt+F1 and reopen Call
+              from TV.
+            </p>
+            <button onClick={() => show({ state: 'start' })}>
+              Back to calls
+            </button>{' '}
           </>
         )}
         {view.state === 'family' && options && (

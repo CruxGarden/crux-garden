@@ -78,6 +78,11 @@ def run(a, b):
         tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
         if tv.state['captures'] or tv.review or tv.approvals:
             raise RuntimeError('Unexpected capture during relay startup')
+    b.press('Set up another home')
+    b.wait(lambda d: 'tvfamily' in d['text'], 'owner setup instructions')
+    if b.state['captures'] or b.review or b.approvals:
+        raise RuntimeError('Unexpected media request in owner setup')
+    b.press('Back to calls')
     a.press('Host a visit')
     a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
     b.press('Join a visit')

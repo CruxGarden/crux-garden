@@ -9,6 +9,10 @@ python3 -IB test_wifi.py
 python3 -IB test_bluetooth.py
 python3 -IB test_approve_client.py
 python3 -IB test_tv_setup.py
+python3 -IB visit/test_family_profile.py
+python3 -IB visit/test_family_store.py
+python3 -IB visit/test_family_usb.py
+python3 -IB visit/test_tvfamily.py
 python3 -IB test_clients.py
 python3 -IB test_profile.py
 python3 -IB test_owner.py
@@ -40,6 +44,12 @@ if [[ $# -gt 0 ]]; then
   cmp approve-client "$usr/bin/crux-approve-client"
   test -x "$usr/bin/crux-approve-client"
   test ! -u "$usr/bin/crux-approve-client"
+  cmp visit/tvfamily "$usr/bin/tvfamily"
+  test -x "$usr/bin/tvfamily"
+  test ! -u "$usr/bin/tvfamily"
+  for module in family_profile family_store family_usb; do
+    cmp "visit/$module.py" "$usr/libexec/crux-home/$module.py"
+  done
   for unit in update/*.service update/*.timer; do
     cmp "$unit" "$usr/lib/systemd/system/${unit##*/}"
   done

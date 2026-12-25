@@ -20,9 +20,24 @@ This is optional operator setup. An unconfigured TV contacts no introduction ser
    ```
 
 2. Serve the loopback listener at 127.0.0.1 port 8774 behind HTTPS at that exact origin. Forward POST /v1/meet without redirects, allow long requests and exclude tokens and bodies from logs. The introduction service sees network addresses and call setup information. Media travels between the TVs unless both people choose the family relay.
-3. Privately install a copy of the generated file on each TV as `/etc/crux-garden/tv-call.json`. The file contains only `origin` and `token`. An optional `discovery` field on the TV may name a STUN server on that same hostname, for example `stun:meet.example.org:3478`. Only supply it if the service exists. Replacing the meeting token requires updating both TVs and restarting the service.
-4. For a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay), use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) to issue a separate revocable pass per TV with a `turns:hostname:port` address. Install each client pass as `/etc/crux-garden/tv-relay.json`. Never copy the server grant directory. Both TVs must explicitly choose **Family relay** for this visit.
-5. The directory must be root-owned and writable only by root. Each file must be a regular file without links, owned by root with group greetd and mode 0640. Reopen **Call from TV** after changes. Removing these files prevents future use. Leave an active call to stop it now.
+3. Prepare a private USB drive with one FAT32 or exFAT partition. Place the generated `family.json` at its top level for each TV. The file contains the meeting address and secret for this pair. If you run a STUN service, you can add a `discovery` field to the TV copy, such as `stun:meet.example.org:3478`, using the same host as the meeting server. Rotate the token on the server and both TVs if the file is lost.
+4. Optionally run a [family relay](../../../tools/home-runtime/visit-relay/cmd/family-relay). Use [family-pass.cjs](../../../tools/home-runtime/family-pass.cjs) with `issue-family` for a separate 90-day pass per TV. Put only that TV's client pass on its drive as `relay.json`. Keep the grant directory on the server. Check both TV clocks before installing.
+
+### Set up a TV from USB
+
+This requires an OS build with [tvfamily](tvfamily), the administrator password and a keyboard. Same-network calls work without this setup. For calls between homes, set up each TV once.
+
+1. Finish any active visit and stop waiting for calls. In Home, close any open USB volumes. Disconnect other storage drives after safely ejecting them.
+2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert the private setup drive. Keep the files out of shared storage.
+3. Type `tvfamily` and press Enter. Choose **1** for the family server. Confirm the administrator password when prompted. Verify the address with the person running the family server. Type `SAVE` only if it matches. Press Enter with the field empty to cancel.
+4. If you have a relay pass, run `tvfamily` again and choose **2**. Check the relay, family server and expiration before saving. Both TVs must choose the same relay for a relayed call.
+5. Run `tvfamily` and choose **3** to check the addresses. No call starts. After a successful import the drive has been unmounted. Remove it and keep it private. Type `exit` to sign out and press **Ctrl+Alt+F1**. Reopen **Apps → Visit family → Call from TV → Another home**.
+
+To disconnect a TV, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Each removal requires typing `REMOVE`. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
+
+If the drive cannot be read, check that exactly one eligible USB partition is available and the file is at the top level. If storage permissions fail, the helper leaves the existing files alone. It expects `/etc/crux-garden` owned by root and group greetd with mode 0750. The files `tv-call.json` and `tv-relay.json` use the same ownership and mode 0640. It never automatically fixes unsafe permissions.
+
+### Receive a visit
 
 For a planned visit, open the panel within 45 seconds of each other. Alternatively, [wait for a visit while browsing Home](../../../apps/home-desktop/README.md#receive-a-visit-while-browsing-home). The configured pair can ring directly or choose the same family relay on both TVs. Address lookup is available for planned visits only.
 

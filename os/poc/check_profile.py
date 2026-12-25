@@ -16,18 +16,20 @@ def check_console(usr, owner):
         path = usr / 'bin' / tool
         if not path.is_file() or not os.access(path, os.X_OK):
             raise ValueError(f'Missing executable {tool}')
-    # The TV never invokes the administrator shortcut. Verify both files
+    # The TV never invokes the administrator shortcut. Verify the owner tools
     # in the installed image without sourcing a login or running sudo.
-    for path in (usr.parent / 'etc/profile.d/crux-tv.sh', usr / 'bin/crux-approve-client'):
+    for path in (usr.parent / 'etc/profile.d/crux-tv.sh', usr / 'bin/crux-approve-client',
+                 usr / 'bin/tvfamily'):
         info = path.lstat()
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner or
                 info.st_mode & 0o6022 or not info.st_size or not os.access(path, os.R_OK)):
             raise ValueError(f'Unexpected owner setup file {path.name}')
-        if path.name == 'crux-approve-client':
+        if path.name in ('crux-approve-client', 'tvfamily'):
             if not os.access(path, os.X_OK):
                 raise ValueError('Cannot launch the administrator helper')
             compile(path.read_bytes(), str(path), 'exec')
-    for name in ('session', 'gyro', 'wifi.py', 'bluetooth.py', 'usb.py'):
+    for name in ('session', 'gyro', 'wifi.py', 'bluetooth.py', 'usb.py',
+                 'family_store.py', 'family_profile.py', 'family_usb.py'):
         path = usr / 'libexec/crux-home' / name
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:

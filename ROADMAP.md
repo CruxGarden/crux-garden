@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Family setup by USB](os/poc/visit/README.md#set-up-a-tv-from-usb).** On the development branch, **Call from TV → Set up another home** explains how to import the family server and optional relay pass. On the installed OS an administrator uses a keyboard and `tvfamily` once per TV. Everyday one-to-one calls use the remotes. Setup still needs a family-run server and private files for each TV. Physical USB setup, separate networks and TV-only groups remain open. Public downloads are unchanged.
+
 **December 25 · [TV invitations through a family relay](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS branch, two configured TVs can meet directly or use a family relay if direct calls fail. A viewer chooses **Wait via relay** for one invitation while browsing Home for 15 minutes. The caller selects **Another home → Family relay → Ring at Home**. Only the same route can ring. The viewer can dismiss or join within 40 seconds. Both still compare digits and approve devices. Public downloads predate this change. Saved callers, groups without a computer and a trial between real households remain open.
 
 **December 25 · [Call from TV](apps/home-desktop/README.md#call-from-tv).** The device branch now supports a one-to-one call from both remotes with no personal computer open. Use a short join code on one local network. Across networks a family operator must first configure [private introductions](os/poc/visit/README.md#another-home). Each TV chooses its route and approves its own devices. Both screens must confirm the visit before exchanging audio or video. Saved contacts and groups on the TV alone remain open. The public downloads still predate this change.
@@ -1956,6 +1958,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [USB setup for a pair of TVs](os/poc/visit/README.md#set-up-a-tv-from-usb).** The OS branch can import, inspect, replace and remove a privately supplied meeting profile and optional relay pass. A viewer can read setup steps from the TV. Only an administrator can make the change. This does not host a server or create a contact. Next validate the installed path and help a family authorize return visits privately, preserving fresh media approval and a way to forget the other TV.
 
 **December 25 · [Ring through the selected route](docs/adr/0114-garden-visits.md).** A dedicated pass on both TVs lets viewers choose an explicitly relayed call even when a direct route fails. The introduction service handles the invitation. A mismatched listener stays silent. In isolated tests each TV used only the chosen relay for the call. Next, simplify owner setup and verify a saved contact from a TV without revealing a private profile. Exercise internet calls with physical remotes and cameras before calling this ready.
 
