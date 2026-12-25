@@ -46,6 +46,7 @@ const replies = [
   'reviewVideo',
   'waitingCall',
   'waitingControls',
+  'waitingGroup',
   'decliningCall',
 ];
 const actions = [
@@ -387,7 +388,8 @@ function privateScreen(test = false, otherBusy = () => false) {
               }
               if (word.startsWith('camera:')) {
                 const data = word.slice(7);
-                const limit = entry.cameraBudget || entry.drainingCamera?.budget;
+                const limit =
+                  entry.cameraBudget || entry.drainingCamera?.budget;
                 if (!limit || !validFrame('video', data) || !limit(data.length))
                   return stop();
                 if (!entry.video || entry.transition) return;
@@ -421,7 +423,8 @@ function privateScreen(test = false, otherBusy = () => false) {
               if (reply?.stage === 'groupSwitching') stopGroupCamera(entry);
               if (entry.drainingCamera?.notified)
                 entry.drainingCamera = undefined;
-              else if (entry.drainingCamera) entry.drainingCamera.notified = true;
+              else if (entry.drainingCamera)
+                entry.drainingCamera.notified = true;
               if (!reply || reply.stage === 'closed') return stop();
               socket.write(reply.stage + '\n');
             },
@@ -550,7 +553,8 @@ function privateScreen(test = false, otherBusy = () => false) {
     }
     if (op === 'tvPlayback' || op === 'tvGroupPlayback')
       return playback(e, input);
-    if (!e.approved || !['tvRequest', 'tvControl', 'tvGroup'].includes(op))
+    const request = op === 'tvRequest' || op === 'tvGroupRequest';
+    if (!e.approved || (!request && op !== 'tvControl' && op !== 'tvGroup'))
       return [403];
     if (
       !e.call.owner ||
@@ -559,7 +563,11 @@ function privateScreen(test = false, otherBusy = () => false) {
       return [409];
     if (e.handoff && !e.key) {
       const next =
-        e.handoff.state === 'waitingCall' ? 'tvRequest' : 'tvControl';
+        e.handoff.state === 'waitingCall'
+          ? 'tvRequest'
+          : e.handoff.state === 'waitingGroup'
+            ? 'tvGroup'
+            : 'tvControl';
       if (
         op !== next ||
         action !== 'start' ||
@@ -567,10 +575,10 @@ function privateScreen(test = false, otherBusy = () => false) {
       )
         return [409];
     }
-    if (
-      op === 'tvRequest' &&
-      (action === 'keepAudio' || action === 'keepVideo')
-    ) {
+    // Bind the purpose at the first request, before any TV reply.
+    // A personal invitation cannot be repurposed for a group or vice versa.
+    if (request && e.request && e.request !== op) return [409];
+    if (request && (action === 'keepAudio' || action === 'keepVideo')) {
       const video = action === 'keepVideo';
       const result = e.call.owner(
         {
@@ -585,20 +593,26 @@ function privateScreen(test = false, otherBusy = () => false) {
       // nor the old display grant can control this call.
       return [
         200,
-        { state: 'confirmed', nextId: hold(e, 'waitingControls', video) },
+        {
+          state: 'confirmed',
+          nextId: hold(
+            e,
+            op === 'tvGroupRequest' ? 'waitingGroup' : 'waitingControls',
+            video,
+          ),
+        },
       ];
     }
     const result = e.call.owner({
       ...input,
-      op:
-        op === 'tvRequest'
-          ? 'callRequest'
-          : op === 'tvGroup'
-            ? 'groupDisplay'
-            : 'callDisplay',
+      op: request
+        ? 'callRequest'
+        : op === 'tvGroup'
+          ? 'groupDisplay'
+          : 'callDisplay',
     });
-    if (result[0] !== 200 || action === 'stop' || op === 'tvRequest')
-      return result;
+    if (request && result[0] === 200) e.request = op;
+    if (result[0] !== 200 || action === 'stop' || request) return result;
     if (action === 'start') e.video = input.video;
     if (op === 'tvGroup') {
       if (action === 'start') e.group = true;
@@ -907,7 +921,16 @@ function television(notify, display, test = false) {
           if (!e.pending || !replies.includes(stage)) return stop();
           const group =
             groupModes.includes(stage) || groupPending.includes(stage);
-          if (
+          if (e.stage === 'waitingGroup' && stage !== 'waitingGroup') {
+            if (
+              e.pending !== 'poll' ||
+              !groupModes.includes(stage) ||
+              (stage.endsWith('Video') && !e.canVideo)
+            )
+              return stop();
+            e.group = true;
+            e.video = stage.endsWith('Video');
+          } else if (
             e.group !== group ||
             (group && stage.endsWith('Video') && !e.stage.endsWith('Video'))
           )
@@ -920,16 +943,13 @@ function television(notify, display, test = false) {
               return stop();
           } else if (e.stage === 'waitingCall') {
             if (e.pending !== 'poll' || stage !== 'chooseCall') return stop();
-          } else if (stage === 'waitingControls') {
+          } else if (stage === 'waitingControls' || stage === 'waitingGroup') {
             if (
               e.pending !== 'poll' ||
-              !['reviewAudio', 'reviewVideo', 'waitingControls'].includes(
-                e.stage,
-              )
+              !['reviewAudio', 'reviewVideo', stage].includes(e.stage)
             )
               return stop();
-            if (e.stage !== 'waitingControls')
-              e.canVideo = e.stage === 'reviewVideo';
+            if (e.stage !== stage) e.canVideo = e.stage === 'reviewVideo';
           } else if (e.stage === 'waitingControls') {
             if (
               e.pending !== 'poll' ||

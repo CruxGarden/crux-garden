@@ -15,7 +15,10 @@ export function waitForTV(
   id: string,
   current: () => boolean,
   ended: () => void,
-  expected: 'waitingControls' | 'waitingCall' = 'waitingControls',
+  expected:
+    | 'waitingControls'
+    | 'waitingCall'
+    | 'waitingGroup' = 'waitingControls',
 ) {
   const lifetime = expected === 'waitingCall' ? 120000 : 60000;
   const controller = new AbortController();

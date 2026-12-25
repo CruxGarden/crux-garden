@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Request a group call from the TV](apps/home-desktop/README.md#request-a-direct-group-call-from-the-tv).** In direct group chat, the organizer’s TV can ask to invite everyone. A guest’s TV can decline or ask to join. Each household still approves joining on its own computer. Keeping the TV linked grants no playback or microphone access. Three isolated Homes exercised both requests. TV installation, iOS Smart Home and external backup checks also improved. Feature branch only.
+
 **December 25 · [Prepare your TV in group chat](apps/home-desktop/README.md#control-a-group-call-from-a-crux-garden-tv).** Enter the TV digits before a call or use a remembered TV once. Controls still require approval on the computer after connection. Declining clears a pending code. Two isolated Homes resumed a 5.88 GB video after two direct drops and a 2.40 GB video after losing a private relay. All partial and final checksums matched. Improved disk receipts, Fedora reminder cancellation and returning to a TV game installation. Development branch only. A private computer per household is still required.
 
 **December 25 · [Change hosts during a video call](apps/home-desktop/README.md#move-a-call-to-another-family-service).** In a three-Home trial, two people kept their cameras on through a change of family server. In a second trial, one kept video and one switched to audio. Each person explicitly chose what to share. The microphone-only participant could not be asked to start a camera. Mute and the chat draft survived. Also fixed intermittent connection checks, TV game selection after launcher repair, stale iOS Calendar access and a false restore success. Development branch only. Each caller still needs a private computer.
@@ -1197,6 +1199,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · Couch, household access and recovery.** A TV returning from an installation that finished behind another window lands on a status message before any launch. On iOS a late refusal clears Smart Home controls and changed device state invalidates a pending Gyro choice. External drive backups reread the encrypted index and snapshot before listing a new date. Physical controller, appliance and unplugged-drive trials remain open.
+
 **December 25 · Return to Games and Calendar.** If Steam exits while Back has focus, Home keeps a pending Heroic installation selected until its row actually gets focus. A verified Fedora reopen followed by immediate quit now waits for an earlier registration to finish before clearing old reminders. Television hardware and real system notifications still need a walkthrough.
 
 **December 25 · TV, Calendar and restore reliability.** After a launcher repair, Home matches the prior game by ID on the next scan. A missing ID requires a new selection. On iOS, a late refusal clears private Calendar data even if a refresh or Gyro review just finished. A restore now checks the destination and reads back the final version marker before reporting success. Real controllers, drives, production accounts and background notifications need separate checks.
@@ -1897,6 +1901,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · TV requests in direct group chat.** [TV setup](apps/home-web/src/VisitLink.tsx) offers a single request for the current organizer or invited guest. Audio approval cannot enable video. The computer separately approves live controls, playback and each capture device. Calls through relays and family services still start on the private computer. Next test the route from a TV back into a saved group, keeping identities and approvals off the shared screen.
 
 **December 25 · Group TV setup and file delivery.** A new TV can compare digits while the family is still in chat. A remembered TV can reconnect once before the next call. The owner grants controls only for that live call. Playback, microphone and camera each have separate approvals. [Disk saves](apps/home-desktop/README.md#send-a-large-file) now check the readable size after close before confirming a completed file or saved progress. [Resuming](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) requires offering the same original and selecting the saved portion again. Native phone support, joining entirely from the TV and testing across independent households remain open.
 

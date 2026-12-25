@@ -456,6 +456,18 @@ async function backup({
     });
     await yieldToOwner();
     progress?.(progressOf(totals));
+    // Early inventory pages may have been written hours ago. Authenticate
+    // the drive's index again before publishing a date, one page at a time.
+    if (driveRoots.has(store)) {
+      for (const [index, page] of pages.entries()) {
+        if (index && index % 16 === 0) {
+          await yieldToOwner();
+          progress?.(progressOf(totals));
+        }
+        await keys.fetch('page', page);
+      }
+      await keys.fetch('snapshot', id);
+    }
     checkClosed();
     const receipt = await keys.commit(id);
     check(receipt.id === id, corrupt);

@@ -331,7 +331,15 @@ C.Popup {
     onInstallingChanged:{
         const sameClient=progressClient===client
         progressClient=installing ? client : ""
-        if (!opened || !television || !host.active) return
+        if (!opened || !television) return
+        // Leave a read-only result under another window or dialog. Keep
+        // Back and deliberate moves away from installation progress intact.
+        if ((!host.active || !activeFocus) && sameClient && !resumeVisit && status==="ready" &&
+                (games ? options.selectedRow?.focus : view.focus)) {
+            clientStatus.focus=true
+            return
+        }
+        if (!host.active) return
         if (installing || resumeVisit) followTVState()
         else if (games && sameClient && ["ready","installFailed","installDenied","incomplete"].includes(status))
             focusAfterCheck(options.itemAt(current))

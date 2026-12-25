@@ -232,6 +232,7 @@ struct PairedSmartHome: View {
 
   private func closeRequest() {
     if gyroReview.pending != nil {
+      accessCheck.cancel()
       pending?.cancel()
       pending = nil
     }
@@ -267,6 +268,7 @@ struct PairedSmartHome: View {
       expiry = devices.expiry
     }
     // A foreground request can supersede a status read, never another write.
+    accessCheck.cancel()
     pending?.cancel()
     polling = poll
     writing = change != nil
@@ -289,6 +291,8 @@ struct PairedSmartHome: View {
           clear(change == nil ? denied : "Change unconfirmed. " + denied)
           return
         }
+        // A replacement grant has its own permission checks.
+        if response.until != devices?.until { accessCheck.cancel() }
         if response.revision != devices?.revision || response.until != devices?.until || !poll {
           closeRequest()
           targets = [:]
@@ -320,6 +324,7 @@ struct PairedSmartHome: View {
       snapshot.expiry > Date(), devices?.revision == snapshot.revision
     else { return }
     notice = ""
+    accessCheck.cancel()
     pending?.cancel()
     polling = false
     let ticket = gyroReview.begin()
@@ -503,7 +508,6 @@ struct PairedSmartHome: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
-    .onChange(of: pending) { accessCheck.cancel() }
     .task(id: phase == .active ? devices?.until : nil) {
       guard phase == .active, let expiry = devices?.expiry else { return }
       while !Task.isCancelled {
@@ -517,18 +521,18 @@ struct PairedSmartHome: View {
         guard expiry > Date() else { continue }
         // A manual refresh can stall with the last device names on screen.
         if let pending, !polling {
-          var message = writing ? "Change unconfirmed. " + denied : denied
+          var message = denied
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             guard let status = try await request(["op": "status"], nil),
               status.connected, status.expiry == expiry else { return false }
             // A changed light invalidates the proposal, but the same grant
             // still allows a fresh read. A manual refresh can finish normally.
-            if gyroReview.pending != nil, status.revision != devices?.revision {
+            if gyroReview.pending != nil || gyroReview.offer != nil, status.revision != devices?.revision {
               message = "Devices changed. Refresh Smart Home to review the latest settings."
               return false
             }
             return true
-          }) { clear(message) }
+          }) { clear(writing ? "Change unconfirmed. " + message : message) }
         } else { send(poll: true) }
       }
     }

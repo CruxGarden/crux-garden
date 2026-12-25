@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+Try [a direct group request](../../apps/home-desktop/README.md#request-a-direct-group-call-from-the-tv) with three private computers. Request video from the organizer’s TV and verify nobody rings before computer approval. Decline on a guest. Try an audio invitation and review it on a guest’s recent TV. Keep the link when joining. Check that the TV waits for separate control approval and cannot start playback or a camera. Press Back and check the computer call continues.
+
 A group can [move a voice or video call to a second family service](../../apps/home-desktop/README.md#move-a-call-to-another-family-service) from the callers’ private computers. Return any TV camera or microphone first. Each caller decides separately whether to continue sharing an active camera. The TV stops playing the call on a successful switch. Continue on the computer.
 
 To [prepare backup audio](../../apps/home-desktop/README.md#prepare-backup-audio), return TV capture to the computer first. Everyone must approve on their own computer. If the family service fails and the call continues on direct audio, listen on the computer. TV playback and cameras stop. Ending the call from the TV must never trigger recovery.

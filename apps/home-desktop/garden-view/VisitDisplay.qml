@@ -107,7 +107,7 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
-        wasCall=callControls || groupControls || stage==="waitingControls"
+        wasCall=callControls || groupControls || stage==="waitingControls" || stage==="waitingGroup"
         returnTo=parent.Window.window?.activeFocusItem || null
         reset()
     }
@@ -116,7 +116,7 @@ C.Popup {
     onCameraChanged: if (visible && opened) reset()
     onMicChanged: if (visible && opened) reset()
     onStageChanged: if (visible) {
-        if (stage!=="closed") wasCall=callControls || groupControls || stage==="waitingControls"
+        if (stage!=="closed") wasCall=callControls || groupControls || stage==="waitingControls" || stage==="waitingGroup"
         reset()
     }
     onBusyChanged: if (visible && busy && !cancel.focus) reset()
@@ -311,6 +311,7 @@ C.Popup {
                         case "decliningCall": return "Declining call…"
                         case "reviewAudio": return "Audio call requested"
                         case "reviewVideo": return "Video call requested"
+                        case "waitingGroup": return "Waiting for group controls"
                         case "waitingControls": return "Waiting for TV controls"
                         case "groupLive":
                         case "groupLiveVideo": return "Group call · Mic on"
@@ -379,6 +380,7 @@ C.Popup {
                         case "decliningCall": return "Waiting for the computer to confirm."
                         case "reviewAudio":
                         case "reviewVideo": return "Waiting for the owner to approve on the computer. Press Back to withdraw."
+                        case "waitingGroup":
                         case "waitingControls": return "Only the computer can allow controls when the call connects. Back disconnects the TV without hanging up."
                         case "closed": return panel.wasCall ?
                             "The call may still be active. Check the browser on the computer." :
@@ -484,7 +486,7 @@ C.Popup {
                 text:panel.mic==="compare" || panel.camera==="compare" || panel.previewing ? "Cancel and return to computer" :
                      panel.requested ? "Return to computer" : panel.callControls || panel.incoming ? "Close controls" :
                      panel.stage==="reviewAudio" || panel.stage==="reviewVideo" ? "Withdraw request" :
-                     panel.groupControls || panel.stage==="waitingCall" || panel.stage==="waitingControls" ? "Disconnect TV" :
+                     panel.groupControls || panel.stage==="waitingCall" || panel.stage==="waitingControls" || panel.stage==="waitingGroup" ? "Disconnect TV" :
                      panel.stage==="prepared" || panel.stage==="asking" ? "Cancel request" : "Close"
             }
         }

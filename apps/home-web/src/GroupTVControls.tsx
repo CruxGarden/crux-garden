@@ -7,7 +7,8 @@ import { sendGroupPlayback } from './groupPlayback';
 import type { CallView, GroupCalls } from './groupCalls';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
-import { releaseTV } from './waitingTV';
+import { useCallRequest } from './HomeCallRequest';
+import { releaseTV, type WaitingTV } from './waitingTV';
 
 type Device = 'off' | 'requested' | 'switching' | 'live' | { code: string };
 
@@ -64,6 +65,48 @@ export function GroupTVControls({
   );
 
   useLayoutEffect(() => change('off'), [round]);
+
+  const [pending, setPending] = useState<{ round: symbol; hold: WaitingTV }>();
+  const request = useCallRequest({
+    token,
+    group: true,
+    incoming:
+      view?.phase === 'invite'
+        ? view.video
+          ? 'incomingBoth'
+          : 'incomingAudio'
+        : undefined,
+    decline() {
+      if (round && calls.canRequestTV(round)) calls.end();
+    },
+    approve(kind, nextId, wait) {
+      if (!calls.canRequestTV(round)) return false;
+      const joined = round
+        ? calls.answer(kind === 'video')
+        : calls.invite(kind === 'video');
+      if (!joined) return false;
+      if (nextId) {
+        const hold = wait(
+          token,
+          nextId,
+          () => calls.matches(joined),
+          () => setPending((p) => (p?.hold === hold ? undefined : p)),
+          'waitingGroup',
+        );
+        setPending({ round: joined, hold });
+      }
+      return true;
+    },
+  });
+  const { lease, kind } = request;
+  useLayoutEffect(
+    () => () => lease.current?.stop(),
+    [calls, token, round, view?.phase, lease],
+  );
+  useLayoutEffect(() => {
+    if (pending && pending.round !== round) pending.hold.stop();
+    return () => pending?.hold.stop();
+  }, [pending, calls, token, round]);
 
   function connect(id: string) {
     if (view?.phase !== 'live' || !view.local) return releaseTV(token, id);
@@ -438,6 +481,67 @@ export function GroupTVControls({
     void step('start');
   }
 
+  if (pending && pending.round === round)
+    return (
+      <>
+        <p role="status">
+          TV is waiting for controls. You can allow it to mute your microphone
+          or stop your camera once everyone connects. Playback stays here unless
+          you approve it separately.
+        </p>
+        {local && (
+          <button
+            type="button"
+            onClick={() => {
+              const id = pending.hold.take();
+              if (id) connect(id);
+            }}
+          >
+            Allow linked TV controls
+          </button>
+        )}
+        <button type="button" onClick={pending.hold.stop}>
+          Disconnect TV
+        </button>
+      </>
+    );
+  if (request.phase !== 'idle' && request.phase !== 'lost')
+    return (
+      <>
+        <p role="status">
+          {kind
+            ? 'The TV requested ' +
+              kind +
+              '. This direct call shares network addresses with the other Homes and uses this computer’s ' +
+              (kind === 'video' ? 'microphone and camera.' : 'microphone only.')
+            : request.phase === 'confirming'
+              ? 'Checking the request…'
+              : 'Choose on the TV and approve here within one minute.'}
+        </p>
+        {kind && (
+          <label>
+            <input
+              type="checkbox"
+              checked={request.keep}
+              onChange={(e) => request.setKeep(e.target.checked)}
+            />
+            Keep this TV linked for this call
+          </label>
+        )}
+        <button type="button" onClick={() => lease.current?.stop()}>
+          Cancel request
+        </button>
+        {kind && (
+          <button
+            type="button"
+            onClick={() => lease.current?.confirm(kind, request.keep)}
+          >
+            {round ? 'Join group with ' : 'Invite group with '}
+            {kind}
+          </button>
+        )}
+      </>
+    );
   if (phase === 'linked' || phase === 'starting')
     return (
       <>
@@ -543,8 +647,20 @@ export function GroupTVControls({
       {phase === 'closed' && (
         <p role="status">TV disconnected. Your group call continues here.</p>
       )}
+      {request.phase === 'lost' && (
+        <p role="status">TV request closed. You can still call here.</p>
+      )}
       <VisitLink
         token={token}
+        incoming={!!round}
+        requestCall={
+          calls.canRequestTV(round)
+            ? (id) => {
+                if (!calls.canRequestTV(round)) return releaseTV(token, id);
+                request.start(id);
+              }
+            : undefined
+        }
         groupCall={round ?? 'preparing'}
         allow={local ? connect : undefined}
         purpose="This TV can mute your microphone or turn off your camera for this group call."

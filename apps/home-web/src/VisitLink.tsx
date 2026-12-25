@@ -12,12 +12,16 @@ export function VisitLink({
   allow,
   purpose,
   groupCall,
+  requestCall,
+  incoming,
   children,
 }: {
   token: string;
   allow: ((id: string) => void) | undefined;
   purpose: string;
   groupCall?: symbol | 'preparing';
+  requestCall?: (id: string) => void;
+  incoming?: boolean;
   children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -41,7 +45,11 @@ export function VisitLink({
   const network = typeof phase === 'object' ? phase : undefined;
   const active = useRef<{
     cancel: () => void;
-    approve: (value?: string, save?: boolean) => void;
+    approve: (
+      value?: string,
+      save?: boolean,
+      request?: typeof requestCall,
+    ) => void;
   } | null>(null);
   // An unapproved code can follow chat into one call. Discard it on
   // decline, hangup or route change, even if approval is still in flight.
@@ -217,13 +225,13 @@ export function VisitLink({
     }
     active.current = {
       cancel: () => stop(),
-      approve: (value, save) => {
+      approve: (value, save, request) => {
         if (checking || !recognized || (save && !canRemember)) return;
         if (returning ? value !== undefined : !/^\d{8}$/.test(value ?? ''))
           return;
         // Bind the current live call at the click, never at address entry
         // or when a delayed response happens to arrive.
-        grant = groupCall ? currentGrant.current : allow;
+        grant = request ?? (groupCall ? currentGrant.current : allow);
         if (!grant) return;
         checking = true;
         clearTimeout(timer);
@@ -381,6 +389,32 @@ export function VisitLink({
               </button>
             </>
           )}
+        </>
+      )}
+      {requestCall && (phase === 'compare' || phase === 'returning') && (
+        <>
+          <p>
+            {incoming
+              ? 'The TV can decline this invitation for your Home or ask you to join.'
+              : 'The TV can ask for one direct group call.'}{' '}
+            You approve the call here before anyone can use your microphone or
+            camera.
+          </p>
+          <button
+            type="button"
+            disabled={phase === 'compare' && code.length !== 8}
+            onClick={() =>
+              active.current?.approve(
+                phase === 'compare' ? code : undefined,
+                false,
+                requestCall,
+              )
+            }
+          >
+            {incoming
+              ? 'Let TV review this group call'
+              : 'Let TV request a group call'}
+          </button>
         </>
       )}
       {phase === 'checking' && <p role="status">Checking the TV…</p>}

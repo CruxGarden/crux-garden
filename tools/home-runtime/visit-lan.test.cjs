@@ -831,16 +831,17 @@ if (require.main === module) {
     assert.equal(owner('start', { id, op: 'tvRequest' })[0], 410);
     await closed();
   });
-  async function hold(t, video = false) {
+  async function hold(t, video = false, group = false) {
     const screen = await fixture(t);
     const { send, setup, offer } = screen;
-    const request = { op: 'tvRequest' };
+    const request = { op: group ? 'tvGroupRequest' : 'tvRequest' };
     const mode = video ? 'Video' : 'Audio';
     await send('approve', { code: setup.code });
     await send(video ? 'start' : 'incomingBoth', request);
     const act = await offer(video ? 'chooseCall' : 'incomingBoth');
     await send('keep' + mode, request, 409);
     assert.equal(await act('request' + mode), 'review' + mode);
+    await send('keep' + mode, { op: group ? 'tvRequest' : 'tvGroupRequest' }, 409);
     await send(video ? 'keepAudio' : 'keepVideo', request, 409);
     await send('keep' + mode, { ...request, extra: true }, 400);
     const { state, nextId: id } = await send('keep' + mode, request);
@@ -856,6 +857,23 @@ if (require.main === module) {
       id,
       control: { op: 'tvControl', id, muted: false, video },
     };
+  }
+  for (const video of [false, true]) {
+    test('group TV request waits for matching controls, video=' + video, async (t) => {
+      const { act, send, id, control, closed } = await hold(t, video, true);
+      const group = { ...control, op: 'tvGroup' };
+      assert.deepEqual(await send('sync', { id }), { state: 'waitingGroup' });
+      await send('start', control, 409);
+      if (!video) await send('start', { ...group, video: true }, 409);
+      await send('start', group);
+      assert.equal(await act('poll'), 'waitingGroup');
+      assert.equal(await act('poll'), video ? 'groupLiveVideo' : 'groupLive');
+      await send('start', { op: 'tvGroupPlayback', id }, 403);
+      assert.equal(await act('mute'), video ? 'groupMutingVideo' : 'groupMuting');
+      assert.equal((await send('sync', group)).state, 'mute');
+      await send('stop', { id });
+      await closed();
+    });
   }
   test('keeping the same TV requires fresh controls, never upgrades an audio answer', async (t) => {
     const { act, send, id, setup, tv, control, closed } = await hold(t);

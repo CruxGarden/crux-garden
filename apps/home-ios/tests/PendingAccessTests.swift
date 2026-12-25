@@ -197,7 +197,7 @@ final class NavigationTests: XCTestCase {
   @MainActor func testCalendarDenialAfterTimerReview() {
     continueAfterFailure = false
     let app = XCUIApplication()
-    app.launchArguments = ["--late-calendar-denial"]
+    app.launchArguments = ["--late-access"]
     app.launch()
     defer { app.terminate() }
     let ask = app.buttons["Ask Gyro"]
@@ -217,6 +217,10 @@ final class NavigationTests: XCTestCase {
 
   @MainActor func testHeldSmartHomeRefresh() { checkHeldRefresh(smart: true) }
 
+  @MainActor func testSmartHomeDenialAfterRefresh() {
+    checkHeldRefresh(smart: true, lateDenial: true)
+  }
+
   // A light changing state while the manual refresh is in progress
   // changes the revision, even though the same grant remains valid.
   @MainActor func testChangedLightDuringRefresh() {
@@ -233,10 +237,14 @@ final class NavigationTests: XCTestCase {
     XCTAssertFalse(app.staticTexts["applianceNotice"].exists)
   }
 
-  @MainActor func testChangedLightDuringReview() {
+  @MainActor func testChangedLightDuringReview() { checkChangedLight(late: false) }
+  @MainActor func testChangedLightAfterReview() { checkChangedLight(late: true) }
+
+  @MainActor private func checkChangedLight(late: Bool) {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = ["--smart", "--changed-review"]
+    if late { app.launchArguments.append("--late-access") }
     app.launch()
     defer { app.terminate() }
     let ask = app.buttons["Ask Gyro"]
@@ -261,7 +269,7 @@ final class NavigationTests: XCTestCase {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = smart ? ["--held-refresh", "--smart"] : ["--held-refresh"]
-    if lateDenial { app.launchArguments.append("--late-calendar-denial") }
+    if lateDenial { app.launchArguments.append("--late-access") }
     app.launch()
     defer { app.terminate() }
     let title = app.staticTexts[smart ? "Study" : "Calendar secret"]

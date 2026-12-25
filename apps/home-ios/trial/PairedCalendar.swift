@@ -709,7 +709,7 @@ struct PairedCalendar: View {
         if let pending, !polling {
           // A late refusal still applies after the response fills Calendar,
           // until another request starts or the panel loses focus.
-          accessCheck.check(during: pending, current: { self.pending }, throughCompletion: true, allowed: {
+          accessCheck.check(during: pending, current: { self.pending }, allowed: {
             try await calendarRequest(["op": "list"]) != nil
           }) {
             accessDenied(write: writing)

@@ -71,6 +71,14 @@ export class GroupCalls {
   matches(round: symbol | undefined) {
     return !this.closed && this.current?.round === round;
   }
+  // A TV request cannot choose a family service, or follow a new invitation.
+  canRequestTV(round: symbol | undefined) {
+    if (!this.matches(round) || this.relay || document.hidden) return false;
+    const s = this.current;
+    return s
+      ? this.seat !== 0 && s.phase === 'invite' && !s.route
+      : this.seat === 0;
+  }
   // Delayed remote commands only apply to the original live capture.
   ownsCapture(round: symbol, local: MediaStream) {
     const s = this.current;

@@ -1474,6 +1474,7 @@ Item {
         function test_tvLeaveInstallProgress_data() {
             return [{tag:"installed",success:true},
                     {tag:"installed just before Left",success:true,early:true},
+                    {tag:"installed while away",success:true,away:true},
                     {tag:"installation failed",success:false},
                     {tag:"installation failed while away",success:false,away:true}]
         }
@@ -2457,6 +2458,59 @@ Item {
             verify(control("companionBack").activeFocus)
             compare(session.installs,0)
             compare(session.launches,0)
+        }
+        function test_tvInstallReadyAway_data() {
+            return test_tvInstall_data().concat([
+                {tag:"Back",id:"jellyfin",area:"music",back:true},
+                {tag:"Steam under dialog",id:"steam",area:"games",moves:3,covered:true},
+                {tag:"Jellyfin under dialog",id:"jellyfin",area:"music",covered:true}
+            ])
+        }
+        function test_tvInstallReadyAway(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                // On a short screen the launcher row can hide the entire result.
+                if (data.moves) { window.width=320; window.height=216 }
+                session.held=data.id
+                tv(data.area)
+                if (panel.games) { panel.choose(data.moves); keyClick(Qt.Key_Right) }
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(session.installs,1)
+                if (data.back) {
+                    keyClick(Qt.Key_Up)
+                    focused("companionBack")
+                }
+                if (data.covered) {
+                    notice.open()
+                    tryCompare(notice,"activeFocus",true)
+                } else root.active=false
+                session.finishInstall(true)
+                wait(0)
+                if (data.covered) {
+                    verify(notice.activeFocus)
+                    notice.close()
+                    tryCompare(panel,"activeFocus",true)
+                } else root.active=true
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(session.installs,1)
+                if (data.back) {
+                    tryCompare(panel,"visible",false)
+                    return
+                }
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                verify(control("companionStatus").text.includes(panel.labels[data.id]+" is ready"))
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                keyClick(Qt.Key_Select)
+                compare(root.launched,data.id)
+            } finally { notice.close(); window.width=w; window.height=h }
         }
         function test_tvInstallInactive() {
             const session=root.appHandoff

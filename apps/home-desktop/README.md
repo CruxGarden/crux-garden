@@ -322,9 +322,17 @@ Use this when the TV runs Crux Garden OS on the same private network. Sound and 
 
 1. In group chat on your computer, choose **Set up TV before call**. If you’re already connected to a call, choose **Use a Crux Garden TV**. Select your local address and keep the page visible.
 2. On the TV, open **Apps → Visit family** and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
-3. Start or join the call on your computer. Once everyone connects, choose **Allow this TV once**. Declining or ending the call clears pending setup. You can always start TV setup again during a call.
+3. Start or join the call on your computer, or [ask from the TV](#request-a-direct-group-call-from-the-tv). Once everyone connects, choose **Allow this TV once** for a new setup or **Allow linked TV controls** if you kept the link. Declining or ending the call clears setup.
 4. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
 5. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
+
+### Request a direct group call from the TV
+
+1. In [group chat](#control-a-group-call-from-a-crux-garden-tv), complete the TV digits or recognize a recent TV. On the organizer’s computer choose **Let TV request a group call**. If someone invited you, choose **Let TV review this group call**. The TV can now decline that invitation.
+2. On the TV choose **Request audio** or, if offered, **Request video**. Return to the computer within a minute to approve the invitation or answer. Direct calls share network addresses with the other Homes. Each household chooses whether to join. Your microphone and optional camera start on your computer.
+3. To keep using this TV without entering its digits again, check **Keep this TV linked for this call** before approving. Keep the page visible. Once connected, choose **Allow linked TV controls** within a minute of approval. [Playing the call](#play-a-group-call-on-the-tv) and sharing a TV microphone or camera each require a separate choice.
+
+For a relay or family service call, start or join on the computer. You can still link the TV during the call.
 
 ### Play a group call on the TV
 

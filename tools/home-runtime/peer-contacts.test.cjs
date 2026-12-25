@@ -3062,7 +3062,7 @@ test(
           ...(room && !tlsRoom && room.config(id)),
           ...(otherRoom && { secondServiceFile: otherRoom.config(id, guestHost ? 'elm' : 'ash').serviceFile }),
           ...(forwarderBinary && { forwarderBinary }),
-          ...(id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
+          ...((id === 'elm' || id === 'ash') && !process.env.CG_SPLIT_VISIT ? {
             loopbackPairing: true,
             offerDisplay: () => assert.fail('Unexpected personal display grant'),
           } : {}),
@@ -4609,23 +4609,33 @@ test(
     }
     // Pairing work can begin during group chat. Even a complete code
     // cannot grant control until a private click in this exact live call.
-    async function prepareGroupTV(remember = false) {
+    async function prepareGroupTV(remember = false, owner = c) {
       const tv = await require('./visit-lan.test.cjs').sharedTV(t);
-      await button(c, 'Set up TV before call').waitFor({ timeout: 5000 });
-      await click(c, 'Set up TV before call');
-      await click(c, '127.0.0.1');
-      const address = c.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ });
+      await button(owner, 'Set up TV before call').waitFor({ timeout: 5000 });
+      await click(owner, 'Set up TV before call');
+      await click(owner, '127.0.0.1');
+      const address = owner.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ });
       const { id, code } = await tv.enter(await address.innerText(), remember ? 'pair' : 'start');
-      await c.getByLabel('Eight digits on your TV').fill(code);
-      await c.getByText(/Allow controls once the group call connects/).waitFor({ timeout: 5000 });
-      assert.equal(await button(c, 'Allow this TV once').count(), 0);
-      assert.equal(await button(c, 'Remember TV for one return').count(), 0);
+      await owner.getByLabel('Eight digits on your TV').fill(code);
+      await owner.getByText(/Allow controls once the group call connects/).waitFor({ timeout: 5000 });
+      assert.equal(await button(owner, 'Allow this TV once').count(), 0);
+      assert.equal(await button(owner, 'Remember TV for one return').count(), 0);
       assert.deepEqual(tv.remote, []);
       return { tv, id, code };
     }
     const cancelledTV = !split && await prepareGroupTV();
     const refused = relay ? null : await launchTV(b);
-    await click(a, inviteVideo);
+    if (!split && !relay) {
+      const { tv } = await prepareGroupTV(false, a);
+      await click(a, 'Let TV request a group call');
+      const act = await tv.offer('chooseCall');
+      assert.equal(await act('requestVideo'), 'reviewVideo');
+      await button(a, 'Invite group with video').waitFor({ timeout: 5000 });
+      assert.equal(await button(c, voice).count(), 0);
+      assert.deepEqual(await counts(), noCapture);
+      await click(a, 'Invite group with video');
+      await tv.closed();
+    } else await click(a, inviteVideo);
     await reviewCall(b, true);
     if (refused) {
       await click(refused, 'Request video');
@@ -4873,7 +4883,11 @@ test(
           await tv.remembered(id);
         } else {
           assert.equal(await digits.count(), 0);
-          await click(c, 'Allow this TV once');
+          if (setup.act) {
+            assert.equal(await setup.act('poll'), 'waitingGroup');
+            await click(c, 'Allow linked TV controls');
+            await c.getByText('TV linked for this group call.', { exact: true }).waitFor({ timeout: 5000 });
+          } else await click(c, 'Allow this TV once');
         }
       } else {
         await click(c, 'Use a Crux Garden TV');
@@ -4887,8 +4901,9 @@ test(
         assert.equal(await button(c, 'Remember TV for one return').count(), 0);
         await click(c, 'Allow this TV once');
       }
-      const act = await tv.offer(stage);
-      remoteStages.push(act.stage);
+      const act = setup?.act || await tv.offer(stage);
+      if (setup?.act) assert.equal(await act('poll'), stage);
+      remoteStages.push(stage);
       await button(c, 'Disconnect TV').waitFor({ timeout: 5000 });
       const input = (action, data) => tv.tv.visitLink({ id, action, data });
       return { tv, act, input, watch: () => input('watch') };
@@ -5184,7 +5199,20 @@ test(
     // Fresh, audio-only consent. Leaving the chat must stop this call too.
     await click(a, inviteAudio);
     await click(b, voice);
-    await click(c, voice);
+    if (returning && !relay) {
+      await click(c, 'Let TV review this group call');
+      const act = await returning.tv.offer('incomingAudio');
+      assert.equal(await act('requestAudio'), 'reviewAudio');
+      await button(c, 'Join group with audio').waitFor({ timeout: 5000 });
+      assert.equal(await button(c, 'Join group with video').count(), 0);
+      assert.equal(await button(c, 'Allow linked TV controls').count(), 0);
+      assert.equal(await act('poll'), 'reviewAudio');
+      await c.getByLabel('Keep this TV linked for this call').check();
+      await click(c, 'Join group with audio');
+      await c.getByText(/TV is waiting for controls/).waitFor({ timeout: 5000 });
+      assert.equal(await act('poll'), 'waitingGroup');
+      returning.act = act;
+    } else await click(c, voice);
     await connected();
     for (const p of pages) {
       assert.equal(await panel(p).locator('audio').count(), 2);
@@ -5223,7 +5251,7 @@ test(
     if (hostTV && guestTV && lastTV)
       t.diagnostic(
         'VISIT_GROUP_TV ' +
-          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, preparedBeforeCall: true, remoteStages }),
+          JSON.stringify({ private: true, pictures: [1, 2], released: true, tvMicReceivers: 2, tvCameraReceivers: 2, oneReturn: true, preparedBeforeCall: true, tvRequests: !!returning?.act, remoteStages }),
       );
     for (const p of [a, b]) {
       await p.getByText(/Blue Sky left the group/).waitFor({ timeout: 10000 });

@@ -109,16 +109,25 @@ private actor FakeOwner {
 
   var revoked = false
   var attempts = 0
-  var heldCalendarReply: CheckedContinuation<Void, Never>?
+  var heldReply: CheckedContinuation<Void, Never>?
+  func holdReply() async {
+    if CommandLine.arguments.contains("--late-access") {
+      await withCheckedContinuation { heldReply = $0 }
+    } else { try? await Task.sleep(for: .seconds(35)) }
+  }
+  func releaseEarlierReply() async {
+    // The original response arrives while this permission read is
+    // still in flight. Only the latter has seen the change.
+    guard let heldReply else { return }
+    self.heldReply = nil
+    heldReply.resume()
+    try? await Task.sleep(for: .seconds(1))
+  }
   func delayed() async {
     attempts += 1
     precondition(attempts == 1)
     revoked = true
-    if CommandLine.arguments.contains("--late-calendar-denial") {
-      await withCheckedContinuation { heldCalendarReply = $0 }
-      return
-    }
-    try? await Task.sleep(for: .seconds(35))
+    await holdReply()
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
     if CommandLine.arguments.contains("--deadline") {
@@ -139,13 +148,7 @@ private actor FakeOwner {
     if CommandLine.arguments.contains("--month-end") { return timer(packet) }
     if revoked {
       precondition(packet["op"] as? String == "list")
-      if let heldCalendarReply {
-        // The original response arrives while this permission read is
-        // still in flight. Only the latter has seen the withdrawal.
-        self.heldCalendarReply = nil
-        heldCalendarReply.resume()
-        try? await Task.sleep(for: .seconds(1))
-      }
+      await releaseEarlierReply()
       return nil
     }
     await holdRefresh(packet["op"] as? String, expected: "list")
@@ -165,6 +168,7 @@ private actor FakeOwner {
     } else {
       precondition(expiry == nil)
     }
+    if packet["op"] as? String == "status" { await releaseEarlierReply() }
     if revoked {
       precondition(packet["op"] as? String == "status")
       return nil
@@ -204,7 +208,7 @@ private actor FakeOwner {
     precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
     if CommandLine.arguments.contains("--changed-review") {
       updated = true
-      try? await Task.sleep(for: .seconds(35))
+      await holdReply()
     } else { await delayed() }
     return ApplianceReview(kind: .light, id: "1", revision: "1", on: true, unit: nil, target: nil)
   }

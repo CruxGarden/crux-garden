@@ -72,6 +72,15 @@ public:
         if (!linked()) return;
         // Group playback carries the other households. Turning off this
         // household's camera never changes what the TV can receive.
+        if (stage=="waitingGroup" && (controls==Pending || controls==WaitingGroup)) {
+            controls=WaitingGroup;
+            return;
+        }
+        if (controls==WaitingGroup) {
+            if (controlsFor(stage)!=Group) return cancel();
+            controls=Group;
+            groupVideo=videoGroup(stage);
+        }
         if ((controls==Group)!=groupStage(stage)) return cancel();
         if (controls==Group) {
             computerMuted=mutedGroup(stage);
@@ -341,7 +350,7 @@ public:
 signals:
     void changed();
 private:
-    enum Controls { Pending, Waiting, Audio, Video, Group };
+    enum Controls { Pending, Waiting, WaitingGroup, Audio, Video, Group };
     bool playableCall() const { return controls==Audio || controls==Video || controls==Group; }
     bool videoCall() const { return controls==Video || (controls==Group && groupVideo); }
     static bool videoGroup(const QString &stage) { return stage=="groupLiveVideo" || stage=="groupMutedVideo"; }

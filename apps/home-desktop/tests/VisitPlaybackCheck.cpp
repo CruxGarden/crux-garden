@@ -407,7 +407,14 @@ int main(int argc,char **argv) {
     link.start("192.168.1.10:45678");
     const auto group=last.value("id");
     link.receive({{"id",group},{"state","compare"},{"code","00012345"}},false);
-    link.receive({{"id",group},{"state","ready"}},true,"groupLiveVideo");
+    link.receive({{"id",group},{"state","ready"}},true,"incomingBoth");
+    link.displayChanged("reviewVideo");
+    link.displayChanged("waitingGroup");
+    link.displayChanged("waitingGroup");
+    link.watch();
+    CHECK(link.linked() && !link.requested());
+    link.displayChanged("groupLiveVideo");
+    CHECK(link.linked() && !link.requested());
     auto *scene=view.rootObject();
     CHECK(scene->setProperty("stage","groupLiveVideo"));
     CHECK(QMetaObject::invokeMethod(scene,"openPanel"));

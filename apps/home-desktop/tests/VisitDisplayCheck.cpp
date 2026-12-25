@@ -265,6 +265,35 @@ int main(int argc,char **argv) {
         CHECK(state("closed") && sent.isEmpty());
     }
 
+    // A group request is separate from a personal call. Waiting never
+    // grants control and a microphone vote cannot become a camera vote.
+    for (const bool video:{false,true}) {
+        const QString id=a.left(30)+(video ? "e5" : "e6");
+        offer(id,"waitingGroup");
+        CHECK(state("closed"));
+        offer(id,"chooseCall");
+        session.act(video ? "requestVideo" : "requestAudio");
+        CHECK(take(id,video ? "requestVideo" : "requestAudio"));
+        reply(id,video ? "reviewVideo" : "reviewAudio");
+        CHECK(take(id,"poll",2500));
+        reply(id,"waitingGroup");
+        CHECK(state("waitingGroup") && take(id,"poll",2500));
+        reply(id,"waitingGroup");
+        session.act("mute");
+        session.act("end");
+        CHECK(sent.isEmpty() && take(id,"poll",2500));
+        reply(id,"waitingControls");
+        reply(id,"live");
+        if (!video) reply(id,"groupLiveVideo");
+        CHECK(state("waitingGroup"));
+        const QString stage=video ? "groupLiveVideo" : "groupLive";
+        reply(id,stage);
+        CHECK(state(stage));
+        session.act("end");
+        CHECK(sent.isEmpty());
+        reply(id,"closed");
+    }
+
     // A reviewed request must wait for a separate control approval, on
     // two distinct polls. The TV keeps the same private pipe key.
     for (const bool video:{false,true}) {

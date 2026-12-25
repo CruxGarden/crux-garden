@@ -83,7 +83,7 @@ public:
         const bool stageChanged=phase!=next;
         const bool notify=busy() || stageChanged;
         // Keep the reviewed media limit across repeated waiting polls.
-        if (stageChanged) waitingForVideo=next=="waitingControls" && phase=="reviewVideo";
+        if (stageChanged) waitingForVideo=(next=="waitingControls" || next=="waitingGroup") && phase=="reviewVideo";
         phase=next;
         pending.clear();
         if (!queued.isEmpty()) {
@@ -173,7 +173,8 @@ private:
             if (phase=="asking" || phase=="review") return next=="waitingCall";
             if (phase=="waitingCall") return next=="chooseCall";
             // Request approval alone never permits a live call action.
-            if (phase=="reviewAudio" || phase=="reviewVideo") return next=="waitingControls";
+            if (phase=="reviewAudio" || phase=="reviewVideo") return next=="waitingControls" || next=="waitingGroup";
+            if (phase=="waitingGroup") return groupAudio(next) || (waitingForVideo && groupVideo(next));
             if (phase=="waitingControls") return audioStage(next) || (waitingForVideo && videoStage(next));
             // The owner may toggle mute while switching to audio. Once the
             // switch is acknowledged, this grant can never return to video.

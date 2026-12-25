@@ -919,6 +919,7 @@ Item {
                     {tag:"groupLiveVideo",first:"Mute",second:"Audio"},
                     {tag:"groupMuted",first:"Close",next:"groupLive"},
                     {tag:"waitingCall",first:"Close",next:"chooseCall"},
+                    {tag:"waitingGroup",first:"Close",next:"groupLive"},
                     {tag:"waitingControls",first:"Close",next:"muted"}]
         }
         function test_shortScreen(data) {

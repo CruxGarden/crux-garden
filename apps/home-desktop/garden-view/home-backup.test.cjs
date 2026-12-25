@@ -1149,6 +1149,59 @@ test('a missing or damaged recovery header makes all drive dates unreadable unti
   assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
 });
 
+for (const damage of ['a missing inventory page', 'a corrupted root of the same size']) {
+  test(`drive publication rejects ${damage} after initial readback`, async (t) => {
+    const { directory, drive, root, graph, raw } = fixture(t);
+    const store = await driveStore(drive);
+    const job = { directory, store, passphrase };
+    const original = await backup(job);
+    // Give this backup its own inventory without changing the older copy.
+    const db = new DatabaseSync(graph);
+    try {
+      db.exec("UPDATE settings SET value='{}' WHERE key='files:layout'");
+    } finally {
+      db.close();
+    }
+    const objects = join(drive, 'Crux Garden Backups', 'objects');
+    const written = [];
+    const put = store.put;
+    t.mock.method(store, 'put', async (id, bytes) => {
+      await put(id, bytes);
+      written.push(join(objects, id.slice(0, 2), id));
+    });
+    let finished = false;
+    await assert.rejects(
+      backup({
+        ...job,
+        progress({ files }) {
+          if (files !== original.files) return;
+          if (!finished) {
+            finished = true;
+            return;
+          }
+          // The final progress update follows the first readback of both
+          // the inventory page and the root, before the date is published.
+          assert.ok(written.length >= 2);
+          if (damage === 'a missing inventory page') fs.unlinkSync(written.at(-2));
+          else {
+            const manifest = written.at(-1);
+            const bytes = fs.readFileSync(manifest);
+            bytes[16] ^= 1;
+            fs.writeFileSync(manifest, bytes);
+          }
+        },
+      }),
+      /damaged/,
+    );
+    assert.deepEqual(await store.list(), {
+      snapshots: [{ id: original.id, createdAt: original.createdAt }],
+    });
+    const dest = join(root, 'recovered');
+    await restore({ store, directory: dest, passphrase, id: original.id });
+    assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+  });
+}
+
 test('a drive cannot publish a snapshot after its manifest is truncated', async (t) => {
   const { drive } = scratch(t);
   const store = await driveStore(drive);

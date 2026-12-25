@@ -14,7 +14,6 @@ import Foundation
   func check(
     during operation: Task<Void, Never>,
     current: @escaping () -> Task<Void, Never>?,
-    throughCompletion: Bool = false,
     allowed: @escaping () async throws -> Bool,
     denied: @escaping () -> Void
   ) {
@@ -24,10 +23,10 @@ import Foundation
       guard !Task.isCancelled, !operation.isCancelled, current() == operation else { return }
       guard let granted = try? await allowed(), !granted,
         !Task.isCancelled, !operation.isCancelled else { return }
-      // A completed request may still own the displayed rows. Callers
-      // opting in must cancel the check before starting a new request.
+      // A completed request may still own the displayed rows. Each panel
+      // cancels the check before starting a new request or losing focus.
       let latest = current()
-      guard latest == operation || (throughCompletion && latest == nil) else { return }
+      guard latest == operation || latest == nil else { return }
       denied()
     }
   }

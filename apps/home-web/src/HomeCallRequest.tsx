@@ -9,13 +9,7 @@ type Phase = 'idle' | 'starting' | 'linked' | Kind | 'confirming' | 'lost';
 
 // The app may suggest a call on this saved visit. Only a fresh choice on
 // the private screen may ring or answer. No media is acquired here.
-export function HomeCallRequest({
-  token,
-  waiting,
-  approve,
-  incoming,
-  decline,
-}: {
+type RequestProps = {
   token: string;
   waiting?: WaitingTV;
   approve: (
@@ -25,8 +19,15 @@ export function HomeCallRequest({
   ) => boolean;
   incoming?: Incoming;
   decline: () => void;
-}) {
-  const details = useRef<HTMLDetailsElement>(null);
+};
+
+export function useCallRequest({
+  token,
+  approve,
+  incoming,
+  decline,
+  group,
+}: RequestProps & { group?: boolean }) {
   const [tv, setTV] = useState(false);
   const [keep, setKeep] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
@@ -44,7 +45,10 @@ export function HomeCallRequest({
   }, [token]);
 
   function start(linked?: string) {
-    if (lease.current) return;
+    if (lease.current || (group && document.hidden)) {
+      if (linked) releaseTV(token, linked);
+      return;
+    }
     setTV(!!linked);
     setKeep(false);
     const id = linked || crypto.randomUUID().replaceAll('-', '');
@@ -56,7 +60,7 @@ export function HomeCallRequest({
     const expired = () =>
       Date.now() >= deadline || performance.now() - startTime >= 60000;
     const packet = (action: string) => ({
-      op: linked ? 'tvRequest' : 'callRequest',
+      op: group ? 'tvGroupRequest' : linked ? 'tvRequest' : 'callRequest',
       id,
       action,
     });
@@ -73,6 +77,14 @@ export function HomeCallRequest({
         AbortSignal.timeout(3000),
       ).catch(() => {});
     }
+    if (group)
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.hidden) stop('lost');
+        },
+        { signal },
+      );
     let choice: Kind | undefined;
     let confirming = false;
     async function step(
@@ -170,6 +182,14 @@ export function HomeCallRequest({
   }
 
   const kind = phase === 'audio' || phase === 'video' ? phase : undefined;
+  return { tv, keep, setKeep, phase, lease, kind, start };
+}
+
+export function HomeCallRequest(props: RequestProps) {
+  const { token, waiting, incoming } = props;
+  const details = useRef<HTMLDetailsElement>(null);
+  const { tv, keep, setKeep, phase, lease, kind, start } =
+    useCallRequest(props);
   const request = (
     <details
       ref={details}
