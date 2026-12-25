@@ -66,10 +66,22 @@ export const canSaveDirect = () => typeof picker() === 'function';
 export type Sink = {
   writer: FileSystemWritableFileStream;
   // No file handle or path crosses the peer link.
-  temporary?: FileSystemFileHandle;
+  handle: FileSystemFileHandle;
+  temporary?: boolean;
   unchanged?: () => Promise<boolean>;
   discard: () => void;
 };
+
+// A close can succeed just as the drive disappears or a second writer
+// replaces the file. Check its size without loading the contents into memory.
+export async function savedFile(sink: Sink, size: number) {
+  try {
+    const file = await sink.handle.getFile();
+    if (file.size === size) return file;
+  } catch {
+    // The destination is no longer readable. Do not confirm delivery.
+  }
+}
 
 const folder = 'garden-visit-transfers-v1';
 const keyPattern = /^part-[a-f0-9-]{36}$/;
@@ -103,7 +115,7 @@ export async function openSink(
 ): Promise<Sink> {
   if (direct) {
     const handle = await picker()!.call(window, { suggestedName: name });
-    return { writer: await handle.createWritable(), discard: () => {} };
+    return { handle, writer: await handle.createWritable(), discard: () => {} };
   }
   const estimate = await navigator.storage.estimate?.().catch(() => undefined);
   if (
@@ -118,10 +130,10 @@ export async function openSink(
     navigator.locks
       .request(lockKey(id), async () => {
         try {
-          const temporary = await dir.getFileHandle(id, { create: true });
-          const writer = await temporary.createWritable();
+          const handle = await dir.getFileHandle(id, { create: true });
+          const writer = await handle.createWritable();
           await new Promise<void>((discard) =>
-            resolve({ writer, temporary, discard }),
+            resolve({ writer, handle, temporary: true, discard }),
           );
         } finally {
           await dir.removeEntry(id).catch(() => {});

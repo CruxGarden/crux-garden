@@ -74,6 +74,32 @@ int main(int argc,char **argv) {
         if (QFile::exists(path)) return 76;
     }
     const auto unexpectedWake=[](const QString &){ qFatal("Unexpected Calendar recovery wake"); };
+    // Home can reopen and quit before a prior registration returns.
+    // Once verified, even a silent launch must retire that generation
+    // without relying on the event loop to retry cancellation.
+    for (bool silent:{false,true}) {
+        QLockFile registration(path+".lock");
+        if (!registration.tryLock() || !plan.save(path)) return 81;
+        TestOwner owner;
+        std::thread finish;
+        {
+            QuitAlerts brief;
+            brief.connectOwner(owner,silent);
+            owner.setReady(true);
+            if (!silent) brief.calendarReady();
+            finish=std::thread([&] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(450));
+                registration.unlock();
+            });
+        }
+        finish.join();
+        int sent=0;
+        deliverDue(path,plan.token,[]{ return qint64(100); },[&](bool){ ++sent; });
+        if (sent || QFile::exists(path)) {
+            qWarning("Old Calendar plan survived a quick verified reopening");
+            return 82;
+        }
+    }
     // The outgoing owner releases its profile before the adapter saves
     // the quit plan. Reopen while registration holds the lock but before
     // the first marker exists. A verified session must retire that plan.

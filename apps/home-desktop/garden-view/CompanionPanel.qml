@@ -291,8 +291,7 @@ C.Popup {
         if ((resumeVisit || readingResume) && !running) {
             // Keep the row through a late deployment or focus change until
             // the viewer navigates again. Media has only Back and the action.
-            if (games) returnInstallClient=""
-            else resumeVisit=false
+            if (!games) resumeVisit=false
             if (!closeButton.focus) {
                 const target=games ? options.itemAt(current) : closeButton
                 target?.forceActiveFocus(Qt.TabFocusReason)
@@ -973,8 +972,13 @@ C.Popup {
                             width:list.width
                             chosen:index===panel.current
                             Accessible.checked:chosen
-                            // Returning from progress with Left is a new selection.
-                            onFocusChanged:if (!focus) {
+                            onFocusChanged:if (focus) {
+                                // A game can exit while Back still has focus. Keep
+                                // the install return until its row is reached.
+                                if (panel.opened && panel.status!=="running" && panel.returnInstallClient===modelData)
+                                    panel.returnInstallClient=""
+                            } else {
+                                // Returning from progress with Left is a new selection.
                                 ++options.focusChanges
                                 if (panel.progressClient===modelData) panel.progressClient=""
                             }

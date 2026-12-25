@@ -4,7 +4,7 @@ import { canSendPlayback } from './visitPlayback';
 import { receiveMicrophone } from './visitMicrophone';
 import { receiveCamera } from './visitCamera';
 import { sendGroupPlayback } from './groupPlayback';
-import type { GroupCalls } from './groupCalls';
+import type { CallView, GroupCalls } from './groupCalls';
 import { VisitLink } from './VisitLink';
 import { contactRequest } from './VisitContacts';
 import { releaseTV } from './waitingTV';
@@ -16,26 +16,22 @@ type Device = 'off' | 'requested' | 'switching' | 'live' | { code: string };
 export function GroupTVControls({
   calls,
   token,
-  round,
-  local,
+  view,
   seat,
   size,
-  remote,
-  cameraOff,
   setOnTV,
-  forwarded,
 }: {
-  forwarded: boolean;
   calls: GroupCalls;
   token: string;
-  round: symbol;
-  local: MediaStream;
+  view?: CallView;
   seat: number;
   size: number;
-  remote: Map<number, MediaStream>;
-  cameraOff: Set<number>;
   setOnTV: (round?: symbol) => void;
 }) {
+  const round = view?.round;
+  const local = view?.phase === 'live' ? view.local : undefined;
+  const remote = view?.remote;
+  const cameraOff = view?.cameraOff;
   const [phase, change] = useState<'off' | 'starting' | 'linked' | 'closed'>(
     'off',
   );
@@ -51,19 +47,27 @@ export function GroupTVControls({
     allowCamera: () => void;
     update: () => void;
   } | null>(null);
-  const sources = useRef({ remote, cameraOff });
+  const sources = useRef({
+    remote: new Map<number, MediaStream>(),
+    cameraOff: new Set<number>(),
+  });
   useLayoutEffect(() => {
+    if (!remote || !cameraOff) return;
     sources.current = { remote, cameraOff };
     link.current?.update();
   }, [remote, cameraOff]);
-  const [mic] = local.getAudioTracks();
-  const [camera] = local.getVideoTracks();
+  const mic = local?.getAudioTracks()[0];
+  const camera = local?.getVideoTracks()[0];
   useLayoutEffect(
     () => () => link.current?.stop(),
     [calls, token, round, local, mic, camera, seat, size],
   );
 
+  useLayoutEffect(() => change('off'), [round]);
+
   function connect(id: string) {
+    if (view?.phase !== 'live' || !view.local) return releaseTV(token, id);
+    const { round, local, remote } = view;
     // A new view may copy the map, but a link is valid only for the
     // same set of remote receivers. A stopped camera stays in its stream.
     const peers = Array.from(remote, ([index, stream]) => ({
@@ -442,7 +446,7 @@ export function GroupTVControls({
             ? 'TV linked for this group call.'
             : 'Connecting to the TV…'}
         </p>
-        {forwarded && (
+        {view?.service && (
           <p>
             If you share the TV microphone or camera, the family service
             operator can hear or see the room.
@@ -541,8 +545,8 @@ export function GroupTVControls({
       )}
       <VisitLink
         token={token}
-        groupCall={round}
-        allow={connect}
+        groupCall={round ?? 'preparing'}
+        allow={local ? connect : undefined}
         purpose="This TV can mute your microphone or turn off your camera for this group call."
       />
     </>

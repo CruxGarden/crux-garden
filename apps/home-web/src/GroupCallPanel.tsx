@@ -430,21 +430,6 @@ export function GroupCallPanel({
                 : 'Direct audio connected.'}
             </p>
           )}
-          {!lease && controlToken && view.phase === 'live' && view.local && (
-            <GroupTVControls
-              key={view.local.id}
-              forwarded={!!view.service}
-              token={controlToken}
-              calls={calls}
-              round={view.round}
-              local={view.local}
-              seat={seat}
-              size={names.length}
-              remote={view.remote}
-              cameraOff={view.cameraOff}
-              setOnTV={setOnTV}
-            />
-          )}
           <div className="group-tiles">
             {names.map((name, i) => {
               const stream = i === seat ? view.local : view.remote.get(i);
@@ -469,6 +454,16 @@ export function GroupCallPanel({
             })}
           </div>
         </>
+      )}
+      {!lease && controlToken && (
+        <GroupTVControls
+          token={controlToken}
+          calls={calls}
+          view={view}
+          seat={seat}
+          size={names.length}
+          setOnTV={setOnTV}
+        />
       )}
       {!view?.service && !lease && (!view || view.phase === 'invite') && (
         <details>

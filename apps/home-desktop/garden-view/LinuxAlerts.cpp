@@ -47,8 +47,8 @@ bool QuitAlerts::reclaim() { return cancelPending(0); }
 
 QuitAlerts::~QuitAlerts() {
     // The verified session may quit before the first retry or after the
-    // last one. In either case the old generation can still be armed.
-    if (ownerReady && !reclaimed && retries>0) cancelPending(300);
+    // last one. With no event loop left, wait out a prior registration.
+    if (ownerReady && !reclaimed && retries>0) cancelPending(registrationLockWaitMs);
 }
 
 static bool startCalendarTimer(const QString &token,const QList<qint64> &wakeups) {
@@ -76,7 +76,7 @@ void QuitAlerts::submit(const QuitSchedule &schedule,bool sound) {
     retry.stop();
     retries=0; // The destructor must leave a replacement plan alone.
     const bool alreadyReclaimed=reclaimed;
-    if (!reclaimed) reclaimed=cancelPending(300);
+    if (!reclaimed) reclaimed=cancelPending(registrationLockWaitMs);
     const auto path=marker();
     if (path.isEmpty() || schedule.wakeups.isEmpty()) return;
     const auto recover=[](const QString &token) {

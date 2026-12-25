@@ -15,9 +15,9 @@ export function VisitLink({
   children,
 }: {
   token: string;
-  allow: (id: string) => void;
+  allow: ((id: string) => void) | undefined;
   purpose: string;
-  groupCall?: symbol;
+  groupCall?: symbol | 'preparing';
   children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -43,6 +43,23 @@ export function VisitLink({
     cancel: () => void;
     approve: (value?: string, save?: boolean) => void;
   } | null>(null);
+  // An unapproved code can follow chat into one call. Discard it on
+  // decline, hangup or route change, even if approval is still in flight.
+  const previous = useRef(groupCall);
+  useLayoutEffect(() => {
+    if (
+      typeof previous.current === 'symbol' &&
+      previous.current !== groupCall
+    ) {
+      active.current?.cancel();
+      setPhase('off');
+    }
+    previous.current = groupCall;
+  }, [groupCall]);
+  const currentGrant = useRef(allow);
+  useLayoutEffect(() => {
+    currentGrant.current = allow;
+  }, [allow]);
   useLayoutEffect(() => {
     const leave = () => {
       active.current?.cancel();
@@ -68,7 +85,7 @@ export function VisitLink({
       window.removeEventListener('pagehide', leave);
       leave();
     };
-  }, [token, groupCall]);
+  }, [token]);
 
   function begin(setup: Setup, host?: string) {
     if (active.current || document.hidden) return;
@@ -81,6 +98,7 @@ export function VisitLink({
     let last = started;
     let tick = clock;
     let timer: number;
+    let grant: typeof allow;
     let checking = false;
     let recognized = false;
     let canRemember = false;
@@ -173,9 +191,9 @@ export function VisitLink({
           return;
         }
         if (action === 'approve') {
-          if (reply.state !== 'approved') throw Error();
+          if (!grant || reply.state !== 'approved') throw Error();
           stop('off', true);
-          allow(id);
+          grant(id);
           return;
         }
         if (action === 'start') {
@@ -203,6 +221,10 @@ export function VisitLink({
         if (checking || !recognized || (save && !canRemember)) return;
         if (returning ? value !== undefined : !/^\d{8}$/.test(value ?? ''))
           return;
+        // Bind the current live call at the click, never at address entry
+        // or when a delayed response happens to arrive.
+        grant = groupCall ? currentGrant.current : allow;
+        if (!grant) return;
         checking = true;
         clearTimeout(timer);
         setPhase('checking');
@@ -240,7 +262,7 @@ export function VisitLink({
         )}
         {children}
         <button type="button" onClick={() => begin('hosts')}>
-          Use a Crux Garden TV
+          {allow ? 'Use a Crux Garden TV' : 'Set up TV before call'}
         </button>
       </>
     );
@@ -252,6 +274,12 @@ export function VisitLink({
           ? 'Sound and video stay on this computer unless you approve group playback separately.'
           : 'Sound and video stay here unless you approve playback separately.'}
       </p>
+      {!allow && (
+        <p role="status">
+          Allow controls once the group call connects. Setup expires after two
+          minutes. Keep this page visible.
+        </p>
+      )}
       {network && (
         <>
           {network.recent === 'saved' && (
@@ -305,11 +333,14 @@ export function VisitLink({
       {phase === 'returning' && (
         <>
           <p role="status">
-            Home recognized the recent TV. Allow it for this request?
+            Home recognized the recent TV.
+            {allow && ' Allow it for this request?'}
           </p>
-          <button type="button" onClick={() => active.current?.approve()}>
-            Allow this TV once
-          </button>
+          {allow && (
+            <button type="button" onClick={() => active.current?.approve()}>
+              Allow this TV once
+            </button>
+          )}
         </>
       )}
       {phase === 'compare' && (
@@ -325,14 +356,16 @@ export function VisitLink({
               onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
             />
           </label>
-          <button
-            type="button"
-            disabled={code.length !== 8}
-            onClick={() => active.current?.approve(code)}
-          >
-            Allow this TV once
-          </button>
-          {remember && (
+          {allow && (
+            <button
+              type="button"
+              disabled={code.length !== 8}
+              onClick={() => active.current?.approve(code)}
+            >
+              Allow this TV once
+            </button>
+          )}
+          {allow && remember && (
             <>
               <p>
                 Remembering allows this TV now and saves one return for 30

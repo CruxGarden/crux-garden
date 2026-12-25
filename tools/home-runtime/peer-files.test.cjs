@@ -556,6 +556,44 @@ test('large file approval limits queued writes, rolls back on overflow and repor
   );
 });
 
+test('a lost destination after close cannot confirm disk delivery', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.id = crypto.randomUUID();
+    window.bytesWritten = 0;
+    window.showSaveFilePicker = async () => ({
+      getFile: async () => {
+        if (window.offline) throw Error('Drive disconnected');
+        return new File([], 'Trip.mov');
+      },
+      createWritable: async () => ({
+        write: async (bytes) => { window.bytesWritten += bytes.size; },
+        close: async () => { window.offline = true; },
+        abort: async () => {},
+      }),
+    });
+    channel.receive({
+      type: 'offer', id, name: 'Trip.mov', size: 16 * 1024 ** 2 + 1, stream: 1,
+    });
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
+  await page.evaluate(async () => {
+    const block = new ArrayBuffer(16384);
+    for (let batch = 0; batch < 64; batch++) {
+      for (let n = 0; n < 16; n++) channel.receive(block);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    channel.receive(new ArrayBuffer(1));
+    channel.receive({ type: 'finish', id });
+  });
+  await page.waitForFunction(() => ['received', 'stop'].includes(channel.packets.at(-1)?.type));
+  assert.equal(await page.evaluate(() => bytesWritten), 16 * 1024 ** 2 + 1);
+  assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'stop');
+  assert.equal(await page.getByText(/Saved to disk/).count(), 0);
+  await page.getByText(/file changed on disk/).waitFor();
+});
+
 test('disk sender waits for written bytes before reading beyond one window and ignores fake credits', async (t) => {
   const page = await client(t);
   await page.evaluate(() => {
@@ -740,11 +778,16 @@ test('stop with progress only keeps confirmed writes, even during a pause and a 
     });
     window.showOpenFilePicker = async () => { throw Error(); };
     window.showSaveFilePicker = async () => ({
-      getFile: async () => new File([], 'Reunion.mov', { lastModified: 100 }),
+      getFile: async () => new File([new Uint8Array(window.committedBytes ?? 0)], 'Reunion.mov', { lastModified: 100 }),
       createWritable: async () => ({
         write: () => new Promise((r) => { window.finishWrite = r; }),
         truncate: async (n) => { window.savedBytes = n; },
-        close: () => new Promise((r) => { window.finishSave = r; }),
+        close: () => new Promise((r) => {
+          window.finishSave = () => {
+            window.committedBytes = window.savedBytes;
+            r();
+          };
+        }),
       }),
     });
     offer(id);
@@ -772,6 +815,45 @@ test('stop with progress only keeps confirmed writes, even during a pause and a 
   await page.evaluate(() => offer('fa'.repeat(18)));
   await page.getByText('Decline file').waitFor();
   assert.equal(await page.getByText(/Ask for the same file again/).count(), 0);
+});
+
+test('a truncated checkpoint is not advertised for recovery after closing the file', async (t) => {
+  const page = await client(t);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    window.part = await root.getFileHandle('private.part', { create: true });
+    window.showOpenFilePicker = async () => [part];
+    window.showSaveFilePicker = async () => ({
+      getFile: () => part.getFile(),
+      createWritable: async (options) => {
+        const writer = await part.createWritable(options);
+        const close = writer.close.bind(writer);
+        writer.close = async () => {
+          await close();
+          // A second writer replaces the file before close is acknowledged.
+          const other = await part.createWritable();
+          await other.write('new content');
+          await other.close();
+        };
+        return writer;
+      },
+    });
+    channel.receive({
+      type: 'offer', id: crypto.randomUUID(), name: 'Trip.mov',
+      size: 17000000, stream: 1, recovery: 1,
+    });
+  });
+  await page.getByText('Keep progress if disconnected').click();
+  await page.getByText('Save with recovery').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
+  await page.evaluate(() => {
+    for (let i = 0; i < 16; i++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.getByText('Save progress and stop').click();
+  await page.getByText(/Ask for the same file again|file changed on disk/).waitFor();
+  assert.equal(await page.evaluate(async () => (await part.getFile()).text()), 'new content');
+  assert.equal(await page.getByText(/Ask for the same file again/).count(), 0);
+  await page.getByText(/file changed on disk/).waitFor();
 });
 
 test('saving a paused receipt on a new visit cannot overwrite a newer disk checkpoint', async (t) => {

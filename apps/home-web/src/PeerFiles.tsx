@@ -16,6 +16,7 @@ import {
   windowBytes,
   canSaveDirect,
   openSink,
+  savedFile,
   sourceBlocks,
   sweepTransfers,
   type Source,
@@ -922,15 +923,16 @@ export function PeerFiles({
         showIn({ text: 'Finishing save…' });
         await sink.writer.close();
         if (incoming !== item) return;
+        const stored = await savedFile(sink, item.size);
+        if (incoming !== item) return;
         if (!sink.temporary) {
+          if (!stored) return cancelReceipt(item, destinationChanged);
           incoming = undefined;
           showIn({ text: 'Saved to disk · ' + item.name });
           control('received', item.id);
           return;
         }
-        const stored = await sink.temporary.getFile();
-        if (incoming !== item) return;
-        if (stored.size !== item.size) throw Error();
+        if (!stored) throw Error();
         complete(
           item,
           new File([stored], item.name, { type: 'application/octet-stream' }),

@@ -161,7 +161,7 @@ For files over 16 MiB, both people need the updated Home. The receiving browser 
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 
-Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Avoid editing this file in another app. Home checks the size and modification time before saving. If it detects a change, check the file on disk before retrying. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
+Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Avoid editing this file in another app. Home checks the size and modification time before saving. It checks that the file is still readable at the expected size after closing it. A size check alone cannot detect a different file of the same length. If it detects a change, check the file on disk before retrying. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
 
 ### Share privately during group chat
 
@@ -320,10 +320,11 @@ If the service goes away before the group agrees, Home stops the call. If chat s
 
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).
 
-1. Join a group call on your computer. Once connected, choose **Use a Crux Garden TV** and select your local address. Keep that page visible.
-2. On the TV, open **Apps → Visit family** and enter the address shown on the computer. Type the TV’s eight digits on your computer and choose **Allow this TV once**.
-3. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
-4. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
+1. In group chat on your computer, choose **Set up TV before call**. If you’re already connected to a call, choose **Use a Crux Garden TV**. Select your local address and keep the page visible.
+2. On the TV, open **Apps → Visit family** and enter that address. Type the TV’s eight digits on your computer. If both screens remember each other, use **Use recent TV** and **Use recent computer** instead. You have two minutes to finish setup.
+3. Start or join the call on your computer. Once everyone connects, choose **Allow this TV once**. Declining or ending the call clears pending setup. You can always start TV setup again during a call.
+4. On the TV, choose **Mute my mic** or **Turn my camera off**. Wait for confirmation. Only your household changes. You can unmute on your computer. A stopped camera stays off for this call.
+5. Press **Back** or choose **Disconnect TV** to keep talking on your computer. Each new call needs approval again.
 
 ### Play a group call on the TV
 

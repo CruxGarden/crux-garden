@@ -1,4 +1,4 @@
-import { batch, block, sourceBlocks, type Sink } from './visitStream';
+import { batch, block, savedFile, sourceBlocks, type Sink } from './visitStream';
 
 type OpenPicker = () => Promise<FileSystemFileHandle[]>;
 type SavePicker = (options: {
@@ -86,6 +86,7 @@ export async function recoveryFile(
     if (!sameVersion(snapshot)) throw Error();
     if (resume) await writer.seek(snapshot.size);
     const sink: Sink = {
+      handle,
       writer,
       // A long pause gives other writers time to replace the destination.
       // Keep requesting exclusive access, but also recheck before close().
@@ -119,7 +120,7 @@ export async function keepPrefix(
       return 'changed';
     }
     await sink.writer.close();
-    return end;
+    return (await savedFile(sink, end)) ? end : 'changed';
   } catch {
     await sink.writer.abort().catch(() => {});
   }

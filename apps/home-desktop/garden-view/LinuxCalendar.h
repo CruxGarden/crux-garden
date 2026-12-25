@@ -19,6 +19,8 @@
 namespace LinuxCalendar {
 constexpr int maxSlots=32;
 constexpr int registrationTimeoutMs=1500;
+// A wake or a final cancellation can race the outgoing systemd-run.
+constexpr int registrationLockWaitMs=registrationTimeoutMs+300;
 constexpr auto helper="/usr/lib/crux-home/crux-calendar-alert";
 constexpr auto notifications="org.freedesktop.Notifications";
 constexpr auto manager="org.freedesktop.systemd1";
@@ -141,7 +143,7 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         QLockFile lock(path+".lock");
         // A near deadline can wake this helper before systemd-run returns.
         // Wait out registration, then read the current generation and clock.
-        if (!lock.tryLock(registrationTimeoutMs+300)) return;
+        if (!lock.tryLock(registrationLockWaitMs)) return;
         auto plan=Plan::read(path);
         if (token!=plan.token || plan.times.isEmpty()) return;
         const auto started=now();
@@ -158,7 +160,7 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // Home can retire the generation while the helper is paused.
         // Verify ownership before removing a final token, and release
         // the lock before the potentially slow notification call.
-        if (!lock.tryLock(registrationTimeoutMs+300)) return;
+        if (!lock.tryLock(registrationLockWaitMs)) return;
         const auto remaining=Plan::read(path);
         if (remaining.token!=token || remaining.times!=plan.times) return;
         const auto ready=now();

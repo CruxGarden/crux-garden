@@ -2159,6 +2159,44 @@ Item {
             tv()
             focused("companion_gog")
         }
+        function test_tvInstallBehindBack_data() {
+            return [{tag:"installed"}, {tag:"failed",failed:true}, {tag:"visited before closing",visited:true}]
+        }
+        function test_tvInstallBehindBack(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=320
+                window.height=216
+                reopenWithSteamRunning("games",true)
+                for (let i=0;i<4 && !control("companionBack").activeFocus;i++) keyClick(Qt.Key_Up)
+                focused("companionBack")
+                // The result is below the fold. Steam exits before OK on Back.
+                session.finishInstall(!data.failed)
+                session.exitClient()
+                focused("companionBack")
+                compare(session.status,data.failed ? "installFailed" : "ready")
+                if (data.visited) {
+                    keyClick(Qt.Key_Down)
+                    focused("companion_heroic")
+                    keyClick(Qt.Key_Back)
+                } else keyClick(Qt.Key_Select)
+                tryCompare(panel,"visible",false)
+                session.offer.missing=!!data.failed
+                tv()
+                compare(panel.client,data.visited ? "gog" : "heroic")
+                if (!data.visited) {
+                    focused("companion_heroic")
+                    fullyVisible("companion_heroic")
+                    keyClick(Qt.Key_Select)
+                    focused("companionOpen")
+                    compare(control("companionOpen").text,data.failed ? "Check again" : "Open Heroic")
+                }
+                compare(session.launches,1)
+                compare(session.resumptions,0)
+                compare(session.installs,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvExitInReopenedMedia_data() {
             return [{tag:"Films",area:"films"},{tag:"Music",area:"music"},
                     {tag:"Late Jellyfin approval",area:"films",approval:true}]
