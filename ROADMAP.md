@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Plasma listening room](docs/projects/home/design/README.md#listen-to-the-studies).** Six fully synthesized stereo mixes are ready for review. The live experiment has eight adjustable layers, effects, stereo width and time transitions. Home integration follows listening tests.
+
 **December 25 · TV call recovery.** Saved TV names and pictures can be changed by remote. After an interruption both TVs require fresh microphone and camera permission. [Pilot setup](os/poc/visit/README.md#tv-introductions) now restricts network access. Two bundled Home processes passed pairing, restart and answer locally. Independent networks and physical TVs remain open.
 
 **December 25 · [TV pairing by remote](apps/home-desktop/README.md#pair-with-the-remote).** Feature branch only. Two OS TVs can use an eight-digit invitation, compare a second code and save a local contact. Tested direct calls and mutually approved relay fallback with synthetic devices. The [operator service](os/poc/visit/README.md#tv-introductions) is not deployed. Real networks, hardware and the installed remote walkthrough are open. Advanced setup still covers groups. The [six lighting and ambience studies](docs/projects/home/design/README.md#six-times-of-day) are design work only.
@@ -1162,6 +1164,8 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 5. **Prove the complete path.** First import 100,000 real test files through normal service commands in an isolated profile. Exercise wide and deep folders, repeated names, duplicates, interruption before and after commit, disk exhaustion, restart, and browsing during import. Reconcile every source entry and verify bytes, permissions and last-page reachability. Measure peak disk space including staging, memory, startup, query latency and late frames on modest hardware. Repeat at one million before making a capacity claim.
 
 ## Moods as 3D places
+
+**Plasma audio · December 25.** Treat sound as part of the Mood. The [first instrument](tools/ambience/garden_synth.js) and [studio mix](tools/ambience/garden_listen.py) explore the same forest across six times with FM and analog-style voices. Check the full 18-minute pass around a room, on a TV and on headphones. Then tune the voices, map the live layers to the Mood and expose per-channel controls, effects and a persistent master mute in Home. Leave room for more effects and editable mixes. Verify speech priority, media focus and stable long sessions before enabling playback.
 
 **Plasma ambience · December 18.** Keep [Daniel’s choral pad reference](docs/projects/home/design/README.md#plasma-ambience) for the Garden soundscape. The listening notes include a timed swell and recurring pitches from the December 18 clip. The first listening studies are available above. Evaluate longer listening before choosing a runtime design.
 

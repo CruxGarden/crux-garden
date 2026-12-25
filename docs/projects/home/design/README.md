@@ -67,6 +67,33 @@ For an original Garden sound, let the lower voices hold while upper voices swell
 
 ### Listen to the studies
 
+**Plasma listening room · December 25.** Build a standalone instrument with [Node](../../../../tools/ambience/build-room.mjs). Open the resulting HTML in a browser and press **Listen**. It starts silent and makes no network requests. All sources are synthesized. The [live instrument](../../../../tools/ambience/garden_synth.js) and the higher voice count offline studies share [six balances](../../../../tools/ambience/garden_mixes.json). Expect different performances. This is a listening experiment outside Home.
+
+```sh
+sound=$(mktemp -d)
+node tools/ambience/build-room.mjs "$sound/Plasma.html"
+echo "$sound/Plasma.html"
+```
+
+- Start with stereo speakers at a comfortable level. Move off center and check the choir is still present. **Stereo width** changes the difference between the channels while keeping the low voices centered. Try zero to check a single speaker. Gyro has a steady foundation on speakers. The binaural detail is easiest to judge with headphones.
+- Choose a time or let **Auto** follow the local clock. Switch again partway through a transition to hear it start from the current balance. **Play 3 min** compresses a full day into six stops. Pausing suspends the instrument. Browser background throttling may affect event timing.
+- The eight faders trim each layer across all times. **Rain** starts at zero. Raising it also draws the stream, leaves and wildlife back. **Solo** isolates a layer. Wildlife is intermittent and silent at Midnight. **FX** gives each layer its own reverb and chorus sends and warmth filter. This first rack has a fixed order. Mix, mute, effects, width and time settings persist when the browser permits local storage. Solo and playback never resume on reload.
+- The choir combines filtered triangle oscillators with slowly drifting voices. FM gives the upper voices and wildlife a different color. The forest uses moving filters, noise and shaped droplets. The stereo reverb tail is synthesized. No microphone, recordings or sample packs are used.
+
+For the studio renders, use [nature](../../../../tools/ambience/garden_nature.py), [voices](../../../../tools/ambience/garden_hum.py) and [the mixer](../../../../tools/ambience/garden_listen.py) with uv and FFmpeg. All intermediate WAVs are generated. **Room** takes 18 minutes with 90-second transitions. **Cycle** and **Rain** each take three minutes. **Dawn** and **Midnight** each hold for four minutes with the same master gain. These files fade in and out for listening.
+
+```sh
+sound=$(mktemp -d)
+uv run tools/ambience/garden_nature.py "$sound/stems"
+uv run tools/ambience/garden_hum.py "$sound/stems"
+uv run tools/ambience/garden_listen.py "$sound/stems" "$sound/prints" --rain
+uv run tools/ambience/garden_listen.py "$sound/stems" "$sound/prints" --room
+```
+
+The [browser check](../../../../tools/ambience/room.test.cjs) needs the Home runtime's Playwright with Chromium. Run `node --test tools/ambience/room.test.cjs`. Before shipping, review on actual speakers and integrate continuous synthesis with Home's clock, weather, Gyro speed and audio focus. Voice calls and media must take priority.
+
+#### Earlier voice studies
+
 **Afterglow** is a soft suspended pad. **Hush** places a small closed-mouth ensemble in front of it. Lower the upper voices gradually toward Midnight. Keep the hum steady enough to disappear into the leaves. In the product, change the balance over hours without restarting a voice or competing with conversation. Never normalize the two mixes independently at playback.
 
 To render outside the checkout, install FFmpeg and uv, then run from the repository root. Use a fresh directory because each run replaces the generated audio beside its script.

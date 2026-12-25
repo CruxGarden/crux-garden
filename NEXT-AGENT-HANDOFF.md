@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Six stereo listening studies](docs/projects/home/design/README.md#listen-to-the-studies).** Offline HTML instrument and five audio renders ready for review. All sources are synthesized. Browser experiment only. No change to Home playback or OS images.
+
 **December 25 · [TV call recovery](os/poc/visit/README.md#tv-introductions).** Two packaged Home owners paired over local HTTPS, restarted one TV and answered. Simulated media interruptions now stop capture and clear prompts. Restricted broker CLI requires a private pilot file and proxy headers. No service deployed. Check Windows packaging after the MSVC test fix, both OS architectures and physical remote use.
 
 **December 25 · [TV pairing by remote](apps/home-desktop/README.md#pair-with-the-remote).** Feature branch only. Two OS TVs can use an eight-digit invitation, compare a second code and save a local contact. Tested direct calls and mutually approved relay fallback with synthetic devices. The [operator service](os/poc/visit/README.md#tv-introductions) is not deployed. Real networks, hardware and the installed remote walkthrough are open. Advanced setup still covers groups. The [six lighting and ambience studies](docs/projects/home/design/README.md#six-times-of-day) are design work only.
@@ -2110,6 +2112,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · Room listening.** Follow the [reproduction steps](docs/projects/home/design/README.md#listen-to-the-studies) for a live Web Audio mixer and matched-gain studio performances. Eight layers, individual mute, solo, warmth, chorus and reverb, local settings and stereo width. Tested Chromium playback, transitions, levels, zero-width mono and persistence. WebKit emitted both channels. The 18-minute AAC lost 1.3 dB in mono. In a simple mirrored two-speaker simulation, the far channel at half amplitude and 0.5, 1.5 or 3 ms late produced under 1 dB left-seat versus right-seat RMS difference in each 10 s window. Physical listening and native playback remain open. Generated audio stays outside Git.
 
 **December 25 · Saved TVs and recovery.** Local edits preserve pairing. Failed calls return to the selected TV without redialing. Missed rings expire even when hidden. Verified 782 Qt checks, playback and display, 20 broker/contact/packaged-owner tests, 70 LAN and 53 browser tests. The [loopback test](tools/home-runtime/tv-installed.test.cjs) uses OpenSSL and HOME_RUNTIME. [Qt simulation](os/poc/visit/check_pair.py) with `--contact recovery` injects interrupted WebRTC state with synthetic devices. Direct, relay, blocked, both-blocked, wrong-key and LAN checks also passed. The [operator steps](os/poc/visit/README.md#tv-introductions) changed. No live trial or device access. Prior Windows packaging hit C2326 in TvClientsCheck.cpp. Moved the self-capturing callback out of the initializer and ran the native check locally. Recheck MSVC in CI.
 
