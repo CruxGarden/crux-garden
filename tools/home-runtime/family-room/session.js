@@ -1,10 +1,11 @@
 import { connectMedia, setStreamMuted, setVideoPaused } from './media.js';
 import { connectDirect } from './mesh.js';
+import { mediaRoutes } from './routes.mjs';
 
 // One participant, one capture lifetime, at most one audible route.
 // Candidate routes are verified offscreen, then swapped as a unit.
 export function session(invitation, update, control, requestReturn) {
-  let returnPass;
+  let returnPass, permitted;
   let socket, resume, retry, silence, limit;
   let controlUrl = control?.urls[0] ?? 'ws://' + location.host + '/room';
   let backupUrl,
@@ -210,6 +211,13 @@ export function session(invitation, update, control, requestReturn) {
     });
   }
   async function prepare(msg) {
+    // Enforce the original local decision even after standby or reconnect.
+    if (
+      msg.host === 'Direct'
+        ? !permitted?.allowDirect
+        : !permitted?.allowed.includes(msg.host)
+    )
+      return leave('Unapproved media route');
     if (removing && msg.members.some((member) => member.id === removing))
       return;
     pending?.controller.abort();
@@ -477,8 +485,10 @@ export function session(invitation, update, control, requestReturn) {
   if (requestReturn) watchControl(35000, 'Request expired');
   connect();
   return {
-    join(capture, policy, allowBackup = false, microphone = false) {
+    join(capture, policy, allowBackup = false, microphone = false, hosts) {
       if (!active() || source || !state.id) return;
+      permitted = mediaRoutes(policy, hosts);
+      if (!permitted) return;
       if (socket.readyState !== WebSocket.OPEN)
         return leave('Connection closed');
       source = capture(state.id);
@@ -500,7 +510,13 @@ export function session(invitation, update, control, requestReturn) {
         changing: true,
       });
       approvedBackup = allowBackup === true && !!backupUrl;
-      send({ type: 'join', video, policy, approvedBackup });
+      send({
+        type: 'join',
+        video,
+        policy,
+        hosts: policy === 'Direct' ? undefined : hosts,
+        approvedBackup,
+      });
     },
     shareFiles(id, epoch) {
       if (state.files || current?.epoch !== epoch || !shareable(current, id))

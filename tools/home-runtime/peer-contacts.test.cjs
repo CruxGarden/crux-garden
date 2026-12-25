@@ -3286,6 +3286,79 @@ test(
     const voice = 'Join with microphone';
     const camera = 'Join with mic and camera';
     const noCapture = [0, 0, 0];
+    // Planning uses the existing chat links. Only the shared aliases in
+    // the intersection can qualify, and no device permission is implied.
+    const hosts = (p) =>
+      p.getByRole('region', { name: 'Possible hosts', exact: true });
+    const upload = (p) =>
+      hosts(p).getByRole('spinbutton', { name: 'Available upload (Mbps)' });
+    const allow = (p, name) =>
+      hosts(p).getByRole('checkbox', { name, exact: true }).check();
+    async function planHosts(mode) {
+      const start = 'Check for ' + mode;
+      if (!(await button(a, start).isVisible()))
+        await a.getByText('Check possible hosts', { exact: true }).click();
+      await click(a, start);
+      for (const p of pages) {
+        await hosts(p).waitFor({ timeout: 6000 });
+        const estimate = mode === 'video' ? '10.4' : '0.4';
+        assert.ok((await hosts(p).innerText()).includes('about ' + estimate + ' Mbps'));
+        const chosen = hosts(p).getByRole('checkbox', { checked: true });
+        assert.equal(await chosen.count(), 0);
+        assert.equal(await upload(p).isVisible(), false);
+      }
+    }
+    async function volunteer(p, rate) {
+      await allow(p, 'Volunteer this Home');
+      assert.ok(await button(p, 'Share choices').isDisabled());
+      assert.equal(await upload(p).inputValue(), '');
+      await upload(p).fill(rate);
+    }
+    async function withdraw(p) {
+      await click(p, 'Cancel host check');
+      let devices = 0;
+      for (const page of pages) {
+        await hosts(page).waitFor({ state: 'hidden', timeout: 6000 });
+        assert.deepEqual(await chatLog(page).locator('bdi').allTextContents(), messages);
+        devices += await page.evaluate(() => window.deviceRequests);
+      }
+      assert.equal(devices, 0);
+      assert.equal(await field(b, 'Message everyone').inputValue(), 'unfinished draft');
+      return devices;
+    }
+    assert.equal(await button(a, 'Check for video').isVisible(), false);
+    await planHosts('video');
+    await volunteer(a, '10.3');
+    await allow(a, 'Allow Tree to host');
+    await volunteer(b, '10.4');
+    await allow(b, 'Allow River to host');
+    await allow(c, 'Allow River to host');
+    await allow(c, 'Allow Tree to host');
+    for (const p of pages) await click(p, 'Share choices');
+    for (const p of pages) {
+      const list = hosts(p).getByRole('listitem');
+      await list.first().waitFor({ timeout: 6000 });
+      assert.deepEqual(await list.allTextContents(), ['Tree']);
+      if (p !== a) assert.ok(!(await hosts(p).innerText()).includes('10.3'));
+    }
+    await withdraw(b);
+    await planHosts('audio');
+    await volunteer(b, '1');
+    await allow(a, 'Allow Tree to host');
+    await click(a, 'Share choices');
+    await click(b, 'Share choices');
+    await click(c, 'Allow no hosts');
+    for (const p of pages) {
+      await hosts(p)
+        .getByText('No Home qualified.', { exact: true })
+        .waitFor({ timeout: 6000 });
+      assert.equal(await hosts(p).getByRole('listitem').count(), 0);
+    }
+    const devices = await withdraw(c);
+    assert.equal(await attemptCount(), connections.reduce((sum, n) => sum + n, 0));
+    t.diagnostic('VISIT_HOST_REVIEW ' + JSON.stringify({
+      homes: pages.length, video: [1], audio: [], withdrawn: true, devices,
+    }));
     // Inspect the private review before either side can open a device.
     // Count requests, including ones still waiting for permission.
     async function reviewCall(p, video) {
@@ -3323,6 +3396,7 @@ test(
             !sessionStorage.getItem('home') &&
             !location.hash &&
             !document.querySelector('input,textarea,a,audio') &&
+            !/possible hosts|volunteer this Home|share choices/i.test(document.body.innerText) &&
             !/River|Tree|Sky|Private|Hello|Last line|unfinished|Evening chat|crux-chat|[0-9]{4}/i.test(
               document.body.innerText,
             ) &&

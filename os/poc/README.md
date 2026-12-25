@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+Before the call, try [Check possible hosts](../../apps/home-desktop/README.md#check-possible-hosts) on the private computers. Confirm the TV shows no host choices or upload details. Cancel from a guest computer and check that the chat is intact, the TV is still private and no device has started. The TV cannot volunteer a Home.
+
 For a [group call](../../apps/home-desktop/README.md#call-the-group), check the connection choice and estimated upload on the private computer. Confirm these details stay off the shared display. While connecting, check that the TV does not announce a live camera or offer a microphone control. After **Group call connected**, test mute and camera withdrawal separately. If the organizer loses the chat connection, start a fresh review on the computer.
 
 **Development builds only.** Open **Apps → Visit family** on the TV and follow the [private computer and TV steps](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). The computer approves one step at a time. Keep both devices on the same private network. For one-to-one visits, the TV can ring, decline or request a call. During that call it can mute, switch to audio or hang up. You can also [play the other person’s voice and video on the TV](../../apps/home-desktop/README.md#play-a-call-on-the-tv) after approval on both screens. [Talking from the TV](../../apps/home-desktop/README.md#talk-from-the-tv) and [sharing its camera](../../apps/home-desktop/README.md#share-the-tv-camera) each require separate approval and matching digits.

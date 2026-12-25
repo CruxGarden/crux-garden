@@ -199,6 +199,16 @@ The organizer introduces the participants and can see the connection details. Di
 
 If Home cannot verify the call route, the call stops. You can still chat if the group is connected. If the organizer loses their connection, start a fresh group review. Save any received messages you want to keep before leaving the interrupted chat.
 
+### Check possible hosts
+
+In a connected group chat, the organizer can open **Check possible hosts** and choose **Check for audio** or **Check for video**. You can skip this check and call as usual.
+
+1. On your computer, select the Homes you would trust to forward the call. To offer your own, choose **Volunteer this Home** and enter the upload speed you have available in Mbps. For three Homes, the estimate is 0.4 Mbps for voice or 10.4 Mbps with every camera on. If you’re unsure, leave your Home unchecked.
+2. Choose **Share choices** or **Allow no hosts**. The organizer sees your choices. Your speed stays on your computer.
+3. After everyone answers, the group sees only volunteers who meet the estimate and have everyone’s approval. Anyone can choose **Cancel host check**. The check clears after two minutes or when a call starts.
+
+This is for planning. It doesn’t measure your connection, move the call or turn on any devices. Calls still use the route approved for chat. If the organizer disconnects, everyone needs to review the group again.
+
 ### Control a group call from a Crux Garden TV
 
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).

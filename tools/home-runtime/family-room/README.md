@@ -27,6 +27,12 @@ The full Chromium download is for the visible trial. CI needs only the headless 
 
 ## Scope
 
+### Choose a forwarder
+
+In **Auto** or **Hosted**, choose **Either Home**, **Birch only** or **Willow only** before joining. **Auto** also permits a direct call. **Direct** never forwards through either server. Allowing the standby control connection is a separate decision. A handoff requires every remaining person to approve standby control and a route available there, either direct for everyone or Willow for everyone.
+
+Try the [three-person failure check](visit.test.mjs). One guest leaves **Auto** on and chooses **Willow only**. A manual move to Birch fails. Stopping Willow moves the group to direct with mute preserved. A deliberately incorrect instruction to use Birch closes the guest’s devices. Both servers are local test processes. The [Home app](../../../apps/home-desktop/README.md#check-possible-hosts) only plans potential hosts.
+
 ### Ring a saved group
 
 While other owners are deciding, **Cancel** keeps keyboard focus after **Save group**. Escape, closing, reloading or navigating away from a pending owner review cancels setup for everyone. Repeat the review in all private windows to start again.

@@ -300,6 +300,7 @@ function Visit() {
   const [microphone, setMicrophone] = useState(false);
   const [allowBackup, setAllowBackup] = useState(false);
   const [policy, select] = useState('Auto');
+  const [hosts, chooseHosts] = useState('Both');
   const conn = useRef(null);
   const removing = useRef(false);
   useEffect(() => {
@@ -618,6 +619,22 @@ function Visit() {
           >
             Test mic {microphone ? 'on' : 'off'}
           </button>
+          {policy && policy !== 'Direct' && (
+            <>
+              <p>Who may forward your call?</p>
+              <div className="buttons">
+                {['Both', 'Birch', 'Willow'].map((name) => (
+                  <button
+                    key={name}
+                    aria-pressed={hosts === name}
+                    onClick={() => chooseHosts(name)}
+                  >
+                    {name === 'Both' ? 'Either Home' : name + ' only'}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <p>Allow connections</p>
           <div className="buttons">
             {['Auto', 'Direct', 'Hosted'].map((p) => (
@@ -634,9 +651,13 @@ function Visit() {
             {
               {
                 null: 'Choose how to connect again.',
-                Auto: 'Direct or through Birch or Willow',
+                Auto:
+                  'Direct or through ' +
+                  (hosts === 'Both' ? 'Birch or Willow' : hosts),
                 Direct: 'Only between participants',
-                Hosted: 'Only through Birch or Willow',
+                Hosted:
+                  'Only through ' +
+                  (hosts === 'Both' ? 'Birch or Willow' : hosts),
               }[policy]
             }
           </p>
@@ -669,6 +690,7 @@ function Visit() {
                   policy,
                   allowBackup,
                   microphone,
+                  hosts,
                 )
               }
             >
@@ -683,6 +705,7 @@ function Visit() {
                   policy,
                   allowBackup,
                   microphone,
+                  hosts,
                 )
               }
             >

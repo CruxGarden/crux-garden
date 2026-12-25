@@ -692,6 +692,8 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+For AC-garden-visits-16 run the web check below and `node --test tools/home-runtime/peer-host-review.test.cjs`. In [three personal Homes](../home-runtime/peer-contacts.test.cjs), confirm that a video volunteer just below the upload estimate drops out, a volunteer at the estimate qualifies and a single refusal leaves no common audio host. Cancel from a guest and preserve the unsent draft. Expect zero media requests and no new connection attempts during review. The separate [forwarding trial](../home-runtime/family-room/README.md#choose-a-forwarder) does not count toward installed platform coverage.
+
 For AC-garden-visits-9 and AC-garden-visits-14 use the [three-Home browser fixture](../home-runtime/peer-contacts.test.cjs). Check the route and upload estimates before any permission request and keep them off the TV. The direct run interrupts the organizer’s chat links during live video with a pending guest file offer. Verify that all devices and links close, unsent text stays out of history and a fresh review does not reopen devices. Then leave deliberately. The relay runs check a deliberate exit with a pending file.
 
 Run `node --test tools/home-runtime/peer-group-{mesh,size}.test.cjs` in Bash. Hold back the last acknowledgment with four mixed participants and eight audio participants. All tracks must be disabled until release. The simulated path checks also cover missing stats, a mixed pair, a mid-call route discrepancy, stalled checks and a late response.

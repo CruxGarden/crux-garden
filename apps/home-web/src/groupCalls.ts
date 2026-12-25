@@ -1,4 +1,5 @@
 import { connectGroupMesh } from './groupMesh';
+import { HostReview } from './hostReview';
 
 export type CallView = {
   round: symbol;
@@ -32,6 +33,7 @@ const stop = (stream?: MediaStream) =>
 // organizer identifies guests by their link and introduces each pair.
 // Capture, SDP exchange and media use three separate barriers.
 export class GroupCalls {
+  readonly hostReview: HostReview;
   private current?: Session;
   private closed = false;
   constructor(
@@ -40,7 +42,14 @@ export class GroupCalls {
     private relay: RTCIceServer | undefined,
     private send: Send,
     private update: (view: CallView | undefined, notice: string) => void,
-  ) {}
+  ) {
+    this.hostReview = new HostReview(
+      seat,
+      size,
+      send,
+      () => !this.closed && !this.current,
+    );
+  }
   // A local confirmation cannot transfer to the next call in this chat.
   matches(round: symbol | undefined) {
     return !this.closed && this.current?.round === round;
@@ -99,6 +108,9 @@ export class GroupCalls {
     }, ms);
   }
   private create(id: string, video: boolean) {
+    // The review is advisory and never authorizes a call. End it before
+    // starting a fresh media round, including one requested from a TV.
+    this.hostReview.endForCall();
     const s: Session = {
       round: Symbol(),
       id,
@@ -267,6 +279,7 @@ export class GroupCalls {
   receive(from: number, frame: unknown) {
     if (this.closed || !Array.isArray(frame) || frame.length > 4) return;
     const [id, kind, arg, desc] = frame;
+    if (kind === 'host-review') return this.hostReview.receive(from, frame);
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return;
     const s = this.current;
     if (!s) {
@@ -531,6 +544,7 @@ export class GroupCalls {
   }
   close() {
     this.closed = true;
+    this.hostReview.close();
     this.relay = undefined;
     this.end('', false);
   }

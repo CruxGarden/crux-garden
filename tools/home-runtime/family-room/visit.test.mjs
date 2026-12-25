@@ -151,6 +151,70 @@ test(
 );
 
 test(
+  'one guest can rule out Birch even during a manual move and a Willow outage',
+  { timeout: 70000 },
+  async (t) => {
+    const trial = await openTrial();
+    t.after(() => trial.close());
+    const pages = [];
+    for (const name of ['Rowan', 'Birch', 'Fern']) {
+      const page = await trial.participant(name);
+      pages.push(page);
+      if (name === 'Fern') {
+        await click(page, 'Willow only');
+        assert.equal(await page.locator('video').count(), 0);
+      }
+      await click(page, 'Join with video');
+      await media(
+        page,
+        pages.length < 3 ? 'Direct' : 'Willow',
+        pages.length,
+        pages.length,
+      );
+    }
+    const [owner, , guest] = pages;
+    assert.deepEqual(trial.room.members.get('Fern').allowed, ['Willow']);
+    await click(owner, 'Birch');
+    await owner.getByText(/No permitted connection/).waitFor();
+    assert.equal(trial.room.current.host, 'Willow');
+    assert.equal(trial.room.pending, null);
+    const host = trial.hosts.find((h) => h.id === 'Willow');
+    process.kill(host.pid, 'SIGKILL');
+    await host.closed;
+    for (const p of pages) await media(p, 'Direct', 3, 3);
+    assert.equal(trial.room.current.host, 'Direct');
+    assert.equal(
+      await guest
+        .locator('video')
+        .first()
+        .evaluate((v) => v.srcObject.getAudioTracks()[0].enabled),
+      false,
+    );
+    // Inject a bad control decision. Local approval still applies, even
+    // if the controller fails to apply the common host policy.
+    await guest.evaluate(() => {
+      window.localTracks = document
+        .querySelector('video')
+        .srcObject.getTracks();
+    });
+    trial.room.members.get('Fern').send({
+      type: 'prepare',
+      members: trial.room.roster(),
+      host: 'Birch',
+      epoch: trial.room.current.epoch + 1,
+    });
+    await guest.getByText(/Unapproved media route/).waitFor();
+    assert.equal(await guest.locator('video').count(), 0);
+    assert.ok(
+      await guest.evaluate(() =>
+        window.localTracks.every((track) => track.readyState === 'ended'),
+      ),
+    );
+    assert.deepEqual(trial.errors, []);
+  },
+);
+
+test(
   'eight participants see the same roster after a planned move and a real host crash',
   { timeout: 120000 },
   async (t) => {

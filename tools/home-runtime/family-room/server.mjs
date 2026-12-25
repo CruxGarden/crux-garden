@@ -13,6 +13,7 @@ import { callChat } from './chat.mjs';
 import { returnControl } from './return-control.mjs';
 import { verified } from './contacts.mjs';
 import { startHost } from './host.mjs';
+import { canTransfer, mediaRoutes } from './routes.mjs';
 
 export const names = [
   'Rowan',
@@ -140,11 +141,7 @@ export async function startTrial({
     dropReviews();
     returns.settled();
     if (!backup) return;
-    if (
-      room.members.size < 2 ||
-      ![...room.members.values()].every((m) => m.approvedBackup)
-    )
-      return;
+    if (!canTransfer([...room.members.values()])) return;
     const roster = [...room.members.values()].map(
       ({ id, video, allowDirect, allowed }) => ({
         id,
@@ -454,11 +451,8 @@ export async function startTrial({
             seat.send({ type: 'received', check: outstanding });
             outstanding = null;
           } else if (msg.type === 'join') {
-            if (
-              typeof msg.video !== 'boolean' ||
-              !['Auto', 'Direct', 'Hosted'].includes(msg.policy)
-            )
-              return reject();
+            const routes = mediaRoutes(msg.policy, msg.hosts);
+            if (typeof msg.video !== 'boolean' || !routes) return reject();
             if (seat.reviewed && !returns.valid(seat.reviewed)) return reject();
             clearTimeout(seat.timer);
             seat.reviewed = null;
@@ -467,8 +461,7 @@ export async function startTrial({
               video: msg.video,
               send: (message) => seat.send(message),
               owner: id === names[0],
-              allowDirect: msg.policy !== 'Hosted',
-              allowed: msg.policy === 'Direct' ? [] : ['Birch', 'Willow'],
+              ...routes,
               approvedBackup: !!backup && msg.approvedBackup === true,
             });
             if (!joined) return reject();

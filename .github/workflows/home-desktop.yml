@@ -100,6 +100,7 @@ jobs:
           node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
           node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs
           node --test tools/home-runtime/peer-group-size.test.cjs
+          node --test tools/home-runtime/peer-host-review.test.cjs
           node --test tools/home-runtime/peer-meeting-setup.test.cjs
           npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
           export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GroupFiles } from './GroupFiles';
 import { GroupCallPanel } from './GroupCallPanel';
+import { GroupHostReview } from './GroupHostReview';
 import type { CallView } from './groupCalls';
 import { useFamilyRelay, type ReviewedRoute } from './FamilyRelay';
 import { codeLimit, messageLimit } from './gardenPeer';
@@ -298,6 +299,13 @@ export function GroupChat({
                 {family.useRelay ? 'Family relay.' : 'Direct.'} Only the last
                 100 messages appear. Save a copy before you leave.
               </p>
+              {!call && room.current?.calls && (
+                <GroupHostReview
+                  review={room.current.calls.hostReview}
+                  names={plan.names}
+                  seat={plan.seat}
+                />
+              )}
               {room.current?.calls && (
                 <GroupCallPanel
                   calls={room.current.calls}

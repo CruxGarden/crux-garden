@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 import { createContact } from './contacts.mjs';
 import { returnControl } from './return-control.mjs';
+import { mediaRoutes } from './routes.mjs';
 
 function fixture(t) {
   let now = 0;
@@ -137,7 +138,10 @@ function transferFixture(t) {
   room.running = true;
   room.current.epoch = 7;
   participants[0].owner = true;
-  for (const seat of participants) seat.approvedBackup = true;
+  for (const seat of participants) {
+    seat.approvedBackup = true;
+    seat.allowDirect = true;
+  }
   const retired = [];
   t.after(() => controller.changed());
   return {
@@ -149,6 +153,30 @@ function transferFixture(t) {
       controller.vote(participants[i], { type: 'transferVote', key, allow }),
   };
 }
+
+test('a named host restriction survives control votes and requires a shared fallback', (t) => {
+  const f = transferFixture(t);
+  const [a, b] = f.participants;
+  assert.equal(mediaRoutes('Hosted'), null);
+  assert.equal(mediaRoutes('Auto', 'other'), null);
+  assert.equal(mediaRoutes('Hosted', ['Birch']), null);
+  assert.deepEqual(mediaRoutes('Direct', 'Both'), {
+    allowDirect: true,
+    allowed: [],
+  });
+  Object.assign(a, mediaRoutes('Hosted', 'Both'));
+  Object.assign(b, mediaRoutes('Auto', 'Birch'));
+  // They agree to Birch. Willow or a direct fallback each have one veto.
+  assert.equal(f.request(), false);
+  assert.equal(f.notices.length, 0);
+  Object.assign(b, mediaRoutes('Hosted', 'Willow'));
+  assert.equal(f.request(), true);
+  const key = f.notices.at(-1).key;
+  f.answer(0, key);
+  Object.assign(b, mediaRoutes('Hosted', 'Birch'));
+  f.answer(1, key);
+  assert.deepEqual(f.retired, []);
+});
 
 test('a planned switch needs the organizer, unanimous standby permission and a new vote from everyone', (t) => {
   const f = transferFixture(t);

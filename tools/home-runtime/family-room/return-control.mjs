@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { verified } from './contacts.mjs';
+import { canTransfer } from './routes.mjs';
 
 export function returnControl(room, sessions, now = () => performance.now()) {
   const passes = new Map();
@@ -73,9 +74,8 @@ export function returnControl(room, sessions, now = () => performance.now()) {
   function transferable() {
     return (
       room.running &&
-      room.members.size >= 2 &&
       sessions.size === room.members.size &&
-      [...room.members.values()].every((m) => m.approvedBackup === true)
+      canTransfer([...room.members.values()])
     );
   }
 

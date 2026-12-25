@@ -243,6 +243,13 @@ test('call approval belongs to one local round and never enters the control chan
     const host = seat(0, invites, (view) => (hostView = view));
     const guest = seat(1, answers, (view) => (guestView = view));
     if (!host.matches(undefined)) throw Error('Expected an idle organizer');
+    host.hostReview.start(true);
+    const [plan] = invites.splice(0);
+    guest.receive(0, plan);
+    guest.hostReview.submit(plan[0], [1], 12);
+    const [late] = answers.splice(0);
+    if (!guest.hostReview.snapshot()?.submitted || hostView || guestView)
+      throw Error('Planning must stay separate from a call');
     const first = host.invite(false);
     if (
       typeof first !== 'symbol' ||
@@ -253,6 +260,11 @@ test('call approval belongs to one local round and never enters the control chan
       throw Error('Organizer missing a local round');
     const frame = invites[0];
     guest.receive(0, frame);
+    host.receive(1, late);
+    host.hostReview.start(false);
+    guest.receive(0, plan);
+    if (host.hostReview.snapshot() || guest.hostReview.snapshot())
+      throw Error('A call must dismiss planning and reject late choices');
     const incoming = guestView.round;
     if (guest.answer(true) !== undefined)
       throw Error('Unexpected video approval');
@@ -279,6 +291,9 @@ test('call approval belongs to one local round and never enters the control chan
       throw Error('Duplicate approval');
     host.end();
     guest.end();
+    guest.receive(0, plan);
+    if (guest.hostReview.snapshot())
+      throw Error('Old planning request reopened after hangup');
     if (
       host.matches(first) ||
       guest.matches(second) ||
