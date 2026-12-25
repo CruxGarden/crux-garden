@@ -112,11 +112,13 @@ Item {
                 panel.calendarPulse()
                 verify(panel.pollId!=="")
                 const now=Date.now()
-                const at=now+60000
+                const at=now+250
                 // A reminder already due at the first read belongs to macOS.
                 root.householdReply(panel.pollId,{count:1,timers:[timer("past",now-100,true),timer("future",at)]})
                 compare(alerts.armedAt,at)
                 compare(bell.count,0)
+                // Approval checks wall time independently of the snapshot.
+                tryVerify(()=>Date.now()>=at)
                 panel.updateTimers([timer("future",at,true)],at)
                 panel.updateTimers([timer("future",at,true)],at+1)
                 compare(bell.count,1)
@@ -564,6 +566,32 @@ Item {
                     console.log("HOUSEHOLD_UI "+JSON.stringify({"claimed-elsewhere":[id!=="",bell.count]}))
                 root.chimeRequest=""
             }
+        }
+        function test_chimeAfterClockCorrection_data() {
+            return [{tag:"early"},{tag:"oneStillDue",play:true},{tag:"muted"},{tag:"reconnected"}]
+        }
+        function test_chimeAfterClockCorrection(row) {
+            root.visible=false
+            root.holdChime=true
+            // The owner confirms delivery just before a backward clock
+            // step. Its sound reply arrives at the corrected wall time.
+            const now=Date.now()
+            const later=now+10000
+            const pending=[timer("tea",later)]
+            if (row.tag!=="early") pending.push(timer("toast",now-1000))
+            panel.updateTimers(pending,now-2000)
+            const due=pending.map(item=>timer(item.id,item.at,true))
+            panel.updateTimers(due,later)
+            compare(root.claims,1)
+            compare(root.claimed.length,pending.length)
+            const id=root.chimeRequest
+            if (row.tag==="muted") { root.muted=true; root.muted=false }
+            if (row.tag==="reconnected") { root.linked=false; root.linked=true }
+            root.householdReply(id,{play:true})
+            root.householdReply(id,{play:true})
+            panel.updateTimers(due,later+1)
+            compare(root.claims,1)
+            compare(bell.count,row.play?1:0)
         }
         function test_chimeAfterCalendarChange_data() {
             return [{tag:"cancelled"},{tag:"snoozed"},{tag:"moved"},
@@ -1111,8 +1139,8 @@ Item {
             panel.refreshDue()
             tryCompare(panel,"pollId","")
             compare(bell.count,0)
-            const snooze=at+600000
-            panel.updateTimers([],at,0,[reminder(snooze,false)])
+            const snooze=Date.now()
+            panel.updateTimers([],snooze-600000,0,[reminder(snooze,false)])
             panel.updateTimers([],snooze,0,[reminder(snooze,true)])
             panel.updateTimers([],snooze+100,0,[reminder(snooze,true)])
             compare(bell.count,1)
@@ -1135,7 +1163,7 @@ Item {
             compare(bell.count,0)
         }
         function test_timerStartupOverlapAndResume() {
-            const at=Date.now()+60000
+            const at=Date.now()-5000
             const earlier=timer("old",at-1,true)
             panel.updateTimers([earlier,timer("a",at),timer("b",at),timer("c",at+5000)],at-1)
             compare(bell.count,0)

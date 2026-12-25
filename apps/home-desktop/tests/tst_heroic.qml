@@ -1134,6 +1134,40 @@ Item {
             compare(session.launches,0)
             compare(session.status,"ready")
         }
+        function test_tvShortInstallResult_data() {
+            return [{tag:"Steam",area:"games",id:"steam"},
+                    {tag:"Jellyfin",area:"films",id:"jellyfin"}]
+        }
+        function test_tvShortInstallResult(data) {
+            const window=root.Window.window,session=root.appHandoff,w=window.width,h=window.height
+            try {
+                window.width=202
+                window.height=160
+                session.installingClient=data.id
+                tv(data.area)
+                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                focused("companionStatus")
+                const step=control("companionStatus"),view=panel.contentItem
+                const top=()=>step.mapToItem(view,0,0).y
+                tryVerify(()=>top()>=-1 && top()<view.height)
+                if (top()+step.height>view.height+1) keyClick(Qt.Key_Down)
+                session.incompleteClient=data.id
+                session.finishInstall(false)
+                focused("companionStatus")
+                verify(step.text.includes("verify") && step.text.includes(panel.labels[data.id]))
+                tryVerify(()=>step.height>view.height && Math.abs(top())<1,500,"Start at the failure reason")
+                keyClick(Qt.Key_Select)
+                compare(session.status,"incomplete")
+                keyClick(Qt.Key_Down)
+                focused("companionStatus")
+                view.revealFocus()
+                verify(top()<0,"Keep the reader’s place on the next page")
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvIncompleteInstall_data() {
             return test_tvInstall_data().concat([{tag:"Steam while browsing Films",area:"games",id:"steam",moves:3,away:true}])
         }

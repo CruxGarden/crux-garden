@@ -31,6 +31,23 @@ class HomeLink(private val host: GardenTrial) {
     private val deadline = System.currentTimeMillis() + seconds * 1000
     private val reads = java.util.concurrent.atomic.AtomicInteger()
     private val release = java.util.concurrent.CountDownLatch(1)
+    private var target = 69.5
+
+    private fun temperature(body: JSONObject, upload: ReviewUpload?): JSONObject {
+        val change = body.getString("op") == "temperature"
+        if (change) {
+            check(target == 69.5 && body.getString("revision") == "original")
+            check(body.getString("id") == "climate.hall" && body.getDouble("target") == 69.5005)
+            checkNotNull(upload).send(byteArrayOf(1)) { java.io.ByteArrayOutputStream() }
+            target = 69.5005
+        } else check(body.getString("op") in listOf("status", "refresh") && upload == null)
+        val hall = JSONObject().put("id", "climate.hall").put("name", "Hall").put("state", "heat")
+            .put("unit", "°F").put("min", 60).put("max", 80).put("adjustable", true)
+            .put("step", 0.0005).put("target", target).put("current", 68)
+        return JSONObject().put("until", deadline).put("revision", if (target == 69.5) "original" else "changed")
+            .put("connected", true).put("lights", JSONArray()).put("failedIds", JSONArray())
+            .put("thermostats", JSONArray().put(hall)).put("applied", if (change) 1 else 0)
+    }
 
     // The original reply arrives first. Only the independent status read
     // knows that permission ended or the reviewed lamp changed.
@@ -68,6 +85,7 @@ class HomeLink(private val host: GardenTrial) {
         val op = body.getString("op")
         host.intent.getStringExtra("smart")?.let {
             check(path == "/api/lights")
+            if (it == "temperature") return temperature(body, upload)
             return devices(it, op, upload)
         }
         val read = reads.incrementAndGet()

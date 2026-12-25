@@ -146,6 +146,7 @@ C.Popup {
     property var chimeRequests:({})
     property bool allowTimerSounds:false
     signal timerCompleted()
+    function inAlertWindow(now,at) { return now>=at && now-at<=15000 }
     // A single approval may cover several deliveries. Retire only the
     // ones superseded while waiting for the owner to reply.
     function retainChimes(matches) {
@@ -183,7 +184,7 @@ C.Popup {
                 const late=allowTimerSounds && at>alertCutoff && now-at<=15000
                 if (at>now || armedTimers[timer.id]===at || late) armed[timer.id]=at
                 if (!next || at<next) next=at
-            } else if (now>=at && now-at<=15000) {
+            } else if (inAlertWindow(now,at)) {
                 due[timer.id]=at
                 if (armedTimers[timer.id]===at) deadlines.push({id:timer.id,at})
             }
@@ -474,8 +475,11 @@ C.Popup {
             if (id && panel.chimeRequests[id]!==undefined) {
                 const deadlines=panel.chimeRequests[id]
                 delete panel.chimeRequests[id]
+                // A clock correction can move a claimed deadline back into
+                // the future before the owner's approval arrives.
+                const now=Date.now()
                 if (result.play===true && panel.linked && panel.allowTimerSounds &&
-                    deadlines.some(d=>Date.now()<=d.at+15000))
+                    deadlines.some(d=>panel.inAlertWindow(now,d.at)))
                     panel.timerCompleted()
                 return
             }

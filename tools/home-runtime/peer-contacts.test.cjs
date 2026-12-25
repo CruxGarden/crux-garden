@@ -3346,11 +3346,12 @@ test(
         const timer = a.getByRole('timer', { name: 'TV setup time left' });
         // Simulate a short setup window without advancing any other Home clock.
         const endpoint = '**/api/visit-contacts';
-        let opened = 0;
+        const setups = new Set();
         const shorten = async route => {
-          const { op, action } = route.request().postDataJSON();
+          const { op, action, id } = route.request().postDataJSON();
           if (op !== 'tvLink' || action !== 'start') return route.continue();
-          opened++;
+          setups.add(id);
+          if (setups.size > 1) return route.continue();
           const response = await route.fetch();
           await route.fulfill({ response, json: { ...await response.json(), remainingMs: 1800 } });
         };
@@ -3362,14 +3363,27 @@ test(
         await a.getByText(/TV setup timed out/).waitFor({ timeout: 5000 });
         assert.equal(await addr.count(),0);
         assert.equal(await timer.count(),0);
-        assert.equal(opened,1);
-        await a.unroute(endpoint, shorten);
-        await click(a,'Use a Crux Garden TV');
-        await click(a,'127.0.0.1');
+        assert.equal(setups.size,1);
+        await click(a,'Restart TV setup on 127.0.0.1');
         await addr.waitFor({ timeout: 5000 });
+        assert.equal(setups.size,2);
+        const rejected = await tv.enter(await addr.innerText());
+        const input = a.getByLabel('Eight digits on your TV');
+        await input.fill(rejected.code === '11111111' ? '00000000' : '11111111');
+        await click(a,'Allow this TV once');
+        await a.getByText(/Couldn’t link this TV/).waitFor({ timeout: 5000 });
+        assert.equal(await input.count(),0);
+        assert.equal(await addr.count(),0);
+        await tv.rejected(rejected.id);
+        assert.equal(setups.size,2);
+        await click(a,'Restart TV setup on 127.0.0.1');
+        await addr.waitFor({ timeout: 5000 });
+        assert.equal(setups.size,3);
+        await a.unroute(endpoint, shorten);
         assert.match(await timer.innerText(), /[12]:[0-5][0-9]/);
         const {code} = await tv.enter(await addr.innerText());
-        await a.getByLabel('Eight digits on your TV').fill(code);
+        assert.equal((await input.inputValue()).length,0);
+        await input.fill(code);
         assert.equal(await timer.count(),1);
         await click(a,'Allow this TV once');
         const act = await tv.offer('groupReady');

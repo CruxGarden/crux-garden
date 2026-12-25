@@ -50,6 +50,10 @@ async function sharedTV(t) {
       assert.equal(remote.length, 0);
       return setup;
     },
+    async rejected(id) {
+      assert.deepEqual(await next(() => status.shift()), { id, state: 'failed' });
+      assert.equal(remote.length, 0);
+    },
     async resumed(expected = 'returning') {
       const id = nonce();
       tv.visitLink({ id, action: 'resume' });

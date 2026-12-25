@@ -15,6 +15,7 @@ C.Popup {
     property string prefix: ""
     property string warning: ""
     readonly property string retryHint: "Couldn’t link. If setup ended, restart it on the computer. Check the address and port and try again."
+    readonly property bool canChangePort: editing && !pending && warning===retryHint && validAddress()
     readonly property string spentHint: "Link closed. Restart setup on the computer. If the address matches, enter the new port after the colon. Otherwise choose Clear."
     property bool typing: false
     property bool pending: false
@@ -135,6 +136,7 @@ C.Popup {
         warning=""
         returning=false
         if (value==="Clear") address=""
+        else if (value==="Change port") address=address.slice(0,address.indexOf(":")+1)
         else if (value==="Delete") address=address.slice(0,-1)
         else if (address.length<22) address+=value
         if (address.length>21) warning="Address too long. Delete the extra digits."
@@ -161,8 +163,8 @@ C.Popup {
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) close()
-        else if (button===prefixKey && !pending && !address) {
-            edit(prefix)
+        else if (button===prefixKey) {
+            edit(canChangePort ? "Change port" : prefix)
             keys.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
             reveal()
         } else if (button===recent && !pending) {
@@ -377,9 +379,9 @@ C.Popup {
             Choice {
                 id:prefixKey
                 objectName:"visitLinkPrefix"
-                visible:panel.editing && !panel.address && !!panel.prefix
+                visible:panel.canChangePort || (panel.editing && !panel.address && !!panel.prefix)
                 width:body.width
-                text:"Start with "+panel.prefix
+                text:panel.canChangePort ? "Change port" : "Start with "+panel.prefix
             }
             Grid {
                 id:pad

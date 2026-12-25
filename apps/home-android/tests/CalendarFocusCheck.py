@@ -85,9 +85,30 @@ def check_smart(mode):
     print("Smart Home delayed status passed:", mode, flush=True)
 
 
+def check_temperature():
+    call("shell", "am", "force-stop", app)
+    call("shell", "am", "start", "-W", "-n", app + "/garden.crux.home.GardenTrial", "--es", "smart", "temperature")
+    tap("Change target for Hall")
+    tap("New target in °F")
+    call("shell", "input", "text", "69.5")
+    for suffix in ("", "001"):
+        if suffix:
+            call("shell", "input", "text", suffix)
+        # Neither an unchanged target nor an off-step value should be sent.
+        buttons = [n for n in tree() if n["text"].lower().startswith("set")]
+        assert len(buttons) == 1 and buttons[0]["enabled"] == "false", buttons
+    call("shell", "input", "keyevent", "DEL")
+    call("shell", "input", "text", "50")
+    tap("Set 69.5005°F")
+    labels = [n["text"] for n in tree()]
+    assert "Target 69.5005°F" in labels and "Change verified." in labels, labels
+    print("Manual thermostat confirmation and verified target passed", flush=True)
+
+
 def check(out):
     if "Success" not in call("install", str(out / "build/GardenTrial.apk")):
         raise RuntimeError("Could not install test APK")
+    check_temperature()
     for mode in ("refresh", "review"):
         check_smart(mode)
     for mode in ("review-retry", "review-retry-timeout", "review", "review-denied", "due", "denied", "timeout"):

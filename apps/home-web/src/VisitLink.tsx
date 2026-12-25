@@ -25,6 +25,8 @@ export function VisitLink({
   children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const [retryHost, setRetryHost] = useState('');
+  const closing = useRef<Promise<unknown> | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
@@ -62,6 +64,7 @@ export function VisitLink({
       previous.current !== groupCall
     ) {
       active.current?.cancel();
+      setRetryHost('');
       setPhase('off');
     }
     previous.current = groupCall;
@@ -73,6 +76,7 @@ export function VisitLink({
   useLayoutEffect(() => {
     const leave = () => {
       active.current?.cancel();
+      setRetryHost('');
       setPhase('off');
     };
     function hide(event: Event) {
@@ -99,6 +103,8 @@ export function VisitLink({
 
   function begin(setup: Setup, host?: string) {
     if (active.current || document.hidden) return;
+    setRetryHost('');
+    let openedHost = '';
     const id = crypto.randomUUID().replaceAll('-', '');
     const controller = new AbortController();
     const { signal } = controller;
@@ -142,6 +148,9 @@ export function VisitLink({
       active.current = null;
       setCode('');
       setAddress('');
+      // Retain only the interface from a successful manual start in this panel.
+      // Home checks it again against the current network on every fresh start.
+      setRetryHost(reason === 'lost' ? openedHost : '');
       setRemember(false);
       if (reason === 'lost' && setup === 'forget') setPhase('forgetFailed');
       else if (reason === 'lost' && (host || returning) && remaining() <= 0)
@@ -149,7 +158,7 @@ export function VisitLink({
       else if (reason === 'lost' && returning) setPhase('returnFailed');
       else setPhase(reason);
       if ((host || returning) && !approved)
-        void contactRequest(
+        closing.current = contactRequest(
           token,
           packet('stop'),
           AbortSignal.timeout(3000),
@@ -239,6 +248,7 @@ export function VisitLink({
         if (action === 'start') {
           if (typeof reply.address !== 'string' || !reply.address)
             throw Error();
+          openedHost = host ?? '';
           setAddress(reply.address);
           setPhase('waiting');
         } else if (action === 'resume') {
@@ -272,7 +282,9 @@ export function VisitLink({
       },
     };
     setPhase(setup === 'forget' ? 'forgetting' : 'opening');
-    void step(setup);
+    // A retry can be faster than the previous listener's shutdown.
+    if (closing.current) void closing.current.then(() => step(setup));
+    else void step(setup);
   }
   if (
     phase === 'off' ||
@@ -307,6 +319,13 @@ export function VisitLink({
             Couldn’t reconnect to the TV. Link it again using the address and
             eight digits.
           </p>
+        )}
+        {retryHost && (
+          <div ref={container}>
+            <button type="button" onClick={() => begin('start', retryHost)}>
+              Restart TV setup on {retryHost}
+            </button>
+          </div>
         )}
         {children}
         <button type="button" onClick={() => begin('hosts')}>

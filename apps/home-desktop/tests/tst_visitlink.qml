@@ -384,6 +384,36 @@ Item {
             compare(service.attempts,[address,"192.168.1.30:50001"])
             cancel()
         }
+        function test_changePort_data() {
+            return ["failed","idle","write"].map(tag=>({tag}))
+        }
+        function test_changePort(data) {
+            service.writeFailure=data.tag==="write"
+            show()
+            enter(address)
+            keyClick(Qt.Key_Return)
+            if (!service.writeFailure) service.state=data.tag
+            service.writeFailure=false
+            focused("Status")
+            keyClick(Qt.Key_Down)
+            focused("Prefix")
+            compare(item("Prefix").text,"Change port")
+            keyClick(Qt.Key_Select)
+            compare(item("Value").text,"192.168.1.30:")
+            verify(!item("Prefix").visible)
+            compare(service.attempts,[address])
+            enter("50001")
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address,"192.168.1.30:50001"])
+            cancel()
+            panel.open()
+            tryCompare(panel,"opened",true)
+            verify(!item("Prefix").visible)
+            compare(panel.address,"")
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            compare(service.cancels,2)
+        }
         function test_retry() {
             show()
             enter("172.16.0.1:1025")

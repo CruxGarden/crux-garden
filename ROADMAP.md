@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Home MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a timeout or wrong code, restart TV setup on the same computer address and change just the port on the TV. This always requires fresh approval. Fixed clipped Steam and Jellyfin warnings, an early desktop reminder and the Android thermostat confirmation. Visits still require a private computer at each home. Development branch only.
+
 **December 25 · [Cancel and retry a family visit](apps/home-desktop/README.md#return-after-an-interrupted-visit).** Either person can cancel during verification. Both can return to the same saved contact if the connection drops while comparing numbers. Direct only stays on. A new visit needs fresh approval. The iPhone app accepts a typed thermostat setting. Fixed late reminder sounds in the browser and an unintended TV launcher selection. Development branch only.
 
 **December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a failed connection, review the saved person without ringing again. A dropped call now gives an interrupted file time to save before starting over. Fixed unintended launches after TV setup, late reminder sounds and localized Android thermostat entry. Each household still needs a private computer for calls. Development branch only.
@@ -1215,20 +1217,26 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ### December 25 MVP progress report
 
-**The preview can connect households in a controlled test. A family still needs help to set it up.** The most important unfinished journey is calling from the TV without keeping a private computer open at each home. The work here is on the development branch. Existing downloads can be older.
+**The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Three separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Each home needs a private computer open for approval. These results apply to the development branch. Existing downloads can be older.
 
-**Latest fixes.** Two isolated Qt Homes recovered after cancellation and after a simulated route failure. The owner can [cancel during verification](apps/home-desktop/README.md#return-after-an-interrupted-visit). The web client drops obsolete reminder sounds. The TV keeps the new launcher selection if setup is interrupted. On iOS, type a [thermostat target](apps/home-desktop/README.md#smart-home) instead of stepping through hundreds of increments.
+**Latest fixes.** Three isolated Homes tested [restarting TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) after expiry and a wrong code. Neither attempt gave the TV control. The owner approved the third attempt. The desktop now checks the clock again before sounding a reminder. Compact TV screens show the reason a Steam or Jellyfin install failed. Android shows the exact temperature and unit before sending a change.
 
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
-| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Direct connections and an optional family relay are available. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Losing the organizer can still mean starting over. |
+| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Try direct first. If that fails, both sides can opt into a reachable family relay. [Manual invitations](apps/home-desktop/README.md#try-two-different-networks) avoid needing a meeting server. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Losing the organizer can still mean starting over. |
 | [File sharing](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) | A 5.88 GB video resumed after two direct drops and a 2.40 GB video after a relay stopped. Both matched their originals. | The receiver still chooses the partial file after a fresh visit and offer. Test different browsers, storage limits and real network outages. |
 | [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | A remote can request a call. The computer shows setup time left and separately approves controls, playback, microphone and camera. | Finish the TV-only flow without exposing private history. Check a real remote, camera, speaker echo and return to Home. |
-| [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Some sources use extracted exports. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
-| [Gyro and household controls](apps/home-desktop/README.md#smart-home) | Local and cloud model options, saved conversations, reviewed file actions, lights and thermostat requests. Calendar handles timers and reminders. | Verify real providers, appliances, speech and delivery with Home closed on each supported system. |
+| [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Use extracted exports in published builds. Direct cloud connections depend on provider configuration. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
+| [Gyro and household controls](apps/home-desktop/README.md#smart-home) | Local and cloud model options, saved conversations, reviewed file actions, lights and thermostat requests. Calendar can chime behind a game. | Check real providers, appliances and speech. Test the opt-in notification after quitting on macOS, Windows and Fedora. Phone alerts require a connection. |
 | [Backups](apps/home-desktop/README.md#back-up-and-restore-home) | Restore to a separate folder. A failed restore now withdraws the completion marker before deleting its files. | Switching copies is manual. Test unplugged drives and real account limits. Locked files may remain after failure. |
 | [Media and games](apps/home-desktop/README.md#games-and-local-libraries) | Local playback and integrations with Jellyfin, Kiwix, Steam, Heroic and RetroArch have preview controls. | Walk through installation, playback, controller navigation and return from a running game on the TV. |
-| [Cross-platform coverage](tools/parity/README.md) | Desktop and bundled web have the deepest visit coverage. Phone clients have selected Files, Calendar and household controls. | Parity lists 69 planned Garden visits checks, including 19 each on iOS and Android. These count tests, not missing features. |
+| [Cross-platform coverage](tools/parity/README.md) | Phones can use selected Files, Calendar and household controls. The most complete call experience runs in the bundled browser. | Parity lists 69 planned Garden visits checks, including 19 each on iOS and Android. These count tests, not missing features. |
+
+**What to finish first**
+
+1. Let an owner complete a call from the TV while keeping private history and device permissions protected.
+2. Carry organizer recovery from the separate room tests into the installed experience. If a participant has ruled out a route, keep it off.
+3. On a fresh visit, help the receiver find the partial file and verify it before continuing. Keep their choice to accept or decline.
 
 **Next proof.** Start with two fresh installations on different networks. Pair privately, share a video, disconnect, resume, call back and add a third household. Check what happens when the organizer disconnects. Keep the [two-network walkthrough](apps/home-desktop/README.md#try-two-different-networks) separate from the isolated results.
 
@@ -1940,6 +1948,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Retry TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** Keep the chosen local address available for a manual restart while the private setup is visible. Check the network again and require new digits. On the TV, **Change port** preserves the typed address if setup fails before the digits arrive. After comparison the TV already drops the old port. Back clears the address.
 
 **December 25 · [Stop before connecting](apps/home-desktop/README.md#return-after-an-interrupted-visit).** Both Homes can review a saved person after a connection drops during number comparison, even if the browser reports only a closed channel. They must ring again and compare fresh numbers. This never retries automatically. Home still refuses the shortcut after an identity error. A new visit needs separate approval for TV controls and media.
 

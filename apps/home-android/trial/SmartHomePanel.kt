@@ -3,7 +3,9 @@ package garden.crux.home
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.res.ColorStateList
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.widget.*
 import org.json.JSONArray
@@ -311,14 +313,23 @@ internal class SmartHomePanel(
                 review = dialog
                 watchReview(dialog)
                 dialog.setOnDismissListener { if (review === dialog) review = null }
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val value = device.manualTarget(field.text.toString())
-                    if (value == null) {
-                        field.error = "Use ${reading(min)} to ${reading(max)} in ${reading(step)} steps."
-                    } else {
-                        dialog.dismiss()
-                        send(command("temperature").put("id", thermostat.getString("id")).put("target", value), unit = unit)
+                val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                confirm.isEnabled = false
+                field.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable) {
+                        val value = device.manualTarget(s.toString())
+                        confirm.text = if (value == null) "Set" else "Set ${reading(value)}"
+                        confirm.isEnabled = value != null && value != target
                     }
+                })
+                confirm.setOnClickListener {
+                    if (review !== dialog || !dialog.isShowing) return@setOnClickListener
+                    val value = device.manualTarget(field.text.toString()) ?: return@setOnClickListener
+                    if (value == target) return@setOnClickListener
+                    dialog.dismiss()
+                    send(command("temperature").put("id", device.id).put("target", value), unit = unit)
                 }
             }.apply { contentDescription = "Change target for $title" }, full, wrap)
         }

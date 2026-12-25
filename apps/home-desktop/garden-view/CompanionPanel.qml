@@ -342,6 +342,12 @@ C.Popup {
         const sameClient=progressClient===client
         progressClient=installing ? client : ""
         if (!opened || !television) return
+        // Removing the installation heading moves the result up. Start a
+        // new message at its first line, even after paging through progress.
+        if (!installing && clientStatus.focus) {
+            clientStatus.showStart=true
+            Qt.callLater(view.revealFocus)
+        }
         // Leave a read-only result under another window or dialog. Keep
         // Back and deliberate moves away from installation progress intact.
         if ((!host.active || !activeFocus) && sameClient && !resumeVisit && status==="ready" &&
@@ -492,7 +498,8 @@ C.Popup {
         if (item.height>view.height && (item instanceof GuideStep || item===tvGames)) {
             // A late layout can move the game list upwards. Keep the
             // reader's place relative to the start of the selected title.
-            const target=item===tvGames ? pos+tvGames.titleOffset : view.contentY
+            const target=item===tvGames ? pos+tvGames.titleOffset :
+                item===clientStatus && clientStatus.showStart ? pos : view.contentY
             view.contentY=Math.max(pos,Math.min(target,pos+item.height-view.height))
             return
         }
@@ -513,6 +520,7 @@ C.Popup {
         const top=item.mapToItem(view,0,0).y
         const remaining=direction<0 ? -top : top+item.height-view.height
         if (remaining<1) return false
+        if (item===clientStatus) clientStatus.showStart=false
         // Scrolling an automatically focused exit message is a deliberate
         // reading stop, just like moving Down from Back to that message.
         if (item===runningStatus || item===resumeNotice) resumeFocus=item
@@ -1086,6 +1094,8 @@ C.Popup {
                         }
                         GuideStep {
                             id:clientStatus; objectName:"companionStatus"
+                            property bool showStart:false
+                            onFocusChanged:if (!focus) showStart=false
                             padding:0; quiet:true; font.pixelSize:15
                             readonly property bool checking:television && panel.status==="checking"
                             readonly property bool checkingMedia:checking && !panel.games

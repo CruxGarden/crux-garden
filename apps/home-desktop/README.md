@@ -484,7 +484,7 @@ Give permission again for each call.
 4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or the end of the countdown stops setup. Seeing the digits does not reset the clock.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
-If the eight digits expire, start setup again on the computer. The TV keeps the first part of the address while this screen stays open. If it still matches, enter just the new number after the colon. Otherwise choose **Clear** and enter the whole address.
+If time runs out or you enter the wrong digits, choose **Restart TV setup** next to the same address on the computer. If the TV still shows the old number after the colon, choose **Change port**. Enter the new number after the colon and choose **Connect**. Check the fresh eight digits before approving. If the part before the colon changed, choose **Clear** and enter the whole address. Back clears the address too.
 
 Press **Back** to stop using the remote. A call already in progress continues on the computer. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
 
