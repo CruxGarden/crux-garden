@@ -73,6 +73,7 @@ export function hostProbe({
   let start = 0;
   let tick = 0;
   let incoming: string[] = [];
+  let receipts = Promise.resolve();
   let pathRevision = 0;
   let verifiedRevision = 0;
 
@@ -205,7 +206,7 @@ export function hostProbe({
     }
   }
 
-  async function receiveChunk(link: Link, data: unknown) {
+  function receiveChunk(link: Link, data: unknown) {
     if (!plan) return fail();
     const ticks = plan.durationMs / interval;
     const now = performance.now();
@@ -220,7 +221,15 @@ export function hostProbe({
     )
       return fail();
     if (incoming.length || tick % checkpoint) return;
+    // A route check may still be pending when the next checkpoint
+    // arrives. Validate blocks immediately, but send receipts in order.
+    // Each keeps its original deadline and requires a fresh path check.
     const received = tick;
+    return (receipts = receipts.then(() => acknowledge(link, received, ticks)));
+  }
+
+  async function acknowledge(link: Link, received: number, ticks: number) {
+    if (!pending()) return;
     if (link.acknowledged !== received - checkpoint) return fail();
     if (!(await verify())) return;
     if (performance.now() > start + received * interval + grace) return fail();

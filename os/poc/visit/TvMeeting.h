@@ -29,7 +29,9 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
     static const QRegularExpression hostname(
         R"(\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z)");
     static const QRegularExpression token(R"(\A[a-zA-Z0-9_-]{43,128}\z)");
-    const bool paired = config.contains("signingKey") || config.contains("peerKey");
+    const bool group = config.contains("groupKeys");
+    if (group && (config.contains("discovery") || config.contains("peerKey"))) return {};
+    const bool paired = group || config.contains("signingKey") || config.contains("peerKey");
     if (config.size() != 2 + int(config.contains("discovery")) + (paired ? 2 : 0) ||
         !token.match(config.value("token").toString()).hasMatch() ||
         !url.isValid() || name.size() > 253 || url.port() == 0 || url.port() == 443 ||
@@ -47,13 +49,14 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
     TvPair pair;
     if (paired) {
         if (!pair.load(config)) return {};
-        result.insert("paired", true);
+        if (group) result.insert("groupSeat", pair.groupSeat());
+        else result.insert("paired", true);
     }
     if (keys) *keys = std::move(pair);
     return result;
 }
 
-// A dedicated, owner-selected family meeting service for exactly two TVs.
+// A dedicated family meeting service exchanges one pair at a time.
 // The browser can select only the provisioned endpoint. It never gets the
 // bearer token, supplies a URL, or asks the service to carry audio or video.
 class TvMeeting final : public QObject {
@@ -75,6 +78,9 @@ class TvMeeting final : public QObject {
     qint64 ringUntil = 0;
     bool retryListen = false;
     bool proofVerified = false;
+    bool groupLocked = false;
+    int groupPeer = -1;
+    int groupRound = 0;
 
     static Profile load() {
         Profile p;
@@ -83,8 +89,11 @@ class TvMeeting final : public QObject {
         const auto args = QCoreApplication::arguments();
         const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay",
                                 "--listen-lookup", "--answer-lookup"};
-        if (args.size() != 3 || !modes.contains(args.at(1)) || !args.at(2).toUShort()) return {};
-        p.family = "127.0.0.1:" + QString::number(args.at(2).toUShort());
+        const auto port = args.size() == 3 && modes.contains(args.at(1))
+            ? args.at(2).toUShort()
+            : args.size() == 2 && args.at(1).startsWith('/') ? qgetenv("CG_TV_TEST_GROUP_PORT").toUShort() : 0;
+        if (!port) return {};
+        p.family = "127.0.0.1:" + QString::number(port);
         p.origin = "http://" + p.family;
         p.token = qgetenv("CG_TV_TEST_MEETING_TOKEN");
         p.discovery = QString::fromLatin1(qgetenv("CG_TV_TEST_DISCOVERY"));
@@ -94,6 +103,9 @@ class TvMeeting final : public QObject {
             config.insert("signingKey", QString::fromLatin1(qgetenv("CG_TV_TEST_SIGNING_KEY")));
         if (qEnvironmentVariableIsSet("CG_TV_TEST_PEER_KEY"))
             config.insert("peerKey", QString::fromLatin1(qgetenv("CG_TV_TEST_PEER_KEY")));
+        if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_KEYS"))
+            config.insert("groupKeys", QJsonArray::fromStringList(
+                QString::fromLatin1(qgetenv("CG_TV_TEST_GROUP_KEYS")).split(',')));
         if (tvMeetingOptions(config, &p.pair).isEmpty()) return {};
         p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
         p.relayRevision = qgetenv("CG_TV_TEST_RELAY_REVISION");
@@ -106,6 +118,7 @@ class TvMeeting final : public QObject {
         p.token = config.value("token").toString().toLatin1();
         p.family = options.value("family").toString();
         p.discovery = options.value("discovery").toString();
+        if (p.pair.groupSeat() >= 0) return p;
         const auto pass = tvRelayPass();
         p.relay = pass.value("address").toString();
         // This digest stays local. Each TV has a separate grant, and replacing
@@ -141,6 +154,11 @@ class TvMeeting final : public QObject {
         if (paired) {
             if (route == Relay && !ringDone) mode += profile.relay.toUtf8() + "/";
             prefix = "crux-tv-auth-1/" + profile.family.toUtf8() + "/";
+            if (groupLocked) {
+                if (groupPeer < 0 || route != Direct || ringDone) return done(std::nullopt);
+                prefix = "crux-tv-group-1/" + profile.family.toUtf8() + "/" +
+                         profile.pair.groupContext(groupPeer);
+            }
             if ((phase == "ready") != attempt.isEmpty()) return done(std::nullopt);
         }
         const auto path = prefix + mode + phase + "/";
@@ -183,7 +201,7 @@ class TvMeeting final : public QObject {
             const auto bytes = data.toString().toLatin1();
             if (!paired) return done(bytes);
             if (QString::fromLatin1(bytes) != data.toString()) return done(std::nullopt);
-            const auto payload = profile.pair.open(context, 1 - side, bytes);
+            const auto payload = profile.pair.open(context, 1 - side, bytes, groupPeer);
             proofVerified = payload.has_value() && attempt.size() == 64;
             done(payload);
         });
@@ -228,7 +246,7 @@ class TvMeeting final : public QObject {
         }, listen);
     }
     void beginRing(bool listen, std::function<void(bool)> done) {
-        if (pending || ringDone || !attempt.isEmpty() || !current()) return done(false);
+        if (groupLocked || pending || ringDone || !attempt.isEmpty() || !current()) return done(false);
         int limit = listen ? 900000 : 45000;
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         const auto testLimit = qEnvironmentVariableIntValue("CG_TV_TEST_RING_MS");
@@ -263,7 +281,7 @@ public:
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
     bool verifiedPair() const { return proofVerified; }
     QJsonObject options(bool retainProfile = false) {
-        if (ringDone || pending) return {};
+        if (groupLocked || ringDone || pending) return {};
         if (retainProfile && !current()) return {};
         if (!retainProfile) {
             profile = load();
@@ -271,13 +289,43 @@ public:
         }
         if (profile.token.isEmpty()) return {};
         QJsonObject result{{"family", profile.family}};
+        if (profile.pair.groupSeat() >= 0) {
+            groupLocked = true;
+            result.insert("groupSeat", profile.pair.groupSeat());
+            return result;
+        }
         if (profile.pair.configured()) result.insert("paired", true);
         if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);
         if (!profile.relay.isEmpty()) result.insert("relay", profile.relay);
         return result;
     }
+    bool inGroup() const { return groupLocked; }
+    int activePeer() const { return groupPeer; }
+
+    // Each TV visits the two other seats in ascending order. Together
+    // these are 0-1, 0-2 and 1-2. A stopped or failed attempt never unlocks
+    // another roster or downgrades the remaining exchange to a family call.
+    bool selectGroupPeer(const QJsonObject &data, bool host) {
+        const int other = data.value("other").toInt(-1);
+        const int seat = profile.pair.groupSeat();
+        if (!groupLocked || seat < 0 || groupPeer >= 0 || groupRound >= 2 ||
+            data.value("family").toString() != profile.family ||
+            other != groupRound + int(groupRound >= seat) || host != (seat < other)) return false;
+        if (!current()) {
+            cancel();
+            return false;
+        }
+        groupPeer = other;
+        return true;
+    }
+    void completeGroupPeer() {
+        attempt.clear();
+        proofVerified = false;
+        groupPeer = -1;
+        if (++groupRound == 2) cancel();
+    }
     bool matches(const QJsonObject &data) {
-        if (ringDone || pending) return false;
+        if (groupLocked || ringDone || pending) return false;
         route = Invalid;
         if (data.value("family").toString() != profile.family) return false;
         if (data.contains("relay")) {
@@ -300,6 +348,7 @@ public:
         abortPending();
         attempt.clear();
         proofVerified = false;
+        groupPeer = -1;
         route = Direct;
         profile = {};
     }

@@ -291,21 +291,34 @@ class TvExchange final : private QTcpServer {
         if (meeting.verifiedPair()) result.insert("verifiedPair", true);
         finish(200, result);
     }
-    void familyRequest(QTcpSocket *s, const QJsonObject &data, bool host) {
-        if (data.size() != (host ? 3 : 2) + int(data.contains("discovery") || data.contains("relay")) ||
-            !meeting.matches(data)) return respond(s, 403);
+    void completeFamily() {
+        if (!meeting.inGroup()) return reset();
+        timer.stop();
+        state = Idle;
+        meeting.completeGroupPeer();
+    }
+    void familyRequest(QTcpSocket *s, const QJsonObject &data, bool host, bool group) {
+        if (group) {
+            if (data.size() != (host ? 4 : 3) || data.contains("relay") || data.contains("discovery") ||
+                !meeting.selectGroupPeer(data, host)) return respond(s, 403);
+        } else if (data.size() != (host ? 3 : 2) + int(data.contains("discovery") || data.contains("relay")) ||
+                   !meeting.matches(data)) return respond(s, 403);
         discovery = data.contains("discovery");
         relayOnly = data.contains("relay");
         auto offer = data.value("code").toString().toLatin1();
-        if (host && !validCode(offer, "offer", {})) return respond(s, 400);
+        if (host && !validCode(offer, "offer", {})) {
+            if (group) reset();
+            return respond(s, 400);
+        }
         state = FamilyConnecting;
         awaitReply(s);
         arm(85000);
         meeting.start(host, offer, [this, host](std::optional<QByteArray> result) {
-            if (expired() || !result || !validCode(*result, host ? "answer" : "offer", {}))
+            if (expired() || !result || (meeting.inGroup() && !meeting.verifiedPair()) ||
+                !validCode(*result, host ? "answer" : "offer", {}))
                 return reset();
             finishFamily({{"code", QString::fromLatin1(*result)}});
-            if (host) return reset();
+            if (host) return completeFamily();
             state = FamilyAnswering;
             arm(40000);
         });
@@ -332,7 +345,11 @@ class TvExchange final : private QTcpServer {
             wire->write(reply + '\n');
             return;
         }
-        if (action == "family-reply" && data.size() == 2) {
+        if (action == "family-reply" || action == "group-reply") {
+            const bool group = action == "group-reply";
+            if (group != meeting.inGroup() || data.size() != (group ? 3 : 2) ||
+                (group && data.value("other").toInt(-1) != meeting.activePeer()))
+                return respond(s, 403);
             auto answer = data.value("code").toString().toLatin1();
             if (state != FamilyAnswering || !validCode(answer, "answer", {}))
                 return respond(s, 409);
@@ -340,13 +357,16 @@ class TvExchange final : private QTcpServer {
             awaitReply(s);
             arm(15000);
             meeting.answer(answer, [this](std::optional<QByteArray> result) {
-                if (result && result->isEmpty() && !expired()) finishFamily();
-                reset();
+                if (!result || !result->isEmpty() || expired() ||
+                    (meeting.inGroup() && !meeting.verifiedPair())) return reset();
+                finishFamily();
+                completeFamily();
             });
             return;
         }
         if (state != Idle) return respond(s, 409);
         if (action == "options" && data.size() == 1) {
+            if (meeting.inGroup()) return respond(s, 409);
             const auto answer = std::exchange(authorizedAnswer, QJsonObject());
             auto options = meeting.options(!answer.isEmpty());
             if (!options.isEmpty() && !answer.isEmpty() && meeting.matches(answer)) {
@@ -381,7 +401,9 @@ class TvExchange final : private QTcpServer {
         expiry = QDeadlineTimer(300000);
         until = QDateTime::currentMSecsSinceEpoch() + 300000;
         if (action == "family-host" || action == "family-join")
-            return familyRequest(s, data, action == "family-host");
+            return familyRequest(s, data, action == "family-host", false);
+        if (action == "group-host" || action == "group-join")
+            return familyRequest(s, data, action == "group-host", true);
         config = QSslConfiguration::defaultConfiguration();
         config.setProtocol(QSsl::TlsV1_3);
         config.setPeerVerifyMode(QSslSocket::VerifyNone);

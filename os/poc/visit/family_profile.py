@@ -4,9 +4,11 @@ from datetime import datetime, timezone
 from ipaddress import IPv4Address
 import json
 import re
+import subprocess
 import time
 
 
+_OPENSSL = '/usr/bin/openssl'
 _LABEL = r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
 _HOST = rf'{_LABEL}(?:\.{_LABEL})*'
 _PORT = r'[1-9][0-9]{0,4}'
@@ -27,15 +29,36 @@ def _unique(pairs):
     return result
 
 
+def _group_seat(seed, roster):
+    # RFC 8410 DER headers for a 32-byte Ed25519 PKCS#8 seed and SPKI.
+    # Only the fixed system OpenSSL sees the seed, on a private pipe.
+    private = bytes.fromhex('302e020100300506032b657004220420' + seed)
+    header = bytes.fromhex('302a300506032b6570032100')
+    try:
+        result = subprocess.run([_OPENSSL, 'pkey', '-inform', 'DER', '-pubout', '-outform', 'DER'],
+                                input=private, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env={'PATH': '/usr/bin:/bin'}, cwd='/', timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError from None
+    _require(result.returncode == 0 and result.stdout.startswith(header)
+             and len(result.stdout) == len(header) + 32)
+    public = result.stdout[len(header):].hex()
+    _require(public in roster)
+    return roster.index(public) + 1
+
+
 def _meeting(profile):
     # Mirror tvMeetingOptions. Neither Qt nor the owner may see a different
     # host through URL normalization, integer addresses or shorthand IPv4.
     fields = {'origin', 'token'}
-    if 'discovery' in profile:
-        fields.add('discovery')
-    paired = 'signingKey' in profile or 'peerKey' in profile
-    if paired:
-        fields.update(('signingKey', 'peerKey'))
+    group = 'groupKeys' in profile
+    if group:
+        fields.update(('signingKey', 'groupKeys'))
+    else:
+        if 'discovery' in profile:
+            fields.add('discovery')
+        if 'signingKey' in profile or 'peerKey' in profile:
+            fields.update(('signingKey', 'peerKey'))
     _require(profile.keys() == fields)
     _require(re.fullmatch(r'[a-zA-Z0-9_-]{43,128}', profile['token']))
     match = _ORIGIN.fullmatch(profile['origin'])
@@ -53,17 +76,27 @@ def _meeting(profile):
         _require(address and address[1] == host and int(address[2]) <= 65535)
         summary += ' ' + discovery
     _require(profile['token'].lower() not in summary.lower())
-    if paired:
-        keys = (profile['signingKey'], profile['peerKey'])
+    if 'signingKey' in profile:
+        if group:
+            roster = profile['groupKeys']
+            _require(type(roster) is list and len(roster) == 3)
+        else:
+            roster = [profile['peerKey']]
+        keys = [profile['signingKey'], *roster]
         _require(all(re.fullmatch(r'[0-9a-f]{64}', key) and key != '0' * 64 for key in keys))
-        _require(len({*keys, profile['token'].lower()}) == 3)
+        _require(len({*keys, profile['token'].lower()}) == len(keys) + 1)
         _require(all(key not in summary.lower() for key in keys))
+        if group:
+            seat = _group_seat(profile['signingKey'], roster)
+            summary += f' (group TV {seat} of 3)'
     return summary
 
 
-def paired_tv(data: bytes) -> bool:
-    canonical, _ = parse_profile('meeting', data)
-    return 'peerKey' in json.loads(canonical)
+def meeting_mode(canonical: bytes) -> str:
+    profile = json.loads(canonical)
+    if 'groupKeys' in profile:
+        return 'group'
+    return 'pair' if 'peerKey' in profile else 'manual'
 
 
 def _relay(profile):

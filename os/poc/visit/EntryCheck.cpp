@@ -8,6 +8,7 @@ struct Meeting : QObject {
     QString relay, discovery;
     QJsonObject expectedRoute;
     int polls = 0, reviews = 0;
+    int groupSeat = -1;
     bool current = true;
     bool valid = false;
     bool interrupt = false;
@@ -16,6 +17,7 @@ struct Meeting : QObject {
         QJsonObject publicOptions{{"family", family}, {"unrelated", "never print this"}};
         if (!relay.isEmpty()) publicOptions.insert("relay", relay);
         if (!discovery.isEmpty()) publicOptions.insert("discovery", discovery);
+        if (groupSeat >= 0) publicOptions.insert("groupSeat", groupSeat);
         return publicOptions;
     }
     bool matches(const QJsonObject &route) {
@@ -112,6 +114,17 @@ int main(int argc, char **argv) {
     checkNames("home.example:8443\nturns:relay.example:5349\nstun:home.example:3478\n");
     if (!answerLookup.approved(meeting.options()) || !answerRelay.approved(meeting.options()) ||
         !answer.approved(meeting.options())) qFatal("Valid answer route refused");
+    // Seat zero is a valid group member too. No background listening,
+    // automatic answer or one-to-one fallback on any private route.
+    for (int seat : {0, 1, 2}) {
+        meeting.groupSeat = seat;
+        if (family.runHeadless(meeting) != 2 || listen.runHeadless(meeting) != 2 ||
+            lookup.runHeadless(meeting) != 2 || viaRelay.runHeadless(meeting) != 2 ||
+            answer.approved(meeting.options()) || answerLookup.approved(meeting.options()) ||
+            answerRelay.approved(meeting.options()) || meeting.polls || meeting.reviews)
+            qFatal("Group profile accepted a private invitation");
+    }
+    meeting.groupSeat = -1;
     meeting.family.clear();
     if (family.runHeadless(meeting) != 2 || listen.runHeadless(meeting) != 2 || meeting.polls)
         qFatal("Missing profile did not fail closed");

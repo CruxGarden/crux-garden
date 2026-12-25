@@ -41,6 +41,22 @@ Copy `pair/first/family.json` to one private USB drive and `pair/second/family.j
 
 Each [native helper](TvPair.h) signs its part of the invitation and connection setup. During a successful paired visit both people choose **Continue visit** without needing a second phone call. Approval still applies to each visit, microphone and camera. A TV cannot tell which person is in front of the other screen.
 
+### Prepare three TVs
+
+For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three-tvs), use a dedicated server file and HTTPS address as described in **Another home**, steps 1, 4 and 5. Omit discovery and relay setup. Each TV must be reachable directly from both others. The server can introduce the TVs but cannot make a blocked network reachable.
+
+1. On the trusted setup computer, generate a fresh group in a new directory under the private folder.
+
+   ```sh
+   node tools/home-runtime/visit-meeting.cjs --group-tvs /private/path/family.json /private/path/group
+   ```
+
+2. Number three separate private USB drives 1, 2 and 3. Use one FAT32 or exFAT partition each. Copy just the file named `family.json` from `group/first`, `group/second` and `group/third` respectively to the top level of the matching drive. Only the original server file goes to the server.
+3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Remove an existing relay pass and two-TV setup first. Check the number and address. Type `GROUP` to accept or `REPLACE GROUP` to replace an existing group. Skip relay setup. Choose **Family call** when you return to Home.
+4. To leave, remove the family server with option 5 and type `LEAVE`. This removes only the local file. Anyone with a copy can act as that TV. If a file is lost or a household changes, replace the server token, restart the service and provision all three TVs again.
+
+The group has no incoming rings or private invitations between homes. Local code entry remains separate. All three households must take part.
+
 ### Set up a TV from USB
 
 This requires an OS build with [tvfamily](tvfamily), the administrator password and a keyboard. Same-network calls work without this setup. For calls between homes, set up each TV once.
@@ -73,8 +89,9 @@ node tools/home-runtime/build-visit.mjs "$KIT" "$work/assets" --tv-call
 (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$work/relay" ./cmd/family-relay)
 export CG_TV_VISIT="$work/assets" CG_TV_RELAY_BIN="$work/relay"
 export CG_TV_CALL_EXCHANGE=/tmp/visit-build/check-exchange
-node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
+node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs tools/home-runtime/peer-tv-group.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
 python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group /tmp/visit-build/check-tv-pair "$work/assets"
 ```
 
 ## Synthetic Fedora probe

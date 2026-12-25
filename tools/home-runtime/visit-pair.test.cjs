@@ -167,3 +167,53 @@ test(
     }
   },
 );
+
+test(
+  'three TVs get one ordered group and distinct signing keys with no private pair',
+  posix,
+  (t) => {
+    const { file, pair: group } = fixture(t);
+    const original = fs.readFileSync(file, 'utf8');
+    const config = JSON.parse(original);
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...config, discovery: 'stun:family.example:3478' }),
+    );
+    assert.throws(() => configureMeeting(['--group-tvs', file, group]));
+    assert.ok(!fs.existsSync(group));
+    fs.writeFileSync(file, original);
+    const result = invoke(['--group-tvs', file, group]);
+    assert.equal(result.status, 0);
+    const duplicate = invoke(['--group-tvs', file, group]);
+    assert.equal(duplicate.status, 1);
+    const names = ['first', 'second', 'third'];
+    assert.deepEqual(fs.readdirSync(group).sort(), names);
+    assert.equal(fs.statSync(group).mode & 0o777, 0o700);
+    const profiles = names.map((side) => {
+      const path = join(group, side, 'family.json');
+      assert.equal(fs.statSync(join(group, side)).mode & 0o777, 0o700);
+      assert.equal(fs.statSync(path).mode & 0o777, 0o600);
+      for (const command of ['--pair-tvs', '--group-tvs'])
+        assert.throws(() =>
+          configureMeeting([command, path, join(group, 'new')]),
+        );
+      assert.throws(() => configureMeeting(['--serve', path]));
+      return JSON.parse(fs.readFileSync(path));
+    });
+    const roster = profiles[0].groupKeys;
+    assert.equal(roster.length, 3);
+    assert.equal(new Set(roster).size, 3);
+    assert.equal(new Set(profiles.map((p) => p.signingKey)).size, 3);
+    for (const [seat, data] of profiles.entries()) {
+      const { signingKey, groupKeys, ...settings } = data;
+      assert.ok(JSON.stringify(settings) === original);
+      assert.ok(JSON.stringify(groupKeys) === JSON.stringify(roster));
+      checkPair(data, { peerKey: roster[seat] });
+      for (const key of [signingKey, ...roster, config.token]) {
+        assert.ok(/^[0-9a-f]{64}$/.test(key));
+        assert.ok(!(result.output + duplicate.output).includes(key));
+      }
+    }
+    assert.ok(fs.readFileSync(file, 'utf8') === original);
+  },
+);

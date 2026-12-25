@@ -64,6 +64,17 @@ On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each T
 
 This mode has no access to your private conversations or files. Closing the visit stops incoming calls. For a saved person or group, keep using the linked computer steps below.
 
+### Meet on three TVs
+
+This preview requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). Use it when all three TVs can connect directly to each other. Agree on a time in advance. Nobody receives a ring.
+
+1. On each TV, open **Apps → Visit family → Call from TV → Family call**. Check your TV number and the family server. Choose **Start together** on all three screens around the same time.
+2. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
+3. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
+4. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If someone loses their connection, start a fresh visit together.
+
+If you see **Another home** instead, that TV has a two-TV setup. The group setup occupies the same slot. Leave that setup in place if you need private calls between homes, address lookup, a relay or incoming rings. You can still [use a computer for a group call](#group-calls-on-a-connected-tv).
+
 ### Receive a visit while browsing Home
 
 After [family setup](../../os/poc/visit/README.md#another-home), agree on a route. Try **Direct** first. If the TVs cannot connect, **Address lookup** can help them find each other across two routers. The lookup server learns your public address. Audio and video still travel directly between TVs. If your networks block that connection, both viewers can choose **Family relay** with their own relay passes.

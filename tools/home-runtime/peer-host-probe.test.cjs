@@ -61,6 +61,7 @@ async function star(t, mode = 'hold') {
     window.times = [];
     window.acks = [];
     const paced = mode.startsWith('paced');
+    const overlap = mode === 'paced-overlap' || mode === 'paced-overlap-revoked';
     const host = 1;
     let seat;
     window.RTCPeerConnection = class extends RTCPeerConnection {
@@ -74,6 +75,19 @@ async function star(t, mode = 'hold') {
         if (mode === 'paced-backlog' && this.seat === host) {
           Object.defineProperty(ch, 'bufferedAmount', {
             get: () => (blocks.length >= 2 ? 256 * 1024 : 0),
+          });
+        }
+        if (overlap && this.seat === 2) {
+          ch.addEventListener('message', ({ data }) => {
+            // Deliver checkpoint two while the first route check is still
+            // pending. Release it in the next task, within the 750 ms budget.
+            if (data.startsWith('20-0') && window.releaseStats) {
+              window.overlapped = true;
+              setTimeout(() => {
+                if (mode === 'paced-overlap-revoked') window.authorized = false;
+                window.releaseStats();
+              }, 0);
+            }
           });
         }
         const write = ch.send.bind(ch);
@@ -110,6 +124,10 @@ async function star(t, mode = 'hold') {
         return ch;
       }
       async getStats() {
+        if (overlap && this.seat === 2 && blocks.length && !window.releaseStats)
+          await new Promise((resolve) => {
+            window.releaseStats = resolve;
+          });
         const stats = new Map(await super.getStats());
         if (
           (mode === 'wrong-route' ||
@@ -274,6 +292,34 @@ test('cancellation suppresses late offers and a missing host times out only once
     }),
     [false],
   );
+});
+
+test('overlapping receipt checks preserve order and the full upload sample', async (t) => {
+  const page = await star(t, 'paced-overlap');
+  await page.waitForFunction(() => results.length >= 3);
+  const state = await page.evaluate(() => ({
+    overlapped: window.overlapped,
+    outcome: results.sort(),
+    receipts: acks.filter(([seat]) => seat === 2).map(([, ack]) => ack),
+    bytes: blocks.reduce((sum, [, length]) => sum + length, 0),
+  }));
+  assert.equal(state.overlapped, true);
+  assert.deepEqual(state.outcome, [[0, true], [1, true], [2, true]]);
+  assert.deepEqual(state.receipts, Array.from({ length: 12 }, (_, i) => 'ack' + (i + 1) * 10));
+  assert.equal(state.bytes, 300_000);
+});
+
+test('revoking consent with two receipts pending suppresses both', async (t) => {
+  const page = await star(t, 'paced-overlap-revoked');
+  await page.waitForFunction(() => results.length >= 3);
+  const state = await page.evaluate(() => ({
+    overlapped: window.overlapped,
+    outcome: results.sort(),
+    receipts: acks.filter(([seat]) => seat === 2),
+  }));
+  assert.equal(state.overlapped, true);
+  assert.deepEqual(state.outcome, [[0, false], [1, false], [2, false]]);
+  assert.deepEqual(state.receipts, []);
 });
 
 test('paced video sends exactly six seconds of test payload to both guests with periodic receipts', async (t) => {

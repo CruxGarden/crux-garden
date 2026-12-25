@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Family call on three TVs](apps/home-desktop/README.md#meet-on-three-tvs).** The OS development branch supports a planned call with just the remotes after owner setup. Three simulated Qt TVs exchanged audio and video with separate permission prompts. A real three-household call is unverified. The trio requires three direct connections and replaces the private pair profile. Incoming rings, address lookup and family relays remain two-TV features.
+
 **December 25 · [Paired TV calls](os/poc/visit/README.md#pair-two-tvs).** On the OS development branch, owners can now pair two TVs once with separate private files. After setup both people can ring, confirm and call with just their remotes. A verified pair can skip the separate phone check. Each person still approves the visit and devices. Local codes and unpaired visits still require comparison. A trusted setup computer, family meeting service and administrator keyboard are needed for pairing. The public builds predate this work.
 
 **December 25 · [Ring with address lookup](apps/home-desktop/README.md#receive-a-visit-while-browsing-home).** On the OS development branch a family can now ring and answer from the remotes with the same address helper selected on both TVs. It can help find a direct route across routers. It carries no media. Both TVs need the updated helper and a family server. Eight-digit comparison over a trusted channel and local device approval still apply. TV-only groups, real household network tests and release validation remain open.
@@ -1962,6 +1964,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Three-TV trial](os/poc/visit/README.md#prepare-three-tvs).** A scheduled group of three can verify all screens, choose audio or video separately, mute, stop video and leave with the remotes. The personal Home upload check now processes overlapping path checks in order. Next, preserve private pairs alongside groups with clear recipient review, add explicit incoming group invitations, test reachability across separate networks and explore consented address lookup or family forwarding for blocked pairs. Test echo, controller focus, camera indicators and return to Home on hardware before release.
 
 **December 25 · [Recognize a paired TV](docs/adr/0114-garden-visits.md).** Two owner-approved TV profiles can authenticate visits without a second call. Possession of the private profile establishes which TV is calling. Anyone at that TV can answer. A held remote direction no longer shifts an incoming invitation from Dismiss toward Join. Direct and relayed visits passed with synthetic cameras and microphones. Next prove the experience with physical devices on separate networks, and extend the one-pair model to explicit group membership with individual removal, device consent and reconnect. Group calls on TV still need a linked computer.
 

@@ -1,4 +1,4 @@
-"""Two offscreen, simulated TVs. Run check_pair.py /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [--group] /path/to/check-tv-pair /path/to/tv-call."""
 import contextlib
 import json
 import os
@@ -13,13 +13,13 @@ import time
 
 
 class TV:
-    def __init__(self, binary, assets):
+    def __init__(self, binary, assets, *, group=None):
         self.state = {}
         self.review = False
         self.approvals = 0
         self.proc = subprocess.Popen(
             [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            env=dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
+            env=dict(os.environ, **(group or {}), QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
                      QT_FORCE_STDERR_LOGGING='1', QT_LOGGING_RULES='*.info=true'))
         threading.Thread(target=self.read, daemon=True).start()
 
@@ -127,7 +127,69 @@ def run(a, b):
     b.back()
 
 
+def run_group(binary, assets, cleanup):
+    # Supply the real introduction server with an ephemeral token. Only
+    # synthetic TVs ever receive these in-memory test keys.
+    server = cleanup.enter_context(subprocess.Popen(['node', '-e', """
+        const { meetingServer } = require('./tools/home-runtime/visit-meeting.cjs');
+        const { randomBytes, generateKeyPairSync } = require('node:crypto');
+        const token = randomBytes(32).toString('base64url');
+        const keys = Array.from({ length: 3 }, () => generateKeyPairSync('ed25519')
+          .privateKey.export({format:'jwk'}));
+        const hex = k => Buffer.from(k, 'base64url').toString('hex');
+        const service = meetingServer(token);
+        service.listen(0, '127.0.0.1', () => console.log(JSON.stringify({
+          token, port: String(service.address().port),
+          roster: keys.map(k => hex(k.x)).join(','),
+          seats: keys.map(k => hex(k.d))
+        })));
+        setTimeout(() => process.exit(1), 135000).unref();
+    """], cwd=Path(__file__).resolve().parents[3], stdout=subprocess.PIPE, text=True))
+    cleanup.callback(server.terminate)
+    config = json.loads(server.stdout.readline())
+    tvs = []
+    for i, seat in enumerate(config['seats']):
+        group = dict(CG_TV_TEST_GROUP_PORT=config['port'], CG_TV_TEST_SIGNING_KEY=seat,
+                     CG_TV_TEST_GROUP_KEYS=config['roster'], CG_TV_TEST_MEETING_TOKEN=config['token'])
+        tv = cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group)))
+        tvs.append(tv)
+        tv.press('Family call')
+        tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
+    for tv in reversed(tvs):
+        tv.press('Start together')
+    for tv in tvs:
+        tv.wait(lambda d: 'Audio only' in d['buttons'], 'group verification')
+        if tv.review or tv.approvals or tv.state['captures']:
+            raise RuntimeError('Premature capture')
+    a, b, c = tvs
+    a.press('Share video')
+    b.press('Audio only')
+    b.wait(lambda d: 'Waiting for everyone' in d['text'], 'waiting for last choice')
+    if any(tv.review or tv.state['captures'] for tv in tvs):
+        raise RuntimeError('Requested devices before final choice')
+    c.press('Share video')
+    for tv in tvs:
+        tv.approve()
+    for tv in tvs:
+        tv.wait(lambda d: 'End for everyone' in d['buttons'] and d['playing'] == 2
+                and d['videos'] == (2 if tv is b else 1)
+                and d['live'] == (1 if tv is b else 2), 'three TVs playing')
+        if tv.approvals != 1:
+            raise RuntimeError('Expected one fresh approval per TV')
+    b.press('Mute')
+    b.wait(lambda d: 'Muted' in d['text'], 'group mute')
+    a.press('Stop video')
+    b.wait(lambda d: d['videos'] == 1 and 'TV 1 · Audio only' in d['text'], 'camera stopped')
+    c.back()
+    for tv in (a, b):
+        tv.wait(lambda d: d['live'] == 0 and 'Group visit ended' in d['text'], 'group exit')
+        tv.back()
+
+
 if __name__ == '__main__':
+    group_test = sys.argv[1:2] == ['--group']
+    if group_test:
+        sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
     if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
         sys.exit('Requires the synthetic pair driver outside the Home session')
@@ -137,6 +199,10 @@ if __name__ == '__main__':
             shutil.copyfile(original / name, assets / name)
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
+        if group_test:
+            run_group(binary, assets, cleanup)
+            print('PASS: three TV windows, direct verification, separate approvals, playback, mute, camera and Back')
+            sys.exit(0)
         a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
         a.wait(lambda d: bool(d.get('buttons')), 'first TV startup')
         b = cleanup.enter_context(contextlib.closing(TV(binary, assets)))

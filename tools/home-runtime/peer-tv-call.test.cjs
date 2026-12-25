@@ -710,9 +710,13 @@ for (const routeName of routes)
 
 test(
   'a cancelled or unanswered ring never starts a visit or captures media',
-  { timeout: 35000 },
+  { timeout: 75000 },
   async (t) => {
-    const browser = await chromium.launch();
+    // These rejection checks open many fresh profiles. Avoid recompiling
+    // the Plasma shader on software GPUs. Full TV calls still render it.
+    const browser = await chromium.launch({
+      args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
+    });
     t.after(() => browser.close());
     for (const [cancel, choice] of [
       'Direct',
@@ -814,9 +818,13 @@ test(
 
 test(
   'stale, ambiguous or revoked approvals never start another route',
-  { timeout: 30000 },
+  { timeout: 75000 },
   async (t) => {
-    const browser = await chromium.launch();
+    // These rejection checks open many fresh profiles. Avoid recompiling
+    // the Plasma shader on software GPUs. Full TV calls still render it.
+    const browser = await chromium.launch({
+      args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
+    });
     t.after(() => browser.close());
     const relay = 'turns:relay.example:5349';
     const discovery = 'stun:family.example:3478';

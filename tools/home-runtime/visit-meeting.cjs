@@ -165,10 +165,11 @@ function identity() {
   };
 }
 
-function pairTVs(config, output) {
+function provisionTVs(config, output, group) {
   // POSIX modes are required to keep these files private. The target must
   // be new, even if a previous pair used the same name or creation failed.
-  if (process.platform === 'win32') throw Error();
+  if (process.platform === 'win32' || (group && config.discovery))
+    throw Error();
   privateParent(output);
   const { hostname, port } = new URL(config.origin);
   if (
@@ -180,21 +181,24 @@ function pairTVs(config, output) {
     config.origin.includes(config.token.toLowerCase())
   )
     throw Error();
-  const a = identity(),
-    b = identity();
+  const names = group ? ['first', 'second', 'third'] : ['first', 'second'];
+  const identities = names.map(identity);
+  // Array order fixes TV numbers. Every private file has the same roster,
+  // with exactly one local signing seed. A private pair has no roster.
+  const groupKeys = identities.map(({ publicKey }) => publicKey);
+  if (new Set(groupKeys).size !== names.length) throw Error();
   fs.mkdirSync(output, { mode: 0o700 });
-  for (const [side, local, peer] of [
-    ['first', a, b],
-    ['second', b, a],
-  ]) {
-    const dir = path.join(output, side);
+  for (const [index, local] of identities.entries()) {
+    const dir = path.join(output, names[index]);
     fs.mkdirSync(dir, { mode: 0o700 });
     fs.writeFileSync(
       path.join(dir, 'family.json'),
       JSON.stringify({
         ...config,
         signingKey: local.seed,
-        peerKey: peer.publicKey,
+        ...(group
+          ? { groupKeys }
+          : { peerKey: identities[1 - index].publicKey }),
       }) + '\n',
       { mode: 0o600, flag: 'wx', flush: true },
     );
@@ -221,8 +225,8 @@ function configureMeeting(args) {
   }
   if (command === '--serve' && args.length === 2)
     return meetingServer(serverFile(file).token);
-  if (command === '--pair-tvs' && args.length === 3)
-    return pairTVs(serverFile(file), value);
+  if (['--pair-tvs', '--group-tvs'].includes(command) && args.length === 3)
+    return provisionTVs(serverFile(file), value, command === '--group-tvs');
   throw Error();
 }
 
@@ -231,6 +235,10 @@ if (require.main === module) {
   try {
     const server = configureMeeting(process.argv.slice(2));
     if (server) server.listen(8774, '127.0.0.1');
+    else if (process.argv[2] === '--group-tvs')
+      console.log(
+        'Created first/family.json, second/family.json and third/family.json for TVs 1, 2 and 3. Use one per TV. Keep them private and off the server.',
+      );
     else if (process.argv[2] === '--pair-tvs')
       console.log(
         'Created first/family.json and second/family.json. Give each TV its own file. Keep both private and off the server.',
@@ -241,7 +249,9 @@ if (require.main === module) {
       );
   } catch {
     console.error(
-      'Use --create /private/path/family.json https://your-server, --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
+      process.argv[2] === '--group-tvs'
+        ? 'Use --group-tvs /private/path/family.json /private/path/group with a private server file without discovery and a new directory under a private folder.'
+        : 'Use --create /private/path/family.json https://your-server, --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
     );
     process.exitCode = 1;
   }

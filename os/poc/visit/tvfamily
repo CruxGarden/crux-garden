@@ -11,7 +11,7 @@ import textwrap
 # Fixed installed modules only. No helpers or executable paths from the USB.
 if __name__ == '__main__':
     sys.path.insert(0, '/usr/libexec/crux-home')
-from family_profile import paired_tv, parse_profile
+from family_profile import meeting_mode, parse_profile
 from family_store import Store
 
 
@@ -54,12 +54,58 @@ def describe(kind, data):
     if data is None:
         return 'not configured'
     try:
-        summary = parse_profile(kind, data)[1]
+        canonical, summary = parse_profile(kind, data)
         if kind == 'meeting':
-            summary += ' (paired TV)' if paired_tv(data) else ' (compare digits each visit)'
+            mode = meeting_mode(canonical)
+            summary += {'pair': ' (paired TV)', 'manual': ' (compare digits each visit)', 'group': ''}[mode]
         return summary
     except ValueError:
         return 'unusable or expired'
+
+
+def meeting_confirmation(lines, previous, proposed):
+    try:
+        old = meeting_mode(parse_profile('meeting', previous)[0]) if previous else None
+    except ValueError:
+        if proposed:
+            print('Remove the unreadable family setup before replacing it.')
+            return None
+        lines.append('This removes the unreadable setup and any trust it granted on this TV.')
+        return 'REMOVE'
+
+    if proposed is None:
+        if old == 'group':
+            lines.extend(['This TV will leave the three-TV group. Other TVs keep their files.',
+                          'If a file was lost, issue new files for all three TVs and rotate the server token.'])
+            return 'LEAVE'
+        if old == 'pair':
+            lines.extend(['This TV will no longer trust the paired TV.',
+                          'This does not revoke copies. Rotate the server token if a file was lost.'])
+            return 'UNPAIR'
+        return 'REMOVE'
+
+    new = meeting_mode(proposed)
+    if old and old != new and 'group' in (old, new):
+        print('Remove the current setup first. Groups and private visits use separate files.')
+        return None
+    if new == 'group':
+        if old:
+            lines.append('Replacing this group ends trust in its previous members on this TV.')
+        lines.extend(['Trust all three TVs in this group. All three can see and hear one another during video calls.',
+                      'Group calls use direct connections only. No private pair, address lookup or relay.',
+                      'Install a different numbered file on each TV. Anyone with a copy can act as that TV.'])
+        return 'REPLACE GROUP' if old else 'GROUP'
+    if new == 'pair':
+        if old == 'pair':
+            lines.append('This replaces the current pairing. The old pair may stop connecting.')
+        lines.extend(['Trust the other TV installed by its owner instead of comparing digits each family visit.',
+                      'Use a different file from this pair on each TV. Anyone with a copy can act as that TV.'])
+        return 'REPLACE' if old == 'pair' else 'PAIR'
+    if old == 'pair':
+        print('Remove the paired setup before switching to manual digit comparison.')
+        return None
+    lines.append('Compare the digits with your family on every visit.')
+    return 'SAVE'
 
 
 def review(choice, data, tty):
@@ -74,6 +120,7 @@ def review(choice, data, tty):
             print('Relay pass:', describe('relay', relay))
             return
         previous = meeting if kind == 'meeting' else relay
+        proposed = None
         lines = [LABELS[kind] + ' on this TV', 'Current: ' + describe(kind, previous)]
         if action == 'save':
             proposed, summary = parse_profile(kind, data)
@@ -84,10 +131,14 @@ def review(choice, data, tty):
                 if meeting is None:
                     print('Set up the family server first.')
                     return
-                lines.append('Family server: ' + parse_profile('meeting', meeting)[1])
+                current, label = parse_profile('meeting', meeting)
+                if meeting_mode(current) == 'group':
+                    print('A three-TV group uses direct connections only. No relay pass was installed.')
+                    return
+                lines.append('Family server: ' + label)
             lines.extend(['New: ' + summary,
                           'Check the address with your family. Anyone at this TV can use this setup.',
-                          'The server sees connection details. The relay carries calls only when chosen.'])
+                          'The server sees connection details.'])
         elif previous is None:
             print('Already removed.')
             return
@@ -98,30 +149,11 @@ def review(choice, data, tty):
             return
         word = action.upper()
         if kind == 'meeting':
-            # A missing, corrupt or legacy file must never silently replace
-            # a pairing. Unpair first, then approve a new unpaired profile.
-            try:
-                trusted = previous is not None and paired_tv(previous)
-            except ValueError:
-                if action == 'save':
-                    print('Remove the unreadable family setup before replacing it.')
-                    return
-                trusted = True
-            if action == 'remove' and trusted:
-                word = 'UNPAIR'
-                lines.extend(['This TV will no longer trust the paired TV.',
-                              'This does not revoke copies. Rotate the server token if a file was lost.'])
-            elif action == 'save' and paired_tv(proposed):
-                word = 'REPLACE' if trusted else 'PAIR'
-                if trusted:
-                    lines.append('This replaces the current pairing. The old pair may stop connecting.')
-                lines.extend(['Trust the other TV installed by its owner instead of comparing digits each family visit.',
-                              'Use a different file from this pair on each TV. Anyone with a copy can act as that TV.'])
-            elif action == 'save' and trusted:
-                print('Remove the paired setup before switching to manual digit comparison.')
+            word = meeting_confirmation(lines, previous, proposed)
+            if word is None:
                 return
-            elif action == 'save':
-                lines.append('Compare the digits with your family on every visit.')
+        elif proposed:
+            lines.append('The relay carries calls only when chosen.')
         if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
             raise Cancelled()
         if action == 'save':

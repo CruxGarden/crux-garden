@@ -1,50 +1,73 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QCryptographicHash>
 #include <QRegularExpression>
 #include <memory>
 #include <optional>
+#include <vector>
 #include <openssl/evp.h>
 
-// One owner-provisioned pair. Neither key travels with an invitation.
-// Use the raw Ed25519 seed and the other TV's public key only in EVP.
+// A private pair or one edge of an owner-provisioned three-TV visit.
+// Neither the local Ed25519 seed nor the public keys travel with an invitation.
 class TvPair {
     using Key = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
     using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
-    Key local{nullptr, EVP_PKEY_free}, peer{nullptr, EVP_PKEY_free};
-    QByteArray localId, peerId;
+    Key local{nullptr, EVP_PKEY_free};
+    std::vector<Key> peers;
+    QByteArray localId, roster;
+    int seat = -1;
 
     static const unsigned char *bytes(const QByteArray &data) {
         return reinterpret_cast<const unsigned char *>(data.constData());
     }
 
 public:
-    bool configured() const { return local && peer; }
+    bool configured() const { return local && !peers.empty(); }
+    int groupSeat() const { return seat; }
+    QByteArray groupContext(int other) const {
+        return QCryptographicHash::hash(roster, QCryptographicHash::Sha256).toHex() + "/" +
+               QByteArray::number(qMin(seat, other)) + "-" + QByteArray::number(qMax(seat, other)) + "/";
+    }
     bool sameKeys(const TvPair &other) const {
-        return localId == other.localId && peerId == other.peerId;
+        return localId == other.localId && roster == other.roster;
     }
     bool load(const QJsonObject &config) {
+        const bool group = config.contains("groupKeys");
+        const auto keys = group ? config.value("groupKeys").toArray() : QJsonArray{config.value("peerKey")};
+        if (keys.size() != (group ? 3 : 1)) return false;
         const auto seedHex = config.value("signingKey").toString();
-        const auto peerHex = config.value("peerKey").toString();
         static const QRegularExpression hex(R"(\A[0-9a-f]{64}\z)");
-        if (!hex.match(seedHex).hasMatch() || !hex.match(peerHex).hasMatch() ||
-            seedHex == peerHex || seedHex == QString(64, '0') || peerHex == QString(64, '0') ||
-            config.value("token") == seedHex || config.value("token") == peerHex)
-            return false;
+        if (!hex.match(seedHex).hasMatch() || seedHex == QString(64, '0') ||
+            config.value("token") == seedHex) return false;
         auto seed = QByteArray::fromHex(seedHex.toLatin1());
         local.reset(EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr, bytes(seed), seed.size()));
         OPENSSL_cleanse(seed.data(), seed.size());
-        peerId = QByteArray::fromHex(peerHex.toLatin1());
-        peer.reset(EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, bytes(peerId), peerId.size()));
-        if (!configured()) return false;
         unsigned char raw[32];
         size_t n = sizeof(raw);
-        if (EVP_PKEY_get_raw_public_key(local.get(), raw, &n) != 1 || n != sizeof(raw)) return false;
+        if (!local || EVP_PKEY_get_raw_public_key(local.get(), raw, &n) != 1 || n != sizeof(raw)) return false;
         localId = QByteArray(reinterpret_cast<const char *>(raw), sizeof(raw));
-        std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> check(
-            EVP_PKEY_CTX_new(peer.get(), nullptr), EVP_PKEY_CTX_free);
-        return localId != peerId && check && EVP_PKEY_public_check(check.get()) == 1;
+        for (int i = 0; i < keys.size(); ++i) {
+            const auto keyHex = keys.at(i).toString();
+            if (!hex.match(keyHex).hasMatch() || keyHex == QString(64, '0') ||
+                keyHex == seedHex || config.value("token") == keyHex) return false;
+            for (int j = 0; j < i; ++j)
+                if (keys.at(j) == keys.at(i)) return false;
+            const auto id = QByteArray::fromHex(keyHex.toLatin1());
+            Key key(EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, bytes(id), id.size()), EVP_PKEY_free);
+            if (!key) return false;
+            std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> check(
+                EVP_PKEY_CTX_new(key.get(), nullptr), EVP_PKEY_CTX_free);
+            if (!check || EVP_PKEY_public_check(check.get()) != 1) return false;
+            if (localId == id) seat = i;
+            roster += id;
+            peers.push_back(std::move(key));
+        }
+        // The local identity must occur exactly once in a group and never
+        // as the other TV in an ordinary pair.
+        return group == (seat >= 0);
     }
 
     // The context includes the room digest, host, route and phase. The
@@ -62,13 +85,16 @@ public:
                "." + payload;
     }
 
-    std::optional<QByteArray> open(const QByteArray &context, int side, const QByteArray &wire) const {
+    std::optional<QByteArray> open(const QByteArray &context, int side, const QByteArray &wire,
+                                   int other) const {
+        if (seat < 0) other = 0;
+        if (other < 0 || other == seat || size_t(other) >= peers.size()) return std::nullopt;
         if (wire.size() < 89 || wire.at(88) != '.') return std::nullopt;
         const auto encoded = wire.left(88);
         const auto signature = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
         if (signature.size() != 64 || signature.toBase64() != encoded) return std::nullopt;
         Context ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-        if (!ctx || EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, peer.get()) != 1)
+        if (!ctx || EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, peers[other].get()) != 1)
             return std::nullopt;
         const auto payload = wire.sliced(89);
         const auto message = context + QByteArray::number(side) + "/" + payload;

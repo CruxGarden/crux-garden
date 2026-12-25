@@ -101,6 +101,41 @@ class FamilySetup(unittest.TestCase):
             self.assertIn(expected, text)
         self.assertFalse(any(c*64 in text for c in '1234a'))
 
+    @patch('family_profile.subprocess.run')
+    def test_group_is_explicit_numbered_and_separate_from_private_visits(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        profile = dict(json.loads(meeting), signingKey='1'*64, groupKeys=['2'*64, '3'*64, '4'*64])
+        group = json.dumps(profile).encode()
+        changed = json.dumps(dict(profile, groupKeys=['3'*64, '4'*64, '5'*64])).encode()
+        private = json.dumps(dict(json.loads(meeting), signingKey='1'*64, peerKey='2'*64)).encode()
+        for word in ('SAVE', 'PAIR', 'REPLACE', ''):
+            with self.assertRaises(app.Cancelled):
+                self.review('1', group, word)
+        self.assertFalse(self.server.exists())
+        self.review('1', group, 'GROUP')
+        self.review('3')
+        self.assertFalse(self.review('2', relay, 'SAVE'))
+        self.assertFalse(self.review('1', private, 'PAIR'))
+        self.assertFalse(self.review('1', meeting, 'SAVE'))
+        self.assertFalse(self.relay.exists())
+        with self.assertRaises(app.Cancelled):
+            self.review('1', changed, 'GROUP')
+        self.assertTrue(json.loads(self.server.read_bytes()) == profile)
+        self.review('1', changed, 'REPLACE GROUP')
+        self.assertTrue(json.loads(self.server.read_bytes()) == json.loads(changed))
+        with self.assertRaises(app.Cancelled):
+            self.review('5', word='UNPAIR')
+        self.review('5', word='LEAVE')
+        self.assertFalse(self.server.exists())
+        self.review('1', private, 'PAIR')
+        self.assertFalse(self.review('1', group, 'GROUP'))
+        text = self.output.getvalue()
+        for expected in ('group TV 2 of 3', 'group TV 1 of 3', 'All three can see and hear',
+                         'direct connections only', 'leave the three-TV group', 'previous members'):
+            self.assertIn(expected, text)
+        self.assertFalse(any(c*64 in text for c in '12345a'))
+
     def test_cancel_corruption_expiry_and_retry(self):
         for response in ('', 'save', 'SAVE ', 'REMOVE'):
             with self.assertRaises(app.Cancelled):

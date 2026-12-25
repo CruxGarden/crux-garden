@@ -17,7 +17,7 @@ struct TvEntry {
     // An opted-in route must still match the address shown by Home.
     // A changed or revoked grant never turns a lookup or relay into direct.
     bool approved(const QJsonObject &options) const {
-        if (family.isEmpty() || options.value("family").toString() != family) return false;
+        if (options.contains("groupSeat") || family.isEmpty() || options.value("family").toString() != family) return false;
         if (mode == ListenRelay || mode == AnswerRelay)
             return !relay.isEmpty() && options.value("relay").toString() == relay;
         if (mode == ListenLookup || mode == AnswerLookup)
@@ -54,6 +54,8 @@ struct TvEntry {
     template<class Meeting>
     int runHeadless(Meeting &meeting, FILE *out = stdout) const {
         const auto options = meeting.options();
+        // Group visits require all three TVs to join in the foreground.
+        if (options.contains("groupSeat")) return 2;
         const auto name = options.value("family").toString();
         if (name.isEmpty()) return 2;
         if (mode == FamilyName) {

@@ -33,6 +33,7 @@ async function screen(t, port, token, mode = '--serve', env = {}) {
       CG_TV_TEST_RELAY_ADDRESS: relay,
       CG_TV_TEST_DISCOVERY: '',
       CG_TV_TEST_SIGNING_KEY: undefined,
+      CG_TV_TEST_GROUP_KEYS: undefined,
       CG_TV_TEST_PEER_KEY: undefined,
       ...env,
     },
@@ -188,6 +189,7 @@ function listener(t, port, token, env = {}, mode = '--listen') {
       CG_TV_TEST_MEETING_TOKEN: token,
       CG_TV_TEST_DISCOVERY: '',
       CG_TV_TEST_SIGNING_KEY: undefined,
+      CG_TV_TEST_GROUP_KEYS: undefined,
       CG_TV_TEST_PEER_KEY: undefined,
       ...env,
     },
@@ -804,5 +806,191 @@ test(
         assert.equal((await pending).verifiedPair, true);
       }
     }
+  },
+);
+
+function groupKeys() {
+  const keys = Array.from({ length: 3 }, () => {
+    const { d, x } = generateKeyPairSync('ed25519').privateKey.export({
+      format: 'jwk',
+    });
+    return {
+      seed: Buffer.from(d, 'base64url').toString('hex'),
+      pub: Buffer.from(x, 'base64url').toString('hex'),
+    };
+  });
+  const roster = keys.map(({ pub }) => pub).join(',');
+  return keys.map(({ seed }) => ({
+    CG_TV_TEST_SIGNING_KEY: seed,
+    CG_TV_TEST_GROUP_KEYS: roster,
+  }));
+}
+
+async function groupScreen(t, server, identities, groupSeat, overrides = {}) {
+  const post = await screen(t, server.port, server.token, '--serve', {
+    ...identities[groupSeat],
+    ...overrides,
+  });
+  assert.deepEqual(await post('options'), { family: server.family, groupSeat });
+  return post;
+}
+
+async function groupExchange(family, screens, low, high) {
+  const a = screens[low],
+    b = screens[high];
+  const offer = code('offer', ['host', 'relay', 'srflx']);
+  const answer = code('answer', ['host', 'relay', 'srflx']);
+  const pending = a('group-host', { family, other: high, code: offer });
+  const invitation = await b('group-join', { family, other: low });
+  assert.equal(invitation.verifiedPair, true);
+  check(invitation, 'host');
+  await b('group-reply', { other: high, code: answer }, 403);
+  await b('family-reply', { code: answer }, 403);
+  assert.deepEqual(await b('group-reply', { other: low, code: answer }), {
+    verifiedPair: true,
+  });
+  const response = await pending;
+  assert.equal(response.verifiedPair, true);
+  check(response, 'host');
+}
+
+test(
+  'three TVs visit each approved peer once in seat order, without family fallback',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { family } = server;
+    const identities = groupKeys();
+    const screens = await Promise.all(
+      identities.map((_, seat) => groupScreen(t, server, identities, seat)),
+    );
+    const [a, b] = screens;
+    const offer = code('offer', ['host']);
+    await a('options', {}, 409);
+    await a('ring', { family }, 403);
+    await a('family-host', { family, code: offer }, 403);
+    await b('family-join', { family }, 403);
+    await a('group-join', { family, other: 1 }, 403);
+    await b('group-host', { family, other: 0, code: offer }, 403);
+    for (const other of [0, 2, 3, '1', true, 1.2, null])
+      await a('group-host', { family, other, code: offer }, 403);
+    for (const extra of [
+      { family: 'other.example' },
+      { relay },
+      { discovery: 'stun:127.0.0.1:3478' },
+    ])
+      await a('group-host', { family, other: 1, code: offer, ...extra }, 403);
+    assert.equal(server.packets.length, 0);
+    for (const [low, high] of [
+      [0, 1],
+      [0, 2],
+      [1, 2],
+    ]) {
+      await groupExchange(family, screens, low, high);
+      await screens[low](
+        'group-host',
+        { family, other: high, code: offer },
+        403,
+      );
+      await screens[high]('group-join', { family, other: low }, 403);
+    }
+    assert.equal(server.packets.length, 24);
+    const rooms = server.packets.map((body) => JSON.parse(body).room);
+    assert.equal(new Set(rooms).size, 12);
+    for (const {
+      CG_TV_TEST_SIGNING_KEY: seed,
+      CG_TV_TEST_GROUP_KEYS: roster,
+    } of identities)
+      assert.ok(
+        [seed, ...roster.split(',')].every(
+          (key) => !server.packets.some((body) => body.includes(key)),
+        ),
+      );
+    await a('stop');
+    await a('options', {}, 409);
+    await a('family-join', { family }, 403);
+  },
+);
+
+test(
+  'a malformed TV group cannot become an ordinary pair',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { token, port, family } = server;
+    const [a] = groupKeys();
+    const [first, second, third] = a.CG_TV_TEST_GROUP_KEYS.split(',');
+    for (const extra of [
+      { CG_TV_TEST_PEER_KEY: second },
+      { CG_TV_TEST_DISCOVERY: 'stun:127.0.0.1:3478' },
+      { CG_TV_TEST_SIGNING_KEY: undefined },
+      { CG_TV_TEST_SIGNING_KEY: randomBytes(32).toString('hex') },
+      { CG_TV_TEST_GROUP_KEYS: [first, second].join(',') },
+      { CG_TV_TEST_GROUP_KEYS: [first, second, second].join(',') },
+      { CG_TV_TEST_GROUP_KEYS: [first, second, third, third].join(',') },
+      { CG_TV_TEST_GROUP_KEYS: [first, second, 'a'.repeat(63)].join(',') },
+    ]) {
+      const post = await screen(t, port, token, '--serve', { ...a, ...extra });
+      assert.deepEqual(await post('options'), {});
+      await post(
+        'group-host',
+        { family, other: 1, code: code('offer', ['host']) },
+        403,
+      );
+      await post('family-join', { family }, 403);
+    }
+    assert.equal(await listener(t, port, token, a), 'FAILED\n');
+    assert.equal(server.packets.length, 0);
+  },
+);
+
+test(
+  'a different third member prevents even the first group exchange',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { family } = server;
+    const ids = groupKeys();
+    const a = await groupScreen(t, server, ids, 0);
+    const roster = ids[0].CG_TV_TEST_GROUP_KEYS.split(',');
+    roster[2] = groupKeys()[0].CG_TV_TEST_GROUP_KEYS.split(',')[2];
+    const b = await groupScreen(t, server, ids, 1, {
+      CG_TV_TEST_GROUP_KEYS: roster.join(','),
+    });
+    const host = { family, other: 1, code: code('offer', ['host']) };
+    await Promise.all([
+      a('group-host', host, 409),
+      b('group-join', { family, other: 0 }, 409),
+    ]);
+    assert.equal(server.packets.length, 2);
+    assert.notEqual(
+      JSON.parse(server.packets[0]).room,
+      JSON.parse(server.packets[1]).room,
+    );
+    await a('group-host', host, 403);
+    await a('options', {}, 409);
+    await a('family-host', { family, code: host.code }, 403);
+  },
+);
+
+test(
+  'a change of seat order between peers invalidates the remaining visit',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const ids = groupKeys();
+    const b = await groupScreen(t, server, ids, 1);
+    const a = await groupScreen(t, server, ids, 0, {
+      CG_TV_TEST_CHANGE_ROSTER_MS: '1000',
+    });
+    await groupExchange(server.family, [a, b], 0, 1);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await a(
+      'group-host',
+      { family: server.family, other: 2, code: code('offer', ['host']) },
+      403,
+    );
+    await a('options', {}, 409);
+    assert.equal(server.packets.length, 8);
   },
 );

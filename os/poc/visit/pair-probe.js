@@ -1,4 +1,4 @@
-// Prepended only to the two scratch bundles. The fixture sockets bind
+// Prepended only to scratch bundles. The fixture sockets bind
 // loopback. Give the two screens a common example subnet for code entry.
 (() => {
   const exchange = window.fetch.bind(window);
@@ -47,6 +47,9 @@
       captures,
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),
+      playing: [...document.querySelectorAll('figure audio, figure video')]
+        .filter(el => !el.paused && el.currentTime > 0).length,
+      videos: [...document.querySelectorAll('figure video')].filter(el => el.videoWidth > 0).length,
       video: document.querySelector('video')?.videoWidth > 0,
     });
     if (state !== last) console.warn('PAIR-STATE ' + state);

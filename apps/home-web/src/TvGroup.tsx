@@ -1,0 +1,431 @@
+// A planned, direct visit between three owner-provisioned TVs. No browser
+// contact store or household API. Native code verifies each exchange.
+import { useLayoutEffect, useRef, useState } from 'react';
+import { GardenPeer, type VisitEvent } from './gardenPeer';
+import { Playback } from './PeerCall';
+
+type Display = { seat: number; stream: MediaStream };
+type View =
+  | 'review'
+  | 'connecting'
+  | 'choose'
+  | 'waiting'
+  | 'capture'
+  | 'ready'
+  | 'live'
+  | 'ended';
+type Mode = 'audio' | 'video';
+type Member = {
+  seat: number;
+  peer: GardenPeer;
+  nonce?: string;
+  roster?: string;
+  mode?: Mode;
+  ready?: boolean;
+};
+type Post = (
+  body: object,
+  signal?: AbortSignal,
+) => Promise<{ code?: unknown; verifiedPair?: unknown }>;
+
+function room(
+  seat: number,
+  family: string,
+  post: Post,
+  change: (phase: View, reason?: string) => void,
+  play: (tiles: Display[]) => void,
+) {
+  const control = new AbortController();
+  const { signal } = control;
+  const members: Member[] = [];
+  const nonce = crypto.randomUUID();
+  let session = '',
+    mode: Mode | undefined,
+    local: MediaStream | undefined;
+  let state: View = 'connecting';
+  let timer = window.setTimeout(
+    () => leave('The three TVs didn’t meet in time. Start again together.'),
+    120000,
+  );
+  function close() {
+    if (signal.aborted) return;
+    control.abort();
+    clearTimeout(timer);
+    local?.getTracks().forEach((t) => t.stop());
+    members.forEach((m) => m.peer.close());
+    void post({ action: 'stop' }).catch(() => {});
+  }
+  function leave(
+    reason = 'A TV left or the connection was interrupted. Start a new visit on all three TVs.',
+  ) {
+    if (signal.aborted) return;
+    close();
+    play([]);
+    change('ended', reason);
+  }
+  function fail() {
+    leave();
+  }
+  function phase(next: View) {
+    state = next;
+    change(next);
+  }
+  function send(value: string) {
+    for (const m of members) {
+      if (m.peer.calls.readyState !== 'open') throw Error();
+      m.peer.calls.send(value);
+    }
+  }
+  // Per-link ordering alone cannot tell us whether both links on a TV
+  // belong to the same visit. Match all three fresh IDs before consent.
+  function advance() {
+    if (signal.aborted || members.length !== 2) return;
+    if (state === 'connecting' && session && members.every((m) => m.nonce)) {
+      if (session === 'joining') {
+        const roster: string[] = [];
+        roster[seat] = nonce;
+        members.forEach((m) => {
+          roster[m.seat] = m.nonce!;
+        });
+        if (new Set(roster).size !== 3) throw Error();
+        session = roster.join('.');
+        send(session);
+      }
+      if (members.some((m) => m.roster && m.roster !== session)) throw Error();
+      if (members.every((m) => m.roster === session)) phase('choose');
+    }
+    if (state === 'waiting' && members.every((m) => m.mode)) {
+      phase('capture');
+      void capture().catch(() =>
+        leave(
+          'Couldn’t use the selected devices. Start another visit to try again.',
+        ),
+      );
+    }
+    if (state === 'ready' && members.every((m) => m.ready)) {
+      phase('live');
+      void publish().catch(fail);
+    }
+  }
+  function receive(m: Member, value: unknown) {
+    if (signal.aborted) return;
+    try {
+      if (typeof value !== 'string' || value.length > 112) throw Error();
+      if (!m.nonce && /^[0-9a-f-]{36}$/.test(value)) m.nonce = value;
+      else if (m.nonce && !m.roster && value.length === 110) m.roster = value;
+      else if (m.roster && !m.mode && (value === 'audio' || value === 'video'))
+        m.mode = value;
+      else if (m.mode && !m.ready && value === 'ready') m.ready = true;
+      else if (m.mode === 'video' && m.ready && value === 'camera-off') {
+        m.mode = 'audio';
+        if (published) play(remoteStreams());
+      } else throw Error();
+      advance();
+    } catch {
+      fail();
+    }
+  }
+  // The native helper handles one exchange at a time. All TVs process
+  // the same order of links (1–2, 1–3, 2–3) and never reuse an answer.
+  async function connectOne(other: number) {
+    const host = seat < other;
+    let receipt: Promise<void> | undefined;
+    async function verified(action: string, code?: string) {
+      const result = await post(
+        { action, other, ...(action !== 'group-reply' && { family }), code },
+        signal,
+      );
+      if (signal.aborted || result.verifiedPair !== true) throw Error();
+      if (action === 'group-reply') return '';
+      if (typeof result.code !== 'string') throw Error();
+      return result.code;
+    }
+    let resolve!: () => void, reject!: (error: Error) => void;
+    const linked = new Promise<void>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    signal.addEventListener('abort', () => reject(Error()), { once: true });
+    async function update(e: VisitEvent) {
+      if (signal.aborted) return;
+      switch (e.state) {
+        case 'invite':
+          return peer.finish(await verified('group-host', e.value));
+        case 'reply':
+          receipt = verified('group-reply', e.value).then(() => {});
+          return receipt;
+        case 'compare':
+          if (!host) {
+            if (!receipt) throw Error();
+            await receipt;
+          }
+          if (!signal.aborted) peer.confirm();
+          return;
+        case 'connected':
+          return resolve();
+        case 'error':
+        case 'message':
+          throw Error();
+      }
+    }
+    const peer = new GardenPeer(
+      (e) => void update(e).catch(fail),
+      undefined,
+      (notice) => {
+        if (notice) fail();
+      },
+      undefined,
+      true,
+    );
+    const member = { seat: other, peer };
+    members.push(member);
+    peer.calls.onmessage = (e) => receive(member, e.data);
+    peer.files.onmessage = fail;
+    if (host) void peer.start().catch(fail);
+    else
+      void verified('group-join')
+        .then((code) => peer.start(code))
+        .catch(fail);
+    await linked;
+  }
+  async function connect() {
+    for (const other of [0, 1, 2]) {
+      if (other !== seat) await connectOne(other);
+      if (signal.aborted) return;
+    }
+    session = 'joining';
+    send(nonce);
+    advance();
+  }
+  function choose(kind: Mode) {
+    if (signal.aborted || state !== 'choose' || document.hidden) return;
+    mode = kind;
+    phase('waiting');
+    try {
+      send(kind);
+      advance();
+    } catch {
+      fail();
+    }
+  }
+  async function capture() {
+    if (signal.aborted || document.hidden) throw Error();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: mode === 'video',
+    });
+    if (signal.aborted || document.hidden) {
+      stream.getTracks().forEach((t) => t.stop());
+      return fail();
+    }
+    local = stream;
+    if (
+      stream.getAudioTracks().length !== 1 ||
+      stream.getVideoTracks().length !== (mode === 'video' ? 1 : 0)
+    )
+      throw Error();
+    for (const track of stream.getTracks()) {
+      if (track.readyState !== 'live') throw Error();
+      track.enabled = false;
+      track.onended = fail;
+    }
+    phase('ready');
+    send('ready');
+    advance();
+  }
+  let published = false;
+  function remoteStreams() {
+    return members.map(({ seat, peer, mode }) => {
+      const tracks = [peer.audio.receiver.track];
+      if (mode === 'video') tracks.push(peer.video.receiver.track);
+      return { seat, stream: new MediaStream(tracks) };
+    });
+  }
+  async function publish() {
+    const stream = local!;
+    const [audio] = stream.getAudioTracks(),
+      [camera] = stream.getVideoTracks();
+    await Promise.all(
+      members.map(async ({ peer }) => {
+        await peer.audio.sender.replaceTrack(audio!);
+        if (camera && !signal.aborted)
+          await peer.video.sender.replaceTrack(camera);
+      }),
+    );
+    if (signal.aborted) return;
+    if (
+      document.hidden ||
+      stream.getTracks().some((t) => t.readyState !== 'live')
+    )
+      return fail();
+    clearTimeout(timer);
+    stream.getTracks().forEach((t) => {
+      t.enabled = true;
+    });
+    published = true;
+    play(remoteStreams());
+  }
+  void connect().catch(fail);
+  return {
+    choose,
+    close,
+    leave,
+    mute(muted: boolean) {
+      if (local && !signal.aborted)
+        local.getAudioTracks().forEach((t) => {
+          t.enabled = !muted;
+        });
+    },
+    stopCamera() {
+      local?.getVideoTracks().forEach((t) => t.stop());
+      try {
+        send('camera-off');
+      } catch {
+        fail();
+      }
+    },
+  };
+}
+
+export function TvGroup({
+  seat,
+  family,
+  post,
+}: {
+  seat: number;
+  family: string;
+  post: Post;
+}) {
+  const [phase, setPhase] = useState<View>('review');
+  const [reason, setReason] = useState('');
+  const [tiles, play] = useState<Display[]>([]);
+  const [muted, mute] = useState(false);
+  const [camera, video] = useState(false);
+  const call = useRef<ReturnType<typeof room> | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  function start() {
+    if (call.current || document.hidden) return;
+    setPhase('connecting');
+    call.current = room(
+      seat,
+      family,
+      post,
+      (next, message) => {
+        setPhase(next);
+        setReason(message || '');
+      },
+      play,
+    );
+  }
+  useLayoutEffect(() => () => call.current?.close(), []);
+  useLayoutEffect(() => {
+    const dialog = panel.current?.closest('dialog');
+    dialog
+      ?.querySelector<HTMLButtonElement>(
+        tiles.length ? '[data-hangup]' : '[data-default]',
+      )
+      ?.focus();
+  }, [phase, tiles.length]);
+  return (
+    <div ref={panel} className="tv-group">
+      <h2>
+        {phase === 'ended' ? 'Group visit ended' : 'Family call'} · TV{' '}
+        {seat + 1}
+      </h2>
+      {phase === 'review' && (
+        <>
+          <p>
+            Meet all three TVs in your group through <bdi>{family}</bdi>. The
+            server sees your address. Calls go directly between the TVs.
+          </p>
+          <p>
+            Choose Start together on all three screens. Your microphone and
+            camera stay off until you allow them. Leaving ends the call for
+            everyone.
+          </p>
+          <button onClick={start}>Start together</button>
+        </>
+      )}
+      {phase === 'connecting' && <p role="status">Checking all three TVs…</p>}
+      {phase === 'choose' && (
+        <>
+          <p>
+            All three TVs verified. Anyone on the other two TVs can hear you and
+            see any video you share.
+          </p>
+          <button onClick={() => call.current?.choose('audio')}>
+            Audio only
+          </button>
+          <button
+            onClick={() => {
+              video(true);
+              call.current?.choose('video');
+            }}
+          >
+            Share video
+          </button>
+        </>
+      )}
+      {phase === 'waiting' && (
+        <p role="status">Waiting for everyone to choose…</p>
+      )}
+      {phase === 'capture' && (
+        <p role="status">Check your device permissions.</p>
+      )}
+      {(phase === 'ready' || (phase === 'live' && !tiles.length)) && (
+        <p role="status">
+          Waiting for everyone to allow their devices. Nothing is shared yet.
+        </p>
+      )}
+      {phase === 'live' && tiles.length > 0 && (
+        <>
+          <div className="tv-tiles">
+            {tiles.map((tile) => (
+              <figure key={tile.seat}>
+                <Playback stream={tile.stream} />
+                <figcaption>
+                  TV {tile.seat + 1}
+                  {!tile.stream.getVideoTracks().length ? ' · Audio only' : ''}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          <p role="status">
+            {muted ? 'Muted' : 'Microphone on'} ·{' '}
+            {camera ? 'Camera on' : 'Camera off'}
+          </p>
+          <button
+            onClick={() => {
+              call.current?.mute(!muted);
+              mute(!muted);
+            }}
+          >
+            {muted ? 'Unmute' : 'Mute'}
+          </button>
+          {camera && (
+            <button
+              onClick={() => {
+                call.current?.stopCamera();
+                video(false);
+                panel.current
+                  ?.querySelector<HTMLButtonElement>('[data-hangup]')
+                  ?.focus();
+              }}
+            >
+              Stop video
+            </button>
+          )}
+          <button
+            data-hangup
+            onClick={() =>
+              call.current?.leave('You ended the call for all three TVs.')
+            }
+          >
+            End for everyone
+          </button>
+        </>
+      )}
+      {phase === 'ended' && <p role="alert">{reason}</p>}
+    </div>
+  );
+}

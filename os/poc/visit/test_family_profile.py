@@ -48,8 +48,8 @@ class FamilyProfile(unittest.TestCase):
         paired = dict(MEETING, signingKey='1' * 64, peerKey='2' * 64)
         raw, label = parse_profile('meeting', encode(paired))
         self.assertTrue(json.loads(raw) == paired)
-        self.assertTrue(module.paired_tv(raw))
-        self.assertFalse(module.paired_tv(encode(MEETING)))
+        self.assertEqual(module.meeting_mode(raw), 'pair')
+        self.assertEqual(module.meeting_mode(encode(MEETING)), 'manual')
         self.assertEqual(label, MEETING['origin'])
         for field in ('signingKey', 'peerKey'):
             missing = paired.copy()
@@ -60,6 +60,27 @@ class FamilyProfile(unittest.TestCase):
             self.reject('meeting', encode(dict(paired, token=paired[field])))
         self.reject('meeting', encode(dict(paired, peerKey=paired['signingKey'])))
         self.reject('meeting', encode(dict(paired, unknown='not accepted')))
+
+    def test_group_rejects_wrong_shapes_unknown_members_and_missing_crypto(self):
+        roster = ['2'*64, '3'*64, '4'*64]
+        group = dict(MEETING, signingKey='1'*64, groupKeys=roster)
+        for bad in (None, 'abc', {}, [None]*3, [], roster[:2], roster + ['5'*64],
+                    ['1'*64, *roster[1:]], ['0'*64, *roster[1:]], [roster[1], *roster[1:]],
+                    ['B'*64, *roster[1:]], ['b'*65, *roster[1:]]):
+            self.reject('meeting', encode(dict(group, groupKeys=bad)))
+        for bad in (dict(group, peerKey='5'*64), dict(group, discovery='stun:meet.example:3478'),
+                    dict(group, token=roster[1]), dict(MEETING, groupKeys=roster)):
+            self.reject('meeting', encode(bad))
+        with patch.object(module, '_OPENSSL', '/nonexistent/openssl'):
+            self.reject('meeting', encode(group))
+        # A valid public key for a different TV cannot select a default seat.
+        with patch.object(module.subprocess, 'run') as binary:
+            binary.return_value.returncode = 0
+            binary.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '5'*64)
+            self.reject('meeting', encode(group))
+            self.assertFalse(any('1'*64 in arg for arg in binary.call_args.args[0]))
+            self.assertTrue(binary.call_args.kwargs['input'].endswith(bytes.fromhex('1'*64)))
+            self.assertEqual(binary.call_args.kwargs['stderr'], subprocess.DEVNULL)
 
     def test_reject_ambiguous_or_unexpected_input(self):
         encoded = encode(MEETING)
@@ -147,9 +168,31 @@ class FamilyProfile(unittest.TestCase):
             for side in ('first', 'second'):
                 data = (pair / side / 'family.json').read_bytes()
                 canonical, label = parse_profile('meeting', data)
-                self.assertTrue(module.paired_tv(canonical))
+                self.assertEqual(module.meeting_mode(canonical), 'pair')
                 self.assertEqual(label, MEETING['origin'])
                 self.assertTrue(json.loads(canonical) == json.loads(data))
+
+    @unittest.skipUnless(shutil.which('openssl') and shutil.which('node'), 'requires OpenSSL and Node')
+    def test_generated_group_membership_and_seat(self):
+        cli = HERE.parents[2] / 'tools/home-runtime/visit-meeting.cjs'
+        if not cli.is_file():
+            self.skipTest('The device-only source kit excludes operator tools')
+        with tempfile.TemporaryDirectory() as scratch, patch.object(module, '_OPENSSL', shutil.which('openssl')):
+            path = Path(scratch).resolve()
+            meeting, group = path / 'meeting.json', path / 'group'
+            meeting.write_bytes(encode(MEETING))
+            meeting.chmod(0o600)
+            subprocess.run(['node', cli, '--group-tvs', meeting, group],
+                           cwd=path, check=True, timeout=10, capture_output=True)
+            for seat, side in enumerate(('first', 'second', 'third'), 1):
+                data = (group / side / 'family.json').read_bytes()
+                canonical, label = parse_profile('meeting', data)
+                self.assertEqual(module.meeting_mode(canonical), 'group')
+                self.assertEqual(label, MEETING['origin'] + f' (group TV {seat} of 3)')
+                self.assertTrue(json.loads(canonical) == json.loads(data))
+                profile = json.loads(data)
+                profile['groupKeys'][seat-1] = '7'*64
+                self.reject('meeting', encode(profile))
 
 
 if __name__ == '__main__':

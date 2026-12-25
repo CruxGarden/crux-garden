@@ -3748,7 +3748,24 @@ test(
       for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
       await click(last, action);
       for (const p of pages) {
-        await hosts(p).getByText(result, { exact: true }).waitFor({ timeout: 30000 });
+        const passed = hosts(p).getByText(result, { exact: true });
+        const failed = hosts(p).getByText(
+          result === 'Upload check passed' ? 'Could not verify upload' : 'Connection test failed',
+          { exact: true },
+        );
+        try {
+          await passed.or(failed).waitFor({ timeout: 30000 });
+          assert.ok(await passed.isVisible(), 'Expected ' + result);
+        } catch (error) {
+          // Include only synthetic byte counts. Never dump the group, SDP
+          // or addresses even if the browser stalls before a final result.
+          const bytes = await Promise.all(pages.map((page) =>
+            page.evaluate(() => window.hostTests?.map((pc) => pc.testBytes) ?? [])
+              .catch(() => []),
+          ));
+          t.diagnostic('VISIT_PROBE_STOP ' + JSON.stringify({ bytesPerGuest, bytes }));
+          throw error;
+        }
         await p.waitForFunction(
           () => window.hostTests.every((pc) => pc.connectionState === 'closed'),
           null,

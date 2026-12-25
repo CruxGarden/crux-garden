@@ -75,6 +75,14 @@ int main(int argc, char **argv) {
     const bool lookup = mode == "--listen-lookup" || mode == "--answer-lookup";
     const auto discovery = lookup ? QString::fromLatin1(qgetenv("CG_TV_TEST_DISCOVERY")) : QString();
     if ((viaRelay && relay.isEmpty()) || (lookup && discovery.isEmpty())) return 2;
+    const auto changeRoster = qEnvironmentVariableIntValue("CG_TV_TEST_CHANGE_ROSTER_MS");
+    if (changeRoster > 0) QTimer::singleShot(changeRoster, &app, [] {
+        auto keys = qgetenv("CG_TV_TEST_GROUP_KEYS").split(',');
+        if (keys.size() == 3) {
+            keys.swapItemsAt(1, 2);
+            qputenv("CG_TV_TEST_GROUP_KEYS", keys.join(','));
+        }
+    });
     const auto revokePair = qEnvironmentVariableIntValue("CG_TV_TEST_REVOKE_PAIR_MS");
     if (revokePair > 0) QTimer::singleShot(revokePair, &app, [] {
         qunsetenv("CG_TV_TEST_SIGNING_KEY");

@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GardenPeer, type VisitEvent } from './gardenPeer';
+import { TvGroup } from './TvGroup';
 import { PeerCall } from './PeerCall';
 import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
@@ -13,6 +14,7 @@ type Family = { family: string; discovery?: string; relay?: string };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
   paired?: true;
+  groupSeat?: number;
   answerDirect?: true;
   answerRelay?: string;
   answerDiscovery?: string;
@@ -56,6 +58,7 @@ type Screen =
       state:
         | 'loading'
         | 'start'
+        | 'group'
         | 'enter'
         | 'family'
         | 'setup'
@@ -453,6 +456,7 @@ function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
+  const [groupProfile, setGroup] = useState<{ family: string; seat: number }>();
   const [route, choose] = useState<'direct' | 'lookup' | 'relay'>('direct');
   const [notice, report] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -471,6 +475,16 @@ function TVCall() {
         if (controller.signal.aborted) return;
         const { family, discovery, relay } = options;
         if (typeof family === 'string' && family) {
+          if (options.groupSeat !== undefined) {
+            if (
+              [0, 1, 2].includes(options.groupSeat) &&
+              Object.keys(options).every(
+                (k) => k === 'family' || k === 'groupSeat',
+              )
+            )
+              setGroup({ family, seat: options.groupSeat });
+            return show({ state: 'start' });
+          }
           if (options.paired !== undefined && options.paired !== true)
             throw Error();
           const paired = options.paired === true;
@@ -553,7 +567,8 @@ function TVCall() {
       data-weather="Clear"
       style={surfaceStyle(sky, 'Clear')}
     >
-      <Plasma light={sky.scene} weather="Clear" />
+      {/* Read the local call profile before initializing the GPU. */}
+      {view.state !== 'loading' && <Plasma light={sky.scene} weather="Clear" />}
       <dialog
         className="connections visit tv-direct"
         ref={dialog}
@@ -586,9 +601,11 @@ function TVCall() {
               other.
             </p>
             <p>
-              {options?.paired
-                ? 'Choose Another home for your paired TV.'
-                : 'Both people check the numbers before calling.'}{' '}
+              {groupProfile
+                ? 'Choose Family call for your three TVs.'
+                : options?.paired
+                  ? 'Choose Another home for your paired TV.'
+                  : 'Both people check the numbers before calling.'}{' '}
               Your microphone and camera stay off until you allow them.
             </p>
             <div className="visit-choices">
@@ -599,12 +616,27 @@ function TVCall() {
                 Join a visit
               </button>
               <button
-                onClick={() => show({ state: options ? 'family' : 'setup' })}
+                onClick={() =>
+                  show({
+                    state: groupProfile
+                      ? 'group'
+                      : options
+                        ? 'family'
+                        : 'setup',
+                  })
+                }
               >
-                {options ? 'Another home' : 'Set up another home'}
+                {groupProfile
+                  ? 'Family call'
+                  : options
+                    ? 'Another home'
+                    : 'Set up another home'}
               </button>
             </div>
           </>
+        )}
+        {view.state === 'group' && groupProfile && (
+          <TvGroup {...groupProfile} post={exchange} />
         )}
         {view.state === 'setup' && (
           <>
