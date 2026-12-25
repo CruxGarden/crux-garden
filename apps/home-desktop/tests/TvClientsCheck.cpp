@@ -8,6 +8,10 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 // Exercise a disposable Flatpak tree only. Never launch or probe a real app.
 static bool writeFile(const QString &path,const QByteArray &contents) {
@@ -133,12 +137,19 @@ int main(int argc,char **argv) {
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
     if (application.arguments().contains("--mock-family")) {
-        std::puts("family.example:9443");
-        if (application.arguments().contains("--relay")) std::puts("turns:Relay.example:5349");
-        return 0;
+#ifdef Q_OS_WIN
+        // Match the OS helper's LF framing for both lines on redirected stdout.
+        if (_setmode(_fileno(stdout),_O_BINARY)==-1) {
+            std::perror("TV family helper could not set binary stdout");
+            return 2;
+        }
+#endif
+        if (std::puts("family.example:9443")==EOF) return 2;
+        if (application.arguments().contains("--relay") && std::puts("turns:Relay.example:5349")==EOF) return 2;
+        return std::fflush(stdout)==0 ? 0 : 2;
     }
     if (!approvals()) return 43;
-    for (const auto &bad:{"family.example","two\nlines\n","-test\n","test:65536\n","test:0\n",
+    for (const auto &bad:{"family.example","family.example:9443\r\n","two\nlines\n","-test\n","test:65536\n","test:0\n",
                           "test/path\n","test..example\n","test name\n","test:12x\n","name@example\n"})
         if (!TvCall::familyName(bad).isEmpty()) return 60;
     const QString host="family.example:9443";
