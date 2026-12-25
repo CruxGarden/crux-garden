@@ -985,6 +985,7 @@ C.Popup {
                             }
                         }
                         Choice {
+                            id:launcherRow
                             required property string modelData
                             required property int index
                             objectName:"companion_"+modelData
@@ -1004,8 +1005,10 @@ C.Popup {
                                 if (panel.opened && panel.status!=="running" && panel.returnInstallClient===modelData)
                                     panel.returnInstallClient=""
                             } else {
-                                // Returning from progress with Left is a new selection.
+                                // Leaving this row cancels both the queued move to Open
+                                // and its fallback if a dialog interrupts the move.
                                 ++options.focusChanges
+                                if (panel.pendingOpen===launcherRow) panel.pendingOpen=null
                                 if (panel.progressClient===modelData) panel.progressClient=""
                             }
                             onClicked:{

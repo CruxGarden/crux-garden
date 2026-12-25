@@ -315,6 +315,8 @@ export function Household({ token }: { token: string }) {
     if (alongsideSave) refreshAfterSave.current = true;
     if (!quiet) {
       writingItem.current = data.id;
+      if (target === 'agenda' && typeof data.id === 'string')
+        bell.retire(data.id);
       pendingRequest.current =
         target === 'agenda' && data.op === 'list' ? 'agenda-list' : target;
       wait(true);

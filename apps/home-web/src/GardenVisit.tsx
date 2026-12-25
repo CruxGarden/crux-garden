@@ -753,6 +753,16 @@ export function Visit({
           )}
         </>
       )}
+      {token &&
+        selected &&
+        active &&
+        (event.state === 'connecting' ||
+          event.state === 'compare' ||
+          event.state === 'waiting') && (
+          <button type="button" onClick={() => active.cancelConnection()}>
+            Cancel visit
+          </button>
+        )}
       {active &&
         (outgoing ||
           event.state === 'connecting' ||

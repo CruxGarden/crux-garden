@@ -16,7 +16,8 @@ struct SharedDevices: Decodable {
 
     func reading(_ value: Double?) -> String {
       guard let value, unit == "°C" || unit == "°F" else { return "Unavailable" }
-      return value.formatted(.number.precision(.fractionLength(0...3))) + unit
+      // Keep fine device steps visible on the Set button and the receipt.
+      return value.formatted(.number.precision(.fractionLength(0...15))) + unit
     }
 
     // Home can report a target between steps. That observation remains
@@ -39,6 +40,25 @@ struct SharedDevices: Decodable {
     func permits(_ value: Double) -> Bool {
       guard let steps = position(value) else { return false }
       return steps == steps.rounded()
+    }
+
+    func manualTarget(_ text: String) -> Double? {
+      // Check the whole entry. Dropping a localized separator could turn
+      // a rejected 2.5 into a valid 25.
+      var normalized = ""
+      for scalar in text.unicodeScalars {
+        switch scalar {
+        case ".", ",", "٫": normalized.append(".")
+        case "-", "−": normalized.append("-")
+        case "+": normalized.append("+")
+        default:
+          guard scalar.properties.numericType == .decimal,
+            let digit = scalar.properties.numericValue else { return nil }
+          normalized += String(Int(digit))
+        }
+      }
+      guard let value = Double(normalized), permits(value) else { return nil }
+      return value
     }
 
     func adjacentTarget(from value: Double, raising: Bool) -> Double? {
@@ -220,6 +240,8 @@ struct PairedSmartHome: View {
   @Environment(\.scenePhase) private var phase
   @State private var devices: SharedDevices?
   @State private var targets: [String: Double] = [:]
+  @State private var entering: String?
+  @State private var entry = ""
   @State private var evening: Set<String> = []
   @State private var notice = ""
   @State private var pending: Task<Void, Never>?
@@ -250,6 +272,8 @@ struct PairedSmartHome: View {
     writing = false
     devices = nil
     targets = [:]
+    entering = nil
+    entry = ""
     evening = []
     notice = message
   }
@@ -296,6 +320,8 @@ struct PairedSmartHome: View {
         if response.revision != devices?.revision || response.until != devices?.until || !poll {
           closeRequest()
           targets = [:]
+          entering = nil
+          entry = ""
           evening = []
           notice = change?.receipt(response) ?? (poll ? "Devices changed. Review the new settings." : "")
         }
@@ -387,6 +413,24 @@ struct PairedSmartHome: View {
       .background(style.color(\.field), in: RoundedRectangle(cornerRadius: 20))
   }
 
+  private func targetEntry(_ zone: SharedDevices.Thermostat, title: String, revision: String) -> some View {
+    let value = zone.manualTarget(entry)
+    return VStack(alignment: .leading, spacing: 10) {
+      Text("Choose " + zone.reading(zone.min) + " to " + zone.reading(zone.max)
+        + " in " + zone.reading(zone.step) + " steps.")
+        .font(.footnote).foregroundStyle(style.color(\.quiet))
+      PlasmaInput("New target in " + zone.unit, text: $entry, style: style)
+        .keyboardType(.numbersAndPunctuation).autocorrectionDisabled().submitLabel(.done)
+      HStack {
+        Button(value.map { "Set " + zone.reading($0) } ?? "Set target") {
+          guard entering == zone.id, let value, value == zone.manualTarget(entry) else { return }
+          send(.temperature(zone.id, value, zone.unit), revision: revision)
+        }.disabled(value == nil || value == zone.target).accessibilityValue(title)
+        Button("Cancel") { entering = nil; entry = "" }
+      }.buttonStyle(PlasmaButton(style: style))
+    }
+  }
+
   private func thermostat(_ zone: SharedDevices.Thermostat, title: String, revision: String) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       Text(title).font(.headline)
@@ -394,7 +438,9 @@ struct PairedSmartHome: View {
         + " · Current " + zone.reading(zone.current)).font(.subheadline).foregroundStyle(style.color(\.quiet))
       Text("Target " + zone.reading(zone.target))
       if zone.failed { Text("Target unconfirmed. Refresh to check.").font(.footnote).foregroundStyle(style.color(\.quiet)) }
-      if let target = zone.target, zone.editable {
+      if zone.editable && entering == zone.id {
+        targetEntry(zone, title: title, revision: revision)
+      } else if let target = zone.target, zone.editable {
         let draft = targets[zone.id] ?? target
         let lower = zone.adjacentTarget(from: draft, raising: false)
         let higher = zone.adjacentTarget(from: draft, raising: true)
@@ -408,6 +454,9 @@ struct PairedSmartHome: View {
           Button { if let higher { targets[zone.id] = higher } } label: { Image(systemName: "plus") }
             .accessibilityLabel("Raise " + title).disabled(higher == nil)
         }.buttonStyle(PlasmaButton(style: style))
+        Button("Enter target") { entry = ""; entering = zone.id }
+          .accessibilityLabel("Enter target for " + title)
+          .buttonStyle(PlasmaButton(style: style, compact: true))
       } else {
         Text("Read only").font(.footnote).foregroundStyle(style.color(\.quiet))
       }

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Cancel and retry a family visit](apps/home-desktop/README.md#return-after-an-interrupted-visit).** Either person can cancel during verification. Both can return to the same saved contact if the connection drops while comparing numbers. Direct only stays on. A new visit needs fresh approval. The iPhone app accepts a typed thermostat setting. Fixed late reminder sounds in the browser and an unintended TV launcher selection. Development branch only.
+
 **December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a failed connection, review the saved person without ringing again. A dropped call now gives an interrupted file time to save before starting over. Fixed unintended launches after TV setup, late reminder sounds and localized Android thermostat entry. Each household still needs a private computer for calls. Development branch only.
 
 **December 25 · [Return to the same person](apps/home-desktop/README.md#return-after-an-interrupted-visit).** After an interrupted visit, both computers can recheck the saved contact and return to setup in one step. The old TV link closes. A new visit still needs approval. Fixed an unintended TV launch, a repeat after a clock change and a blocked drive backup retry. Development branch only.
@@ -1215,7 +1217,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **The preview can connect households in a controlled test. A family still needs help to set it up.** The most important unfinished journey is calling from the TV without keeping a private computer open at each home. The work here is on the development branch. Existing downloads can be older.
 
-**Latest fixes.** A failed meeting or direct connection can return to [the same saved contact](apps/home-desktop/README.md#return-after-an-interrupted-visit). A dropped call waits for the partial file to finish saving before offering a new visit. The TV keeps OK on the installation result if a dialog interrupts setup. A delayed sound request checks that the reminder is still due. Android accepts localized temperature entry.
+**Latest fixes.** Two isolated Qt Homes recovered after cancellation and after a simulated route failure. The owner can [cancel during verification](apps/home-desktop/README.md#return-after-an-interrupted-visit). The web client drops obsolete reminder sounds. The TV keeps the new launcher selection if setup is interrupted. On iOS, type a [thermostat target](apps/home-desktop/README.md#smart-home) instead of stepping through hundreds of increments.
 
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
@@ -1938,6 +1940,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Stop before connecting](apps/home-desktop/README.md#return-after-an-interrupted-visit).** Both Homes can review a saved person after a connection drops during number comparison, even if the browser reports only a closed channel. They must ring again and compare fresh numbers. This never retries automatically. Home still refuses the shortcut after an identity error. A new visit needs separate approval for TV controls and media.
 
 **December 25 · [Resume after a dropped call](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** On the receiving computer Home waits for the disk result before offering to start over. Two isolated Homes resumed a test file after ending the call, disconnecting TV playback, checking the saved contact again and connecting with fresh approval. A failed meeting or route can also return to setup. Direct only stays on and opening setup makes no relay request. Identity failures require a fresh start.
 

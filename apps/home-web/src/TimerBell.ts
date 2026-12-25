@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 type Timer = { id: string; at: number; due: boolean };
+type Deadline = Pick<Timer, 'id' | 'at'>;
 
 // Same short, soft bell as Qt Home. Produce samples only on a confirmed alert.
 function ring(audio: AudioContext) {
@@ -61,6 +62,7 @@ export function watchCalendar(token: string, refresh: () => void) {
 export function useTimerBell(token: string) {
   const audio = useRef<AudioContext | null>(null);
   const armed = useRef(new Map<string, number>());
+  const eligible = useRef(new Map<string, Deadline>());
   const listeningSince = useRef(0);
   const deadline = useRef<number | undefined>(undefined);
   const [enabled, setEnabled] = useState(false);
@@ -72,6 +74,7 @@ export function useTimerBell(token: string) {
   }
 
   function stop() {
+    eligible.current.clear();
     release.current?.();
     release.current = null;
     void audio.current?.close();
@@ -134,10 +137,7 @@ export function useTimerBell(token: string) {
 
   // A Web Lock only coordinates tabs in this browser profile. Ask the
   // running owner to arbitrate between profiles and the native Home window.
-  async function claim(
-    context: AudioContext,
-    deadlines: Pick<Timer, 'id' | 'at'>[],
-  ) {
+  async function claim(context: AudioContext, deadlines: Deadline[]) {
     if (context.state !== 'running') return;
     try {
       const reply = await fetch('/api/agenda', {
@@ -154,10 +154,14 @@ export function useTimerBell(token: string) {
       // A lost acknowledgement may already have consumed the chime.
       return;
     }
+    const now = Date.now();
     if (
       active() &&
       audio.current === context &&
-      deadlines.some(({ at }) => Date.now() - at <= 15000)
+      deadlines.some(
+        (d) =>
+          eligible.current.get(d.id) === d && now >= d.at && now - d.at <= 15000,
+      )
     ) {
       try {
         ring(context);
@@ -175,7 +179,8 @@ export function useTimerBell(token: string) {
     if (document.hidden && !active()) return;
     const now = Date.now();
     const next = new Map<string, number>();
-    const due: Pick<Timer, 'id' | 'at'>[] = [];
+    const due: Deadline[] = [];
+    const confirmed = new Map<string, Deadline>();
     for (const timer of timers) {
       const tracked = armed.current.get(timer.id) === timer.at;
       if (!timer.due) {
@@ -186,10 +191,18 @@ export function useTimerBell(token: string) {
           timer.at > listeningSince.current &&
           now - timer.at <= 15000;
         if (timer.at > now || tracked || late) next.set(timer.id, timer.at);
-      } else if (tracked && now >= timer.at && now - timer.at <= 15000) {
-        due.push({ id: timer.id, at: timer.at });
+      } else if (now >= timer.at && now - timer.at <= 15000) {
+        // Keep a delayed approval only while every newer snapshot still
+        // shows this delivery. A later reappearance needs a fresh claim.
+        const prior = eligible.current.get(timer.id);
+        if (tracked) {
+          const delivery = { id: timer.id, at: timer.at };
+          confirmed.set(timer.id, delivery);
+          due.push(delivery);
+        } else if (prior?.at === timer.at) confirmed.set(timer.id, prior);
       }
     }
+    eligible.current = confirmed;
     armed.current = next;
     // A deadline only requests a read. After one lost retry, keep checking
     // later reminders even when a pending save blocks ordinary polling.
@@ -215,5 +228,9 @@ export function useTimerBell(token: string) {
     if (due.length && active() && audio.current) void claim(audio.current, due);
   }
 
-  return { enabled, active, toggle, observe };
+  function retire(id: string) {
+    eligible.current.delete(id);
+  }
+
+  return { enabled, active, toggle, observe, retire };
 }

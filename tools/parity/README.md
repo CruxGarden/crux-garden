@@ -401,6 +401,8 @@ The Android withdrawal trial opens the notification shade over a typed Gyro draf
 
 On a prepared Mac, test iPhone access withdrawal with the actual SwiftUI panels and a simulated owner. The fixture holds a timer review, a task completion, a light review and a switch command in turn. Each denial must clear the controls even if the original request never finishes. It also checks that writes are never replayed. If a light changes during a Gyro review while access is still valid, the review expires and the user can refresh without pairing again. A separate case follows a snoozed timer across the end of the month. The [deadline cases](../../apps/home-ios/tests/PendingAccessTests.swift) drop the first read and check the next answer for due, removed, denied or unavailable. On Android the [Calendar checks](../../apps/home-android/tests/AgendaMonthCheck.kt) also exercise the deadline window and error classes. The running phone may retry one lost deadline read and cannot claim a chime. These checks do not cover alerts after closing Calendar. This test needs no pairing code or speech permission.
 
+The same iPhone fixture includes `testManualTemperature`. It checks a 0.01 °F adjustment, a rejected off-step entry, Cancel, Refresh and explicit confirmation of a decimal-comma target. The synthetic owner must observe only the confirmed change. The [web tests](../home-runtime/household-access.test.cjs) also delay a chime approval until after the hidden Calendar has changed. Check both a single cancelled reminder and an unaffected reminder in the same batch.
+
 ```sh
 work=$(mktemp -d)
 GARDEN_PENDING_ACCESS_TRIAL=1 GARDEN_IOS_OUTPUT="$work/held" python3 -B tools/parity/ios-trial.py
@@ -693,6 +695,8 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 - One relay process serves one family. It allows up to 16 allocations per pass and 128 simultaneous connections including pending authentication. It routes only between its own virtual ports. There is no bandwidth cap or pass renewal service. Test actual remote reachability, certificate handling, slow connections, overload and revocation before considering deployment. No public hosting has been provisioned.
 
 ## Check Garden visits
+
+AC-home-visits-1 starts two isolated Qt Homes with Direct only. Cancel while waiting for a match, then simulate a route failure during the next comparison. Both owners must be able to review again. Check that old numbers and TV controls are gone, no microphone or camera was requested, and the fresh connections still have no relay or address helper. AC-garden-visits-4 exercises the failure with two separate TV services kept linked during comparison. Neither can carry its approval into a fresh visit.
 
 AC-garden-visits-4 checks the [return to a saved person](../../apps/home-desktop/README.md#return-after-an-interrupted-visit) after an unavailable meeting and after a call drops during TV playback. The synthetic receiver holds the disk write open. The check requires the review and restart actions to wait, the partial file to survive a new visit and all 17 MiB plus 91 bytes to match after explicit resumption. The separate family pass check simulates a failed direct route and verifies that reviewing preserves Direct only without fetching relay credentials.
 

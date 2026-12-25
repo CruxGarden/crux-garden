@@ -217,6 +217,43 @@ final class NavigationTests: XCTestCase {
 
   @MainActor func testHeldSmartHomeRefresh() { checkHeldRefresh(smart: true) }
 
+  @MainActor func testManualTemperature() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--smart", "--manual-temperature", "-AppleLocale", "en_US"]
+    app.launch()
+    defer { app.terminate() }
+    let enter = app.buttons["Enter target for Hall"]
+    XCTAssertTrue(enter.waitForExistence(timeout: 8))
+    app.buttons["Raise Hall"].tap()
+    XCTAssertTrue(app.buttons["Set 65.01°F"].exists)
+    enter.tap()
+    let field = app.textFields.firstMatch
+    field.tap()
+    field.typeText("69.536\n")
+    XCTAssertFalse(app.buttons["Set target"].isEnabled)
+    app.buttons["Cancel"].tap()
+    XCTAssertTrue(app.buttons["Set 65.01°F"].exists)
+    enter.tap()
+    field.tap()
+    field.typeText("68\n")
+    XCTAssertTrue(app.buttons["Set 68°F"].isEnabled)
+    app.buttons["Refresh Smart Home"].tap()
+    XCTAssertTrue(enter.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Set 68°F"].exists)
+    XCTAssertFalse(app.buttons["Set 65°F"].isEnabled)
+    enter.tap()
+    field.tap()
+    field.typeText("69,5\n")
+    let set = app.buttons["Set 69.5°F"]
+    XCTAssertTrue(set.isEnabled)
+    XCTAssertFalse(app.staticTexts["applianceNotice"].exists)
+    set.tap()
+    XCTAssertTrue(app.staticTexts["Target verified at 69.5°F."].waitForExistence(timeout: 5))
+    XCTAssertFalse(field.exists)
+    XCTAssertFalse(set.isEnabled)
+  }
+
   @MainActor func testSmartHomeDenialAfterRefresh() {
     checkHeldRefresh(smart: true, lateDenial: true)
   }

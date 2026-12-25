@@ -82,6 +82,8 @@ To exchange codes again, choose the person under **Saved contacts** before creat
 
 ### Return after an interrupted visit
 
+With a saved person, choose **Cancel visit** while connecting, comparing numbers or waiting for their confirmation. This stops the attempt on your computer. If your connection drops while comparing numbers, both people can try again. If the numbers differ, close the window and check who you’re contacting before trying again.
+
 If a visit ends unexpectedly, save any messages or files you want to keep and copy your unsent draft. On each personal computer choose **Review a new visit**. Home checks the person is still in Saved contacts and opens their setup screen. This step stays on your computer.
 
 Choose how to connect again. Compare the new numbers before accepting. A call, TV controls, playback, microphone and camera all need fresh approval. A [partly saved file](#continue-an-interrupted-video-or-other-large-file) needs a new offer.
@@ -627,6 +629,8 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 4. For a thermostat, compare the measured temperature with its target. In Qt use **−** or **+**, then **Set**. On the web enter a target, then select **Set**. Only single-target heating or cooling is supported. The thermostat must report usable limits. Home checks the temperature unit and re-reads the result. A verified target means the thermostat accepted the setting. The room can take time to reach it.
 
 **On a phone.** [Pair a personal phone](#pair-a-personal-phone), then share selected devices from the local browser. Open **Home options → Smart Home** on iOS or Android. Switch a lamp, select lights for **Evening**, or adjust a thermostat and press **Set**. Check the result before retrying. Use **Refresh** for a new reading from Home Assistant. After a partial Evening scene, Retry is available when all failed lamps are still shared and reachable. If sharing expires during a change, check the devices before repeating it.
+
+On iPhone, use **+** or **−** for one step. For a larger change, choose **Enter target**, type a temperature in the displayed unit and check the number on **Set**. A target outside the device’s range or between steps cannot be sent. **Cancel** returns to your earlier adjustment. **Refresh Smart Home** discards unsent changes.
 
 **Ask for a light.** In **Message Gyro** on desktop or TV, or **Smart Home → Ask Gyro** on a paired phone or in the local browser, try “Gyro, turn on the Study light”. Use the name of one connected light. Review its name and the proposed action, then confirm or cancel. If two names match, use the manual switch. Typing works with AI off. The offline Linux recognizer knows a short list of common rooms, so type unusual names.
 

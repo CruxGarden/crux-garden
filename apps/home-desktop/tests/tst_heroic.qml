@@ -2310,7 +2310,9 @@ Item {
             tryCompare(panel,"visible",false,500)
         }
         function test_tvInstallLateFocus_data() {
-            return [{tag:"moved",row:"retroarch"}, {tag:"moved back",row:"steam"}]
+            return [{tag:"moved",row:"retroarch"}, {tag:"moved back",row:"steam"},
+                    {tag:"window switch after moving back",row:"steam",away:true},
+                    {tag:"dialog after moving back",row:"steam",covered:true}]
         }
         function test_tvInstallLateFocus(data) {
             const session=root.appHandoff
@@ -2322,12 +2324,22 @@ Item {
             // the installation result's queued focus update runs.
             panel.choose(4)
             if (data.row==="steam") panel.choose(3)
+            if (data.away) switchWindows()
+            if (data.covered) {
+                notice.open()
+                try { tryCompare(notice,"activeFocus",true) }
+                finally { notice.close() }
+            }
             wait(0)
-            verify(control("companion_"+data.row).activeFocus)
+            const stayed=control("companion_"+data.row).activeFocus
+            // Down and OK should enter RetroArch details, never open Steam.
+            if (data.away || data.covered) keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Select)
             compare(session.launches,0)
+            verify(stayed)
             focused("companionOpen")
-            compare(control("companionOpen").text,"Open "+panel.labels[data.row])
+            const target=data.away || data.covered ? "retroarch" : data.row
+            compare(control("companionOpen").text,"Open "+panel.labels[target])
         }
         function test_tvInstallationLabels_data() {
             return [{tag:"View pending installation",pending:true},{tag:"Install approved app",pending:false}]

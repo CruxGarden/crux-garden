@@ -72,6 +72,13 @@ struct ApplianceCheck {
     precondition(between.editable && !between.permits(20.3))
     precondition(between.adjacentTarget(from: 20.3, raising: false) == 20)
     precondition(between.adjacentTarget(from: 20.3, raising: true) == 20.5)
+    for input in ["21.5", "21,5", "٢١٫٥", "۲۱٫۵", "२१.५"] {
+      precondition(between.manualTarget(input) == 21.5)
+    }
+    for input in ["", "٢١٫٢", "٣١", "21,5.0", "2e1", "2x1", "21 °C", "٢١٬٥", "٢٫٥"] {
+      precondition(between.manualTarget(input) == nil)
+    }
+    precondition(hall("°C", min: -10).thermostats[0].manualTarget("−٢٫٥") == -2.5)
     func review(_ target: Double, revision: String = "reviewed") -> ApplianceReview {
       ApplianceReview(kind: .temperature, id: between.id, revision: revision,
                       on: nil, unit: "°C", target: target)
@@ -94,6 +101,9 @@ struct ApplianceCheck {
     precondition(tenths.adjacentTarget(from: draft, raising: false) == nil)
     let fine = hall("°F", target: 65.01, min: 65, max: 65.02, step: 0.01).thermostats[0]
     precondition(fine.adjacentTarget(from: 65.01, raising: true) == 65.02)
+    let precise = hall("°C", target: 20, min: 20, max: 21, step: 0.0005).thermostats[0]
+    precondition(precise.manualTarget("20,0005") == 20.0005)
+    precondition(precise.reading(20.0005) != precise.reading(20))
     let offset = hall("°F", target: 70, min: 65.25, max: 70, step: 0.5).thermostats[0]
     precondition(offset.adjacentTarget(from: 70, raising: false) == 69.75)
     precondition(offset.adjacentTarget(from: 70, raising: true) == nil)
@@ -102,6 +112,7 @@ struct ApplianceCheck {
       hall("°C", step: 26), hall("°C", adjustable: false), hall("°K"),
     ] {
       let zone = unavailable.thermostats[0]
+      precondition(zone.manualTarget("21") == nil)
       precondition(!zone.editable && zone.adjacentTarget(from: 21, raising: true) == nil)
       precondition(review(21).match(unavailable) == nil)
     }

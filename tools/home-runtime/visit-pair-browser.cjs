@@ -245,29 +245,85 @@ async function visitPair(a, b) {
     ),
   );
 
-  await openRequest(b, 'waiting');
-  await openRequest(a, 'prepared');
-  await a.remote('ring', 'prepared');
-  await b.remote('ask', 'request');
-  await text(b.page, 'Someone on the TV wants to accept this visit.').waitFor();
   for (const { page } of homes) {
-    assert.equal(await page.evaluate(() => !!window.pc), false);
-    assert.equal(await page.getByRole('log').count(), 0);
+    await text(page, 'Connection health').click();
+    await page.getByLabel('Direct only for this visit').check();
   }
 
-  await button(b.page, 'Accept visit').click();
-  await Promise.all(homes.map(closePanel));
-  const numbers = await Promise.all(
-    homes.map(async ({ page }) => {
-      await button(page, 'Numbers match').waitFor({ timeout: 32000 });
-      return page.locator('dialog.visit .visit-number').innerText();
-    }),
-  );
-  // Keep comparison digits out of assertion diagnostics.
-  assert.ok(
-    numbers[0].trim() && numbers[0] === numbers[1],
-    'Visit comparison failed',
-  );
+  async function compare() {
+    await openRequest(b, 'waiting');
+    await openRequest(a, 'prepared');
+    await a.remote('ring', 'prepared');
+    await b.remote('ask', 'request');
+    await text(
+      b.page,
+      'Someone on the TV wants to accept this visit.',
+    ).waitFor();
+    for (const { page } of homes) {
+      assert.ok(
+        await page.evaluate(
+          () => !window.pc || window.pc.signalingState === 'closed',
+        ),
+      );
+      assert.equal(await page.getByRole('log').count(), 0);
+    }
+
+    await button(b.page, 'Accept visit').click();
+    await Promise.all(homes.map(closePanel));
+    const numbers = await Promise.all(
+      homes.map(async ({ page }) => {
+        await button(page, 'Numbers match').waitFor({ timeout: 32000 });
+        return page.locator('dialog.visit .visit-number').innerText();
+      }),
+    );
+    // Keep comparison digits out of assertion diagnostics.
+    assert.ok(
+      numbers[0].trim() && numbers[0] === numbers[1],
+      'Visit comparison failed',
+    );
+    for (const { page } of homes)
+      assert.equal(
+        await page.evaluate(
+          () => window.pc.getConfiguration().iceServers.length,
+        ),
+        0,
+      );
+  }
+
+  // Losing a route or cancelling while the other Home is still deciding
+  // must never turn a fresh ring into permission to call.
+  const recovered = [];
+  for (const reason of ['cancel', 'route']) {
+    await compare();
+    if (reason === 'cancel') {
+      await button(a.page, 'Numbers match').click();
+      await text(a.page, 'Waiting for the other person…').waitFor();
+      await button(a.page, 'Cancel visit').click({ timeout: 2500 });
+      await text(a.page, 'Visit cancelled.').waitFor();
+    } else {
+      await b.page.evaluate(() => {
+        Object.defineProperty(window.pc, 'connectionState', {
+          value: 'failed',
+        });
+        window.pc.dispatchEvent(new Event('connectionstatechange'));
+      });
+      await b.page.getByText(/No direct connection this time/).waitFor();
+    }
+    for (const home of homes) {
+      const { page } = home;
+      await button(page, 'Review a new visit').click();
+      await button(page, 'Use normal settings').waitFor();
+      assert.equal(await page.locator('.visit-number').count(), 0);
+      assert.equal(
+        await page.evaluate(() => window.pc.signalingState),
+        'closed',
+      );
+      assert.deepEqual(await page.evaluate(() => window.captures), []);
+      assert.equal((await home.remote('state')).stage, 'closed');
+    }
+    recovered.push(reason);
+  }
+  await compare();
   for (const { page } of homes) await button(page, 'Numbers match').click();
   for (const home of homes) {
     await button(home.page, 'Video call').waitFor();
@@ -403,7 +459,7 @@ async function visitPair(a, b) {
     'Ready for a video call',
     'Still here after the call',
   ]);
-  return { calls, cameraRequests, fileBytes, savedHistories };
+  return { calls, cameraRequests, fileBytes, savedHistories, recovered };
 }
 
 module.exports = { visitPair };

@@ -2300,33 +2300,54 @@ test(
                 assert.equal(requests, beforeReview);
                 assert.deepEqual(playbackTV.remote, []);
                 assert.deepEqual(playbackTV.status, []);
-                // Return for a fresh signed visit, with two new TV grants.
-                const callerTV=await require('./visit-lan.test.cjs').sharedTV(t);
-                const otherTV=await require('./visit-lan.test.cjs').sharedTV(t);
-                await a.getByText('Use another screen',{exact:true}).click();
-                await button(b,'Allow one request').click();
-                await b.getByText('Visit on a TV',{exact:true}).click();
-                for(const page of [a,b]){
-                  const keep=page.getByLabel('Keep TV linked for this visit');
-                  assert.equal(await keep.isChecked(),false);
-                  await keep.check();
-                }
-                checkpoint('return-tv');
-                const ring=await linkTV(a,callerTV,'prepared');
-                const answer=await linkTV(b,otherTV,'waiting');
-                assert.equal(await ring('ring'),'asking');
-                await button(b,'Accept visit').waitFor();
-                assert.equal(await answer('poll'),'request');
-                assert.equal(await answer('ask'),'review');
-                await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
-                await button(b,'Accept visit').click();
                 const allow='Allow linked TV call request';
-                for (const [page,remote] of [[a,ring],[b,answer]]){
-                  await button(page,'Numbers match').waitFor({timeout:32000});
-                  assert.equal(await button(page,allow).count(),0);
-                  assert.equal(await remote('poll'),'waitingCall');
+                checkpoint('return-tv');
+                async function linkForComparison() {
+                  // Return for a fresh signed visit, with two new TV grants.
+                  const callerTV=await require('./visit-lan.test.cjs').sharedTV(t);
+                  const otherTV=await require('./visit-lan.test.cjs').sharedTV(t);
+                  await a.getByText('Use another screen',{exact:true}).click();
+                  await button(b,'Allow one request').click();
+                  await b.getByText('Visit on a TV',{exact:true}).click();
+                  for(const page of [a,b]){
+                    const keep=page.getByLabel('Keep TV linked for this visit');
+                    assert.equal(await keep.isChecked(),false);
+                    await keep.check();
+                  }
+                  const ring=await linkTV(a,callerTV,'prepared');
+                  const answer=await linkTV(b,otherTV,'waiting');
+                  assert.equal(await ring('ring'),'asking');
+                  await button(b,'Accept visit').waitFor();
+                  assert.equal(await answer('poll'),'request');
+                  assert.equal(await answer('ask'),'review');
+                  await b.getByText('Someone on the TV wants to accept this visit.').waitFor();
+                  await button(b,'Accept visit').click();
+                  for (const [page,remote] of [[a,ring],[b,answer]]){
+                    await button(page,'Numbers match').waitFor({timeout:32000});
+                    assert.equal(await button(page,allow).count(),0);
+                    assert.equal(await remote('poll'),'waitingCall');
+                  }
+                  assert.equal(await a.locator('.visit-number').innerText(),await b.locator('.visit-number').innerText());
+                  return { ring, answer, callerTV, otherTV };
                 }
-                assert.equal(await a.locator('.visit-number').innerText(),await b.locator('.visit-number').innerText());
+                // A failure while both TVs are waiting must retire both grants.
+                // Neither household has approved a call or access to a device.
+                const failed = await linkForComparison();
+                await a.evaluate(() => {
+                  Object.defineProperty(window.pc, 'connectionState', { value: 'failed' });
+                  window.pc.dispatchEvent(new Event('connectionstatechange'));
+                });
+                await Promise.all([failed.callerTV.closed(), failed.otherTV.closed()]);
+                const count = requests;
+                for (const page of [a,b]) {
+                  await review(page).click();
+                  await button(page,'Meet now').waitFor();
+                  assert.equal(await page.locator('.visit-number').count(), 0);
+                  assert.equal(await button(page, allow).count(), 0);
+                  assert.equal(await page.evaluate(() => window.pc.signalingState), 'closed');
+                }
+                assert.equal(requests, count);
+                const { ring, answer, callerTV, otherTV } = await linkForComparison();
                 for (const page of [a,b]) await button(page,'Numbers match').click();
                 for (const page of [a,b]){
                   await button(page,allow).waitFor();

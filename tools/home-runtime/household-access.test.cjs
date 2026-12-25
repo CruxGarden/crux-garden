@@ -21,7 +21,7 @@ const bundle = buildSync({
   write: false,
 }).outputFiles[0].text;
 
-async function panel(t) {
+async function panel(t, prepare) {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -53,10 +53,96 @@ async function panel(t) {
       return Response.json({ items: [item], due: [item], history: [] });
     };
   });
+  if (prepare) await page.evaluate(prepare);
   await page.addScriptTag({ content: bundle });
   await page.getByRole('button', { name: /Calendar.*1 due/ }).waitFor();
   return page;
 }
+
+test('late sound approvals respect newer hidden Calendar decisions', async (t) => {
+  const page = await panel(t, () => {
+    Object.defineProperty(navigator, 'locks', {
+      value: { request: (_, options, acquired) => acquired({}) },
+    });
+    window.chimes = 0;
+    window.AudioContext = class {
+      state = 'running';
+      sampleRate = 8000;
+      async resume() {}
+      async close() {}
+      createBuffer() { return { getChannelData: () => new Float32Array(12000) }; }
+      createBufferSource() { return { connect() {}, start() { window.chimes++; } }; }
+    };
+    const fetch = window.fetch;
+    window.fetch = (path, init) => path === '/api/agenda/changes'
+      ? Promise.resolve(new Response(null, { status: 204 })) : fetch(path, init);
+  });
+  await page.getByRole('button', { name: /^Calendar/ }).click();
+  await page.getByRole('button', { name: 'Alert sound' }).click();
+  await page.getByRole('button', { name: 'Alert sound', pressed: true }).waitFor();
+  const played = await page.evaluate(async () => {
+    Object.defineProperty(document, 'hidden', { value: true });
+    let now = Date.now();
+    Date.now = () => now;
+    let reminders, denied, approve, finishCancel;
+    const drain = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const played = {};
+    const refresh = async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await drain();
+    };
+    window.fetch = async (_, { body }) => {
+      const { op } = JSON.parse(body);
+      if (op === 'cancel') {
+        await new Promise((resolve) => { finishCancel = resolve; });
+        return { ok: true, json: async () => ({ items: [], due: [], history: [] }) };
+      }
+      if (op === 'chime') {
+        await new Promise((resolve) => { approve = resolve; });
+        return { ok: true, json: async () => ({ play: true }) };
+      }
+      if (denied) return new Response(null, { status: 403 });
+      const count = reminders.filter(item => item.due).length;
+      return { ok: true, json: async () => ({ count, reminders }) };
+    };
+    for (const scenario of ['local', 'denied', 'cancelled', 'snoozed', 'moved', 'rollback', 'unchanged', 'other']) {
+      const at = now + 60000;
+      reminders = [{ id: '1', at, due: false }];
+      if (scenario === 'other') reminders.push({ id: 'second', at, due: false });
+      await refresh();
+      now = at;
+      reminders = reminders.map(item => ({ ...item, due: true }));
+      await refresh();
+      if (scenario === 'cancelled') reminders = [];
+      if (scenario === 'snoozed') reminders = [{ id: '1', at: at + 600000, due: false }];
+      if (scenario === 'moved') reminders = [{ id: '1', at: at - 1, due: true }];
+      if (scenario === 'other') reminders = reminders.slice(1);
+      denied = scenario === 'denied';
+      if (scenario === 'local') {
+        // Stop the sound even while the owner's cancellation reply is pending.
+        Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Cancel').click();
+      } else await refresh();
+      if (denied) {
+        denied = false;
+        await refresh(); // Reapproval must not revive the previous claim.
+      }
+      if (scenario === 'rollback') now -= 1000;
+      const before = window.chimes;
+      approve();
+      approve = undefined;
+      await drain();
+      played[scenario] = window.chimes - before;
+      if (scenario === 'local') {
+        finishCancel();
+        await drain();
+      }
+    }
+    return played;
+  });
+  assert.deepEqual(played, {
+    local: 0, denied: 0, cancelled: 0, snoozed: 0, moved: 0, rollback: 0, unchanged: 1, other: 1,
+  });
+});
 
 test('a refused Calendar poll retires the visible reminder and edit draft', async (t) => {
   const page = await panel(t);

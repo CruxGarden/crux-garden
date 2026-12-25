@@ -224,7 +224,9 @@ export class GardenPeer {
     this.setDeadline(this.expires);
     for (const c of [this.text, this.calls, this.files]) {
       c.onopen = () => void this.opened();
-      c.onclose = c.onerror = () => this.fail();
+      // A channel can close before the browser reports a failed route.
+      // Offer a local review only once the signed contact reached comparison.
+      c.onclose = c.onerror = () => this.fail(undefined, !!this.digits);
     }
     this.text.onmessage = ({ data }) => {
       if (
@@ -514,6 +516,10 @@ export class GardenPeer {
     } catch {
       this.fail('This reply is invalid or expired. Start a new visit.');
     }
+  }
+  cancelConnection() {
+    if (this.local && this.remote) return;
+    this.fail('Visit cancelled.', true);
   }
   confirm() {
     if (this.closed || this.local || !this.digits) return;

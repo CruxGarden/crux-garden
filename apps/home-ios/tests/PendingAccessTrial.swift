@@ -163,6 +163,20 @@ private actor FakeOwner {
     return HomeAgenda(items: [item], history: [])
   }
   func smart(_ packet: [String: Any], expiry: Date?) async throws -> SharedDevices? {
+    if CommandLine.arguments.contains("--manual-temperature") {
+      let op = packet["op"] as? String
+      if op == "temperature" {
+        precondition(!updated && packet["revision"] as? String == "original")
+        precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
+        precondition(packet["id"] as? String == "climate.hall" && packet["target"] as? Double == 69.5)
+        updated = true
+      } else { precondition(op == "refresh" || op == "status") }
+      let zone = SharedDevices.Thermostat(id: "climate.hall", name: "Hall", state: "heat", unit: "°F",
+        current: 64, target: updated ? 69.5 : 65, min: 60, max: 75, step: 0.01,
+        adjustable: true, failed: false)
+      return SharedDevices(revision: updated ? "changed" : "original", until: until, connected: true,
+        lights: [], thermostats: [zone], failedIds: [], applied: op == "temperature" ? 1 : 0)
+    }
     if packet["op"] as? String == "setLight" {
       precondition(expiry == Date(timeIntervalSince1970: Double(until) / 1000))
     } else {
