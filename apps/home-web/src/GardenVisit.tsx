@@ -18,6 +18,7 @@ import {
   type Arrival,
   type VisitTV,
   MeetingSetup,
+  ReviewVisit,
   SaveContact,
   VisitContacts,
   type Contact,
@@ -126,6 +127,7 @@ export function Visit({
   const [lines, log] = useState<(Line & { sequence?: number })[]>([]);
   const [delivered, acknowledge] = useState(0);
   const [selected, select] = useState<Contact>();
+  const [canReview, setCanReview] = useState(false);
   const [contactState, setContactState] = useState<ContactState>();
   const [pass, choosePass] = useState<RelayPass>();
   const setupRequest = useRef<AbortController | undefined>(undefined);
@@ -194,6 +196,8 @@ export function Visit({
     if (el) el.scrollTop = el.scrollHeight;
   }, [lines]);
   function startOver() {
+    setCanReview(false);
+    setWaitingTV(undefined);
     changeDirect(false);
     setupRequest.current?.abort();
     choosePass(undefined);
@@ -292,6 +296,10 @@ export function Visit({
         (next) => {
           if (peer.current !== active) return;
           if (next.state === 'error') request.abort();
+          // A temporary pass or manually entered relay needs fresh setup.
+          // Do not offer a shortcut that could silently drop that choice.
+          if (next.state === 'connected' && selected && !pass && !useRelay)
+            setCanReview(true);
           if (next.state === 'message') append(false, next.value);
           else if (next.state === 'receipt') acknowledge(next.sequence);
           else set(next);
@@ -753,6 +761,22 @@ export function Visit({
               resending.
             </p>
           )}
+          {(typeof __TV_PROBE__ === 'undefined' || !__TV_PROBE__) &&
+            token &&
+            selected &&
+            canReview && (
+              <ReviewVisit
+                token={token}
+                selected={selected}
+                choose={(person) => {
+                  startOver();
+                  select(person);
+                  // Keep the stricter route choice but discard the one-visit helper.
+                  if (directOnly) changeDirect(true);
+                  dialog.current?.scrollTo(0, 0);
+                }}
+              />
+            )}
           <button onClick={startOver}>Start over</button>
         </>
       )}
@@ -832,8 +856,8 @@ export function Visit({
             value={draft}
             onFocus={(e) => e.currentTarget.select()}
           />
-          Copy this before closing or starting over. It stays out of saved
-          conversations.
+          Copy this before closing or reviewing a new visit. It stays out of
+          saved conversations.
         </label>
       )}
       {ready && (

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Return to the same person](apps/home-desktop/README.md#return-after-an-interrupted-visit).** After an interrupted visit, both computers can recheck the saved contact and return to setup in one step. The old TV link closes. A new visit still needs approval. Fixed an unintended TV launch, a repeat after a clock change and a blocked drive backup retry. Development branch only.
+
 **December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** TV setup now shows time left on the private computer. A small TV keeps the address visible while you enter it with the remote. Fixed a missed weekday reminder and a failed restore that could look complete. Each household still needs a private computer for calls. Development branch only.
 
 **December 25 · [Less typing on the TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** The D-pad can fill in the start of the computer address on common home networks. After the eight digits expire the TV keeps the address only while setup stays open and clears the spent port. The owner still approves every connection on a private computer. Fixed hidden TV setup instructions, duplicate reminders after a clock change and cleanup on a full restore drive. Development branch only.
@@ -1211,6 +1213,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **The preview can connect households in a controlled test. A family still needs help to set it up.** The most important unfinished journey is calling from the TV without keeping a private computer open at each home. The work here is on the development branch. Existing downloads can be older.
 
+**Latest fixes.** The owner can [review a fresh visit](apps/home-desktop/README.md#return-after-an-interrupted-visit) after an interrupted call. Scrolling return instructions keeps the next OK from restarting a player or game. A second snooze after a clock change no longer replays an earlier reminder. Retrying a drive backup can recover from a busy temporary file.
+
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
 | [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Direct connections and an optional family relay are available. | Try two unrelated home networks. Make return visits easier when a direct path fails. Losing the organizer can still mean starting over. |
@@ -1932,6 +1936,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Return after an interruption](apps/home-desktop/README.md#return-after-an-interrupted-visit).** On the private screen a saved visitor can go straight back to setup after a dropped call. Home rechecks the contact locally. A changed contact or meeting or relay configuration blocks the shortcut. One-time relay settings require manual setup again. Both sides must verify the new connection. The first visit’s text, camera, mic and TV controls do not carry over.
 
 **December 25 · [Time left to link a TV](apps/home-web/src/VisitLink.tsx).** A fresh link has up to two minutes. A recent TV can have less. The personal computer shows one countdown through address entry and approval. Expiry ends setup and leaves the next attempt to the owner. On a short TV the keypad keeps the number in view. No new grant or automatic retry.
 

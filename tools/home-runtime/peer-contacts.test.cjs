@@ -575,6 +575,11 @@ test(
             super(config);
             window.pc = this;
           }
+          createDataChannel(label, options) {
+            const channel = super.createDataChannel(label, options);
+            if (label === 'messages') this.dropVisit = () => channel.close();
+            return channel;
+          }
           close() {
             this.ended ??= [
               this.signalingState,
@@ -1334,6 +1339,9 @@ test(
           // The recipient can allow one verified request without racing
           // Meet now. No new WebRTC endpoint until a private decision.
           {
+            await button(b, 'Start over').waitFor();
+            // A manual TURN address belongs to the ended visit only.
+            assert.equal(await button(b, 'Review a new visit').count(), relay && !passes ? 0 : 1);
             await b.keyboard.press('Escape');
             for (const [i, p] of [a, b].entries()) {
               await p
@@ -2200,15 +2208,37 @@ test(
                 await checkStage(last, 'closed');
                 assert.equal(offers.shift()?.stage, 'closed');
 
-                // Return for a new, signed visit between these same two
-                // private Homes. Link two independent TVs before ringing.
-                await button(a, 'Leave visit').click();
-                await b.keyboard.press('Escape');
-                for(const [i,page] of [a,b].entries()){
-                  await page.getByRole('button',{name:'Visit',exact:true}).click();
-                  await button(page, 'Saved contacts').click();
-                  await button(page, labels[i]).click();
+                // Drop the live data channel during playback. A return may
+                // preselect the saved contact, never ring, capture or relink.
+                const playbackTV = await require('./visit-lan.test.cjs').sharedTV(t);
+                await button(a, 'Audio call').click();
+                await button(b, 'Accept').click();
+                await a.getByText('Home app controls', { exact: true }).click();
+                const playback = await linkTV(a, playbackTV, 'live');
+                playback.watch();
+                await button(a, 'Play call on TV').click();
+                await a.waitForFunction(() => document.querySelector('.call-picture audio')?.muted);
+                await b.getByLabel('Visit message', { exact: true }).fill('Old draft');
+                await b.evaluate(() => window.pc.dropVisit());
+                const review = p => button(p, 'Review a new visit');
+                await playbackTV.closed();
+                await b.getByLabel('Unsent draft').waitFor();
+                const beforeReview = requests;
+                for (const page of [a,b]) {
+                  await review(page).waitFor({timeout:5000});
+                  await page.waitForFunction(() => window.pc.signalingState === 'closed' &&
+                    window.pc.getSenders().every(s => !s.track || s.track.readyState === 'ended'));
+                  await review(page).click();
+                  await button(page, 'Meet now').waitFor();
+                  assert.equal(await page.getByPlaceholder('Paste invitation').inputValue(), '');
+                  assert.equal(await page.getByLabel('Unsent draft').count(), 0);
+                  assert.equal(await button(page, 'Allow linked TV controls').count(), 0);
+                  assert.equal(await page.evaluate(() => window.pc.signalingState), 'closed');
                 }
+                assert.equal(requests, beforeReview);
+                assert.deepEqual(playbackTV.remote, []);
+                assert.deepEqual(playbackTV.status, []);
+                // Return for a fresh signed visit, with two new TV grants.
                 const callerTV=await require('./visit-lan.test.cjs').sharedTV(t);
                 const otherTV=await require('./visit-lan.test.cjs').sharedTV(t);
                 await a.getByText('Use another screen',{exact:true}).click();
@@ -2238,6 +2268,7 @@ test(
                 for (const page of [a,b]) await button(page,'Numbers match').click();
                 for (const page of [a,b]){
                   await button(page,allow).waitFor();
+                  assert.equal(await page.getByLabel('Visit message', {exact:true}).inputValue(), '');
                   assert.equal(await page.evaluate(()=>window.pc.getSenders().some(s=>s.track)),false);
                 }
                 linkedStages.push(await ring('poll'),await answer('poll'));
@@ -2298,6 +2329,15 @@ test(
                   await page.getByLabel('Visit message',{exact:true}).waitFor();
                   await releasedSenders(page);
                 }
+                // A contact forgotten in a second window cannot be reused.
+                const other = homes[1].home;
+                const [forgotten] = (await other.api({op:'list'})).items;
+                await other.api({op:'forget', id:forgotten.id});
+                await a.evaluate(() => window.pc.dropVisit());
+                await review(b).click();
+                await b.getByText(/Check Saved contacts before visiting again/).waitFor();
+                assert.equal(await button(b,'Meet now').count(),0);
+                await button(a,'Start over').click();
               }
               t.diagnostic(
                 'VISIT_SCREEN ' +
@@ -2308,7 +2348,7 @@ test(
                   }),
               );
             }
-            await button(a, 'Leave visit').click();
+            await button(a, relay ? 'Leave visit' : 'Close').click();
           }
           await a.getByRole('button', { name: 'Visit', exact: true }).click();
           await button(a, 'Saved contacts').click();

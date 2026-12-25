@@ -503,6 +503,9 @@ C.Popup {
         const top=item.mapToItem(view,0,0).y
         const remaining=direction<0 ? -top : top+item.height-view.height
         if (remaining<1) return false
+        // Scrolling an automatically focused exit message is a deliberate
+        // reading stop, just like moving Down from Back to that message.
+        if (item===runningStatus || item===resumeNotice) resumeFocus=item
         view.contentY+=direction*Math.min(remaining,Math.max(1,view.height-2*fontSize))
         return true
     }

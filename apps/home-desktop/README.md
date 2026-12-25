@@ -80,6 +80,14 @@ To exchange codes again, choose the person under **Saved contacts** before creat
 
 **Forget** removes this Home's copy. Saved conversations stay separate. Anyone using the unlocked personal Home session can use its contacts. Contact identities stay on this computer outside Home backups. Saving does not allow someone to ring your TV or access your microphone, camera, files or household devices.
 
+### Return after an interrupted visit
+
+If a visit ends unexpectedly, save any messages or files you want to keep and copy your unsent draft. On each personal computer choose **Review a new visit**. Home checks the person is still in Saved contacts and opens their setup screen. This step stays on your computer.
+
+Choose how to connect again. Compare the new numbers before accepting. A call, TV controls, playback, microphone and camera all need fresh approval. A [partly saved file](#continue-an-interrupted-video-or-other-large-file) needs a new offer.
+
+The shortcut appears after a verified visit with a saved person. A one-time relay pass or manually entered relay requires **Start over** and fresh setup. **Direct only** stays on when reviewing, but enter the address helper again if needed. If the contact or their settings changed, check **Saved contacts** before trying again.
+
 ### Groups
 
 On your personal Home, open **Visit → Groups → New group** before selecting a person, pasting a code or setting up a relay. Enter a name, choose two to seven saved contacts and select **Save group**.

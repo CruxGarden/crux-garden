@@ -288,6 +288,43 @@ test('a delivered snooze cannot rearm a crossed repeat after the clock moves bac
   assert.equal((await next.run(tick)).due[0].occurrence, sunday);
 });
 
+for (const late of [false, true]) {
+  test(`a second snooze cannot reissue a delivered repeat after ${late ? 'a late wake' : 'restart'}`, async () => {
+    const saturday = new Date(2026, 0, 3, 9).getTime();
+    const sunday = new Date(2026, 0, 4, 9).getTime();
+    const { run, at, reopen } = fixture();
+    at(friday);
+    const { due: [first] } = await run({ ...reminder, repeat: 'daily' });
+    const { id, occurrence } = first;
+    const snooze = ({ revision }) =>
+      run({ op: 'snooze', id, occurrence, revision, seconds: 600 });
+    at(saturday - 10 * minute);
+    await snooze(first);
+    at(saturday);
+    const { due: [delivered] } = await run(tick);
+    const chime = { op: 'chime', deadlines: [{ id, at: saturday }] };
+    assert.deepEqual(await run(chime), { play: true });
+
+    // A clock correction moves the second ten-minute snooze before the
+    // repeat that already played. Restart before this snooze expires.
+    at(saturday - 30 * minute);
+    await snooze(delivered);
+    const next = reopen();
+    const { items: [pending] } = await next.run(list);
+    assert.equal(pending.at, saturday - 20 * minute);
+    assert.equal(Object.hasOwn(pending, 'deliveredThrough'), false);
+    at(late ? saturday : pending.at);
+    const { due: [again] } = await next.run(tick);
+    assert.equal(again.at, pending.at);
+    assert.equal(again.occurrence, friday);
+    await next.run({ op: 'dismiss', id, occurrence, revision: again.revision });
+    assert.deepEqual(await next.quitDeadlines(pending.at), [sunday / 1000]);
+    at(saturday);
+    assert.deepEqual((await next.run(tick)).due, []);
+    assert.deepEqual(await next.run(chime), { play: false });
+  });
+}
+
 test('completing a snoozed task early keeps a repeat that has not arrived', async () => {
   const saturday = new Date(2026, 0, 3, 9).getTime();
   const { run, at } = fixture();

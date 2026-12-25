@@ -138,13 +138,37 @@ async function driveStore(directory) {
       throw error;
     }
   }
+  function removePending(temp, staged, published) {
+    if (!same(staged, stat(temp))) return;
+    try {
+      fs.unlinkSync(temp);
+    } catch (error) {
+      // Readers reject objects with more than one link. Withdraw only
+      // our new link if a busy temporary name would block every retry.
+      if (!published) throw error;
+      const dir = path.dirname(published);
+      location(path.relative(root, dir).split(path.sep));
+      const pending = stat(temp);
+      if (
+        same(staged, pending) &&
+        pending.nlink === 2n &&
+        same(staged, stat(published))
+      ) {
+        fs.unlinkSync(published);
+        syncFolder(dir);
+      }
+      throw error;
+    }
+  }
   function publish(file, bytes) {
     const dir = path.dirname(file);
     const temp = path.join(dir, '.pending-' + randomBytes(16).toString('hex'));
     const staged = writeExclusive(temp, bytes);
     let fallback = false;
+    let linked;
     try {
       fs.linkSync(temp, file);
+      linked = file;
     } catch (error) {
       if (
         ['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'EINVAL'].includes(
@@ -154,7 +178,7 @@ async function driveStore(directory) {
         fallback = true;
       else if (error.code !== 'EEXIST') throw error;
     } finally {
-      if (same(staged, stat(temp))) fs.unlinkSync(temp);
+      removePending(temp, staged, linked);
     }
     if (fallback) {
       // On drives without hard links, write the same bytes exclusively.

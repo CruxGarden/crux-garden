@@ -689,6 +689,58 @@ test('failed backup publication preserves a replacement at its temporary path', 
   assert.deepEqual(await store.missing([id]), [id]);
 });
 
+test('a locked staging name cannot block every future backup of the same object', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const link = fs.linkSync;
+  const unlink = fs.unlinkSync;
+  let locked;
+  t.mock.method(fs, 'linkSync', (temp, file) => {
+    link(temp, file);
+    if (!locked && fs.statSync(temp).size === raw.length + 28) locked = temp;
+  });
+  t.mock.method(fs, 'unlinkSync', (file) => {
+    if (file === locked)
+      throw Object.assign(Error('Staging name busy'), { code: 'EBUSY' });
+    unlink(file);
+  });
+  await assert.rejects(backup({ directory, store, passphrase }), {
+    code: 'EBUSY',
+  });
+  assert.deepEqual(await store.list(), { snapshots: [] });
+  // Keep the temporary name locked through a fresh connection and retry.
+  const reconnected = await driveStore(drive);
+  const { id } = await backup({ directory, store: reconnected, passphrase });
+  assert.equal(fs.statSync(locked).nlink, 1);
+  const dest = join(root, 'recovered');
+  await restore({ directory: dest, store: reconnected, id, passphrase });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
+test('failed staging cleanup cannot undo a replacement at the published name', async (t) => {
+  const { drive } = scratch(t);
+  const store = await driveStore(drive);
+  const id = digest('fixture');
+  const link = fs.linkSync;
+  const unlink = fs.unlinkSync;
+  let staged, published;
+  t.mock.method(fs, 'linkSync', (temp, file) => {
+    link(temp, file);
+    staged = temp;
+    published = file;
+  });
+  t.mock.method(fs, 'unlinkSync', (file) => {
+    if (file !== staged) return unlink(file);
+    fs.renameSync(published, published + '.moved');
+    fs.writeFileSync(published, 'another file');
+    throw Object.assign(Error('Staging name busy'), { code: 'EBUSY' });
+  });
+  await assert.rejects(store.put(id, Buffer.from('fixture')), {
+    code: 'EBUSY',
+  });
+  assert.equal(fs.readFileSync(published, 'utf8'), 'another file');
+});
+
 test('disk full during backup releases the unfinished drive object before retry', async (t) => {
   const { directory, drive, root, raw } = fixture(t);
   const store = await driveStore(drive);

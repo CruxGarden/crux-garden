@@ -1886,6 +1886,9 @@ Item {
         }
         function test_tvReadBeforeResume_data() {
             return [{tag:"Jellyfin exits"},
+                    {tag:"Jellyfin exits after scrolling",warning:true,scroll:true},
+                    {tag:"Steam exits while away after scrolling",warning:true,scroll:true,game:true,away:true},
+                    {tag:"Resume appears after scrolling",scroll:true,resume:true},
                     {tag:"Jellyfin exits while away",warning:true,away:true},
                     {tag:"Steam exits",game:true},
                     {tag:"Resume appears",resume:true},
@@ -1895,18 +1898,32 @@ Item {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height
             try {
-                window.width=224
-                window.height=160
+                window.width=data.scroll ? 202 : 224
+                window.height=data.scroll ? 130 : 160
                 tv(data.game ? "games" : "films")
                 if (data.game) { panel.choose(3); keyClick(Qt.Key_Right) }
                 if (data.warning) session.resumeProblem="Guide is unavailable. Quit the app to return to Home."
                 keyClick(Qt.Key_Select)
                 compare(session.launches,1)
                 verify(!session.canResume)
-                keyClick(Qt.Key_Up)
-                focused("companionBack")
-                keyClick(Qt.Key_Down)
-                focused(data.warning ? "resumeProblem" : "companionRunningStatus")
+                if (data.scroll) {
+                    // The message receives focus automatically. Size the viewport
+                    // to require a D-pad scroll within that same paragraph.
+                    const name=data.warning ? "resumeProblem" : "companionRunningStatus"
+                    focused(name)
+                    const step=control(name),view=panel.contentItem
+                    const top=()=>step.mapToItem(view,0,0).y
+                    window.height-=Math.ceil(view.height-step.height+step.font.pixelSize/2)
+                    tryVerify(()=>step.height>view.height && Math.abs(top())<1)
+                    keyClick(Qt.Key_Down)
+                    focused(name)
+                    verify(top()<0)
+                } else {
+                    keyClick(Qt.Key_Up)
+                    focused("companionBack")
+                    keyClick(Qt.Key_Down)
+                    focused(data.warning ? "resumeProblem" : "companionRunningStatus")
+                }
                 if (data.away) root.active=false
                 if (data.resume) {
                     session.resumeProblem=""
@@ -1920,6 +1937,9 @@ Item {
                 if (data.resume) {
                     focused("companionRunningStatus")
                     keyClick(Qt.Key_Down)
+                    // The new Resume instructions can take another page.
+                    if (data.scroll)
+                        for (let i=0;i<6 && control("companionRunningStatus").activeFocus;++i) keyClick(Qt.Key_Down)
                     focused("companionResume")
                     keyClick(Qt.Key_Select)
                     compare(session.resumptions,1)

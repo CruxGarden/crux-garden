@@ -61,6 +61,7 @@ const validItem = (s) =>
   (s.edited === undefined || (s.edited === true && s.revision > 0)) &&
   (s.previous === undefined ||
     (time(s.previous) && s.previous < s.occurrence)) &&
+  (s.deliveredThrough === undefined || time(s.deliveredThrough)) &&
   repeats.includes(s.repeat) &&
   conditions.includes(s.condition) &&
   policies.includes(s.missed) &&
@@ -185,15 +186,18 @@ function record(state, s, status, now) {
   if (state.history.length > maxHistory) state.history.length = maxHistory;
 }
 
+const repeatAfter = (s) => Math.max(s.occurrence, s.deliveredThrough ?? 0);
+
 function advance(s, now) {
   // A delivered snooze can span another repeat. A clock correction before
   // dismissal must not rearm it. Pending snoozes still allow early completion.
   const through = s.due ? Math.max(s.at, now) : now;
-  const next = slot(s, Math.max(s.occurrence, through), true);
+  const next = slot(s, Math.max(repeatAfter(s), through), true);
   if (next === null) return false;
   // A task can be completed ahead of time. Even when its receipt ages
   // out of Activity, an edit must never schedule that occurrence again.
   s.previous = s.occurrence;
+  delete s.deliveredThrough;
   s.at = s.occurrence = next;
   s.due = false;
   return true;
@@ -213,11 +217,12 @@ function evaluate(state, now) {
     const snoozed = s.at !== s.occurrence;
     if (!snoozed || s.missed === 'latest') {
       const latest = slot(s, now, false);
-      if (latest !== null && latest > Math.max(s.occurrence, s.at)) {
+      if (latest !== null && latest > Math.max(repeatAfter(s), s.at)) {
         if (snoozed) {
           record(state, s, 'skipped', now);
           s.previous = s.occurrence;
         }
+        delete s.deliveredThrough;
         s.at = s.occurrence = latest;
       }
     }
@@ -250,7 +255,8 @@ function edit(state, s, input, now) {
   check(title(next.title), 'Enter a title of up to 160 characters.');
   next.title = next.title.trim();
   check(validItem(next));
-  if (next.at !== s.at) {
+  const rescheduled = next.at !== s.at;
+  if (rescheduled) {
     check(next.at > now, 'Choose a future time to reschedule.');
     next.anchor = next.occurrence = next.at;
     next.due = false;
@@ -277,6 +283,7 @@ function edit(state, s, input, now) {
   if (editable.every((key) => next[key] === s[key])) return false;
   if (next.timerSeconds === undefined) delete s.timerSeconds;
   Object.assign(s, next, { edited: true });
+  if (rescheduled) delete s.deliveredThrough;
   bump(s);
   return true;
 }
@@ -307,6 +314,10 @@ function change(state, input, now) {
       s.due && time(next) && next > now,
       'Choose a future time for a due item.',
     );
+    // Snoozing again replaces the delivery time. Keep the furthest
+    // delivery already reached, even across a clock correction and restart.
+    if (s.repeat !== 'none' && s.at > repeatAfter(s))
+      s.deliveredThrough = s.at;
     s.at = next;
     s.due = false;
     record(state, s, 'snoozed', now);
@@ -509,7 +520,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     if (input.op === 'dueCount')
       return { count: state.items.filter((item) => item.due).length };
     const items = state.items
-      .map(({ anchor, previous, edited, nonce, creation, ...item }) => ({
+      .map(({ anchor, previous, deliveredThrough, edited, nonce, creation, ...item }) => ({
         ...item,
         revision: item.revision ?? 0,
       }))

@@ -1,7 +1,7 @@
 import { releaseTV, waitForTV, type WaitingTV } from './waitingTV';
 import { VisitLink } from './VisitLink';
 import { VisitScreen, openScreen, isOpen, type Display } from './CallScreen';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 
 export type Contact = {
   id: string;
@@ -1054,6 +1054,76 @@ export async function loadContacts(token: string, signal?: AbortSignal) {
     nativeDisplay: data.nativeDisplay === true,
     meeting: data.meeting ?? item.meeting,
   }));
+}
+
+export function ReviewVisit({
+  token,
+  selected,
+  choose,
+}: {
+  token: string;
+  selected: Contact;
+  choose: (person: Contact) => void;
+}) {
+  const [returnVisit, setReturnVisit] = useState<
+    'ready' | 'checking' | 'changed' | 'failed'
+  >('ready');
+  const setupRequest = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(
+    () => () => setupRequest.current?.abort(),
+    [token, selected.id],
+  );
+  // Review on this Home only. Never replay an invitation, a device grant
+  // or a request to a meeting server, even for the same saved person.
+  async function reviewAgain() {
+    if (returnVisit === 'checking') return;
+    setupRequest.current?.abort();
+    const request = new AbortController();
+    setupRequest.current = request;
+    setReturnVisit('checking');
+    try {
+      const contacts = await loadContacts(
+        token,
+        AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
+      );
+      if (request.signal.aborted) return;
+      const person = contacts.find((item) => item.id === selected.id);
+      if (
+        !person ||
+        person.name !== selected.name ||
+        person.setup !== selected.setup ||
+        person.meeting !== selected.meeting ||
+        person.relay?.setup !== selected.relay?.setup ||
+        person.relay?.address !== selected.relay?.address
+      ) {
+        setReturnVisit('changed');
+        return;
+      }
+      choose(person);
+    } catch {
+      if (!request.signal.aborted) setReturnVisit('failed');
+    }
+  }
+  return returnVisit === 'changed' ? (
+    <p role="status">
+      This contact changed. Check Saved contacts before visiting again.
+    </p>
+  ) : (
+    <>
+      <p>
+        Visit <bdi>{selected.name}</bdi> again? Save any messages and files you
+        want to keep first. Reviewing won’t contact them or reconnect the TV.
+      </p>
+      {returnVisit === 'failed' && (
+        <p role="status">Couldn’t check this contact. Try again.</p>
+      )}
+      <button disabled={returnVisit === 'checking'} onClick={reviewAgain}>
+        {returnVisit === 'checking'
+          ? 'Checking contact…'
+          : 'Review a new visit'}
+      </button>
+    </>
+  );
 }
 
 export function VisitContacts({
