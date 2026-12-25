@@ -3027,7 +3027,7 @@ Item {
         function test_tvRefreshReturn_data() {
             const cases=[]
             for (const client of test_tvInstalledGames_data()) {
-                for (const retry of ["","changed","failed"]) {
+                for (const retry of ["","changed","failed","incomplete"]) {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
                 }
@@ -3075,7 +3075,29 @@ Item {
                 session.status="changed"
                 session.deferLaunch=false
             }
-            if (data.retry) {
+            if (data.retry==="incomplete") {
+                // An owner can repair the same launcher without reinstalling.
+                // Play can detect damage immediately or after checking the title.
+                if (panel.steam) session.deferLaunch=true
+                else session.incompleteClient=panel.client
+                keyClick(Qt.Key_Select)
+                if (panel.steam) {
+                    compare(session.status,"starting")
+                    session.status="incomplete"
+                    session.deferLaunch=false
+                }
+                focused("companionOpen")
+                compare(control("companionOpen").text,"Check again")
+                compare(panel.titles.length,0)
+                verify(!control("companionSetup").visible)
+                session.incompleteClient=""
+                keyClick(Qt.Key_Select)
+                compare(session.status,"ready")
+                compare(session.launches,1)
+                compare(root.requests,1)
+                keyClick(Qt.Key_Down)
+                focused(data.client.scan)
+            } else if (data.retry) {
                 focused("companionOpen")
                 compare(control("companionOpen").text,"Try again")
                 compare(panel.titles.length,0)
@@ -3817,12 +3839,14 @@ Item {
                     {tag:"Heroic exits while Games closes, game removed",index:2,closing:true,removed:true},
                     {tag:"Steam exits while Games closes during setup",index:3,closing:true,pending:true,backToGame:true,installing:true},
                     {tag:"Steam resumed from Home",index:3,home:true},
+                    {tag:"Steam repaired after returning Home",index:3,home:true,repair:true},
                     {tag:"Heroic resumed from Home, game removed",index:2,home:true,removed:true},
                     {tag:"Steam resumed from Home during setup",index:3,home:true,pending:true,backToGame:true},
                     {tag:"Steam removed and readded on Home",index:3,home:true,dropLauncher:true},
                     {tag:"Heroic after browsing Films",index:2,detour:true},
                     {tag:"Steam resumed from Films",index:3,media:"films"},
                     {tag:"Heroic resumed from Music, game removed",index:2,media:"music",removed:true},
+                    {tag:"Heroic repaired after Music, game removed",index:2,media:"music",repair:true,removed:true},
                     {tag:"Steam resumed from Music during setup",index:3,media:"music",pending:true,backToGame:true},
                     {tag:"Steam removed and readded during Films",index:3,media:"films",dropLauncher:true},
                     {tag:"Jellyfin opened after Steam",index:3,media:"music",openMedia:true},
@@ -3909,6 +3933,7 @@ Item {
                 tryCompare(panel,"visible",false)
             }
             if (data.media || data.home || data.closing) {
+                if (data.repair) session.incompleteClient=client
                 tv()
                 if (data.openMedia || data.dropLauncher) {
                     focused("companion_gog")
@@ -3961,6 +3986,13 @@ Item {
             root.installed=[{id:"2",title:"Fir",installed:true},{id:"1",title:"Oak",installed:true},
                             {id:"8",title:"Fir",installed:!data.removed}]
             keyClick(Qt.Key_Right)
+            if (data.repair) {
+                compare(session.status,"incomplete")
+                session.incompleteClient=""
+                keyClick(Qt.Key_Select)
+                compare(session.status,"ready")
+                compare(root.requests,1)
+            }
             if (data.crash) compare(control("companionOpen").text,"Try again")
             else keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Select)

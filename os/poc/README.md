@@ -27,7 +27,7 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
-A group can [move audio to a second family service](../../apps/home-desktop/README.md#move-audio-to-another-family-service) from the callers’ private computers. Return any TV camera or microphone first. After a successful switch, listen on the computer. The TV stops playing the call.
+A group can [move a voice or video call to a second family service](../../apps/home-desktop/README.md#move-a-call-to-another-family-service) from the callers’ private computers. Return any TV camera or microphone first. Each caller decides separately whether to continue sharing an active camera. The TV stops playing the call on a successful switch. Continue on the computer.
 
 To [prepare backup audio](../../apps/home-desktop/README.md#prepare-backup-audio), return TV capture to the computer first. Everyone must approve on their own computer. If the family service fails and the call continues on direct audio, listen on the computer. TV playback and cameras stop. Ending the call from the TV must never trigger recovery.
 

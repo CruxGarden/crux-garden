@@ -45,10 +45,11 @@ struct GyroReviewCheck {
     let original = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
     let replacement = Task<Void, Never> { try? await Task.sleep(for: .seconds(30)) }
     defer { original.cancel(); replacement.cancel() }
-    var pending = original
+    var pending: Task<Void, Never>? = original
     var denials = 0
-    func run(_ read: @escaping () async throws -> Bool) async {
-      probe.check(during: original, current: { pending }, allowed: read) { denials += 1 }
+    func run(throughCompletion: Bool = false, _ read: @escaping () async throws -> Bool) async {
+      probe.check(during: original, current: { pending }, throughCompletion: throughCompletion,
+                  allowed: read) { denials += 1 }
       await probe.task?.value
       precondition(probe.task == nil)
     }
@@ -60,7 +61,19 @@ struct GyroReviewCheck {
     pending = original
     await run { false }
     precondition(denials == 1)
-    await run { original.cancel(); return false }
+    // Only Calendar retains a probe across completion. Replacing or cancelling
+    // the request must still retire it, even if nothing else is pending.
+    await run { pending = nil; return false }
+    pending = original
+    await run(throughCompletion: true) { pending = replacement; return false }
+    pending = original
+    await run(throughCompletion: true) { pending = nil; probe.cancel(); return false }
     precondition(denials == 1)
+    pending = original
+    await run(throughCompletion: true) { pending = nil; return false }
+    precondition(denials == 2)
+    pending = original
+    await run(throughCompletion: true) { original.cancel(); return false }
+    precondition(denials == 2)
   }
 }

@@ -45,7 +45,11 @@ async function client(browser, url, loadHost = true) {
             if (pair) {
               pair.state = 'in-progress';
               window.samples++;
-              if (window.rechecking === 'once') window.rechecking = null;
+              if (window.rechecking === 'changed') {
+                row.selectedCandidatePairId = 'temporary-id';
+                simulated.set('temporary-id', pair);
+              }
+              if (window.rechecking !== 'stuck') window.rechecking = null;
             }
           }
           return simulated;
@@ -176,8 +180,25 @@ test(
 
     // A selected ICE pair can briefly return to in-progress while Chromium
     // refreshes connectivity. A persistent failure must still end the visit.
+    // Chromium can report a pending selected pair on the first sample.
+    // A different pair must never finish that admission, even if direct.
+    for (const mode of ['changed', 'stuck']) {
+      const invalid = await client(browser, url);
+      await invalid.evaluate(mode => {
+        window.samples = 0;
+        window.rechecking = mode;
+      }, mode);
+      assert.equal(await enter(invalid, url, await ticket()), false);
+      assert.ok(await invalid.evaluate(() => samples > 0 && !devices));
+      await invalid.close();
+    }
     const rechecking = await client(browser, url);
+    await rechecking.evaluate(() => {
+      window.samples = 0;
+      window.rechecking = 'once';
+    });
     assert.equal(await enter(rechecking, url, await ticket()), true);
+    assert.equal(await rechecking.evaluate(() => samples), 1);
     await rechecking.evaluate(() => {
       window.samples = 0;
       window.rechecking = 'once';

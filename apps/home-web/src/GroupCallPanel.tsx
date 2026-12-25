@@ -219,11 +219,12 @@ export function GroupCallPanel({
               {view.switching.step === 'ask' ? (
                 <>
                   <p>
-                    Move audio to <bdi>{names[view.switching.host]}</bdi>’s
+                    Move the call to <bdi>{names[view.switching.host]}</bdi>’s
                     service at <bdi>{view.switching.url}</bdi>? Its operator can
-                    access your sound and network address. Your microphone keeps
-                    its mute setting. Cameras and TV playback stop on the
-                    switch.
+                    access your network address and any sound or video you
+                    share. Mute stays the same. TV playback stops.
+                    {canShareCamera &&
+                      ' Moving only audio turns off your camera when the call switches.'}
                   </p>
                   <button
                     onClick={(e) => {
@@ -233,6 +234,16 @@ export function GroupCallPanel({
                   >
                     Move my audio
                   </button>
+                  {view.switching.video && canShareCamera && (
+                    <button
+                      onClick={(e) => {
+                        if (e.detail <= 1)
+                          calls.answerService(view.switching!.id, true, true);
+                      }}
+                    >
+                      Move my audio and camera
+                    </button>
+                  )}
                 </>
               ) : (
                 <p role="status">
@@ -251,7 +262,11 @@ export function GroupCallPanel({
             </div>
           )}
           {view.moveResult === 'second' && (
-            <p role="status">Audio moved to the second service.</p>
+            <p role="status">
+              {view.video
+                ? 'Video call moved to the second service.'
+                : 'Audio moved to the second service.'}
+            </p>
           )}
           {view.phase === 'live' &&
             !view.switching &&

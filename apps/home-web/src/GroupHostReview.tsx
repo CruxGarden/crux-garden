@@ -366,13 +366,13 @@ export function GroupHostReview({
         </summary>
         <p>
           {review.replacing
-            ? 'Check who can host audio on the second family service. Everyone needs to set it up before the visit. The current call stays connected during the check.'
+            ? 'Check who can host on the second family service. Everyone needs to set it up before the visit. The current call stays connected during the check.'
             : 'Ask the group who could forward a future call. This check won’t start or move a call.'}
         </p>
         <button type="button" onClick={() => review.start(false)}>
           Check for audio
         </button>
-        {!review.replacing && (
+        {(!review.replacing || review.replacing.video) && (
           <button type="button" onClick={() => review.start(true)}>
             Check for video
           </button>
@@ -386,7 +386,10 @@ export function GroupHostReview({
     <div role="region" aria-label="Possible hosts">
       <p>
         {review.replacing
-          ? 'Checking a different host for audio only. This check won’t move the call.'
+          ? (view.video
+              ? 'Checking a different host for video. '
+              : 'Checking a different host for audio only. ') +
+            'This check won’t move the call.'
           : (view.video ? 'Video' : 'Audio') +
             ' planning only. This check won’t start or move a call. Losing the host would end the call.'}
       </p>

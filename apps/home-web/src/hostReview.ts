@@ -5,7 +5,12 @@ import { uploadPlan } from './uploadPlan';
 // Host selection never starts a connection. Each person separately agrees
 // to a single data-only test of one candidate on the existing route.
 type Phase =
-  'asking' | 'waiting' | 'running' | 'passed' | 'failed' | 'declined';
+  | 'asking'
+  | 'waiting'
+  | 'running'
+  | 'passed'
+  | 'failed'
+  | 'declined';
 type Review = {
   id: string;
   video: boolean;
@@ -14,7 +19,13 @@ type Review = {
   test?: { host: number; phase: Phase; upload?: boolean };
 };
 type Action =
-  'ask' | 'answer' | 'cancel' | 'result' | 'test' | 'run' | 'finish';
+  | 'ask'
+  | 'answer'
+  | 'cancel'
+  | 'result'
+  | 'test'
+  | 'run'
+  | 'finish';
 
 // Same planning rates as family-room/policy.mjs. Each remote Home receives
 // everyone except itself. Keep one fifth of available upload free.
@@ -57,7 +68,7 @@ export class HostReview {
     private send: (to: number, frame: unknown[]) => void,
     private available: () => boolean = () => true,
     private relay?: RTCIceServer,
-    readonly replacing?: { host: number; url: string },
+    readonly replacing?: { host: number; url: string; video: boolean },
   ) {}
 
   get relayed() {
@@ -141,7 +152,7 @@ export class HostReview {
       !Number.isInteger(this.size) ||
       this.size < 3 ||
       this.size > 8 ||
-      (this.replacing && video) ||
+      (this.replacing && video && !this.replacing.video) ||
       typeof video !== 'boolean'
     )
       return;
@@ -381,7 +392,7 @@ export class HostReview {
         data.length === 2 &&
         Number.isSafeInteger(data[0]) &&
         data[0] > this.sequence &&
-        (!this.replacing || data[1] === false) &&
+        (!this.replacing || this.replacing.video || data[1] === false) &&
         typeof data[1] === 'boolean'
       )
         this.begin(id, data[0], data[1]);

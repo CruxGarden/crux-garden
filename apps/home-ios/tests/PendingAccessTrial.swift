@@ -109,10 +109,15 @@ private actor FakeOwner {
 
   var revoked = false
   var attempts = 0
+  var heldCalendarReply: CheckedContinuation<Void, Never>?
   func delayed() async {
     attempts += 1
     precondition(attempts == 1)
     revoked = true
+    if CommandLine.arguments.contains("--late-calendar-denial") {
+      await withCheckedContinuation { heldCalendarReply = $0 }
+      return
+    }
     try? await Task.sleep(for: .seconds(35))
   }
   func calendar(_ packet: [String: Any]) async throws -> HomeAgenda? {
@@ -134,6 +139,13 @@ private actor FakeOwner {
     if CommandLine.arguments.contains("--month-end") { return timer(packet) }
     if revoked {
       precondition(packet["op"] as? String == "list")
+      if let heldCalendarReply {
+        // The original response arrives while this permission read is
+        // still in flight. Only the latter has seen the withdrawal.
+        self.heldCalendarReply = nil
+        heldCalendarReply.resume()
+        try? await Task.sleep(for: .seconds(1))
+      }
       return nil
     }
     await holdRefresh(packet["op"] as? String, expected: "list")

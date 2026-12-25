@@ -1,13 +1,22 @@
 import type { Route, ServiceReview } from './serviceReview';
 
 type Step =
-  'ask' | 'waiting' | 'joining' | 'ready' | 'armed' | 'live' | 'closed';
+  | 'ask'
+  | 'waiting'
+  | 'joining'
+  | 'ready'
+  | 'armed'
+  | 'live'
+  | 'closed';
 type Options = {
   seat: number;
   size: number;
   route: Route;
   microphone: MediaStreamTrack;
-  send: (to: number, action: string) => void;
+  video: boolean;
+  camera?: MediaStreamTrack;
+  allowed: (seat: number) => boolean;
+  send: (to: number, action: string | boolean[]) => void;
   current: () => boolean;
   show: () => void;
   cancel: () => void;
@@ -16,14 +25,19 @@ type Options = {
     room: ServiceReview,
     stream: MediaStream,
     remote: Map<number, MediaStream>,
+    cameras: boolean[],
   ) => void;
 };
 
-// The old call remains audible during review and admission. Only a silent
-// microphone copy can be published while the new service is being checked.
+// The old call remains audible during review and admission. The new
+// service gets silence and black frames until the switch is confirmed.
 export class ServiceMove {
   private step: Step = 'ask';
-  private votes = new Set<number>();
+  private votes = new Map<number, boolean>();
+  private cameras: boolean[] = [];
+  get video() {
+    return this.options.video;
+  }
   private ready = new Set<number>();
   private armed = new Set<number>();
   private remote = new Map<number, MediaStream>();
@@ -38,7 +52,7 @@ export class ServiceMove {
   ) {}
   view() {
     const { url, host } = this.options.route;
-    return { id: this.id, url, host, step: this.step };
+    return { id: this.id, url, host, step: this.step, video: this.video };
   }
   get switching() {
     return this.step === 'armed';
@@ -60,6 +74,10 @@ export class ServiceMove {
       Date.now() >= this.deadline ||
       !this.options.current() ||
       this.options.microphone.readyState !== 'live' ||
+      (this.votes.get(this.options.seat) &&
+        (!this.options.camera?.enabled ||
+          this.options.camera.readyState !== 'live' ||
+          !this.options.allowed(this.options.seat))) ||
       this.stream?.getTracks().some((t) => t.readyState !== 'live')
     ) {
       this.cancel();
@@ -67,20 +85,29 @@ export class ServiceMove {
     }
     return true;
   };
-  private broadcast(action: string) {
+  private broadcast(action: string | boolean[]) {
     for (let i = 1; i < this.options.size && this.step !== 'closed'; i++)
       this.options.send(i, action);
   }
-  async approve() {
+  async approve(camera = false) {
     if (this.step !== 'ask' || !this.check()) return;
+    if (
+      camera &&
+      (!this.video ||
+        !this.options.camera?.enabled ||
+        this.options.camera.readyState !== 'live' ||
+        !this.options.allowed(this.options.seat))
+    )
+      return this.cancel();
     this.step = 'waiting';
     this.options.show();
     const ok = await this.options.route.current().catch(() => false);
     if (!this.check()) return;
     if (!ok) return this.cancel();
     const { seat, send } = this.options;
-    this.votes.add(seat);
-    if (seat) send(0, 'yes');
+    this.votes.set(seat, camera);
+    if (!this.check()) return;
+    if (seat) send(0, camera ? 'yes-camera' : 'yes');
     else this.beginIfAgreed();
   }
   receive(from: number, action: unknown) {
@@ -89,10 +116,14 @@ export class ServiceMove {
     if (action === 'stop') return this.cancel();
     if (!seat) {
       if (
-        action === 'yes' &&
-        (this.step === 'ask' || this.step === 'waiting')
+        (action === 'yes' || action === 'yes-camera') &&
+        (this.step === 'ask' || this.step === 'waiting') &&
+        !this.votes.has(from)
       ) {
-        this.votes.add(from);
+        const camera = action === 'yes-camera';
+        if (camera && (!this.video || !this.options.allowed(from)))
+          return this.cancel();
+        this.votes.set(from, camera);
         this.beginIfAgreed();
       } else if (
         action === 'ready' &&
@@ -107,11 +138,12 @@ export class ServiceMove {
         }
       }
     } else if (
-      action === 'begin' &&
+      (action === 'begin' || Array.isArray(action)) &&
       this.step === 'waiting' &&
       this.votes.has(seat)
     ) {
-      this.join();
+      if (this.video !== Array.isArray(action)) return this.cancel();
+      this.join(action === 'begin' ? Array(size).fill(false) : action);
     } else if (action === 'arm' && this.step === 'ready') {
       this.arm();
       send(0, 'armed');
@@ -122,24 +154,46 @@ export class ServiceMove {
   }
   private beginIfAgreed() {
     if (this.votes.size !== this.options.size) return;
-    this.broadcast('begin');
-    this.join();
+    const cameras = Array.from(
+      { length: this.options.size },
+      (_, i) => this.votes.get(i) === true,
+    );
+    this.broadcast(this.video ? cameras : 'begin');
+    this.join(cameras);
   }
-  private join() {
+  private join(cameras: boolean[]) {
     if (!this.check()) return;
+    // Each Home checks its own vote before cloning anything. No seat can
+    // add a camera that was absent or withdrawn on the original service.
+    if (
+      cameras.length !== this.options.size ||
+      cameras[this.options.seat] !== this.votes.get(this.options.seat) ||
+      !cameras.every(
+        (value, i) =>
+          typeof value === 'boolean' &&
+          (!value || (this.video && this.options.allowed(i))),
+      )
+    )
+      return this.cancel();
+    this.cameras = cameras.slice();
     this.step = 'joining';
     this.limit(30000);
-    const { route, microphone, seat, size, send, show, end } = this.options;
+    const { route, microphone, seat, send, show, end } = this.options;
     show();
     try {
       const track = microphone.clone();
       track.enabled = false;
       this.stream = new MediaStream([track]);
+      if (cameras[seat]) {
+        const picture = this.options.camera!.clone();
+        picture.enabled = false;
+        this.stream.addTrack(picture);
+      }
       const room = route.connect(
         this.id,
         {
           stream: this.stream,
-          video: Array(size).fill(false),
+          video: this.cameras,
           remote: (i, stream) => this.remote.set(i, stream),
           arrived: () => {
             if (!this.check() || this.step !== 'joining') return;
@@ -178,7 +232,7 @@ export class ServiceMove {
       return this.options.end();
     this.clear();
     this.step = 'live';
-    this.options.commit(this.room, this.stream, this.remote);
+    this.options.commit(this.room, this.stream, this.remote, this.cameras);
   }
   cancel() {
     if (this.step === 'closed' || this.step === 'live') return;

@@ -159,6 +159,7 @@ struct PairedCalendar: View {
 
   private func closeEditor() {
     if gyroReview.pending != nil {
+      accessCheck.cancel()
       pending?.cancel()
       endRequest(recoverDeadline: true)
     }
@@ -205,6 +206,7 @@ struct PairedCalendar: View {
     guard phase == .active else { return }
     if polling && !quiet { pending?.cancel() }
     else if pending != nil { return }
+    accessCheck.cancel()
     polling = quiet
     let write = packet["op"] as? String != "list"
     writing = write
@@ -308,6 +310,7 @@ struct PairedCalendar: View {
     guard phase == .active, screen == .gyro, agenda != nil, !speech.active, gyroReview.offer == nil,
       words.utf16.count <= 240, !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       pending == nil || polling else { return }
+    accessCheck.cancel()
     pending?.cancel()
     polling = false
     notice = ""
@@ -685,7 +688,6 @@ struct PairedCalendar: View {
       if phase == .active { send() }
     }
     .onDisappear { clear() }
-    .onChange(of: pending) { accessCheck.cancel() }
     .task(id: nextDeadline) {
       guard let next = nextDeadline else { return }
       let remaining = Date(timeIntervalSince1970: Double(next.checkAt) / 1000).timeIntervalSinceNow
@@ -705,7 +707,9 @@ struct PairedCalendar: View {
         // A stalled manual refresh can still leave private rows visible.
         // Keep the access check alive without overlapping ordinary polls.
         if let pending, !polling {
-          accessCheck.check(during: pending, current: { self.pending }, allowed: {
+          // A late refusal still applies after the response fills Calendar,
+          // until another request starts or the panel loses focus.
+          accessCheck.check(during: pending, current: { self.pending }, throughCompletion: true, allowed: {
             try await calendarRequest(["op": "list"]) != nil
           }) {
             accessDenied(write: writing)

@@ -816,6 +816,55 @@ test('disk full after a partial recovery write removes the unfinished copy', asy
   assert.ok(!fs.existsSync(dest));
 });
 
+test('a silently damaged completion marker cannot finish a drive restore', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const { id } = await backup({ store, directory, passphrase });
+  const dest = join(root, 'recovered');
+  const job = { directory: dest, store, passphrase, id };
+  const write = fs.writeFileSync;
+  const fault = t.mock.method(fs, 'writeFileSync', (fd, bytes, ...args) => {
+    // The device accepts the write but returns another valid version byte.
+    if (typeof fd === 'number' && bytes === '2') return write(fd, '1');
+    return write(fd, bytes, ...args);
+  });
+  await assert.rejects(restore(job), /damaged/);
+  assert.ok(!fs.existsSync(dest));
+  fault.mock.restore();
+  await restore(job);
+  assert.equal(fs.readFileSync(join(dest, 'files.version'), 'utf8'), '2');
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
+
+test('a remote restore cannot finish on a replacement drive after closing the marker', async (t) => {
+  const { directory, root, mkdir } = fixture(t);
+  const store = remote();
+  const { id } = await backup({ store, directory, passphrase });
+  const selected = mkdir('selected');
+  const dest = join(selected, 'Home-v1');
+  const marker = join(dest, 'files.version');
+  const detached = join(root, 'disconnected');
+  const close = fs.closeSync;
+  let swapped = false;
+  t.mock.method(fs, 'closeSync', (fd) => {
+    close(fd);
+    if (swapped || !fs.existsSync(marker)) return;
+    swapped = true;
+    fs.renameSync(selected, detached);
+    fs.mkdirSync(dest, { recursive: true });
+    // Even the expected marker byte is insufficient to identify the drive.
+    fs.writeFileSync(marker, '2');
+  });
+  await assert.rejects(
+    restore({ directory: dest, store, passphrase, id }),
+    /original restore folder/,
+  );
+  assert.ok(swapped);
+  assert.deepEqual(fs.readdirSync(dest), ['files.version']);
+  assert.equal(fs.readFileSync(marker, 'utf8'), '2');
+  assert.ok(fs.existsSync(join(detached, 'Home-v1', 'files.db')));
+});
+
 test('recovery pins the selected parent before fetching the snapshot', async (t) => {
   const { directory, root, mkdir, raw } = fixture(t);
   const store = remote();

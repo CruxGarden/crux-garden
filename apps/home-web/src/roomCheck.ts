@@ -39,14 +39,14 @@ function validService(url: string) {
   );
 }
 
-// Chromium briefly rechecks an already selected ICE pair during a call.
-// Only that exact path may be sampled again, and only while still connected.
+// Chromium can recheck the selected ICE pair even during the first sample.
+// Wait only on the same connected transport. Admission still requires a
+// succeeded direct pair before any room check completes or media is sent.
 const verified = new WeakMap<object, string>();
 
 async function direct(
   room: Room,
-  retry?: string,
-  attempts = 0,
+  retry?: { publisher: object; path: string; attempts: number },
 ): Promise<boolean> {
   const manager = room.engine?.pcManager;
   if (!manager || manager.subscriber) return false;
@@ -80,12 +80,14 @@ async function direct(
     checking = pair.state === 'in-progress';
     if (!checking && pair.state !== 'succeeded') return false;
   }
-  if (!path || (retry && (retry !== path || verified.get(pc) !== path)))
+  if (!path || (retry && (retry.publisher !== pc || retry.path !== path)))
     return false;
   if (checking) {
-    if (attempts >= 5 || verified.get(pc) !== path) return false;
+    const attempts = retry?.attempts ?? 0;
+    const prior = verified.get(pc);
+    if (attempts >= 5 || (prior !== undefined && prior !== path)) return false;
     await new Promise((resolve) => setTimeout(resolve, 50));
-    return direct(room, path, attempts + 1);
+    return direct(room, { publisher: pc, path, attempts: attempts + 1 });
   }
   verified.set(pc, path);
   return true;

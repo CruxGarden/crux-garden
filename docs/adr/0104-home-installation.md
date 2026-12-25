@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 25 · iOS Calendar.** A refresh or Gyro review can finish before a pending permission check. Keep the check until it returns, the operation is superseded or Calendar loses focus. A late denial clears the displayed private data. See [isolated simulator checks](../../apps/home-ios/tests/PendingAccessTests.swift).
+
 **December 25 · [First wake during registration](../../apps/home-desktop/garden-view/LinuxCalendar.h).** After successful timer registration, release the schedule lock and compare the first wake to the current clock again. If registration crossed it, start the same helper with the same token. A competing system wake must win the same claim to notify. A failed registration removes the plan. The [isolated test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) uses a fake clock and launchers.
 
 **December 24 · [Delayed schedule reads](../../apps/home-desktop/garden-view/household.test.cjs).** Evaluate list, tick and count requests at the later of the time before and after the storage read. Include deadlines crossed while waiting on SQLite in the first snapshot covered by the old OS plan. Later polls can claim newly due reminders. Keep explicit timers, snoozes and the shutdown cutoff at their original times.

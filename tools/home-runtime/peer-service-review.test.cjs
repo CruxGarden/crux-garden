@@ -395,7 +395,7 @@ const moveScript = buildSync({
   write: false,
 }).outputFiles[0].text;
 
-function switching(t, routeCurrent = true) {
+function switching(t, routeCurrent = true, video = false) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const document = new EventTarget();
   const ServiceMove = runInNewContext(moveScript + '\nswitches.ServiceMove', {
@@ -405,6 +405,9 @@ function switching(t, routeCurrent = true) {
     MediaStream: class {
       constructor(tracks) {
         this.tracks = tracks;
+      }
+      addTrack(track) {
+        this.tracks.push(track);
       }
       getTracks() {
         return this.tracks;
@@ -421,7 +424,12 @@ function switching(t, routeCurrent = true) {
   };
   let current = true;
   let room;
+  const picture = { ...copy };
+  const camera = { readyState: 'live', enabled: true, clone: () => picture };
   const move = new ServiceMove(id, {
+    video,
+    camera,
+    allowed: (i) => i !== 1,
     seat: 2,
     size: 3,
     route: {
@@ -430,8 +438,9 @@ function switching(t, routeCurrent = true) {
       current: async () => routeCurrent,
       connect(roomId, media) {
         assert.equal(roomId, id);
-        assert.equal(media.video.some(Boolean), false);
-        assert.deepEqual([...media.stream.getTracks()], [copy]);
+        assert.deepEqual([...media.video], [false, false, video]);
+        assert.deepEqual([...media.stream.getTracks()], video ? [copy, picture] : [copy]);
+        if (video) assert.equal(picture.enabled, false);
         assert.equal(copy.enabled, false);
         room = media;
         events.push('joined');
@@ -457,6 +466,8 @@ function switching(t, routeCurrent = true) {
     move,
     events,
     document,
+    camera,
+    picture,
     copy,
     expire: () => {
       current = false;
@@ -525,4 +536,39 @@ test('lost confirmation ends an armed service change without enabling the microp
   ]);
   assert.equal(copy.readyState, 'ended');
   assert.equal(copy.enabled, false);
+});
+
+test('a second host cannot add video to a local audio vote', async (t) => {
+  const { move, events } = switching(t, true, true);
+  await move.approve(false);
+  move.receive(0, [false, false, true]);
+  assert.deepEqual(events, ['yes', 'stop', 'cancelled']);
+});
+
+test('the second room cannot promote a microphone-only peer', async (t) => {
+  const { move, events } = switching(t, true, true);
+  await move.approve(true);
+  move.receive(0, [false, true, true]);
+  assert.deepEqual(events, ['yes-camera', 'stop', 'cancelled']);
+});
+
+test('an audio check cannot move an active camera', async (t) => {
+  const { move, events } = switching(t);
+  await move.approve(true);
+  assert.deepEqual(events, ['stop', 'cancelled']);
+});
+
+test('camera withdrawal before final confirmation stops both copies', async (t) => {
+  const { move, events, copy, camera, picture, arrive } = switching(t, true, true);
+  await move.approve(true);
+  move.receive(0, [false, false, true]);
+  arrive();
+  move.receive(0, 'arm');
+  camera.readyState = 'ended';
+  move.receive(0, 'commit');
+  assert.deepEqual(events, ['yes-camera', 'joined', 'ready', 'armed', 'closed', 'ended']);
+  for (const track of [copy, picture]) {
+    assert.equal(track.enabled, false);
+    assert.equal(track.readyState, 'ended');
+  }
 });

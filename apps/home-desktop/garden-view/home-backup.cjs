@@ -588,8 +588,15 @@ function restoredFolder(dir, selected, checkDestination) {
     } finally {
       fs.closeSync(fd);
     }
+    current();
     syncFolder(dir);
     syncFolder(parent);
+    // The last write can fail silently or outlive the selected drive.
+    // Verify the exact version from the snapshot before reporting success.
+    current();
+    const file = path.join(dir, 'files.version');
+    check(unchanged(file), exists);
+    check(read(file, 1).toString() === marker, corrupt);
   }
   return {
     dir,

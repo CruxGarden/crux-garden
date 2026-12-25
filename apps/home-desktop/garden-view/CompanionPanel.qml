@@ -358,11 +358,12 @@ C.Popup {
         if (status==="installing" || status==="starting" || status==="running") setupClient=""
         showingSetup=false
         reviewingInstall=false
-        // A failed Play or an unexpected client exit must recheck the same
-        // game. During the scan, retry can still reflect the prior failure.
-        if (status==="changed" || (status==="failed" && (fromTitle || retryGameId)))
+        // Drop stale rows after a failed Play or damaged launcher. Keep
+        // only the ID so a fresh scan can find that game after repair.
+        if (status==="changed" || status==="incomplete" || (status==="failed" && (fromTitle || retryGameId)))
             forgetGames(retryGameId || titles[tvGames.currentIndex]?.id)
-        else if (status!=="checking" && (lostLauncher || retry || approved || installing)) forgetGames()
+        // A repair can report ready before the retry binding clears.
+        else if (status!=="checking" && status!=="ready" && (lostLauncher || retry || approved || installing)) forgetGames()
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {
@@ -445,7 +446,7 @@ C.Popup {
     }
     function restoreGameSelection() {
         if (!games || pendingGameReturn?.client!==client) return
-        if (running || tvReady) retryGameId=pendingGameReturn.id
+        if (running || tvReady || status==="incomplete") retryGameId=pendingGameReturn.id
         else pendingGameReturn=null
     }
     function choose(i) {
@@ -1087,7 +1088,7 @@ C.Popup {
                                 else if (panel.status==="changed" || (panel.status==="failed" && panel.retryGameId))
                                     panel.refreshGames()
                                 else if (panel.retry) {
-                                    panel.forgetGames()
+                                    panel.forgetGames(panel.status==="incomplete" ? panel.retryGameId : "")
                                     appHandoff.select(panel.role,panel.client)
                                     // Check again becomes disabled. Keep Back and Escape
                                     // inside the panel while waiting for a reply.

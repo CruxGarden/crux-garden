@@ -4,6 +4,12 @@
 
 ## Decision
 
+**December 25 · First connection sample.** A connected browser can initially report an in-progress check on its selected direct pair. Before admitting the connection, [resample](../../apps/home-web/src/roomCheck.ts) at most five times at 50 ms intervals. Require the same publisher, pair and candidate identities, permitted candidate types and connected states throughout. Require a succeeded pair before proceeding. A changed pair during that check, a relay, or an unresolved check fails. Exercise first admission and later monitoring in [the browser test](../../tools/home-runtime/peer-room-check.test.cjs).
+
+**December 25 · [Planned video handoff](../../apps/home-web/src/serviceMove.ts).** Extend the audio procedure below only when both the current call and the second host’s capacity check include video. Every caller votes again. Offer a camera choice only for a still-active local camera. A server operator can see and hear the streams sent to that server. Disclose that before voting.
+
+Each Home checks the proposed camera list against its own vote and the original camera permissions. Restrict each participant’s new room ticket to their chosen sources. Use disabled copies for the connection check. Cancel an unconfirmed video move on local camera withdrawal and end the call if final confirmation becomes uncertain. After agreement, keep mute, switch only the approved tracks and release the original streams. TV playback stops. Automatic recovery to direct audio still requires separate approval.
+
 **December 25 · [Planned voice handoff](../../apps/home-web/src/serviceMove.ts).** Keep the direct group chat, its organizer, roster and independent control checks in place. One planned change of forwarding host per call requires a second volunteer and a different configured service. Keep the two settings, revisions, operator secrets and room leases separate. The private owner page can configure each temporarily. Supplying either startup file makes both settings managed.
 
 Require fresh host, path, upload and empty room checks. Then require a new vote from each caller, bound to the current call and move, with operator and address disclosure. Recheck the local service setting on approval. Only after unanimity may the new room receive disabled microphone copies. Keep the old room audible until every caller reports ready and acknowledges the final switch. Preserve mute. Release old tracks and stop cameras and TV playback. Never reopen devices or grant control of the chat to the new host.

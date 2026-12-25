@@ -250,8 +250,9 @@ export class GroupCalls {
     if (s.prepared.has(seat)) return;
     s.prepared.add(seat);
     if (s.prepared.size !== this.size) return;
-    const choices = Array.from({ length: this.size }, (_, i) =>
-      s.choices.get(i)!,
+    const choices = Array.from(
+      { length: this.size },
+      (_, i) => s.choices.get(i)!,
     );
     this.everyone(s, 'begin', choices);
     this.connect(s, choices);
@@ -386,7 +387,7 @@ export class GroupCalls {
         !s.releaseCamera &&
         !s.releaseMic,
       undefined,
-      { host: s.route.host, url: s.route.url },
+      { host: s.route.host, url: s.route.url, video: s.video },
     );
   }
   suggestService(round: symbol, review: string) {
@@ -396,10 +397,10 @@ export class GroupCalls {
     if (this.offerService(s, review, id))
       this.everyone(s, 'suggest-service', review, id);
   }
-  answerService(id: string, approve: boolean) {
+  answerService(id: string, approve: boolean, camera = false) {
     const change = this.current?.change;
     if (change?.id !== id) return;
-    if (approve) void change.approve();
+    if (approve) void change.approve(camera);
     else change.cancel();
   }
   private offerService(s: Session, review: string, id: string) {
@@ -428,6 +429,9 @@ export class GroupCalls {
     if (microphone?.readyState !== 'live') return false;
     s.moveResult = undefined;
     const change: ServiceMove = new ServiceMove(id, {
+      video: other.snapshot()?.video === true,
+      camera: s.local.getVideoTracks()[0],
+      allowed: (i) => s.choices.get(i) === true && !s.cameraOff.has(i),
       seat: this.seat,
       size: this.size,
       route,
@@ -452,7 +456,7 @@ export class GroupCalls {
         if (s.secondId === id) this.serviceLost(s, controlExpired);
         else this.end('The new service disconnected. You can still chat.');
       },
-      commit: (room, stream, remote) => {
+      commit: (room, stream, remote, cameras) => {
         if (this.current !== s || s.change !== change) return room.close();
         const enabled = microphone.enabled;
         microphone.enabled = false;
@@ -465,17 +469,18 @@ export class GroupCalls {
         s.local = stream;
         s.remote = remote;
         s.round = Symbol();
-        s.video = false;
-        s.choices.forEach((_, seat) => s.choices.set(seat, false));
+        s.video = cameras.some(Boolean);
+        cameras.forEach((v, seat) => s.choices.set(seat, v));
         s.moveResult = 'second';
         s.other = undefined;
         other.close();
         old?.close();
         if (this.current !== s) return;
-        const [track] = stream.getAudioTracks();
-        if (track?.readyState !== 'live') return this.end();
-        this.watch(s, track);
-        track.enabled = enabled;
+        for (const track of stream.getTracks()) {
+          if (track.readyState !== 'live') return this.end();
+          this.watch(s, track);
+          track.enabled = track.kind === 'video' || enabled;
+        }
         this.show(s);
       },
     });
@@ -965,6 +970,7 @@ export class GroupCalls {
     )
       return;
     if (s.moving?.video) s.moving.cancel();
+    if (s.change?.video) s.change.cancel();
     if (this.current !== s) return;
     s.releaseCamera?.();
     if (camera) {

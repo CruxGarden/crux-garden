@@ -3050,8 +3050,10 @@ test(
     const room = tlsRoom || (roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY)
       ? await roomFixture(t, roomBinary)
       : null;
-    const guestHost = process.env.CG_ROOM_MEDIA === 'handoff-guest';
-    const otherRoom = (guestHost || process.env.CG_ROOM_MEDIA === 'handoff') && roomBinary
+    const bothCameras = process.env.CG_ROOM_MEDIA === 'handoff-cameras';
+    const transferVideo = process.env.CG_ROOM_MEDIA === 'handoff-video' || bothCameras;
+    const guestHost = process.env.CG_ROOM_MEDIA === 'handoff-guest' || (transferVideo && !bothCameras);
+    const otherRoom = (guestHost || bothCameras || process.env.CG_ROOM_MEDIA === 'handoff') && roomBinary
       ? await roomFixture(t, roomBinary) : null;
     const roomStarts = [];
     const homes = await Promise.all(
@@ -3857,10 +3859,10 @@ test(
         if (otherRoom) {
           await click(c, 'Mute microphone');
           await a.getByText('Check another family host', {exact:true}).click({timeout:6000});
-          await click(a, 'Check for audio');
+          await click(a, transferVideo ? 'Check for video' : 'Check for audio');
           const nextHost = guestHost ? c : a;
           const name = guestHost ? 'Blue Sky' : 'Red River';
-          await volunteer(nextHost,'1');
+          await volunteer(nextHost,transferVideo ? '20' : '1');
           for (const p of pages) {
             assert.equal(await hosts(p).getByText('Allow Tall Tree to host').count(),0);
             if (p !== nextHost) await allow(p, 'Allow '+name+' to host');
@@ -3879,13 +3881,15 @@ test(
           }
           // Reject one attempt to open the replacement. Do not drop the
           // current video call or share sound before the last vote.
+          const cameraVote = 'Move my audio and camera';
           const propose = async () => {
             await click(a, 'Suggest the second service');
             for (const p of pages) {
               await button(p, 'Move my audio').waitFor({timeout:6000});
               assert.equal(await p.locator('.group-tile video').count(),2);
+              assert.equal(await button(p, cameraVote).count(), transferVideo && p !== b ? 1 : 0);
             }
-            await click(a, 'Move my audio');
+            await click(a, transferVideo ? cameraVote : 'Move my audio');
             await click(b, 'Move my audio');
             await otherRoom.checkEmpty();
           };
@@ -3916,10 +3920,38 @@ test(
           await otherRoom.checkEmpty();
           for (const p of pages) await p.evaluate(() => {window.media = [];});
           await propose();
-          await click(c, 'Move my audio');
+          // With a guest hosting video, the guest chooses audio only. In
+          // the other direction exercise two independently approved cameras.
+          await click(c, bothCameras ? cameraVote : 'Move my audio');
           for (const p of pages) {
-            await p.getByText('Audio moved to the second service.',{exact:true}).waitFor({timeout:18000});
-            assert.equal(await p.locator('.group-tile video').count(),0);
+            await p.getByText(transferVideo ? 'Video call moved to the second service.' : 'Audio moved to the second service.',{exact:true}).waitFor({timeout:18000});
+            const pictureCount = bothCameras ? 2 : transferVideo ? 1 : 0;
+            assert.equal(await p.locator('.group-tile video').count(), pictureCount);
+            if (transferVideo) {
+              // Inspect only the replacement connections. A disabled camera
+              // can still send black frames, so check the sender too.
+              await p.waitForFunction(async (remoteCount) => {
+                const videos = [...document.querySelectorAll('.group-tile video')];
+                if (!videos.every(v => v.videoWidth && !v.paused && v.currentTime > 0))
+                  return false;
+                const tracks = videos.map(v => v.srcObject.getVideoTracks()[0]);
+                const receivers = window.media.flatMap(pc => pc.getReceivers())
+                  .filter(r => tracks.includes(r.track));
+                if (receivers.length !== remoteCount) return false;
+                for (const r of receivers) {
+                  const stats = await r.getStats();
+                  if (![...stats.values()].some(s => s.type === 'inbound-rtp' &&
+                      s.kind === 'video' && s.framesDecoded > 2)) return false;
+                }
+                return true;
+              }, pictureCount - Number(p === a || (bothCameras && p === c)), {timeout:8000});
+              const expected = [['audio', p !== c]];
+              if (p === a || (bothCameras && p === c)) expected.push(['video', true]);
+              assert.deepEqual(await p.evaluate(() =>
+                window.media.flatMap(pc => pc.getSenders()
+                  .filter(s => s.track?.readyState === 'live')
+                  .map(s => [s.track.kind, s.track.enabled])).sort()), expected);
+            }
             assert.deepEqual(await p.evaluate(() => [window.deviceRequests,
               window.captures[0].getTracks().every(t=>t.readyState==='ended')]),[1,true]);
             await otherRoom.checkPrivate(p);
@@ -3942,6 +3974,17 @@ test(
             return count>=2;
           },null,{timeout:9000});
           await nextHost.waitForFunction(()=>window.renewed>0,null,{timeout:12000});
+          if (transferVideo) {
+            await click(a, 'Turn camera off');
+            for (const p of pages)
+              await p.waitForFunction(count => document.querySelectorAll('.group-tile video').length === count,
+                bothCameras ? 1 : 0, {timeout:5000});
+            if (bothCameras) {
+              await click(c, 'Turn camera off');
+              for (const p of pages)
+                await p.locator('.group-tile video').waitFor({state:'detached', timeout:5000});
+            }
+          }
           if (guestHost) {
             // Losing independent control must close media on the new host.
             await c.evaluate(() => { RTCDataChannel.prototype.send = () => {}; });

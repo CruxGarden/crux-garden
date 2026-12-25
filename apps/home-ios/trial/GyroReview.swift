@@ -14,6 +14,7 @@ import Foundation
   func check(
     during operation: Task<Void, Never>,
     current: @escaping () -> Task<Void, Never>?,
+    throughCompletion: Bool = false,
     allowed: @escaping () async throws -> Bool,
     denied: @escaping () -> Void
   ) {
@@ -22,7 +23,11 @@ import Foundation
       defer { if !Task.isCancelled { task = nil } }
       guard !Task.isCancelled, !operation.isCancelled, current() == operation else { return }
       guard let granted = try? await allowed(), !granted,
-        !Task.isCancelled, !operation.isCancelled, current() == operation else { return }
+        !Task.isCancelled, !operation.isCancelled else { return }
+      // A completed request may still own the displayed rows. Callers
+      // opting in must cancel the check before starting a new request.
+      let latest = current()
+      guard latest == operation || (throughCompletion && latest == nil) else { return }
       denied()
     }
   }

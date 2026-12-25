@@ -190,6 +190,31 @@ final class NavigationTests: XCTestCase {
 
   @MainActor func testHeldCalendarRefresh() { checkHeldRefresh(smart: false) }
 
+  @MainActor func testCalendarDenialAfterRefresh() {
+    checkHeldRefresh(smart: false, lateDenial: true)
+  }
+
+  @MainActor func testCalendarDenialAfterTimerReview() {
+    continueAfterFailure = false
+    let app = XCUIApplication()
+    app.launchArguments = ["--late-calendar-denial"]
+    app.launch()
+    defer { app.terminate() }
+    let ask = app.buttons["Ask Gyro"]
+    XCTAssertTrue(ask.waitForExistence(timeout: 8))
+    ask.tap()
+    let field = app.textFields.firstMatch
+    field.tap()
+    field.typeText("Set a one hour timer\n")
+    app.buttons["Review"].tap()
+    let notice = app.staticTexts["calendarNotice"]
+    XCTAssertTrue(notice.waitForExistence(timeout: 21))
+    XCTAssertTrue(notice.label.contains("allow Calendar"))
+    XCTAssertFalse(app.buttons["Confirm timer"].exists)
+    XCTAssertFalse(app.staticTexts["Calendar secret"].exists)
+    XCTAssertFalse(ask.exists)
+  }
+
   @MainActor func testHeldSmartHomeRefresh() { checkHeldRefresh(smart: true) }
 
   // A light changing state while the manual refresh is in progress
@@ -232,10 +257,11 @@ final class NavigationTests: XCTestCase {
     XCTAssertFalse(app.buttons["Confirm Study On"].exists)
   }
 
-  @MainActor private func checkHeldRefresh(smart: Bool) {
+  @MainActor private func checkHeldRefresh(smart: Bool, lateDenial: Bool = false) {
     continueAfterFailure = false
     let app = XCUIApplication()
     app.launchArguments = smart ? ["--held-refresh", "--smart"] : ["--held-refresh"]
+    if lateDenial { app.launchArguments.append("--late-calendar-denial") }
     app.launch()
     defer { app.terminate() }
     let title = app.staticTexts[smart ? "Study" : "Calendar secret"]

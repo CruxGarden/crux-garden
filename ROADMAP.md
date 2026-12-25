@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 25 · [Change the family call host](apps/home-desktop/README.md#move-audio-to-another-family-service).** Three isolated Homes moved audio between two self-hosted services with everyone’s approval. Declining or failing to open the second room kept the original video call running. A successful move kept mute and the chat draft, and stopped cameras and TV playback. Each caller still needs a private computer. TV installation prompts, Android Calendar access checks and drive recovery checks also improved. Development branch only.
+**December 25 · [Change hosts during a video call](apps/home-desktop/README.md#move-a-call-to-another-family-service).** In a three-Home trial, two people kept their cameras on through a change of family server. In a second trial, one kept video and one switched to audio. Each person explicitly chose what to share. The microphone-only participant could not be asked to start a camera. Mute and the chat draft survived. Also fixed intermittent connection checks, TV game selection after launcher repair, stale iOS Calendar access and a false restore success. Development branch only. Each caller still needs a private computer.
+
+**December 25 · [Change the family call host](apps/home-desktop/README.md#move-a-call-to-another-family-service).** Three isolated Homes moved audio between two self-hosted services with everyone’s approval. Declining or failing to open the second room kept the original video call running. A successful move kept mute and the chat draft, and stopped cameras and TV playback. Each caller still needs a private computer. TV installation prompts, Android Calendar access checks and drive recovery checks also improved. Development branch only.
 
 **December 25 · [Backup audio for a family call](apps/home-desktop/README.md#prepare-backup-audio).** After everyone opted in, three isolated Homes recovered direct audio when their family server crashed. Cameras stopped, mute and the chat draft survived, and losing the independent control link stopped the microphones. Setup still requires a private computer. TV installation progress, late Fedora reminders and failed backup writes also have fixes. This is branch work. Physical TV, independent household networks and release checks remain open.
 
@@ -1193,6 +1195,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 25 · TV, Calendar and restore reliability.** After a launcher repair, Home matches the prior game by ID on the next scan. A missing ID requires a new selection. On iOS, a late refusal clears private Calendar data even if a refresh or Gyro review just finished. A restore now checks the destination and reads back the final version marker before reporting success. Real controllers, drives, production accounts and background notifications need separate checks.
+
 **December 25 · Owner approval, Calendar and external backups.** Short TV layouts keep Cancel focused and reveal how to reach Install. Android discards late Calendar results when an access denial is already known for that request. Drive backups recheck the recovery header before publishing a date and flag unreadable histories. Physical controllers, Android devices and external drives still need trials.
 
 **December 25 · Installation, reminders and backup writes.** On short TV layouts, open progress from the installing app with OK or Right. Fedora checks whether a wake passed while registering the timer at exit. Drives without hard links now remove a failed write when Home can still verify the file belongs to that attempt. Verify on a TV, a logged-in Fedora session and a removable drive before release.
@@ -1890,7 +1894,9 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
-**December 25 · [Planned host change](apps/home-desktop/README.md#move-audio-to-another-family-service).** The private browser supports one approved audio move between different family services during a call. Three isolated Homes exercised both guest and organizer destinations. The chat organizer stays connected. No automatic handoff to another server. Next cover camera consent and video continuity, then simplify setup on TV. Keep deliberate hangup, planned change and abrupt outage distinct. Validate across actual homes separately.
+**December 25 · [Video handoff](apps/home-desktop/README.md#move-a-call-to-another-family-service).** The bundled personal browser now supports a planned change to a second family service for voice or video. The group, chat organizer and existing chat links remain in place. Three isolated Homes passed single and dual camera transfers, refusal and unavailable-room checks. Both services must be configured in advance. Automatic recovery still goes only to previously approved direct audio. Next simplify TV-assisted setup and test continuity as people join or leave. Validate separately on real home networks.
+
+**December 25 · [Planned host change](apps/home-desktop/README.md#move-a-call-to-another-family-service).** The private browser supports one approved audio move between different family services during a call. Three isolated Homes exercised both guest and organizer destinations. The chat organizer stays connected. No automatic handoff to another server. Next cover camera consent and video continuity, then simplify setup on TV. Keep deliberate hangup, planned change and abrupt outage distinct. Validate across actual homes separately.
 
 **December 25 · [Opt-in backup audio](apps/home-desktop/README.md#prepare-backup-audio).** The bundled browser can recover an active family service call on direct voice with advance agreement. Three local Homes exercised refusal, withdrawal, service crash and control failure. The organizer and direct chat must survive. Next exercise planned replacement of a family service with a new consenting host. Keep a person leaving distinct from the service going away. Check real household networks and TV controls separately.
 
