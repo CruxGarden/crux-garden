@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 24 · [Check local service](apps/home-desktop/README.md#check-local-service).** A volunteer with LiveKit already installed can approve a private test on their own computer. Home creates an empty room, verifies it, deletes it and stops the service. No participant joins. Hosting a group call across Homes and moving it to a new host remain in the [isolated trial](tools/home-runtime/family-room/README.md#choose-a-forwarder).
+
 **December 24 · [Check upload](apps/home-desktop/README.md#check-upload).** After a connection test passes, everyone can separately agree to check whether the volunteer can send test data to the group at the estimated call rate for six seconds. No camera or microphone opens. Forwarding and host changes are still in the [separate trial](tools/home-runtime/family-room/README.md#choose-a-forwarder).
 
 **December 24 · [Test a possible host](apps/home-desktop/README.md#test-a-possible-host).** Each person can approve or decline a short connection test to a volunteer. A pass means the volunteer sent test data to everyone on the agreed route. Cameras and microphones stay off. It doesn’t measure sustained video capacity. Forwarding and automatic host changes remain in the [separate trial](tools/home-runtime/family-room/README.md#choose-a-forwarder).
@@ -1856,6 +1858,8 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
+**December 24 · Local forwarding service check.** After the upload check passes, the selected volunteer can test a separately configured LiveKit installation. Only the personal owner can start the check. Other people see neither availability nor results. [Home](tools/home-runtime/visit-forwarder.cjs) verifies one empty room on loopback and shuts down the process. The web experience supports this on a personal computer. Shared TVs and paired phones have no service authority. Remote reachability and joining the service from another Garden are unverified.
+
 **December 24 · Upload check in personal Home.** The organizer can offer a [six-second check](apps/home-desktop/README.md#check-upload) for one volunteer after the smaller test passes. Everyone sees the expected rate, duration and data use before deciding again. A successful check means the other browsers received the sample on time. It says nothing about the reachability of a separate forwarding service or how much capacity will remain later.
 
 **December 24 · [Verify a volunteer](apps/home-web/src/hostProbe.ts).** The bundled private browser now asks everyone again before testing one volunteer. It verifies temporary data connections over the same direct or family relay route and waits for every receipt. A refusal, timeout or interrupted transfer ends the test. Each new attempt requires a fresh review. Calls continue to use their existing connection method. This step does not start a forwarding server or check public internet reachability.
@@ -1878,7 +1882,7 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 **December 24 · [TV return visit](apps/home-desktop/README.md#keep-the-tv-linked-after-ringing).** Two private browsers and two shared TV services completed a signed visit. After private verification, one owner disconnected their TV. The other allowed an audio request, approved a call, granted controls and muted from the original remote. Back left the call on the computers. Physical devices remain unverified.
 
-**Next on the shared OS screen.** An approved browser [upload check](apps/home-desktop/README.md#check-upload) gives one short sample. Require separate owner approval to start a self-hosted forwarding service. Bind its actual address and identity to the approved Home and prove every caller can reach it before sending media. Keep control links independent. Test a planned departure, deliberate hangup and outage separately. Preserve mute and device choices through a move. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in release checks.
+**Next on the shared OS screen.** Deliver a verified service executable through an owner-approved setup. Keep the [local check](apps/home-desktop/README.md#check-local-service) distinct from starting a room that other Homes can reach. Require a new decision from each person before connecting. Bind the actual service address and identity to the approved Home. Confirm each caller can reach that service on an allowed path without granting media access. Keep control links independent. Test a planned departure, deliberate hangup and outage separately. Preserve mute and device choices through a move. Keep [the TV walkthrough](os/poc/README.md#link-a-remote-for-a-family-visit) and [interrupted file recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) in release checks.
 
 **December 24 · [Private preview before video](docs/adr/0114-garden-visits.md).** The shared OS TV can now supply the picture as well as sound for a one-to-one call after separate approvals. The preview stays local until the viewer shares it. Camera and microphone choices stay independent. Ending TV use does not restart the computer camera.
 

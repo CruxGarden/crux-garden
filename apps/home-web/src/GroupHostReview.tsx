@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type HostReview, hostUploadMbps } from './hostReview';
 import { uploadPlan } from './uploadPlan';
 
@@ -113,7 +113,133 @@ function Choices({
   );
 }
 
-export function GroupHostReview({ review, names, seat }: Props) {
+// This check belongs to the volunteer's private browser. Its result never
+// becomes a host review message or a vote on the group's route.
+function LocalServiceCheck({
+  token,
+  review,
+  id,
+}: {
+  token: string;
+  review: HostReview;
+  id: string;
+}) {
+  const [phase, show] = useState<
+    | 'hidden'
+    | 'missing'
+    | 'ready'
+    | 'confirm'
+    | 'checking'
+    | 'passed'
+    | 'failed'
+  >('hidden');
+  const pending = useRef<AbortController | null>(null);
+
+  function stop() {
+    pending.current?.abort();
+    pending.current = null;
+  }
+
+  async function request(op: 'status' | 'check') {
+    if (pending.current || review.snapshot()?.id !== id) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    show(op === 'status' ? 'hidden' : 'checking');
+    try {
+      const response = await fetch('/api/visit-forwarder', {
+        method: 'POST',
+        signal: controller.signal,
+        redirect: 'error',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(op === 'status' ? { op } : { op, approved: true }),
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (controller.signal.aborted || review.snapshot()?.id !== id) return;
+      if (op === 'status' && typeof data.configured === 'boolean')
+        show(data.configured ? 'ready' : 'missing');
+      else show(op === 'check' && data.passed === true ? 'passed' : 'failed');
+    } catch {
+      if (!controller.signal.aborted) show('failed');
+    } finally {
+      if (pending.current === controller) pending.current = null;
+    }
+  }
+
+  useLayoutEffect(() => {
+    const leave = () => {
+      stop();
+      show('hidden');
+    };
+    window.addEventListener('pagehide', leave);
+    void request('status');
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      stop();
+    };
+  }, [token, review, id]);
+
+  if (phase === 'hidden') return null;
+  if (phase === 'missing')
+    return (
+      <p>
+        LiveKit isn’t set up on this Home. Ask the person who manages this
+        computer to set it up for local checks.
+      </p>
+    );
+  if (phase === 'passed' || phase === 'failed')
+    return (
+      <p role="status">
+        {phase === 'passed'
+          ? 'Local service check passed'
+          : 'Could not verify local service'}
+      </p>
+    );
+  if (phase === 'ready')
+    return (
+      <button type="button" onClick={() => show('confirm')}>
+        Check local service
+      </button>
+    );
+  return (
+    <div>
+      <p>
+        This check starts LiveKit briefly on this computer only. Other callers
+        can’t connect or see the result. No microphone, camera or call
+        forwarding.
+      </p>
+      <button
+        type="button"
+        disabled={phase === 'checking'}
+        onClick={(e) => {
+          if (e.detail <= 1) void request('check');
+        }}
+      >
+        Allow local check
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          stop();
+          show('ready');
+        }}
+      >
+        Cancel local check
+      </button>
+      {phase === 'checking' && <p role="status">Checking the local service…</p>}
+    </div>
+  );
+}
+
+export function GroupHostReview({
+  review,
+  names,
+  seat,
+  token,
+}: Props & { token: string }) {
   const view = useSyncExternalStore(review.subscribe, review.snapshot);
   if (!view)
     return seat === 0 ? (
@@ -202,6 +328,13 @@ export function GroupHostReview({ review, names, seat }: Props) {
                 </button>
               )}
             </>
+          ) : plan && test.phase === 'passed' && test.host === seat && token ? (
+            <LocalServiceCheck
+              key={view.id}
+              token={token}
+              review={review}
+              id={view.id}
+            />
           ) : test.phase === 'waiting' || test.phase === 'running' ? null : (
             <p>To test again, cancel and start a new host check.</p>
           )}

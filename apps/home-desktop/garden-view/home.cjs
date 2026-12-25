@@ -267,6 +267,7 @@ async function startHome(
     expectedProfile,
     tvHome,
     meetingFile,
+    forwarderBinary,
     offerDisplay,
     offerLink,
     loopbackPairing = false,
@@ -364,6 +365,9 @@ async function startHome(
   // Backups work independently of the AI policy. Only an explicitly
   // cloud-enabled personal desktop can hand the session to Gyro.
   const personal = !demo && !device && owner.profile;
+  const forwarder = personal && !tv
+    ? require('../../../tools/home-runtime/visit-forwarder.cjs').createForwarder(forwarderBinary)
+    : undefined;
   const displays = personal && !tv && require('./visit-display.cjs').visitDisplays(offerDisplay, loopbackPairing);
   // Only the installed TV's private child pipe can operate a shared remote.
   // It never creates personal contacts, a viewer URL or a LAN listener.
@@ -591,6 +595,7 @@ async function startHome(
         '/api/account',
         '/api/visits',
         '/api/visit-contacts',
+        '/api/visit-forwarder',
         '/api/visit-file',
         '/api/drop',
         '/api/files',
@@ -772,7 +777,8 @@ async function startHome(
     const visits = path === '/api/visits';
     const visitFile = path === '/api/visit-file';
     const visitContact = path === '/api/visit-contacts';
-    if (visits || visitFile || visitContact) {
+    const visitForwarder = path === '/api/visit-forwarder';
+    if (visits || visitFile || visitContact || visitForwarder) {
       if (phone || !personal || tv) return send(403);
       if (req.method !== 'POST') return send(405);
       if (req.url !== path) return send(400);
@@ -807,6 +813,21 @@ async function startHome(
         const result = await household(path.slice(5), input, browserLights, allowed,
           controls ? phone.appliances : undefined, alerts);
         return send(result.error ? 400 : 200,JSON.stringify(result),'application/json');
+      }
+      if (visitForwarder) {
+        // Never accept paths, service addresses or credentials from a caller.
+        if (!forwarder || phone) return send(403);
+        const fields = Object.keys(input).length;
+        if (input.op === 'status' && fields === 1)
+          return send(200, JSON.stringify({ configured: forwarder.configured }), 'application/json');
+        if (input.op !== 'check' || input.approved !== true || fields !== 2)
+          return send(400);
+        if (res.destroyed) return;
+        const disconnected = new AbortController();
+        res.once('close', () => disconnected.abort());
+        const passed = await forwarder.check(disconnected.signal);
+        if (res.destroyed) return;
+        return send(200, JSON.stringify({ passed }), 'application/json');
       }
       if (visitContact) {
         if (!contacts || phone) return send(403);
@@ -1102,6 +1123,7 @@ async function startHome(
       closedIndex = true;
       remote?.close();
       displays?.close?.();
+      if (forwarder) await forwarder.close();
       if (vault) await vault.close();
       if (lights) await Promise.all([lights, browserLights].map(client=>client.run({op:'disconnect'})));
       clearTimeout(wake);
@@ -1164,6 +1186,7 @@ if (require.main === module) {
   const { device, dropboxId: clientId } = policy;
   startHome(__dirname, process.argv[2], {
     meetingFile: process.env.CRUX_FAMILY_MEETING_FILE,
+    forwarderBinary: process.env.CRUX_HOME_LIVEKIT_SERVER,
     offerDisplay: (visitDisplay) => send({ visitDisplay }),
     offerLink: (visitLink) => send({ visitLink }),
     progress: (done, total) => send({ done, total }),

@@ -8,7 +8,7 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
@@ -34,10 +34,14 @@ if (result.status !== 0) {
   const start = tap.search(/^not ok /m);
   const failed = start < 0 ? '' : tap.slice(start).split('\n  ...\n')[0];
   const test = failed.split('\n')[0];
-  const site = failed.match(
-    /peer-(?:visit|contacts)\.test\.cjs:\d+:\d+(?=\))/,
-  )?.[0];
-  const reason = failed.match(/^ +(?:name|code): '([A-Za-z0-9_]+)'/m)?.[1];
+  // Async frames may omit parentheses. Restrict source locations to the
+  // stack so a message or the top-level test declaration cannot replace it.
+  const stack = failed.split(/^  stack: \|.*$/m)[1] || '';
+  const site = stack.match(
+    /(?:peer-(?:visit|contacts)\.test|visit-fixtures)\.cjs:\d+:\d+\)?(?=\s*$)/m,
+  )?.[0]?.replace(/\)$/, '');
+  const reason = failed.match(/^  name: '(TimeoutError|AssertionError|TypeError|AbortError)'$/m)?.[1]
+    || failed.match(/^  code: '(ERR_[A-Z0-9_]+)'$/m)?.[1];
   // Only forward WebRTC state names and the browser's fixed failure categories.
   const phases = [
     '(?:stable|have-local-offer|have-remote-offer|closed)',
@@ -89,6 +93,8 @@ if (chat.length !== 1) throw Error('Missing group chat result');
 const calls = [...result.stdout.matchAll(/^# VISIT_CALLS (.+)$/gm)];
 if (calls.length !== 1) throw Error('Missing group call result');
 const earlyPackets = [...result.stdout.matchAll(/^# VISIT_EARLY_PACKETS (.+)$/gm)];
+const local = [...result.stdout.matchAll(/^# VISIT_SERVICE_PRIVACY (.+)$/gm)];
+if (local.length !== 1) throw Error('Missing volunteer service privacy check');
 const upload = [...result.stdout.matchAll(/^# VISIT_HOST_UPLOAD (.+)$/gm)];
 if (upload.length !== 1) throw Error('Missing group upload check');
 const probe = [...result.stdout.matchAll(/^# VISIT_HOST_PROBE (.+)$/gm)];
@@ -126,6 +132,7 @@ process.stdout.write(
     'private-review': JSON.parse(privateReview[0][1]),
     'review-route': JSON.parse(reviewRoute[0][1]),
     'early-packets': JSON.parse(earlyPackets[0][1]),
+    'host-local': JSON.parse(local[0][1]),
     'host-upload': JSON.parse(upload[0][1]),
     'host-probe': JSON.parse(probe[0][1]),
     'host-review': JSON.parse(hosts[0][1]),

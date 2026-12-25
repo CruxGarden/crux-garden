@@ -692,6 +692,15 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+AC-garden-visits-19 checks that only the selected volunteer sees availability, the group receives no result and nothing starts automatically. With no executable available the volunteer sees setup guidance. To also exercise the configured path, point `HOME_RUNTIME` at the freshly built service and `LIVEKIT_SERVER` at a trusted, stopped [trial executable](../home-runtime/family-room/README.md#run-on-a-development-machine). Run these from the repository root.
+
+```sh
+node --jitless --test tools/home-runtime/visit-forwarder.test.cjs
+CG_TEST_VISIT_FORWARDER="$LIVEKIT_SERVER" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
+```
+
+Confirm all six service tests ran without skips and the browser reported `VISIT_LOCAL_FORWARDER` with one check and zero device requests. The loopback room cannot establish another caller’s route.
+
 AC-garden-visits-18 covers [Check upload](../../apps/home-desktop/README.md#check-upload). In the strict web check, three Homes plan video and a guest volunteers. Verify the separate vote, no early traffic, 3,900,000 test bytes to each other Home, closed connections and zero device requests. The family relay run declines the second check. The probe and review suites also exercise late votes, interrupted transfers, route changes and timeouts. A browser pass does not prove a forwarding server works.
 
 AC-garden-visits-17 adds a separate test after the volunteer list. Run `node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs`. Confirm a delayed launch cannot override a local refusal. Test two different hosts with eight seats. Hold back a receipt, interrupt a transfer and check teardown. In the [three-Home run](../home-runtime/peer-contacts.test.cjs), decline once, then choose a guest on a fresh review and hold the organizer’s approval until last. Check four temporary peer connections, no media and the same route as chat. Repeat with the local family relays. This covers the bundled browser only.

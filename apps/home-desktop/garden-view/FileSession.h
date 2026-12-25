@@ -619,8 +619,10 @@ public:
         env.remove("NODE_DEBUG"); env.remove("NODE_TLS_REJECT_UNAUTHORIZED");
         // An inherited environment must never select a Home.
         env.remove("CRUX_HOME_EXPECTED_PROFILE");
-        if (QCoreApplication::arguments().contains("--check-home-navigation"))
+        if (QCoreApplication::arguments().contains("--check-home-navigation")) {
             env.remove("CRUX_FAMILY_MEETING_FILE");
+            env.remove("CRUX_HOME_LIVEKIT_SERVER");
+        }
         if (!expectedProfile.isEmpty()) env.insert("CRUX_HOME_EXPECTED_PROFILE",expectedProfile);
         child.setProcessEnvironment(env);
         // Home has one local owner. Launch policy limits

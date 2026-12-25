@@ -176,6 +176,33 @@ for (const dir of packages) {
     /^(licen[cs]e|notice|copying)([.-]|$)/i.test(f),
   );
   const texts = files.map((file) => readFileSync(join(dir, file), 'utf8'));
+  if (
+    !texts.length &&
+    name === '@bufbuild/protobuf' &&
+    version === '1.10.1' &&
+    license === '(Apache-2.0 AND BSD-3-Clause)'
+  ) {
+    // This release ships both notices in source headers only. Include the
+    // complete Apache terms alongside Buf's notice and Google's BSD terms.
+    const notice = (file) =>
+      readFileSync(join(dir, 'dist/esm', file), 'utf8')
+        .match(/^(?:\/\/[^\n]*\n)+/)?.[0]
+        .replace(/^\/\/ ?/gm, '');
+    const buf = notice('index.js');
+    const google = notice('google/varint.js');
+    const apache = readFileSync(
+      join(modules, 'livekit-server-sdk', 'LICENSE'),
+      'utf8',
+    );
+    if (
+      !buf?.includes('Buf Technologies') ||
+      !google?.includes('Copyright 2008 Google') ||
+      !google.includes('EVEN IF ADVISED') ||
+      !apache.includes('END OF TERMS AND CONDITIONS')
+    )
+      throw Error('Missing protobuf runtime notices');
+    texts.push(buf, apache, google);
+  }
   if (!texts.length && ['pg-types', 'pgpass', 'isarray'].includes(name)) {
     const readme = readFileSync(join(dir, 'README.md'), 'utf8');
     const start = readme.search(/^## License/im);

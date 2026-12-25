@@ -50,9 +50,7 @@ jobs:
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
           cd tools/home-runtime/family-room
           npm ci --ignore-scripts
-          curl -fsSL --retry 2 --max-time 90 https://github.com/livekit/livekit/releases/download/v1.14.1/livekit_1.14.1_linux_amd64.tar.gz -o "$RUNNER_TEMP/server.tgz"
-          echo "29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54  $RUNNER_TEMP/server.tgz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" livekit-server
+          bash ci-server
           LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" npm test
   source:
     runs-on: ubuntu-24.04
@@ -102,6 +100,9 @@ jobs:
           node --test tools/home-runtime/peer-group-size.test.cjs
           node --test tools/home-runtime/peer-host-review.test.cjs tools/home-runtime/peer-host-probe.test.cjs
           node --test tools/home-runtime/peer-meeting-setup.test.cjs
+          bash tools/home-runtime/family-room/ci-server
+          LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" node --jitless --test tools/home-runtime/visit-forwarder.test.cjs
+          CG_TEST_VISIT_FORWARDER="$RUNNER_TEMP/livekit-server" node --test --test-name-pattern 'three personal Homes' tools/home-runtime/peer-contacts.test.cjs
           npm run --silent parity -- check --feature garden-visits --target web --level ui --strict
           export CG_TV_VISIT="$RUNNER_TEMP/visit-tv"
           node tools/home-runtime/build-visit.mjs "$RUNNER_TEMP/kit/src" "$CG_TV_VISIT"

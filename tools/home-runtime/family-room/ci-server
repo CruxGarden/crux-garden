@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Test runner only. Keep the executable outside the source kit and installers.
+set -euo pipefail
+: "${RUNNER_TEMP:?Set the isolated CI temporary directory}"
+curl -fsSL --retry 2 --max-time 90 https://github.com/livekit/livekit/releases/download/v1.14.1/livekit_1.14.1_linux_amd64.tar.gz -o "$RUNNER_TEMP/server.tgz"
+echo "29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54  $RUNNER_TEMP/server.tgz" | sha256sum --check
+tar -xzf "$RUNNER_TEMP/server.tgz" -C "$RUNNER_TEMP" livekit-server

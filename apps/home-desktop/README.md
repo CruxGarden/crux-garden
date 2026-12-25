@@ -227,6 +227,16 @@ The test ends when a call starts or the two-minute host check expires. It never 
 
 The test uses generated data. It never shares a file, turns on a camera or microphone, or starts hosting a call. The original two-minute limit still applies.
 
+### Check local service
+
+This optional check is for the person who volunteered to host. You can skip it and use the regular group call.
+
+1. After **Upload check passed**, choose **Check local service** on the volunteer’s computer.
+2. Choose **Allow local check** to let Home briefly run LiveKit on this computer. **Cancel local check** stops the check. The other callers cannot join the test or see your result.
+3. **Local service check passed** means Home created and removed an empty room, then stopped LiveKit. This tests only your computer. It leaves the call route, microphone and camera unchanged.
+
+If Home says LiveKit isn’t set up, the check is unavailable. LiveKit Server is a separate optional installation. For development, the owner can set `CRUX_HOME_LIVEKIT_SERVER` to the absolute path of a trusted [LiveKit Server 1.14.1 executable](https://github.com/livekit/livekit/releases/tag/v1.14.1) before launching personal Home. Leave the server stopped. Remove the setting and restart Home to disable the check. No router changes are required.
+
 ### Control a group call from a Crux Garden TV
 
 Use this when the TV runs Crux Garden OS on the same private network. Sound and video start on your computer. For group pictures on an extended display, use the [connected TV window](#group-calls-on-a-connected-tv).

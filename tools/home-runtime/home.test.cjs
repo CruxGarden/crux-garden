@@ -387,6 +387,36 @@ test('only the local Files editor can check a draft against its live Note or fol
   );
 });
 
+test('only the personal owner can approve a check of the configured local service', async (t) => {
+  const { url, headers } = await session(t);
+  const endpoint = url.origin + '/api/visit-forwarder';
+  const post = (body, changes = {}, suffix = '') =>
+    fetch(endpoint + suffix, {
+      method: 'POST', headers: { ...headers, ...changes }, body: JSON.stringify(body),
+    });
+  const read = { op: 'status' };
+  const check = { op: 'check', approved: true };
+  assert.equal((await post(check, { Authorization: 'Bearer viewer' })).status, 401);
+  assert.equal((await post(check, { Origin: 'http://other.invalid' })).status, 403);
+  assert.equal((await fetch(endpoint, { headers })).status, 405);
+  assert.equal((await post(check, {}, '?approved=true')).status, 400);
+  for (const body of [{ op: 'check' }, { op: 'check', approved: 1 },
+    { op: 'check', approved: false }, { ...read, approved: true },
+    { ...check, binary: process.execPath }, { ...check, address: 'http://other.invalid' },
+    { ...check, room: 'someone' }, { op: 'start' }]) {
+    assert.equal((await post(body)).status, 400);
+  }
+  assert.deepEqual(await (await post(read)).json(), { configured: false });
+  assert.deepEqual(await (await post(check)).json(), { passed: false });
+  const personal = await session(t, { forwarderBinary: process.execPath });
+  // Only query status. Configuring an executable must never run it.
+  const status = await fetch(personal.url.origin + '/api/visit-forwarder', {
+    method: 'POST', headers: personal.headers, body: JSON.stringify(read),
+  });
+  assert.equal(status.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await status.json(), { configured: true });
+});
+
 test('the shared TV session cannot inherit private Visit or mint a display link', async (t) => {
   if (process.platform === 'win32') return t.skip('Linux TV profile');
   const root = fs.mkdtempSync(join(tmpdir(), 'tv-visit-'));
@@ -405,6 +435,8 @@ test('the shared TV session cannot inherit private Visit or mint a display link'
   assert.equal((await fetch(url.origin + '/api/files', { headers })).status, 200);
   for (const [path, input] of [
     ['/api/visit-contacts', { op: 'list' }],
+    ['/api/visit-forwarder', { op: 'status' }],
+    ['/api/visit-forwarder', { op: 'check', approved: true }],
     ['/api/visit-contacts', { op: 'tvLink', action:'hosts' }],
     ['/api/visit-contacts', { op: 'tvVisit', waitId:'d'.repeat(32), id:'e'.repeat(32) }],
     ['/api/visit-contacts', { op: 'tvRequest', action:'start', id:'d'.repeat(32) }],
@@ -2930,6 +2962,8 @@ test('a Files manager on a paired phone cannot control even one call invitation'
   });
   const { token } = await call('/api/pair', code, {});
   assert.ok(token);
+  for (const body of [{ op: 'status' }, { op: 'check', approved: true }])
+    assert.equal((await call('/api/visit-forwarder', token, body)).status, 403);
   for (const op of ['tvLink','tvControl','tvRequest','tvVisit','tvPlayback'])
     assert.equal((await call('/api/visit-contacts', token, {op, action:'hosts'})).status,403);
   for (const action of ['start', 'incomingBoth', 'confirmVideo']) {

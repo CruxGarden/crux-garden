@@ -8,7 +8,7 @@ const {
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { join } = require('node:path');
+const { isAbsolute, join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { startHome } = require(process.env.HOME_RUNTIME + '/home.cjs');
 
@@ -2906,12 +2906,18 @@ test(
       await Promise.all(browsers.map(closeVisitBrowser));
     });
     const start = setup(t);
+    const forwarderBinary = process.env.CG_TEST_VISIT_FORWARDER;
+    if (forwarderBinary) assert.ok(isAbsolute(forwarderBinary));
+    const forwarderPosts = [];
     const homes = await Promise.all(
       ['ash', 'oak', 'elm'].map((id) =>
-        start(id, id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
-          loopbackPairing: true,
-          offerDisplay: () => assert.fail('Unexpected personal display grant'),
-        } : {}),
+        start(id, {
+          ...(forwarderBinary && { forwarderBinary }),
+          ...(id === 'elm' && !process.env.CG_SPLIT_VISIT ? {
+            loopbackPairing: true,
+            offerDisplay: () => assert.fail('Unexpected personal display grant'),
+          } : {}),
+        }),
       ),
     );
     const [host, ...others] = homes;
@@ -2953,7 +2959,12 @@ test(
         await limitRequests(p, new URL(home.url).origin, split, errors);
         p.on('pageerror', (e) => errors.push(e.name));
         p.on('request', (r) => {
-          if (new URL(r.url()).pathname !== '/api/visit-contacts') return;
+          const path = new URL(r.url()).pathname;
+          if (path === '/api/visit-forwarder') {
+            forwarderPosts.push([i, r.method(), r.postDataJSON()]);
+            return;
+          }
+          if (path !== '/api/visit-contacts') return;
           const body = r.postDataJSON();
           if (body.op === 'collectReview') active = body.review;
           if (guestFiles && i > 0 && (body.op === 'reviewExchange' ||
@@ -3425,6 +3436,10 @@ test(
       await click(a, allowUpload);
       await click(c, allowUpload);
       assert.equal(await attemptCount(), chatConnections);
+      assert.deepEqual(forwarderPosts, []);
+      const localCheck = 'Check local service';
+      const localPassed = 'Local service check passed';
+      for (const p of pages) assert.equal(await button(p, localCheck).count(), 0);
       if (relay) {
         await click(b, 'Decline upload check');
         for (const p of pages)
@@ -3432,16 +3447,53 @@ test(
             .waitFor({ timeout: 6000 });
       } else {
         await approveProbe(b, allowUpload, 'Upload check passed', 3_900_000);
+        // All three Homes use the same configuration. Only the volunteer
+        // can check this computer, with a new decision after the upload.
+        const status = [1, 'POST', { op: 'status' }];
+        if (forwarderBinary) {
+          await click(b, localCheck);
+          await hosts(b).getByText(/LiveKit briefly on this computer only/).waitFor({ timeout: 6000 });
+          for (const p of [a, c])
+            assert.equal(await button(p, 'Allow local check').count(), 0);
+          await click(b, 'Cancel local check');
+          await click(b, localCheck);
+          await button(b, 'Allow local check').waitFor({ timeout: 6000 });
+          assert.deepEqual(forwarderPosts, [status]);
+          await click(b, 'Allow local check');
+          await b.getByText(localPassed, { exact: true }).waitFor({ timeout: 15000 });
+          assert.deepEqual(forwarderPosts, [
+            status, [1, 'POST', { op: 'check', approved: true }],
+          ]);
+        } else {
+          await b.getByText(/LiveKit isn’t set up on this Home/).waitFor({ timeout: 6000 });
+          assert.equal(await button(b, localCheck).count(), 0);
+          assert.deepEqual(forwarderPosts, [status]);
+        }
+        for (const p of [a, c]) {
+          assert.equal(await button(p, localCheck).count(), 0);
+          assert.equal(await p.getByText(localPassed).count(), 0);
+          assert.equal(await p.getByText(/LiveKit isn’t set up on this Home/).count(), 0);
+        }
       }
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
+      if (relay) assert.deepEqual(forwarderPosts, []);
+      else if (forwarderBinary)
+        t.diagnostic('VISIT_LOCAL_FORWARDER ' + JSON.stringify({
+          homes: pages.length, host: 1, devices: requests, checks: 1, passed: true,
+        }));
       t.diagnostic('VISIT_HOST_PROBE ' + JSON.stringify({
         homes: pages.length, host: 1, devices: requests, passed: true,
       }));
-      if (!relay)
+      if (!relay) {
+        assert.equal(forwarderPosts.length, forwarderBinary ? 2 : 1);
+        t.diagnostic('VISIT_SERVICE_PRIVACY ' + JSON.stringify({
+          homes: pages.length, host: 1, devices: requests, automaticStarts: 0, private: true,
+        }));
         t.diagnostic('VISIT_HOST_UPLOAD ' + JSON.stringify({
           homes: pages.length, host: 1, devices: requests, passed: true,
         }));
+      }
     }
     await planHosts('audio');
     await volunteer(b, '1');

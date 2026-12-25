@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { ready } from './host-ready.cjs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -20,7 +21,11 @@ async function portFor(socket) {
   return port;
 }
 
-export async function startHost({ binary = process.env.LIVEKIT_SERVER } = {}) {
+export async function startHost({
+  binary = process.env.LIVEKIT_SERVER,
+  signal,
+} = {}) {
+  signal?.throwIfAborted();
   if (!binary || !isAbsolute(binary)) {
     throw new Error(
       'Set LIVEKIT_SERVER to the absolute path of livekit-server.',
@@ -55,8 +60,10 @@ export async function startHost({ binary = process.env.LIVEKIT_SERVER } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'cg-room-'));
   const file = join(dir, 'server.yaml');
   const address = loopback + ':' + port;
+  let stopChild;
   try {
     await writeFile(file, JSON.stringify(config), { mode: 0o600 });
+    signal?.throwIfAborted();
     const child = spawn(binary, ['--config', file], {
       env: {},
       stdio: 'ignore',
@@ -83,14 +90,16 @@ export async function startHost({ binary = process.env.LIVEKIT_SERVER } = {}) {
       clearTimeout(limit);
     }
 
+    stopChild = stop;
     const deadline = performance.now() + 8000;
-    while (!exited && performance.now() < deadline) {
+    while (!signal?.aborted && !exited && performance.now() < deadline) {
       try {
-        const response = await fetch('http://' + address, {
-          redirect: 'error',
-          signal: AbortSignal.timeout(300),
-        });
-        if (response.ok && (await response.text()) === 'OK' && !exited) {
+        const timeout = AbortSignal.timeout(300);
+        const online = await ready(
+          address,
+          signal ? AbortSignal.any([signal, timeout]) : timeout,
+        );
+        if (online && !exited && !signal?.aborted) {
           return {
             url: 'ws://' + address,
             apiKey,
@@ -104,13 +113,19 @@ export async function startHost({ binary = process.env.LIVEKIT_SERVER } = {}) {
       } catch {
         // Not listening yet.
       }
-      await delay(40);
+      if (!signal?.aborted) await delay(40);
     }
     await stop();
     throw new Error(
       'The local LiveKit host did not start. Check the executable and version.',
     );
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    try {
+      await rm(dir, { recursive: true, force: true });
+    } catch (error) {
+      // A failed startup must never leave a server behind.
+      await stopChild?.();
+      throw error;
+    }
   }
 }

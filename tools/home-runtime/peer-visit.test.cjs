@@ -28,7 +28,10 @@ test('Parity preserves the visit failure category and omits private data', (t) =
       t.diagnostic('CONTACT_STATE meet 7 route/1/stable/failed/failed unavailable');
       t.diagnostic('VISIT_CLOSE Enter closed input secret');
       t.diagnostic('VISIT_CLOSE Enter open timeout');
-      throw Error('replysecret 1234 5678');
+      const error = Error('replysecret 1234 5678');
+      error.name = 'TimeoutError';
+      error.stack = 'TimeoutError: replysecret\\n    at async /private/peer-contacts.test.cjs:42:19';
+      throw error;
     });`,
   );
   const result = require('node:child_process').spawnSync(
@@ -43,11 +46,12 @@ test('Parity preserves the visit failure category and omits private data', (t) =
         feature: 'garden-visits',
         level: 'ui',
         target: 'web',
-        tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload'],
+        tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local'],
       }),
     },
   );
   assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes('TimeoutError peer-contacts.test.cjs:42:19'));
   assert.ok(result.stderr.includes(states.join(' ') + ' invalid'));
   assert.ok(result.stderr.includes('meet 7 route/1/stable/failed/failed unavailable'));
   assert.ok(result.stderr.includes('Enter open timeout'));

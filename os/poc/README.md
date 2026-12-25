@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+On a configured personal computer, follow [Check local service](../../apps/home-desktop/README.md#check-local-service). Cancel once, then approve on that computer. Confirm that no availability message, approval prompt, room or result appears on the TV. Verify the TV can still join the normal call through its existing controls.
+
 After the short connection test passes, try [Check upload](../../apps/home-desktop/README.md#check-upload) on the personal computers. Decline on the volunteer’s computer. The chat should remain usable. Repeat with fresh approval from everyone. Keep the private details off the TV and confirm that neither attempt starts a call, camera or microphone.
 
 For the optional [connection test](../../apps/home-desktop/README.md#test-a-possible-host), keep the volunteer name, route and approvals on the private computers. First decline, then try again with everyone’s approval. Neither attempt should open TV playback, the camera or microphone. Start the actual call separately.
