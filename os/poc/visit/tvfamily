@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Local TV owner setup. The shared Home session never runs this command."""
+import json
 import os
 import pwd
 import select
@@ -92,7 +93,7 @@ def meeting_confirmation(lines, previous, proposed):
         if old:
             lines.append('Replacing this group ends trust in its previous members on this TV.')
         lines.extend(['Trust all three TVs in this group. All three can see and hear one another during video calls.',
-                      'Group calls use direct connections only. No private pair, address lookup or relay.',
+                      'Direct is the default. All three TVs must choose the same route for each visit.',
                       'Install a different numbered file on each TV. Anyone with a copy can act as that TV.'])
         return 'REPLACE GROUP' if old else 'GROUP'
     if new == 'pair':
@@ -132,10 +133,9 @@ def review(choice, data, tty):
                     print('Set up the family server first.')
                     return
                 current, label = parse_profile('meeting', meeting)
-                if meeting_mode(current) == 'group':
-                    print('A three-TV group uses direct connections only. No relay pass was installed.')
-                    return
                 lines.append('Family server: ' + label)
+                if meeting_mode(current) == 'group':
+                    lines.append('Install a separate pass for each TV. Direct stays the default.')
             lines.extend(['New: ' + summary,
                           'Check the address with your family. Anyone at this TV can use this setup.',
                           'The server sees connection details.'])
@@ -149,6 +149,8 @@ def review(choice, data, tty):
             return
         word = action.upper()
         if kind == 'meeting':
+            if proposed and 'discovery' in json.loads(proposed):
+                lines.append('Choosing Address lookup contacts the listed STUN service. It sees your public address.')
             word = meeting_confirmation(lines, previous, proposed)
             if word is None:
                 return

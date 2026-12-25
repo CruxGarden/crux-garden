@@ -1,7 +1,8 @@
-// A planned, direct visit between three owner-provisioned TVs. No browser
+// A planned visit between three owner-provisioned TVs. No browser
 // contact store or household API. Native code verifies each exchange.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { GardenPeer, type VisitEvent } from './gardenPeer';
+import { RoutePicker, takeRelay, type Family, type Route } from './TvRoute';
 import { Playback } from './PeerCall';
 
 type Display = { seat: number; stream: MediaStream };
@@ -30,7 +31,7 @@ type Post = (
 
 function room(
   seat: number,
-  family: string,
+  selected: Family,
   post: Post,
   change: (phase: View, reason?: string) => void,
   play: (tiles: Display[]) => void,
@@ -39,11 +40,12 @@ function room(
   const { signal } = control;
   const members: Member[] = [];
   const nonce = crypto.randomUUID();
+  const relay = takeRelay(selected.relay);
   let session = '',
     mode: Mode | undefined,
     local: MediaStream | undefined;
   let state: View = 'connecting';
-  let timer = window.setTimeout(
+  const timer = window.setTimeout(
     () => leave('The three TVs didn’t meet in time. Start again together.'),
     120000,
   );
@@ -64,6 +66,14 @@ function room(
     change('ended', reason);
   }
   function fail() {
+    if (state === 'connecting' && selected.relay)
+      return leave(
+        'Couldn’t reach all three TVs. Check that everyone chose the same family relay and has a valid pass.',
+      );
+    if (state === 'connecting')
+      return leave(
+        'Couldn’t connect all three TVs. Check that everyone chose the same connection and start again together.',
+      );
     leave();
   }
   function phase(next: View) {
@@ -132,7 +142,7 @@ function room(
     let receipt: Promise<void> | undefined;
     async function verified(action: string, code?: string) {
       const result = await post(
-        { action, other, ...(action !== 'group-reply' && { family }), code },
+        { action, other, ...(action !== 'group-reply' && selected), code },
         signal,
       );
       if (signal.aborted || result.verifiedPair !== true) throw Error();
@@ -170,12 +180,14 @@ function room(
     }
     const peer = new GardenPeer(
       (e) => void update(e).catch(fail),
-      undefined,
+      relay,
       (notice) => {
         if (notice) fail();
       },
       undefined,
-      true,
+      !relay,
+      selected.discovery,
+      !!relay,
     );
     const member = { seat: other, peer };
     members.push(member);
@@ -289,13 +301,14 @@ function room(
 
 export function TvGroup({
   seat,
-  family,
   post,
-}: {
+  ...options
+}: Family & {
   seat: number;
-  family: string;
   post: Post;
 }) {
+  const { family, relay, discovery } = options;
+  const [route, choose] = useState<Route>('direct');
   const [phase, setPhase] = useState<View>('review');
   const [reason, setReason] = useState('');
   const [tiles, play] = useState<Display[]>([]);
@@ -306,16 +319,31 @@ export function TvGroup({
   function start() {
     if (call.current || document.hidden) return;
     setPhase('connecting');
-    call.current = room(
-      seat,
-      family,
-      post,
-      (next, message) => {
-        setPhase(next);
-        setReason(message || '');
-      },
-      play,
-    );
+    try {
+      if ((route === 'lookup' && !discovery) || (route === 'relay' && !relay))
+        throw Error();
+      call.current = room(
+        seat,
+        {
+          family,
+          ...(route === 'lookup' && { discovery }),
+          ...(route === 'relay' && { relay }),
+        },
+        post,
+        (next, message) => {
+          setPhase(next);
+          setReason(message || '');
+        },
+        play,
+      );
+    } catch {
+      setPhase('ended');
+      setReason(
+        route === 'relay'
+          ? 'The family relay pass is missing or expired. Ask the owner for a new pass.'
+          : 'Couldn’t use this connection. Check your setup and start a new visit.',
+      );
+    }
   }
   useLayoutEffect(() => () => call.current?.close(), []);
   useLayoutEffect(() => {
@@ -335,13 +363,29 @@ export function TvGroup({
       {phase === 'review' && (
         <>
           <p>
-            Meet all three TVs in your group through <bdi>{family}</bdi>. The
-            server sees your address. Calls go directly between the TVs.
+            <bdi>{family}</bdi> introduces the three TVs and sees your address.
+          </p>
+          {(discovery || relay) && (
+            <RoutePicker options={options} route={route} choose={choose} />
+          )}
+          <p role="status">
+            {route === 'relay' ? (
+              <>
+                Encrypted calls go through <bdi>{relay}</bdi>, which sees your
+                address.
+              </>
+            ) : route === 'lookup' ? (
+              <>
+                Ask <bdi>{discovery}</bdi> for your public address to try a
+                direct call.
+              </>
+            ) : (
+              'Calls go directly between the TVs.'
+            )}
           </p>
           <p>
-            Choose Start together on all three screens. Your microphone and
-            camera stay off until you allow them. Leaving ends the call for
-            everyone.
+            Choose the same connection on all three TVs. Leaving ends the call
+            for everyone.
           </p>
           <button onClick={start}>Start together</button>
         </>
@@ -350,8 +394,12 @@ export function TvGroup({
       {phase === 'choose' && (
         <>
           <p>
-            All three TVs verified. Anyone on the other two TVs can hear you and
-            see any video you share.
+            All three TVs verified.{' '}
+            {route === 'relay'
+              ? 'Using the family relay.'
+              : 'Connected directly.'}{' '}
+            Anyone on the other two TVs can hear you and see any video you
+            share.
           </p>
           <button onClick={() => call.current?.choose('audio')}>
             Audio only

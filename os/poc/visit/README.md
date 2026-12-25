@@ -18,7 +18,7 @@ This is optional operator setup. An unconfigured TV contacts no introduction ser
    node tools/home-runtime/visit-meeting.cjs --create /private/path/family.json https://meet.example.org
    ```
 
-2. Optionally add a `discovery` field to the original JSON before creating the TV files. Use the same host, for example `"discovery": "stun:meet.example.org:3478"`. This requires a working STUN service.
+2. To offer **Address lookup**, append `stun:meet.example.org:3478` to the **--create** command above when creating the server file. Use the same host as your family server. This requires a working STUN service. Leave it out for a server without lookup.
 3. For calls without a separate phone check, [make the two TV files](#pair-two-tvs) below. For manual comparison on every visit, use the original file on each TV instead.
 4. Transfer only the original server file to the family server. Keep it private (0600 in a 0700 directory). Start the service from a checkout on that server.
 
@@ -43,7 +43,7 @@ Each [native helper](TvPair.h) signs its part of the invitation and connection s
 
 ### Prepare three TVs
 
-For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three-tvs), use a dedicated server file and HTTPS address as described in **Another home**, steps 1, 4 and 5. Omit discovery and relay setup. Each TV must be reachable directly from both others. The server can introduce the TVs but cannot make a blocked network reachable.
+For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three-tvs), use a dedicated server file and HTTPS address as described in **Another home**, steps 1, 4 and 5. If you operate a STUN service, use step 2 when creating that file. For networks that block direct calls, you can offer a family relay using step 6. Both options are off by default. All three TVs must select the same route and service for each visit.
 
 1. On the trusted setup computer, generate a fresh group in a new directory under the private folder.
 
@@ -51,9 +51,9 @@ For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three
    node tools/home-runtime/visit-meeting.cjs --group-tvs /private/path/family.json /private/path/group
    ```
 
-2. Number three separate private USB drives 1, 2 and 3. Use one FAT32 or exFAT partition each. Copy just the file named `family.json` from `group/first`, `group/second` and `group/third` respectively to the top level of the matching drive. Only the original server file goes to the server.
-3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Remove an existing relay pass and two-TV setup first. Check the number and address. Type `GROUP` to accept or `REPLACE GROUP` to replace an existing group. Skip relay setup. Choose **Family call** when you return to Home.
-4. To leave, remove the family server with option 5 and type `LEAVE`. This removes only the local file. Anyone with a copy can act as that TV. If a file is lost or a household changes, replace the server token, restart the service and provision all three TVs again.
+2. Number three separate private USB drives 1, 2 and 3. Use one FAT32 or exFAT partition each. Copy just the file named `family.json` from `group/first`, `group/second` and `group/third` respectively to the top level of the matching drive. Keep the three TV identity files off the server. If using a relay, issue three separate passes and put the matching `relay.json` on each drive.
+3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Remove an existing relay pass and two-TV setup first. Check the number and address. Type `GROUP` to accept or `REPLACE GROUP` to replace an existing group. If using a relay, reinsert the drive and use option 2 to review the separate pass on each TV. Confirm with `SAVE`. Choose **Family call** when you return to Home. Each TV needs two outgoing streams. Expiration or revocation of one pass during a relayed call can end the entire visit.
+4. To leave, remove any relay pass with option 4, then remove the family server with option 5 and type `LEAVE`. This removes only the local file. Anyone with a copy can act as that TV. If a file is lost or a household changes, replace the server token, restart the service and provision all three TVs again.
 
 The group has no incoming rings or private invitations between homes. Local code entry remains separate. All three households must take part.
 
@@ -92,7 +92,10 @@ export CG_TV_CALL_EXCHANGE=/tmp/visit-build/check-exchange
 node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs tools/home-runtime/peer-tv-group.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
 python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group-relay /tmp/visit-build/check-tv-pair "$work/assets"
 ```
+
+The last two commands launch three simulated TV windows with independent permissions and remote input. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.
 
 ## Synthetic Fedora probe
 

@@ -103,6 +103,33 @@ function privateParent(file) {
     throw Error();
 }
 
+function tvHostname(origin) {
+  const { hostname, port } = new URL(origin);
+  if (
+    hostname.length > 253 ||
+    port === '0' ||
+    hostname
+      .split('.')
+      .some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+  )
+    throw Error();
+  return hostname;
+}
+
+// The owner's explicit lookup option can only name the same server. The
+// profile advertises this address, it never selects a route for a visit.
+function checkDiscovery(origin, address) {
+  const hostname = tvHostname(origin);
+  const port = Number(String(address).split(':').at(-1));
+  if (
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    address !== 'stun:' + hostname + ':' + port
+  )
+    throw Error();
+}
+
 function serverFile(file) {
   const {
     withInput,
@@ -139,17 +166,8 @@ function serverFile(file) {
         !config.origin.startsWith('https://')
       )
         throw Error();
-      const { hostname } = new URL(config.origin);
-      if (Object.hasOwn(config, 'discovery')) {
-        const port = Number(String(config.discovery).split(':').at(-1));
-        if (
-          !Number.isInteger(port) ||
-          port < 1 ||
-          port > 65535 ||
-          config.discovery !== 'stun:' + hostname + ':' + port
-        )
-          throw Error();
-      }
+      if (Object.hasOwn(config, 'discovery'))
+        checkDiscovery(config.origin, config.discovery);
       return config;
     },
     4096,
@@ -168,19 +186,10 @@ function identity() {
 function provisionTVs(config, output, group) {
   // POSIX modes are required to keep these files private. The target must
   // be new, even if a previous pair used the same name or creation failed.
-  if (process.platform === 'win32' || (group && config.discovery))
-    throw Error();
+  if (process.platform === 'win32') throw Error();
   privateParent(output);
-  const { hostname, port } = new URL(config.origin);
-  if (
-    hostname.length > 253 ||
-    port === '0' ||
-    hostname
-      .split('.')
-      .some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) ||
-    config.origin.includes(config.token.toLowerCase())
-  )
-    throw Error();
+  tvHostname(config.origin);
+  if (config.origin.includes(config.token.toLowerCase())) throw Error();
   const names = group ? ['first', 'second', 'third'] : ['first', 'second'];
   const identities = names.map(identity);
   // Array order fixes TV numbers. Every private file has the same roster,
@@ -212,11 +221,16 @@ function configureMeeting(args) {
   } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
   const [command, file, value] = args;
   privateParent(file);
-  if (command === '--create' && args.length === 3) {
+  if (command === '--create' && (args.length === 3 || args.length === 4)) {
     const token = randomBytes(32).toString('hex');
     if (!createMeeting(value, token) || !value.startsWith('https://'))
       throw Error();
-    fs.writeFileSync(file, JSON.stringify({ origin: value, token }), {
+    const config = { origin: value, token };
+    if (args.length === 4) {
+      checkDiscovery(value, args[3]);
+      config.discovery = args[3];
+    }
+    fs.writeFileSync(file, JSON.stringify(config), {
       mode: 0o600,
       flag: 'wx',
       flush: true,
@@ -250,8 +264,8 @@ if (require.main === module) {
   } catch {
     console.error(
       process.argv[2] === '--group-tvs'
-        ? 'Use --group-tvs /private/path/family.json /private/path/group with a private server file without discovery and a new directory under a private folder.'
-        : 'Use --create /private/path/family.json https://your-server, --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
+        ? 'Use --group-tvs /private/path/family.json /private/path/group with a private server file and a new directory under a private folder.'
+        : 'Use --create /private/path/family.json https://your-server [stun:your-server:3478], --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
     );
     process.exitCode = 1;
   }

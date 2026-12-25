@@ -51,14 +51,13 @@ def _meeting(profile):
     # Mirror tvMeetingOptions. Neither Qt nor the owner may see a different
     # host through URL normalization, integer addresses or shorthand IPv4.
     fields = {'origin', 'token'}
+    if 'discovery' in profile:
+        fields.add('discovery')
     group = 'groupKeys' in profile
     if group:
         fields.update(('signingKey', 'groupKeys'))
-    else:
-        if 'discovery' in profile:
-            fields.add('discovery')
-        if 'signingKey' in profile or 'peerKey' in profile:
-            fields.update(('signingKey', 'peerKey'))
+    elif 'signingKey' in profile or 'peerKey' in profile:
+        fields.update(('signingKey', 'peerKey'))
     _require(profile.keys() == fields)
     _require(re.fullmatch(r'[a-zA-Z0-9_-]{43,128}', profile['token']))
     match = _ORIGIN.fullmatch(profile['origin'])

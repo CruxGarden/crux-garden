@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GardenPeer, type VisitEvent } from './gardenPeer';
+import { RoutePicker, takeRelay, type Family, type Route } from './TvRoute';
 import { TvGroup } from './TvGroup';
 import { PeerCall } from './PeerCall';
 import { Plasma, lightingAt, surfaceStyle } from './Plasma';
@@ -10,7 +11,6 @@ import './home.css';
 import './tv-call.css';
 
 type Place = { address: string; port: number };
-type Family = { family: string; discovery?: string; relay?: string };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
   paired?: true;
@@ -239,29 +239,7 @@ function connect(
       rang = true;
       show({ state: 'invited' });
     }
-    const address = meeting?.server.relay;
-    let relay: RTCIceServer | undefined;
-    if (address) {
-      // Qt intercepts this prompt inside the trusted call window. No grant
-      // passes through the local HTTP listener or either meeting request.
-      const pass = JSON.parse(
-        window.prompt('TV family relay', address) || 'null',
-      );
-      if (
-        !pass ||
-        pass.format !== 'crux-family-relay-1' ||
-        pass.address !== address ||
-        !(pass.expires > Date.now() / 1000) ||
-        !pass.user ||
-        !pass.credential
-      )
-        throw Error();
-      relay = {
-        urls: address,
-        username: pass.user,
-        credential: pass.credential,
-      };
-    }
+    const relay = takeRelay(meeting?.server.relay);
     peer = new GardenPeer(
       (e) => void update(e).catch(fail),
       relay,
@@ -456,8 +434,8 @@ function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
-  const [groupProfile, setGroup] = useState<{ family: string; seat: number }>();
-  const [route, choose] = useState<'direct' | 'lookup' | 'relay'>('direct');
+  const [groupProfile, setGroup] = useState<Family & { seat: number }>();
+  const [route, choose] = useState<Route>('direct');
   const [notice, report] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const session = useRef<ReturnType<typeof connect> | null>(null);
@@ -478,11 +456,15 @@ function TVCall() {
           if (options.groupSeat !== undefined) {
             if (
               [0, 1, 2].includes(options.groupSeat) &&
-              Object.keys(options).every(
-                (k) => k === 'family' || k === 'groupSeat',
-              )
+              Object.keys(options).every((k) =>
+                ['family', 'groupSeat', 'discovery', 'relay'].includes(k),
+              ) &&
+              (discovery === undefined ||
+                (typeof discovery === 'string' && discovery.length > 0)) &&
+              (relay === undefined ||
+                (typeof relay === 'string' && relay.length > 0))
             )
-              setGroup({ family, seat: options.groupSeat });
+              setGroup({ family, discovery, relay, seat: options.groupSeat });
             return show({ state: 'start' });
           }
           if (options.paired !== undefined && options.paired !== true)
@@ -667,30 +649,7 @@ function TVCall() {
               <bdi>{options.family}</bdi> exchanges invitations and sees network
               addresses.
             </p>
-            <div className="tv-routes" role="group" aria-label="Connection">
-              <button
-                aria-pressed={route === 'direct'}
-                onClick={() => choose('direct')}
-              >
-                Direct
-              </button>
-              {options.discovery && (
-                <button
-                  aria-pressed={route === 'lookup'}
-                  onClick={() => choose('lookup')}
-                >
-                  Address lookup
-                </button>
-              )}
-              {options.relay && (
-                <button
-                  aria-pressed={route === 'relay'}
-                  onClick={() => choose('relay')}
-                >
-                  Family relay
-                </button>
-              )}
-            </div>
+            <RoutePicker options={options} route={route} choose={choose} />
             <p>
               {route === 'relay' ? (
                 <>

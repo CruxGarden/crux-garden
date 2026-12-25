@@ -1,4 +1,4 @@
-"""Offscreen simulated TVs. Run check_pair.py [--group] /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay] /path/to/check-tv-pair /path/to/tv-call."""
 import contextlib
 import json
 import os
@@ -127,7 +127,31 @@ def run(a, b):
     b.back()
 
 
-def run_group(binary, assets, cleanup):
+def group_passes(cleanup):
+    # Private fixtures only. Give each TV a separate short-lived grant
+    # from the same generator used by the family relay CLI.
+    folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+    grants = folder / 'grants'
+    grants.mkdir(mode=0o700)
+    server = cleanup.enter_context(subprocess.Popen([
+        os.environ['CG_TV_RELAY_BIN'], '--listen', '127.0.0.1:0', '--grants', str(grants)
+    ], stdout=subprocess.PIPE, text=True))
+    cleanup.callback(server.terminate)
+    address = server.stdout.readline().strip()
+    if not re.fullmatch(r'ready 127\.0\.0\.1:[0-9]+', address):
+        raise RuntimeError('Expected a disposable loopback relay')
+    relay = 'turn:' + address.split()[1] + '?transport=tcp'
+    command = Path(__file__).resolve().parents[3] / 'tools/home-runtime/family-pass.cjs'
+    result = []
+    for index in range(3):
+        path = folder / f'grant-{index}.json'
+        subprocess.run(['node', command, 'issue-short', grants, relay, path],
+                       stdout=subprocess.DEVNULL, check=True, timeout=8)
+        result.append(dict(CG_TV_TEST_RELAY_ADDRESS=relay, CG_TV_TEST_GROUP_PASS=path.read_text()))
+    return result
+
+
+def run_group(binary, assets, cleanup, use_relay):
     # Supply the real introduction server with an ephemeral token. Only
     # synthetic TVs ever receive these in-memory test keys.
     server = cleanup.enter_context(subprocess.Popen(['node', '-e', """
@@ -147,18 +171,26 @@ def run_group(binary, assets, cleanup):
     """], cwd=Path(__file__).resolve().parents[3], stdout=subprocess.PIPE, text=True))
     cleanup.callback(server.terminate)
     config = json.loads(server.stdout.readline())
+    passes = group_passes(cleanup) if use_relay else None
     tvs = []
     for i, seat in enumerate(config['seats']):
         group = dict(CG_TV_TEST_GROUP_PORT=config['port'], CG_TV_TEST_SIGNING_KEY=seat,
                      CG_TV_TEST_GROUP_KEYS=config['roster'], CG_TV_TEST_MEETING_TOKEN=config['token'])
+        if passes:
+            group.update(passes[i])
         tv = cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group)))
         tvs.append(tv)
         tv.press('Family call')
         tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
+        if use_relay:
+            tv.press('Family relay')
+            tv.wait(lambda d: 'Encrypted calls go through' in d['text'], 'family relay review')
     for tv in reversed(tvs):
         tv.press('Start together')
     for tv in tvs:
         tv.wait(lambda d: 'Audio only' in d['buttons'], 'group verification')
+        if tv.state['relayOnly'] != use_relay:
+            raise RuntimeError('Unexpected group connection policy')
         if tv.review or tv.approvals or tv.state['captures']:
             raise RuntimeError('Premature capture')
     a, b, c = tvs
@@ -187,7 +219,8 @@ def run_group(binary, assets, cleanup):
 
 
 if __name__ == '__main__':
-    group_test = sys.argv[1:2] == ['--group']
+    use_relay = sys.argv[1:2] == ['--group-relay']
+    group_test = use_relay or sys.argv[1:2] == ['--group']
     if group_test:
         sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
@@ -200,8 +233,9 @@ if __name__ == '__main__':
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if group_test:
-            run_group(binary, assets, cleanup)
-            print('PASS: three TV windows, direct verification, separate approvals, playback, mute, camera and Back')
+            run_group(binary, assets, cleanup, use_relay)
+            print('PASS: three TV windows,', 'relay' if use_relay else 'direct',
+                  'verification, separate approvals, playback, mute, camera and Back')
             sys.exit(0)
         a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
         a.wait(lambda d: bool(d.get('buttons')), 'first TV startup')

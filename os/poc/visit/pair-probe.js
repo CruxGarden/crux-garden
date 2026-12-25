@@ -13,7 +13,7 @@
     const response = await exchange(url, { ...options, body: JSON.stringify(request) });
     if (!response.ok) return response;
     const data = await response.json();
-    if (request.action === 'options') {
+    if (request.action === 'options' && data.groupSeat === undefined) {
       // Home can approve Answer before this window exists. Exercise Qt's
       // native dialog on startup without a click or a real relay pass.
       const address = 'turns:relay.example:5349';
@@ -23,6 +23,14 @@
     }
     if (data.address === '127.0.0.1') data.address = '192.168.1.20';
     return new Response(JSON.stringify(data));
+  };
+  const peers = [];
+  const Peer = window.RTCPeerConnection;
+  window.RTCPeerConnection = class extends Peer {
+    constructor(options) {
+      super(options);
+      peers.push(this);
+    }
   };
   const tracks = [];
   let captures = 0;
@@ -44,6 +52,7 @@
       code: document.querySelector('output.visit-number')?.innerText.replace(' ', ''),
       numbers: document.querySelector('strong.visit-number')?.innerText,
       live: tracks.filter(t => t.readyState === 'live').length,
+      relayOnly: peers.length === 2 && peers.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay'),
       captures,
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),

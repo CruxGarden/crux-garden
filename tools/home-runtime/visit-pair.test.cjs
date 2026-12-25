@@ -172,15 +172,23 @@ test(
   'three TVs get one ordered group and distinct signing keys with no private pair',
   posix,
   (t) => {
-    const { file, pair: group } = fixture(t);
+    const { root, file, pair: group } = fixture(t);
     const original = fs.readFileSync(file, 'utf8');
     const config = JSON.parse(original);
     fs.writeFileSync(
       file,
       JSON.stringify({ ...config, discovery: 'stun:family.example:3478' }),
     );
-    assert.throws(() => configureMeeting(['--group-tvs', file, group]));
-    assert.ok(!fs.existsSync(group));
+    const withLookup = join(root, 'lookup');
+    configureMeeting(['--group-tvs', file, withLookup]);
+    for (const side of ['first', 'second', 'third']) {
+      const member = JSON.parse(
+        fs.readFileSync(join(withLookup, side, 'family.json')),
+      );
+      assert.equal(member.discovery, 'stun:family.example:3478');
+      assert.ok(!('relay' in member));
+      assert.ok(!('peerKey' in member));
+    }
     fs.writeFileSync(file, original);
     const result = invoke(['--group-tvs', file, group]);
     assert.equal(result.status, 0);
@@ -215,5 +223,59 @@ test(
       }
     }
     assert.ok(fs.readFileSync(file, 'utf8') === original);
+  },
+);
+
+test(
+  'owner opts into a same-host lookup without embedding any relay grant',
+  posix,
+  (t) => {
+    const { root } = fixture(t);
+    const path = join(root, 'lookup.json');
+    const base = ['--create', path, 'https://family.example:8443'];
+    for (const address of [
+      '',
+      'turns:family.example:5349',
+      'stun:other.example:3478',
+      'stun:family.example:0001',
+      'stun:family.example:65536',
+      'stun:family.example:0',
+      'stun:user@family.example:3478',
+      'stun:family.example:3478?transport=tcp',
+    ]) {
+      assert.throws(() => configureMeeting([...base, address]));
+      assert.ok(!fs.existsSync(path));
+    }
+    for (const host of ['[::1]', 'invalid_host.example']) {
+      assert.throws(() =>
+        configureMeeting([
+          '--create',
+          path,
+          'https://' + host,
+          'stun:' + host + ':3478',
+        ]),
+      );
+      assert.ok(!fs.existsSync(path));
+    }
+    const result = invoke([...base, 'stun:family.example:3478']);
+    assert.equal(result.status, 0);
+    const config = JSON.parse(fs.readFileSync(path));
+    assert.deepEqual(Object.keys(config).sort(), [
+      'discovery',
+      'origin',
+      'token',
+    ]);
+    assert.ok(!result.output.includes(config.token));
+    assert.equal(config.discovery, 'stun:family.example:3478');
+    for (const extra of [
+      { relay: 'turns:relay.example:5349' },
+      { discovery: 'stun:other.example:3478' },
+    ]) {
+      fs.writeFileSync(path, JSON.stringify({ ...config, ...extra }));
+      assert.throws(() =>
+        configureMeeting(['--group-tvs', path, join(root, 'group')]),
+      );
+      assert.ok(!fs.existsSync(join(root, 'group')));
+    }
   },
 );

@@ -30,7 +30,7 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
         R"(\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z)");
     static const QRegularExpression token(R"(\A[a-zA-Z0-9_-]{43,128}\z)");
     const bool group = config.contains("groupKeys");
-    if (group && (config.contains("discovery") || config.contains("peerKey"))) return {};
+    if (group && config.contains("peerKey")) return {};
     const bool paired = group || config.contains("signingKey") || config.contains("peerKey");
     if (config.size() != 2 + int(config.contains("discovery")) + (paired ? 2 : 0) ||
         !token.match(config.value("token").toString()).hasMatch() ||
@@ -118,7 +118,6 @@ class TvMeeting final : public QObject {
         p.token = config.value("token").toString().toLatin1();
         p.family = options.value("family").toString();
         p.discovery = options.value("discovery").toString();
-        if (p.pair.groupSeat() >= 0) return p;
         const auto pass = tvRelayPass();
         p.relay = pass.value("address").toString();
         // This digest stays local. Each TV has a separate grant, and replacing
@@ -127,6 +126,20 @@ class TvMeeting final : public QObject {
                                                   QCryptographicHash::Sha256);
 #endif
         return p;
+    }
+    Route selectedRoute(const QJsonObject &data) const {
+        if (data.value("family").toString() != profile.family) return Invalid;
+        if (data.contains("relay")) {
+            if (data.contains("discovery") || profile.relay.isEmpty() ||
+                data.value("relay").toString() != profile.relay) return Invalid;
+            return Relay;
+        }
+        if (data.contains("discovery")) {
+            if (profile.discovery.isEmpty() || data.value("discovery").toString() != profile.discovery)
+                return Invalid;
+            return Lookup;
+        }
+        return Direct;
     }
     bool current() const {
         const auto next = load();
@@ -155,7 +168,7 @@ class TvMeeting final : public QObject {
             if (route == Relay && !ringDone) mode += profile.relay.toUtf8() + "/";
             prefix = "crux-tv-auth-1/" + profile.family.toUtf8() + "/";
             if (groupLocked) {
-                if (groupPeer < 0 || route != Direct || ringDone) return done(std::nullopt);
+                if (groupPeer < 0 || ringDone) return done(std::nullopt);
                 prefix = "crux-tv-group-1/" + profile.family.toUtf8() + "/" +
                          profile.pair.groupContext(groupPeer);
             }
@@ -292,9 +305,9 @@ public:
         if (profile.pair.groupSeat() >= 0) {
             groupLocked = true;
             result.insert("groupSeat", profile.pair.groupSeat());
-            return result;
+        } else if (profile.pair.configured()) {
+            result.insert("paired", true);
         }
-        if (profile.pair.configured()) result.insert("paired", true);
         if (!profile.discovery.isEmpty()) result.insert("discovery", profile.discovery);
         if (!profile.relay.isEmpty()) result.insert("relay", profile.relay);
         return result;
@@ -309,8 +322,12 @@ public:
         const int other = data.value("other").toInt(-1);
         const int seat = profile.pair.groupSeat();
         if (!groupLocked || seat < 0 || groupPeer >= 0 || groupRound >= 2 ||
-            data.value("family").toString() != profile.family ||
             other != groupRound + int(groupRound >= seat) || host != (seat < other)) return false;
+        // Both links must use the same explicit route and exact endpoint.
+        // Verify the grant again before each exchange, including the first.
+        const auto selected = selectedRoute(data);
+        if (selected == Invalid || (groupRound && selected != route)) return false;
+        route = selected;
         if (!current()) {
             cancel();
             return false;
@@ -326,19 +343,7 @@ public:
     }
     bool matches(const QJsonObject &data) {
         if (groupLocked || ringDone || pending) return false;
-        route = Invalid;
-        if (data.value("family").toString() != profile.family) return false;
-        if (data.contains("relay")) {
-            if (data.contains("discovery") || profile.relay.isEmpty() ||
-                data.value("relay").toString() != profile.relay) return false;
-            route = Relay;
-        } else if (data.contains("discovery")) {
-            if (profile.discovery.isEmpty() || data.value("discovery").toString() != profile.discovery)
-                return false;
-            route = Lookup;
-        } else {
-            route = Direct;
-        }
+        route = selectedRoute(data);
         return current();
     }
     void cancel() {

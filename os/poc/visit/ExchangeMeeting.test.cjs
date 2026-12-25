@@ -75,7 +75,9 @@ function code(type, kinds) {
 function check({ code }, kind) {
   const { sdp } = JSON.parse(Buffer.from(code.split('.')[1], 'base64'));
   if (kind === 'relay') assert.match(sdp, /127\.0\.0\.1 54444 typ relay/);
-  assert.deepEqual(sdp.match(/typ \w+/g), ['typ ' + kind]);
+  const expected =
+    kind === 'lookup' ? ['typ host', 'typ srflx'] : ['typ ' + kind];
+  assert.deepEqual(sdp.match(/typ \w+/g), expected);
 }
 
 test(
@@ -828,22 +830,34 @@ function groupKeys() {
 
 async function groupScreen(t, server, identities, groupSeat, overrides = {}) {
   const post = await screen(t, server.port, server.token, '--serve', {
+    CG_TV_TEST_RELAY_ADDRESS: '',
     ...identities[groupSeat],
     ...overrides,
   });
-  assert.deepEqual(await post('options'), { family: server.family, groupSeat });
+  const expected = { family: server.family, groupSeat };
+  if (overrides.CG_TV_TEST_DISCOVERY)
+    expected.discovery = overrides.CG_TV_TEST_DISCOVERY;
+  if (overrides.CG_TV_TEST_RELAY_ADDRESS)
+    expected.relay = overrides.CG_TV_TEST_RELAY_ADDRESS;
+  assert.deepEqual(await post('options'), expected);
   return post;
 }
 
-async function groupExchange(family, screens, low, high) {
+async function groupExchange(family, screens, low, high, route = {}) {
+  const expected = route.relay ? 'relay' : route.discovery ? 'lookup' : 'host';
   const a = screens[low],
     b = screens[high];
   const offer = code('offer', ['host', 'relay', 'srflx']);
   const answer = code('answer', ['host', 'relay', 'srflx']);
-  const pending = a('group-host', { family, other: high, code: offer });
-  const invitation = await b('group-join', { family, other: low });
+  const pending = a('group-host', {
+    family,
+    ...route,
+    other: high,
+    code: offer,
+  });
+  const invitation = await b('group-join', { family, ...route, other: low });
   assert.equal(invitation.verifiedPair, true);
-  check(invitation, 'host');
+  check(invitation, expected);
   await b('group-reply', { other: high, code: answer }, 403);
   await b('family-reply', { code: answer }, 403);
   assert.deepEqual(await b('group-reply', { other: low, code: answer }), {
@@ -851,7 +865,7 @@ async function groupExchange(family, screens, low, high) {
   });
   const response = await pending;
   assert.equal(response.verifiedPair, true);
-  check(response, 'host');
+  check(response, expected);
 }
 
 test(
@@ -922,7 +936,7 @@ test(
     const [first, second, third] = a.CG_TV_TEST_GROUP_KEYS.split(',');
     for (const extra of [
       { CG_TV_TEST_PEER_KEY: second },
-      { CG_TV_TEST_DISCOVERY: 'stun:127.0.0.1:3478' },
+      { CG_TV_TEST_DISCOVERY: 'stun:other.example:3478' },
       { CG_TV_TEST_SIGNING_KEY: undefined },
       { CG_TV_TEST_SIGNING_KEY: randomBytes(32).toString('hex') },
       { CG_TV_TEST_GROUP_KEYS: [first, second].join(',') },
@@ -992,5 +1006,175 @@ test(
     );
     await a('options', {}, 409);
     assert.equal(server.packets.length, 8);
+  },
+);
+
+const lookup = 'stun:127.0.0.1:3478';
+const routes = {
+  CG_TV_TEST_DISCOVERY: lookup,
+  CG_TV_TEST_RELAY_ADDRESS: relay,
+};
+
+test(
+  'three TVs stay on one chosen route and filter every description accordingly',
+  options,
+  async (t) => {
+    for (const selected of [{ discovery: lookup }, { relay }, {}]) {
+      const server = await pairServer(t);
+      const { family } = server;
+      const ids = groupKeys();
+      const screens = await Promise.all(
+        ids.map((_, seat) => groupScreen(t, server, ids, seat, routes)),
+      );
+      const [a, b] = screens;
+      const offer = code('offer', ['host', 'relay', 'srflx']);
+      for (const extra of [
+        { discovery: lookup, relay },
+        { discovery: lookup + '0' },
+        { relay: relay.replace('50944', '50945') },
+        { relay: null },
+      ]) {
+        await a('group-host', { family, other: 1, code: offer, ...extra }, 403);
+        await b('group-join', { family, other: 0, ...extra }, 403);
+      }
+      assert.equal(server.packets.length, 0);
+      await groupExchange(family, screens, 0, 1, selected);
+      for (const change of [{ discovery: lookup }, { relay }, {}]) {
+        if (
+          change.discovery === selected.discovery &&
+          change.relay === selected.relay
+        )
+          continue;
+        await a(
+          'group-host',
+          { family, other: 2, code: offer, ...change },
+          403,
+        );
+        await b(
+          'group-host',
+          { family, other: 2, code: offer, ...change },
+          403,
+        );
+      }
+      assert.equal(server.packets.length, 8);
+      await groupExchange(family, screens, 0, 2, selected);
+      await groupExchange(family, screens, 1, 2, selected);
+      assert.equal(server.packets.length, 24);
+    }
+  },
+);
+
+test(
+  'three-TV relay mode cannot send a direct-only offer',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const a = await groupScreen(t, server, groupKeys(), 0, routes);
+    const invite = {
+      family: server.family,
+      other: 1,
+      code: code('offer', ['host', 'srflx']),
+    };
+    await a('group-host', { ...invite, relay }, 400);
+    await a('group-host', invite, 403);
+    assert.equal(server.packets.length, 0);
+  },
+);
+
+test(
+  'three-TV lookup and relay rooms require identical endpoints',
+  options,
+  async (t) => {
+    for (const useRelay of [true, false]) {
+      const server = await pairServer(t);
+      const { family } = server;
+      const ids = groupKeys();
+      const a = await groupScreen(t, server, ids, 0, routes);
+      const otherRelay = relay.replace('50944', '50945');
+      const otherLookup = lookup.replace('3478', '3479');
+      const b = await groupScreen(t, server, ids, 1, {
+        CG_TV_TEST_DISCOVERY: otherLookup,
+        CG_TV_TEST_RELAY_ADDRESS: otherRelay,
+      });
+      await Promise.all([
+        a(
+          'group-host',
+          {
+            family,
+            other: 1,
+            code: code('offer', ['host', 'relay', 'srflx']),
+            ...(useRelay ? { relay } : { discovery: lookup }),
+          },
+          409,
+        ),
+        b(
+          'group-join',
+          {
+            family,
+            other: 0,
+            ...(useRelay ? { relay: otherRelay } : { discovery: otherLookup }),
+          },
+          409,
+        ),
+      ]);
+      assert.equal(server.packets.length, 2);
+      assert.notEqual(
+        JSON.parse(server.packets[0]).room,
+        JSON.parse(server.packets[1]).room,
+      );
+    }
+  },
+);
+
+test(
+  'three-TV proofs from a lookup cannot be replayed on a relay',
+  options,
+  async (t) => {
+    const server = await pairServer(t);
+    const { family } = server;
+    const ids = groupKeys();
+    const fresh = () =>
+      Promise.all(
+        [0, 1].map((seat) => groupScreen(t, server, ids, seat, routes)),
+      );
+    await groupExchange(family, await fresh(), 0, 1, { discovery: lookup });
+    const [a, b] = await fresh();
+    server.change = (side) => server.replies[side][0];
+    await Promise.all([
+      a(
+        'group-host',
+        { family, relay, other: 1, code: code('offer', ['relay']) },
+        409,
+      ),
+      b('group-join', { family, relay, other: 0 }, 409),
+    ]);
+    assert.equal(server.packets.length, 10);
+  },
+);
+
+test(
+  'revoked lookup and replaced relay passes cancel the second group link',
+  options,
+  async (t) => {
+    for (const [change, selected] of [
+      [{ CG_TV_TEST_REVOKE_LOOKUP_MS: '1000' }, { discovery: lookup }],
+      [{ CG_TV_TEST_REPLACE_RELAY_MS: '1000' }, { relay }],
+    ]) {
+      const server = await pairServer(t);
+      const { family } = server;
+      const ids = groupKeys();
+      const b = await groupScreen(t, server, ids, 1, routes);
+      const a = await groupScreen(t, server, ids, 0, { ...routes, ...change });
+      await groupExchange(family, [a, b], 0, 1, selected);
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const offer = {
+        family,
+        other: 2,
+        code: code('offer', ['host', 'relay', 'srflx']),
+      };
+      await a('group-host', { ...offer, ...selected }, 403);
+      await a('group-host', offer, 403);
+      assert.equal(server.packets.length, 8);
+    }
   },
 );

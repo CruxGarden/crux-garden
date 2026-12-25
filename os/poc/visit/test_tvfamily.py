@@ -115,7 +115,8 @@ class FamilySetup(unittest.TestCase):
         self.assertFalse(self.server.exists())
         self.review('1', group, 'GROUP')
         self.review('3')
-        self.assertFalse(self.review('2', relay, 'SAVE'))
+        with self.assertRaises(app.Cancelled):
+            self.review('2', relay, 'GROUP')
         self.assertFalse(self.review('1', private, 'PAIR'))
         self.assertFalse(self.review('1', meeting, 'SAVE'))
         self.assertFalse(self.relay.exists())
@@ -132,9 +133,39 @@ class FamilySetup(unittest.TestCase):
         self.assertFalse(self.review('1', group, 'GROUP'))
         text = self.output.getvalue()
         for expected in ('group TV 2 of 3', 'group TV 1 of 3', 'All three can see and hear',
-                         'direct connections only', 'leave the three-TV group', 'previous members'):
+                         'Direct is the default', 'leave the three-TV group', 'previous members'):
             self.assertIn(expected, text)
         self.assertFalse(any(c*64 in text for c in '12345a'))
+
+    @patch('family_profile.subprocess.run')
+    def test_group_lookup_and_separate_relay_require_explicit_review(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        profile = dict(json.loads(meeting), signingKey='1'*64, groupKeys=['2'*64, '3'*64, '4'*64],
+                       discovery='stun:meet.example.org:3478')
+        group = json.dumps(profile).encode()
+        self.review('1', group, 'GROUP')
+        original = self.server.read_bytes()
+        self.assertFalse(self.relay.exists())
+        with self.assertRaises(app.Cancelled):
+            self.review('2', relay, '')
+        self.assertFalse(self.relay.exists())
+        self.assertTrue(self.review('2', relay, 'SAVE'))
+        self.assertTrue(json.loads(self.relay.read_bytes()) == json.loads(relay))
+        self.assertTrue(self.server.read_bytes() == original)
+        self.assertFalse(self.review('5', word='LEAVE'))
+        with patch('family_profile.time.time', return_value=time.time()+7200):
+            self.review('3')
+            self.assertIn('unusable or expired', self.output.getvalue())
+            self.review('4', word='REMOVE')
+        self.assertTrue(self.server.read_bytes() == original)
+        self.assertFalse(self.relay.exists())
+        text = self.output.getvalue()
+        for public in ('stun:meet.example.org:3478', 'turns:relay.example.org:5349',
+                       'Choosing Address lookup', 'separate pass for each TV', 'Direct stays the default',
+                       'The relay carries calls only when chosen', 'group TV 2 of 3'):
+            self.assertIn(public, text)
+        self.assertFalse(any(c*32 in text for c in '1234abc'))
 
     def test_cancel_corruption_expiry_and_retry(self):
         for response in ('', 'save', 'SAVE ', 'REMOVE'):

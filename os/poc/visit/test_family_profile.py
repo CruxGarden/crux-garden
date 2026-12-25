@@ -68,7 +68,8 @@ class FamilyProfile(unittest.TestCase):
                     ['1'*64, *roster[1:]], ['0'*64, *roster[1:]], [roster[1], *roster[1:]],
                     ['B'*64, *roster[1:]], ['b'*65, *roster[1:]]):
             self.reject('meeting', encode(dict(group, groupKeys=bad)))
-        for bad in (dict(group, peerKey='5'*64), dict(group, discovery='stun:meet.example:3478'),
+        for bad in (dict(group, peerKey='5'*64), dict(group, discovery='stun:other.example:3478'),
+                    dict(group, relay='turns:relay.example:5349'),
                     dict(group, token=roster[1]), dict(MEETING, groupKeys=roster)):
             self.reject('meeting', encode(bad))
         with patch.object(module, '_OPENSSL', '/nonexistent/openssl'):
@@ -191,6 +192,10 @@ class FamilyProfile(unittest.TestCase):
                 self.assertEqual(label, MEETING['origin'] + f' (group TV {seat} of 3)')
                 self.assertTrue(json.loads(canonical) == json.loads(data))
                 profile = json.loads(data)
+                profile['discovery'] = 'stun:meet.example:3478'
+                discovered, new_label = parse_profile('meeting', encode(profile))
+                self.assertEqual(module.meeting_mode(discovered), 'group')
+                self.assertEqual(new_label, MEETING['origin'] + f' stun:meet.example:3478 (group TV {seat} of 3)')
                 profile['groupKeys'][seat-1] = '7'*64
                 self.reject('meeting', encode(profile))
 

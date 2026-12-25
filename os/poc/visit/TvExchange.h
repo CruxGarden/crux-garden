@@ -298,11 +298,9 @@ class TvExchange final : private QTcpServer {
         meeting.completeGroupPeer();
     }
     void familyRequest(QTcpSocket *s, const QJsonObject &data, bool host, bool group) {
-        if (group) {
-            if (data.size() != (host ? 4 : 3) || data.contains("relay") || data.contains("discovery") ||
-                !meeting.selectGroupPeer(data, host)) return respond(s, 403);
-        } else if (data.size() != (host ? 3 : 2) + int(data.contains("discovery") || data.contains("relay")) ||
-                   !meeting.matches(data)) return respond(s, 403);
+        const int fields = (host ? 3 : 2) + int(group) + int(data.contains("discovery") || data.contains("relay"));
+        if (data.size() != fields || !(group ? meeting.selectGroupPeer(data, host) : meeting.matches(data)))
+            return respond(s, 403);
         discovery = data.contains("discovery");
         relayOnly = data.contains("relay");
         auto offer = data.value("code").toString().toLatin1();
