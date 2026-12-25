@@ -470,9 +470,11 @@ Give permission again for each call.
    - After verifying the visit privately, open **Call from Home** or **Review in Home**.
    - During a call, open **Home app controls**.
 2. To [keep the TV linked after ringing](#keep-the-tv-linked-after-ringing), first check **Keep TV linked for this visit**. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
-3. On the TV open **Apps → Visit family**. Use the arrows and OK or a keyboard to enter the address exactly as shown, including the colon and port. Choose **Connect**.
+3. On the TV open **Apps → Visit family**. If **Start with** matches the start of the address on the computer, choose it and enter the rest. Otherwise type the whole address, including the colon and port. Check that the numbers match and choose **Connect**.
 4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or two minutes of waiting ends setup.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
+
+If the eight digits expire, start setup again on the computer. The TV keeps the first part of the address while this screen stays open. If it still matches, enter just the new number after the colon. Otherwise choose **Clear** and enter the whole address.
 
 Press **Back** to stop using the remote. A call already in progress continues on the computer. If setup fails, check both devices are on the same home network and start over with the new address. No router changes are needed for this local remote.
 

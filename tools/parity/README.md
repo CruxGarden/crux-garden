@@ -24,6 +24,8 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+The [owner check](probes/owner/CMakeLists.txt) builds FileSession with its visit headers for both the Qt panel and browser handoff. Keep Qt’s automatic meta-object generation enabled for these headers even in Calendar tests. A missing visit vtable here prevents the owner from launching.
+
 AC-calendar-alerts-7 delays a pending reply until a short remote timer has expired. A hidden Home that was listening at the deadline must wait for a fresh due response, make one claim and play one chime. Reopening Home after the deadline must stay quiet.
 
 AC-calendar-alerts-6 starts a timer on a second client while a cancellation reply is held and Home is hidden. Observe the pending cancellation at chime time, one cancellation request, one matching delivery claim and one chime. A late response must not replay the sound or the request.

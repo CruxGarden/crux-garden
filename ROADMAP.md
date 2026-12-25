@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Less typing on the TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** The D-pad can fill in the start of the computer address on common home networks. After the eight digits expire the TV keeps the address only while setup stays open and clears the spent port. The owner still approves every connection on a private computer. Fixed hidden TV setup instructions, duplicate reminders after a clock change and cleanup on a full restore drive. Development branch only.
+
 **December 25 · [Visit a saved group from the TV](apps/home-desktop/README.md#visit-a-saved-group-from-the-tv).** Choose a group on the computer. The remote can ask to visit without putting names on the TV or contacting another household. The owner can keep the link for two minutes while everyone reviews the group, then allow one call request in direct chat. A held D-pad direction no longer selects an action on the next screen. Tested with isolated Homes. Each household still needs a private computer. Development branch only.
 
 **December 25 · [Request a group call from the TV](apps/home-desktop/README.md#request-a-direct-group-call-from-the-tv).** In direct group chat, the organizer’s TV can ask to invite everyone. A guest’s TV can decline or ask to join. Each household still approves joining on its own computer. Keeping the TV linked grants no playback or microphone access. Three isolated Homes exercised both requests. TV installation, iOS Smart Home and external backup checks also improved. Feature branch only.
@@ -1065,6 +1067,8 @@ The [capacity experiment](tools/home-runtime/atlas-scale.cjs) reached one millio
 
 ## Home backup and restore
 
+**December 25 · Disk full during restore.** [Restore](apps/home-desktop/garden-view/home-backup.cjs) closes each output once and preserves the original write or close error. Both simulated failures now remove unfinished files and allow a verified retry. The destination must remain accessible for cleanup.
+
 **December 23 · [ADR 0113](docs/adr/0113-home-backups.md) · Personal desktop trial.** [Files and Account](apps/home-desktop/README.md#back-up-and-restore-home) support encrypted incremental copies on mounted drives and the separate [hosted API branch](https://github.com/CruxGarden/api/commit/ff95ecd1084a0119b8325b0980edf75d44f4cfa5). Choose a recovery destination separately. Daily backups run in the open Home session. Existing storage and included AI plans apply. Gyro can use Crux Garden AI after explicit selection. The server reports storage bytes and both AI allowance windows.
 
 **Evidence.** A mounted exFAT image and an isolated PostgreSQL service each recovered original bytes, chat, a saved version and Calendar after the original data was removed. Tested quota, damaged ciphertext, lost upload acknowledgement, duplicate publication, permission withdrawal and a changed drive. The server counts incomplete transfers too.
@@ -1200,6 +1204,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
 ## Home MVP completion plan
+
+**December 25 · TV setup and reminder delivery.** [TV setup](apps/home-desktop/garden-view/CompanionPanel.qml) brings the retry explanation back into view with its button. A changed game library gets a reading stop when both cannot fit. A delivered [snoozed reminder](apps/home-desktop/garden-view/agenda.cjs) no longer repeats after a clock rollback, dismissal and restart. Early completion preserves a future repeat.
 
 **December 25 · Android device permissions.** A status check that started during a Smart Home request may finish after it. Honor its denial for the matching grant and dismiss a stale Gyro review if a device changed. A different request or grant invalidates the old check. Reproduced both cases on an isolated Android emulator.
 
@@ -1907,6 +1913,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [TV address entry](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** A remote can insert the first three numbers of an address when the TV sees a single private /24 prefix on active Ethernet or Wi-Fi. Choosing the suggestion edits text only. After reaching the eight digits, the TV discards the spent port. A new comparison still needs a new connection and private approval. Test physical networks and remotes next.
 
 **December 25 · Return to a saved group.** [Visit from TV](apps/home-desktop/README.md#visit-a-saved-group-from-the-tv) now starts private review for the selected group on request. A one-use link can continue into direct chat. No automatic invitation, media or chat approval. Next, simplify repeat visits on the private screen and check whether every participant has a usable return route without typing addresses again. Keep the existing identity checks.
 

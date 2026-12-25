@@ -6,6 +6,7 @@
 #include "VisitEcho.h"
 #include <QDateTime>
 #include <QJsonObject>
+#include <QNetworkInterface>
 #include <QObject>
 #include <QRegularExpression>
 #include <QUuid>
@@ -62,6 +63,31 @@ public:
                 if (id==attempt && watching) cancel();
             });
         });
+    }
+    // A typing aid only. Do not discover peers, persist a previous address
+    // or infer the destination. Fall back to manual entry when ambiguous.
+    static QString commonPrefix(const QList<QNetworkAddressEntry> &entries) {
+        QString prefix;
+        for (const auto &entry:entries) {
+            const auto ip=entry.ip();
+            if (ip.protocol()!=QAbstractSocket::IPv4Protocol || !ip.isPrivateUse()) continue;
+            if (entry.prefixLength()!=24) return {};
+            const auto address=ip.toString();
+            const auto candidate=address.left(address.lastIndexOf('.')+1);
+            if (!prefix.isEmpty() && candidate!=prefix) return {};
+            prefix=candidate;
+        }
+        return prefix;
+    }
+    Q_INVOKABLE QString addressPrefix() const {
+        QList<QNetworkAddressEntry> entries;
+        const auto networks=QNetworkInterface::allInterfaces();
+        for (const auto &net:networks) {
+            if (net.type()!=QNetworkInterface::Ethernet && net.type()!=QNetworkInterface::Wifi) continue;
+            if (net.flags().testFlag(QNetworkInterface::IsUp) && net.flags().testFlag(QNetworkInterface::IsRunning))
+                entries.append(net.addressEntries());
+        }
+        return commonPrefix(entries);
     }
     QObject* preview() { return &local; }
     QString cameraState() const { return cameraPhase; }

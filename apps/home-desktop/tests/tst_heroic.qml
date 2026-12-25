@@ -1214,6 +1214,67 @@ Item {
             compare(session.installs,0)
             compare(session.launches,0)
         }
+        function test_tvShortRetryNotice_data() {
+            return [{tag:"Steam approval expired",moves:3,result:"approvalExpired"},
+                    {tag:"Jellyfin installation declined",result:"installDenied"},
+                    {tag:"Heroic library changed",moves:2,result:"changed"}]
+        }
+        function test_tvShortRetryNotice(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height,separate=data.result==="changed"
+            try {
+                window.width=separate ? 202 : 320
+                window.height=216
+                tryCompare(panel.parent,"width",window.width)
+                tryCompare(panel.parent,"height",window.height)
+                if (data.result==="approvalExpired") session.held="steam"
+                if (data.result==="installDenied") {
+                    session.installingClient="jellyfin"
+                    session.finishInstall(false,true)
+                }
+                tv(data.moves ? "games" : "films")
+                if (data.moves) { panel.choose(data.moves); keyClick(Qt.Key_Right) }
+                if (separate) {
+                    root.installed=[{id:"1",title:"Oak",installed:true}]
+                    keyClick(Qt.Key_Down)
+                    keyClick(Qt.Key_Select)
+                    focused("tvGames")
+                    session.deferLaunch=true
+                    keyClick(Qt.Key_Select)
+                    compare(session.status,"starting")
+                    session.status="changed"
+                } else if (data.result==="approvalExpired") session.status="approvalExpired"
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                const action=control("companionOpen"),message=control("companionStatus")
+                const view=panel.contentItem
+                // Fit both items for setup retries. Force a reading stop
+                // for a changed library, independent of font metrics.
+                const target=Math.ceil(message.height+action.parent.spacing+action.height+(separate ? -8 : 8))
+                // The previous client may still be laying out. Size against
+                // the available space independent of its transient content.
+                window.height+=target-panel.viewportLimit
+                tryCompare(view,"height",target)
+                if (!separate) {
+                    keyClick(Qt.Key_Down)
+                    focused("companionSetup")
+                    fullyVisible("companionSetup")
+                }
+                keyClick(Qt.Key_Up)
+                focused(separate ? "companionStatus" : "companionOpen")
+                fullyVisible("companionStatus")
+                if (separate) {
+                    keyClick(Qt.Key_Select)
+                    compare(root.requests,1)
+                    keyClick(Qt.Key_Down)
+                }
+                focused("companionOpen")
+                fullyVisible("companionOpen")
+                compare(session.status,data.result)
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvExpiredRecheckBack_data() {
             return [{tag:"Games",area:"games"},{tag:"Films",area:"films"},{tag:"Music",area:"music"}]
         }

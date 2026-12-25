@@ -13,6 +13,20 @@ int main(int argc,char **argv) {
     QCoreApplication app(argc,argv);
     // A shortcut belongs to this child only and consumes one new attempt,
     // without exposing the previous address or carrying forward controls.
+    const auto entry=[](const char *ip, int bits=24) {
+        QNetworkAddressEntry value;
+        value.setIp(QHostAddress(QString::fromLatin1(ip)));
+        value.setPrefixLength(bits);
+        return value;
+    };
+    const auto local=entry("192.168.1.20");
+    CHECK(VisitLinkSession::commonPrefix({local,entry("192.168.1.60")})=="192.168.1.");
+    CHECK(VisitLinkSession::commonPrefix({local,entry("10.0.0.1")}).isEmpty());
+    CHECK(VisitLinkSession::commonPrefix({entry("10.0.0.1",16)}).isEmpty());
+    CHECK(VisitLinkSession::commonPrefix({entry("10.0.0.2")})=="10.0.0.");
+    CHECK(VisitLinkSession::commonPrefix({entry("172.31.254.30")})=="172.31.254.");
+    CHECK(VisitLinkSession::commonPrefix({entry("127.0.0.1"),entry("169.254.1.5"),
+        entry("192.0.2.1"),entry("172.32.0.2"),entry("fd00::123",64)}).isEmpty());
     VisitLinkSession recent;
     QJsonObject sentLink;
     int writes=0;

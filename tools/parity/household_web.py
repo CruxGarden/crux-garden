@@ -25,7 +25,8 @@ def observe(work, feature, target="web"):
         "calendar": "^(Month view|Home uses Qt surfaces)",
         "calendar-alerts": "^Calendar sound",
         "calendar-owner": "^Calendar and Smart Home|^Calendar timer sound",
-        "household": "^Calendar permission|^Appliance access|^Calendar sound follows",
+        # This bridge accepts one reminder add. Timers use calendar-alerts.
+        "household": "^Calendar permission|^Appliance access|^Calendar sound follows an opted-in tab",
         "household-controls": "^Gyro speech|^Calendar and Smart Home|^Home uses Qt surfaces",
         "weather": "^Weather follows",
     }[feature]

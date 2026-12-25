@@ -18,6 +18,8 @@ Item {
         id:service
         property string state:"idle"
         property string code:""
+        property string prefix:""
+        function addressPrefix() { return prefix }
         property var attempts:[]
         property int cancels:0
         property int successes:0
@@ -65,6 +67,7 @@ Item {
         function init() {
             root.systemStill=true
             root.active=true
+            service.prefix=""
             service.state="idle"
             service.code=""
             service.attempts=[]
@@ -145,10 +148,71 @@ Item {
             tryCompare(controls,"visible",false)
             tryCompare(source,"activeFocus",true,500)
         }
-        function test_pad() {
+        function test_suggestedStart() {
+            service.prefix="192.168.1."
+            show()
+            keyClick(Qt.Key_Down)
+            focused("Prefix")
+            verify(item("Prefix").text.includes("192.168.1."))
+            keyClick(Qt.Key_Select)
+            compare(item("Value").text,"192.168.1.")
+            verify(!item("Prefix").visible)
+            compare(service.attempts,[])
+            focused("Key1")
+            keyClick(Qt.Key_Left)
+            focused("Status")
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[])
+            enter("30:45678")
+            compare(item("Value").text,address)
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address])
+            compare(service.pairs,0)
+            cancel()
+        }
+        function test_skipSuggestedStart() {
+            service.prefix="10.0.0."
+            show()
+            keyClick(Qt.Key_Down)
+            focused("Prefix")
+            keyClick(Qt.Key_Down)
+            focused("Key1")
+            keyClick(Qt.Key_Up)
+            focused("Prefix")
+            keyClick(Qt.Key_Up)
+            focused("Status")
+            enter(address)
+            verify(!item("Prefix").visible)
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address])
+            cancel()
+        }
+        function test_editSuggestedStart() {
+            service.prefix="172.16.2."
+            show()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Backspace)
+            compare(panel.address,"172.16.2")
+            panel.edit("Clear")
+            compare(panel.address,"")
+            verify(item("Prefix").visible)
+            compare(service.attempts,[])
+            cancel()
+        }
+        function test_pad_data() {
+            return [{tag:"full",prefix:""},{tag:"suggestion",prefix:"192.168.1."}]
+        }
+        function test_pad(data) {
+            service.prefix=data.prefix
             show()
             const rows=["123","456","789",".0:"]
             keyClick(Qt.Key_Down)
+            if (data.prefix) {
+                focused("Prefix")
+                keyClick(Qt.Key_Select)
+                focused("Key1")
+            }
             let position=0
             function press(index,name) {
                 while (Math.floor(position/3)<Math.floor(index/3)) { keyClick(Qt.Key_Down); position+=3 }
@@ -161,11 +225,20 @@ Item {
             }
             press(0,"Key1")
             press(12,"Delete")
-            compare(panel.address,"")
+            compare(panel.address,data.prefix)
             press(3,"Key4")
             press(13,"Clear")
             compare(panel.address,"")
-            for (const ch of address)
+            if (data.prefix) {
+                // Clearing with the D-pad must not steal focus or connect.
+                focused("Clear")
+                for (let i=0;i<5;++i) keyClick(Qt.Key_Up)
+                focused("Prefix")
+                keyClick(Qt.Key_Select)
+                focused("Key1")
+                position=0
+            }
+            for (const ch of address.slice(data.prefix.length))
                 press(rows.join("").indexOf(ch),"Key"+(ch==="." ? "Dot" : ch===":" ? "Colon" : ch))
             compare(item("Value").text,address)
             press(14,"Connect")
@@ -200,7 +273,9 @@ Item {
         }
         function test_recent(data) {
             service.remembered=true
+            service.prefix="192.168.1."
             show()
+            verify(!item("Prefix").visible)
             verify(!item("Value").visible && !item("Code").visible)
             keyClick(Qt.Key_Down)
             focused("Recent")
@@ -276,6 +351,30 @@ Item {
             keyClick(Qt.Key_Return)
             compare(service.attempts,[])
             verify(panel.warning.length>0)
+            cancel()
+        }
+        function test_expiredComparison() {
+            start()
+            service.code="12345678"
+            service.state="compare"
+            compare(item("Code").text,"1234 5678")
+            service.code=""
+            service.state="failed"
+            focused("Status")
+            compare(item("Code").text,"")
+            compare(item("Value").text,"192.168.1.30:")
+            verify(item("Status").Accessible.name.includes("new port"))
+            // Neither OK nor selecting Connect can reuse a spent address.
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Up)
+            focused("Connect")
+            keyClick(Qt.Key_Select)
+            compare(service.attempts,[address])
+            enter("50001")
+            keyClick(Qt.Key_Return)
+            compare(service.attempts,[address,"192.168.1.30:50001"])
             cancel()
         }
         function test_retry() {

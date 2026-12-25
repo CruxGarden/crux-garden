@@ -330,7 +330,8 @@ export function VisitLink({
       {phase === 'waiting' && (
         <p role="status">
           On your TV, open Apps → Visit family and enter{' '}
-          <strong>{address}</strong>.
+          <strong>{address}</strong>. If the TV offers the same first numbers,
+          select them and type the rest. Check the full address before connecting.
         </p>
       )}
       {phase === 'resuming' && (

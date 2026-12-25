@@ -2592,11 +2592,22 @@ test('Calendar timer sound is opt-in, fires once outside Calendar and stays quie
 
 async function audibleCalendar(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-background-bell-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const home = await householdOwner(t, dir);
-  t.after(() => home.close());
-  const browser = await chromium.launch();
-  t.after(() => browser.close());
+  let home, browser;
+  // A rejected Qt command can also make close() report an error. Always
+  // release Chromium and the fixture directory before leaving the test.
+  t.after(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      try {
+        await home?.close();
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+  home = await householdOwner(t, dir);
+  browser = await chromium.launch();
   const context = await browser.newContext({
     ...interactive,
     reducedMotion: 'reduce',

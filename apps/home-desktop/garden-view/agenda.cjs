@@ -186,7 +186,10 @@ function record(state, s, status, now) {
 }
 
 function advance(s, now) {
-  const next = slot(s, Math.max(s.occurrence, now), true);
+  // A delivered snooze can span another repeat. A clock correction before
+  // dismissal must not rearm it. Pending snoozes still allow early completion.
+  const through = s.due ? Math.max(s.at, now) : now;
+  const next = slot(s, Math.max(s.occurrence, through), true);
   if (next === null) return false;
   // A task can be completed ahead of time. Even when its receipt ages
   // out of Activity, an edit must never schedule that occurrence again.

@@ -19,6 +19,24 @@ class BrowserHandoffTests(unittest.TestCase):
                          {'background-reminder': [1, 1, 0]})
         self.assertEqual(run.call_args.kwargs['GARDEN_QT_OWNER_PROBE'], str(owner.return_value))
 
+    @patch('household_qt.owner_runner', return_value=Path('/isolated/owner-check'))
+    @patch('household_web.run')
+    def test_timer_does_not_enter_reminder_only_handoff(self, run, _owner):
+        timer = 'Calendar sound follows a short remote timer when its pending reply arrives late'
+        reminder = 'Calendar sound follows an opted-in tab through a lost reminder read without replay'
+        run.side_effect = ['', '# QT_HANDOFF\n' * 3, '', '', '']
+        observe(Path('/isolated'), 'household', 'desktop')
+
+        def selected():
+            return next(arg.split('=', 1)[1] for arg in run.call_args.args
+                        if arg.startswith('--test-name-pattern='))
+
+        selection = selected()
+        self.assertRegex(reminder, selection)
+        self.assertNotRegex(timer, selection)
+        observe(Path('/isolated'), 'calendar-alerts', 'web')
+        self.assertRegex(timer, selected())
+
     @patch('household_web.run')
     def test_browser_errors_retain_only_the_test_location(self, run):
         run.side_effect = ['', '', RuntimeError('private fragment browser.test.cjs:123:4 secret')]

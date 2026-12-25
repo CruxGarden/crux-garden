@@ -238,6 +238,46 @@ test('a stale Friday snooze cannot skip a fresh Monday reminder after sleep', as
   }
 });
 
+test('a delivered snooze cannot rearm a crossed repeat after the clock moves back', async () => {
+  const saturday = new Date(2026, 0, 3, 9).getTime();
+  const sunday = new Date(2026, 0, 4, 9).getTime();
+  const { run, at, reopen } = fixture();
+  await run({ ...reminder, repeat: 'daily' });
+  at(friday);
+  const { due: [{ id, occurrence, revision }] } = await run(tick);
+  // Friday's reminder is still waiting on Saturday morning. Its ten-minute
+  // snooze lands exactly on the regular 9 o'clock repeat.
+  at(saturday - 10 * minute);
+  await run({ op: 'snooze', id, occurrence, revision, seconds: 600 });
+  at(saturday);
+  const { due: [delivered] } = await run(tick);
+  assert.equal(delivered.occurrence, friday);
+  assert.equal(delivered.at, saturday);
+  const { play } = await run({ op: 'chime', deadlines: [{ id, at: saturday }] });
+  assert.equal(play, true);
+
+  at(saturday - minute);
+  await run({ op: 'dismiss', id, occurrence, revision: delivered.revision });
+  // A restart loses the running owner's playback claims. The persisted
+  // schedule itself must point past the snooze, including on a clean quit.
+  const next = reopen();
+  assert.deepEqual(await next.quitDeadlines(saturday - minute), [sunday / 1000]);
+  at(saturday);
+  assert.equal((await next.run(tick)).due.length, 0);
+  at(sunday);
+  assert.equal((await next.run(tick)).due[0].occurrence, sunday);
+});
+
+test('completing a snoozed task early keeps a repeat that has not arrived', async () => {
+  const saturday = new Date(2026, 0, 3, 9).getTime();
+  const { run, at } = fixture();
+  at(friday);
+  const { due: [{ id }] } = await run({ ...reminder, kind: 'task', repeat: 'daily' });
+  await run({ op: 'snooze', id, at: saturday });
+  const { items: [next] } = await run({ op: 'complete', id });
+  assert.equal(next.occurrence, saturday);
+});
+
 test('local recurrences recover the intended wall clock after daylight saving transitions', async (t) => {
   const zone = process.env.TZ;
   t.after(() => {

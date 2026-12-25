@@ -816,6 +816,49 @@ test('disk full after a partial recovery write removes the unfinished copy', asy
   assert.ok(!fs.existsSync(dest));
 });
 
+for (const stage of ['write', 'close']) {
+  test(`restore keeps the disk-full error from ${stage} and cleans up after a failed close`, async (t) => {
+    const { directory, drive, root, raw } = fixture(t);
+    const store = await driveStore(drive);
+    const { id } = await backup({ store, directory, passphrase });
+    const dest = join(root, 'recovered');
+    const job = { directory: dest, store, passphrase, id };
+    const write = fs.writeFileSync;
+    const close = fs.closeSync;
+    let output;
+    let attempts = 0;
+    const writes = t.mock.method(fs, 'writeFileSync', (fd, bytes, ...args) => {
+      if (Buffer.isBuffer(bytes) && bytes.equals(raw)) {
+        output = fd;
+        if (stage === 'write') {
+          write(fd, bytes.subarray(0, 100));
+          throw Object.assign(Error('Disk full'), { code: 'ENOSPC' });
+        }
+      }
+      return write(fd, bytes, ...args);
+    });
+    const closes = t.mock.method(fs, 'closeSync', (fd) => {
+      if (fd !== output) return close(fd);
+      attempts++;
+      // The OS has released the descriptor even though close reports a
+      // delayed write error. A retry could close an unrelated file.
+      close(fd);
+      throw Object.assign(Error('Close failed'), {
+        code: stage === 'write' ? 'EIO' : 'ENOSPC',
+      });
+    });
+    const code = await restore(job).catch((error) => error.code);
+    writes.mock.restore();
+    closes.mock.restore();
+    assert.deepEqual(
+      { code, attempts, leftover: fs.existsSync(dest) },
+      { code: 'ENOSPC', attempts: 1, leftover: false },
+    );
+    await restore(job);
+    assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+  });
+}
+
 test('a silently damaged completion marker cannot finish a drive restore', async (t) => {
   const { directory, drive, root, raw } = fixture(t);
   const store = await driveStore(drive);

@@ -12,7 +12,9 @@ C.Popup {
     signal connected()
 
     property string address: ""
+    property string prefix: ""
     property string warning: ""
+    readonly property string retryHint: "Couldn’t link. Check the address and try again."
     property bool typing: false
     property bool pending: false
     property bool manual: false
@@ -52,6 +54,7 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
+        prefix=link?.addressPrefix() || ""
         handedOff=false
         manual=false
         returning=false
@@ -62,6 +65,9 @@ C.Popup {
     onShortcutChanged: if (visible) reset()
     onPhaseChanged: if (visible) {
         reset()
+        // The computer closes its listener on the first connection. Once
+        // digits appear that port is spent, even if comparison times out.
+        if (phase==="compare") address=address.slice(0,address.indexOf(":")+1)
         if (phase==="remembered") address=""
         if (phase==="ready" && pending) {
             pending=false
@@ -69,7 +75,8 @@ C.Popup {
             connected()
         } else if (phase==="idle" || phase==="failed") {
             pending=false
-            warning=""
+            warning=phase!=="failed" ? "" : address.endsWith(":") ?
+                "Link closed. Check the address and enter the new port, or choose Clear." : retryHint
         }
     }
     onActiveFocusChanged: if (opened && !activeFocus) reset()
@@ -83,6 +90,7 @@ C.Popup {
         if (!activeFocus) returnTo=null
         pending=false
         address=""
+        prefix=""
         warning=""
         if (!handedOff) link?.cancel()
     }
@@ -129,12 +137,19 @@ C.Popup {
         else link.start(address)
         // A failed write on retry can return to failed synchronously,
         // without a change of phase for QML to observe.
-        if (pending && (link.state==="failed" || link.state==="idle")) pending=false
+        if (pending && (link.state==="failed" || link.state==="idle")) {
+            pending=false
+            warning=retryHint
+        }
     }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         if (button===cancel) close()
-        else if (button===recent && !pending) {
+        else if (button===prefixKey && !pending && !address) {
+            edit(prefix)
+            keys.itemAt(0).forceActiveFocus(Qt.TabFocusReason)
+            reveal()
+        } else if (button===recent && !pending) {
             reset()
             pending=true
             returning=true
@@ -175,14 +190,17 @@ C.Popup {
         let target
         const forward=dx+dy>0
         const option=options.findIndex(item=>item.activeFocus)
-        if (status.activeFocus) target=forward ? (editing ? keys.itemAt(0) : options[0]) : cancel
+        const firstKey=prefixKey.visible ? prefixKey : keys.itemAt(0)
+        if (status.activeFocus) target=forward ? (editing ? firstKey : options[0]) : cancel
+        else if (prefixKey.activeFocus) target=forward ? keys.itemAt(0) : status
         else if (option>=0) target=forward ? (options[option+1] || status) :
             (options[option-1] || (editing ? keys.itemAt(keys.count-1) : status))
         else {
             const current=parent.Window.window?.activeFocusItem
             const index=current?.index ?? -1
             const next=index+dx+dy*3
-            target=next<0 ? status : next>=keys.count ? options[0] : keys.itemAt(next)
+            target=next<0 ? (prefixKey.visible ? prefixKey : status) :
+                next>=keys.count ? options[0] : keys.itemAt(next)
         }
         if (target===status) view.contentY=0
         target.forceActiveFocus(Qt.TabFocusReason)
@@ -201,7 +219,8 @@ C.Popup {
         else if (event.isAutoRepeat) return
         else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
             const option=options.find(item=>item.activeFocus)
-            if (option) choose(option)
+            if (prefixKey.activeFocus) choose(prefixKey)
+            else if (option) choose(option)
             else if (status.activeFocus) {
                 if (typing && (key===Qt.Key_Return || key===Qt.Key_Enter)) start()
             } else {
@@ -294,9 +313,8 @@ C.Popup {
                     color:panel.host.quietInk
                     text:panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
                          panel.editing && panel.returning ? "Couldn’t reconnect. Enter the address for a new link." :
-                         panel.editing ? panel.warning || (panel.phase==="failed" && !panel.typing ?
-                         "Couldn’t link. Check the address and try again." :
-                         "Enter the address and port shown on the computer. Connect once or request one return.") :
+                         panel.editing ? panel.warning ||
+                         "Enter the address and port shown on the computer. Connect once or request one return." :
                          panel.phase==="compare" ? "Enter these digits on the computer to allow one connection." :
                          panel.phase==="returning" ? "Waiting for approval on the computer. Back cancels." :
                          panel.phase==="remembered" ? "One return within 30 minutes. Waiting for approval on the computer." :
@@ -339,6 +357,13 @@ C.Popup {
                 visible:panel.shortcut
                 width:body.width
                 text:"Forget on this TV"
+            }
+            Choice {
+                id:prefixKey
+                objectName:"visitLinkPrefix"
+                visible:panel.editing && !panel.address && !!panel.prefix
+                width:body.width
+                text:"Start with "+panel.prefix
             }
             Grid {
                 id:pad

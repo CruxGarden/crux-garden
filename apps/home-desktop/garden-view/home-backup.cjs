@@ -715,8 +715,11 @@ async function restore({
         totals.bytes += bytes.length;
         if (offset === size) {
           fs.fsyncSync(fd);
-          fs.closeSync(fd);
+          // A delayed disk error can arrive after close releases the
+          // descriptor. Never retry it in the failure handler.
+          const finished = fd;
           fd = undefined;
+          fs.closeSync(finished);
           const expected = digest.digest('hex');
           if (name.startsWith('objects/'))
             check(expected === name.slice(8), corrupt);
@@ -752,7 +755,13 @@ async function restore({
     target.complete(root.marker);
     return { id, ...totals };
   } catch (error) {
-    if (fd !== undefined) fs.closeSync(fd);
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Preserve the original write failure and still clean up our files.
+      }
+    }
     target?.cleanup();
     throw error;
   } finally {

@@ -488,8 +488,12 @@ C.Popup {
         }
         // Show the result with Refresh games when both fit on the TV.
         const bottom=pos+(item===scan && empty.showWithScan ? empty.combinedHeight : item.height)
-        // Up from Install should also bring the approval status back into view.
-        const top=item===installCancel && !approvalTimeLabel.separate ? approvalTimeLabel.mapToItem(body,0,0).y : pos
+        // When Up skips a separate reading stop, bring the approval or
+        // retry explanation back into view with its button.
+        let top=pos
+        if (item===installCancel && !approvalTimeLabel.separate) top=approvalTimeLabel.mapToItem(body,0,0).y
+        else if (item===action && clientStatus.actionNotice && !clientStatus.separate)
+            top=clientStatus.mapToItem(body,0,0).y
         if (top<view.contentY) view.contentY=top
         if (bottom>view.contentY+view.height) view.contentY=bottom-view.height
     }
@@ -1069,7 +1073,8 @@ C.Popup {
                             readonly property bool checking:television && panel.status==="checking"
                             readonly property bool checkingMedia:checking && !panel.games
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
-                            readonly property bool separate:television && (panel.approved || panel.retry || clientInstructions.separate) &&
+                            readonly property bool actionNotice:television && (panel.approved || panel.retry || panel.status==="changed")
+                            readonly property bool separate:(actionNotice || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
                             text:panel.store ? panel.helper :
                                 (activeFocus && checking) || (view.activeFocus && checkingMedia) ?
