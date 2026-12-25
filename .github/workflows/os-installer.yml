@@ -1,5 +1,4 @@
 name: Check OS installer
-run-name: "USB installer candidates · ${{ github.ref_name }} · ${{ github.run_number }}"
 on:
   workflow_dispatch:
   push:
