@@ -75,3 +75,7 @@ The [team build package list](https://iso.crux.garden/testing/os/51431216629/x86
 ## Send back a short report
 
 Include the PC model, CPU, GPU, RAM, disk size, firmware and Secure Boot state, display connection, resolution and refresh rate. List which checks passed, the first step that failed and the exact message or a cropped photo. Omit serial numbers, passwords, personal details and full logs.
+
+## Optional TV calls
+
+On builds with **Apps → Visit family**, you can [call another TV on your network](../../../apps/home-desktop/README.md#call-from-tv). Calls between homes need a [family meeting service and owner setup](../../../os/poc/visit/README.md#another-home). Keep the maintenance login handy. Use a separate private USB drive for calling credentials and keep the installer for recovery.

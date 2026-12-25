@@ -126,6 +126,52 @@ class FamilyStore(unittest.TestCase):
             grants.remove('relay', b'pass', other=b'two')
             grants.remove('meeting', b'two', other=None)
 
+    def test_group_files_are_distinct_pinned_and_guarded_during_review(self):
+        with store.Store() as first, store.Store() as second:
+            first.replace('meeting', b'private', None)
+            first.replace('relay', b'pass', None, other=b'private')
+            for kind, original, data in [('group', 'meeting', b'private'), ('group_relay', 'relay', b'pass')]:
+                expected = first.read(original)
+                second.replace(original, b'changed', expected)
+                with self.assertRaises(ValueError):
+                    first.replace(kind, b'group', None, parallel=expected)
+                self.assertIsNone(first.read(kind))
+                second.replace(original, data, b'changed')
+            first.replace('group', b'trio', None, other=None, parallel=b'private')
+            first.replace('group_relay', b'other', None, other=b'trio', parallel=b'pass')
+            for name in ('tv-group.json', 'tv-group-relay.json'):
+                self.assertEqual(stat.S_IMODE((self.folder / name).stat().st_mode), 0o640)
+            with self.assertRaises(ValueError):
+                first.remove('group', b'trio', other=None)
+            with self.assertRaises(ValueError):
+                first.remove('group_relay', b'other', other=b'private')
+            first.remove('group_relay', b'other', other=b'trio')
+            first.remove('group', b'trio', other=None)
+            self.assertEqual(first.read('meeting'), b'private')
+            self.assertEqual(first.read('relay'), b'pass')
+            for kind, name in [('group', 'tv-group.json'), ('group_relay', 'tv-group-relay.json')]:
+                path = self.folder / name
+                path.symlink_to(self.file)
+                with self.assertRaises(REFUSED):
+                    first.replace(kind, b'unapproved', None)
+                path.unlink()
+
+    def test_parallel_slot_change_during_staging_aborts_commit(self):
+        sync = os.fsync
+
+        def writer(fd):
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                self.file.write_bytes(b'changed')
+            sync(fd)
+
+        with store.Store() as grants:
+            grants.replace('meeting', b'private', None)
+            with patch.object(os, 'fsync', side_effect=writer), self.assertRaises(ValueError):
+                grants.replace('group', b'trio', None, other=None, parallel=b'private')
+            self.assertIsNone(grants.read('group'))
+            self.assertEqual(grants.read('meeting'), b'changed')
+        self.assertEqual(list(self.folder.iterdir()), [self.file])
+
     def test_sibling_change_while_writing_aborts_commit(self):
         sync = os.fsync
 

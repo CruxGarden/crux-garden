@@ -1,4 +1,4 @@
-"""Owner-only storage for the two TV grants consumed by TvProvision.h."""
+"""Owner-only storage for the fixed TV grants consumed by TvProvision.h."""
 
 from contextlib import contextmanager
 import fcntl
@@ -14,7 +14,10 @@ _OWNER = 0
 _DIR = 'crux-garden'
 _UNSET = object()
 _DIRECTORY = os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-_FILES = {'meeting': 'tv-call.json', 'relay': 'tv-relay.json'}
+_FILES = {'meeting': 'tv-call.json', 'relay': 'tv-relay.json',
+          'group': 'tv-group.json', 'group_relay': 'tv-group-relay.json'}
+SIBLING = {'meeting': 'relay', 'relay': 'meeting', 'group': 'group_relay', 'group_relay': 'group'}
+PARALLEL = {'meeting': 'group', 'group': 'meeting', 'relay': 'group_relay', 'group_relay': 'relay'}
 
 
 def _require(condition):
@@ -136,21 +139,21 @@ class Store:
         with self._locked() as directory:
             return None if directory is None else self._read(name)
 
-    def _review(self, kind, expected, other):
-        # Both files share the directory lock. A relay reviewed for one
-        # family must never be installed alongside another family's grant.
+    def _review(self, kind, expected, other, parallel=_UNSET):
+        # Pin the approved meeting/pass pair and the other slot's file of
+        # the same type. A concurrent setup cannot duplicate a group or
+        # credential between owner review and the atomic rename.
         _require(self._dir is not None)
-        if other is not _UNSET:
-            sibling = 'relay' if kind == 'meeting' else 'meeting'
-            _require((other is None or _valid(other)) and self._read(_FILES[sibling]) == other)
-        _require(self._read(_FILES[kind]) == expected)
+        for key, prior in ((kind, expected), (SIBLING[kind], other), (PARALLEL[kind], parallel)):
+            if prior is not _UNSET:
+                _require((prior is None or _valid(prior)) and self._read(_FILES[key]) == prior)
 
-    def replace(self, kind, canonical_bytes, expected, *, other=_UNSET):
+    def replace(self, kind, canonical_bytes, expected, *, other=_UNSET, parallel=_UNSET):
         name = _name(kind)
         _require(_valid(canonical_bytes) and (expected is None or _valid(expected)))
-        create = expected is None and (other is _UNSET or other is None)
+        create = expected is None and all(x is _UNSET or x is None for x in (other, parallel))
         with self._locked(write=True, create=create) as directory:
-            self._review(kind, expected, other)
+            self._review(kind, expected, other, parallel)
             temp = '.grant-' + secrets.token_hex(16)
             flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
             fd = os.open(temp, flags, 0o600, dir_fd=directory)
@@ -161,7 +164,7 @@ class Store:
                 os.fchmod(fd, 0o640)
                 os.fsync(fd)
                 self._check_path()
-                self._review(kind, expected, other)
+                self._review(kind, expected, other, parallel)
                 self._stamp(_same(fd, temp, directory))
                 os.replace(temp, name, src_dir_fd=directory, dst_dir_fd=directory)
                 committed = True

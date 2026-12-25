@@ -1,5 +1,5 @@
 #pragma once
-#include "TvRelay.h"
+#include "TvExchange.h"
 #include <QObject>
 
 // Only the fixed, isolated WebEngine page can request TURN credentials.
@@ -8,7 +8,9 @@
 class RelayTicket final : public QObject {
     Q_OBJECT
     bool used = false;
+    [[maybe_unused]] const TvExchange &exchange;
 public:
+    explicit RelayTicket(const TvExchange &exchange) : exchange(exchange) {}
     Q_INVOKABLE QString take(const QString &address) {
         if (used || address.isEmpty()) return {};
         used = true;
@@ -21,7 +23,7 @@ public:
             pass = QJsonDocument::fromJson(qgetenv("CG_TV_TEST_GROUP_PASS")).object();
         }
 #else
-        const auto pass = tvRelayPass();
+        const auto pass = exchange.relayGrant(address);
 #endif
         if (pass.value("address").toString()!=address) return {};
         return QString::fromUtf8(QJsonDocument(pass).toJson(QJsonDocument::Compact));

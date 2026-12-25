@@ -87,9 +87,12 @@ int main(int argc, char **argv) {
         parse({"tv", "--family-name", "home.example"}).mode != TvEntry::Invalid ||
         parse({"tv", "--host", "home.example"}).mode != TvEntry::Invalid)
         qFatal("Unexpected command accepted or valid command rejected");
-    auto checkNames = [&](QByteArrayView expected) {
+    const auto trio = parse({"tv", "--trio", "--family-name"});
+    if (!trio.trio || trio.mode != TvEntry::FamilyName || trio.runHeadless(meeting) != 2)
+        qFatal("Private profile exposed as an extra trio");
+    auto checkNames = [&](QByteArrayView expected, bool extra = false) {
         auto *out = std::tmpfile();
-        if (!out || family.runHeadless(meeting, out) != 0 || meeting.polls || meeting.reviews)
+        if (!out || (extra ? trio : family).runHeadless(meeting, out) != 0 || meeting.polls || meeting.reviews)
             qFatal("Name query failed or contacted the network");
         std::rewind(out);
         char buffer[800];
@@ -132,6 +135,25 @@ int main(int argc, char **argv) {
             qFatal("Group profile accepted a private invitation");
     }
     const auto digest = QByteArray(64,'f');
+    if (parse({"tv", "--trio"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "group:4:" + digest}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--listen", "home.example"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--answer-direct", "home.example"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--answer-relay", "home.example", "turns:relay.example:5349"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--listen-lookup", "home.example", "stun:home.example:3478"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--listen", "home.example", "group:1:" + digest}).mode != TvEntry::Invalid ||
+        parse({"tv", "--trio", "--answer-direct", "home.example", "group:1:" + digest}).mode != TvEntry::Invalid)
+        qFatal("Unpinned trio or host invitation accepted");
+    for (int seat : {0, 1, 2}) {
+        const auto tag = "group:" + QByteArray::number(seat + 1) + ":" + digest;
+        meeting.groupSeat = seat;
+        meeting.tag = QString::fromLatin1(tag);
+        const auto visit = parse({"tv", "--trio", tag});
+        if (!visit.trio || visit.mode != TvEntry::Visit || visit.groupTag != meeting.tag ||
+            parse({"tv", tag}).mode != TvEntry::Invalid) qFatal("Wrong trio launch");
+        checkNames("home.example:8443\nturns:relay.example:5349\nstun:home.example:3478\n" + tag + "\n", true);
+        if (!seat && family.runHeadless(meeting) != 2) qFatal("Legacy host can wait");
+    }
     for (const QByteArray &bad : { "group:1:" + digest, "group:4:" + digest, "group:2:" + digest.toUpper(),
                                    "group:3:" + digest.chopped(1), "group:3:" + digest + "\n" }) {
         if (parse({"tv","--listen","home.example",bad}).mode != TvEntry::Invalid ||
@@ -188,7 +210,8 @@ int main(int argc, char **argv) {
         meeting.groupSeat = guest - 1;
         const auto tag = "group:" + QByteArray::number(guest) + ":" + digest;
         const auto name = meeting.family.toLatin1();
-        for (const auto &endpoint : {QString{}, meeting.relay, meeting.discovery}) {
+        for (bool extra : {false, true}) {
+          for (const auto &endpoint : {QString{}, meeting.relay, meeting.discovery}) {
             const bool direct = endpoint.isEmpty();
             const bool relay = endpoint == meeting.relay;
             QList<QByteArray> args{"tv", direct ? "--listen" : relay ? "--listen-relay" : "--listen-lookup", name};
@@ -198,9 +221,11 @@ int main(int argc, char **argv) {
                 meeting.expectedRoute.insert(relay ? "relay" : "discovery", endpoint);
             }
             args.append(tag);
+            if (extra) args.insert(1, "--trio");
             const auto wait = parse(args);
-            args[1] = direct ? "--answer-direct" : relay ? "--answer-relay" : "--answer-lookup";
+            args[extra ? 2 : 1] = direct ? "--answer-direct" : relay ? "--answer-relay" : "--answer-lookup";
             const auto join = parse(args);
+            if (wait.trio != extra || join.trio != extra) qFatal("Group slot changed");
             const auto polls = meeting.polls, reviews = meeting.groupReviews;
             meeting.tag = QString::fromLatin1(tag);
             if (!wait.listening() || !join.answering() || !join.approved(meeting.options(), meeting.tag) ||
@@ -222,6 +247,7 @@ int main(int argc, char **argv) {
             if (wait.runHeadless(meeting) != 0 || meeting.polls != polls + 1 ||
                 meeting.groupReviews != reviews + 2 || meeting.reviews != 6)
                 qFatal("Guest route or roster lost");
+          }
         }
     }
     qInfo("PASS: TV commands, display addresses, private and group invitations, route and roster checks");

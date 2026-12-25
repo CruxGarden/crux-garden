@@ -1,7 +1,10 @@
-// Offline provisioning only. No port, household configuration or device.
+// Isolated provisioning and loopback only. No household configuration or device.
 'use strict';
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
+const { once } = require('node:events');
+const { createServer } = require('node:net');
+const { Server } = require('node:http');
 const {
   createPrivateKey,
   createPublicKey,
@@ -277,5 +280,100 @@ test(
       );
       assert.ok(!fs.existsSync(join(root, 'group')));
     }
+  },
+);
+
+test(
+  'two family services bind separate loopback ports and reject each other’s token',
+  posix,
+  async (t) => {
+    const { root, file } = fixture(t);
+    const group = join(root, 'group.json');
+    configureMeeting(['--create', group, 'https://group.example']);
+    const tokens = [file, group].map(
+      (path) => JSON.parse(fs.readFileSync(path)).token,
+    );
+    for (const value of [
+      '0',
+      '65536',
+      '08775',
+      '1.5',
+      '-1',
+      '',
+      ' 8775',
+      '0.0.0.0',
+      '/tmp/socket',
+      '8775:8776',
+    ])
+      assert.throws(() => configureMeeting(['--serve', file, value]));
+    const malformed = invoke(['--serve', file, '8775', '0.0.0.0']);
+    assert.equal(malformed.status, 1);
+    assert.ok(!malformed.output.includes(tokens[0]));
+
+    async function start(path) {
+      const reservation = createServer().listen(0, '127.0.0.1');
+      await once(reservation, 'listening');
+      const port = reservation.address().port;
+      await new Promise((resolve) => reservation.close(resolve));
+      const server = configureMeeting(['--serve', path, String(port)], {
+        listen: true,
+      });
+      t.after(() => {
+        server.closeAllConnections();
+        server.close();
+      });
+      await once(server, 'listening');
+      assert.equal(server.address().address, '127.0.0.1');
+      assert.equal(server.address().port, port);
+      return port;
+    }
+    const ports = [await start(file), await start(group)];
+    assert.notEqual(...ports);
+    const busy = invoke(['--serve', group, String(ports[0])]);
+    assert.equal(busy.status, 1);
+    assert.match(busy.output, /loopback port/);
+    assert.ok(tokens.every((token) => !busy.output.includes(token)));
+
+    async function send(index, key, side) {
+      return fetch('http://127.0.0.1:' + ports[index] + '/v1/meet', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + tokens[key],
+        },
+        body: JSON.stringify({
+          room: 'a'.repeat(64),
+          side,
+          data: String(index) + side,
+        }),
+        signal: AbortSignal.timeout(3000),
+      });
+    }
+    for (let i = 0; i < 2; ++i)
+      assert.equal((await send(i, 1 - i, 0)).status, 403);
+    const result = await Promise.all([
+      send(0, 0, 0),
+      send(1, 1, 1),
+      send(0, 0, 1),
+      send(1, 1, 0),
+    ]);
+    assert.deepEqual(await Promise.all(result.map((r) => r.json())), [
+      { data: '01' },
+      { data: '10' },
+      { data: '00' },
+      { data: '11' },
+    ]);
+  },
+);
+
+test(
+  'omitting the local port keeps the original loopback listener',
+  posix,
+  (t) => {
+    const { file } = fixture(t);
+    const listen = t.mock.method(Server.prototype, 'listen', () => {});
+    configureMeeting(['--serve', file], { listen: true });
+    assert.equal(listen.mock.callCount(), 1);
+    assert.deepEqual(listen.mock.calls[0].arguments, [8774, '127.0.0.1']);
   },
 );

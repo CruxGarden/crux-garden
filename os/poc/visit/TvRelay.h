@@ -24,10 +24,17 @@ inline QJsonObject tvRelayPass(const QByteArray &bytes, qint64 now) {
     return pass;
 }
 
-inline QJsonObject tvRelayPass() {
-    return tvRelayPass(tvProvision("tv-relay.json"), QDateTime::currentSecsSinceEpoch());
+inline QJsonObject tvRelayPass(bool trio = false) {
+    const auto pass = tvRelayPass(tvProvision(trio ? "tv-group-relay.json" : "tv-relay.json"),
+                                  QDateTime::currentSecsSinceEpoch());
+    if (!trio || pass.isEmpty()) return pass;
+    bool absent = false;
+    const auto primary = QJsonDocument::fromJson(tvProvision("tv-relay.json", &absent)).object();
+    if (!absent && (primary.isEmpty() || primary.value("user") == pass.value("user") ||
+                    primary.value("credential") == pass.value("credential"))) return {};
+    return pass;
 }
 
-inline QString tvRelayAddress() {
-    return tvRelayPass().value("address").toString();
+inline QString tvRelayAddress(bool trio = false) {
+    return tvRelayPass(trio).value("address").toString();
 }

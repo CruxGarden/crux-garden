@@ -1,5 +1,6 @@
-"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring]] /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring] [--trio]] /path/to/check-tv-pair /path/to/tv-call."""
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -151,7 +152,7 @@ def group_passes(cleanup):
     return result
 
 
-def run_group(binary, assets, cleanup, use_relay, ring):
+def run_group(binary, assets, cleanup, use_relay, ring, trio):
     # Supply the real introduction server with an ephemeral token. Only
     # synthetic TVs ever receive these in-memory test keys.
     server = cleanup.enter_context(subprocess.Popen(['node', '-e', """
@@ -187,6 +188,9 @@ def run_group(binary, assets, cleanup, use_relay, ring):
             cleanup.callback(listener.terminate)
             listeners.append(listener)
             group['CG_TV_TEST_GROUP_ANSWER'] = '1'
+        if trio:
+            roster = bytes.fromhex(config['roster'].replace(',', ''))
+            group['CG_TV_TEST_TRIO_TAG'] = f'group:{i + 1}:{hashlib.sha256(roster).hexdigest()}'
         profiles.append(group)
 
     tvs = []
@@ -205,7 +209,13 @@ def run_group(binary, assets, cleanup, use_relay, ring):
             if tv.state['focus'] != 'Return Home' or 'Direct' in tv.state['buttons'] or tv.review:
                 raise RuntimeError('Guest review must start on Return Home with a fixed route')
         else:
-            tv.press('Family call')
+            if trio:
+                tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'selected three-TV review')
+                if tv.state['focus'] != 'Return Home' or tv.review or any(
+                        label in tv.state['buttons'] for label in ('Host a visit', 'Join a visit', 'Another home')):
+                    raise RuntimeError('Unexpected access or focus in three-TV review')
+            else:
+                tv.press('Family call')
             if use_relay:
                 tv.press('Family relay')
         tv.wait(lambda d: f'Family call · TV {i + 1}' in d['text'], 'numbered TV review')
@@ -252,6 +262,9 @@ if __name__ == '__main__':
     ring = group_test and sys.argv[1:2] == ['--ring']
     if ring:
         sys.argv.pop(1)
+    trio = group_test and sys.argv[1:2] == ['--trio']
+    if trio:
+        sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
     if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
         sys.exit('Requires the synthetic pair driver outside the Home session')
@@ -262,7 +275,7 @@ if __name__ == '__main__':
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if group_test:
-            run_group(binary, assets, cleanup, use_relay, ring)
+            run_group(binary, assets, cleanup, use_relay, ring, trio)
             print('PASS: three TV windows,', 'incoming' if ring else 'planned', 'relay' if use_relay else 'direct',
                   'verification, separate approvals, playback, mute, camera and Back')
             sys.exit(0)

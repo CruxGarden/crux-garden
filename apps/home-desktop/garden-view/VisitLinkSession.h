@@ -21,6 +21,8 @@ class VisitLinkSession final : public QObject {
     Q_PROPERTY(QString familyHost READ familyHost NOTIFY ringChanged)
     Q_PROPERTY(QString familyRelay READ familyRelay NOTIFY ringChanged)
     Q_PROPERTY(QString familyLookup READ familyLookup NOTIFY ringChanged)
+    Q_PROPERTY(bool hasTrio READ hasTrio NOTIFY ringChanged)
+    Q_PROPERTY(bool trioSelected READ trioSelected NOTIFY ringChanged)
     Q_PROPERTY(int groupSeat READ groupSeat NOTIFY ringChanged)
     Q_PROPERTY(bool listening READ listening NOTIFY ringChanged)
     Q_PROPERTY(bool invited READ invited NOTIFY ringChanged)
@@ -86,32 +88,41 @@ public:
     Q_INVOKABLE bool canCallFromTV() const {
         return !call && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
     }
-    QString familyHost() const { return listener.family(); }
-    QString familyRelay() const { return listener.relay(); }
-    QString familyLookup() const { return listener.lookup(); }
-    int groupSeat() const { return listener.groupSeat(); }
-    bool listening() const { return listener.waiting(); }
-    bool invited() const { return listener.pending(); }
-    int ringSeconds() const { return listener.seconds(); }
-    Q_INVOKABLE void checkFamily() {
-        if (canCallFromTV()) listener.inspect();
+    bool hasTrio() const { return audience.hasTrio(); }
+    bool trioSelected() const { return audience.trioSelected(); }
+    Q_INVOKABLE bool chooseTrio(bool enable) {
+        return canCallFromTV() && audience.chooseTrio(enable);
     }
-    Q_INVOKABLE void stopWaiting() { listener.stop(); }
+    QString familyHost() const { return audience.current().family(); }
+    QString familyRelay() const { return audience.current().relay(); }
+    QString familyLookup() const { return audience.current().lookup(); }
+    int groupSeat() const { return audience.current().groupSeat(); }
+    bool listening() const { return audience.current().waiting(); }
+    bool invited() const { return audience.current().pending(); }
+    int ringSeconds() const { return audience.current().seconds(); }
+    Q_INVOKABLE void checkFamily() {
+        if (canCallFromTV()) audience.inspect();
+    }
+    Q_INVOKABLE void stopWaiting() { audience.stop(); }
     Q_INVOKABLE bool waitForCall(const QString &shown,const QString &endpoint) {
-        return canCallFromTV() && listener.listen(shown,endpoint);
+        return canCallFromTV() && audience.current().listen(shown,endpoint);
     }
     Q_INVOKABLE bool answerCall(const QString &shown,const QString &endpoint) {
         if (!canCallFromTV()) return false;
-        const auto args=listener.take(shown,endpoint);
-        return !args.isEmpty() && launchTV(args);
+        const auto args=audience.current().take(shown,endpoint);
+        if (args.isEmpty()) return false;
+        audience.stop();
+        return launchTV(args);
     }
     Q_INVOKABLE bool callFromTV() {
         if (!canCallFromTV()) return false;
-        listener.stop();
-        return launchTV({});
+        const auto args=audience.outgoing();
+        if (!args) return false;
+        audience.stop();
+        return launchTV(*args);
     }
 private:
-    TvCall::Listener listener{[this]{ emit ringChanged(); }};
+    TvCall::Audience audience{[this]{ emit ringChanged(); }};
     bool launchTV(const QStringList &args) {
         call=new QProcess(this);
         TvCall::prepare(*call,QProcessEnvironment::systemEnvironment());
@@ -304,7 +315,7 @@ public:
         return shortcut.isActive() && elapsed>=0 && elapsed<shortcut.interval();
     }
     void reset() {
-        listener.stop();
+        audience.stop();
         if (call) call->kill();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();
@@ -337,7 +348,7 @@ private:
     QString attempt;
     void begin(const QString &action,const QString &address) {
         if (call || !id.isEmpty() || !post || address.size()>21) return;
-        listener.stop();
+        audience.stop();
         id=QUuid::createUuid().toString(QUuid::Id128);
         attempt=action;
         phase="connecting";

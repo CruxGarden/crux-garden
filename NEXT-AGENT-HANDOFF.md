@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Private and three-TV calls](apps/home-desktop/README.md#meet-on-three-tvs).** One TV can keep its private pair and a separate group of three. Select **Switch to three TVs** before calling or waiting. The remotes are sufficient after owner setup. Verified on simulated screens on the feature branch. Physical USB setup, calls across homes and public delivery are still open.
+
 **December 25 · [Ring both TVs](apps/home-desktop/README.md#meet-on-three-tvs).** TV 1 can now invite two waiting family TVs with the remote after owner setup. Each guest reviews the call before joining. Direct and family relay calls passed on three simulated Qt TVs. This is on the development branch. A real call across households remains unverified.
 
 **December 25 · [Three-TV connections](apps/home-desktop/README.md#meet-on-three-tvs).** Scheduled three-TV calls on the OS feature branch now offer Direct, optional Address lookup and an optional Family relay. All three viewers choose the same route. Three simulated Qt TVs held a relayed call and controlled it with remote keys. Family server setup is still required. Incoming group rings, real household networks, physical devices and a public build remain open.
@@ -2100,6 +2102,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · Choose a private pair or a trio.** Follow [owner setup](os/poc/visit/README.md#prepare-three-tvs) and [the remote walkthrough](apps/home-desktop/README.md#meet-on-three-tvs). The [owner menu](os/poc/visit/tvfamily) adds options 6–9. The pair keeps its own keys and pass. A second process can use loopback port 8775 with its own token and HTTPS origin. The [native helper](os/poc/visit/TvEntry.h) rechecks the selected TV and group. An extra group launch goes directly to review and cannot use private call actions. [ADR 0114](docs/adr/0114-garden-visits.md) records the decision.
+
+Isolated macOS checks passed with Node 22.19 and Qt 6.9.3. Root offline npm ci and npm run verify, 53 native and browser visit cases, 750 Qt Quick cases under Basic with TZ=America/Los_Angeles, 228 VisitLink cases under Fusion, the alert, display, playback and TV client checks, 180 OS checks, 35 release checks, four container checks and seven provisioning tests passed. [Synthetic Qt windows](os/poc/visit/README.md#check-two-tvs) verified local two-TV, three-TV direct and incoming relay calls, with fresh device approval and return to Home. The actual Linux device entry used a compile-only declaration for Linux prctl on macOS. No real camera, family data, USB drive, router or remote was used.
+
+The [preceding OS run](https://github.com/CruxGarden/crux-garden/actions/runs/51836487440) passed x86-64. ARM64 and [Home](https://github.com/CruxGarden/crux-garden/actions/runs/51836487477) were in progress. Check this push separately. Next simplify TV setup without moving administrator authority into the shared session. Test real first install, cancellation on game focus changes, TV echo, held input, independent internet routes and relay loss. No new release.
 
 **December 25 · Incoming group visits.** [Home](apps/home-desktop/garden-view/VisitLink.qml) offers a 15-minute wait on TV 2 and TV 3. [TV 1](apps/home-web/src/TvGroup.tsx) checks both receipts before connecting. Each guest must explicitly join on the reviewed route. [ADR 0114](docs/adr/0114-garden-visits.md) covers delivery failures. The three-TV setup still occupies the same slot as a private pair. Next, simplify owner setup and let households choose a saved pair or trio without exposing private calls to the group. Check remote focus, camera and microphone prompts, real NAT and relay behavior across three homes before release.
 

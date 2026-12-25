@@ -43,17 +43,26 @@ Each [native helper](TvPair.h) signs its part of the invitation and connection s
 
 ### Prepare three TVs
 
-For a [scheduled family call](../../../apps/home-desktop/README.md#meet-on-three-tvs), use a dedicated server file and HTTPS address as described in **Another home**, steps 1, 4 and 5. If you operate a STUN service, use step 2 when creating that file. For networks that block direct calls, you can offer a family relay using step 6. Both options are off by default. All three TVs must select the same route and service for each visit.
+For a [three-TV family call](../../../apps/home-desktop/README.md#meet-on-three-tvs), use a dedicated server file and HTTPS address as described in **Another home**, steps 1, 4 and 5. If you operate a STUN service, use step 2 when creating that file. For networks that block direct calls, you can offer a family relay using step 6. Both options are off by default. All three TVs must select the same route and service for each visit.
 
-1. On the trusted setup computer, generate a fresh group in a new directory under the private folder.
+1. Keep the private pair in place. Give the group its own token, TV keys and optional relay passes. On the trusted computer, create a fresh server file and generate a group in a new directory.
 
    ```sh
-   node tools/home-runtime/visit-meeting.cjs --group-tvs /private/path/family.json /private/path/group
+   node tools/home-runtime/visit-meeting.cjs --create /private/path/group.json https://group.example.org
+   node tools/home-runtime/visit-meeting.cjs --group-tvs /private/path/group.json /private/path/group
+   ```
+
+   Transfer only the server file to the server as in step 4 above. To run both services on one computer, leave the pair on loopback port 8774. Forward the separate group HTTPS address to 127.0.0.1 port 8775 and run this second process there.
+
+   ```sh
+   node tools/home-runtime/visit-meeting.cjs --serve /private/path/group.json 8775
    ```
 
 2. Number three separate private USB drives 1, 2 and 3. Use one FAT32 or exFAT partition each. Copy just the file named `family.json` from `group/first`, `group/second` and `group/third` respectively to the top level of the matching drive. Keep the three TV identity files off the server. If using a relay, issue three separate passes and put the matching `relay.json` on each drive.
-3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Remove an existing relay pass and two-TV setup first. Check the number and address. Type `GROUP` to accept or `REPLACE GROUP` to replace an existing group. If using a relay, reinsert the drive and use option 2 to review the separate pass on each TV. Confirm with `SAVE`. Choose **Family call** when you return to Home. Each TV needs two outgoing streams. Expiration or revocation of one pass during a relayed call can end the entire visit.
-4. To leave, remove any relay pass with option 4, then remove the family server with option 5 and type `LEAVE`. This removes only the local file. Anyone with a copy can act as that TV. If a file is lost or a household changes, replace the server token, restart the service and provision all three TVs again.
+3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Use **6** for the group. Check the number and address, then type `GROUP`. For the optional group relay, reinsert the drive and use **7**. Check its address and expiration, then type `SAVE`. Each TV sends two streams. Losing one pass during a relayed call can end the visit.
+4. To leave the group, remove its relay pass with **8** and `REMOVE`, then use **9** and `LEAVE`. The pair stays installed. To replace the group, remove its pass first and use **6** with `REPLACE GROUP`. Revoke unused passes on the relay. If anyone loses a file, rotate that server token, restart the service and issue fresh files for all three TVs.
+
+**Already have a group under option 1?** You can keep using it alone. To add a private pair, first locate this TV’s original group files. Verify the current setup with **3**. End the visit and remove the original group relay with **4** if present, then the old group with **5** and `LEAVE`. Reinstall the same group under **6** and its optional pass under **7**. Now use **1** and **2** for the private pair. Never copy one TV’s identity onto another TV.
 
 After setup, [TV 1 can ring TVs 2 and 3](../../../apps/home-desktop/README.md#meet-on-three-tvs) while both are waiting on the same route. All three households must take part. For a private visit, use a separate two-TV setup. Local code entry remains separate.
 
@@ -65,13 +74,13 @@ This requires an OS build with [tvfamily](tvfamily), the administrator password 
 
 1. Finish any active visit and stop waiting for calls. In Home, close any open USB volumes. Disconnect other storage drives after safely ejecting them.
 2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert this TV’s private setup drive. Keep the files out of shared storage.
-3. Type `tvfamily` and press Enter. Choose **1** for the family server. Confirm the administrator password when prompted. Verify the address with the person running the family server. Check the requested mode. Type `PAIR` for a new pair, `REPLACE` to trust a replacement, or `SAVE` for manual digit comparison. Press Enter with the field empty to cancel.
-4. If you have a relay pass, run `tvfamily` again and choose **2**. Check the relay, family server and expiration before saving. Both TVs must choose the same relay for a relayed call.
-5. Run `tvfamily` and choose **3** to check the addresses. No call starts. After a successful import the drive has been unmounted. Remove it and keep it private. Type `exit` to sign out and press **Ctrl+Alt+F1**. Reopen **Apps → Visit family → Call from TV → Another home**.
+3. Type `tvfamily` and press Enter. Choose **1** for a private call or **6** for the [three-TV group](#prepare-three-tvs). Confirm the administrator password when prompted. Verify the address with the person running the family server. Check the requested mode. Type `PAIR` for a new pair, `REPLACE` to trust a replacement, or `SAVE` for manual digit comparison. Press Enter with the field empty to cancel.
+4. If you have a relay pass, run `tvfamily` again and choose **2** for a pair or **7** for a group. Check the relay, family server and expiration before saving. All participating TVs must choose the same relay for a relayed call.
+5. Run `tvfamily` and choose **3** to check the addresses. No call starts. After a successful import the drive has been unmounted. Remove it and keep it private. Type `exit` to sign out and press **Ctrl+Alt+F1**. Reopen **Apps → Visit family** and select **Call from TV → Another home** for a pair or **Switch to three TVs** for a group.
 
-To disconnect a TV, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Use `UNPAIR` for a paired TV and `REMOVE` for a relay pass or unpaired profile. To return to manual comparison, unpair first and install the original file on both TVs. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
+To disconnect the private pair, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Use `UNPAIR` for a paired TV and `REMOVE` for a relay pass or unpaired profile. To return to manual comparison, unpair first and install the original file on both TVs. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
 
-If the drive cannot be read, check that exactly one eligible USB partition is available and the file is at the top level. If storage permissions fail, the helper leaves the existing files alone. It expects `/etc/crux-garden` owned by root and group greetd with mode 0750. The files `tv-call.json` and `tv-relay.json` use the same ownership and mode 0640. It never automatically fixes unsafe permissions.
+If the drive cannot be read, check that exactly one eligible USB partition is available and the file is at the top level. If storage permissions fail, the helper leaves the existing files alone. It expects `/etc/crux-garden` owned by root and group greetd with mode 0750. The files `tv-call.json`, `tv-relay.json`, `tv-group.json` and `tv-group-relay.json` use the same ownership and mode 0640. It never automatically fixes unsafe permissions.
 
 ### Receive a visit
 
@@ -99,9 +108,11 @@ python3 -IB os/poc/visit/check_pair.py --group /tmp/visit-build/check-tv-pair "$
 python3 -IB os/poc/visit/check_pair.py --group-relay /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group --ring /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --group-relay --ring /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group --trio /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --group-relay --ring --trio /tmp/visit-build/check-tv-pair "$work/assets"
 ```
 
-The last two commands launch three simulated TV windows with independent permissions and remote input. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.
+The final two checks launch the dedicated group review in three simulated TV windows with independent permissions and remote input. They verify that no private call controls appear. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.
 
 ## Synthetic Fedora probe
 

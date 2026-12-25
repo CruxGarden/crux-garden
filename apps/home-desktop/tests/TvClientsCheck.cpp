@@ -276,6 +276,58 @@ int main(int argc,char **argv) {
             if (child->state()!=QProcess::NotRunning) return false;
         return true;
     }) || listener.groupSeat()!=0 || listener.pending() || !listener.take(host,lookup).isEmpty()) return 74;
+    // Both saved audiences can use the same meeting address. Display and
+    // launch only the reviewed slot, even when a second reply arrives late.
+    for (const int trioSeat:{0,1,2,3}) {
+        int queries=0;
+        TvCall::Audience audience([]{},[&](QProcess &child,const QStringList &args) {
+            const bool trio=args.first()=="--trio";
+            if (args==(trio ? QStringList{"--trio","--family-name"} : QStringList{"--family-name"})) {
+                ++queries;
+                QStringList mock{"--mock-family"};
+                if (trio) {
+                    mock << "--lookup";
+                    if (trioSeat) mock << "--guest" << QString::number(trioSeat);
+                } else mock << "--relay";
+                child.start(QCoreApplication::applicationFilePath(),mock);
+            } else {
+                sent=args;
+                child.start(QCoreApplication::applicationFilePath(),{"--child-ok"});
+            }
+        });
+        audience.inspect();
+        if (!waitFor([&]{ return queries==2 && audience.current().family()==host && !audience.reading(); }) ||
+            audience.hasTrio()!=bool(trioSeat) || audience.trioSelected() || audience.current().relay()!=relay ||
+            !audience.current().lookup().isEmpty() || audience.chooseTrio(true)!=bool(trioSeat)) return 75;
+        if (!trioSeat) continue; // A private profile mistakenly in the extra slot is never selectable.
+        const auto tag="group:"+QString::number(trioSeat)+":"+QString::fromLatin1(digest);
+        if (!audience.trioSelected() || audience.current().groupSeat()!=trioSeat ||
+            !audience.current().relay().isEmpty() || audience.current().lookup()!=lookup ||
+            audience.current().listen(host,relay) ||
+            audience.outgoing()!=QStringList{"--trio",tag}) return 76;
+        if (trioSeat==1) {
+            if (audience.current().listen(host)) return 77;
+        } else {
+            if (!audience.current().listen(host,lookup) || audience.chooseTrio(false) ||
+                sent!=QStringList{"--trio","--listen-lookup",host,lookup,tag}) return 78;
+            audience.inspect();
+            if (!waitFor([&]{return audience.current().pending();}) || queries!=2 ||
+                audience.chooseTrio(false) || audience.outgoing().has_value() ||
+                !audience.current().take(host,relay).isEmpty() ||
+                audience.current().take(host,lookup)!=QStringList{"--trio","--answer-lookup",host,lookup,tag} ||
+                audience.outgoing().has_value()) return 79;
+        }
+        audience.stop();
+        if (audience.trioSelected() || audience.hasTrio()) return 80;
+        audience.inspect();
+        if (!waitFor([&]{return audience.hasTrio() && !audience.reading();}) ||
+            !audience.chooseTrio(true) || !audience.chooseTrio(false) ||
+            audience.outgoing()!=QStringList{} || audience.current().groupSeat() ||
+            !audience.current().listen(host,relay) || audience.chooseTrio(true) ||
+            sent!=QStringList{"--listen-relay",host,relay} ||
+            !waitFor([&]{return audience.current().pending();}) || audience.chooseTrio(true) ||
+            audience.current().take(host,relay)!=QStringList{"--answer-relay",host,relay}) return 81;
+    }
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

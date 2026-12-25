@@ -11,7 +11,7 @@ struct Fixture {
     TvExchange exchange;
     QTcpServer server;
     QByteArray host;
-    Fixture() {
+    explicit Fixture(bool trio = false, const QString &tag = {}) : exchange(trio, tag) {
         server.setProxy(QNetworkProxy::NoProxy);
         if (!server.listen(QHostAddress::LocalHost)) qFatal("loopback");
         host = "127.0.0.1:" + QByteArray::number(server.serverPort());
@@ -54,6 +54,106 @@ struct Fixture {
         return result.object();
     }
 };
+
+// Install synthetic grants in memory only. Exercise the production profile
+// selection logic without reading any root files or dialing a real family.
+static void checkTrioSlot() {
+    const auto store = [](const char *name, const QJsonObject &data) {
+        tvTestGrants.insert(name, QJsonDocument(data).toJson(QJsonDocument::Compact));
+    };
+    const QString family = "home.example", address = "turns:relay.example:5349";
+    const QJsonObject options{{"action", "options"}};
+    const QJsonObject primary{{"origin", "https://" + family}, {"token", QString(64, 'a')},
+                              {"signingKey", QString(64, 'c')}, {"peerKey", QString(64, '1')}};
+    // Derive this fixture's actual public key. Only its roster position changes.
+    const QByteArray seed(32, 'e');
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+        EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, nullptr,
+            reinterpret_cast<const unsigned char *>(seed.constData()), seed.size()), EVP_PKEY_free);
+    unsigned char raw[32];
+    size_t count = sizeof(raw);
+    CHECK(key && EVP_PKEY_get_raw_public_key(key.get(), raw, &count) == 1 && count == sizeof(raw));
+    const auto local = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(raw), count).toHex());
+    const QString second(64, '2'), third(64, '3');
+    QJsonObject group{{"origin", "https://" + family}, {"token", QString(64, 'b')},
+                      {"signingKey", QString::fromLatin1(seed.toHex())},
+                      {"groupKeys", QJsonArray{local, second, third}}};
+    const auto host = tvGroupTag(group, true);
+    CHECK(host.startsWith("group:1:") && tvGroupTag(group).isEmpty());
+    const QJsonObject pass{{"format", "crux-family-relay-1"}, {"address", address},
+                           {"user", QString(32, 'a')}, {"credential", QString(64, 'd')},
+                           {"expires", QDateTime::currentSecsSinceEpoch() + 3600}};
+    auto groupPass = pass;
+    groupPass["user"] = QString(32, 'b');
+    groupPass["credential"] = QString(64, 'f');
+    store("tv-call.json", primary);
+    store("tv-relay.json", pass);
+    CHECK(!TvExchange(true, host).readyToShow());
+    store("tv-group.json", primary);
+    CHECK(!TvExchange(true, host).readyToShow());
+    store("tv-group.json", group);
+    CHECK(!TvExchange(true).readyToShow());
+    CHECK(TvExchange(true, host).readyToShow());
+    CHECK(!TvMeeting(true).options().contains("relay"));
+    CHECK(!TvExchange(true, host).authorizeAnswer(family, {}, {}, host));
+    store("tv-group-relay.json", groupPass);
+    Fixture privateVisit, trio(true, host);
+    const QJsonObject privateOptions{{"family", family}, {"paired", true}, {"relay", address}};
+    const QJsonObject trioOptions{{"family", family}, {"groupSeat", 0}, {"groupOnly", true}, {"relay", address}};
+    CHECK(trio.exchange.relayGrant(address).isEmpty());
+    CHECK(privateVisit.post(options) == privateOptions);
+    CHECK(trio.post(options) == trioOptions);
+    CHECK(privateVisit.exchange.relayGrant(address) == pass);
+    CHECK(trio.exchange.relayGrant(address) == groupPass);
+    for (const auto action : {"local", "host", "join", "reply", "poll", "ring", "family-host", "family-join"})
+        trio.post({{"action", action}}, 403);
+    for (const auto field : {"credential", "user"}) {
+        auto conflict = groupPass;
+        conflict[field] = pass.value(field);
+        store("tv-group-relay.json", conflict);
+        CHECK(trio.exchange.relayGrant(address).isEmpty());
+        CHECK(!TvMeeting(true).options().contains("relay"));
+    }
+    auto replacement = groupPass;
+    replacement["credential"] = QString(64, 'e');
+    store("tv-group-relay.json", replacement);
+    CHECK(trio.exchange.relayGrant(address).isEmpty());
+    store("tv-group-relay.json", groupPass);
+    for (const auto field : {"signingKey", "token"}) {
+        auto conflict = primary;
+        conflict[field] = group.value(field);
+        store("tv-call.json", conflict);
+        CHECK(!trio.exchange.readyToShow());
+    }
+    store("tv-call.json", group);
+    CHECK(!trio.exchange.readyToShow());
+    CHECK(TvMeeting().options().value("groupSeat").toInt(-1) == 0);
+    tvTestGrants["tv-call.json"] = {};
+    CHECK(!trio.exchange.readyToShow());
+    tvTestGrants.remove("tv-call.json");
+    CHECK(trio.exchange.readyToShow() && TvMeeting().options().isEmpty());
+    store("tv-call.json", primary);
+    group["groupKeys"] = QJsonArray{second, local, third};
+    store("tv-group.json", group);
+    CHECK(!trio.exchange.readyToShow() && trio.exchange.relayGrant(address).isEmpty());
+    CHECK(privateVisit.exchange.relayGrant(address) == pass);
+    const auto guest = tvGroupTag(group, true);
+    CHECK(guest.startsWith("group:2:"));
+    Fixture answering(true, guest);
+    CHECK(answering.exchange.authorizeAnswer(family, address, {}, guest));
+    const auto result = answering.post(options);
+    CHECK(result.value("answerRelay") == address && !result.contains("groupOnly"));
+    answering.post(options, 409);
+    Fixture revoked(true, guest);
+    CHECK(revoked.exchange.authorizeAnswer(family, address, {}, guest));
+    tvTestGrants.remove("tv-group-relay.json");
+    revoked.post(options, 403);
+    group["groupKeys"] = QJsonArray{third, local, second};
+    store("tv-group.json", group);
+    CHECK(!answering.exchange.readyToShow());
+    tvTestGrants.clear();
+    qInfo("PASS: separate private and trio TV grants, roster pinning, relay isolation and revocation");
+}
 
 static QString description(const QString &type, int lifetime = 60000,
                            const QString &host = "127.0.0.1", const QString &extra = {}) {
@@ -136,6 +236,7 @@ int main(int argc, char **argv) {
         fflush(stdout);
         return app.exec();
     }
+    checkTrioSlot();
     QJsonObject config{{"origin", "https://family.example:8443"}, {"token", QString(64, 'a')}};
     const QJsonObject shown{{"family", "family.example:8443"}};
     CHECK(tvMeetingOptions(config) == shown);

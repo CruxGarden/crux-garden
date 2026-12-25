@@ -15,6 +15,7 @@ type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
   paired?: true;
   groupSeat?: number;
+  groupOnly?: true;
   answerDirect?: true;
   answerRelay?: string;
   answerDiscovery?: string;
@@ -446,14 +447,33 @@ function TVCall() {
   // secret never reaches Chromium. There is no request to either service yet.
   useLayoutEffect(() => {
     const controller = new AbortController();
+    // A failed profile read must not offer a different audience. A TV
+    // without any family setup still receives a successful empty response.
+    const unavailable = () =>
+      show({
+        state: 'failed',
+        message: 'Couldn’t verify the call setup. Return Home and try again.',
+      });
     const timeout = window.setTimeout(() => {
       controller.abort();
-      show({ state: 'start' });
+      unavailable();
     }, 4000);
     void exchange({ action: 'options' }, controller.signal)
       .then((options: FamilyOptions) => {
         if (controller.signal.aborted) return;
-        const { family, discovery, relay } = options;
+        const { family, discovery, relay, groupOnly } = options;
+        // A deliberate group launch skips private shortcuts. It never
+        // answers a waiting invitation or starts a connection on its own.
+        if (
+          groupOnly !== undefined &&
+          (groupOnly !== true ||
+            !family ||
+            typeof family !== 'string' ||
+            options.groupSeat === undefined ||
+            Object.keys(options).some((k) => k.startsWith('answer')))
+        ) {
+          return unavailable();
+        }
         if (typeof family === 'string' && family) {
           if (options.groupSeat !== undefined) {
             const seat = options.groupSeat;
@@ -465,6 +485,7 @@ function TVCall() {
                   ![
                     'family',
                     'groupSeat',
+                    'groupOnly',
                     'discovery',
                     'relay',
                     'answerDirect',
@@ -476,7 +497,7 @@ function TVCall() {
                 (!discovery || typeof discovery !== 'string')) ||
               (relay !== undefined && (!relay || typeof relay !== 'string'))
             )
-              throw Error();
+              return unavailable();
             if (fields.some((k) => k.startsWith('answer'))) {
               const approved = approvedAnswer(options);
               if (seat === 0 || !approved || document.hidden) throw Error();
@@ -493,7 +514,7 @@ function TVCall() {
               return show({ state: 'group' });
             }
             setGroup({ family, discovery, relay, seat });
-            return show({ state: 'start' });
+            return show({ state: groupOnly ? 'group' : 'start' });
           }
           if (options.paired !== undefined && options.paired !== true)
             throw Error();
@@ -506,7 +527,7 @@ function TVCall() {
         show({ state: 'start' });
       })
       .catch(() => {
-        if (!controller.signal.aborted) show({ state: 'start' });
+        if (!controller.signal.aborted) unavailable();
       })
       .finally(() => window.clearTimeout(timeout));
     return () => {

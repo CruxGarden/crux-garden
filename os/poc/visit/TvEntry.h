@@ -11,20 +11,23 @@ struct TvEntry {
     enum Mode { Invalid, Visit, FamilyName, Listen, ListenRelay, ListenLookup,
                 AnswerDirect, AnswerRelay, AnswerLookup } mode = Invalid;
     QString family, relay, discovery, groupTag;
+    bool trio = false;
 
     bool listening() const { return mode == Listen || mode == ListenRelay || mode == ListenLookup; }
     bool answering() const { return mode == AnswerDirect || mode == AnswerRelay || mode == AnswerLookup; }
 
     // The final argument pins the guest number and ordered public roster
     // through Home's one-shot listen and its later foreground answer.
-    static int guestSeat(const QString &tag) {
-        static const QRegularExpression pattern(R"(\Agroup:[23]:[a-f0-9]{64}\z)");
-        return pattern.match(tag).hasMatch() ? tag.at(6).digitValue() - 1 : -1;
+    static int tagSeat(const QString &tag, bool includeHost = false) {
+        static const QRegularExpression pattern(R"(\Agroup:[123]:[a-f0-9]{64}\z)");
+        if (!pattern.match(tag).hasMatch()) return -1;
+        const int seat = tag.at(6).digitValue() - 1;
+        return seat == 0 && !includeHost ? -1 : seat;
     }
 
     static bool matchesProfile(const QJsonObject &options, const QString &tag) {
         if (!options.contains("groupSeat")) return tag.isEmpty();
-        const int seat = guestSeat(tag);
+        const int seat = tagSeat(tag);
         return seat >= 0 && options.value("groupSeat").toInt(-1) == seat;
     }
 
@@ -41,6 +44,20 @@ struct TvEntry {
     }
 
     static TvEntry parse(int argc, char **argv) {
+        if (argc < 2 || QByteArrayView(argv[1]) != "--trio") return parsePrimary(argc, argv);
+        if (argc < 3) return {};
+        if (argc == 3 && QByteArrayView(argv[2]).size() == 72) {
+            const auto tag = QString::fromLatin1(argv[2]);
+            if (tagSeat(tag, true) >= 0) return {Visit, {}, {}, {}, tag, true};
+        }
+        auto entry = parsePrimary(argc - 1, argv + 1);
+        if (entry.mode != FamilyName && entry.groupTag.isEmpty()) return {};
+        entry.trio = true;
+        return entry;
+    }
+
+private:
+    static TvEntry parsePrimary(int argc, char **argv) {
         if (argc == 1) return {Visit, {}, {}, {}, {}};
         if (argc == 2 && QByteArrayView(argv[1]) == "--family-name") return {FamilyName, {}, {}, {}, {}};
         if (argc < 3 || argc > 5 || !*argv[2] || QByteArrayView(argv[2]).size() > 259) return {};
@@ -50,7 +67,7 @@ struct TvEntry {
         if (argc >= 4 && QByteArrayView(argv[argc - 1]).startsWith("group:")) {
             if (QByteArrayView(argv[argc - 1]).size() != 72) return {};
             tag = QString::fromLatin1(argv[--argc]);
-            if (guestSeat(tag) < 0) return {};
+            if (tagSeat(tag) < 0) return {};
         }
         if (argc == 3) {
             if (command == "--listen") return {Listen, host, {}, {}, tag};
@@ -70,6 +87,7 @@ struct TvEntry {
         return {};
     }
 
+public:
     // A short-lived, headless process reports only display addresses or an
     // invitation exit status. Unrelated event-loop exits never count as calls.
     template<class Meeting>
@@ -79,8 +97,12 @@ struct TvEntry {
         const auto name = options.value("family").toString();
         if (name.isEmpty()) return 2;
         if (mode == FamilyName) {
-            // TV 1 invites the guests. Only TVs 2 and 3 may wait.
-            if (!matchesProfile(options, tag)) return 2;
+            // The extra slot also advertises seat 1 for starting a visit.
+            // Primary discovery still advertises only eligible receivers.
+            if (trio) {
+                const int seat = tagSeat(tag, true);
+                if (seat < 0 || seat != options.value("groupSeat").toInt(-1)) return 2;
+            } else if (!matchesProfile(options, tag)) return 2;
             // The tag stays in Home, off the screen and out of the WebEngine.
             auto text = name.toLatin1() + '\n';
             for (auto key : {"relay", "discovery"}) {

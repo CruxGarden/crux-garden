@@ -33,7 +33,21 @@ Item {
         property int ringSeconds:0
         property int rings:0
         property int answers:0
-        function checkFamily() {}
+        property bool hasTrio:false
+        property bool trioSelected:false
+        property bool launchedTrio:false
+        property int trioSeat:2
+        property string privateHost:""
+        function chooseTrio(value) {
+            if (!hasTrio || listening || invited || tvCalling) return false
+            trioSelected=value
+            groupSeat=value ? trioSeat : 0
+            familyHost=value ? "group.example" : privateHost
+            familyRelay=value ? "turns:group.example:5349" : ""
+            familyLookup=value ? "stun:group.example:3478" : ""
+            return true
+        }
+        function checkFamily() { if (hasTrio) chooseTrio(false) }
         function waitForCall(host,endpoint) {
             if (!host || host!==familyHost || (endpoint && endpoint!==familyRelay && endpoint!==familyLookup)) return false
             if (endpoint!==familyRelay) familyRelay=""
@@ -68,7 +82,9 @@ Item {
         function canCallFromTV() { return canCall }
         function callFromTV() {
             if (!canCall) return false
+            launchedTrio=trioSelected
             ++launches
+            if (hasTrio) chooseTrio(false)
             tvCalling=true
             return true
         }
@@ -130,6 +146,9 @@ Item {
             panel.allowPrompt=false
             service.stopWaiting()
             service.rings=service.answers=0
+            service.hasTrio=service.trioSelected=service.launchedTrio=false
+            service.privateHost=""
+            service.trioSeat=2
             service.familyHost=""
             service.familyRelay=service.familyLookup=service.answeredVia=""
             service.canCall=service.tvCalling=false
@@ -205,6 +224,140 @@ Item {
             verify(hint.includes("Check the other TV"))
             verify(hint.includes("approve your microphone and camera separately"))
             verify(!/paired|trusted|verified|compare numbers/i.test(hint))
+        }
+        function focusMenu(name) {
+            const button=item(name),view=panel.contentItem
+            for (let i=0;i<24 && !button.activeFocus;i++) keyClick(Qt.Key_Down)
+            focused(name)
+            tryVerify(()=>{
+                const top=button.mapToItem(view,0,0).y
+                return top>=-1 && top+button.height<=view.height+1
+            },500,name)
+            verify(!button.contentItem.truncated)
+        }
+        function test_audience_data() {
+            return ["host","guest","private","local","computer"].map(tag=>({tag}))
+        }
+        function test_audience(data) {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                if (data.tag==="guest") { window.width=320; window.height=180 }
+                service.canCall=service.hasTrio=true
+                if (data.tag!=="local") service.privateHost="private.example"
+                service.trioSeat=data.tag==="host" ? 1 : 3
+                show()
+                const status=item("Status"),toggle=item("Audience")
+                verify(status.Accessible.name.includes("Private call"))
+                compare(item("Wait").visible,!!service.privateHost)
+                compare(toggle.text,"Switch to three TVs")
+                focusMenu("Audience")
+                panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                verify(!service.trioSelected)
+                keyClick(Qt.Key_Select)
+                focused("Status")
+                panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+                panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                focused("Status")
+                verify(service.trioSelected)
+                compare(service.launches,0)
+                verify(!service.listening)
+                verify(status.Accessible.name.includes("Three-TV call"))
+                verify(status.Accessible.name.includes("You’re TV "+service.trioSeat))
+                verify(!status.Accessible.name.includes("private.example"))
+                compare(item("Call").text,"Open three-TV call")
+                compare(toggle.text,"Switch to private calls")
+                compare(item("Wait").visible,data.tag!=="host")
+                if (data.tag==="guest") {
+                    focusMenu("WaitRelay")
+                    keyClick(Qt.Key_Select)
+                    tryCompare(panel,"visible",false)
+                    verify(service.listening && service.trioSelected)
+                    show()
+                    verify(!toggle.visible)
+                    compare(item("Wait").text,"Stop waiting")
+                    focusMenu("Wait")
+                    keyClick(Qt.Key_Select)
+                    verify(!service.listening && !service.trioSelected)
+                    verify(toggle.visible)
+                    compare(service.launches,0)
+                    return
+                }
+                if (data.tag==="computer") {
+                    focusMenu("Computer")
+                    keyClick(Qt.Key_Select)
+                    verify(!toggle.visible && panel.editing)
+                    compare(service.launches,0)
+                    return
+                }
+                if (data.tag!=="host") {
+                    focusMenu("Audience")
+                    keyClick(Qt.Key_Select)
+                    focused("Status")
+                    verify(!service.trioSelected)
+                    verify(!status.Accessible.name.includes("group.example"))
+                    verify(!item("WaitLookup").visible && !item("WaitRelay").visible)
+                    compare(item("Call").text,"Call from TV")
+                }
+                focusMenu("Call")
+                keyClick(Qt.Key_Select)
+                compare(service.launches,1)
+                compare(service.launchedTrio,data.tag==="host")
+                verify(!toggle.visible)
+                service.finishCall(true)
+            } finally {
+                window.width=w
+                window.height=h
+            }
+        }
+        function test_waitEndsDuringPress_data() {
+            return [{tag:"expiry"},{tag:"invitation"}]
+        }
+        function test_waitEndsDuringPress(data) {
+            service.canCall=service.hasTrio=true
+            service.privateHost="private.example"
+            show()
+            focusMenu("Audience")
+            keyClick(Qt.Key_Select)
+            focusMenu("Wait")
+            keyClick(Qt.Key_Select)
+            tryCompare(panel,"visible",false)
+            show()
+            focusMenu("Call")
+            const call=item("Call")
+            waitForRendering(call)
+            mousePress(call)
+            verify(call.pressed && service.trioSelected)
+            if (data.tag==="expiry") {
+                // Native expiry clears the route before Home rechecks both slots.
+                service.familyHost=service.familyRelay=service.familyLookup=""
+                service.stopWaiting()
+                tryCompare(service,"trioSelected",false)
+                focused("Status")
+                verify(item("Status").Accessible.name.includes(service.privateHost))
+            } else {
+                service.invite()
+                focused("Dismiss")
+                verify(!item("Audience").visible)
+                verify(service.trioSelected)
+            }
+            mouseRelease(call)
+            panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            focused(data.tag==="expiry" ? "Status" : "Dismiss")
+            compare(service.launches,0)
+            compare(service.answers,0)
+        }
+        function test_audienceChangedDuringPress() {
+            service.canCall=service.hasTrio=true
+            show()
+            const button=item("Call")
+            waitForRendering(button)
+            mousePress(button)
+            verify(button.pressed)
+            verify(service.chooseTrio(true))
+            mouseRelease(button)
+            compare(service.launches,0)
+            focused("Status")
         }
         function test_groupHostCannotWait() {
             service.canCall=true

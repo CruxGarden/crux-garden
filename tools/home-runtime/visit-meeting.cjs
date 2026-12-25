@@ -214,8 +214,21 @@ function provisionTVs(config, output, group) {
   }
 }
 
-function configureMeeting(args) {
-  if (!args.length) return meetingServer(process.env.CRUX_MEETING_TOKEN);
+function configureMeeting(args, { listen = false } = {}) {
+  // A private pair and a three-TV group can use separate local processes
+  // behind HTTPS. The operator selects a port, never an interface or path.
+  function serve(token, port = '8774') {
+    if (
+      typeof port !== 'string' ||
+      !/^[1-9][0-9]{0,4}$/.test(port) ||
+      Number(port) > 65535
+    )
+      throw Error();
+    const server = meetingServer(token);
+    if (listen) server.listen(Number(port), '127.0.0.1');
+    return server;
+  }
+  if (!args.length) return serve(process.env.CRUX_MEETING_TOKEN);
   const {
     createMeeting,
   } = require('../../apps/home-desktop/garden-view/visit-meeting.cjs');
@@ -237,8 +250,8 @@ function configureMeeting(args) {
     });
     return;
   }
-  if (command === '--serve' && args.length === 2)
-    return meetingServer(serverFile(file).token);
+  if (command === '--serve' && (args.length === 2 || args.length === 3))
+    return serve(serverFile(file).token, value);
   if (['--pair-tvs', '--group-tvs'].includes(command) && args.length === 3)
     return provisionTVs(serverFile(file), value, command === '--group-tvs');
   throw Error();
@@ -247,9 +260,15 @@ function configureMeeting(args) {
 module.exports = { meetingServer, configureMeeting };
 if (require.main === module) {
   try {
-    const server = configureMeeting(process.argv.slice(2));
-    if (server) server.listen(8774, '127.0.0.1');
-    else if (process.argv[2] === '--group-tvs')
+    const server = configureMeeting(process.argv.slice(2), { listen: true });
+    if (server) {
+      server.on('error', () => {
+        console.error(
+          'Could not start the local meeting server. Check the loopback port.',
+        );
+        process.exitCode = 1;
+      });
+    } else if (process.argv[2] === '--group-tvs')
       console.log(
         'Created first/family.json, second/family.json and third/family.json for TVs 1, 2 and 3. Use one per TV. Keep them private and off the server.',
       );
@@ -265,7 +284,7 @@ if (require.main === module) {
     console.error(
       process.argv[2] === '--group-tvs'
         ? 'Use --group-tvs /private/path/family.json /private/path/group with a private server file and a new directory under a private folder.'
-        : 'Use --create /private/path/family.json https://your-server [stun:your-server:3478], --serve /private/path/family.json or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
+        : 'Use --create /private/path/family.json https://your-server [stun:your-server:3478], --serve /private/path/family.json [port] or --pair-tvs /private/path/family.json /private/path/pair. Use private directories and new output names.',
     );
     process.exitCode = 1;
   }

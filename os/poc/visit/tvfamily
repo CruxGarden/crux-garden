@@ -13,13 +13,17 @@ import textwrap
 if __name__ == '__main__':
     sys.path.insert(0, '/usr/libexec/crux-home')
 from family_profile import meeting_mode, parse_profile
-from family_store import Store
+from family_store import PARALLEL, SIBLING, Store
 
 
 ACTIONS = {'1': ('save', 'meeting'), '2': ('save', 'relay'), '3': ('status', None),
-           '4': ('remove', 'relay'), '5': ('remove', 'meeting')}
+           '4': ('remove', 'relay'), '5': ('remove', 'meeting'),
+           '6': ('save', 'group'), '7': ('save', 'group_relay'),
+           '8': ('remove', 'group_relay'), '9': ('remove', 'group')}
 FILES = {'meeting': 'family.json', 'relay': 'relay.json'}
-LABELS = {'meeting': 'Family server', 'relay': 'Relay pass'}
+LABELS = {'meeting': 'Family server', 'relay': 'Relay pass',
+          'group': 'Three-TV group', 'group_relay': 'Group relay pass'}
+SOURCES = {'meeting': 'meeting', 'relay': 'relay', 'group': 'meeting', 'group_relay': 'relay'}
 
 
 class Cancelled(Exception):
@@ -51,11 +55,41 @@ def ask(tty, lines, prompt):
     return answer[:-1].decode('ascii')
 
 
+def parse_slot(kind, data):
+    canonical, summary = parse_profile(SOURCES[kind], data)
+    if kind == 'group' and meeting_mode(canonical) != 'group':
+        raise ValueError()
+    return canonical, summary
+
+
+def independent(kind, proposed, parallel):
+    if parallel is None:
+        return True
+    # Validate the other slot and bind these bytes to the eventual write.
+    try:
+        other, _ = parse_slot(PARALLEL[kind], parallel)
+    except ValueError:
+        print('Check the other setup first. Its file is unusable or expired.')
+        return False
+    new, old = json.loads(proposed), json.loads(other)
+    if SOURCES[kind] == 'meeting':
+        if 'groupKeys' in new and 'groupKeys' in old:
+            print('This TV already has a three-TV group. Leave it before setting up another.')
+            return False
+        if new['token'] == old['token'] or ('signingKey' in new and new['signingKey'] == old.get('signingKey')):
+            print('Use separate server tokens and TV keys for private and group calls.')
+            return False
+    elif new['user'] == old['user'] or new['credential'] == old['credential']:
+        print('Use separate relay passes for private and group calls.')
+        return False
+    return True
+
+
 def describe(kind, data):
     if data is None:
         return 'not configured'
     try:
-        canonical, summary = parse_profile(kind, data)
+        canonical, summary = parse_slot(kind, data)
         if kind == 'meeting':
             mode = meeting_mode(canonical)
             summary += {'pair': ' (paired TV)', 'manual': ' (compare digits each visit)', 'group': ''}[mode]
@@ -64,9 +98,9 @@ def describe(kind, data):
         return 'unusable or expired'
 
 
-def meeting_confirmation(lines, previous, proposed):
+def meeting_confirmation(lines, kind, previous, proposed):
     try:
-        old = meeting_mode(parse_profile('meeting', previous)[0]) if previous else None
+        old = meeting_mode(parse_slot(kind, previous)[0]) if previous else None
     except ValueError:
         if proposed:
             print('Remove the unreadable family setup before replacing it.')
@@ -87,7 +121,8 @@ def meeting_confirmation(lines, previous, proposed):
 
     new = meeting_mode(proposed)
     if old and old != new and 'group' in (old, new):
-        print('Remove the current setup first. Groups and private visits use separate files.')
+        print('Use option 6 to add a group alongside private visits.' if new == 'group'
+              else 'Leave the current group first. Use option 6 for a separate group.')
         return None
     if new == 'group':
         if old:
@@ -114,26 +149,30 @@ def review(choice, data, tty):
     if (action == 'save') != bool(data):
         raise ValueError()
     with Store() as store:
-        meeting = store.read('meeting')
-        relay = store.read('relay')
         if action == 'status':
-            print('Family server:', describe('meeting', meeting))
-            print('Relay pass:', describe('relay', relay))
+            for slot, label in LABELS.items():
+                print(label + ':', describe(slot, store.read(slot)))
             return
-        previous = meeting if kind == 'meeting' else relay
+        previous = store.read(kind)
+        sibling = store.read(SIBLING[kind])
+        server = SOURCES[kind] == 'meeting'
         proposed = None
         lines = [LABELS[kind] + ' on this TV', 'Current: ' + describe(kind, previous)]
         if action == 'save':
-            proposed, summary = parse_profile(kind, data)
+            proposed, summary = parse_slot(kind, data)
             if proposed == previous:
                 print('Already configured. Nothing changed.')
                 return
-            if kind == 'relay':
-                if meeting is None:
-                    print('Set up the family server first.')
+            parallel = store.read(PARALLEL[kind])
+            if not independent(kind, proposed, parallel):
+                return
+            if not server:
+                if sibling is None:
+                    print('Set up the three-TV group first.' if kind == 'group_relay'
+                          else 'Set up the family server first.')
                     return
-                current, label = parse_profile('meeting', meeting)
-                lines.append('Family server: ' + label)
+                current, label = parse_slot(SIBLING[kind], sibling)
+                lines.append(LABELS[SIBLING[kind]] + ': ' + label)
                 if meeting_mode(current) == 'group':
                     lines.append('Install a separate pass for each TV. Direct stays the default.')
             lines.extend(['New: ' + summary,
@@ -144,26 +183,33 @@ def review(choice, data, tty):
             return
         else:
             lines.append('Remove for future visits. End any open visit on the TV separately.')
-        if kind == 'meeting' and relay is not None:
-            print('Remove the old relay pass before changing the family server.')
-            return
+        if kind in ('group', 'group_relay'):
+            lines.append('This changes only the three-TV setup. Private calls are unchanged.')
         word = action.upper()
-        if kind == 'meeting':
+        if server:
             if proposed and 'discovery' in json.loads(proposed):
                 lines.append('Choosing Address lookup contacts the listed STUN service. It sees your public address.')
-            word = meeting_confirmation(lines, previous, proposed)
+            word = meeting_confirmation(lines, kind, previous, proposed)
             if word is None:
                 return
+            if sibling is not None:
+                print('Remove the group relay pass first with option 8.' if kind == 'group'
+                      else 'Remove the old relay pass before changing the family server.')
+                return
         elif proposed:
+            if previous:
+                lines.append('This replaces the current relay pass on this TV.')
+                if kind == 'group_relay':
+                    word = 'REPLACE'
             lines.append('The relay carries calls only when chosen.')
         if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
             raise Cancelled()
         if action == 'save':
             # A pass can expire during review. Recheck before installing.
-            parse_profile(kind, proposed)
-            store.replace(kind, proposed, previous, other=meeting if kind == "relay" else None)
+            parse_slot(kind, proposed)
+            store.replace(kind, proposed, previous, other=sibling, parallel=parallel)
         else:
-            store.remove(kind, previous, other=meeting if kind == "relay" else None)
+            store.remove(kind, previous, other=sibling)
     print('Saved.' if action == 'save' else 'Removed.',
           'Stop waiting and reopen Visit family on the TV.')
 
@@ -177,6 +223,10 @@ def menu(tty):
         '3  Show current setup',
         '4  Remove relay pass',
         '5  Remove family server',
+        '6  Set up three-TV group from family.json',
+        '7  Set up group relay from relay.json',
+        '8  Remove group relay pass',
+        '9  Leave three-TV group',
     ], 'Choose a number or Enter to cancel: ')
     if choice not in ACTIONS:
         raise Cancelled()
@@ -185,10 +235,10 @@ def menu(tty):
     if action == 'save':
         from family_usb import read_profile
         try:
-            profile = read_profile(kind)
-            parse_profile(kind, profile)
+            profile = read_profile(SOURCES[kind])
+            parse_slot(kind, profile)
         except Exception:
-            print('Could not load', FILES[kind] + '. Check the drive, file and expiry. No change made.')
+            print('Could not load', FILES[SOURCES[kind]] + '. Check the drive, file type and expiry. No change made.')
             return 1
     # The signed-in user has already unmounted the drive. Send only the
     # selected data over a pipe, never on the command line or in a temp file.

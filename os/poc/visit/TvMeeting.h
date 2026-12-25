@@ -1,10 +1,8 @@
 #pragma once
 
 #include "TvPair.h"
-#ifndef TV_EXCHANGE_LOOPBACK_TEST
 #include "TvRelay.h"
 #include "TvProvision.h"
-#endif
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
@@ -56,10 +54,24 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
     return result;
 }
 
-inline QString tvGroupTag(const QJsonObject &config) {
+inline QString tvGroupTag(const QJsonObject &config, bool includeHost = false) {
     TvPair keys;
     if (tvMeetingOptions(config, &keys).isEmpty()) return {};
-    return keys.groupTag();
+    return keys.groupTag(includeHost);
+}
+
+// A separate group is optional, never a substitute for the private profile.
+// An absent primary is allowed, an unreadable or conflicting one is not.
+inline QJsonObject tvCallProfile(bool trio) {
+    const auto config = QJsonDocument::fromJson(tvProvision(trio ? "tv-group.json" : "tv-call.json")).object();
+    if (!trio) return config;
+    if (!config.contains("groupKeys")) return {};
+    bool absent = false;
+    const auto primary = QJsonDocument::fromJson(tvProvision("tv-call.json", &absent)).object();
+    if (!absent && (primary.contains("groupKeys") || tvMeetingOptions(primary).isEmpty() ||
+                    primary.value("token") == config.value("token") ||
+                    primary.value("signingKey") == config.value("signingKey"))) return {};
+    return config;
 }
 
 // The family service handles only pairwise signaling, even for a group.
@@ -71,6 +83,8 @@ class TvMeeting final : public QObject {
         QByteArray token, relayRevision;
         TvPair pair;
     };
+    const bool trio;
+    const QString expectedTag;
     Profile profile;
     QNetworkAccessManager http;
     QNetworkReply *pending = nullptr;
@@ -95,9 +109,9 @@ class TvMeeting final : public QObject {
     std::function<void(bool)> invitationDone;
     int prepared = 0, receipts = 0, delivered = 0;
 
-    static Profile load() {
-        Profile p;
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
+    static Profile loopback() {
+        Profile p;
         // No owner file in the standalone loopback test.
         const auto args = QCoreApplication::arguments();
         const QStringList modes{"--serve", "--listen", "--answer", "--listen-relay", "--answer-relay",
@@ -124,22 +138,35 @@ class TvMeeting final : public QObject {
         if (tvMeetingOptions(config, &p.pair).isEmpty()) return {};
         p.relay = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
         p.relayRevision = qgetenv("CG_TV_TEST_RELAY_REVISION");
-#else
-        const auto bytes = tvProvision("tv-call.json");
-        const auto config = QJsonDocument::fromJson(bytes).object();
+        return p;
+    }
+#endif
+    static QByteArray revision(const QJsonObject &pass) {
+        return QCryptographicHash::hash(QJsonDocument(pass).toJson(QJsonDocument::Compact),
+                                        QCryptographicHash::Sha256);
+    }
+    Profile load() const {
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        if (tvTestGrants.isEmpty()) {
+            auto fixture = loopback();
+            if (trio && (expectedTag.isEmpty() || expectedTag != fixture.pair.groupTag(true))) return {};
+            return fixture;
+        }
+#endif
+        Profile p;
+        const auto config = tvCallProfile(trio);
         const auto options = tvMeetingOptions(config, &p.pair);
-        if (options.isEmpty()) return {};
+        if (options.isEmpty() || (trio && !expectedTag.isEmpty() && expectedTag != p.pair.groupTag(true)))
+            return {};
         p.origin = config.value("origin").toString();
         p.token = config.value("token").toString().toLatin1();
         p.family = options.value("family").toString();
         p.discovery = options.value("discovery").toString();
-        const auto pass = tvRelayPass();
+        const auto pass = tvRelayPass(trio);
         p.relay = pass.value("address").toString();
         // This digest stays local. Each TV has a separate grant, and replacing
         // it at the same address must also cancel a pending relay invitation.
-        p.relayRevision = QCryptographicHash::hash(QJsonDocument(pass).toJson(QJsonDocument::Compact),
-                                                  QCryptographicHash::Sha256);
-#endif
+        p.relayRevision = revision(pass);
         return p;
     }
     Route selectedRoute(const QJsonObject &data) const {
@@ -332,7 +359,7 @@ class TvMeeting final : public QObject {
         if (groupLocked) {
             if (!groupRoutePinned || groupRound || (groupPeer >= 0 && !organizer)) return done(false);
             if (listen) {
-                if (groupTag().isEmpty()) return done(false);
+                if (profile.pair.groupSeat() < 1) return done(false);
                 groupPeer = 0;
             } else if (!organizer) return done(false);
         }
@@ -355,7 +382,8 @@ class TvMeeting final : public QObject {
         old->deleteLater();
     }
 public:
-    TvMeeting() {
+    explicit TvMeeting(bool trio = false, const QString &expectedTag = {})
+        : trio(trio), expectedTag(expectedTag) {
         http.setProxy(QNetworkProxy::NoProxy);
         ringCheck.setTimerType(Qt::PreciseTimer);
         connect(&ringCheck, &QTimer::timeout, this, [this] {
@@ -369,6 +397,17 @@ public:
     void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
     bool verifiedPair() const { return proofVerified; }
+    bool readyToShow() const {
+        return !trio || (!expectedTag.isEmpty() && !load().token.isEmpty());
+    }
+    // Even when both slots use the same endpoint, only release the exact
+    // grant advertised by this visit. A revoked or replaced pass fails closed.
+    QJsonObject relayGrant(const QString &address) const {
+        if (address.isEmpty() || profile.relay != address || !current()) return {};
+        const auto pass = tvRelayPass(trio);
+        if (revision(pass) != profile.relayRevision) return {};
+        return pass;
+    }
     QJsonObject options(bool retainProfile = false) {
         if ((groupLocked && !retainProfile) || ringDone || pending) return {};
         if (retainProfile && !current()) return {};
@@ -390,9 +429,9 @@ public:
     }
     bool inGroup() const { return groupLocked; }
     int activePeer() const { return groupPeer; }
-    QString groupTag() const { return profile.pair.groupTag(); }
+    QString groupTag() const { return profile.pair.groupTag(trio); }
     bool approveGroup(const QJsonObject &data, const QString &tag) {
-        if (tag.isEmpty() || tag != groupTag() ||
+        if (profile.pair.groupSeat() < 1 || tag.isEmpty() || tag != groupTag() ||
             data.size() != 1 + int(data.contains("discovery") || data.contains("relay"))) return false;
         return pinInvitation(data);
     }
@@ -404,7 +443,7 @@ public:
             groupPeer >= 0 || prepared || !current()) return done(false);
         invitationDone = std::move(done);
         for (int i = 0; i < 2; ++i) {
-            auto *guest = guests[i] = new TvMeeting;
+            auto *guest = guests[i] = new TvMeeting(trio, expectedTag);
             guest->setParent(this);
             guest->organizer = this;
             guest->groupPeer = i + 1;

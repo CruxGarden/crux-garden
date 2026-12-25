@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <optional>
 
 // One installed, sandboxed call window. No profile, URL, argument or
 // file descriptor from the owner service goes to the visitor.
@@ -68,7 +69,7 @@ struct Destinations {
 
 // Match the helper's exact family, optional relay, optional lookup, guest tag order.
 // Malformed or unrequested routes must never turn into direct calls.
-inline Destinations destinations(const QByteArray &output) {
+inline Destinations destinations(const QByteArray &output,bool trio=false) {
     if (output.size()>864 || !output.endsWith('\n')) return {};
     auto lines=output.chopped(1).split('\n');
     if (lines.isEmpty() || lines.size()>4) return {};
@@ -78,8 +79,9 @@ inline Destinations destinations(const QByteArray &output) {
     if (!lines.isEmpty() && lines.last().startsWith("group:")) {
         result.groupTag=QString::fromLatin1(lines.takeLast());
         static const QRegularExpression guest(R"(\Agroup:[23]:[0-9a-f]{64}\z)");
-        if (!guest.match(result.groupTag).hasMatch()) return {};
-    }
+        static const QRegularExpression member(R"(\Agroup:[123]:[0-9a-f]{64}\z)");
+        if (!(trio ? member : guest).match(result.groupTag).hasMatch()) return {};
+    } else if (trio) return {};
     if (!lines.isEmpty() && lines.first().startsWith("turns:")) {
         result.relay=QString::fromLatin1(lines.takeFirst());
         static const QRegularExpression tls(
@@ -96,6 +98,13 @@ inline Destinations destinations(const QByteArray &output) {
     return result;
 }
 
+using Launch=std::function<void(QProcess &,const QStringList &)>;
+inline void launchHelper(QProcess &child,const QStringList &args) {
+    prepare(child,QProcessEnvironment::systemEnvironment(),args.last()=="--family-name");
+    child.setArguments(args);
+    child.start();
+}
+
 // A single opt-in listen. Neither querying the name nor receiving an
 // invitation runs a call window. Dismissal and expiry consume the offer.
 class Listener final : public QObject {
@@ -108,8 +117,8 @@ class Listener final : public QObject {
     int budget=0, remaining=0;
     QTimer clock;
     std::function<void()> notify;
-    using Launch=std::function<void(QProcess &,const QStringList &)>;
     Launch launch;
+    const bool trio;
 
     int left() const {
         const auto wall=QDateTime::currentMSecsSinceEpoch()-started;
@@ -137,7 +146,7 @@ class Listener final : public QObject {
             task=nullptr;
             if (ok && left()>0) {
                 if (phase==Reading) {
-                    route=destinations(child->readAllStandardOutput());
+                    route=destinations(child->readAllStandardOutput(),trio);
                     if (!route.family.isEmpty()) return enter(Ready);
                 } else if (phase==Waiting) {
                     return enter(Prompt,40000);
@@ -148,11 +157,8 @@ class Listener final : public QObject {
         launch(*child,args);
     }
 public:
-    explicit Listener(std::function<void()> update,Launch start=[](QProcess &child,const QStringList &args) {
-        prepare(child,QProcessEnvironment::systemEnvironment(),args.first()=="--family-name");
-        child.setArguments(args);
-        child.start();
-    }) : notify(std::move(update)),launch(std::move(start)) {
+    explicit Listener(std::function<void()> update,Launch start=launchHelper,bool extra=false)
+        : notify(std::move(update)),launch(std::move(start)),trio(extra) {
         clock.setInterval(250);
         connect(&clock,&QTimer::timeout,this,[this] {
             const int seconds=(left()+999)/1000;
@@ -179,7 +185,14 @@ public:
         if (phase==Waiting || phase==Prompt || phase==Reading) return;
         route={};
         enter(Reading,5000);
-        if (phase==Reading) run({"--family-name"});
+        if (phase==Reading) run(trio ? QStringList{"--trio","--family-name"} : QStringList{"--family-name"});
+    }
+    bool reading() const { return phase==Reading; }
+    std::optional<QStringList> outgoing() const {
+        if (pending()) return std::nullopt;
+        if (!trio) return QStringList{};
+        if (route.groupTag.isEmpty()) return std::nullopt;
+        return QStringList{"--trio",route.groupTag};
     }
     QString family() const { return route.family; }
     QString relay() const { return route.relay; }
@@ -189,7 +202,7 @@ public:
     bool pending() const { return phase==Prompt; }
     int seconds() const { return remaining; }
     bool listen(const QString &reviewed,const QString &endpoint={}) {
-        if (phase!=Ready || reviewed!=route.family ||
+        if (phase!=Ready || groupSeat()==1 || reviewed!=route.family ||
             (!endpoint.isEmpty() && endpoint!=route.relay && endpoint!=route.lookup)) return false;
         // Keep only the chosen endpoint for this one invitation.
         if (endpoint!=route.relay) route.relay.clear();
@@ -214,8 +227,46 @@ private:
             args={answer ? "--answer-relay" : "--listen-relay",route.family,route.relay};
         else
             args={answer ? "--answer-direct" : "--listen",route.family};
+        if (trio) args.prepend("--trio");
         if (!route.groupTag.isEmpty()) args.append(route.groupTag);
         return args;
+    }
+};
+
+// Probe the two fixed slots independently. Even identical server names do
+// not authorize switching the audience during a wait or an invitation.
+class Audience final {
+    std::function<void()> notify;
+    Listener primary, trio;
+    bool selected=false;
+public:
+    explicit Audience(std::function<void()> update,Launch start=launchHelper)
+        : notify(std::move(update)),primary(notify,start),trio(notify,std::move(start),true) {}
+    Listener &current() { return selected ? trio : primary; }
+    const Listener &current() const { return selected ? trio : primary; }
+    bool reading() const { return primary.reading() || trio.reading(); }
+    bool hasTrio() const { return trio.groupSeat()!=0 && !primary.groupSeat() && !primary.reading(); }
+    bool trioSelected() const { return selected; }
+    bool chooseTrio(bool enable) {
+        if (current().waiting() || current().pending() || (enable && !hasTrio())) return false;
+        selected=enable;
+        notify();
+        return true;
+    }
+    std::optional<QStringList> outgoing() const { return current().outgoing(); }
+    void inspect() {
+        if (current().waiting() || current().pending() || reading()) return;
+        selected=false;
+        primary.inspect();
+        trio.inspect();
+    }
+    void stop() {
+        trio.stop();
+        primary.stop();
+        if (selected) {
+            selected=false;
+            notify();
+        }
     }
 };
 }

@@ -32,6 +32,7 @@ class TvExchange final : private QTcpServer {
     static constexpr auto protocol = "crux-tv-visit-1";
     enum State { Idle, Listening, Offering, Joining, Answering, Confirming, Ready,
                  FamilyConnecting, FamilyAnswering };
+    const bool trio;
     TvMeeting meeting;
     QJsonObject authorizedAnswer;
     bool discovery = false;
@@ -328,6 +329,8 @@ class TvExchange final : private QTcpServer {
             reset();
             return respond(s, 200);
         }
+        if (trio && action != "options" && action != "group-ring" && action != "group-host" &&
+            action != "group-join" && action != "group-reply") return respond(s, 403);
         if (action == "poll" && data.size() == 1) {
             if (state == Listening || state == Offering) return respond(s, 200);
             if (state != Ready) return respond(s, 409);
@@ -372,6 +375,8 @@ class TvExchange final : private QTcpServer {
                 else if (answer.contains("relay")) options.insert("answerRelay", answer.value("relay"));
                 else options.insert("answerDirect", true);
             }
+            if (trio && options.isEmpty()) return respond(s, 403);
+            if (trio && answer.isEmpty()) options.insert("groupOnly", true);
             return respond(s, 200, options);
         }
         if (action == "ring" || action == "group-ring") {
@@ -445,13 +450,16 @@ class TvExchange final : private QTcpServer {
         respond(s, 400);
     }
 public:
-    TvExchange() {
+    explicit TvExchange(bool trio = false, const QString &expectedTag = {})
+        : trio(trio), meeting(trio, expectedTag) {
         setProxy(QNetworkProxy::NoProxy);
         timer.setSingleShot(true);
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
     ~TvExchange() override { reset(); }
+    bool readyToShow() const { return meeting.readyToShow(); }
+    QJsonObject relayGrant(const QString &address) const { return meeting.relayGrant(address); }
     // Only the native helper can authorize an answer on the selected route.
     // The browser receives a single hint, never the underlying grant.
     bool authorizeAnswer(const QString &host, const QString &relay = {}, const QString &discovery = {},

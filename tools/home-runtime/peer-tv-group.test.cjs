@@ -576,6 +576,12 @@ test(
       'declined',
       'late',
       'missing receipt',
+      'selected host',
+      'selected guest',
+      'selected incoming',
+      'selected private',
+      'selected invalid',
+      'selected revoked',
     ]) {
       const page = await browser.newPage({ reducedMotion: 'reduce' });
       page.setDefaultTimeout(5000);
@@ -595,6 +601,15 @@ test(
       if (mode === 'stale') options.answerRelay = 'turns:other.example:5349';
       if (mode === 'wrong seat') options.groupSeat = 0;
       if (mode === 'private') options.paired = true;
+      if (mode.startsWith('selected')) {
+        options.groupOnly = mode !== 'selected invalid';
+        if (mode !== 'selected incoming') delete options.answerRelay;
+        if (mode === 'selected host') options.groupSeat = 0;
+        if (mode === 'selected private') {
+          delete options.groupSeat;
+          options.paired = true;
+        }
+      }
       page.on('pageerror', (e) => events.push(e.message));
       page.on('dialog', async (d) => {
         events.push('relay prompt');
@@ -616,6 +631,8 @@ test(
           req.method() === 'POST'
         ) {
           const body = req.postDataJSON();
+          if (body.action === 'options' && mode === 'selected revoked')
+            return r.fulfill({ status: 403 });
           if (body.action === 'options') return r.fulfill({ json: options });
           if (body.action === 'stop') return r.fulfill({ json: {} });
           if (!receiver && body.action === 'group-ring') {
@@ -646,7 +663,32 @@ test(
       });
       await page.clock.install();
       await page.goto(origin);
-      if (!receiver) {
+      if (mode.startsWith('selected')) {
+        if (mode === 'selected host' || mode === 'selected guest') {
+          const host = mode === 'selected host';
+          await page.getByText('Family call · TV ' + (host ? 1 : 3)).waitFor();
+          assert.equal(
+            await page.getByRole('button', { name: 'Start together' }).count(),
+            1,
+          );
+          assert.equal(
+            await page.getByText('Ring both TVs').count(),
+            host ? 1 : 0,
+          );
+        } else {
+          await page.getByRole('alert').waitFor();
+          assert.equal(await page.getByText('Start together').count(), 0);
+        }
+        assert.equal(await page.locator(':focus').innerText(), 'Return Home');
+        assert.equal(
+          await page
+            .getByText(/Host a visit|Join a visit|Another home/)
+            .count(),
+          0,
+        );
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.title === 'Visit ended');
+      } else if (!receiver) {
         await press(page, 'Family call');
         await press(page, 'Family relay');
         await press(page, 'Ring both TVs');
@@ -671,7 +713,8 @@ test(
           await page.waitForFunction(() => document.title === 'Visit ended');
         }
       } else {
-        await page.getByRole('heading', { name: 'Call from TV' }).waitFor();
+        await page.getByRole('alert').waitFor();
+        assert.equal(await page.locator(':focus').innerText(), 'Return Home');
         assert.equal(await page.getByText('Family call').count(), 0);
         assert.equal(await page.getByText('Start together').count(), 0);
       }

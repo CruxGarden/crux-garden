@@ -29,6 +29,12 @@ relay = json.dumps({'format': 'crux-family-relay-1', 'address': 'turns:relay.exa
                     'user': 'b' * 32, 'credential': 'c' * 64, 'expires': int(time.time()) + 1800}).encode()
 
 
+private_tv = json.dumps(dict(json.loads(meeting), signingKey='1'*64, peerKey='2'*64)).encode()
+group_tv = json.dumps(dict(json.loads(meeting), token='d'*64, signingKey='5'*64,
+                           groupKeys=['6'*64, '3'*64, '4'*64])).encode()
+group_pass = json.dumps(dict(json.loads(relay), user='e'*32, credential='f'*64)).encode()
+
+
 class FamilySetup(unittest.TestCase):
     def setUp(self):
         fixture = tempfile.TemporaryDirectory()
@@ -37,6 +43,8 @@ class FamilySetup(unittest.TestCase):
         self.folder = self.root / 'crux-garden'
         self.server = self.folder / 'tv-call.json'
         self.relay = self.folder / 'tv-relay.json'
+        self.group = self.folder / 'tv-group.json'
+        self.group_relay = self.folder / 'tv-group-relay.json'
         self.output = io.StringIO()
         for change in (patch.object(family_store, '_ETC', str(self.root)),
                        patch.object(family_store, '_OWNER', os.geteuid()),
@@ -167,6 +175,98 @@ class FamilySetup(unittest.TestCase):
             self.assertIn(public, text)
         self.assertFalse(any(c*32 in text for c in '1234abc'))
 
+    @patch('family_profile.subprocess.run')
+    def test_second_group_approval_and_removal_preserve_private_files(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        self.review('1', private_tv, 'PAIR')
+        self.review('2', relay, 'SAVE')
+        saved = [(f.read_bytes(), f.stat().st_ino) for f in (self.server, self.relay)]
+        self.assertFalse(self.review('1', group_tv, 'GROUP'))
+        self.assertFalse(self.review('7', group_pass, 'SAVE'))
+        for wrong in (meeting, private_tv, group_pass):
+            with self.assertRaises(ValueError):
+                self.review('6', wrong, 'GROUP')
+        with self.assertRaises(app.Cancelled):
+            self.review('6', group_tv, 'SAVE')
+        self.assertFalse(self.group.exists())
+        self.review('6', group_tv, 'GROUP')
+        self.assertFalse(self.review('6', group_tv, 'GROUP'))
+        replacement = group_tv.replace(b'meet.', b'new.')
+        with self.assertRaises(app.Cancelled):
+            self.review('6', replacement, 'GROUP')
+        self.review('6', replacement, 'REPLACE GROUP')
+        self.review('7', group_pass, 'SAVE')
+        new_pass = group_pass.replace(b'relay.', b'new.')
+        with self.assertRaises(app.Cancelled):
+            self.review('7', new_pass, 'SAVE')
+        self.review('7', new_pass, 'REPLACE')
+        self.assertEqual(json.loads(self.group.read_bytes()), json.loads(replacement))
+        self.assertEqual(json.loads(self.group_relay.read_bytes()), json.loads(new_pass))
+        self.assertFalse(self.review('9', word='LEAVE'))
+        self.assertFalse(self.review('6', group_tv, 'REPLACE GROUP'))
+        self.review('3')
+        with self.assertRaises(app.Cancelled):
+            self.review('8', word='LEAVE')
+        self.review('8', word='REMOVE')
+        with self.assertRaises(app.Cancelled):
+            self.review('9', word='REMOVE')
+        self.review('9', word='LEAVE')
+        self.assertFalse(self.group.exists() or self.group_relay.exists())
+        self.assertTrue(saved == [(f.read_bytes(), f.stat().st_ino) for f in (self.server, self.relay)])
+        text = self.output.getvalue()
+        for label in ('Three-TV group: https://new.example.org (group TV 2 of 3)',
+                      'Group relay pass: turns:new.example.org:5349', 'Private calls are unchanged',
+                      'paired TV', 'Use option 6'):
+            self.assertIn(label, text)
+        self.assertFalse(any(c*32 in text for c in '123456abcdef'))
+
+    @patch('family_profile.subprocess.run')
+    def test_independent_review_both_orders_and_separate_credentials(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        other_group = group_tv.replace(b'd'*64, b'7'*64).replace(b'5'*64, b'8'*64)
+        for primary_first in (False, True):
+            first, second = ('1', '6') if primary_first else ('6', '1')
+            self.review(first, group_tv, 'GROUP')
+            self.assertFalse(self.review(second, other_group, 'GROUP'))
+            self.review('5' if primary_first else '9', word='LEAVE')
+            first_data, second_data = (private_tv, group_tv) if primary_first else (group_tv, private_tv)
+            first_word, second_word = ('PAIR', 'GROUP') if primary_first else ('GROUP', 'PAIR')
+            self.review(first, first_data, first_word)
+            for field in ('token', 'signingKey'):
+                wrong = json.loads(second_data)
+                wrong[field] = json.loads(first_data)[field]
+                self.assertFalse(self.review(second, json.dumps(wrong).encode(), second_word))
+            self.review(second, second_data, second_word)
+            first_pass, second_pass = ('2', '7') if primary_first else ('7', '2')
+            self.review(first_pass, relay, 'SAVE')
+            for field in ('user', 'credential'):
+                wrong = json.loads(group_pass)
+                wrong[field] = json.loads(relay)[field]
+                self.assertFalse(self.review(second_pass, json.dumps(wrong).encode(), 'SAVE'))
+            self.review(second_pass, group_pass, 'SAVE')
+            original = (self.group.read_bytes(), self.group_relay.read_bytes())
+            self.review('4', word='REMOVE')
+            self.review('5', word='UNPAIR')
+            self.assertTrue(original == (self.group.read_bytes(), self.group_relay.read_bytes()))
+            self.review('8', word='REMOVE')
+            self.review('9', word='LEAVE')
+
+    @patch('family_profile.subprocess.run')
+    def test_group_added_during_approval_cannot_create_a_second_group(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        for first, second, remove in [('1', '6', '9'), ('6', '1', '5')]:
+            def concurrent_change(*_):
+                self.review(second, group_tv, 'GROUP')
+                return 'GROUP'
+            with patch.object(app, 'ask', side_effect=concurrent_change), self.assertRaises(ValueError):
+                app.review(first, group_tv, -1)
+            self.assertEqual(self.server.exists(), second == '1')
+            self.assertEqual(self.group.exists(), second == '6')
+            self.review(remove, word='LEAVE')
+
     def test_cancel_corruption_expiry_and_retry(self):
         for response in ('', 'save', 'SAVE ', 'REMOVE'):
             with self.assertRaises(app.Cancelled):
@@ -209,6 +309,30 @@ class FamilySetup(unittest.TestCase):
                 app.menu(-1)
                 load.assert_not_called()
                 self.assertEqual(run.call_args.kwargs['input'], b'')
+
+    def test_group_menu_uses_fixed_usb_filenames_and_review(self):
+        with patch.object(family_usb, 'read_profile') as load, patch.object(app.subprocess, 'run') as run, \
+                redirect_stdout(self.output):
+            run.return_value.returncode = 0
+            run.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+            for choice, source, data in (('6', 'meeting', group_tv), ('7', 'relay', group_pass),
+                                         ('8', None, b''), ('9', None, b'')):
+                load.reset_mock()
+                load.return_value = data
+                with patch.object(app, 'ask', return_value=choice):
+                    self.assertEqual(app.menu(-1), 0)
+                if source:
+                    load.assert_called_once_with(source)
+                else:
+                    load.assert_not_called()
+                self.assertEqual(run.call_args.args[0],
+                                 ['/usr/bin/sudo', '-k', '--', '/usr/bin/tvfamily', '--review', choice])
+                self.assertTrue(run.call_args.kwargs['input'] == data)
+            run.reset_mock()
+            load.return_value = private_tv
+            with patch.object(app, 'ask', return_value='6'):
+                self.assertEqual(app.menu(-1), 1)
+            run.assert_not_called()
 
     def test_owner_boundary_and_bounded_pipe(self):
         # Substitute every system boundary. No live tty, user lookup or sudo.

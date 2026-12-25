@@ -19,6 +19,15 @@ refuse() {
 }
 refuse_group() {
   local tag=group:2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  refuse "$@" --trio --family-name
+  refuse "$@" --trio "$tag"
+  refuse "$@" --trio "${tag/group:2:/group:1:}"
+  refuse "$@" --trio --listen home.example "$tag"
+  refuse "$@" --trio --answer-direct home.example "$tag"
+  refuse "$@" --trio --listen-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --trio --answer-relay home.example turns:relay.example:5349 "$tag"
+  refuse "$@" --trio --listen-lookup home.example stun:home.example:3478 "$tag"
+  refuse "$@" --trio --answer-lookup home.example stun:home.example:3478 "$tag"
   refuse "$@" --listen home.example "$tag"
   refuse "$@" --answer-direct home.example "$tag"
   refuse "$@" --listen-relay home.example turns:relay.example:5349 "$tag"

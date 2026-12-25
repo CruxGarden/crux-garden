@@ -12,6 +12,9 @@ C.Popup {
     signal connected()
     signal ring()
     property bool allowPrompt: false
+    readonly property bool hasTrio: !!link?.hasTrio
+    readonly property bool trioSelected: !!link?.trioSelected
+    readonly property bool offerAudience: hasTrio && choosing && !waiting && !invited && !prompt && !calling
     readonly property int groupSeat: link?.groupSeat || 0
     readonly property bool guest: groupSeat===2 || groupSeat===3
     // Only TV 1 can ring the group. Private calls have no seat number.
@@ -48,11 +51,26 @@ C.Popup {
             if (host.active && opened) ring()
         }
     }
+    // Require a fresh choice after the audience or available profiles change.
+    onTrioSelectedChanged: if (visible && choosing && !prompt) reset()
+    onHasTrioChanged: if (visible && choosing && !prompt) reset()
     onGroupSeatChanged: if (visible && choosing) ++inputRevision
     onLookupChanged: if (visible && choosing) ++inputRevision
     onRelayChanged: if (visible && choosing) ++inputRevision
     onFamilyChanged: if (visible && choosing) ++inputRevision
-    onWaitingChanged: if (visible && choosing) ++inputRevision
+    onWaitingChanged: if (visible && choosing) {
+        ++inputRevision
+        if (!waiting && !link?.invited) {
+            // Expiry clears the route. Discard the old press immediately and
+            // let any launch or switch to computer controls finish first.
+            reset()
+            Qt.callLater(refreshAudience)
+        }
+    }
+    function refreshAudience() {
+        if (opened && choosing && !prompt && !invited && !waiting && !calling)
+            link?.checkFamily()
+    }
 
     property string address: ""
     property string prefix: ""
@@ -73,9 +91,7 @@ C.Popup {
     readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
     readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
     readonly property var options: calling ? [cancel] : prompt ? [dismiss,join] :
-                                  offerRoutes ? [call,computer,waitHere].concat(offerLookup ? [waitLookup] : [],
-                                      offerRelay ? [waitRelay] : [],[cancel]) :
-                                  choosing ? (family ? [call,computer,waitHere,cancel] : [call,computer,cancel]) :
+                                  choosing ? [call,audience,computer,waitHere,waitLookup,waitRelay,cancel].filter(item=>item.visible) :
                                   shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
         /^[0-9]{8}$/.test(link.code) ? link.code : ""
@@ -172,6 +188,7 @@ C.Popup {
             if (!panel.visible || !panel.choosing) return
             panel.warning=ok ? "" : "Home couldn’t start or keep the call open. Try again."
             panel.reset()
+            panel.refreshAudience()
         }
     }
     onAboutToHide: {
@@ -283,12 +300,14 @@ C.Popup {
                 link.stopWaiting()
                 reset()
                 warning="Stopped waiting."
-                link.checkFamily()
             } else if (link.waitForCall(family,button===waitLookup ? lookup : button===waitRelay ? relay : "")) close()
             else {
                 warning="Couldn’t wait for a call. Try again."
                 reset()
             }
+        } else if (button===audience && offerAudience) {
+            warning=link.chooseTrio(!trioSelected) ? "" : "Couldn’t switch calls. Close and try again."
+            reset()
         } else if (button===call) {
             reset()
             warning=""
@@ -366,8 +385,8 @@ C.Popup {
         if (key===Qt.Key_Escape || key===Qt.Key_Back) {
             if (!event.isAutoRepeat) close()
         } else if (!opened || !host.active) return
-        // A direction held while browsing must not move Dismiss to Join.
-        else if (prompt && event.isAutoRepeat) return
+        // A held direction must not move Dismiss to Join or cross audiences.
+        else if ((prompt || (choosing && status.activeFocus)) && event.isAutoRepeat) return
         else if (key===Qt.Key_Down) move(0,1)
         else if (key===Qt.Key_Up) move(0,-1)
         else if (key===Qt.Key_Left) move(-1,0)
@@ -452,6 +471,7 @@ C.Popup {
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
                     text:panel.calling ? "TV call" : panel.prompt ? (panel.reviewedSeat ? "Three-TV call" : "Incoming visit") :
+                         panel.choosing && panel.hasTrio ? (panel.trioSelected ? "Three-TV call" : "Private call") :
                          panel.choosing ? "Visit family" :
                          panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
                          panel.phase==="returning" || panel.phase==="compare" ? "Confirm on the computer" :
@@ -472,7 +492,11 @@ C.Popup {
                     color:panel.host.quietInk
                     text:panel.calling ? "Opening the call window…" :
                          panel.prompt ? panel.invitationHint() :
+                         panel.choosing && panel.groupSeat===1 ? panel.warning ||
+                         "You’re TV 1. Invite TVs 2 and 3 or start together on all three TVs." :
                          panel.choosing && panel.family ? panel.waitingHint() :
+                         panel.choosing && panel.hasTrio ? panel.warning ||
+                         "Use a join code to call one other TV on this network." :
                          panel.choosing ? panel.warning ||
                          "Call another TV on the same network or use a connection your household set up. Saved contacts and history stay private." :
                          panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
@@ -506,7 +530,14 @@ C.Popup {
                 objectName:"visitLinkCall"
                 visible:panel.choosing && !panel.calling && !panel.prompt
                 width:body.width
-                text:"Call from TV"
+                text:panel.trioSelected ? "Open three-TV call" : "Call from TV"
+            }
+            Choice {
+                id:audience
+                objectName:"visitLinkAudience"
+                visible:panel.offerAudience
+                width:body.width
+                text:panel.trioSelected ? "Switch to private calls" : "Switch to three TVs"
             }
             Choice {
                 id:computer

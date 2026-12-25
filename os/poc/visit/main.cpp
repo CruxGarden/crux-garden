@@ -101,14 +101,18 @@ int main(int argc, char **argv) {
         if (entry.listening() &&
             !QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
             return 2;
-        TvMeeting meeting;
+        TvMeeting meeting(entry.trio, entry.groupTag);
         return entry.runHeadless(meeting);
     }
-    if (entry.answering()) {
-        const auto config = QJsonDocument::fromJson(tvProvision("tv-call.json")).object();
-        auto options = tvMeetingOptions(config);
-        if (entry.mode == TvEntry::AnswerRelay) options.insert("relay", tvRelayAddress());
-        if (!entry.approved(options, tvGroupTag(config))) return 2;
+    if (entry.answering() || entry.trio) {
+        const auto config = tvCallProfile(entry.trio);
+        const auto tag = tvGroupTag(config, entry.trio);
+        if (entry.trio && (tag.isEmpty() || tag != entry.groupTag)) return 2;
+        if (entry.answering()) {
+            auto options = tvMeetingOptions(config);
+            if (entry.mode == TvEntry::AnswerRelay) options.insert("relay", tvRelayAddress(entry.trio));
+            if (!entry.approved(options, tag)) return 2;
+        }
     }
 #endif
     QTemporaryDir scratch;
@@ -150,14 +154,18 @@ int main(int argc, char **argv) {
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
         return 2;
-    TvExchange exchange;
 #ifdef VISIT_DEVICE
+    TvExchange exchange(entry.trio, entry.groupTag);
+    if (!exchange.readyToShow()) return 2;
     if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery, entry.groupTag))
         return 2;
 #elif defined(TV_EXCHANGE_LOOPBACK_TEST)
+    const auto slot = QString::fromLatin1(qgetenv("CG_TV_TEST_TRIO_TAG"));
+    TvExchange exchange(!slot.isEmpty(), slot);
+    if (!exchange.readyToShow()) return 2;
     // check_pair.py launches this guest only after a synthetic listener rang.
     if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_ANSWER")) {
-        TvMeeting fixture;
+        TvMeeting fixture(!slot.isEmpty(), slot);
         const auto options = fixture.options();
         const auto family = options.value("family").toString();
         const auto tag = fixture.groupTag();
@@ -202,7 +210,7 @@ int main(int argc, char **argv) {
     });
 
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
-    RelayTicket relayTicket;
+    RelayTicket relayTicket(exchange);
 #endif
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("visitOrigin", QString::fromLatin1("http://" + host));

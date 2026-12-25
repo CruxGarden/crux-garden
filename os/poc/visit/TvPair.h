@@ -30,8 +30,8 @@ public:
     QByteArray rosterDigest() const {
         return QCryptographicHash::hash(roster, QCryptographicHash::Sha256).toHex();
     }
-    QString groupTag() const {
-        if (seat < 1) return {};
+    QString groupTag(bool includeHost = false) const {
+        if (seat < (includeHost ? 0 : 1)) return {};
         return "group:" + QString::number(seat + 1) + ":" + QString::fromLatin1(rosterDigest());
     }
     QByteArray groupContext(int other) const {
