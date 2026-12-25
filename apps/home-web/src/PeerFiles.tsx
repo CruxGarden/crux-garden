@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import {
   canRecover,
+  InvalidProgressFile,
   validPrefix,
   prefixDigest,
   recoveryFile,
@@ -89,6 +90,7 @@ type Outgoing = {
 type Row = {
   text: string;
   offerKey?: number;
+  retryProgress?: boolean;
   cancel?: () => void;
   accept?: (direct: boolean) => void;
   disk?: boolean;
@@ -770,6 +772,36 @@ export function PeerFiles({
         cancelSend(item, 'Couldn’t check the original file.');
       }
     }
+    function presentOffer(
+      offer: Incoming,
+      recoverable: boolean,
+      retryProgress = false,
+    ) {
+      const { name, size } = offer;
+      // Replace both buttons even if a cancellation and a new offer render
+      // together. A held press belongs only to the offer the person saw.
+      showIn({
+        offerKey: ++offerNumber,
+        retryProgress,
+        text:
+          name +
+          ' · ' +
+          size.toLocaleString() +
+          ' bytes' +
+          (retryProgress
+            ? ' · Choose another unfinished file. The selected file has no usable progress.'
+            : size > memoryThreshold
+              ? ' · Accept uses temporary browser storage.'
+              : ''),
+        disk: size > memoryThreshold && canSaveDirect(),
+        recover:
+          size > memoryThreshold && recoverable && canRecover()
+            ? (mode) => void accept(offer, true, mode)
+            : undefined,
+        accept: (direct) => void accept(offer, direct),
+        cancel: () => cancelReceipt(offer, 'File declined.'),
+      });
+    }
     async function accept(
       offer: Incoming,
       direct: boolean,
@@ -833,7 +865,17 @@ export function PeerFiles({
             offer.sink = sink;
           }
           offer.writing = Promise.resolve();
-        } catch {
+        } catch (error) {
+          // Only a local size rejection before opening a writer or sending
+          // the prefix length can reuse the offer. Digest failures end it.
+          if (incoming !== offer) return;
+          if (recover === 'continue' && error instanceof InvalidProgressFile) {
+            offer.recovery?.abort();
+            offer.recovery = undefined;
+            offer.preparing = false;
+            presentOffer(offer, true, true);
+            return;
+          }
           cancelReceipt(
             offer,
             recover === 'new'
@@ -1017,26 +1059,7 @@ export function PeerFiles({
         };
         reportCheckpoint('');
         incoming = offer;
-        // Replace both buttons even if a cancellation and a new offer render
-        // together. A held press belongs only to the offer the person saw.
-        showIn({
-          offerKey: ++offerNumber,
-          text:
-            name +
-            ' · ' +
-            size.toLocaleString() +
-            ' bytes' +
-            (size > memoryThreshold
-              ? ' · Accept uses temporary browser storage.'
-              : ''),
-          disk: size > memoryThreshold && canSaveDirect(),
-          recover:
-            size > memoryThreshold && packet.recovery === 1 && canRecover()
-              ? (mode) => void accept(offer, true, mode)
-              : undefined,
-          accept: (direct) => void accept(offer, direct),
-          cancel: () => cancelReceipt(offer, 'File declined.'),
-        });
+        presentOffer(offer, packet.recovery === 1);
       } else if (
         type === 'prefix' &&
         item?.id === id &&
@@ -1224,7 +1247,7 @@ export function PeerFiles({
               ' · Save or download the previous file, then choose Dismiss to accept this one.'}
           </span>
           {received.recover && received.accept && (
-            <details>
+            <details open={received.retryProgress}>
               <summary>Keep progress if disconnected</summary>
               <p>
                 Save to a new file. If the visit drops, leave the unfinished

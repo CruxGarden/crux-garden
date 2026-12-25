@@ -179,7 +179,7 @@ To finish later, choose **Save with recovery** when you accept the file. Once so
 For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
 
 1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. If the connection drops, keep Home open until it shows how many bytes were saved. For a personal visit, **Start over** and any **Review a new visit** option wait for the result. If no progress was saved, check the file on disk before trying again.
-2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Allow the browser to write that file.
+2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Your browser may remember the last folder you used for recovery. If the size rules out that file, select **Continue from disk** again to choose another while the offer is still open. Allow the browser to write the correct file.
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 

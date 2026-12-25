@@ -1098,3 +1098,48 @@ test('Home selections span folders and search with no eager reads or leaked path
       ['A.jpg']);
   }
 });
+
+test('wrong local progress file allows another choice before contacting the sender', async (t) => {
+  const page = await client(t);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const part = await root.getFileHandle('part', { create: true });
+    const writer = await part.createWritable();
+    await writer.write(new Uint8Array(262144));
+    await writer.close();
+    window.pickers = [];
+    window.showSaveFilePicker = async (options) => {
+      pickers.push(options);
+      throw new DOMException('Cancelled', 'AbortError');
+    };
+    window.showOpenFilePicker = async (options) => {
+      pickers.push(options);
+      return pickers.length === 2
+        ? [{ getFile: async () => new File(['wrong'], 'private.txt') }]
+        : [part];
+    };
+    window.offer = () => channel.receive({
+      type: 'offer', id: crypto.randomUUID(), name: 'Trip.mov',
+      size: 17000000, stream: 1, recovery: 1,
+    });
+    offer();
+  });
+  const details = page.getByText('Keep progress if disconnected');
+  await details.click();
+  await page.getByText('Save with recovery').click();
+  await page.getByText('Choose a new, empty file for recovery.').waitFor();
+  await page.evaluate(() => { channel.packets.length = 0; offer(); });
+  await details.click();
+  await page.getByText('Continue from disk').click();
+  await page.getByText(/Choose another unfinished file/).waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  assert.equal(await page.getByText(/private\.txt/).count(), 0);
+  await page.getByText('Continue from disk').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'check');
+  const [save, first, second] = await page.evaluate(() => pickers);
+  assert.ok(save.id && save.suggestedName === 'Trip.mov');
+  assert.deepEqual(first, { id: save.id });
+  assert.deepEqual(second, first);
+  await page.getByText('Cancel receipt').click();
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['check', 'decline']);
+});

@@ -1,7 +1,19 @@
-import { batch, block, savedFile, sourceBlocks, type Sink } from './visitStream';
+import {
+  batch,
+  block,
+  savedFile,
+  sourceBlocks,
+  type Sink,
+} from './visitStream';
 
-type OpenPicker = () => Promise<FileSystemFileHandle[]>;
+// Ask the browser to start in the last recovery folder. The same constant
+// covers all contacts. Home never saves a path, file handle or permission.
+const pickerId = 'home-visit-recovery';
+export class InvalidProgressFile extends Error {}
+
+type OpenPicker = (options: { id: string }) => Promise<FileSystemFileHandle[]>;
 type SavePicker = (options: {
+  id: string;
   suggestedName: string;
 }) => Promise<FileSystemFileHandle>;
 const browser = () =>
@@ -68,20 +80,25 @@ export async function recoveryFile(
   signal: AbortSignal,
 ) {
   const handle = resume
-    ? (await browser().showOpenFilePicker!())[0]
-    : await browser().showSaveFilePicker!({ suggestedName: name });
+    ? (await browser().showOpenFilePicker!({ id: pickerId }))[0]
+    : await browser().showSaveFilePicker!({
+        id: pickerId,
+        suggestedName: name,
+      });
   signal.throwIfAborted();
   if (!handle) throw Error();
   const original = await handle.getFile();
-  if (resume ? !validPrefix(original.size, size) : original.size !== 0)
-    throw Error();
+  if (resume && !validPrefix(original.size, size))
+    throw new InvalidProgressFile();
+  if (!resume && original.size !== 0) throw Error();
   signal.throwIfAborted();
   const options = { keepExistingData: resume, mode: 'exclusive' };
   const writer = await handle.createWritable(options);
   try {
     signal.throwIfAborted();
     const sameVersion = (file: File) =>
-      file.size === original.size && file.lastModified === original.lastModified;
+      file.size === original.size &&
+      file.lastModified === original.lastModified;
     const snapshot = await handle.getFile();
     if (!sameVersion(snapshot)) throw Error();
     if (resume) await writer.seek(snapshot.size);

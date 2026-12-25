@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Finding an unfinished transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file).** On the development branch the browser can start in the last recovery folder. If the file size rules it out, choose again on the same offer. Home keeps no file handle between visits. A mismatch during the byte check still ends the offer.
+
 **December 25 · [Downloads](https://crux.garden/#downloads).** [Website update](https://github.com/CruxGarden/app/commit/75b7bf108ae2d576f3d8607e5dce20729e5ce925) deployed. The signed OS choice follows the verified preview channel (48 at rollout). The [unsigned test index](https://iso.crux.garden/testing/latest.json) lists Home 0.1.311, USB helper 0.1.49 and both OS images from run 51791949087. All eleven file choices checked in Chromium. No change to signed builds or automatic updates. See [website download selection](os/release/README.md#website-download-selection) for the final publication step.
 
 **December 25 · [Home MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a timeout or wrong code, restart TV setup on the same computer address and change just the port on the TV. This always requires fresh approval. Fixed clipped Steam and Jellyfin warnings, an early desktop reminder and the Android thermostat confirmation. Visits still require a private computer at each home. Development branch only.
@@ -1238,7 +1240,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 1. Let an owner complete a call from the TV while keeping private history and device permissions protected.
 2. Carry organizer recovery from the separate room tests into the installed experience. If a participant has ruled out a route, keep it off.
-3. On a fresh visit, help the receiver find the partial file and verify it before continuing. Keep their choice to accept or decline.
+3. Check folder recall with real browser dialogs after a fresh visit. Keep explicit acceptance and the saved byte check.
 
 **Next proof.** Start with two fresh installations on different networks. Pair privately, share a video, disconnect, resume, call back and add a third household. Check what happens when the organizer disconnects. Keep the [two-network walkthrough](apps/home-desktop/README.md#try-two-different-networks) separate from the isolated results.
 
