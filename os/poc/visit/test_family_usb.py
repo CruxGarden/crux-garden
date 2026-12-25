@@ -81,6 +81,62 @@ class FamilyUSB(unittest.TestCase):
         self.assertEqual(self.storage.unmount.call_count, 3)
         self.assertEqual(self.fs['MountPoints'], [])
 
+    def test_both_files_use_one_mount_and_are_required(self):
+        other = self.point / 'relay.json'
+        with self.assertRaises(ValueError):
+            family_usb.read_both()
+        self.assertEqual(self.fs['MountPoints'], [])
+        other.write_bytes(b'pass')
+        self.storage.reset_mock()
+        self.assertEqual(family_usb.read_both(), (self.file.read_bytes(), b'pass'))
+        self.storage.mount.assert_called_once_with(self.path)
+        self.storage.unmount.assert_called_once_with(self.path)
+        other.unlink()
+        other.symlink_to(self.file)
+        with self.assertRaises(ValueError):
+            family_usb.read_both()
+        other.unlink()
+        os.link(self.file, other)
+        with self.assertRaises(ValueError):
+            family_usb.read_both()
+        self.assertEqual(self.fs['MountPoints'], [])
+
+    def test_neither_file_is_returned_after_replacement_during_the_other_read(self):
+        other = self.point / 'relay.json'
+        read = os.read
+        for changed, moment in ((self.file, 2), (other, 1)):
+            for replace in (True, False):
+                changed.write_bytes(b'old')
+                other.write_bytes(b'old')
+                def swap(fd, count):
+                    result = read(fd, count)
+                    if reading.call_count == moment:
+                        if replace:
+                            changed.unlink()
+                        changed.write_bytes(b'new')
+                        os.utime(changed, (1, 1))
+                    return result
+                with patch.object(os, 'read', side_effect=swap) as reading, self.assertRaises(ValueError):
+                    family_usb.read_both()
+                self.assertEqual(self.fs['MountPoints'], [])
+
+    def test_two_file_removal_or_unmount_failure_cancels_the_whole_read(self):
+        (self.point / 'relay.json').write_bytes(b'pass')
+        read = os.read
+        def disconnect(fd, count):
+            data = read(fd, count)
+            self.drive['TimeMediaDetected'] += 1
+            return data
+        with patch.object(os, 'read', side_effect=disconnect), self.assertRaises(ValueError):
+            family_usb.read_both()
+        self.storage.unmount.assert_not_called()
+        self.fs['MountPoints'] = []
+        self.storage.unmount.side_effect = RuntimeError('private path')
+        with self.assertRaises(ValueError) as caught:
+            family_usb.read_both()
+        self.assertIsNone(caught.exception.__context__)
+        self.storage.unmount.assert_called_once_with(self.path)
+
     def test_identity_and_fixed_selector(self):
         self.reject('../family.json')
         with patch.object(os, 'geteuid', return_value=0), patch.object(os, 'getuid', return_value=0):

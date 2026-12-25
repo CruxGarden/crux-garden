@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Review TV call setup](../../os/poc/visit/README.md#set-up-a-tv-from-usb).** The shared session can inspect the private and group settings on demand. Only fixed categories for pairing, group position, address lookup and pass validity reach this menu. Checking settings never makes a network request, opens a call or grants media access. Leaving the menu cancels pending checks. The administrator can supply both files in one USB read, with separate confirmation for each. Skipping the relay keeps the approved family configuration. The combined action cannot replace existing trust. The owner must verify the intended relay because a pass alone does not identify a family.
+
 **December 25 · [Private and group calls on one TV](../../os/poc/visit/README.md#prepare-three-tvs).** Allow a private pair and a fixed trio to coexist in separate owner-approved files. Keep the existing private or single-group installation intact. A dedicated group has its own server token, signing key and optional relay pass. Do not derive private trust from membership in a group. The services may run on one computer with separate loopback ports and HTTPS origins.
 
 Home opens on the private choice. Only an explicit switch selects the extra group. Bind the group launch to the TV number and ordered roster, check it again on opening and restrict the helper to group exchanges. Guests can review exactly one invitation for the chosen route. Never switch a pending invitation between audiences or use a different pass when one changes. Closing a call or ending a wait requires a fresh choice. Keep one active call and one waiting audience at most. Accepting a call grants no access to files, personal messages or household controls.

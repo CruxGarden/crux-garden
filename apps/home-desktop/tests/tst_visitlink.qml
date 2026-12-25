@@ -47,7 +47,27 @@ Item {
             familyLookup=value ? "stun:group.example:3478" : ""
             return true
         }
-        function checkFamily() { if (hasTrio) chooseTrio(false) }
+        property string callSetup:""
+        property int setupChecks:0
+        property int setupCloses:0
+        property bool setupFails:false
+        property bool storedTrio:false
+        function checkCallSetup() {
+            if (listening || invited || tvCalling) return false
+            ++setupChecks
+            storedTrio=storedTrio || hasTrio
+            hasTrio=trioSelected=false
+            familyHost=familyRelay=familyLookup=""
+            groupSeat=0
+            if (setupFails) return false
+            callSetup="checking"
+            return true
+        }
+        function closeCallSetup() { ++setupCloses; callSetup="" }
+        function checkFamily() {
+            if (storedTrio) hasTrio=true
+            if (hasTrio) chooseTrio(false)
+        }
         function waitForCall(host,endpoint) {
             if (!host || host!==familyHost || (endpoint && endpoint!==familyRelay && endpoint!==familyLookup)) return false
             if (endpoint!==familyRelay) familyRelay=""
@@ -147,6 +167,9 @@ Item {
             service.stopWaiting()
             service.rings=service.answers=0
             service.hasTrio=service.trioSelected=service.launchedTrio=false
+            service.setupChecks=service.setupCloses=0
+            service.setupFails=service.storedTrio=false
+            service.callSetup=""
             service.privateHost=""
             service.trioSeat=2
             service.familyHost=""
@@ -234,6 +257,103 @@ Item {
                 return top>=-1 && top+button.height<=view.height+1
             },500,name)
             verify(!button.contentItem.truncated)
+        }
+        function openSetup() {
+            service.canCall=true
+            show()
+            verify(!!item("Setup"))
+            focusMenu("Setup")
+            compare(item("Setup").text,"Call setup")
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            compare(service.setupChecks,0)
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            compare(service.setupChecks,1)
+            for (const name of ["Call","Computer","Audience","Wait","WaitLookup","WaitRelay","Setup"])
+                verify(!item(name).visible)
+        }
+        function test_callSetup_data() {
+            return [
+                {tag:"both",value:"pair lookup ready\ngroup2 direct expired",words:["Paired","Address lookup","Relay pass ready","TV 2","Relay pass expired"]},
+                {tag:"legacy",value:"group1 direct none\nempty direct none",words:["Original","TV 1","No relay pass"]},
+                {tag:"manual",value:"manual direct invalid\ngroup3 lookup ready",words:["Compare digits","Relay pass invalid","TV 3"]},
+                {tag:"repair",value:"invalid direct none\ninvalid direct invalid",words:["Private calls","Three-TV","Check setup","Relay pass invalid"]},
+                {tag:"empty",value:"empty direct none\nempty direct none",words:["same network","Setup guide"]},
+                {tag:"unexpected",value:"pair lookup ready\ngroup1 direct expired\nsecret.example",words:["Couldn’t check"]},
+                {tag:"unavailable",value:"unavailable",words:["Couldn’t check"]},
+                {tag:"failed",value:"pair direct ready\nempty direct none",words:["Couldn’t check"]},
+            ]
+        }
+        function test_callSetup(data) {
+            service.hasTrio=true
+            service.privateHost="secret.example"
+            service.setupFails=data.tag==="failed"
+            openSetup()
+            const status=item("Status")
+            if (!service.setupFails) verify(status.Accessible.name.includes("Checking"))
+            service.callSetup=data.value
+            const hint=status.Accessible.name
+            verify(!hint.includes("secret.example"))
+            if (data.tag==="legacy") verify(!hint.includes("Not set up"))
+            for (const word of data.words) verify(hint.includes(word),word)
+            focusMenu("Recheck")
+            service.setupFails=false
+            keyClick(Qt.Key_Select)
+            focused("Status")
+            compare(service.setupChecks,2)
+            verify(status.Accessible.name.includes("Checking"))
+            verify(!status.Accessible.name.includes("Relay pass"))
+            panel.handle({key:Qt.Key_Back,isAutoRepeat:true})
+            compare(service.setupCloses,0)
+            keyClick(Qt.Key_Back)
+            focused("Status")
+            compare(service.setupCloses,1)
+            compare(service.callSetup,"")
+            verify(item("Audience").visible)
+            compare(service.launches,0)
+            verify(!service.listening)
+        }
+        function test_hidingCancelsSetup() {
+            openSetup()
+            verify(!item("Recheck").visible)
+            panel.close()
+            tryCompare(panel,"visible",false)
+            compare(service.setupCloses,1)
+            compare(service.callSetup,"")
+            show()
+            verify(item("Call").visible)
+            verify(!item("Recheck").visible)
+            compare(service.setupChecks,1)
+        }
+        function test_callSetupGuide() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=224; window.height=160
+                openSetup()
+                focusMenu("Guide")
+                keyClick(Qt.Key_Select)
+                focused("Status")
+                service.callSetup="pair direct ready\nempty direct none"
+                const hint=item("Status").Accessible.name
+                for (const word of ["Ctrl+Alt+F2","tvfamily","family.json","relay.json","10","11","exit","Ctrl+Alt+F1"])
+                    verify(hint.includes(word),word)
+                keyClick(Qt.Key_Down)
+                verify(panel.contentItem.contentY>0)
+                focusMenu("Cancel")
+                compare(item("Cancel").text,"Back")
+                keyClick(Qt.Key_Select)
+                focused("Status")
+                verify(item("Status").Accessible.name.includes("Paired"))
+                compare(service.setupCloses,0)
+                panel.close()
+                tryCompare(panel,"visible",false)
+                compare(service.setupCloses,1)
+                compare(service.callSetup,"")
+                compare(service.launches,0)
+            } finally {
+                window.width=w
+                window.height=h
+            }
         }
         function test_audience_data() {
             return ["host","guest","private","local","computer"].map(tag=>({tag}))
@@ -371,6 +491,8 @@ Item {
             focused("Call")
             keyClick(Qt.Key_Down)
             focused("Computer")
+            keyClick(Qt.Key_Down)
+            focused("Setup")
             keyClick(Qt.Key_Down)
             focused("Cancel")
         }
@@ -585,6 +707,7 @@ Item {
             for (let n=0;n<3;n++) keyClick(Qt.Key_Down)
             focused("Wait")
             compare(item("Wait").text,"Stop waiting")
+            verify(!item("Setup").visible)
             keyClick(Qt.Key_Return)
             verify(!service.listening)
             keyClick(Qt.Key_Back)
@@ -620,6 +743,7 @@ Item {
             focused("Call")
             service.invite()
             focused("Dismiss")
+            verify(!item("Setup").visible)
             compare(service.rings,1)
             keyClick(Qt.Key_Return)
             tryCompare(panel,"visible",false)
@@ -720,6 +844,7 @@ Item {
             compare(service.launches,1)
             focused("Status")
             verify(!item("Computer").visible)
+            verify(!item("Setup").visible)
             keyClick(Qt.Key_Return)
             compare(service.launches,1)
             root.active=false
@@ -742,7 +867,7 @@ Item {
                 show()
                 for (let i=0;i<8 && item("Status").activeFocus;i++) keyClick(Qt.Key_Down)
                 const view=panel.contentItem
-                for (const name of ["Call","Computer","Cancel"]) {
+                for (const name of ["Call","Computer","Setup","Cancel"]) {
                     focused(name)
                     const button=item(name)
                     tryVerify(()=>{

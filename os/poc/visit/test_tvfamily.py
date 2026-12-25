@@ -334,6 +334,110 @@ class FamilySetup(unittest.TestCase):
                 self.assertEqual(app.menu(-1), 1)
             run.assert_not_called()
 
+    def both(self, choice, data, *answers):
+        with redirect_stdout(self.output), patch.object(app, 'ask', side_effect=answers) as prompt:
+            result = app.review(choice, data, -1)
+            self.assertEqual(prompt.call_count, len(answers))
+            for caller in prompt.call_args_list:
+                self.output.write(str(caller))
+            return result
+
+    @patch('family_profile.subprocess.run')
+    def test_single_drive_requires_two_separate_approvals_in_the_selected_slot(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        private = private_tv + b'\0' + relay
+        trio = group_tv + b'\0' + group_pass
+        with self.assertRaises(app.Cancelled):
+            self.both('10', private, 'RELAY')
+        self.assertFalse(self.folder.exists())
+        self.assertEqual(self.both('10', private, 'PAIR', ''), 1)
+        self.assertTrue(json.loads(self.server.read_bytes()) == json.loads(private_tv))
+        self.assertFalse(self.relay.exists())
+        unchanged = self.server.stat().st_ino
+        self.assertEqual(self.both('10', private, 'RELAY'), 0)
+        self.assertEqual(self.server.stat().st_ino, unchanged)
+        self.assertEqual(self.both('11', trio, 'GROUP', 'RELAY'), 0)
+        for file, expected in [(self.server, private_tv), (self.relay, relay), (self.group, group_tv),
+                               (self.group_relay, group_pass)]:
+            self.assertTrue(json.loads(file.read_bytes()) == json.loads(expected))
+        self.assertEqual(self.both('11', trio), 0)
+        self.assertEqual(self.both('10', private.replace(b'meet.', b'other.')), 1)
+        self.assertEqual(self.both('11', trio.replace(b'relay.', b'new.')), 1)
+        self.assertTrue(json.loads(self.group_relay.read_bytes()) == json.loads(group_pass))
+        self.assertEqual(self.server.stat().st_ino, unchanged)
+        text = self.output.getvalue()
+        for notice in ('No pass added', 'option 2', 'Type RELAY', 'Type PAIR', 'Type GROUP',
+                       'group TV 2 of 3', 'relay.example.org', 'expires', 'replace'):
+            self.assertIn(notice, text)
+        self.assertFalse(any(c*32 in text for c in '123456abcdef'))
+
+    @patch('family_profile.subprocess.run')
+    def test_both_preflight_rejects_wrong_kind_bad_framing_and_other_slot_credentials(self, crypto):
+        crypto.return_value.returncode = 0
+        crypto.return_value.stdout = bytes.fromhex('302a300506032b6570032100' + '3'*64)
+        for invalid in (b'', relay, b'\0', meeting + b'\0bad', relay + b'\0' + meeting,
+                        meeting + b'\0' + relay + b'\0', meeting + b'\0' + relay + b' ' * 4096,
+                        group_tv + b'\0' + relay, meeting + b'\0' + meeting):
+            with self.assertRaises(ValueError):
+                self.both('10', invalid)
+        for wrong in (meeting, private_tv):
+            with self.assertRaises(ValueError):
+                self.both('11', wrong + b'\0' + relay)
+        with patch('family_profile.time.time', return_value=time.time()+3600), self.assertRaises(ValueError):
+            self.both('10', private_tv + b'\0' + relay)
+        self.assertFalse(self.folder.exists())
+        self.both('10', meeting + b'\0' + relay, 'SAVE', 'RELAY')
+        for other in (group_tv + b'\0' + relay, group_tv.replace(b'd'*64, b'a'*64) + b'\0' + group_pass):
+            self.assertEqual(self.both('11', other), 1)
+        self.assertFalse(self.group.exists() or self.group_relay.exists())
+
+    def test_relay_cannot_follow_a_changed_owner_decision(self):
+        data = private_tv + b'\0' + relay
+        def change(_tty, lines, word):
+            if 'Type PAIR' in word:
+                return 'PAIR'
+            self.assertIn('Type RELAY', word)
+            with family_store.Store() as store:
+                current = store.read('meeting')
+                store.replace('meeting', current.replace(b'1'*64, b'7'*64), current)
+            return 'RELAY'
+        with redirect_stdout(self.output), patch.object(app, 'ask', side_effect=change):
+            self.assertEqual(app.review('10', data, -1), 1)
+        self.assertTrue(self.server.exists())
+        self.assertFalse(self.relay.exists())
+        self.assertIn('option 3', self.output.getvalue())
+
+    def test_expiry_during_either_review_and_interrupted_second_prompt(self):
+        now = time.time()
+        data = meeting + b'\0' + relay
+        with patch('family_profile.time.time', side_effect=[now, now+3600]):
+            self.assertEqual(self.both('10', data, 'SAVE'), 1)
+        self.assertIn('Neither file was saved', self.output.getvalue())
+        self.assertFalse(self.server.exists())
+        with patch('family_profile.time.time', side_effect=[now, now, now+3600]):
+            self.assertEqual(self.both('10', data, 'SAVE', 'RELAY'), 1)
+        self.assertTrue(self.server.exists())
+        self.assertFalse(self.relay.exists())
+        self.assertEqual(self.both('10', data, app.Cancelled()), 1)
+        self.assertFalse(self.relay.exists())
+        self.assertIn('No pass added', self.output.getvalue())
+
+    def test_two_file_menu_transmits_only_bounded_documents_after_usb_cleanup(self):
+        with patch.object(family_usb, 'read_both', return_value=(private_tv, relay)) as read, \
+                patch.object(app, 'ask', return_value='10'), patch.object(app.subprocess, 'run') as run, \
+                redirect_stdout(self.output):
+            app.menu(-1)
+            read.assert_called_once_with()
+            run.assert_called_once_with(['/usr/bin/sudo', '-k', '--', '/usr/bin/tvfamily', '--review', '10'],
+                                        input=private_tv + b'\0' + relay, check=False)
+            run.reset_mock()
+            read.return_value = (meeting, b'bad')
+            self.assertEqual(app.menu(-1), 1)
+            read.side_effect = ValueError()
+            self.assertEqual(app.menu(-1), 1)
+            run.assert_not_called()
+
     def test_owner_boundary_and_bounded_pipe(self):
         # Substitute every system boundary. No live tty, user lookup or sudo.
         with patch.object(app, 'os') as system, patch.object(app, 'pwd') as users, \
@@ -367,6 +471,10 @@ class FamilySetup(unittest.TestCase):
             review.assert_not_called()
             app.main(['--review', '1'])
             review.assert_called_once_with('1', b'x' * 4097, 12)
+            system.environ = {'SUDO_UID': '1001'}
+            sys.stdin.buffer = io.BytesIO(b'x' * 9000)
+            app.main(['--review', '11'])
+            review.assert_called_with('11', b'x' * 8194, 12)
             system.close.assert_called_with(12)
 
     def test_fresh_terminal_input_required_after_destination_is_shown(self):
@@ -390,6 +498,29 @@ class FamilySetup(unittest.TestCase):
         self.assertIn(b'meet.example.org', seen)
         self.assertNotIn(b'a'*64, seen)
         self.assertFalse(self.folder.exists())
+
+    def test_relay_approval_cannot_be_queued_with_the_first_decision(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        fcntl.ioctl(slave, app.termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
+        seen = bytearray()
+        def respond():
+            for message, reply in ((b'Enter to cancel', b'PAIR\nRELAY\n'), (b'Enter to skip', b'\n')):
+                while message not in seen and app.select.select([master], [], [], 3)[0]:
+                    seen.extend(os.read(master, 2048))
+                os.write(master, reply)
+        worker = threading.Thread(target=respond, daemon=True)
+        worker.start()
+        with patch.object(os, 'tcgetpgrp', return_value=os.getpgrp()), redirect_stdout(self.output):
+            self.assertEqual(app.review('10', private_tv + b'\0' + relay, slave), 1)
+        worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertIn(b'Enter to skip', seen)
+        self.assertIn(b'turns:relay.example.org:5349', seen)
+        self.assertNotIn(b'c'*64, seen)
+        self.assertTrue(self.server.exists())
+        self.assertFalse(self.relay.exists())
 
     def test_reject_background_clipped_timed_out_or_resized_approval(self):
         large = os.terminal_size((80, 24))

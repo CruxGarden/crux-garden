@@ -27,7 +27,7 @@ inline bool installed() {
     return false;
 #endif
 }
-inline void prepare(QProcess &child,const QProcessEnvironment &session,bool readHost=false) {
+inline void prepare(QProcess &child,const QProcessEnvironment &session,bool readOutput=false) {
     QProcessEnvironment env;
     for (const auto *key:{"HOME","LANG","LC_ALL","LC_CTYPE","LC_MESSAGES","XDG_RUNTIME_DIR",
                           "WAYLAND_DISPLAY","DBUS_SESSION_BUS_ADDRESS"})
@@ -44,7 +44,7 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
     child.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
 #endif
     child.setStandardInputFile(QProcess::nullDevice());
-    if (!readHost) child.setStandardOutputFile(QProcess::nullDevice());
+    if (!readOutput) child.setStandardOutputFile(QProcess::nullDevice());
     child.setStandardErrorFile(QProcess::nullDevice());
 }
 
@@ -100,10 +100,87 @@ inline Destinations destinations(const QByteArray &output,bool trio=false) {
 
 using Launch=std::function<void(QProcess &,const QStringList &)>;
 inline void launchHelper(QProcess &child,const QStringList &args) {
-    prepare(child,QProcessEnvironment::systemEnvironment(),args.last()=="--family-name");
+    prepare(child,QProcessEnvironment::systemEnvironment(),args.last()=="--family-name" || args.last()=="--setup-status");
     child.setArguments(args);
     child.start();
 }
+
+// Only two bounded, non-identifying status lines may reach the TV menu.
+inline constexpr int setupLimit=48;
+inline QString setupStatus(const QByteArray &output) {
+    if (output.size()>setupLimit || !output.endsWith('\n')) return {};
+    const auto summary=QString::fromLatin1(output.chopped(1));
+    const auto lines=summary.split('\n');
+    static const QRegularExpression line(
+        R"(\A(?:(?:empty|invalid) direct (?:none|invalid)|(?:manual|pair|group[123]) (?:direct|lookup) (?:none|ready|expired|invalid))\z)");
+    if (lines.size()!=2 || !line.match(lines[0]).hasMatch() || !line.match(lines[1]).hasMatch() ||
+        lines[1].startsWith("manual") || lines[1].startsWith("pair") ||
+        (lines[1].startsWith("group") && (lines[0].startsWith("group") || lines[0].startsWith("invalid")))) return {};
+    return summary;
+}
+
+class SetupCheck final : public QObject {
+    std::function<void()> notify;
+    Launch launch;
+    QProcess *task=nullptr;
+    QTimer timer;
+    QString status;
+    void cancel() {
+        timer.stop();
+        if (task) {
+            auto *old=task;
+            task=nullptr;
+            old->kill();
+        }
+    }
+public:
+    explicit SetupCheck(std::function<void()> update,Launch start=launchHelper)
+        : notify(std::move(update)),launch(std::move(start)) {
+        timer.setSingleShot(true);
+        connect(&timer,&QTimer::timeout,this,[this] {
+            cancel();
+            status="unavailable";
+            notify();
+        });
+    }
+    ~SetupCheck() override {
+        if (task) {
+            task->disconnect(this);
+            task->kill();
+            task->waitForFinished(1500);
+        }
+    }
+    QString value() const { return status; }
+    bool active() const { return !status.isEmpty(); }
+    void stop() {
+        if (!active()) return;
+        cancel();
+        status.clear();
+        notify();
+    }
+    bool check() {
+        if (task) return false;
+        auto *child=new QProcess(this);
+        task=child;
+        status="checking";
+        connect(child,&QProcess::readyReadStandardOutput,this,[child] {
+            if (child->bytesAvailable()>setupLimit) child->kill();
+        });
+        TvSession::watch(child,this,[this,child](bool ok) {
+            child->deleteLater();
+            if (task!=child) return;
+            task=nullptr;
+            timer.stop();
+            status=ok ? setupStatus(child->readAllStandardOutput()) : QString();
+            if (status.isEmpty()) status="unavailable";
+            notify();
+        });
+        timer.start(5000);
+        launch(*child,{"--setup-status"});
+        if (task==child) notify();
+        return true;
+    }
+};
 
 // A single opt-in listen. Neither querying the name nor receiving an
 // invitation runs a call window. Dismissal and expiry consume the offer.

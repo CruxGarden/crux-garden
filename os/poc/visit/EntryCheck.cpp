@@ -48,6 +48,12 @@ static TvEntry parse(QList<QByteArray> args) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     Meeting meeting;
+    const auto status = parse({"tv", "--setup-status"});
+    if (status.mode != TvEntry::SetupStatus || status.trio || status.listening() || status.answering() ||
+        parse({"tv", "--trio", "--setup-status"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--setup-status", "home.example"}).mode != TvEntry::Invalid ||
+        parse({"tv", "--setup-status", "--trio"}).mode != TvEntry::Invalid)
+        qFatal("Unexpected TV setup status command");
     const auto family = parse({"tv", "--family-name"});
     const auto listen = parse({"tv", "--listen", "home.example:8443"});
     const auto answer = parse({"tv", "--answer-direct", "home.example:8443"});

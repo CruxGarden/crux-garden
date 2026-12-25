@@ -59,7 +59,7 @@ For a [three-TV family call](../../../apps/home-desktop/README.md#meet-on-three-
    ```
 
 2. Number three separate private USB drives 1, 2 and 3. Use one FAT32 or exFAT partition each. Copy just the file named `family.json` from `group/first`, `group/second` and `group/third` respectively to the top level of the matching drive. Keep the three TV identity files off the server. If using a relay, issue three separate passes and put the matching `relay.json` on each drive.
-3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Use **6** for the group. Check the number and address, then type `GROUP`. For the optional group relay, reinsert the drive and use **7**. Check its address and expiration, then type `SAVE`. Each TV sends two streams. Losing one pass during a relayed call can end the visit.
+3. Follow [USB setup](#set-up-a-tv-from-usb) on each TV with its own drive. Use **6** for the group alone or **11** to review the group and its relay pass in one visit to the console. Check the TV number and address before typing `GROUP`. Each TV sends two streams. Losing one pass during a relayed call can end the visit.
 4. To leave the group, remove its relay pass with **8** and `REMOVE`, then use **9** and `LEAVE`. The pair stays installed. To replace the group, remove its pass first and use **6** with `REPLACE GROUP`. Revoke unused passes on the relay. If anyone loses a file, rotate that server token, restart the service and issue fresh files for all three TVs.
 
 **Already have a group under option 1?** You can keep using it alone. To add a private pair, first locate this TV’s original group files. Verify the current setup with **3**. End the visit and remove the original group relay with **4** if present, then the old group with **5** and `LEAVE`. Reinstall the same group under **6** and its optional pass under **7**. Now use **1** and **2** for the private pair. Never copy one TV’s identity onto another TV.
@@ -74,9 +74,18 @@ This requires an OS build with [tvfamily](tvfamily), the administrator password 
 
 1. Finish any active visit and stop waiting for calls. In Home, close any open USB volumes. Disconnect other storage drives after safely ejecting them.
 2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert this TV’s private setup drive. Keep the files out of shared storage.
-3. Type `tvfamily` and press Enter. Choose **1** for a private call or **6** for the [three-TV group](#prepare-three-tvs). Confirm the administrator password when prompted. Verify the address with the person running the family server. Check the requested mode. Type `PAIR` for a new pair, `REPLACE` to trust a replacement, or `SAVE` for manual digit comparison. Press Enter with the field empty to cancel.
-4. If you have a relay pass, run `tvfamily` again and choose **2** for a pair or **7** for a group. Check the relay, family server and expiration before saving. All participating TVs must choose the same relay for a relayed call.
-5. Run `tvfamily` and choose **3** to check the addresses. No call starts. After a successful import the drive has been unmounted. Remove it and keep it private. Type `exit` to sign out and press **Ctrl+Alt+F1**. Reopen **Apps → Visit family** and select **Call from TV → Another home** for a pair or **Switch to three TVs** for a group.
+3. Type `tvfamily` and press Enter. Choose the matching option below. Confirm your administrator password when prompted.
+
+   | Files at the top of this TV’s drive | Private | Three TVs |
+   | --- | --- | --- |
+   | `family.json` only | **1** | **6** |
+   | `family.json` and `relay.json` together | **10** | **11** |
+   | Add a relay later with `relay.json` | **2** | **7** |
+
+4. Verify the family server address and, for a group, your TV number with the owner. Type `PAIR` for a new pair, `SAVE` for manual digit comparison or `GROUP` for a new group. Press Enter with an empty field to cancel.
+5. With **10** or **11**, both files must pass validation before review. Check the relay address, expiry and intended TV separately with the owner. Type `RELAY` to accept or press Enter to keep only the family setup. Repeat with the same files to finish later. These combined options never replace existing files. To add a pass separately with **2** or **7**, follow the confirmation shown on screen. A pass only gives you the option to use that relay. All participating TVs must choose it for a relayed call.
+6. To review addresses, run `tvfamily` again and choose **3**. After a successful read the drive has been unmounted. Remove it and keep it private. Type `exit` and press Enter, then **Ctrl+Alt+F1**.
+7. Open **Apps → Visit family → Call setup → Check again**. This checks only the settings on this TV. Press Back to return to Visit family, then choose **Call from TV → Another home** for a pair or **Switch to three TVs** for a group.
 
 To disconnect the private pair, end any visit and stop waiting first. In `tvfamily`, choose **4** to remove a relay pass, then **5** to remove the family server. Use `UNPAIR` for a paired TV and `REMOVE` for a relay pass or unpaired profile. To return to manual comparison, unpair first and install the original file on both TVs. Removing a local pass does not revoke a copy on another device. Revoke it on the relay too. Changing the family server also requires removing the old relay pass first.
 

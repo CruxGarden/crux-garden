@@ -93,11 +93,16 @@ int main(int argc, char **argv) {
     // it out of Qt's option parser and Chromium's child process arguments.
     argc = 1;
     argv[1] = nullptr;
-    if (entry.mode == TvEntry::FamilyName || entry.listening()) {
+    if (entry.mode == TvEntry::SetupStatus || entry.mode == TvEntry::FamilyName || entry.listening()) {
         // Home may kill a listener on cancellation. Leave no scratch
         // directory behind and never inherit the household profile.
         if (!isolate("/dev/null")) return 2;
         QCoreApplication app(argc, argv);
+        if (entry.mode == TvEntry::SetupStatus) {
+            const auto text = tvSetupStatus();
+            const auto size = static_cast<size_t>(text.size());
+            return std::fwrite(text.constData(), 1, size, stdout) == size && !std::fflush(stdout) ? 0 : 2;
+        }
         if (entry.listening() &&
             !QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
             return 2;

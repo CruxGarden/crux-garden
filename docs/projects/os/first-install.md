@@ -78,4 +78,6 @@ Include the PC model, CPU, GPU, RAM, disk size, firmware and Secure Boot state, 
 
 ## Optional TV calls
 
+For a first call between homes, open **Apps → Visit family → Call setup → Setup guide**. The owner needs a keyboard and [this TV’s setup files](../../../os/poc/visit/README.md#set-up-a-tv-from-usb). If both files are on the same drive, use **10** for private calls or **11** for a three-TV group. Approve the optional relay separately. Use **Check again** on the TV to see what was saved.
+
 On builds with **Apps → Visit family**, you can [call another TV on your network](../../../apps/home-desktop/README.md#call-from-tv). Calls between homes need a [family meeting service and owner setup](../../../os/poc/visit/README.md#another-home). Keep the maintenance login handy. Use a separate private USB drive for calling credentials and keep the installer for recovery.

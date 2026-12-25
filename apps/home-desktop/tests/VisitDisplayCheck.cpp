@@ -29,6 +29,9 @@ int main(int argc,char **argv) {
         entry("192.0.2.1"),entry("172.32.0.2"),entry("fd00::123",64)}).isEmpty());
     VisitLinkSession recent;
     CHECK(!recent.canCallFromTV() && !recent.callFromTV() && !recent.tvCalling());
+    CHECK(!recent.checkCallSetup() && recent.callSetup().isEmpty());
+    recent.closeCallSetup();
+    CHECK(!recent.listening() && !recent.invited());
     QJsonObject sentLink;
     int writes=0;
     recent.post=[&](QJsonObject packet) { ++writes; sentLink=packet; return true; };

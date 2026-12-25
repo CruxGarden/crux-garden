@@ -136,7 +136,7 @@ int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
-    if (application.arguments().contains("--mock-family")) {
+    if (application.arguments().contains("--mock-family") || application.arguments().contains("--mock-setup")) {
 #ifdef Q_OS_WIN
         // Match the OS helper's LF framing for all lines on redirected stdout.
         if (_setmode(_fileno(stdout),_O_BINARY)==-1) {
@@ -144,6 +144,15 @@ int main(int argc,char **argv) {
             return 2;
         }
 #endif
+        if (application.arguments().contains("--mock-setup")) {
+            const auto mode=application.arguments().last();
+            if (mode=="late") QThread::msleep(300);
+            if (mode=="long") std::puts(QByteArray(256,'a').constData());
+            if (mode=="extra") std::puts("private");
+            std::puts(mode=="new" ? "empty direct none" : "pair lookup ready");
+            std::puts("group2 direct expired");
+            return mode=="error" ? 1 : 0;
+        }
         if (std::puts("family.example:9443")==EOF) return 2;
         if (application.arguments().contains("--relay") && std::puts("turns:Relay.example:5349")==EOF) return 2;
         if (application.arguments().contains("--lookup") && std::puts("stun:family.example:3478")==EOF) return 2;
@@ -328,6 +337,39 @@ int main(int argc,char **argv) {
             !waitFor([&]{return audience.current().pending();}) || audience.chooseTrio(true) ||
             audience.current().take(host,relay)!=QStringList{"--answer-relay",host,relay}) return 81;
     }
+    for (const auto &bad:{"pair direct ready\n","pair direct none\nempty direct none",
+                          "empty direct ready\nempty direct none\n","manual direct none\npair direct none\n",
+                          "pair lookup none\ngroup4 lookup none\n","group1 direct ready\ngroup3 direct ready\n",
+                          "invalid direct invalid\ngroup1 direct none\n","pair direct none\nempty lookup none\n",
+                          "pair direct none\nempty direct none\r\n","pair direct none\nempty direct none\nextra\n"})
+        if (!TvCall::setupStatus(bad).isEmpty()) return 82;
+    for (const QByteArray &ok:{QByteArray("empty direct invalid\ngroup1 lookup ready\n"),
+                                QByteArray("group3 direct expired\ninvalid direct invalid\n"),
+                                QByteArray("manual direct none\nempty direct none\n")})
+        if (TvCall::setupStatus(ok)!=QString::fromLatin1(ok.chopped(1))) return 83;
+    QString mode="late";
+    int launches=0;
+    QStringList updates;
+    TvCall::SetupCheck setup([&]{ updates.append(setup.value()); },[&](QProcess &child,const QStringList &args) {
+        sent=args;
+        ++launches;
+        child.start(QCoreApplication::applicationFilePath(),{"--mock-setup",mode});
+    });
+    if (setup.active() || !setup.check() || setup.check() || launches!=1 ||
+        setup.value()!="checking" || sent!=QStringList{"--setup-status"}) return 84;
+    setup.stop();
+    if (setup.active()) return 85;
+    mode="new";
+    if (!setup.check() || !waitFor([&]{ return setup.value()!="checking"; }) ||
+        updates!=QStringList{"checking","","checking","empty direct none\ngroup2 direct expired"}) return 86;
+    mode="ok";
+    if (!setup.check() || !waitFor([&]{ return setup.value()=="pair lookup ready\ngroup2 direct expired"; })) return 87;
+    for (const auto *bad:{"extra","long","error"}) {
+        mode=bad;
+        if (!setup.check() || !waitFor([&]{ return setup.value()=="unavailable"; })) return 88;
+    }
+    setup.stop();
+    if (setup.active() || updates.last()!="") return 89;
     QProcessEnvironment input;
     for (const auto *key:{"CRUX_OS_SESSION","FLATPAK_SYSTEM_DIR","QT_QPA_PLATFORM","LD_PRELOAD","WAYLAND_DISPLAY"})
         input.insert(key,"fixture");

@@ -23,7 +23,10 @@ inline QByteArray tvProvision(const char *name, bool *absent = nullptr) {
     return tvTestGrants.value(name);
 #else
     const int dir = ::open("/etc/crux-garden", O_DIRECTORY | O_NOFOLLOW | O_RDONLY | O_CLOEXEC);
-    if (dir < 0) return {};
+    if (dir < 0) {
+        if (absent && errno == ENOENT) *absent = true;
+        return {};
+    }
     struct stat info{};
     const bool secure = ::fstat(dir, &info) == 0 && info.st_uid == 0 && !(info.st_mode & 0022);
     const int fd = secure ? ::openat(dir, name, O_NOFOLLOW | O_RDONLY | O_CLOEXEC | O_NONBLOCK) : -1;

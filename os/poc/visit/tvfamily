@@ -19,7 +19,8 @@ from family_store import PARALLEL, SIBLING, Store
 ACTIONS = {'1': ('save', 'meeting'), '2': ('save', 'relay'), '3': ('status', None),
            '4': ('remove', 'relay'), '5': ('remove', 'meeting'),
            '6': ('save', 'group'), '7': ('save', 'group_relay'),
-           '8': ('remove', 'group_relay'), '9': ('remove', 'group')}
+           '8': ('remove', 'group_relay'), '9': ('remove', 'group'),
+           '10': ('both', 'meeting'), '11': ('both', 'group')}
 FILES = {'meeting': 'family.json', 'relay': 'relay.json'}
 LABELS = {'meeting': 'Family server', 'relay': 'Relay pass',
           'group': 'Three-TV group', 'group_relay': 'Group relay pass'}
@@ -85,15 +86,18 @@ def independent(kind, proposed, parallel):
     return True
 
 
+def setup_label(kind, canonical, summary):
+    if kind == 'meeting':
+        mode = meeting_mode(canonical)
+        summary += {'pair': ' (paired TV)', 'manual': ' (compare digits each visit)', 'group': ''}[mode]
+    return summary
+
+
 def describe(kind, data):
     if data is None:
         return 'not configured'
     try:
-        canonical, summary = parse_slot(kind, data)
-        if kind == 'meeting':
-            mode = meeting_mode(canonical)
-            summary += {'pair': ' (paired TV)', 'manual': ' (compare digits each visit)', 'group': ''}[mode]
-        return summary
+        return setup_label(kind, *parse_slot(kind, data))
     except ValueError:
         return 'unusable or expired'
 
@@ -144,8 +148,78 @@ def meeting_confirmation(lines, kind, previous, proposed):
     return 'SAVE'
 
 
+def parse_both(kind, data):
+    # The pipe carries two bounded JSON documents. A raw NUL cannot occur
+    # inside JSON. Never parse an owner decision or a filename from it.
+    server, relay = data.split(b'\0')
+    profile, public = parse_slot(kind, server)
+    if kind == 'meeting' and meeting_mode(profile) == 'group':
+        raise ValueError()
+    grant, label = parse_slot(SIBLING[kind], relay)
+    return profile, setup_label(kind, profile, public), grant, label
+
+
+def review_both(kind, data, tty):
+    server, server_label, relay, relay_label = parse_both(kind, data)
+    slot = SIBLING[kind]
+    retry = '7' if kind == 'group' else '2'
+    with Store() as store:
+        previous = store.read(kind)
+        current_pass = store.read(slot)
+        if previous == server and current_pass == relay:
+            print('Both files are already installed. Nothing changed.')
+            return 0
+        if previous not in (None, server) or current_pass is not None:
+            print('This setup would replace an existing file. Use the individual options instead.')
+            return 1
+        other_server, other_pass = store.read(PARALLEL[kind]), store.read(PARALLEL[slot])
+        if not independent(kind, server, other_server) or not independent(slot, relay, other_pass):
+            return 1
+        summary = LABELS[kind] + ': ' + server_label
+        if previous is None:
+            lines = [summary, 'Check this address with your family. Anyone at this TV can use this setup.',
+                     'The server sees connection details. You can skip the relay in the next step.']
+            if 'discovery' in json.loads(server):
+                lines.append('Choosing Address lookup contacts the listed STUN service. It sees your public address.')
+            word = meeting_confirmation(lines, kind, None, server)
+            if ask(tty, lines, f'Type {word} or Enter to cancel: ') != word:
+                raise Cancelled()
+            try:
+                parse_slot(slot, relay)  # Recheck expiry before the first write.
+            except ValueError:
+                print('The relay pass expired. Neither file was saved.')
+                return 1
+            try:
+                store.replace(kind, server, None, other=None, parallel=other_server)
+            except (OSError, ValueError, KeyboardInterrupt):
+                print('Could not confirm family setup. No pass added. Check option 3 before retrying.')
+                return 1
+        print(LABELS[kind] + ' saved.' if previous is None else 'The family setup already matches.')
+        lines = [summary, LABELS[slot] + ': ' + relay_label,
+                 'Check the relay and expiry with the owner. Use a separate pass for each TV.',
+                 'The relay carries calls only when chosen. It sees connection details.',
+                 'Skipping this step keeps the family setup without a relay.']
+        try:
+            if ask(tty, lines, 'Type RELAY or Enter to skip: ') != 'RELAY':
+                raise Cancelled()
+        except (Cancelled, KeyboardInterrupt, OSError, ValueError):
+            print('Relay setup cancelled. No pass added. To add it later, use option ' + retry + '.')
+            return 1
+        try:
+            parse_slot(slot, relay)
+            # A different TV profile at the same address is not approval.
+            store.replace(slot, relay, None, other=server, parallel=other_pass)
+        except (OSError, ValueError, KeyboardInterrupt):
+            print('Could not confirm the relay pass. Check both files with option 3 before retrying.')
+            return 1
+    print('Relay saved. Stop waiting and reopen Visit family on the TV.')
+    return 0
+
+
 def review(choice, data, tty):
     action, kind = ACTIONS[choice]
+    if action == 'both':
+        return review_both(kind, data, tty)
     if (action == 'save') != bool(data):
         raise ValueError()
     with Store() as store:
@@ -227,18 +301,26 @@ def menu(tty):
         '7  Set up group relay from relay.json',
         '8  Remove group relay pass',
         '9  Leave three-TV group',
+        'Both files on one USB drive (family.json and relay.json)',
+        '10 Set up private calls and relay',
+        '11 Set up three-TV group and relay',
     ], 'Choose a number or Enter to cancel: ')
     if choice not in ACTIONS:
         raise Cancelled()
     action, kind = ACTIONS[choice]
     profile = b''
-    if action == 'save':
-        from family_usb import read_profile
+    if action in ('save', 'both'):
+        from family_usb import read_both, read_profile
+        files = 'family.json and relay.json' if action == 'both' else FILES[SOURCES[kind]]
         try:
-            profile = read_profile(SOURCES[kind])
-            parse_slot(kind, profile)
+            if action == 'both':
+                profile = b'\0'.join(read_both())
+                parse_both(kind, profile)
+            else:
+                profile = read_profile(SOURCES[kind])
+                parse_slot(kind, profile)
         except Exception:
-            print('Could not load', FILES[SOURCES[kind]] + '. Check the drive, file type and expiry. No change made.')
+            print('Could not load', files + '. Check the drive, file type and expiry. No change made.')
             return 1
     # The signed-in user has already unmounted the drive. Send only the
     # selected data over a pipe, never on the command line or in a temp file.
@@ -266,8 +348,8 @@ def main(args):
     try:
         if not root:
             return menu(tty)
-        review(args[1], sys.stdin.buffer.read(4097), tty)
-        return 0
+        limit = 8193 if ACTIONS[args[1]][0] == 'both' else 4096
+        return review(args[1], sys.stdin.buffer.read(limit + 1), tty) or 0
     finally:
         os.close(tty)
 

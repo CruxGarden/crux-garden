@@ -52,6 +52,8 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 ### Call from TV
 
+Use **Apps → Visit family → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
+
 On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each TV. Leave **Link to computer** for visits that use your saved personal contacts or groups.
 
 If your TV also has a [three-TV setup](#meet-on-three-tvs), Home starts on **Private call**. Stay here for a visit with one other TV. **Switch to three TVs** changes who you can call or wait for. You can switch back before you start. If you are already waiting, choose **Stop waiting** first. Anyone near either screen can still see and hear a private call.

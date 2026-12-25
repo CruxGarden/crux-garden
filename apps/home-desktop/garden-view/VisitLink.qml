@@ -14,14 +14,19 @@ C.Popup {
     property bool allowPrompt: false
     readonly property bool hasTrio: !!link?.hasTrio
     readonly property bool trioSelected: !!link?.trioSelected
-    readonly property bool offerAudience: hasTrio && choosing && !waiting && !invited && !prompt && !calling
+    property bool showingSetup: false
+    property bool showingGuide: false
+    property bool setupFailed: false
+    readonly property bool menu: choosing && !calling && !prompt && !showingSetup
+    readonly property bool offerSetup: menu && !waiting && !invited && !pending
+    readonly property bool offerAudience: hasTrio && offerSetup
     readonly property int groupSeat: link?.groupSeat || 0
     readonly property bool guest: groupSeat===2 || groupSeat===3
     // Only TV 1 can ring the group. Private calls have no seat number.
     readonly property string family: (guest || !groupSeat) ? (link?.familyHost || "") : ""
     readonly property string relay: link?.familyRelay || ""
     readonly property string lookup: link?.familyLookup || ""
-    readonly property bool offerRoutes: !!family && !waiting && !prompt && !calling && choosing
+    readonly property bool offerRoutes: !!family && offerSetup
     readonly property bool offerRelay: offerRoutes && !!relay
     readonly property bool offerLookup: offerRoutes && !!lookup
     readonly property bool waiting: !!link?.listening
@@ -42,6 +47,7 @@ C.Popup {
         else if (invited && family && visible && choosing && !calling) {
             // If the viewer is on this menu, discard the current button
             // press before showing the invitation in its place.
+            leaveSetup()
             prompt=true
             reviewedSeat=groupSeat
             caller=family
@@ -52,8 +58,8 @@ C.Popup {
         }
     }
     // Require a fresh choice after the audience or available profiles change.
-    onTrioSelectedChanged: if (visible && choosing && !prompt) reset()
-    onHasTrioChanged: if (visible && choosing && !prompt) reset()
+    onTrioSelectedChanged: if (visible && menu) reset()
+    onHasTrioChanged: if (visible && menu) reset()
     onGroupSeatChanged: if (visible && choosing) ++inputRevision
     onLookupChanged: if (visible && choosing) ++inputRevision
     onRelayChanged: if (visible && choosing) ++inputRevision
@@ -68,7 +74,7 @@ C.Popup {
         }
     }
     function refreshAudience() {
-        if (opened && choosing && !prompt && !invited && !waiting && !calling)
+        if (opened && offerSetup)
             link?.checkFamily()
     }
 
@@ -91,7 +97,7 @@ C.Popup {
     readonly property bool shortcut: !choosing && (phase==="idle" || phase==="failed") && !manual && !!link?.remembered
     readonly property bool editing: !choosing && !shortcut && (phase==="idle" || phase==="failed")
     readonly property var options: calling ? [cancel] : prompt ? [dismiss,join] :
-                                  choosing ? [call,audience,computer,waitHere,waitLookup,waitRelay,cancel].filter(item=>item.visible) :
+                                  choosing ? [call,audience,computer,waitHere,waitLookup,waitRelay,setup,guide,recheck,cancel].filter(item=>item.visible) :
                                   shortcut ? [recent,enterAddress,forget,cancel] : editing ? [pair,cancel] : [cancel]
     readonly property string digits: pending && phase==="compare" &&
         /^[0-9]{8}$/.test(link.code) ? link.code : ""
@@ -193,6 +199,7 @@ C.Popup {
     }
     onAboutToHide: {
         if (!activeFocus) returnTo=null
+        leaveSetup()
         pending=false
         address=""
         prefix=""
@@ -278,9 +285,65 @@ C.Popup {
             (offerRelay ? " Relay sends audio and video via "+relay+"." : "")+
             (!offerLookup && !offerRelay ? " Nothing answers automatically." : "")
     }
+    function inspectSetup() {
+        if ((!offerSetup && !showingSetup) || waiting || invited || calling || prompt) return
+        showingSetup=true
+        warning=""
+        reset()
+        setupFailed=!link.checkCallSetup()
+    }
+    function leaveSetup() {
+        if (!showingSetup) return
+        link.closeCallSetup()
+        showingGuide=showingSetup=setupFailed=false
+    }
+    function back() {
+        if (!showingSetup) { close(); return }
+        if (showingGuide) showingGuide=false
+        else {
+            leaveSetup()
+            refreshAudience()
+        }
+        reset()
+    }
+    function setupSummary() {
+        if (showingGuide) return "Use a keyboard. Press Ctrl+Alt+F2 and sign in as administrator. Insert this TV’s private USB drive. Type tvfamily and press Enter.\n\n"+
+            "With family.json and relay.json, choose 10 for private calls or 11 for three TVs. Check the addresses and approve the relay separately.\n\n"+
+            "Calls only · 1 private or 6 group\nRelay only · 2 private or 7 group\nCheck settings · 3\n\n"+
+            "Remove the relay pass before the setup. Use 4 then 5 for private calls, or 8 then 9 for the group.\n\n"+
+            "Remove the drive. Type exit and press Enter, then Ctrl+Alt+F1."
+        const value=setupFailed ? "" : link?.callSetup || ""
+        if (value==="checking") return "Checking settings on this TV…"
+        // Use only known local status codes. Never put helper output on screen.
+        const lines=value.split("\n")
+        const format=/^(empty|invalid|manual|pair|group[123]) (direct|lookup) (none|ready|expired|invalid)$/
+        if (lines.length!==2 || !lines.every(line=>format.test(line)) || /^(manual|pair) /.test(lines[1]))
+            return "Couldn’t check settings on this TV. Try again or use the setup guide."
+        if (lines.every(line=>line==="empty direct none"))
+            return "TVs on the same network can call without setup. To call another home, open Setup guide."
+        // An original group already occupies the primary setup. Avoid a
+        // second “not set up” group row for the unused separate slot.
+        if (lines[0].startsWith("group") && lines[1]==="empty direct none") lines.pop()
+        const sections=lines.map((line,index)=>{
+            const [mode,route,pass]=line.split(" ")
+            const original=!index && mode.startsWith("group")
+            const title=original ? "Original group" : index ? "Three-TV group" : "Private calls"
+            const state={empty:"Not set up",invalid:"Check setup",pair:"Paired",manual:"Compare digits",
+                         group1:"TV 1",group2:"TV 2",group3:"TV 3"}[mode]
+            const connection=mode==="empty" || mode==="invalid" ? "" :
+                route==="lookup" ? " · Address lookup available" : " · Direct"
+            const relay={none:connection ? "No relay pass" : "",ready:"Relay pass ready",expired:"Relay pass expired. Replace it.",
+                         invalid:"Relay pass invalid. Check it."}[pass]
+            return title+"\n"+state+connection+(relay ? "\n"+relay : "")+
+                (original ? "\nUse the private menu numbers." : "")
+        })
+        return sections.join("\n\n")+"\n\nLocal settings only. No connection tested."
+    }
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
-        if (button===cancel || button===dismiss) close()
+        if (button===cancel || button===dismiss) back()
+        else if (button===setup || button===recheck) inspectSetup()
+        else if (button===guide) { showingGuide=true; reset() }
         else if (button===join && prompt) {
             const seat=reviewedSeat
             const reviewed=caller
@@ -383,7 +446,7 @@ C.Popup {
         const key=event.key
         event.accepted=true
         if (key===Qt.Key_Escape || key===Qt.Key_Back) {
-            if (!event.isAutoRepeat) close()
+            if (!event.isAutoRepeat) back()
         } else if (!opened || !host.active) return
         // A held direction must not move Dismiss to Join or cross audiences.
         else if ((prompt || (choosing && status.activeFocus)) && event.isAutoRepeat) return
@@ -471,6 +534,7 @@ C.Popup {
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
                     text:panel.calling ? "TV call" : panel.prompt ? (panel.reviewedSeat ? "Three-TV call" : "Incoming visit") :
+                         panel.showingSetup ? (panel.showingGuide ? "Setup guide" : "Call setup") :
                          panel.choosing && panel.hasTrio ? (panel.trioSelected ? "Three-TV call" : "Private call") :
                          panel.choosing ? "Visit family" :
                          panel.shortcut ? "Link again" : panel.editing ? "Link call controls" :
@@ -492,6 +556,7 @@ C.Popup {
                     color:panel.host.quietInk
                     text:panel.calling ? "Opening the call window…" :
                          panel.prompt ? panel.invitationHint() :
+                         panel.showingSetup ? panel.setupSummary() :
                          panel.choosing && panel.groupSeat===1 ? panel.warning ||
                          "You’re TV 1. Invite TVs 2 and 3 or start together on all three TVs." :
                          panel.choosing && panel.family ? panel.waitingHint() :
@@ -528,7 +593,7 @@ C.Popup {
             Choice {
                 id:call
                 objectName:"visitLinkCall"
-                visible:panel.choosing && !panel.calling && !panel.prompt
+                visible:panel.menu
                 width:body.width
                 text:panel.trioSelected ? "Open three-TV call" : "Call from TV"
             }
@@ -542,14 +607,14 @@ C.Popup {
             Choice {
                 id:computer
                 objectName:"visitLinkComputer"
-                visible:panel.choosing && !panel.calling && !panel.prompt
+                visible:panel.menu
                 width:body.width
                 text:"Link to computer"
             }
             Choice {
                 id:waitHere
                 objectName:"visitLinkWait"
-                visible:panel.choosing && !panel.calling && !panel.prompt && !!panel.family
+                visible:panel.menu && !!panel.family
                 width:body.width
                 text:panel.waiting ? "Stop waiting" : panel.guest ? "Wait direct" : "Wait for a call"
             }
@@ -568,6 +633,27 @@ C.Popup {
                 width:body.width
                 text:"Wait via relay"
                 Accessible.description:panel.relay
+            }
+            Choice {
+                id:setup
+                objectName:"visitLinkSetup"
+                visible:panel.offerSetup
+                width:body.width
+                text:"Call setup"
+            }
+            Choice {
+                id:guide
+                objectName:"visitLinkGuide"
+                visible:panel.showingSetup && !panel.showingGuide
+                width:body.width
+                text:"Setup guide"
+            }
+            Choice {
+                id:recheck
+                objectName:"visitLinkRecheck"
+                visible:guide.visible && (panel.setupFailed || panel.link?.callSetup!=="checking")
+                width:body.width
+                text:"Check again"
             }
             Choice {
                 id:dismiss
@@ -646,7 +732,7 @@ C.Popup {
                 objectName:"visitLinkCancel"
                 visible:!panel.prompt
                 width:body.width
-                text:"Cancel"
+                text:panel.showingSetup ? "Back" : "Cancel"
             }
         }
     }

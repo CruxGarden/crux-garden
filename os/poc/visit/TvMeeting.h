@@ -62,8 +62,9 @@ inline QString tvGroupTag(const QJsonObject &config, bool includeHost = false) {
 
 // A separate group is optional, never a substitute for the private profile.
 // An absent primary is allowed, an unreadable or conflicting one is not.
-inline QJsonObject tvCallProfile(bool trio) {
-    const auto config = QJsonDocument::fromJson(tvProvision(trio ? "tv-group.json" : "tv-call.json")).object();
+inline QJsonObject tvCallProfile(bool trio, bool *missing = nullptr) {
+    const auto bytes = tvProvision(trio ? "tv-group.json" : "tv-call.json", missing);
+    const auto config = QJsonDocument::fromJson(bytes).object();
     if (!trio) return config;
     if (!config.contains("groupKeys")) return {};
     bool absent = false;
@@ -72,6 +73,34 @@ inline QJsonObject tvCallProfile(bool trio) {
                     primary.value("token") == config.value("token") ||
                     primary.value("signingKey") == config.value("signingKey"))) return {};
     return config;
+}
+
+// On-demand local inspection only. Reuse the actual grant checks, without
+// creating a meeting, probing any servers or returning addresses or key data.
+inline QByteArray tvSetupStatus() {
+    QByteArray result;
+    for (const bool trio : {false, true}) {
+        bool missing = false;
+        const auto options = tvMeetingOptions(tvCallProfile(trio, &missing));
+        TvRelayState relay;
+        tvRelayPass(trio, &relay);
+        if (options.isEmpty()) {
+            result += missing ? "empty" : "invalid";
+            if (relay != TvRelayState::None) relay = TvRelayState::Invalid;
+        } else if (options.contains("groupSeat")) {
+            result += "group" + QByteArray::number(options.value("groupSeat").toInt() + 1);
+        } else {
+            result += options.value("paired").toBool() ? "pair" : "manual";
+        }
+        result += options.contains("discovery") ? " lookup " : " direct ";
+        switch (relay) {
+        case TvRelayState::None: result += "none\n"; break;
+        case TvRelayState::Ready: result += "ready\n"; break;
+        case TvRelayState::Expired: result += "expired\n"; break;
+        case TvRelayState::Invalid: result += "invalid\n"; break;
+        }
+    }
+    return result;
 }
 
 // The family service handles only pairwise signaling, even for a group.

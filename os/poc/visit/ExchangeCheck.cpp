@@ -86,10 +86,43 @@ static void checkTrioSlot() {
     auto groupPass = pass;
     groupPass["user"] = QString(32, 'b');
     groupPass["credential"] = QString(64, 'f');
+    // Exact wire strings deliberately exclude every address, key, tag and
+    // timestamp. A missing file and a rejected file are distinct states.
+    CHECK(tvSetupStatus() == "empty direct none\nempty direct none\n");
+    store("tv-group-relay.json", groupPass);
+    CHECK(tvSetupStatus() == "empty direct none\nempty direct invalid\n");
+    tvTestGrants.clear();
+    tvTestGrants["tv-call.json"] = {};
+    tvTestGrants["tv-group.json"] = "{bad";
+    CHECK(tvSetupStatus() == "invalid direct none\ninvalid direct none\n");
+    tvTestGrants.clear();
+    auto manual = primary;
+    manual.remove("signingKey");
+    manual.remove("peerKey");
+    store("tv-call.json", manual);
+    store("tv-group.json", manual);
+    CHECK(tvSetupStatus() == "manual direct none\ninvalid direct none\n");
+    tvTestGrants.clear();
+    auto lookup = primary;
+    lookup["discovery"] = "stun:home.example:3478";
+    store("tv-call.json", lookup);
+    store("tv-relay.json", pass);
+    CHECK(tvSetupStatus() == "pair lookup ready\nempty direct none\n");
+    auto expired = pass;
+    expired["expires"] = QDateTime::currentSecsSinceEpoch() - 60;
+    store("tv-relay.json", expired);
+    CHECK(tvSetupStatus() == "pair lookup expired\nempty direct none\n");
+    CHECK(tvRelayPass().isEmpty());
+    expired["credential"] = "bad";
+    store("tv-relay.json", expired);
+    CHECK(tvSetupStatus() == "pair lookup invalid\nempty direct none\n");
+    tvTestGrants["tv-relay.json"] = {};
+    CHECK(tvSetupStatus() == "pair lookup invalid\nempty direct none\n");
     store("tv-call.json", primary);
     store("tv-relay.json", pass);
     CHECK(!TvExchange(true, host).readyToShow());
     store("tv-group.json", primary);
+    CHECK(tvSetupStatus() == "pair direct ready\ninvalid direct none\n");
     CHECK(!TvExchange(true, host).readyToShow());
     store("tv-group.json", group);
     CHECK(!TvExchange(true).readyToShow());
@@ -97,6 +130,7 @@ static void checkTrioSlot() {
     CHECK(!TvMeeting(true).options().contains("relay"));
     CHECK(!TvExchange(true, host).authorizeAnswer(family, {}, {}, host));
     store("tv-group-relay.json", groupPass);
+    CHECK(tvSetupStatus() == "pair direct ready\ngroup1 direct ready\n");
     Fixture privateVisit, trio(true, host);
     const QJsonObject privateOptions{{"family", family}, {"paired", true}, {"relay", address}};
     const QJsonObject trioOptions{{"family", family}, {"groupSeat", 0}, {"groupOnly", true}, {"relay", address}};
@@ -111,6 +145,7 @@ static void checkTrioSlot() {
         auto conflict = groupPass;
         conflict[field] = pass.value(field);
         store("tv-group-relay.json", conflict);
+        CHECK(tvSetupStatus() == "pair direct ready\ngroup1 direct invalid\n");
         CHECK(trio.exchange.relayGrant(address).isEmpty());
         CHECK(!TvMeeting(true).options().contains("relay"));
     }
@@ -123,14 +158,17 @@ static void checkTrioSlot() {
         auto conflict = primary;
         conflict[field] = group.value(field);
         store("tv-call.json", conflict);
+        CHECK(tvSetupStatus() == "pair direct ready\ninvalid direct invalid\n");
         CHECK(!trio.exchange.readyToShow());
     }
     store("tv-call.json", group);
+    CHECK(tvSetupStatus() == "group1 direct ready\ninvalid direct invalid\n");
     CHECK(!trio.exchange.readyToShow());
     CHECK(TvMeeting().options().value("groupSeat").toInt(-1) == 0);
     tvTestGrants["tv-call.json"] = {};
     CHECK(!trio.exchange.readyToShow());
     tvTestGrants.remove("tv-call.json");
+    CHECK(tvSetupStatus() == "empty direct invalid\ngroup1 direct ready\n");
     CHECK(trio.exchange.readyToShow() && TvMeeting().options().isEmpty());
     store("tv-call.json", primary);
     group["groupKeys"] = QJsonArray{second, local, third};
@@ -139,6 +177,7 @@ static void checkTrioSlot() {
     CHECK(privateVisit.exchange.relayGrant(address) == pass);
     const auto guest = tvGroupTag(group, true);
     CHECK(guest.startsWith("group:2:"));
+    CHECK(tvSetupStatus() == "pair direct ready\ngroup2 direct ready\n");
     Fixture answering(true, guest);
     CHECK(answering.exchange.authorizeAnswer(family, address, {}, guest));
     const auto result = answering.post(options);
@@ -151,7 +190,15 @@ static void checkTrioSlot() {
     group["groupKeys"] = QJsonArray{third, local, second};
     store("tv-group.json", group);
     CHECK(!answering.exchange.readyToShow());
+    group["groupKeys"] = QJsonArray{third, second, local};
+    group["discovery"] = "stun:home.example:3478";
+    store("tv-group.json", group);
+    CHECK(tvSetupStatus() == "pair direct ready\ngroup3 lookup none\n");
+    groupPass["expires"] = QDateTime::currentSecsSinceEpoch() - 1;
+    store("tv-group-relay.json", groupPass);
+    CHECK(tvSetupStatus() == "pair direct ready\ngroup3 lookup expired\n");
     tvTestGrants.clear();
+    qInfo("PASS: local TV setup status for both slots, route and relay states, no identifying output");
     qInfo("PASS: separate private and trio TV grants, roster pinning, relay isolation and revocation");
 }
 
