@@ -85,7 +85,11 @@ function code(socket, purpose = 'control') {
 function deadline(ms) {
   const wall = Date.now(),
     time = performance.now();
-  return () => Date.now() - wall >= ms || performance.now() - time >= ms;
+  const remaining = () =>
+    Math.max(0, ms - Math.max(Date.now() - wall, performance.now() - time));
+  const expired = () => remaining() <= 0;
+  expired.remaining = remaining;
+  return expired;
 }
 // One memory-only shortcut per process. Consume it before either side
 // opens a socket, even on cancellation, failed reuse or a busy port.
@@ -464,7 +468,13 @@ function privateScreen(test = false, otherBusy = () => false) {
       entry.port = server.address().port;
       return [
         200,
-        resume ? { state: 'waiting' } : { address: host + ':' + entry.port },
+        {
+          ...(resume ? { state: 'waiting' } : { address: host + ':' + entry.port }),
+          // A return can be almost out of time before the listener opens.
+          remainingMs: Math.floor(
+            Math.min(entry.until.remaining(), entry.expired?.remaining() ?? Infinity),
+          ),
+        },
       ];
     } catch {
       stop();

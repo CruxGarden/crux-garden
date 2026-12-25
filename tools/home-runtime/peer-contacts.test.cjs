@@ -3208,13 +3208,38 @@ test(
       if (!split && !process.env.CG_TEST_RELAY && !roomBinary && !forwarderBinary && !groupTV) {
         const tv = await require('./visit-lan.test.cjs').sharedTV(t);
         await click(a,'Visit from TV');
+        const addr = a.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/});
+        const timer = a.getByRole('timer', { name: 'TV setup time left' });
+        // Simulate a short setup window without advancing any other Home clock.
+        const endpoint = '**/api/visit-contacts';
+        let opened = 0;
+        const shorten = async route => {
+          const { op, action } = route.request().postDataJSON();
+          if (op !== 'tvLink' || action !== 'start') return route.continue();
+          opened++;
+          const response = await route.fetch();
+          await route.fulfill({ response, json: { ...await response.json(), remainingMs: 1800 } });
+        };
+        await a.route(endpoint, shorten);
         await click(a,'Use a Crux Garden TV');
         await click(a,'127.0.0.1');
-        const addr = a.locator('strong').filter({hasText:/^127\.0\.0\.1:\d+$/});
+        await addr.waitFor({ timeout: 5000 });
+        await timer.waitFor({ timeout: 3000 });
+        await a.getByText(/TV setup timed out/).waitFor({ timeout: 5000 });
+        assert.equal(await addr.count(),0);
+        assert.equal(await timer.count(),0);
+        assert.equal(opened,1);
+        await a.unroute(endpoint, shorten);
+        await click(a,'Use a Crux Garden TV');
+        await click(a,'127.0.0.1');
+        await addr.waitFor({ timeout: 5000 });
+        assert.match(await timer.innerText(), /[12]:[0-5][0-9]/);
         const {code} = await tv.enter(await addr.innerText());
         await a.getByLabel('Eight digits on your TV').fill(code);
+        assert.equal(await timer.count(),1);
         await click(a,'Allow this TV once');
         const act = await tv.offer('groupReady');
+        assert.equal(await timer.count(),0);
         assert.equal(await button(a,'Review requested group').count(),0);
         assert.equal(await act('ring'),'groupAsked');
         await button(a,'Review requested group').waitFor({timeout:5000});
@@ -5238,6 +5263,7 @@ test(
       const { tv } = screen;
       returning = { tv, id: await tv.resumed() };
       await c.getByText(/Home recognized the recent TV/).waitFor({ timeout: 5000 });
+      assert.equal(await c.getByRole('timer', { name: 'TV setup time left' }).count(), 1);
       assert.equal(await button(c, 'Allow this TV once').count(), 0);
       assert.equal(await c.locator('strong').filter({ hasText: /^127\.0\.0\.1:\d+$/ }).count(), 0);
       assert.deepEqual(tv.remote, []);

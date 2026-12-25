@@ -14,7 +14,8 @@ C.Popup {
     property string address: ""
     property string prefix: ""
     property string warning: ""
-    readonly property string retryHint: "Couldn’t link. Check the address and try again."
+    readonly property string retryHint: "Couldn’t link. If setup ended, restart it on the computer. Check the address and port and try again."
+    readonly property string spentHint: "Link closed. Restart setup on the computer. If the address matches, enter the new port after the colon. Otherwise choose Clear."
     property bool typing: false
     property bool pending: false
     property bool manual: false
@@ -38,10 +39,26 @@ C.Popup {
     scale: Math.max(1,Math.min(parent.width/960,parent.height/540))
     width: Math.min(460,parent.width/scale-24)
     padding: width<340 ? 12 : 24
+    topPadding: padding+(preview.visible ? preview.implicitHeight+6 : 0)
     height: Math.min(parent.height/scale-24,body.implicitHeight+2*padding)
     x: (parent.width-width*scale)/2
     y: (parent.height-height*scale)/2
-    background: Rectangle { color:panel.host.finishColors.panel; radius:panel.host.sky.sheetRadius }
+    background: Rectangle {
+        color:panel.host.finishColors.panel
+        radius:panel.host.sky.sheetRadius
+        // Keep the typed port in sight when the keypad needs to scroll.
+        Line {
+            id:preview
+            objectName:"visitLinkPreview"
+            readonly property Item key:panel.parent.Window.window?.activeFocusItem || null
+            visible:panel.editing && !!panel.address && key?.parent===pad &&
+                pad.height+entry.implicitHeight+body.spacing>panel.height-2*panel.padding &&
+                implicitHeight+6+key.height<=panel.height-2*panel.padding
+            x:panel.padding; y:panel.padding
+            width:panel.availableWidth
+            text:panel.address
+        }
+    }
     enter: RouteTransition { entering:true }
     // The controls popup needs to remember the Apps shelf as its return
     // target. Finish closing this popup before that one starts opening.
@@ -74,9 +91,8 @@ C.Popup {
             handedOff=true
             connected()
         } else if (phase==="idle" || phase==="failed") {
+            if (pending) warning=address.endsWith(":") ? spentHint : retryHint
             pending=false
-            warning=phase!=="failed" ? "" : address.endsWith(":") ?
-                "Link closed. Check the address and enter the new port, or choose Clear." : retryHint
         }
     }
     onActiveFocusChanged: if (opened && !activeFocus) reset()
@@ -127,7 +143,7 @@ C.Popup {
         if (!editing || pending || !link) return
         reset()
         if (!validAddress()) {
-            warning="Check the local IP address and port on the computer."
+            if (!warning) warning="Check the local IP address and port on the computer."
             return
         }
         warning=""
@@ -312,10 +328,10 @@ C.Popup {
                     width:status.width
                     color:panel.host.quietInk
                     text:panel.shortcut ? "Ask the recent computer to connect once within 30 minutes of pairing. It must approve again." :
-                         panel.editing && panel.returning ? "Couldn’t reconnect. Enter the address for a new link." :
+                         panel.editing && panel.returning ? "Couldn’t reconnect. Restart setup on the computer and enter the new address and port." :
                          panel.editing ? panel.warning ||
                          "Enter the address and port shown on the computer. Connect once or request one return." :
-                         panel.phase==="compare" ? "Enter these digits on the computer to allow one connection." :
+                         panel.phase==="compare" ? "Enter these digits on the computer to allow one connection. Check the timer there." :
                          panel.phase==="returning" ? "Waiting for approval on the computer. Back cancels." :
                          panel.phase==="remembered" ? "One return within 30 minutes. Waiting for approval on the computer." :
                          "Press Back to cancel."
@@ -323,7 +339,7 @@ C.Popup {
                 Line {
                     id:entry
                     objectName:"visitLinkValue"
-                    visible:panel.editing
+                    visible:panel.editing && !preview.visible
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     text:panel.address || "IP address and port"

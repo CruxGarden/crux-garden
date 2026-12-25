@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** TV setup now shows time left on the private computer. A small TV keeps the address visible while you enter it with the remote. Fixed a missed weekday reminder and a failed restore that could look complete. Each household still needs a private computer for calls. Development branch only.
+
 **December 25 · [Less typing on the TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** The D-pad can fill in the start of the computer address on common home networks. After the eight digits expire the TV keeps the address only while setup stays open and clears the spent port. The owner still approves every connection on a private computer. Fixed hidden TV setup instructions, duplicate reminders after a clock change and cleanup on a full restore drive. Development branch only.
 
 **December 25 · [Visit a saved group from the TV](apps/home-desktop/README.md#visit-a-saved-group-from-the-tv).** Choose a group on the computer. The remote can ask to visit without putting names on the TV or contacting another household. The owner can keep the link for two minutes while everyone reviews the group, then allow one call request in direct chat. A held D-pad direction no longer selects an action on the next screen. Tested with isolated Homes. Each household still needs a private computer. Development branch only.
@@ -1205,6 +1207,23 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+### December 25 MVP progress report
+
+**The preview can connect households in a controlled test. A family still needs help to set it up.** The most important unfinished journey is calling from the TV without keeping a private computer open at each home. The work here is on the development branch. Existing downloads can be older.
+
+| Area | What works in the preview | What still matters for release |
+| --- | --- | --- |
+| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Direct connections and an optional family relay are available. | Try two unrelated home networks. Make return visits easier when a direct path fails. Losing the organizer can still mean starting over. |
+| [File sharing](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) | A 5.88 GB video resumed after two direct drops and a 2.40 GB video after a relay stopped. Both matched their originals. | The receiver still chooses the partial file after a fresh visit and offer. Test different browsers, storage limits and real network outages. |
+| [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | A remote can request a call. The computer shows setup time left and separately approves controls, playback, microphone and camera. | Finish the TV-only flow without exposing private history. Check a real remote, camera, speaker echo and return to Home. |
+| [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Some sources use extracted exports. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
+| [Gyro and household controls](apps/home-desktop/README.md#smart-home) | Local and cloud model options, saved conversations, reviewed file actions, lights and thermostat requests. Calendar handles timers and reminders. | Verify real providers, appliances, speech and delivery with Home closed on each supported system. |
+| [Backups](apps/home-desktop/README.md#back-up-and-restore-home) | Restore to a separate folder. A failed restore now withdraws the completion marker before deleting its files. | Switching copies is manual. Test unplugged drives and real account limits. Locked files may remain after failure. |
+| [Media and games](apps/home-desktop/README.md#games-and-local-libraries) | Local playback and integrations with Jellyfin, Kiwix, Steam, Heroic and RetroArch have preview controls. | Walk through installation, playback, controller navigation and return from a running game on the TV. |
+| [Cross-platform coverage](tools/parity/README.md) | Desktop and bundled web have the deepest visit coverage. Phone clients have selected Files, Calendar and household controls. | Parity lists 69 planned Garden visits checks, including 19 each on iOS and Android. These count tests, not missing features. |
+
+**Next proof.** Start with two fresh installations on different networks. Pair privately, share a video, disconnect, resume, call back and add a third household. Check what happens when the organizer disconnects. Keep the [two-network walkthrough](apps/home-desktop/README.md#try-two-different-networks) separate from the isolated results.
+
 **December 25 · TV setup and reminder delivery.** [TV setup](apps/home-desktop/garden-view/CompanionPanel.qml) brings the retry explanation back into view with its button. A changed game library gets a reading stop when both cannot fit. A delivered [snoozed reminder](apps/home-desktop/garden-view/agenda.cjs) no longer repeats after a clock rollback, dismissal and restart. Early completion preserves a future repeat.
 
 **December 25 · Android device permissions.** A status check that started during a Smart Home request may finish after it. Honor its denial for the matching grant and dismiss a stale Gyro review if a device changed. A different request or grant invalidates the old check. Reproduced both cases on an isolated Android emulator.
@@ -1913,6 +1932,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Time left to link a TV](apps/home-web/src/VisitLink.tsx).** A fresh link has up to two minutes. A recent TV can have less. The personal computer shows one countdown through address entry and approval. Expiry ends setup and leaves the next attempt to the owner. On a short TV the keypad keeps the number in view. No new grant or automatic retry.
 
 **December 25 · [TV address entry](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network).** A remote can insert the first three numbers of an address when the TV sees a single private /24 prefix on active Ethernet or Wi-Fi. Choosing the suggestion edits text only. After reaching the eight digits, the TV discards the spent port. A new comparison still needs a new connection and private approval. Test physical networks and remotes next.
 

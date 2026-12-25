@@ -27,7 +27,7 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
-Try [linking with the D-pad](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). If **Start with** matches the computer’s first three numbers, select it. Check the TV inserts only those numbers, then enter the rest and connect. Let the comparison expire. On the computer start again. If the address before the colon still matches, enter only the new port on the TV. Compare the new eight digits. Try full manual entry and Back as well.
+Try [linking with the D-pad](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). If **Start with** matches the computer’s first three numbers, select it. Check the TV inserts only those numbers, then enter the rest and connect. Check that the timer on the computer keeps counting down when the digits appear. Let it expire. Check that the digits disappear and no new address opens until you restart on the computer. On a short display check the number stays visible while moving around the keypad. If the address before the colon still matches, enter only the new port on the TV. Compare the new eight digits. Try full manual entry and Back as well.
 
 Try [returning to a saved group](../../apps/home-desktop/README.md#visit-a-saved-group-from-the-tv). Choose the group privately. With the remote, select **Ask to visit** and check that no names appear and nobody rings. Hold Down while the computer approves the next step. Check that pressing OK does nothing until you navigate again. Finish a direct group review with the TV linked. Allow one call request, ask for audio from the TV and cancel it on the computer. Repeat and let the link expire. Confirm chat still works.
 

@@ -859,6 +859,41 @@ for (const stage of ['write', 'close']) {
   });
 }
 
+for (const locked of ['objects.db', 'files.version']) {
+  test(`failed recovery never leaves a partial Home marked complete when ${locked} is busy`, async (t) => {
+    const { directory, drive, root, raw } = fixture(t);
+    const store = await driveStore(drive);
+    const { id } = await backup({ store, directory, passphrase });
+    const dest = join(fs.realpathSync.native(root), 'recovered');
+    const marker = join(dest, 'files.version');
+    const sync = fs.fsyncSync;
+    const unlink = fs.unlinkSync;
+    t.mock.method(fs, 'fsyncSync', (fd) => {
+      if (fs.existsSync(marker) && fs.fstatSync(fd).isFile())
+        throw Object.assign(Error('Final flush failed'), { code: 'EIO' });
+      sync(fd);
+    });
+    t.mock.method(fs, 'unlinkSync', (file) => {
+      if (file === join(dest, locked))
+        throw Object.assign(Error('File in use'), { code: 'EBUSY' });
+      unlink(file);
+    });
+    await assert.rejects(restore({ store, directory: dest, passphrase, id }), {
+      code: 'EIO',
+    });
+    if (locked === 'objects.db') {
+      // An unrelated lock must not keep other plaintext or a completion flag.
+      assert.deepEqual(fs.readdirSync(dest), [locked]);
+    } else {
+      // If the marker cannot be withdrawn, keep everything it describes.
+      assert.deepEqual(fs.readdirSync(dest).sort(), [
+        'files.db', 'files.version', 'objects', 'objects.db',
+      ]);
+      assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+    }
+  });
+}
+
 test('a silently damaged completion marker cannot finish a drive restore', async (t) => {
   const { directory, drive, root, raw } = fixture(t);
   const store = await driveStore(drive);

@@ -25,6 +25,7 @@ export function VisitLink({
   children?: React.ReactNode;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const [seconds, setSeconds] = useState(0);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
   const [remember, setRemember] = useState(false);
@@ -39,6 +40,7 @@ export function VisitLink({
     | 'returning'
     | 'checking'
     | 'lost'
+    | 'expired'
     | 'forgetFailed'
     | 'returnFailed'
   >('off');
@@ -106,6 +108,18 @@ export function VisitLink({
     let last = started;
     let tick = clock;
     let timer: number;
+    let countdown: number;
+    let limit = 120000;
+    const remaining = () =>
+      limit - Math.max(Date.now() - started, performance.now() - clock);
+    function updateTime() {
+      if (signal.aborted) return;
+      const ms = remaining();
+      if (ms <= 0) return stop('lost');
+      const secondsLeft = Math.ceil(ms / 1000);
+      setSeconds(secondsLeft);
+      countdown = window.setTimeout(updateTime, ms - (secondsLeft - 1) * 1000);
+    }
     let grant: typeof allow;
     let checking = false;
     let recognized = false;
@@ -115,8 +129,7 @@ export function VisitLink({
     const expired = () =>
       document.hidden ||
       !!container.current?.closest('details:not([open])') ||
-      Date.now() - started >= 120000 ||
-      performance.now() - clock >= 120000 ||
+      remaining() <= 0 ||
       Date.now() - last >= 8000 ||
       performance.now() - tick >= 8000;
 
@@ -124,11 +137,15 @@ export function VisitLink({
       if (signal.aborted) return;
       controller.abort();
       clearTimeout(timer);
+      clearTimeout(countdown);
+      setSeconds(0);
       active.current = null;
       setCode('');
       setAddress('');
       setRemember(false);
       if (reason === 'lost' && setup === 'forget') setPhase('forgetFailed');
+      else if (reason === 'lost' && (host || returning) && remaining() <= 0)
+        setPhase('expired');
       else if (reason === 'lost' && returning) setPhase('returnFailed');
       else setPhase(reason);
       if ((host || returning) && !approved)
@@ -152,6 +169,7 @@ export function VisitLink({
           hosts?: string[];
           saved?: boolean;
           address?: string;
+          remainingMs?: number;
           state?: string;
           remember?: boolean;
         }>(
@@ -204,6 +222,20 @@ export function VisitLink({
           grant(id);
           return;
         }
+        if (action === 'start' || action === 'resume') {
+          // Count from the request, conservatively including the round trip.
+          // Polls and receiving the eight digits never restart the timer.
+          const budget = reply.remainingMs;
+          if (
+            typeof budget !== 'number' ||
+            !Number.isSafeInteger(budget) ||
+            budget < 0
+          )
+            throw Error();
+          limit = Math.min(limit, budget);
+          updateTime();
+          if (signal.aborted) return;
+        }
         if (action === 'start') {
           if (typeof reply.address !== 'string' || !reply.address)
             throw Error();
@@ -245,11 +277,19 @@ export function VisitLink({
   if (
     phase === 'off' ||
     phase === 'lost' ||
+    phase === 'expired' ||
     phase === 'forgetFailed' ||
     phase === 'returnFailed'
   )
     return (
       <>
+        {phase === 'expired' && (
+          <p role="status">
+            TV setup timed out. Start again here. If the address matches, enter
+            just the new number after the colon on your TV. Check the new eight
+            digits.
+          </p>
+        )}
         {phase === 'lost' && (
           <p role="status">
             Couldn’t link this TV. Check both devices are on the same private
@@ -284,8 +324,7 @@ export function VisitLink({
       </p>
       {!allow && (
         <p role="status">
-          Allow controls once the group call connects. Setup expires after two
-          minutes. Keep this page visible.
+          Allow controls once the group call connects. Keep this page visible.
         </p>
       )}
       {network && (
@@ -327,11 +366,18 @@ export function VisitLink({
       )}
       {phase === 'opening' && <p role="status">Preparing connection…</p>}
       {phase === 'forgetting' && <p role="status">Forgetting TV…</p>}
+      {seconds > 0 && phase !== 'checking' && (
+        <p role="timer" aria-label="TV setup time left" aria-live="off">
+          TV setup · {Math.floor(seconds / 60)}:
+          {String(seconds % 60).padStart(2, '0')} left
+        </p>
+      )}
       {phase === 'waiting' && (
         <p role="status">
           On your TV, open Apps → Visit family and enter{' '}
           <strong>{address}</strong>. If the TV offers the same first numbers,
-          select them and type the rest. Check the full address before connecting.
+          select them and type the rest. Check the full address before
+          connecting.
         </p>
       )}
       {phase === 'resuming' && (

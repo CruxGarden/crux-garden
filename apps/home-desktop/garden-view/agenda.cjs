@@ -208,11 +208,18 @@ function evaluate(state, now) {
     changed = true;
     bump(s);
     // Coalesce missed periods into the most recent eligible occurrence.
-    // A snooze belongs to the original occurrence and keeps its own time.
-    if (s.at === s.occurrence) {
+    // A snooze wins a tie. Only a strictly later repeat can supersede
+    // its unattended delivery under Show latest.
+    const snoozed = s.at !== s.occurrence;
+    if (!snoozed || s.missed === 'latest') {
       const latest = slot(s, now, false);
-      if (latest !== null && latest > s.occurrence)
+      if (latest !== null && latest > Math.max(s.occurrence, s.at)) {
+        if (snoozed) {
+          record(state, s, 'skipped', now);
+          s.previous = s.occurrence;
+        }
         s.at = s.occurrence = latest;
+      }
     }
     if (s.missed === 'skip' && now - s.at > graceMs) {
       record(state, s, 'skipped', now);

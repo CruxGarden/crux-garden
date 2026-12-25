@@ -566,8 +566,27 @@ function restoredFolder(dir, selected, checkDestination) {
     // Only remove files created here. Never recursively delete a caller path.
     try {
       current();
-      for (const file of made.keys())
-        if (unchanged(file)) fs.unlinkSync(file);
+      // Withdraw the completion marker before removing anything it describes.
+      // If someone owns or locks the marker, leave the contents intact.
+      const marker = path.join(dir, 'files.version');
+      if (stat(marker)) {
+        if (!unchanged(marker)) return;
+        fs.unlinkSync(marker);
+        syncFolder(dir);
+        current();
+        if (stat(marker)) return;
+      }
+      for (const file of made.keys()) {
+        if (file === marker || !unchanged(file)) continue;
+        try {
+          fs.unlinkSync(file);
+        } catch (error) {
+          // A locked file need not strand all the other plaintext.
+          if (!['EBUSY', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+          current();
+          if (stat(marker)) return;
+        }
+      }
       if (sub) fs.rmdirSync(loose);
       fs.rmdirSync(dir);
     } catch {

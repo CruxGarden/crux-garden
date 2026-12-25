@@ -126,6 +126,7 @@ Item {
             service.state="compare"
             compare(item("Code").text,"0123 4567")
             verify(item("Status").Accessible.name.includes("Enter these digits on the computer"))
+            verify(item("Status").Accessible.name.includes("timer"))
             verify(!item("Value").visible)
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Select)
@@ -319,6 +320,7 @@ Item {
             if (data.tag==="failed") {
                 keyRelease(Qt.Key_Return)
                 verify(item("Status").Accessible.name.includes("reconnect"))
+                verify(item("Status").Accessible.name.includes("Restart setup on the computer"))
                 verify(item("Connect").visible)
                 cancel()
                 return
@@ -353,17 +355,21 @@ Item {
             verify(panel.warning.length>0)
             cancel()
         }
-        function test_expiredComparison() {
+        function test_expiredComparison_data() {
+            return ["failed","idle"].map(tag=>({tag}))
+        }
+        function test_expiredComparison(data) {
             start()
             service.code="12345678"
             service.state="compare"
             compare(item("Code").text,"1234 5678")
             service.code=""
-            service.state="failed"
+            service.state=data.tag
             focused("Status")
             compare(item("Code").text,"")
             compare(item("Value").text,"192.168.1.30:")
             verify(item("Status").Accessible.name.includes("new port"))
+            verify(item("Status").Accessible.name.includes("Restart setup on the computer"))
             // Neither OK nor selecting Connect can reuse a spent address.
             keyClick(Qt.Key_Select)
             keyClick(Qt.Key_Up)
@@ -372,6 +378,7 @@ Item {
             focused("Connect")
             keyClick(Qt.Key_Select)
             compare(service.attempts,[address])
+            verify(item("Status").Accessible.name.includes("new port"))
             enter("50001")
             keyClick(Qt.Key_Return)
             compare(service.attempts,[address,"192.168.1.30:50001"])
@@ -499,7 +506,17 @@ Item {
                 keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Up)
                 fits("Connect")
+                const line=findChild(panel.background,"visitLinkPreview")
+                function showsAddress(value) {
+                    tryVerify(()=>{
+                        const top=line.mapToItem(panel.background,0,0).y
+                        return line.visible && !item("Value").visible && line.text===value && !line.truncated && top>=0 &&
+                            top+line.height<=view.y+1
+                    },500,"Read the full address above the focused keypad")
+                }
+                showsAddress("192.168.254.254:65535")
                 keyClick(Qt.Key_Select)
+                verify(!line.visible)
                 compare(service.attempts,["192.168.254.254:65535"])
                 service.code="10102020"
                 service.state="compare"
@@ -517,6 +534,25 @@ Item {
                 panel.reveal()
                 verify(code.mapToItem(view,0,0).y>=-1)
                 verify(code.mapToItem(view,0,0).y+code.height<=view.height+1)
+                service.code=""
+                service.state="idle"
+                focused("Status")
+                for (let i=0;i<3;++i) keyClick(Qt.Key_Up)
+                fits("Connect")
+                showsAddress("192.168.254.254:")
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Left)
+                keyClick(Qt.Key_Up)
+                fits("Key8")
+                for (let i=0;i<4;++i) keyClick(Qt.Key_Select)
+                showsAddress("192.168.254.254:8888")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Right)
+                fits("Connect")
+                keyClick(Qt.Key_Select)
+                compare(service.attempts,["192.168.254.254:65535","192.168.254.254:8888"])
+                compare(service.successes,0)
                 cancel()
             } finally { window.width=w; window.height=h }
         }

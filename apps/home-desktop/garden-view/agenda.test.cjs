@@ -238,6 +238,26 @@ test('a stale Friday snooze cannot skip a fresh Monday reminder after sleep', as
   }
 });
 
+test('Show latest hands off a newer weekday reminder after an unattended snooze', async () => {
+  const monday = new Date(2026, 0, 5, 9).getTime();
+  const { run, at, quitDeadlines, reopen } = fixture();
+  at(friday);
+  const { due: [{ id, occurrence, revision }] } = await run({
+    ...reminder, repeat: 'daily', condition: 'weekdays', missed: 'latest',
+  });
+  await run({ op: 'snooze', id, occurrence, revision, seconds: 600 });
+  // No polls until the owner drains during shutdown on Monday.
+  at(monday + 5000);
+  assert.deepEqual(await quitDeadlines(monday - 1), [monday / 1000]);
+  const next = reopen();
+  const state = await next.run(tick);
+  assert.deepEqual(state.due.map((item) => item.occurrence), [monday]);
+  assert.deepEqual(state.history.map(({ occurrence, state }) => [occurrence, state]), [
+    [monday, 'due'], [friday, 'skipped'],
+  ]);
+  assert.deepEqual(await next.run({ op: 'chime', deadlines: [{ id, at: monday }] }), { play: false });
+});
+
 test('a delivered snooze cannot rearm a crossed repeat after the clock moves back', async () => {
   const saturday = new Date(2026, 0, 3, 9).getTime();
   const sunday = new Date(2026, 0, 4, 9).getTime();

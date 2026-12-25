@@ -469,9 +469,9 @@ Give permission again for each call.
    - To ring someone, open **Use another screen**. To receive a request, choose **Allow one request → Visit on a TV**. Both require a [family meeting server](#ask-to-visit).
    - After verifying the visit privately, open **Call from Home** or **Review in Home**.
    - During a call, open **Home app controls**.
-2. To [keep the TV linked after ringing](#keep-the-tv-linked-after-ringing), first check **Keep TV linked for this visit**. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Leave the page open.
+2. To [keep the TV linked after ringing](#keep-the-tv-linked-after-ringing), first check **Keep TV linked for this visit**. Select **Use a Crux Garden TV**. Choose the computer’s address on your home network. Keep the page visible. The countdown on the computer includes the time you spend entering the address.
 3. On the TV open **Apps → Visit family**. If **Start with** matches the start of the address on the computer, choose it and enter the rest. Otherwise type the whole address, including the colon and port. Check that the numbers match and choose **Connect**.
-4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or two minutes of waiting ends setup.
+4. Enter the eight digits shown **on your own TV** into the computer and choose **Allow this TV once**. Cancel if your TV shows no digits. A wrong number or the end of the countdown stops setup. Seeing the digits does not reset the clock.
 5. Use the TV remote. You can ring or decline, ask the owner to answer, request audio or video, or control a live call. By default the link ends after this step. The private owner still accepts visits, checks the other person’s numbers, approves each call and controls unmuting.
 
 If the eight digits expire, start setup again on the computer. The TV keeps the first part of the address while this screen stays open. If it still matches, enter just the new number after the colon. Otherwise choose **Clear** and enter the whole address.
@@ -484,7 +484,7 @@ If you expect another call soon, you can skip entering the address and pairing d
 
 1. During the [first link](#link-a-crux-garden-tv-on-your-network), enter the address on the TV and choose **Connect and remember for 30 minutes**. If a computer is already saved, first choose **Enter an address**, then **Connect and replace recent computer**.
 2. On the computer, enter the eight digits from your TV and choose **Remember TV for one return**. This approves the current link too. Keep Home running on both devices.
-3. Next time, start on the computer. Choose **Use a Crux Garden TV → Use recent TV** and keep that page visible.
+3. Next time, start on the computer. Choose **Use a Crux Garden TV → Use recent TV** and keep that page visible. You have up to two minutes to approve. Near the end of the 30 minutes the timer shows only the time left.
 4. Within two minutes, on the TV choose **Apps → Visit family → Use recent computer**. On the computer, choose **Allow this TV once** only if you just requested the link. Approve playback and check fresh numbers for any microphone or camera you choose to use.
 
 An attempt uses the shortcut even if setup fails. To connect a guest without replacing the shortcut, choose **Enter an address** and then **Connect**. If the network changes, either service restarts or time runs out, use the ordinary address and digits again. **Forget TV** on the computer or **Forget on this TV** clears that device’s shortcut. The other screen may still show its option, but it cannot reconnect with it.

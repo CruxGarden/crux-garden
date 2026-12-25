@@ -115,7 +115,8 @@ async function fixture(t, action = 'start') {
     if (expected === 200) return response.json();
   };
   await send('start', { host: 'example.invalid' }, 400);
-  const { address } = await send('start', { host });
+  const { address, remainingMs } = await send('start', { host });
+  assert.ok(remainingMs > 110000 && remainingMs <= 120000);
   assert.ok(address.startsWith(host + ':'));
   const setup = await screen.enter(address, action);
   const comparison = await next(async () => {
@@ -189,7 +190,9 @@ if (require.main === module) {
   test('recent TV returns once, with a fresh owner choice and no device or playback grants', async (t) => {
     const { send, resumed, offer, closed, remote } = await recent(t);
     const id = nonce();
-    assert.deepEqual(await send('resume', { id }), { state: 'waiting' });
+    const { remainingMs, ...reply } = await send('resume', { id });
+    assert.deepEqual(reply, { state: 'waiting' });
+    assert.ok(remainingMs > 110000 && remainingMs <= 120000);
     assert.deepEqual(await send('sync', { id }), { state: 'waiting' });
     await resumed();
     assert.deepEqual(await send('sync', { id }), { state: 'returning' });
@@ -221,6 +224,18 @@ if (require.main === module) {
     await ask.closed();
     assert.deepEqual(await listTVs(ask.send), { hosts: [host] });
     await ask.resumed('failed');
+  });
+  test('a recent TV reports only the time left on the single-use shortcut', async (t) => {
+    const { send, remote } = await recent(t);
+    const id = nonce();
+    let now = Date.now() + 30 * 60000 - 5000;
+    t.mock.method(Date, 'now', () => now);
+    const { remainingMs } = await send('resume', { id });
+    assert.ok(remainingMs > 0 && remainingMs <= 5000);
+    now += 5001;
+    await send('sync', { id }, 410);
+    await send('approve', { id }, 410);
+    assert.deepEqual(remote, []);
   });
   test('recent TV expires across sleep and neither service reopens it', async (t) => {
     const { send, resumed } = await recent(t);
