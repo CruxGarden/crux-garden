@@ -12,7 +12,11 @@ const script = buildSync({
 }).outputFiles[0].text;
 
 async function fixture(t) {
-  const browser = await chromium.launch();
+  // These peers share one page. Avoid an mDNS resolution race that can
+  // turn the selected host pair into a peer-reflexive one mid-test.
+  const browser = await chromium.launch({
+    args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+  });
   t.after(() => browser.close());
   const page = await browser.newPage();
   const errors = [];
@@ -39,7 +43,21 @@ async function star(t, mode = 'hold') {
     window.signals = [];
     window.receipts = 0;
     window.authorized = true;
-    window.renominated = false;
+    window.nomination = null;
+    function renominate(pc) {
+      const ice = pc.sctp.transport.iceTransport;
+      // Reproduce the conflicting pair even though the initial stats said
+      // host/host. The successful test always uses the browser's real pair.
+      if (mode === 'paced-prflx') {
+        ice.getSelectedCandidatePair = () => ({
+          local: { type: 'host' },
+          remote: { type: 'prflx' },
+        });
+      }
+      const pair = ice.getSelectedCandidatePair();
+      window.nomination = [pair?.local.type, pair?.remote.type];
+      ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+    }
     window.times = [];
     window.acks = [];
     const paced = mode.startsWith('paced');
@@ -81,19 +99,12 @@ async function star(t, mode = 'hold') {
           }
           write(data);
           if (
-            ['paced-video', 'paced-route'].includes(mode) &&
+            ['paced-video', 'paced-route', 'paced-prflx'].includes(mode) &&
             blocks.length === 2 &&
             this.seat === host &&
-            !window.renominated
+            !window.nomination
           ) {
-            window.renominated = true;
-            // Emulate a fresh nomination on the same local network. A
-            // conflicting selected pair must block the next timed batch.
-            queueMicrotask(() =>
-              this.sctp.transport.iceTransport.dispatchEvent(
-                new Event('selectedcandidatepairchange'),
-              ),
-            );
+            queueMicrotask(() => renominate(this));
           }
         };
         return ch;
@@ -117,7 +128,9 @@ async function star(t, mode = 'hold') {
         seat: i,
         host,
         size: 3,
-        upload: paced ? { video: mode === 'paced-video' } : undefined,
+        upload: paced
+          ? { video: mode === 'paced-video' || mode === 'paced-prflx' }
+          : undefined,
         authorized: () => window.authorized,
         send: (to, desc) => {
           signals.push([i, to, desc.type]);
@@ -266,11 +279,24 @@ test('cancellation suppresses late offers and a missing host times out only once
 test('paced video sends exactly six seconds of test payload to both guests with periodic receipts', async (t) => {
   const page = await star(t, 'paced-video');
   await page.waitForFunction(() => results.length >= 3);
-  assert.deepEqual(await page.evaluate(() => results.sort()), [
-    [0, true],
-    [1, true],
-    [2, true],
-  ]);
+  // Keep diagnostics bounded to counts and candidate types, never addresses.
+  const { outcome, ...progress } = await page.evaluate(() => ({
+    outcome: results.sort(),
+    descriptions: signals.length,
+    nomination,
+    blocksSent: blocks.length,
+    receipts: acks.length,
+  }));
+  assert.deepEqual(
+    outcome,
+    [
+      [0, true],
+      [1, true],
+      [2, true],
+    ],
+    JSON.stringify(progress),
+  );
+  assert.deepEqual(progress.nomination, ['host', 'host']);
   const metrics = await page.evaluate(() => ({
     totals: [1, 2].map((i) =>
       blocks.filter(([id]) => id === i).reduce((n, [, size]) => n + size, 0),
@@ -284,7 +310,6 @@ test('paced video sends exactly six seconds of test payload to both guests with 
     ),
   }));
   assert.deepEqual(metrics.totals, [3900000, 3900000]);
-  assert.equal(await page.evaluate(() => renominated), true);
   assert.equal(metrics.bounded, true);
   assert.ok(metrics.duration >= 5700 && metrics.duration <= 6200);
   for (const list of metrics.receipts)
@@ -297,6 +322,7 @@ test('paced video sends exactly six seconds of test payload to both guests with 
 for (const [mode, reason] of [
   ['paced-slow', 'a missing receipt'],
   ['paced-route', 'a route change'],
+  ['paced-prflx', 'a peer-reflexive nomination after host-only checks'],
   ['paced-early', 'a future receipt'],
   ['paced-backlog', 'a full send buffer'],
   ['paced-stall', 'an overdue send interval'],
@@ -317,6 +343,13 @@ for (const [mode, reason] of [
       mode === 'paced-route'
     )
       assert.equal(count, 2);
+    if (mode === 'paced-prflx') {
+      assert.deepEqual(await page.evaluate(() => nomination), [
+        'host',
+        'prflx',
+      ]);
+      assert.equal(count, 4); // Only the first 50 ms video batch.
+    }
   });
 }
 

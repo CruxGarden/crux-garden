@@ -247,7 +247,7 @@ This optional check answers one question. Can everyone in the chat reach the sam
 
 **Development setup on macOS and Linux.** Use a separate family-operated LiveKit service. On each personal computer, set `CRUX_HOME_CALL_SERVICE_FILE` to the absolute path of a private JSON file before launching Home. Store it outside your Garden, owned by your user and readable only by you (mode `0600`). Use a regular file with no other links. A guest file contains just `{"url":"wss://calls.example.org"}` with your actual server name. Use a valid TLS certificate. Only the volunteer adds the server’s `apiKey` and `secret` fields. Never put those credentials in a chat, URL, screenshot or test log.
 
-Remove the setting and restart Home to disable the check. The service remains under the owner’s control. The separate [local check](#check-local-service) starts a temporary process that other computers cannot join. The automated tests use loopback on a single machine. Off-site setup is still experimental.
+Remove the setting and restart Home to disable the check. The service remains under the owner’s control. The separate [local check](#check-local-service) starts a temporary process that other computers cannot join. If someone can’t reach the room, you can keep chatting. If the chat stops responding for five seconds, Home stops the check. Reconnect before trying again. The [automated tests](../../tools/home-runtime/check-room-networks) use private networks on one machine. Off-site setup is still experimental.
 
 ### Control a group call from a Crux Garden TV
 

@@ -425,9 +425,10 @@ function createAgenda({ db, profile, now = Date.now }) {
         active.add(item.at);
         if (item.due) due.set(item.id, item.at);
       }
+      // A clock correction can put a dismissed instant in the future.
+      // Another claim can arrive before a new save for that same instant.
       for (const at of played)
-        if (!active.has(at) && (at > current || current - at > alertWindowMs))
-          played.delete(at);
+        if (!active.has(at) && current - at > alertWindowMs) played.delete(at);
       let play = false;
       for (const { id, at } of deadlines) {
         if (

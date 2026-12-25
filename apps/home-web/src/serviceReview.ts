@@ -20,6 +20,7 @@ type State = {
 type Pass = { identity: string; token: string };
 type Tickets = { room: string; sid: string; tickets: Pass[] };
 type Ticket = Pass & { room: string; sid: string };
+const chatTimeout = 5000;
 const uuid =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 function roomId(room: unknown, sid: unknown) {
@@ -58,6 +59,11 @@ export class ServiceReview {
   private stopped = false;
   private deadline?: number;
   private disconnect?: () => void;
+  private heartbeat?: number;
+  private pending = new Map<number, string>();
+  private sentAt = 0;
+  private replyBy = 0;
+  private launched = false;
 
   constructor(
     private id: string,
@@ -83,7 +89,30 @@ export class ServiceReview {
     for (const listener of this.listeners) listener();
   }
   private ready() {
-    return !this.controller.signal.aborted && this.active();
+    if (this.controller.signal.aborted || !this.active()) return false;
+    // A suspended browser may receive a reply or a join before its timer.
+    if (this.replyBy && Date.now() >= this.replyBy) {
+      this.fail();
+      return false;
+    }
+    return true;
+  }
+
+  // The room connection says nothing about the independent chat links.
+  // Both ends require a fresh round trip. No retry of a missing challenge.
+  private probe() {
+    if (!this.ready()) return;
+    this.heartbeat = window.setTimeout(() => this.probe(), 1000);
+    if (this.pending.size) return;
+    this.sentAt = Date.now();
+    for (let peer = 0; peer < this.size; peer++) {
+      if (peer !== this.seat && (this.seat === 0 || peer === 0))
+        this.pending.set(peer, crypto.randomUUID());
+    }
+    for (const [peer, challenge] of this.pending) {
+      if (!this.ready()) return;
+      this.tell(peer, 'ping', challenge);
+    }
   }
   private async request(op: 'status' | 'start' | 'verify' | 'stop') {
     const response = await fetch('/api/visit-service', {
@@ -186,6 +215,20 @@ export class ServiceReview {
       return;
     }
     if (!this.proposed) return;
+    if (action === 'ping' || action === 'pong') {
+      if (!this.replyBy || typeof data !== 'string' || !uuid.test(data)) return;
+      if (action === 'ping') return this.tell(from, 'pong', data);
+      if (this.pending.get(from) !== data) return;
+      this.pending.delete(from);
+      if (this.pending.size) return;
+      // A delayed response cannot buy another full timeout.
+      this.replyBy = this.sentAt + chatTimeout;
+      if (this.seat === 0 && !this.launched) {
+        this.launched = true;
+        this.volunteer('launch');
+      }
+      return;
+    }
     if (this.seat === 0) this.collect(from, action, data);
     else if (from === 0) this.command(action, data);
   }
@@ -206,6 +249,7 @@ export class ServiceReview {
     }
     if (
       action === 'tickets' &&
+      this.launched &&
       from === this.host &&
       phase === 'joining' &&
       !this.issued
@@ -266,10 +310,13 @@ export class ServiceReview {
     const phase = this.state.phase;
     if (action === 'failed' || action === 'declined')
       return this.finish(action);
-    if (action === 'run' && phase === 'waiting') {
+    if (action === 'run' && phase === 'waiting' && data === null) {
       this.show('joining');
       this.deadline = window.setTimeout(() => this.fail(), 28000);
-      if (this.seat === this.host) {
+      this.replyBy = Date.now() + chatTimeout;
+      this.probe();
+    } else if (action === 'launch' && phase === 'joining' && data === null) {
+      if (this.seat === this.host && !this.started) {
         this.started = true;
         void this.request('start')
           .then(({ room, sid, tickets }: Tickets) => {
@@ -301,6 +348,7 @@ export class ServiceReview {
       if (this.seat === this.host && !this.verified) return this.fail();
       this.show('leaving');
       this.disconnect?.();
+      this.disconnect = undefined;
       this.report('left');
     } else if (action === 'stop' && phase === 'leaving' && this.started) {
       this.started = false;
@@ -362,6 +410,7 @@ export class ServiceReview {
     this.fail();
   }
   private fail(phase: 'declined' | 'failed' = 'failed') {
+    this.replyBy = 0;
     if (!this.ready()) return;
     if (this.seat === 0) this.broadcast(phase);
     else this.tell(0, phase);
@@ -372,7 +421,10 @@ export class ServiceReview {
     this.show(phase);
   }
   close() {
+    if (this.controller.signal.aborted) return;
     window.clearTimeout(this.deadline);
+    window.clearTimeout(this.heartbeat);
+    this.pending.clear();
     this.controller.abort();
     this.disconnect?.();
     if (this.started) {

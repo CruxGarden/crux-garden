@@ -2,7 +2,9 @@
 # Carry only Chromium's debugging pipe through Docker's stdin and stdout.
 # Playwright owns a dedicated empty downloads directory for each browser.
 set -euo pipefail
-exec docker run --rm --init --log-driver none -i --name "$CG_VISIT_SIDE" --network "$CG_VISIT_SIDE" \
+network=$CG_VISIT_SIDE
+if [[ -n ${CG_ROOM_PIN:-} ]]; then network="$CG_SPLIT_VISIT-chat"; fi
+docker create --rm --init --log-driver none -i --name "$CG_VISIT_SIDE" --network "$network" \
   --tmpfs /tmp:rw,nosuid,nodev,size=256m --user "$(id -u):$(id -g)" -e HOME=/tmp --cap-drop ALL --shm-size=256m -v "$CG_VISIT_DOWNLOADS:$CG_VISIT_DOWNLOADS" \
   "$CG_VISIT_IMAGE" bash -c '
     shopt -s nullglob
@@ -15,4 +17,6 @@ exec docker run --rm --init --log-driver none -i --name "$CG_VISIT_SIDE" --netwo
       args+=("$arg")
     done
     exec "${shells[0]}" "${args[@]}" 3<&0 4>&1 1>&2
-  ' -- "$@" <&3 >&4
+  ' -- "$@" >/dev/null
+if [[ -n ${CG_ROOM_PIN:-} ]]; then docker network connect "$CG_VISIT_SIDE" "$CG_VISIT_SIDE"; fi
+exec docker start -ai "$CG_VISIT_SIDE" <&3 >&4

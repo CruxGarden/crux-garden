@@ -5,11 +5,12 @@ const { setImmediate: nextTurn } = require('node:timers/promises');
 const { runInNewContext } = require('node:vm');
 const { buildSync } = require('esbuild');
 
-// Stop at ticket issuance. No SDK, sockets or real Home are available here.
+// Resolve the dynamic room import to the in-memory connection below.
 const script = buildSync({
   entryPoints: [join(__dirname, '../../apps/home-web/src/serviceReview.ts')],
   bundle: true,
   external: ['./roomCheck'],
+  supported: { 'dynamic-import': false },
   globalName: 'review',
   write: false,
 }).outputFiles[0].text;
@@ -18,11 +19,27 @@ const id = '12345678-1234-4321-8321-123456789abc';
 const url = 'wss://room.example.invalid';
 
 async function group(t, host = 1, lastStatus = { url, canHost: true }) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const calls = [];
+  const connected = new Set();
   const start = Promise.withResolvers();
+  const verify = Promise.withResolvers();
   const ServiceReview = runInNewContext(script + '\nreview.ServiceReview', {
     AbortController,
     AbortSignal,
+    Date,
+    crypto,
+    setTimeout,
+    require(path) {
+      assert.equal(path, './roomCheck');
+      return {
+        async joinCheck(_url, { identity }, signal) {
+          assert.ok(!signal.aborted);
+          connected.add(identity);
+          return () => assert.ok(connected.delete(identity));
+        },
+      };
+    },
     window: { setTimeout, clearTimeout },
     async fetch(path, { headers, method, body, signal }) {
       const seat = Number(headers.Authorization.slice('Bearer '.length));
@@ -34,6 +51,7 @@ async function group(t, host = 1, lastStatus = { url, canHost: true }) {
       }
       calls.push({ seat, path, method, input, signal });
       if (input.op === 'start') return start.promise;
+      if (input.op === 'verify') return verify.promise;
       return Response.json({ stopped: true });
     },
   });
@@ -53,18 +71,29 @@ async function group(t, host = 1, lastStatus = { url, canHost: true }) {
       ),
   );
   t.after(() => homes.forEach((home) => home.close()));
-  function flush() {
+  function flush(drop = () => false) {
     for (let n = 0; queue.length; n++) {
       assert.ok(n < 30, 'Room review did not settle');
       const { from, to, frame } = queue.shift();
       assert.deepEqual(frame.slice(0, 2), [id, 'host-service']);
+      if (drop(from, to, frame)) continue;
       homes[to].receive(from, frame[2], frame[3]);
     }
   }
   const attached = homes.map((home, seat) => home.attach(String(seat)));
   await Promise.all(attached.slice(0, 2));
   const phases = () => homes.map((home) => home.snapshot().phase);
-  return { homes, flush, phases, queue, calls, start, last: attached[2] };
+  return {
+    homes,
+    flush,
+    phases,
+    queue,
+    calls,
+    start,
+    verify,
+    connected,
+    last: attached[2],
+  };
 }
 
 test('only the selected volunteer can propose a room check', async (t) => {
@@ -196,4 +225,132 @@ test('the volunteer ignores a replacement and never forwards its own ticket', as
   const sent = queue.find(({ frame }) => frame[2] === 'tickets');
   assert.deepEqual(sent.frame[3].tickets, [tickets[0], null, tickets[2]]);
   assert.ok(!JSON.stringify(queue).includes(tickets[1].token));
+});
+
+async function joined(t, host = 1) {
+  const state = await group(t, host);
+  const { homes, last, flush, calls, phases, start, connected } = state;
+  await last;
+  homes[host].ask();
+  flush();
+  homes.forEach((home) => home.answer(true));
+  flush();
+  const tickets = homes.map((_, seat) => ({
+    identity: id.slice(0, -1) + seat,
+    token: 'synthetic.ticket.' + seat,
+  }));
+  start.resolve(Response.json({ room: id, sid: 'RM_test', tickets }));
+  for (let i = 0; i < 3; i++) {
+    await nextTurn();
+    flush();
+  }
+  assert.deepEqual(phases(), ['joined', 'joined', 'joined']);
+  assert.equal(connected.size, 3);
+  assert.deepEqual(
+    calls.map((c) => c.input.op),
+    ['start', 'verify'],
+  );
+  return state;
+}
+
+for (const [from, to] of [
+  [0, 1],
+  [1, 0],
+  [0, 2],
+  [2, 0],
+]) {
+  test(`stalled chat from ${from} to ${to} closes an otherwise live room`, async (t) => {
+    const { flush, phases, connected, calls, verify, queue } = await joined(t);
+    for (let n = 0; n < 5; n++) {
+      t.mock.timers.tick(1000);
+      flush((a, b) => a === from && b === to);
+    }
+    assert.deepEqual(phases(), ['failed', 'failed', 'failed']);
+    assert.equal(connected.size, 0);
+    assert.equal(calls[1].signal.aborted, true);
+    assert.deepEqual(
+      calls.map((c) => c.input.op),
+      ['start', 'verify', 'stop'],
+    );
+    verify.resolve(Response.json({ passed: true }));
+    await nextTurn();
+    t.mock.timers.tick(30000);
+    assert.deepEqual(queue, []);
+  });
+}
+
+test('no probes before the last approval or launch without every round trip', async (t) => {
+  const { homes, flush, last, calls, phases, queue } = await group(t);
+  await last;
+  homes[1].ask();
+  flush();
+  homes[0].answer(true);
+  homes[1].answer(true);
+  flush();
+  homes[1].receive(0, 'ping', id);
+  t.mock.timers.tick(6000);
+  assert.deepEqual(queue, []);
+  homes[2].answer(true);
+  let missing;
+  flush((from, to, frame) => {
+    if (from === 2 && to === 0 && frame[2] === 'pong') {
+      missing = frame[3];
+      return true;
+    }
+    return false;
+  });
+  assert.ok(missing);
+  homes[0].receive(1, 'pong', missing);
+  flush();
+  assert.deepEqual(calls, []);
+  // Simulate resuming with queued messages ahead of a suspended timer.
+  t.mock.timers.setTime(Date.now() + 5000);
+  homes[0].receive(2, 'pong', missing);
+  flush();
+  assert.deepEqual(phases(), ['failed', 'failed', 'failed']);
+  assert.deepEqual(calls, []);
+});
+
+test('replayed responses cannot renew missing chat control', async (t) => {
+  const { homes, flush, calls, phases, connected } = await joined(t, 0);
+  t.mock.timers.tick(1000);
+  let previous;
+  flush((from, to, frame) => {
+    if (from === 1 && to === 0 && frame[2] === 'pong') previous = frame[3];
+  });
+  assert.ok(previous);
+  for (let i = 0; i < 5; i++) {
+    t.mock.timers.tick(1000);
+    flush((from, to, frame) => from === 1 && to === 0 && frame[2] === 'pong');
+    homes[0].receive(1, 'pong', previous);
+    flush();
+  }
+  assert.deepEqual(phases(), ['failed', 'failed', 'failed']);
+  assert.equal(connected.size, 0);
+  assert.deepEqual(
+    calls.map((c) => c.input.op),
+    ['start', 'verify', 'stop'],
+  );
+});
+
+test('healthy links can outlast a heartbeat timeout, finish and fall silent', async (t) => {
+  const { flush, calls, phases, connected, verify, queue } = await joined(t);
+  for (let i = 0; i < 9; i++) {
+    t.mock.timers.tick(1000);
+    flush();
+  }
+  assert.equal(connected.size, 3);
+  verify.resolve(Response.json({ passed: true }));
+  await nextTurn();
+  flush();
+  await nextTurn();
+  flush();
+  assert.deepEqual(phases(), ['passed', 'passed', 'passed']);
+  assert.equal(connected.size, 0);
+  t.mock.timers.tick(30000);
+  assert.deepEqual(queue, []);
+  assert.deepEqual(
+    calls.map((c) => c.input.op),
+    ['start', 'verify', 'stop'],
+  );
 });

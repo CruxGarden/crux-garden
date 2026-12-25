@@ -11,6 +11,14 @@ async function visitBrowser(t, split, which) {
   ];
   let options = {};
   if (split) {
+    if (process.env.CG_ROOM_PIN) {
+      const pin = process.env.CG_ROOM_PIN;
+      if (!/^[A-Za-z0-9+/]{43}=$/.test(pin)) throw new Error('Invalid room pin');
+      args.push(
+        '--disable-features=WebRtcHideLocalIpsWithMdns',
+        '--ignore-certificate-errors-spki-list=' + pin,
+      );
+    }
     const side = split + '-' + which;
     const downloadsPath = fs.mkdtempSync(join(tmpdir(), 'visit-downloads-'));
     t.after(() => fs.rmSync(downloadsPath, { recursive: true, force: true }));

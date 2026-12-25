@@ -692,6 +692,14 @@ node tools/home-runtime/family-pass.cjs issue-family /private/family/grants turn
 
 ## Check Garden visits
 
+To test AC-garden-visits-20 over TLS, use a freshly built `HOME_RUNTIME`, Docker, OpenSSL and the pinned Linux LiveKit executable for the Docker engine’s architecture. On Linux x86-64 use [the CI helper](../home-runtime/family-room/ci-server). Run this from the repository root.
+
+```sh
+CG_LINUX_LIVEKIT="$RUNNER_TEMP/livekit-server" tools/home-runtime/check-room-networks
+```
+
+[The network test](../home-runtime/check-room-networks) creates a disposable certificate, a private service and three browsers with synthetic devices. The browsers share one chat network. The server can only reach their three separate room networks. The owner process connects over a local pipe with certificate verification. Check all three results. First every Home reaches the room. Then a guest stops answering before startup. Finally one route to the room is missing. Check for no device requests, preserved messages and draft, and an empty service after each run. These are local scenarios, separate from physical TV and internet acceptance.
+
 AC-garden-visits-20 protects the room consent step. The default strict web run verifies no room action or start without a configured service. The configured CI run additionally proves all three connected, the volunteer alone started a room after the final approval, chat survived and no device was requested. Set `HOME_RUNTIME` and `LIVEKIT_SERVER` as below. Use a disposable test executable, never a household service.
 
 ```sh

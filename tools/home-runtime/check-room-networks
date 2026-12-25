@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Three browsers share one chat network. Each reaches the same private room
+# on its own additional network. No real devices, host port mappings or WAN.
+set -euo pipefail
+: "${HOME_RUNTIME:?Build Home first}" "${CG_LINUX_LIVEKIT:?Use the pinned Linux server for this Docker architecture}"
+[[ "$CG_LINUX_LIVEKIT" = /* && -x "$CG_LINUX_LIVEKIT" ]]
+cd "$(dirname "$0")"
+umask 077
+work=$(mktemp -d)
+name="cg-visit-$(openssl rand -hex 8)"
+cleanup() {
+  for id in a b c room; do docker rm -f "$name-$id" >/dev/null 2>&1 || true; done
+  for id in a b c chat; do docker network rm "$name-$id" >/dev/null 2>&1 || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+image=$(sed -n 's/^image=//p' check-visit-networks)
+[[ $image =~ @sha256:[a-f0-9]{64}$ ]]
+docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=room.test \
+  -addext subjectAltName=DNS:room.test -keyout "$work/key.pem" -out "$work/cert.pem" 2>"$work/generate.log"
+export CG_ROOM_PIN CG_ROOM_PORT CG_ROOM_KEYS="$work/keys.json" NODE_EXTRA_CA_CERTS="$work/cert.pem"
+CG_ROOM_PIN=$(openssl x509 -in "$work/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
+CG_ROOM_PORT=$(node -e "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+node -e "const id=n=>require('node:crypto').randomBytes(n).toString('hex');console.log(JSON.stringify({apiKey:id(16),secret:id(32)}))" >"$CG_ROOM_KEYS"
+for id in a b c chat; do docker network create --internal "$name-$id" >/dev/null; done
+docker create --name "$name-room" --network "$name-a" --network-alias room.test \
+  --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --cap-drop ALL --log-driver none \
+  -v "$CG_LINUX_LIVEKIT:/livekit:ro" -v "$work:/fixture:ro" -v "$PWD/room-network.cjs:/server.cjs:ro" \
+  -e CG_ROOM_PORT "$image" node /server.cjs >/dev/null
+for id in b c; do docker network connect --alias room.test "$name-$id" "$name-room"; done
+docker start "$name-room" >/dev/null
+docker exec "$name-room" bash -c 'for i in {1..100}; do if test -f /tmp/listening; then exit 0; fi; sleep .1; done; exit 1'
+export CG_SPLIT_VISIT="$name" CG_VISIT_IMAGE="$image"
+unset CG_TEST_RELAY CG_TEST_ROOM_SERVER CG_TEST_VISIT_FORWARDER CG_TV_VISIT CG_ROOM_BLOCKED CG_CHAT_STALLED
+node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
+docker exec "$name-room" test -f /tmp/three-clients
+echo 'Three private TLS paths verified.'
+CG_CHAT_STALLED=1 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs
+# Keep chat intact while removing the third path to the room.
+docker network disconnect "$name-c" "$name-room"
+CG_ROOM_BLOCKED=1 node --test --test-name-pattern 'three personal Homes' peer-contacts.test.cjs

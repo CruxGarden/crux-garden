@@ -2898,10 +2898,12 @@ test('guests cannot cross private file connections between identically named gro
 async function roomFixture(t, binary) {
   const { startHost } = await import('./family-room/host.mjs');
   const { RoomServiceClient } = require('livekit-server-sdk');
-  const host = await startHost({ binary });
-  t.after(host.stop);
+  const host = binary
+    ? await startHost({ binary })
+    : await require('./room-network.cjs').connectOwner(t);
+  if (host.stop) t.after(host.stop);
   const { url, apiKey, secret } = host;
-  const service = new RoomServiceClient(url.replace('ws:', 'http:'), apiKey, secret);
+  const service = new RoomServiceClient(url.replace(/^ws/, 'http'), apiKey, secret);
   const dir = fs.mkdtempSync(join(tmpdir(), 'visit-room-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return {
@@ -2915,7 +2917,15 @@ async function roomFixture(t, binary) {
       const text = await page.locator('body').innerText();
       assert.ok(!text.includes(apiKey) && !text.includes(secret));
     },
-    async checkEmpty() {
+    async checkEmpty(waitForCleanup = false) {
+      // A failed check stops the service asynchronously. Verify removal
+      // before tearing down the browsers or their Home processes.
+      if (waitForCleanup) {
+        for (let i = 0; i < 30; i++) {
+          if (!(await service.listRooms()).length) return;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      }
       assert.equal((await service.listRooms()).length, 0);
     },
   };
@@ -2936,7 +2946,10 @@ test(
     if (forwarderBinary) assert.ok(isAbsolute(forwarderBinary));
     const forwarderPosts = [];
     const roomBinary = process.env.CG_TEST_ROOM_SERVER;
-    const room = roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY
+    const tlsRoom = Boolean(process.env.CG_ROOM_PIN && process.env.CG_SPLIT_VISIT);
+    const blockedRoom = tlsRoom && process.env.CG_ROOM_BLOCKED === '1';
+    const stalledChat = tlsRoom && process.env.CG_CHAT_STALLED === '1';
+    const room = tlsRoom || (roomBinary && !process.env.CG_SPLIT_VISIT && !process.env.CG_TEST_RELAY)
       ? await roomFixture(t, roomBinary)
       : null;
     const roomStarts = [];
@@ -3172,7 +3185,7 @@ test(
         ),
       );
     }
-    const relay = split ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
+    const relay = split && !tlsRoom ? split + '-turn:3478' : process.env.CG_TEST_RELAY;
     if (relay && !split) assert.match(relay, /^127\.0\.0\.1:\d+$/);
     const passes = !split && relay && process.env.CG_PASS_FIXTURE;
     const transport = split || passes ? 'tcp' : 'udp';
@@ -3433,15 +3446,38 @@ test(
       for (const p of pages) await p.evaluate(() => { window.hostTests = []; });
       assert.equal(await attemptCount(), chatConnections);
       assert.deepEqual(roomStarts, []);
+      if (stalledChat) {
+        // The channel stays open but one guest can no longer reply. The
+        // server is reachable and the final approval has yet to arrive.
+        await c.evaluate(() => {
+          window.originalSend = RTCDataChannel.prototype.send;
+          window.dropped = 0;
+          RTCDataChannel.prototype.send = () => { window.dropped++; };
+        });
+      }
       await click(a, allowRoom);
+      if (stalledChat) {
+        for (const page of pages) {
+          await hosts(page).getByText(/^Room check failed/).waitFor({ timeout: 12000 });
+          assert.equal(await page.evaluate(() => window.hostTests.length), 0);
+          assert.ok(await field(page, 'Message everyone').isEditable());
+        }
+        assert.ok(await c.evaluate(() => {
+          RTCDataChannel.prototype.send = window.originalSend;
+          return window.dropped > 0;
+        }));
+        assert.deepEqual(roomStarts, []);
+        await room.checkEmpty();
+        return;
+      }
       for (const [i, p] of pages.entries()) {
-        await hosts(p).getByText('Room check passed', { exact: true })
+        await hosts(p).getByText(blockedRoom ? /^Room check failed/ : 'Room check passed', { exact: true })
           .waitFor({ timeout: 30000 });
         await room.checkPrivate(p);
         await p.waitForFunction(
-          () => window.hostTests.length > 0 &&
+          (blocked) => (blocked || window.hostTests.length > 0) &&
             window.hostTests.every((pc) => pc.connectionState === 'closed'),
-          null,
+          blockedRoom,
           { timeout: 5000 },
         );
         assert.equal(await p.evaluate(() => {
@@ -3451,7 +3487,7 @@ test(
         assert.ok(await field(p, 'Message everyone').isEditable());
       }
       assert.deepEqual(roomStarts, [[1, 'POST', pages.length, true]]);
-      await room.checkEmpty();
+      await room.checkEmpty(blockedRoom);
     }
     for (const decline of [true, false]) {
       await planHosts('video');
@@ -3559,6 +3595,8 @@ test(
       const requests = await withdraw(b);
       assert.equal(await attemptCount(), chatConnections);
       if (!room) assert.deepEqual(roomStarts, []);
+      else if (stalledChat) t.diagnostic('One-way chat loss prevented room startup.');
+      else if (blockedRoom) t.diagnostic('Blocked room closed. Chat and draft intact.');
       else t.diagnostic('VISIT_ROOM_CHECK ' + JSON.stringify({
         homes: pages.length, host: 1, devices: requests, passed: true,
       }));
@@ -3582,6 +3620,11 @@ test(
           homes: pages.length, host: 1, devices: requests, passed: true,
         }));
       }
+    }
+    if (tlsRoom) {
+      assert.deepEqual(errors, []);
+      assert.equal(roomStarts.length, stalledChat ? 0 : 1);
+      return;
     }
     await planHosts('audio');
     await volunteer(b, '1');

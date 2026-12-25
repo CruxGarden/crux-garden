@@ -27,6 +27,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+With an unsent message on the private computer, repeat the room check in an isolated test where one guest cannot reach the call service. Confirm the check fails and chat still shows the message draft. No call, camera or microphone should start. Keep the failure and service details off the TV.
+
 For a direct group visit, follow [Check room](../../apps/home-desktop/README.md#check-room) on separately configured personal computers. Decline once and verify chat continues. Repeat with everyone’s approval. The shared TV must never show a service address, room credentials or approval buttons. Confirm that a subsequent call still asks for its own permissions.
 
 On a configured personal computer, follow [Check local service](../../apps/home-desktop/README.md#check-local-service). Cancel once, then approve on that computer. Confirm that no availability message, approval prompt, room or result appears on the TV. Verify the TV can still join the normal call through its existing controls.
