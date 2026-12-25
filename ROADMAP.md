@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [TV pairing by remote](apps/home-desktop/README.md#pair-with-the-remote).** Feature branch only. Two OS TVs can use an eight-digit invitation, compare a second code and save a local contact. Tested direct calls and mutually approved relay fallback with synthetic devices. The [operator service](os/poc/visit/README.md#tv-introductions) is not deployed. Real networks, hardware and the installed remote walkthrough are open. Advanced setup still covers groups. The [six lighting and ambience studies](docs/projects/home/design/README.md#six-times-of-day) are design work only.
+
 **December 25 · [Missed TV invitations](apps/home-desktop/README.md#meet-on-three-tvs).** On the feature branch, TV 1 can reopen the group review with its remote if it could not reach both guests. Everyone starts fresh. Visit family shows a private or group invitation that went unanswered once, without caller details. Simulated direct and relayed calls passed. This is pending new builds and hardware testing.
 
 **December 25 · [TV call setup](os/poc/visit/README.md#set-up-a-tv-from-usb).** On the development branch, **Apps → Visit family → Call setup** shows the private and group settings and whether a relay pass has expired. The owner can install both files in one USB read and decline the relay separately. First setup between homes still takes a keyboard, an administrator login and a family server. Checking settings does not test the network.
@@ -1509,6 +1511,8 @@ December 19 review of *Atlas — Universal navigation for Crux Garden OS*, draft
 
 ## Home visual direction
 
+**December 25 · [Six times of day](docs/projects/home/design/README.md#six-times-of-day).** Design preview for the daily cycle. Retain rose Dawn, green Daylight and amber Twilight. Move deep green to Evening and blue to Night. Midnight becomes near-black and silver with muted iridescence on Gyro. Compare native and shared scene renders before implementing the clock and material changes together. Plan one continuous soundscape with natural layers and a changing balance of Afterglow and Hush. Start with the quietest hours and first light. No change to the shipped themes or audio yet.
+
 Use [the platform decision](docs/adr/0101-home-platform.md) for the device host and the [Home stories](docs/projects/home/README.md#mvp-stories-to-prove) for functional scope.
 
 Use the [Home mockups](docs/projects/home/design/README.md) for composition. Preserve the living forest beneath the pearl glass, icon-only header and reversible transition to a centered Gyro. The [screen inventory](docs/projects/home/design/screens.md) groups the proposed surfaces and alternate states. [Motion and performance notes](docs/projects/home/design/motion.md) distinguish measured results from targets.
@@ -1974,6 +1978,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Two saved TVs.** [ADR 0114](docs/adr/0114-garden-visits.md) adds an opt-in private owner pipe, per-contact keys, a short-code broker and optional STUN and relay services. Home polls for signed invitations while enabled and available. The TV can answer or decline, control each device and hang up. Two independent profiles reached the offscreen Qt helper. Direct, direct preferred with both passes, forced relay after direct failure, single-sided refusal and wrong keys were exercised in isolation. No household credentials, real camera, public service or installed TV pair used. The two-TV flow does not provision groups or share files. Keep the controller device criterion open until tested. Before enabling hosted outreach, review admission and quotas, run the service behind trusted TLS, confirm DNS and try two home networks, including blocked UDP and actual TV microphones, speakers and remotes.
 
 **December 25 · [Recover from a missed invitation](docs/adr/0114-garden-visits.md).** TV 1 can review the same separately approved group after a failed ring. Both guests must wait again and TV 1 must select a connection and ring again. With one guest absent, the [three-TV test](os/poc/visit/check_pair.py) confirmed the other received no partial invitation. A deliberate second ring with both waiting reached video and audio on direct and relayed paths. An expired prompt leaves only a short-lived category on the receiving TV. Continue with controller-only saved family calling and physical verification under [AC-garden-visits-2](parity/features/garden-visits.json).
 

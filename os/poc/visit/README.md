@@ -2,6 +2,22 @@
 
 ## Installed device
 
+### TV introductions
+
+The [remote walkthrough](../../../apps/home-desktop/README.md#pair-with-the-remote) is for two OS TVs. The following steps are for a service operator. No public endpoint is provisioned by this checkout. Use restricted trial access. The broker currently allows anyone who can reach it to initiate pairing. Global request and grant caps cannot replace per-household admission control for public hosting.
+
+Use one server for the trial. The clients expect HTTPS on `connect.crux.garden`, address lookup on UDP 3478 and optional TURN over TLS on TCP 5349 at that name. A private test network can resolve the name locally with an appropriate trusted certificate. Never disable certificate checks. Keep the Home API private.
+
+1. Build the address service and optional relay from [visit-relay](../../../tools/home-runtime/visit-relay). Use `go build -mod=readonly -o tv-stun ./cmd/tv-stun` and `go build -mod=readonly -o family-relay ./cmd/family-relay`. Give tv-stun a single intended interface with `./tv-stun -listen 127.0.0.1:3478` for loopback. Choose the trial interface for two networks.
+2. As an unprivileged service account create a private directory and a grants subdirectory, both mode 0700. Keep both outside any web root. From the repository root, run `node tools/home-runtime/tv-connect-server.cjs --create /private/path/tv.key` once. Protect the key across restarts. Losing it requires pairing again.
+3. Start `node tools/home-runtime/tv-connect-server.cjs --serve /private/path/tv.key 8776`. To offer a relay, append `turns:connect.crux.garden:5349 /private/path/grants` and run the family relay as the same account with `./family-relay -listen 127.0.0.1:8775 -grants /private/path/grants`. Use a TLS TCP proxy for that loopback port. The two clients must reach the same relay process.
+4. Forward HTTPS POST requests for only `/v1/tv` and `/v1/meet` to 127.0.0.1 port 8776. Preserve the request body, length, authorization and origin headers, reject browser origins, disable redirects and caching, and allow at least 50 seconds for the meeting exchange. Suppress request data and credential logging. Restrict clients and rate-limit at the proxy. Terminate TLS separately on port 5349 for TURN. No other listener needs to be exposed.
+5. Before inviting households, test pairing, decline, restart, direct and blocked-direct calls, one-sided relay refusal and hangup on isolated networks. See [the simulation](check_pair.py) with `--contact direct`, `preferred`, `fallback`, `blocked`, `one-pass` or `wrong-key` followed by the test binary and the TV asset directory. Relay cases need `CG_TV_RELAY_BIN` pointing at family-relay. These trials use generated identities and synthetic devices.
+
+The broker sees public pairing keys, IP addresses, invitation timing, the set of relationship tickets checked together and connection information. It can correlate callers. It holds temporary offers in memory. Shutting it down interrupts pending meetings. Each side keeps its own signing key and the verified peer key. The broker issues short-lived relay passes only after both sides opt in. Expiry is enforced independently by the relay. Monitor capacity and remove expired grant files after an unclean shutdown. Do not publish this trial without abuse controls, operational review and a separate authorization.
+
+### Existing family profiles
+
 The [device kit](../../../apps/home-desktop/source-kit) builds the [TV call page](../../../apps/home-web/src/tv-call.tsx) with `--tv-call`. The [OS compiler](../compile) enables `VISIT_DEVICE` and installs only `crux-tv-call` and its four fixed assets. Home launches the window on demand. A temporary browser profile has no owner token, access to saved conversations or file picker. The Chromium sandbox stays on. Only the call page can request the microphone or microphone and camera. Each prompt starts on **Cancel**. Press Right and OK for **Allow once**. Back dismisses the prompt. Guide or losing display focus closes the helper.
 
 Use the [TV call checks](../../../tools/home-runtime/peer-tv-call.test.cjs) with two isolated browsers. With `CG_TV_CALL_EXCHANGE` pointing to the test executable `check-exchange`, the two test Homes exchange invitations over loopback TLS. Test real speaker echo, camera and mic input, controller handoff, display focus and two separate TV installations before release.

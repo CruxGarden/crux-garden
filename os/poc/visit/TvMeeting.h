@@ -17,6 +17,9 @@
 #include <QRegularExpression>
 #include <functional>
 #include <optional>
+#include <cerrno>
+#include <poll.h>
+#include <unistd.h>
 
 // Only the canonical display name and optional discovery address may leave
 // native code. A dedicated token is required even when discovery is off.
@@ -52,6 +55,51 @@ inline QJsonObject tvMeetingOptions(const QJsonObject &config, TvPair *keys = nu
     }
     if (keys) *keys = std::move(pair);
     return result;
+}
+
+// The launcher has already confirmed a specific contact on this screen.
+// Read one small line and EOF from its private pipe before any Qt children
+// start. Never parse a partial frame, wait indefinitely, log it or store it.
+inline QByteArray tvReadContact(int fd) {
+    QDeadlineTimer limit(3000, Qt::PreciseTimer);
+    QByteArray bytes;
+    while (!limit.hasExpired()) {
+        pollfd pipe{fd, POLLIN, 0};
+        const int available = ::poll(&pipe, 1, int(limit.remainingTime()));
+        if (available < 0 && errno == EINTR) continue;
+        if (available <= 0 || !(pipe.revents & (POLLIN | POLLHUP))) return {};
+        char chunk[1024];
+        const auto count = ::read(fd, chunk, sizeof(chunk));
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 || count + bytes.size() > 4096) return {};
+        if (!count) return bytes;
+        bytes.append(chunk, count);
+        if (bytes.contains('\n') && bytes.indexOf('\n') != bytes.size() - 1) return {};
+    }
+    return {};
+}
+
+inline QJsonObject tvContactProfile(const QByteArray &line) {
+    if (line.size() > 4096 || !line.endsWith('\n') || line.count('\n') != 1 ||
+        line.contains('\r') || line.contains('\\') || line.contains('\0')) return {};
+    auto config = QJsonDocument::fromJson(line).object();
+    const bool relay = config.contains("pass");
+    const auto pass = config.take("pass").toObject();
+    // Only these ASCII fields and string values are permitted. Count the
+    // member names before Qt can collapse a duplicate in either object.
+    static const QRegularExpression member(R"("\s*:)");
+    if (QString::fromLatin1(line).count(member) != (relay ? 11 : 5) ||
+        config.size() != 5 || config.value("origin") != "https://connect.crux.garden" ||
+        config.value("discovery") != "stun:connect.crux.garden:3478" ||
+        config.value("token").toString().size() != 43 ||
+        !tvMeetingOptions(config).value("paired").toBool()) return {};
+    if (relay) {
+        if (pass.value("address") != "turns:connect.crux.garden:5349" ||
+            tvRelayPass(QJsonDocument(pass).toJson(), QDateTime::currentSecsSinceEpoch()).isEmpty())
+            return {};
+        config.insert("pass", pass);
+    }
+    return config;
 }
 
 inline QString tvGroupTag(const QJsonObject &config, bool includeHost = false) {
@@ -114,6 +162,8 @@ class TvMeeting final : public QObject {
     };
     const bool trio;
     const QString expectedTag;
+    QJsonObject contact;
+    bool peerAllowsRelay = false;
     Profile profile;
     QNetworkAccessManager http;
     QNetworkReply *pending = nullptr;
@@ -174,16 +224,29 @@ class TvMeeting final : public QObject {
         return QCryptographicHash::hash(QJsonDocument(pass).toJson(QJsonDocument::Compact),
                                         QCryptographicHash::Sha256);
     }
+    QJsonObject grant() const {
+        if (contact.isEmpty()) return tvRelayPass(trio);
+        auto pass = contact.value("pass").toObject();
+        if (pass.value("expires").toInteger() <= QDateTime::currentSecsSinceEpoch()) return {};
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        static const QRegularExpression local(R"(\Aturn:127\.0\.0\.1:[1-9][0-9]{0,4}\?transport=tcp\z)");
+        const auto address = QString::fromLatin1(qgetenv("CG_TV_TEST_RELAY_ADDRESS"));
+        if (!local.match(address).hasMatch()) return {};
+        pass.insert("address", address);
+#endif
+        return pass;
+    }
     Profile load() const {
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
-        if (tvTestGrants.isEmpty()) {
+        if (contact.isEmpty() && tvTestGrants.isEmpty()) {
             auto fixture = loopback();
             if (trio && (expectedTag.isEmpty() || expectedTag != fixture.pair.groupTag(true))) return {};
             return fixture;
         }
 #endif
         Profile p;
-        const auto config = tvCallProfile(trio);
+        auto config = contact.isEmpty() ? tvCallProfile(trio) : contact;
+        if (!contact.isEmpty()) config.remove("pass");
         const auto options = tvMeetingOptions(config, &p.pair);
         if (options.isEmpty() || (trio && !expectedTag.isEmpty() && expectedTag != p.pair.groupTag(true)))
             return {};
@@ -191,8 +254,17 @@ class TvMeeting final : public QObject {
         p.token = config.value("token").toString().toLatin1();
         p.family = options.value("family").toString();
         p.discovery = options.value("discovery").toString();
-        const auto pass = tvRelayPass(trio);
+        const auto pass = grant();
         p.relay = pass.value("address").toString();
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+        if (!contact.isEmpty()) {
+            // Test contacts must never contact the real broker or address helper.
+            const auto port = qgetenv("CG_TV_TEST_GROUP_PORT").toUShort();
+            if (!port) return {};
+            p.origin = "http://127.0.0.1:" + QString::number(port);
+            p.discovery = "stun:127.0.0.1:" + QString::number(port);
+        }
+#endif
         // This digest stays local. Each TV has a separate grant, and replacing
         // it at the same address must also cancel a pending relay invitation.
         p.relayRevision = revision(pass);
@@ -243,7 +315,8 @@ class TvMeeting final : public QObject {
         const bool paired = profile.pair.configured();
         if (paired) {
             if (route == Relay && !ringDone) mode += profile.relay.toUtf8() + "/";
-            prefix = "crux-tv-auth-1/" + profile.family.toUtf8() + "/";
+            prefix = contact.isEmpty() ? "crux-tv-auth-1/" : "crux-tv-contact-1/";
+            prefix += profile.family.toUtf8() + "/";
             if (groupLocked) {
                 if (groupPeer < 0 || (ringDone && !groupRoutePinned)) return done(std::nullopt);
                 prefix = "crux-tv-group-1/" + profile.family.toUtf8() + "/" +
@@ -425,6 +498,15 @@ public:
     ~TvMeeting() override { cancel(); }
     void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
+    bool useContact(const QJsonObject &config) {
+        if (trio || !profile.token.isEmpty() || !contact.isEmpty() || config.isEmpty()) return false;
+        contact = config;
+        return load().pair.configured();
+    }
+    bool canForward() const {
+        return !contact.isEmpty() && peerAllowsRelay && proofVerified && route == Lookup &&
+               !profile.relay.isEmpty() && !grant().isEmpty() && current();
+    }
     bool verifiedPair() const { return proofVerified; }
     bool readyToShow() const {
         return !trio || (!expectedTag.isEmpty() && !load().token.isEmpty());
@@ -433,7 +515,7 @@ public:
     // grant advertised by this visit. A revoked or replaced pass fails closed.
     QJsonObject relayGrant(const QString &address) const {
         if (address.isEmpty() || profile.relay != address || !current()) return {};
-        const auto pass = tvRelayPass(trio);
+        const auto pass = grant();
         if (revision(pass) != profile.relayRevision) return {};
         return pass;
     }
@@ -514,6 +596,7 @@ public:
     void completeGroupPeer() {
         attempt.clear();
         proofVerified = false;
+        peerAllowsRelay = false;
         groupPeer = -1;
         if (++groupRound == 2) cancel();
     }
@@ -531,6 +614,7 @@ public:
         abortPending();
         attempt.clear();
         proofVerified = false;
+        peerAllowsRelay = false;
         groupPeer = -1;
         route = Direct;
         profile = {};
@@ -548,14 +632,23 @@ public:
             // A replayed ready packet cannot solicit an SDP. The peer must
             // first sign a confirmation bound to this TV's fresh nonce.
             auto sendOffer = [this, side, offer, done](Result receipt) {
-                if (!receipt || !receipt->isEmpty()) return done(std::nullopt);
+                if (!receipt) return done(std::nullopt);
+                if (!contact.isEmpty() && route == Lookup) {
+                    if (*receipt != "direct" && *receipt != "allow-relay") return done(std::nullopt);
+                    peerAllowsRelay = *receipt == "allow-relay";
+                } else if (!receipt->isEmpty()) return done(std::nullopt);
                 post(side, "offer", offer, [this, side, done](Result value) {
                     if (side == 1) return done(value);
                     if (!value || !value->isEmpty()) return done(std::nullopt);
                     post(0, "answer", {}, done);
                 });
             };
-            if (profile.pair.configured()) post(side, "confirm", {}, sendOffer);
+            // Bind each side's relay consent to both fresh nonces. A pass
+            // on just one TV cannot move the other TV onto a relay.
+            QByteArray consent;
+            if (!contact.isEmpty() && route == Lookup)
+                consent = profile.relay.isEmpty() ? "direct" : "allow-relay";
+            if (profile.pair.configured()) post(side, "confirm", consent, sendOffer);
             else sendOffer(QByteArray());
         });
     }

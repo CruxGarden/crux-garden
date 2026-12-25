@@ -17,10 +17,10 @@ static void exercise() {
             return;
         auto *review = window->findChild<QObject *>("review");
         if (review && review->property("visible").toBool()) {
-            if (key == 'y') {
+            if (key == 'y' || key == 'n') {
                 if (review->property("allow").toBool())
                     qFatal("Permission started on Allow");
-                QTest::keyClick(window, Qt::Key_Right);
+                if (key == 'y') QTest::keyClick(window, Qt::Key_Right);
                 QTest::keyClick(window, Qt::Key_Select);
             }
             return;

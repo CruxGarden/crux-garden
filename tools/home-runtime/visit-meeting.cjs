@@ -10,14 +10,33 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 
-function meetingServer(token, timeout = 45000) {
+function meetingServer(token, timeout) {
+  const channel = meetingChannel(token, timeout);
+  const server = http.createServer(
+    { requestTimeout: 10000, headersTimeout: 5000 },
+    channel.handle,
+  );
+  server.maxConnections = 80;
+  return server;
+}
+
+// A standalone family server owns a single channel. A TV broker creates
+// one per accepted call, including a private set of pending offer rooms.
+function meetingChannel(token, timeout = 45000, capacity = 32) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{43,128}$/.test(token))
     throw Error('A private meeting token is required');
   const expected = Buffer.from('Bearer ' + token);
   const waiting = new Map();
-  const server = http.createServer(
-    { requestTimeout: 10000, headersTimeout: 5000 },
-    async (req, res) => {
+  let closed = false;
+  return {
+    close() {
+      closed = true;
+      for (const entry of waiting.values()) {
+        entry.clear();
+        entry.reject(410);
+      }
+    },
+    async handle(req, res) {
       const reject = (code) =>
         res.writeHead(code, { Connection: 'close' }).end();
       const auth = Buffer.from(req.headers.authorization || '');
@@ -46,6 +65,7 @@ function meetingServer(token, timeout = 45000) {
         )
           return reject(400);
         if (res.destroyed) return;
+        if (closed) return reject(410);
         const send = (other) => {
           res.writeHead(200, {
             'Content-Type': 'application/json',
@@ -61,7 +81,7 @@ function meetingServer(token, timeout = 45000) {
           prior.send(data);
           return send(prior.data);
         }
-        if (waiting.size >= 32) return reject(429);
+        if (waiting.size >= capacity) return reject(429);
         const clear = () => {
           clearTimeout(timer);
           res.off('close', clear);
@@ -72,14 +92,12 @@ function meetingServer(token, timeout = 45000) {
           reject(408);
         }, timeout).unref();
         res.once('close', clear);
-        waiting.set(room, { side, data, clear, send, res });
+        waiting.set(room, { side, data, clear, send, res, reject });
       } catch {
         if (!res.destroyed && !res.headersSent) reject(400);
       }
     },
-  );
-  server.maxConnections = 80;
-  return server;
+  };
 }
 
 // Only the offline operator commands read files. The server learns the
@@ -257,7 +275,7 @@ function configureMeeting(args, { listen = false } = {}) {
   throw Error();
 }
 
-module.exports = { meetingServer, configureMeeting };
+module.exports = { meetingServer, meetingChannel, configureMeeting };
 if (require.main === module) {
   try {
     const server = configureMeeting(process.argv.slice(2), { listen: true });

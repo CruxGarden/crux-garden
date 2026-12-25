@@ -272,6 +272,7 @@ async function startHome(
     secondServiceFile,
     offerDisplay,
     offerLink,
+    offerGardens,
     loopbackPairing = false,
     scheduleFolderCheck = setInterval,
     localInference,
@@ -383,6 +384,9 @@ async function startHome(
   // It never creates personal contacts, a viewer URL or a LAN listener.
   const remote = !demo && tv && device && offerDisplay && offerLink
     ? require('./visit-lan.cjs').television(offerLink, offerDisplay, loopbackPairing)
+    : undefined;
+  const gardens = remote && offerGardens
+    ? require('./tv-gardens.cjs').tvGardens(tvHome, owner.profile, offerGardens)
     : undefined;
   const contacts = personal && !tv && require('./visit-contacts.cjs').visitContacts(
     directory, owner.profile, require('./visit-meeting.cjs').familyMeeting(meetingFile), displays,
@@ -1029,6 +1033,7 @@ async function startHome(
     url: origin + '/#' + key,
     visitDisplay: displays && offerDisplay ? displays.control : remote?.control,
     visitLink: remote?.link,
+    tvGardens: gardens?.action,
     request,
     concurrent: true,
     openDuringBuild: owner.openDuringBuild,
@@ -1148,6 +1153,7 @@ async function startHome(
       }),
     async close(quitAlerts = false, requestedAt) {
       closedIndex = true;
+      gardens?.close();
       remote?.close();
       displays?.close?.();
       if (forwarder) await forwarder.close();
@@ -1220,6 +1226,7 @@ if (require.main === module) {
     secondServiceFile: process.env.CRUX_HOME_SECOND_CALL_SERVICE_FILE,
     offerDisplay: (visitDisplay) => send({ visitDisplay }),
     offerLink: (visitLink) => send({ visitLink }),
+    offerGardens: (tvGardens) => send({ tvGardens }),
     progress: (done, total) => send({ done, total }),
     building: (atlasBuilding) => send({ atlasBuilding }),
     access: () => process.argv[3],

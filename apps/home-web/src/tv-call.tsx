@@ -1,11 +1,11 @@
 // A shared TV is neither an owner browser nor a paired personal device.
 // This entry point receives no token, names, contacts, chat or file handles.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GardenPeer, type VisitEvent } from './gardenPeer';
 import { RoutePicker, takeRelay, type Family, type Route } from './TvRoute';
 import { TvGroup } from './TvGroup';
-import { PeerCall } from './PeerCall';
+import { PeerCall, Playback } from './PeerCall';
 import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
 import './tv-call.css';
@@ -14,6 +14,7 @@ type Place = { address: string; port: number };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
   paired?: true;
+  contact?: 'host' | 'guest';
   groupSeat?: number;
   groupOnly?: true;
   answerDirect?: true;
@@ -52,6 +53,7 @@ type Meeting = {
   server: Family;
   host: boolean;
   ring?: boolean;
+  contact?: true;
   paired: boolean;
 };
 type Screen =
@@ -128,6 +130,38 @@ function connect(
   // last response. Hold the review screen until that receipt is checked.
   let receipt: Promise<void> | undefined;
   let unexpectedPair = false;
+  let fallback: number | undefined;
+  let contactDeadline: number | undefined;
+  function ready(result: { allowRelay?: unknown }) {
+    if (!meeting?.contact || signal.aborted || compared) return;
+    // Bound the wait on both TVs even if the other side vanishes after
+    // the signed answer but before either data channel opens.
+    contactDeadline = window.setTimeout(fail, 16000);
+    if (result.allowRelay === true && !meeting.server.relay)
+      fallback = window.setTimeout(() => void tryRelay().catch(fail), 9000);
+  }
+  // Only after the native helper verified both consent messages and the
+  // direct SDP exchange. A second, relay-only connection keeps TURN's
+  // private allocator addresses away from direct ICE.
+  async function tryRelay() {
+    if (
+      !meeting?.contact ||
+      fallback === undefined ||
+      compared ||
+      signal.aborted
+    )
+      return;
+    window.clearTimeout(fallback);
+    window.clearTimeout(contactDeadline);
+    fallback = undefined;
+    peer.close();
+    receipt = undefined;
+    const next = await exchange({ action: 'contact-relay' }, signal);
+    if (signal.aborted) return;
+    if (!next.relay || typeof next.relay !== 'string') throw Error();
+    meeting.server = { family: '', relay: next.relay };
+    await start();
+  }
   function verifyResponse(result: { verifiedPair?: unknown }) {
     if (
       meeting?.paired
@@ -142,12 +176,21 @@ function connect(
     if (signal.aborted) return;
     controller.abort();
     window.clearTimeout(poll);
+    window.clearTimeout(fallback);
+    window.clearTimeout(contactDeadline);
     peer?.close();
     void exchange({ action: 'stop' }).catch(() => {});
   }
   function fail() {
     if (signal.aborted) return;
     stop();
+    if (meeting?.contact)
+      return show({
+        state: 'failed',
+        message: connected
+          ? 'The call ended.'
+          : 'Couldn’t connect. Return Home and try calling again.',
+      });
     show({
       state: 'failed',
       message: unexpectedPair
@@ -183,13 +226,17 @@ function connect(
       case 'invite': {
         if (meeting) {
           const result = await exchange(
-            { action: 'family-host', ...meeting.server, code: event.value },
+            meeting.contact
+              ? { action: 'contact-start', code: event.value }
+              : { action: 'family-host', ...meeting.server, code: event.value },
             signal,
           );
           if (signal.aborted) return;
           verifyResponse(result);
           if (typeof result.code !== 'string') return fail();
-          return peer.finish(result.code);
+          await peer.finish(result.code);
+          ready(result);
+          return;
         }
         const target: Place = await exchange(
           { action: 'host', code: event.value },
@@ -204,7 +251,10 @@ function connect(
         receipt = exchange(
           { action: meeting ? 'family-reply' : 'reply', code: event.value },
           signal,
-        ).then(verifyResponse);
+        ).then((result) => {
+          verifyResponse(result);
+          ready(result);
+        });
         return receipt;
       case 'compare':
       case 'waiting':
@@ -214,6 +264,12 @@ function connect(
           if (signal.aborted) return;
         }
         compared = true;
+        window.clearTimeout(fallback);
+        window.clearTimeout(contactDeadline);
+        if (meeting?.contact) {
+          if (event.state === 'compare' && !document.hidden) peer.confirm();
+          return;
+        }
         show({
           state: event.state,
           message: event.value!,
@@ -225,6 +281,9 @@ function connect(
         show({ state: 'connected' });
         return;
       case 'error':
+        if (event.review && fallback !== undefined && !compared)
+          return tryRelay();
+        return fail();
       case 'message':
         fail();
     }
@@ -252,9 +311,11 @@ function connect(
     );
     if (!target || meeting?.host) return peer.start();
     const result = await exchange(
-      meeting
-        ? { action: 'family-join', ...meeting.server }
-        : { action: 'join', ...target },
+      meeting?.contact
+        ? { action: 'contact-start' }
+        : meeting
+          ? { action: 'family-join', ...meeting.server }
+          : { action: 'join', ...target },
       signal,
     );
     if (signal.aborted) return;
@@ -264,6 +325,7 @@ function connect(
   }
   void start().catch(fail);
   return {
+    contact: !!meeting?.contact,
     get peer() {
       return peer;
     },
@@ -438,6 +500,123 @@ function reviewGroupAgain() {
   document.title = 'Review group again';
 }
 
+// The remote already accepted in Home. Each screen joins with its own mic
+// and camera off. Remote status can only change which tracks we play.
+function ContactCall({ peer, notice }: { peer: GardenPeer; notice: string }) {
+  const local = useRef<{ audio?: MediaStreamTrack; video?: MediaStreamTrack }>(
+    {},
+  );
+  const [sharing, setSharing] = useState('00');
+  const [remote, setRemote] = useState('00');
+  const [failure, report] = useState('');
+  const busy = useRef(false);
+  const closed = useRef(false);
+  const stream = useMemo(
+    () =>
+      new MediaStream([
+        ...(remote[0] === '1' ? [peer.audio.receiver.track] : []),
+        ...(remote[1] === '1' ? [peer.video.receiver.track] : []),
+      ]),
+    [remote, peer],
+  );
+  function publish() {
+    if (closed.current) return;
+    const { audio, video } = local.current;
+    const state = (audio ? '1' : '0') + (video ? '1' : '0');
+    setSharing(state);
+    if (peer.calls.readyState === 'open') peer.calls.send(state);
+  }
+  useLayoutEffect(() => {
+    peer.calls.onmessage = ({ data }) => {
+      if (data === '?') publish();
+      else if (typeof data === 'string' && /^[01]{2}$/.test(data))
+        setRemote(data);
+    };
+    if (peer.calls.readyState === 'open') peer.calls.send('?');
+    return () => {
+      closed.current = true;
+      peer.calls.onmessage = null;
+      local.current.audio?.stop();
+      local.current.video?.stop();
+    };
+  }, [peer]);
+  async function toggle(kind: 'audio' | 'video') {
+    if (closed.current || busy.current || document.hidden) return;
+    busy.current = true;
+    report('');
+    const sender = peer[kind].sender;
+    let capture: MediaStream | undefined;
+    try {
+      if (local.current[kind]) {
+        local.current[kind]?.stop();
+        delete local.current[kind];
+        publish();
+        await sender.replaceTrack(null);
+        return;
+      }
+      capture = await navigator.mediaDevices.getUserMedia({ [kind]: true });
+      const track = capture.getTracks()[0];
+      if (
+        !track ||
+        track.kind !== kind ||
+        capture.getTracks().length !== 1 ||
+        closed.current ||
+        document.hidden
+      )
+        throw Error();
+      track.enabled = false;
+      await sender.replaceTrack(track);
+      if (closed.current || document.hidden || track.readyState !== 'live')
+        throw Error();
+      track.onended = () => {
+        if (local.current[kind] !== track) return;
+        delete local.current[kind];
+        publish();
+      };
+      local.current[kind] = track;
+      track.enabled = true;
+      publish();
+    } catch {
+      capture?.getTracks().forEach((t) => t.stop());
+      if (!closed.current)
+        report(kind === 'audio' ? 'Microphone off.' : 'Camera off.');
+    } finally {
+      busy.current = false;
+    }
+  }
+  return (
+    <div className="tv-group">
+      <h2>Call connected</h2>
+      {remote !== '00' && (
+        <figure>
+          <Playback stream={stream} />
+        </figure>
+      )}
+      <p role="status">
+        {notice ||
+          failure ||
+          (remote === '00'
+            ? 'Their microphone and camera are off.'
+            : remote[0] === '0'
+              ? 'Their microphone is off.'
+              : 'Their microphone is on.')}
+      </p>
+      <p>
+        {sharing[0] === '1' ? 'Microphone on' : 'Muted'} ·{' '}
+        {sharing[1] === '1' ? 'Camera on' : 'Camera off'}
+      </p>
+      <div className="visit-choices">
+        <button onClick={() => void toggle('audio')}>
+          {sharing[0] === '1' ? 'Mute' : 'Unmute'}
+        </button>
+        <button onClick={() => void toggle('video')}>
+          {sharing[1] === '1' ? 'Stop video' : 'Start video'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function TVCall() {
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
@@ -469,6 +648,23 @@ function TVCall() {
       .then((options: FamilyOptions) => {
         if (controller.signal.aborted) return;
         const { family, discovery, relay, groupOnly } = options;
+        if (options.contact !== undefined) {
+          if (
+            document.hidden ||
+            options.paired !== true ||
+            (options.contact !== 'guest' && options.contact !== 'host') ||
+            typeof discovery !== 'string' ||
+            !discovery ||
+            Object.keys(options).length !== 3
+          )
+            return unavailable();
+          return start({
+            host: options.contact === 'host',
+            paired: true,
+            contact: true,
+            server: { family: '', discovery },
+          });
+        }
         // A deliberate group launch skips private shortcuts. It never
         // answers a waiting invitation or starts a connection on its own.
         if (
@@ -787,7 +983,10 @@ function TVCall() {
             )}
           </>
         )}
-        {view.state === 'connected' && peer && (
+        {view.state === 'connected' && peer && session.current?.contact && (
+          <ContactCall peer={peer} notice={notice} />
+        )}
+        {view.state === 'connected' && peer && !session.current?.contact && (
           <>
             <h2>TV connected</h2>
             <p className="tv-tip">
@@ -821,11 +1020,13 @@ function TVCall() {
           }
           onClick={exit}
         >
-          {view.state === 'connected' ||
-          view.state === 'compare' ||
-          view.state === 'waiting'
-            ? 'Leave visit'
-            : 'Return Home'}
+          {view.state === 'connected' && session.current?.contact
+            ? 'End call'
+            : view.state === 'connected' ||
+                view.state === 'compare' ||
+                view.state === 'waiting'
+              ? 'Leave visit'
+              : 'Return Home'}
         </button>
       </dialog>
     </main>

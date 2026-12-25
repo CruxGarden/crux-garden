@@ -1,0 +1,394 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { tmpdir } = require('node:os');
+const {
+  tvConnectServer,
+  configureTvConnect,
+} = require('./tv-connect-server.cjs');
+
+const publicKey = () => randomBytes(32).toString('hex');
+const random = () => randomBytes(32).toString('base64url');
+const minute = 60000;
+const idPattern = /^[a-zA-Z0-9_-]{43}$/;
+const ticketPattern = /^[a-zA-Z0-9_-]{86}$/;
+function privateDir(t) {
+  const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'connect-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function fixture(t, { key = randomBytes(32), relay } = {}) {
+  let now = Date.now();
+  const server = tvConnectServer({ key, relay, now: () => now });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function post(data, code = 200, path = '/v1/tv', headers = {}) {
+    const res = await fetch(origin + path, {
+      method: 'POST',
+      body: typeof data === 'string' ? data : JSON.stringify(data),
+      headers: { 'Content-Type': 'application/json', ...headers },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (Array.isArray(code)) {
+      assert.ok(code.includes(res.status));
+      code = res.status;
+    }
+    assert.equal(res.status, code);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    if (code !== 200) {
+      assert.equal(await res.text(), '');
+      return res.status;
+    }
+    return res.json();
+  }
+  const send = (action, data, code) => post({ action, ...data }, code);
+  async function start() {
+    const a = publicKey(),
+      b = publicKey();
+    const first = await send('create', { key: a });
+    assert.match(first.code, /^\d{8}$/);
+    assert.match(first.secret, idPattern);
+    const { secret } = await send('join', { key: b, code: first.code });
+    assert.match(secret, idPattern);
+    assert.notEqual(first.secret, secret);
+    return [
+      { secret: first.secret, peerKey: b },
+      { secret, peerKey: a },
+    ];
+  }
+  async function finish(sides) {
+    for (const side of sides) assert.deepEqual(await send('confirm', side), {});
+    return Promise.all(
+      sides.map(async ({ secret, peerKey }) => {
+        const result = await send('pair', { secret });
+        assert.deepEqual(result, {
+          state: 'paired',
+          peerKey,
+          ticket: result.ticket,
+        });
+        assert.match(result.ticket, ticketPattern);
+        return result.ticket;
+      }),
+    );
+  }
+  const pair = async () => finish(await start());
+  const proof = (relay = false) => ({
+    stamp: now,
+    proof: randomBytes(64).toString('base64url'),
+    nonce: random(),
+    relay,
+  });
+  const ring = (ticket, relay = false, code) =>
+    send('ring', { ticket, ...proof(relay) }, code);
+  const meet = (token, side, data, code) =>
+    post({ room: 'd'.repeat(64), side, data }, code, '/v1/meet', {
+      Authorization: 'Bearer ' + token,
+    });
+  return {
+    post,
+    send,
+    pair,
+    finish,
+    ring,
+    proof,
+    meet,
+    advance(ms) {
+      now += ms;
+    },
+  };
+}
+
+test('one-time code freezes two keys and needs both explicit, peer-bound confirmations', async (t) => {
+  const { send, advance } = await fixture(t);
+  const a = publicKey(),
+    b = publicKey();
+  const { code, secret } = await send('create', { key: a });
+  assert.deepEqual(await send('pair', { secret }), { state: 'waiting' });
+  await send('confirm', { secret, peerKey: b }, 409);
+  await send('join', { code, key: a }, 409);
+  const guest = await send('join', { code, key: b });
+  await send('join', { code, key: publicKey() }, 410);
+  await send('confirm', { secret, peerKey: publicKey() }, 409);
+  await send('confirm', { secret }, 400);
+  await send('confirm', { secret, peerKey: b });
+  assert.deepEqual(await send('pair', { secret }), {
+    state: 'verify',
+    peerKey: b,
+  });
+  assert.deepEqual(await send('pair', guest), { state: 'verify', peerKey: a });
+  await send('confirm', { ...guest, peerKey: a });
+  const caller = await send('pair', { secret });
+  const answerer = await send('pair', guest);
+  assert.notEqual(caller.ticket, answerer.ticket);
+  await send('confirm', { secret, peerKey: b });
+  assert.deepEqual(await send('pair', { secret }), caller);
+  assert.deepEqual(await send('cancel', guest), {});
+  await send('pair', { secret }, 410);
+  await send('pair', guest, 410);
+  const pending = await send('create', { key: a });
+  advance(5 * minute);
+  await send('join', { key: b, code: pending.code }, 410);
+  await send('pair', { secret: pending.secret }, 410);
+});
+
+test('tickets persist across restarts with the same key and never authorize the other side', async (t) => {
+  const key = randomBytes(32);
+  const [a, b] = await (await fixture(t, { key })).pair();
+  const { send, proof, pair, advance } = await fixture(t, { key });
+  const [c] = await pair();
+  const invite = proof(true);
+  await send('ring', { ticket: a, relay: true }, 400);
+  await send('ring', { ticket: a, ...invite, proof: 'short' }, 400);
+  await send(
+    'ring',
+    { ticket: a, ...invite, stamp: invite.stamp - 2 * minute - 1 },
+    410,
+  );
+  const { id } = await send('ring', { ticket: a, ...invite });
+  assert.match(id, idPattern);
+  assert.deepEqual(await send('poll', { tickets: [a, c] }), {
+    state: 'waiting',
+  });
+  assert.deepEqual(await send('poll', { tickets: [c, b] }), {
+    state: 'ringing',
+    index: 1,
+    id,
+    ...invite,
+  });
+  await send('answer', { ticket: a, id, relay: true }, 403);
+  await send('ring', { ticket: b, ...proof() }, 409);
+  await send('end', { ticket: c, id });
+  assert.deepEqual(await send('status', { ticket: b, id }), {
+    state: 'ringing',
+    id,
+  });
+  const { token } = await send('answer', { ticket: b, id, relay: true });
+  assert.match(token, idPattern);
+  assert.deepEqual(await send('status', { ticket: a, id }), {
+    state: 'connected',
+    id,
+    token,
+  });
+  assert.deepEqual(await send('poll', { tickets: [b] }), { state: 'waiting' });
+  await send('end', { ticket: a, id });
+  await send('ring', { ticket: a, ...invite }, 409);
+  const next = await send('ring', { ticket: b, ...proof() });
+  await send('end', { ticket: a, id });
+  assert.deepEqual(await send('answer', { ticket: b, id, relay: false }), {
+    state: 'ended',
+    id,
+  });
+  assert.deepEqual(await send('status', { ticket: a, id: next.id }), next);
+  advance(minute);
+  assert.deepEqual(await send('status', { ticket: b, id: next.id }), {
+    state: 'ended',
+    id: next.id,
+  });
+  await send(
+    'poll',
+    { tickets: [a, randomBytes(64).toString('base64url')] },
+    403,
+  );
+  await (await fixture(t)).send('poll', { tickets: [a] }, 403);
+});
+
+test(
+  'identical meeting rooms stay isolated, hangup cancels a pending offer and expired tokens cannot be reused',
+  { timeout: 10000 },
+  async (t) => {
+    const { send, pair, ring, meet, advance } = await fixture(t);
+    const [a, b] = await pair(),
+      [c, d] = await pair();
+    const first = await ring(a),
+      second = await ring(c);
+    const { token: x } = await send('answer', {
+      ticket: b,
+      id: first.id,
+      relay: false,
+    });
+    const { token: y } = await send('answer', {
+      ticket: d,
+      id: second.id,
+      relay: false,
+    });
+    assert.notEqual(x, y);
+    await meet(a, 0, 'data', 403);
+    assert.deepEqual(
+      await Promise.all([
+        meet(x, 0, 'a'),
+        meet(y, 1, 'd'),
+        meet(y, 0, 'c'),
+        meet(x, 1, 'b'),
+      ]),
+      [{ data: 'b' }, { data: 'c' }, { data: 'd' }, { data: 'a' }],
+    );
+    // Either request may arrive first. Once one receives 409 the other
+    // must be queued and is released on hangup.
+    const pending = ['a', 'again'].map((data) => meet(x, 0, data, [409, 410]));
+    assert.equal(await Promise.race(pending), 409);
+    await send('end', { ticket: b, id: first.id });
+    assert.deepEqual((await Promise.all(pending)).sort(), [409, 410]);
+    await meet(x, 1, 'late', 403);
+    advance(4 * 60 * minute);
+    await meet(y, 1, 'late', 403);
+  },
+);
+
+const relayConfig = (t) => ({
+  grants: privateDir(t),
+  address: 'turns:family.invalid:5349',
+});
+test('only mutual consent issues independent, limited Pion passes, retries keep the same grants and ending revokes both', async (t) => {
+  const relay = relayConfig(t);
+  const { pair, ring, send, advance } = await fixture(t, { relay });
+  const [a, b] = await pair();
+  for (const [left, right] of [
+    [true, false],
+    [false, true],
+    [false, false],
+    [true, true],
+  ]) {
+    const { id } = await ring(a, left);
+    const answer = { ticket: b, id, relay: right };
+    const guest = await send('answer', answer);
+    assert.deepEqual(await send('answer', answer), guest);
+    await send('answer', { ...answer, relay: !right }, 409);
+    const host = await send('status', { ticket: a, id });
+    assert.equal(host.token, guest.token);
+    if (left && right) {
+      assert.notEqual(host.pass.user, guest.pass.user);
+      assert.notEqual(host.pass.credential, guest.pass.credential);
+      for (const { pass } of [host, guest]) {
+        const { format, address, ...record } = pass;
+        assert.equal(format, 'crux-family-relay-1');
+        assert.equal(address, relay.address);
+        assert.match(record.user, /^[a-f0-9]{32}$/);
+        assert.match(record.credential, /^[a-f0-9]{64}$/);
+        const file = join(relay.grants, record.user + '.json');
+        assert.deepEqual(JSON.parse(fs.readFileSync(file)), record);
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      }
+    } else {
+      assert.equal(host.pass, undefined);
+      assert.equal(guest.pass, undefined);
+      assert.deepEqual(fs.readdirSync(relay.grants), []);
+    }
+    await send('end', { ticket: b, id });
+    assert.deepEqual(fs.readdirSync(relay.grants), []);
+  }
+  const { id } = await ring(b, true);
+  await send('answer', { ticket: a, id, relay: true });
+  advance(4 * 60 * minute);
+  await send('status', { ticket: a, id });
+  assert.deepEqual(fs.readdirSync(relay.grants), []);
+});
+
+test('uncollected answers expire after 90 seconds even if the guest keeps polling', async (t) => {
+  const relay = relayConfig(t);
+  const { pair, ring, send, advance } = await fixture(t, { relay });
+  const [host, guest] = await pair();
+  for (const pickup of [false, true]) {
+    const { id } = await ring(host, true);
+    await send('answer', { ticket: guest, id, relay: true });
+    advance(89000);
+    await send('status', { ticket: pickup ? host : guest, id });
+    advance(1000);
+    assert.equal(
+      (await send('status', { ticket: host, id })).state,
+      pickup ? 'connected' : 'ended',
+    );
+    assert.equal(fs.readdirSync(relay.grants).length, pickup ? 2 : 0);
+  }
+});
+
+test('relay grants are bounded per service even across independent pairings', async (t) => {
+  const relay = relayConfig(t);
+  const { send, pair, ring, advance } = await fixture(t, { relay });
+  const live = [];
+  for (let index = 0; index < 5; index++) {
+    const [a, b] = await pair();
+    const { id } = await ring(a, true);
+    const answer = { ticket: b, id, relay: true };
+    live.push(answer);
+    const result = await send('answer', answer);
+    assert.equal(Boolean(result.pass), index < 4);
+  }
+  assert.equal(fs.readdirSync(relay.grants).length, 8);
+  for (const { ticket, id } of live) await send('end', { ticket, id });
+  const [a, b] = await pair();
+  for (let index = 4; index < 17; index++) {
+    const { id } = await ring(a, true);
+    const result = await send('answer', { ticket: b, id, relay: true });
+    assert.equal(Boolean(result.pass), index < 16);
+    await send('end', { ticket: a, id });
+  }
+  assert.deepEqual(fs.readdirSync(relay.grants), []);
+  advance(60 * minute);
+  const { id } = await ring(a, true);
+  await send('answer', { ticket: b, id, relay: true });
+  assert.equal(fs.readdirSync(relay.grants).length, 2);
+});
+
+test('replacing the grants folder cannot redirect writes or upgrade an approved direct-only answer', async (t) => {
+  const dir = privateDir(t);
+  const relay = {
+    address: 'turns:relay.invalid:5349',
+    grants: join(dir, 'grants'),
+  };
+  fs.mkdirSync(relay.grants, { mode: 0o700 });
+  const { pair, ring, send } = await fixture(t, { relay });
+  const [a, b] = await pair();
+  const { id } = await ring(a, true);
+  const answer = { ticket: b, id, relay: true };
+  const saved = join(dir, 'saved');
+  fs.renameSync(relay.grants, saved);
+  fs.mkdirSync(relay.grants, { mode: 0o700 });
+  const first = await send('answer', answer);
+  assert.equal(first.pass, undefined);
+  assert.deepEqual(fs.readdirSync(relay.grants), []);
+  fs.renameSync(relay.grants, join(dir, 'other'));
+  fs.renameSync(saved, relay.grants);
+  assert.deepEqual(await send('answer', answer), first);
+  assert.deepEqual(fs.readdirSync(relay.grants), []);
+});
+
+test('operator private files, loopback-only endpoints, strict inputs and bounded guesses', async (t) => {
+  const dir = privateDir(t);
+  const file = join(dir, 'broker.key');
+  configureTvConnect(['--create', file]);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.throws(() => configureTvConnect(['--create', file]));
+  assert.throws(() => configureTvConnect(['--serve', file, '0']));
+  assert.throws(() =>
+    configureTvConnect(['--serve', file, '8775', 'turn:127.0.0.1:3478', dir]),
+  );
+  fs.symlinkSync(file, join(dir, 'link'));
+  assert.throws(() => configureTvConnect(['--serve', join(dir, 'link')]));
+  fs.chmodSync(file, 0o640);
+  assert.throws(() => configureTvConnect(['--serve', file]));
+  const { send, post, advance } = await fixture(t);
+  const create = { action: 'create', key: publicKey() };
+  await post(create, 403, '/v1/tv', { Origin: 'https://example.invalid' });
+  await post(create, 403, '/v1/tv?bad');
+  await post({ ...create, untrusted: true }, 400);
+  await post('{', 400);
+  await post(
+    '{"action":"pair","action":"create","key":"' + publicKey() + '"}',
+    400,
+  );
+  await post('x'.repeat(4097), 413);
+  await send('poll', { tickets: Array(33).fill(random()) }, 400);
+  for (let i = 0; i < 24; i++)
+    await send('join', { code: '00000000', key: publicKey() }, 410);
+  await send('join', { code: '00000000', key: publicKey() }, 429);
+  advance(minute);
+  await send('join', { code: '00000000', key: publicKey() }, 410);
+});

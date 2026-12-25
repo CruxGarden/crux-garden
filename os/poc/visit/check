@@ -37,6 +37,8 @@ refuse_group() {
 }
 refuse_group "$client"
 refuse env CRUX_OS_SESSION=1 "$client" "$2"
+refuse "$client" --contact-host
+refuse "$client" --contact-guest
 refuse "$client" --setup-status
 refuse "$client" --family-name
 refuse "$client" --listen home.example
@@ -56,6 +58,11 @@ if [[ -x "$bin/crux-tv-call" ]]; then
   refuse "${device[@]}" "$bin/crux-tv-call" "$2"
   # The disposable Fedora image contains no family meeting profile or display.
   # A valid command must return a clean refusal without starting a window.
+  for mode in --contact-host --contact-guest; do
+    refuse "${device[@]}" "$bin/crux-tv-call" "$mode" </dev/null
+    printf '{}\n' | refuse "${device[@]}" "$bin/crux-tv-call" "$mode"
+    refuse "${device[@]}" "$bin/crux-tv-call" "$mode" untrusted
+  done
   refuse "${device[@]}" "$bin/crux-tv-call" --trio --setup-status
   refuse "${device[@]}" "$bin/crux-tv-call" --setup-status extra
   # Keep trailing line endings in the comparison via a sentinel.

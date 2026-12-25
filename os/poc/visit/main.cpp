@@ -70,6 +70,11 @@ int main(int argc, char **argv) {
         parent <= 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
         return 2;
     const QDir assets(QStringLiteral("/usr/libexec/crux-home/tv-call"));
+    QJsonObject contact;
+    if (entry.contact()) {
+        contact = tvContactProfile(tvReadContact(STDIN_FILENO));
+        if (contact.isEmpty()) return 2;
+    }
 #else
     if (argc != 2 || argv[1][0] != '/') {
         qCritical("Usage: crux-visit /absolute/path/to/test-assets");
@@ -161,12 +166,20 @@ int main(int argc, char **argv) {
         return 2;
 #ifdef VISIT_DEVICE
     TvExchange exchange(entry.trio, entry.groupTag);
+    if (entry.contact() && !exchange.useContact(contact, entry.mode == TvEntry::ContactHost)) return 2;
     if (!exchange.readyToShow()) return 2;
     if (entry.answering() && !exchange.authorizeAnswer(entry.family, entry.relay, entry.discovery, entry.groupTag))
         return 2;
 #elif defined(TV_EXCHANGE_LOOPBACK_TEST)
     const auto slot = QString::fromLatin1(qgetenv("CG_TV_TEST_TRIO_TAG"));
     TvExchange exchange(!slot.isEmpty(), slot);
+    if (qEnvironmentVariableIsSet("CG_TV_TEST_CONTACT_FD")) {
+        const int fd = qEnvironmentVariableIntValue("CG_TV_TEST_CONTACT_FD");
+        if (fd < 3) return 2;
+        const auto fixture = tvContactProfile(tvReadContact(fd));
+        ::close(fd);
+        if (!exchange.useContact(fixture, qEnvironmentVariableIsSet("CG_TV_TEST_CALLER"))) return 2;
+    }
     if (!exchange.readyToShow()) return 2;
     // check_pair.py launches this guest only after a synthetic listener rang.
     if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_ANSWER")) {
@@ -221,6 +234,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("visitOrigin", QString::fromLatin1("http://" + host));
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
     engine.rootContext()->setContextProperty("relayTicket", &relayTicket);
+    engine.rootContext()->setContextProperty("contactCall", exchange.isContact());
 #endif
 #ifdef VISIT_DEVICE
     engine.rootContext()->setContextProperty("simulatedCapture", false);

@@ -8,6 +8,8 @@
 #include "TvSession.h"
 #include <QDateTime>
 #include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QNetworkInterface>
 #include <QObject>
 #include <QRegularExpression>
@@ -18,6 +20,7 @@
 // and child pipe stay private, including across cancel and immediate retry.
 class VisitLinkSession final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap gardens READ gardens NOTIFY gardensChanged)
     Q_PROPERTY(QString callSetup READ callSetup NOTIFY ringChanged)
     Q_PROPERTY(QString familyHost READ familyHost NOTIFY ringChanged)
     Q_PROPERTY(QString familyRelay READ familyRelay NOTIFY ringChanged)
@@ -82,6 +85,72 @@ public:
     Q_INVOKABLE bool canCallFromTV() const {
         return !tvCalling() && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
     }
+    std::function<bool(QJsonObject)> postGardens;
+    QVariantMap gardens() const { return gardenView; }
+    Q_INVOKABLE void gardenAction(const QVariantMap &request) {
+        const auto op=request.value("action").toString();
+        static const QStringList allowed={"enable","disable","availability","relay","forget",
+            "create","join","confirm","cancel","call","answer","decline"};
+        if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
+        const bool host=op=="call";
+        if (host || op=="answer") {
+            if (setup.active() || listening() || invited() || !expectedCall.isEmpty()) return;
+            const auto target=request.value("id").toString();
+            if (target.isEmpty()) return;
+            if (host) {
+                if (gardenView.value("state")!="idle") return;
+                bool found=false;
+                for (const auto &item:gardenView.value("contacts").toList())
+                    if (item.toMap().value("id")==target) found=true;
+                if (!found) return;
+            } else if (gardenView.value("state")!="incoming" || gardenView.value("contactId")!=target ||
+                       gardenView.value("inviteId")!=request.value("inviteId")) return;
+            expectedCall=target;
+            contactHost=host;
+        }
+        if (op=="cancel" || op=="disable" || op=="decline") expectedCall.clear();
+        if (!postGardens(QJsonObject::fromVariantMap(request))) expectedCall.clear();
+    }
+    void receiveGardens(const QJsonObject &packet) {
+        if (packet.size()!=1) return;
+        if (packet.value("view").isObject()) {
+            const auto view=packet.value("view").toObject();
+            QVariantMap next;
+            for (const auto *key:{"state","enabled","available","relay","online","code","safety","message","contactId","inviteId"})
+                if (view.value(key).isBool() || view.value(key).isString()) next.insert(key,view.value(key).toVariant());
+            QVariantList contacts;
+            for (const auto &row:view.value("contacts").toArray()) {
+                const auto item=row.toObject();
+                contacts.append(QVariantMap{{"name",item.value("name").toString()},
+                    {"id",item.value("id").toString()},{"avatar",item.value("avatar").toInt()}});
+            }
+            next.insert("contacts",contacts);
+            gardenView=next;
+            if (next.value("state")=="idle" || next.value("state")=="error") expectedCall.clear();
+            emit gardensChanged();
+            return;
+        }
+        if (!packet.value("launch").isObject() || contactActive) return;
+        const auto launch=packet.value("launch").toObject();
+        const auto target=std::exchange(expectedCall,QString());
+        const auto profile=launch.value("profile").toObject();
+        if (canCallFromTV() && !setup.active() && !listening() && !invited() &&
+            gardenView.value("state")=="active" && !target.isEmpty() && gardenView.value("contactId")==target &&
+            launch.value("host").isBool() && launch.value("host").toBool()==contactHost &&
+            gardenView.value("enabled").toBool() && !profile.isEmpty() &&
+            (!profile.contains("pass") || gardenView.value("relay").toBool())) {
+            contactInput=QJsonDocument(profile).toJson(QJsonDocument::Compact)+'\n';
+            if (contactInput.size()<=4096) {
+                audience.stop();
+                contactActive=true;
+                if (launchTV({contactHost ? "--contact-host" : "--contact-guest"})) return;
+                contactActive=false;
+            }
+            contactInput.fill(0);
+            contactInput.clear();
+        }
+        if (postGardens) postGardens({{"action","finished"},{"ok",false}});
+    }
     QString callSetup() const { return setup.value(); }
     Q_INVOKABLE bool checkCallSetup() {
         if (!canCallFromTV() || listening() || invited()) return false;
@@ -129,9 +198,18 @@ public:
 private:
     TvCall::SetupCheck setup{[this]{ emit ringChanged(); }};
     TvCall::Audience audience{[this]{ emit ringChanged(); }};
+    QVariantMap gardenView;
+    QString expectedCall;
+    QByteArray contactInput;
+    bool contactActive=false,contactHost=false;
     TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
+        if (std::exchange(contactActive,false) && postGardens)
+            postGardens({{"action","finished"},{"ok",ok}});
         emit changed();
         emit tvCallFinished(ok);
+    },[this](QProcess &child,const QStringList &args) {
+        if (contactActive) TvCall::launchContact(child,contactHost,contactInput);
+        else TvCall::launchHelper(child,args);
     }};
     bool launchTV(const QStringList &args) {
         if (!call.open(args)) return false;
@@ -319,6 +397,9 @@ public:
         setup.stop();
         audience.stop();
         call.stop();
+        gardenView.clear();
+        expectedCall.clear();
+        emit gardensChanged();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();
         finish("idle");
@@ -455,6 +536,7 @@ public:
         emit changed();
     }
 signals:
+    void gardensChanged();
     void ringChanged();
     void tvCallFinished(bool ok);
     void changed();

@@ -4,10 +4,12 @@
   const exchange = window.fetch.bind(window);
   let ticket = false;
   let groupRings = 0;
+  let forwards = 0;
   window.fetch = async (url, options) => {
     if (url !== '/exchange') throw Error('Unexpected request');
     const request = JSON.parse(options.body);
     if (request.action === 'group-ring') groupRings++;
+    if (request.action === 'contact-relay') forwards++;
     if (request.action === 'join') {
       if (request.address !== '192.168.1.20') throw Error('Wrong destination');
       request.address = '127.0.0.1';
@@ -15,7 +17,9 @@
     const response = await exchange(url, { ...options, body: JSON.stringify(request) });
     if (!response.ok) return response;
     const data = await response.json();
-    if (request.action === 'options' && data.groupSeat === undefined) {
+    if ('token' in data || 'signingKey' in data || 'peerKey' in data ||
+        'credential' in data || 'pass' in data) throw Error('Native secret in page response');
+    if (request.action === 'options' && data.groupSeat === undefined && !data.contact) {
       // Home can approve Answer before this window exists. Exercise Qt's
       // native dialog on startup without a click or a real relay pass.
       const address = 'turns:relay.example:5349';
@@ -32,6 +36,13 @@
     constructor(options) {
       super(options);
       peers.push(this);
+    }
+    setRemoteDescription(description) {
+      // Simulate an unreachable direct peer without dialing a public network.
+      if (window.blockDirect && this.getConfiguration().iceTransportPolicy !== 'relay') {
+        description = {...description, sdp:description.sdp.replace(/^a=(?:candidate:.*|end-of-candidates)\r\n/gm,'')};
+      }
+      return super.setRemoteDescription(description);
     }
   };
   const tracks = [];
@@ -57,6 +68,7 @@
       relayOnly: peers.length === 2 && peers.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay'),
       captures,
       groupRings,
+      forwards,
       peerCount: peers.length,
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),

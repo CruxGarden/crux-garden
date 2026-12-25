@@ -31,6 +31,20 @@ int main(int argc,char **argv) {
     CHECK(!recent.canCallFromTV() && !recent.callFromTV() && !recent.tvCalling());
     CHECK(!recent.checkCallSetup() && recent.callSetup().isEmpty());
     recent.closeCallSetup();
+    // The QML menu must only see display fields, even on a malformed pipe response.
+    QJsonObject command;
+    recent.postGardens=[&](QJsonObject request) {command=request;return true;};
+    recent.receiveGardens({{"view",QJsonObject{{"state","idle"},{"ticket","private"},
+        {"contacts",QJsonArray{QJsonObject{{"id","known"},{"name","Family"},{"signingKey","private"}}}}}}});
+    CHECK(recent.gardens().value("state")=="idle");
+    CHECK(!recent.gardens().contains("ticket"));
+    CHECK(!recent.gardens().value("contacts").toList().first().toMap().contains("signingKey"));
+    recent.gardenAction({{"action","call"},{"id","known"}});
+    CHECK(command.isEmpty());
+    recent.receiveGardens({{"launch",QJsonObject{{"host",true},{"profile",QJsonObject{{"token","private"}}}}}});
+    CHECK(!recent.tvCalling() && command.value("action")=="finished" && !command.value("ok").toBool());
+    recent.reset();
+    CHECK(recent.gardens().isEmpty());
     CHECK(!recent.listening() && !recent.invited());
     QJsonObject sentLink;
     int writes=0;

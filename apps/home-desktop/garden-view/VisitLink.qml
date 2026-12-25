@@ -17,7 +17,7 @@ C.Popup {
     property bool showingSetup: false
     property bool showingGuide: false
     property bool setupFailed: false
-    readonly property bool menu: choosing && !calling && !prompt && !showingSetup
+    readonly property bool menu: !garden.primary && choosing && !calling && !prompt && !showingSetup
     readonly property bool offerSetup: menu && !waiting && !invited && !pending
     readonly property bool offerAudience: hasTrio && offerSetup
     readonly property int groupSeat: link?.groupSeat || 0
@@ -130,12 +130,12 @@ C.Popup {
             id:preview
             objectName:"visitLinkPreview"
             readonly property Item key:panel.parent.Window.window?.activeFocusItem || null
-            visible:panel.editing && !!panel.address && key?.parent===pad &&
+            visible:((panel.editing && !!panel.address) || garden.entering) && key?.parent===pad &&
                 pad.height+entry.implicitHeight+body.spacing>panel.height-2*panel.padding &&
                 implicitHeight+6+key.height<=panel.height-2*panel.padding
             x:panel.padding; y:panel.padding
             width:panel.availableWidth
-            text:panel.address
+            text:garden.entering ? garden.entry : panel.address
         }
     }
     enter: RouteTransition { entering:true }
@@ -143,6 +143,296 @@ C.Popup {
     // target. Finish closing this popup before that one starts opening.
     exit: RouteTransition { entering:false; instant:panel.handedOff || systemStill }
 
+    // Garden invitations are independent of the manually configured TV
+    // profiles below. The native service owns identity, expiry and consent.
+    QtObject {
+        id:garden
+        readonly property var data:panel.link?.gardens || ({})
+        readonly property bool supported:!!data.state
+        readonly property bool enabled:supported && !!data.enabled
+        readonly property bool available:enabled && !!data.available
+        readonly property var contacts:enabled ? (data.contacts || []) : []
+        readonly property bool primary:supported && panel.choosing && !advanced && !panel.prompt &&
+            !panel.waiting && !panel.invited && !panel.showingSetup
+        property bool advanced:false
+        property string page:"home"
+        property string selected:""
+        property string typed:""
+        property string aliasName:""
+        property int avatar:0
+        property string compared:""
+        property string reviewing:""
+        property string handled:""
+        property bool automatic:false
+        property string pendingAction:""
+        readonly property bool sending:!!pendingAction
+        readonly property var contact:contacts.find(person=>person.id===selected)
+        readonly property var caller:contacts.find(person=>person.id===data.contactId)
+        readonly property string invitation:data.state==="incoming" && available && caller && data.inviteId ?
+            JSON.stringify([data.contactId,data.inviteId]) : ""
+        readonly property bool incoming:!!reviewing && reviewing===invitation && reviewing!==handled
+        readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
+            panel.host.active && !panel.calling && !panel.invited && !panel.waiting &&
+            !sending && !panel.pending && !panel.showingSetup &&
+            (panel.visible ? panel.opened && panel.activeFocus && primary && page==="home" : panel.allowPrompt)
+        readonly property string phase:data.state==="incoming" ? (incoming ? "incoming" : "idle") : data.state || "idle"
+        readonly property string safety:/^[0-9]{8}$/.test(data.safety || "") ? data.safety : ""
+        readonly property string screen:phase==="idle" ? page :
+            phase==="verify" && compared && compared===safety ? page : phase
+        readonly property bool entering:primary && (screen==="enter" || screen==="name")
+        readonly property var keyLabels:screen==="name" ?
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").concat(["-","'","Space","Delete"]) :
+            ["1","2","3","4","5","6","7","8","9","Delete","0","Clear"]
+        readonly property string entry:screen==="name" ? (typed || "Name") : digits(typed.padEnd(8,"·"))
+        readonly property string identity:JSON.stringify([data.state,data.safety,data.code,data.contactId,data.inviteId,enabled])
+        readonly property var portraits:["Sun","Moon","Bloom","Leaf","Star","Wave","Dawn","Pearl"]
+        // The TV image has only text fonts. Keep portraits independent of
+        // symbol and emoji font coverage on the device.
+        readonly property var icons:[
+            "M12 7 A5 5 0 1 0 12 17 A5 5 0 1 0 12 7 M12 2V4 M12 20V22 M2 12H4 M20 12H22 M5 5L6.5 6.5 M17.5 17.5L19 19 M5 19L6.5 17.5 M17.5 6.5L19 5",
+            "M19 17 A9 9 0 1 1 9 3 A10 10 0 0 0 19 17Z",
+            "M12 12 C1 6 11 -5 12 12 C18 1 29 11 12 12 C23 18 13 29 12 12 C6 23 -5 13 12 12Z",
+            "M5 19 Q1 5 21 3 Q20 22 5 19 M3 21L15 9",
+            "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z",
+            "M2 9 Q7 5 12 9 T22 9 M2 15 Q7 11 12 15 T22 15",
+            "M2 16H22 M4 20H20 M5 16 A7 7 0 0 1 19 16 M12 3V6 M4 6L6 8 M20 6L18 8",
+            "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M7 12 A5 5 0 0 1 12 7"
+        ]
+        readonly property var cardView:primary ? content() : ({choices:[]})
+        // Hold focus while typing or when the service repeats an unchanged view.
+        readonly property string rows:JSON.stringify(cardView?.choices || [])
+        readonly property var choices:JSON.parse(rows || '[]')
+        function digits(s) { return s.slice(0,4)+" "+s.slice(4) }
+        function who(person) { return person ? person.name : "Saved TV" }
+        function content() {
+            function card(title,hint,choices=[],code="") { return {title,hint,choices,code} }
+            const back=["Back","Back"]
+            const cancel=["Cancel","Cancel"]
+            const current=who(contact)
+            switch (screen) {
+            case "home": {
+                const list=contacts.map((person,i)=>["Saved"+i,who(person),person.avatar,person.id])
+                list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
+                if (enabled) list.push(["Settings","Call settings"])
+                list.push(["Advanced","Advanced"],["Close","Close"])
+                return card("Visit family",!enabled ?
+                    "TV connections are off. Pair with the remotes. No phone required. For local codes, computer links or USB setup, choose Advanced." :
+                    data.online===false ? "Offline. Check the connection before calling." :
+                    available ? "Saved TVs can ring while Home is running." : "Incoming calls are off.",list)
+            }
+            case "enable":return card("Connect TVs",
+                "connect.crux.garden introduces your TVs and sees connection details. "+
+                (data.available===false ? "Incoming calls are off. " : "Saved TVs can ring while Home runs. You choose whether to answer. ")+
+                (data.relay ? "Your saved relay setting allows connect.crux.garden to forward encrypted calls." :
+                              "Calls are direct unless you allow a relay."),
+                [["Enable","Enable and continue"],back])
+            case "pair":return card("Pair a TV",
+                "Create an invitation on one TV. Enter its eight digits on the other.",
+                [["Create","Create invitation"],["Enter","Enter code"],back])
+            case "enter":return card("Enter code","Use the invitation from the other TV.",
+                typed.length===8 ? [["Join","Continue"],back] : [back])
+            case "creating":return card("Creating invitation…","Keep this screen open.",[cancel])
+            case "joining":return card("Connecting…","Waiting for the other TV.",[cancel])
+            case "invite":return card("Invitation code","Share these digits privately. On the other TV choose Pair a TV, then Enter code.",[cancel],
+                /^[0-9]{8}$/.test(data.code || "") ? digits(data.code) : "")
+            case "verify":return card("Compare both TVs",
+                "Read these safety digits to each other. Continue only if all eight match on both TVs.",
+                safety ? [cancel,["Match","Digits match"]] : [cancel],safety ? digits(safety) : "")
+            case "label":return card("Save this TV","Choose a name and picture for the other TV. They stay here. Anyone using this TV can call it.",
+                [["Name",aliasName || "Choose a name"],["Portrait",portraits[avatar],avatar],
+                 ["Confirm","Save TV"],cancel])
+            case "names":return card("Choose a name","For this TV only.",
+                ["Family","Parents","Grandparents","Friends"].map((v,i)=>["Name"+i,v]).concat([["Custom","Type a name"],back]))
+            case "name":return card("Type a name","Up to 32 characters.",
+                typed.trim() ? [["UseName","Use name"],back] : [back])
+            case "portraits":return card("Choose a portrait","For this TV only.",
+                portraits.map((v,i)=>["Avatar"+i,v,i]).concat([back]))
+            case "confirming":return card("Waiting for confirmation","The other TV must confirm too.",[cancel])
+            case "contact":return card(current,data.relay ? "Relay permitted. Your microphone and camera start off." :
+                "Direct call. Your microphone and camera start off.",
+                [["Call","Call",contact?.avatar],["Forget","Forget TV"],back])
+            case "forget":return card("Forget "+current+"?","You’ll need a new invitation to pair again.",
+                [["Keep","Keep TV"],["Remove","Forget this TV"]])
+            case "settings":return card("Call settings",
+                "connect.crux.garden introduces saved TVs. Turning calls off keeps your saved TVs here.",
+                [["Availability",available ? "Stop incoming calls" : "Allow incoming calls"],
+                 ["Relay",data.relay ? "Turn off relay" : "Allow relay"],["Disable","Turn off TV connections"],back])
+            case "availability":return card("Allow incoming calls?",
+                "While Home runs, saved TVs can ring through connect.crux.garden. You decide whether to answer.",
+                [["Allow","Allow incoming calls"],back])
+            case "relay":return card("Allow a relay?",
+                "connect.crux.garden can forward encrypted calls and see connection details. Leave this off for direct calls only.",
+                [["AllowRelay","Allow relay"],back])
+            case "disable":return card("Turn off TV connections?",
+                "Incoming calls stop and saved TVs stay hidden until you enable connections again.",
+                [["KeepOn","Keep on"],["TurnOff","Turn off"]])
+            case "incoming":return card(who(caller)+" is calling",
+                (data.relay ? "Relay permitted. " : "Direct call. ")+"Your microphone and camera stay off until you approve each.",
+                [["Decline","Decline"],["Answer","Answer",caller?.avatar]])
+            case "calling":return card("Calling "+who(caller)+"…","Waiting for an answer.",[cancel])
+            case "starting":return card("TV call","Opening the call window…",[cancel])
+            case "active":return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
+            default: {
+                // Only local messages from the TV service can be displayed here.
+                const known=["That code expired. Get a new one.","That TV is busy. Try again shortly.",
+                    "Please wait a minute and try again.","Pair these TVs again to resume calls.",
+                    "No answer. Try calling again.","The other TV didn’t answer.",
+                    "Remove a saved TV before pairing another.","Could not open saved TVs. Check the owner profile.",
+                    "Could not start the call. Please try again."]
+                return card("Couldn’t connect",known.includes(data.message) ? data.message :
+                    "Check the connection and try again.",enabled ? [["Cancel","Back"]] :
+                    [["Advanced","Advanced"],["Close","Close"]])
+            }
+            }
+        }
+        function navigate(next) {
+            panel.missed=""
+            page=next
+            panel.reset()
+        }
+        function clear() {
+            page="home"
+            selected=typed=aliasName=compared=reviewing=""
+            avatar=0
+            automatic=false
+        }
+        function send(action,fields={}) {
+            if (sending || !supported || !panel.link) return
+            pendingAction=action
+            panel.reset()
+            panel.link.gardenAction(Object.assign({action},fields))
+        }
+        function activate(row) {
+            if (sending || !row || !primary || !choices.some(v=>v[0]===row[0] && v[1]===row[1] && v[3]===row[3])) return
+            const key=row[0]
+            if (key==="Back") return back()
+            if (key==="Close") return panel.close()
+            if (key==="Advanced") {
+                advanced=true
+                panel.reset()
+                panel.refreshAudience()
+            } else if (key.startsWith("Saved")) {
+                selected=row[3]
+                if (contact) navigate("contact")
+            } else if (key==="Pair") navigate(enabled ? "pair" : "enable")
+            else if (key==="Enable") { navigate("pair"); send("enable") }
+            else if (key==="Create") send("create")
+            else if (key==="Enter") { typed=""; navigate("enter") }
+            else if (key==="Join" && /^[0-9]{8}$/.test(typed)) send("join",{code:typed})
+            else if (key==="Match" && safety) {
+                aliasName="Family"
+                for (let i=2;contacts.some(person=>who(person)===aliasName);++i) aliasName="Family "+i
+                compared=safety
+                navigate("label")
+            } else if (key==="Name") navigate("names")
+            else if (key==="Portrait") navigate("portraits")
+            else if (key==="Custom") { typed=""; navigate("name") }
+            else if (key==="UseName" || key.startsWith("Name")) {
+                aliasName=key==="UseName" ? typed.trim() : row[1]
+                typed=""
+                navigate("label")
+            } else if (key.startsWith("Avatar")) { avatar=row[2]; navigate("label") }
+            else if (key==="Confirm" && compared && compared===safety && aliasName)
+                send("confirm",{name:aliasName,avatar,safety:compared})
+            else if (key==="Call" && contact) send("call",{id:selected})
+            else if (key==="Forget" && contact) navigate("forget")
+            else if (key==="Keep" && contact) navigate("contact")
+            else if (key==="Remove" && contact) send("forget",{id:selected})
+            else if (key==="Settings") navigate("settings")
+            else if (key==="Availability") available ? send("availability",{value:false}) : navigate("availability")
+            else if (key==="Relay") data.relay ? send("relay",{value:false}) : navigate("relay")
+            else if (key==="Allow" || key==="AllowRelay") {
+                navigate("settings")
+                send(key==="Allow" ? "availability" : "relay",{value:true})
+            } else if (key==="Disable") navigate("disable")
+            else if (key==="KeepOn") navigate("settings")
+            else if (key==="TurnOff") send("disable")
+            else if (key==="Answer" || key==="Decline") respond(key==="Answer")
+            else if (key==="Cancel") send("cancel")
+        }
+        function edit(key) {
+            if (!entering || sending) return
+            ++panel.inputRevision
+            if (key==="Delete") typed=typed.slice(0,-1)
+            else if (key==="Clear") typed=""
+            else if (screen==="enter" && /^[0-9]$/.test(key) && typed.length<8) typed+=key
+            else if (screen==="name" && typed.length<32) {
+                if (key==="Space") typed+=" "
+                else if (/^[a-zA-Z'-]$/.test(key)) typed+=!typed || /[ '-]$/.test(typed) ? key.toUpperCase() : key.toLowerCase()
+            }
+        }
+        function respond(answer) {
+            if (!incoming || sending) return
+            const args={id:data.contactId,inviteId:data.inviteId}
+            const dismiss=!answer && automatic
+            handled=reviewing
+            reviewing=""
+            send(answer ? "answer" : "decline",args)
+            if (dismiss && panel.opened) panel.close()
+        }
+        function back() {
+            if (screen==="active" || (screen==="error" && !enabled)) return panel.close()
+            if (sending) return
+            if (incoming) return respond(false)
+            if (screen==="home") return panel.close()
+            if (screen==="name") return navigate("names")
+            if (screen==="names" || screen==="portraits") return navigate("label")
+            if (screen==="enter") { typed=""; return navigate("pair") }
+            if (screen==="forget") return navigate("contact")
+            if (["availability","relay","disable"].includes(screen)) return navigate("settings")
+            if (phase!=="idle") return send("cancel")
+            clear()
+            panel.reset()
+        }
+        function present() {
+            if (!canRing || !panel.link?.canCallFromTV()) return
+            reviewing=invitation
+            automatic=!panel.visible
+            if (automatic) panel.open()
+            else announce()
+        }
+        function announce() {
+            if (!incoming || !panel.opened || !panel.host.active) return
+            panel.reset()
+            const decline=choicesList.itemAt(0)
+            if (decline && choices[0][0]==="Decline") decline.forceActiveFocus(Qt.TabFocusReason)
+            panel.ring()
+        }
+        onCanRingChanged:if (canRing) Qt.callLater(present)
+        onInvitationChanged:if (reviewing && invitation!==reviewing) {
+            reviewing=""
+            if (automatic && !panel.calling && data.state!=="starting") panel.close()
+            automatic=false
+        }
+        onIdentityChanged: {
+            pendingAction=""
+            if (data.state==="idle" && automatic && !reviewing && panel.opened) panel.close()
+            if (page!=="pair" || !enabled || data.state!=="idle" || (data.contacts || []).length) {
+                selected=typed=aliasName=compared=""
+                avatar=0
+                page="home"
+            }
+            if (panel.visible && primary) panel.reset()
+        }
+        onDataChanged: {
+            pendingAction=""
+            if (!data.state) handled=""
+            if (panel.visible && primary && selected && !(data.contacts || []).some(p=>p.id===selected)) {
+                selected=""
+                navigate("home")
+            }
+        }
+    }
+    // A native guard can reject a request if another window became busy.
+    // Restore the controls without automatically retrying the action.
+    Timer {
+        running:garden.sending
+        interval:3000
+        onTriggered: {
+            garden.pendingAction=""
+            if (panel.visible && garden.primary) panel.reset()
+        }
+    }
     function reset() {
         ++inputRevision
         typing=false
@@ -150,12 +440,13 @@ C.Popup {
         view.contentY=0
     }
     onAboutToShow: {
+        garden.advanced=waiting || invited
         choosing=calling || !!link?.canCallFromTV()
         prompt=choosing && invited && !!family
         reviewedSeat=prompt ? groupSeat : 0
         caller=prompt ? family : ""
         callerEndpoint=prompt ? (lookup || relay) : ""
-        if (choosing && !prompt && !calling) link.checkFamily()
+        if (choosing && !prompt && !calling && !garden.primary) link.checkFamily()
         prefix=choosing ? "" : link?.addressPrefix() || ""
         handedOff=false
         manual=false
@@ -165,10 +456,11 @@ C.Popup {
     }
     onOpened: {
         reset()
-        if (prompt && invited && host.active) {
+        if (garden.incoming) garden.announce()
+        else if (prompt && invited && host.active) {
             dismiss.forceActiveFocus(Qt.TabFocusReason)
             ring()
-        } else if (offerSetup && host.active) {
+        } else if ((offerSetup || garden.primary && garden.screen==="home") && host.active) {
             // Read once. Never select a previous audience, reopen a route or
             // assume that a changed setup still reaches the original caller.
             const kind=link.takeMissedInvitation()
@@ -198,7 +490,7 @@ C.Popup {
         function onActiveChanged() {
             if (!panel.visible || panel.host.active) return
             panel.missed=""
-            if (panel.prompt) panel.close()
+            if (panel.prompt || garden.incoming) panel.close()
             else panel.reset()
         }
     }
@@ -226,7 +518,15 @@ C.Popup {
             callerEndpoint=""
             if (invited) link?.stopWaiting()
         }
-        if (!handedOff) link?.cancel()
+        if (garden.incoming) garden.respond(false)
+        // Global Home or Back can close the popup without going through
+        // the selected button. Revoke a pending launch on explicit exit.
+        else if (garden.primary && host.active && !calling && garden.phase!=="active" &&
+                 (["call","answer","create","join","confirm"].includes(garden.pendingAction) ||
+                  ["creating","invite","joining","verify","confirming","calling","starting"].includes(garden.phase)))
+            link?.gardenAction({action:"cancel"})
+        garden.clear()
+        if (!handedOff && !garden.primary) link?.cancel()
     }
     onClosed: {
         const window=parent.Window.window
@@ -313,6 +613,12 @@ C.Popup {
         showingGuide=showingSetup=setupFailed=false
     }
     function back() {
+        if (garden.primary) return garden.back()
+        if (garden.supported && garden.advanced && offerSetup) {
+            garden.advanced=false
+            reset()
+            return
+        }
         if (!showingSetup) { close(); return }
         if (showingGuide) showingGuide=false
         else {
@@ -357,6 +663,11 @@ C.Popup {
     function choose(button) {
         if (!opened || !activeFocus || !host.active || !button.visible || !button.enabled) return
         missed=""
+        if (garden.primary) {
+            if (button.parent===pad) garden.edit(button.modelData)
+            else garden.activate(button.row)
+            return
+        }
         if (button===cancel || button===dismiss) back()
         else if (button===setup || button===recheck) inspectSetup()
         else if (button===guide) { showingGuide=true; reset() }
@@ -431,6 +742,15 @@ C.Popup {
         if (top<view.contentY) view.contentY=top
         else if (top+item.height>view.contentY+view.height) view.contentY=top+item.height-view.height
     }
+    function visibleOptions() {
+        if (!garden.primary) return options
+        const buttons=[]
+        for (let i=0;i<choicesList.count;i++) {
+            const button=choicesList.itemAt(i)
+            if (button?.visible) buttons.push(button)
+        }
+        return buttons
+    }
     function move(dx,dy) {
         ++inputRevision
         typing=false
@@ -441,18 +761,20 @@ C.Popup {
         }
         let target
         const forward=dx+dy>0
-        const option=options.findIndex(item=>item.activeFocus)
+        const buttons=visibleOptions()
+        if (!buttons.length) return
+        const option=buttons.findIndex(item=>item.activeFocus)
         const firstKey=prefixKey.visible ? prefixKey : keys.itemAt(0)
-        if (status.activeFocus) target=forward ? (editing ? firstKey : options[0]) : options[options.length-1]
+        if (status.activeFocus || (!pad.visible && option<0)) target=forward ? (pad.visible ? firstKey : buttons[0]) : buttons[buttons.length-1]
         else if (prefixKey.activeFocus) target=forward ? keys.itemAt(0) : status
-        else if (option>=0) target=forward ? (options[option+1] || status) :
-            (options[option-1] || (editing ? keys.itemAt(keys.count-1) : status))
+        else if (option>=0) target=forward ? (buttons[option+1] || status) :
+            (buttons[option-1] || (pad.visible ? keys.itemAt(keys.count-1) : status))
         else {
             const current=parent.Window.window?.activeFocusItem
             const index=current?.index ?? -1
-            const next=index+dx+dy*3
+            const next=index+dx+dy*pad.columns
             target=next<0 ? (prefixKey.visible ? prefixKey : status) :
-                next>=keys.count ? options[0] : keys.itemAt(next)
+                next>=keys.count ? buttons[0] : keys.itemAt(next)
         }
         if (target===status) view.contentY=0
         target.forceActiveFocus(Qt.TabFocusReason)
@@ -465,14 +787,14 @@ C.Popup {
             if (!event.isAutoRepeat) back()
         } else if (!opened || !host.active) return
         // A held direction must not move Dismiss to Join or cross audiences.
-        else if ((prompt || (choosing && status.activeFocus)) && event.isAutoRepeat) return
+        else if ((prompt || garden.incoming || (choosing && status.activeFocus)) && event.isAutoRepeat) return
         else if (key===Qt.Key_Down) move(0,1)
         else if (key===Qt.Key_Up) move(0,-1)
         else if (key===Qt.Key_Left) move(-1,0)
         else if (key===Qt.Key_Right) move(1,0)
         else if (event.isAutoRepeat) return
         else if (key===Qt.Key_Return || key===Qt.Key_Enter || key===Qt.Key_Select || key===Qt.Key_Space) {
-            const option=options.find(item=>item.activeFocus)
+            const option=visibleOptions().find(item=>item.activeFocus)
             if (prefixKey.activeFocus) choose(prefixKey)
             else if (option) choose(option)
             else if (status.activeFocus) {
@@ -482,6 +804,10 @@ C.Popup {
                 for (let i=0;i<keys.count;++i)
                     if (keys.itemAt(i).activeFocus) choose(keys.itemAt(i))
             }
+        } else if (garden.entering) {
+            if (key===Qt.Key_Backspace || key===Qt.Key_Delete) garden.edit("Delete")
+            else if ((key>=Qt.Key_0 && key<=Qt.Key_9) || (key>=Qt.Key_A && key<=Qt.Key_Z))
+                garden.edit(String.fromCharCode(key))
         } else if (editing) {
             let value=""
             if (key>=Qt.Key_0 && key<=Qt.Key_9) value=String(key-Qt.Key_0)
@@ -505,6 +831,7 @@ C.Popup {
     }
     component Choice: C.Button {
         id:button
+        readonly property color textInk:frost.ink
         horizontalPadding:6
         verticalPadding:10
         property int pressRevision:-1
@@ -535,7 +862,7 @@ C.Popup {
         Column {
             id:body
             width:view.width
-            spacing:10
+            spacing:garden.primary && garden.screen==="portraits" ? 6 : 10
             onPositioningComplete:Qt.callLater(panel.reveal)
             Column {
                 id:status
@@ -543,13 +870,13 @@ C.Popup {
                 width:body.width
                 spacing:8
                 Accessible.role:Accessible.StaticText
-                Accessible.name:title.text+" "+notice.text+" "+hint.text+" "+(panel.editing ? entry.text : code.text)
+                Accessible.name:title.text+" "+notice.text+" "+hint.text+" "+(panel.editing || garden.entering ? entry.text : code.text)
                 Line {
                     id:title
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
                     bottomPadding:6
-                    text:panel.calling ? "TV call" : panel.prompt ? (panel.reviewedSeat ? "Three-TV call" : "Incoming visit") :
+                    text:garden.primary ? garden.cardView.title : panel.calling ? "TV call" : panel.prompt ? (panel.reviewedSeat ? "Three-TV call" : "Incoming visit") :
                          panel.showingSetup ? (panel.showingGuide ? "Setup guide" : "Call setup") :
                          panel.choosing && panel.hasTrio ? (panel.trioSelected ? "Three-TV call" : "Private call") :
                          panel.choosing ? "Visit family" :
@@ -570,13 +897,13 @@ C.Popup {
                     id:notice
                     width:status.width
                     visible:!!text
-                    text:panel.menu ? panel.missed : ""
+                    text:panel.menu || (garden.primary && garden.screen==="home") ? panel.missed : ""
                 }
                 Line {
                     id:hint
                     width:status.width
                     color:panel.host.quietInk
-                    text:panel.calling ? "Opening the call window…" :
+                    text:garden.primary ? garden.cardView.hint : panel.calling ? "Opening the call window…" :
                          panel.prompt ? panel.invitationHint() :
                          panel.showingSetup ? panel.setupSummary() :
                          panel.choosing && panel.groupSeat===1 ? panel.warning ||
@@ -598,18 +925,20 @@ C.Popup {
                 Line {
                     id:entry
                     objectName:"visitLinkValue"
-                    visible:panel.editing && !preview.visible
+                    visible:(panel.editing || garden.entering) && !preview.visible
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle
-                    text:panel.address || "IP address and port"
+                    text:garden.entering ? garden.entry : panel.address || "IP address and port"
                 }
                 Line {
                     id:code
                     objectName:"visitLinkCode"
-                    visible:!!panel.digits
+                    visible:!!text
                     width:status.width
                     font.pixelSize:panel.host.sky.topicTitle*2
-                    text:panel.digits ? panel.digits.slice(0,4)+" "+panel.digits.slice(4) : ""
+                    fontSizeMode:Text.HorizontalFit
+                    minimumPixelSize:panel.host.sky.chatText
+                    text:garden.primary ? garden.cardView.code || "" : panel.digits ? panel.digits.slice(0,4)+" "+panel.digits.slice(4) : ""
                 }
             }
             Choice {
@@ -724,21 +1053,21 @@ C.Popup {
             }
             Grid {
                 id:pad
-                visible:panel.editing
+                visible:panel.editing || garden.entering
                 width:body.width
-                columns:3
+                columns:garden.entering && garden.screen==="name" ? (width>=350 ? 6 : width>=280 ? 5 : 3) : 3
                 spacing:6
                 Repeater {
                     id:keys
-                    model:["1","2","3","4","5","6","7","8","9",".","0",":","Delete","Clear","Connect"]
+                    model:garden.entering ? garden.keyLabels : ["1","2","3","4","5","6","7","8","9",".","0",":","Delete","Clear","Connect"]
                     delegate:Choice {
                         required property int index
                         required property string modelData
-                        width:(pad.width-pad.spacing*2)/3
-                        text:modelData
-                        objectName:index<12 ? "visitLinkKey"+(text==="." ? "Dot" : text===":" ? "Colon" : text)
+                        width:(pad.width-pad.spacing*(pad.columns-1))/pad.columns
+                        text:garden.entering && modelData==="Delete" ? "Del" : modelData
+                        objectName:garden.entering ? "visitLinkGardenKey"+modelData : index<12 ? "visitLinkKey"+(text==="." ? "Dot" : text===":" ? "Colon" : text)
                                             : "visitLink"+text
-                        Accessible.name:text==="." ? "Dot" : text===":" ? "Colon" : text
+                        Accessible.name:garden.entering ? modelData : text==="." ? "Dot" : text===":" ? "Colon" : text
                     }
                 }
             }
@@ -749,12 +1078,52 @@ C.Popup {
                 width:body.width
                 text:panel.link?.remembered ? "Connect and replace recent computer" : "Connect and remember for 30 minutes"
             }
+            Repeater {
+                id:choicesList
+                model:garden.choices
+                delegate:Choice {
+                    id:option
+                    required property var modelData
+                    readonly property var row:modelData
+                    readonly property string key:row[0]
+                    readonly property int avatar:typeof row[2]==="number" ? row[2] : -1
+                    objectName:"visitLinkGarden"+key
+                    text:row[1]
+                    width:body.width
+                    leftPadding:avatar>=0 ? 48 : horizontalPadding
+                    rightPadding:leftPadding
+                    Accessible.description:avatar>=0 ? garden.portraits[avatar] : ""
+                    Canvas {
+                        anchors.left:parent.left
+                        anchors.leftMargin:16+(panel.host.sky.topicTitle-width)/2
+                        anchors.verticalCenter:parent.verticalCenter
+                        visible:option.avatar>=0
+                        width:72; height:width
+                        scale:panel.host.sky.topicTitle/width
+                        readonly property color ink:option.textInk
+                        onAvailableChanged:if (available) requestPaint()
+                        onInkChanged:requestPaint()
+                        onPaint:{
+                            if (!visible) return
+                            const ctx=getContext("2d")
+                            ctx.reset()
+                            ctx.scale(3,3)
+                            ctx.path=garden.icons[option.avatar]
+                            ctx.strokeStyle=ink
+                            ctx.lineWidth=1.8
+                            ctx.lineCap="round"
+                            ctx.lineJoin="round"
+                            ctx.stroke()
+                        }
+                    }
+                }
+            }
             Choice {
                 id:cancel
                 objectName:"visitLinkCancel"
-                visible:!panel.prompt
+                visible:!panel.prompt && !garden.primary
                 width:body.width
-                text:panel.showingSetup ? "Back" : "Cancel"
+                text:panel.showingSetup || (garden.supported && garden.advanced && panel.offerSetup) ? "Back" : "Cancel"
             }
         }
     }

@@ -42,6 +42,25 @@ The 40 selected images are HTML/CSS design mockups using native Gyro artwork and
 
 ## Plasma ambience
 
+### Six times of day
+
+The first listening test is whether closing your eyes tells you the time while you can still recognize the same garden. Start with air in the canopy, an occasional close leaf and water somewhere well behind the listener. Preserve that distance and the slow underwater sway all day. A faint, sustained human hum lends the place a sense of life. Give each hour one thing to listen for, then leave plenty of room.
+
+| Light | What you hear | What changes in the hum |
+| --- | --- | --- |
+| Dawn · rose | A single bead of water drops from a leaf. A distant, unfamiliar bird answers much later. | One upper voice gradually emerges from Hush. Keep the sound soft even at its brightest. |
+| Daylight · green | A broad breeze moves through several layers of foliage. The stream comes into focus. | Let air carry most of the sound. Leave a thin trace of Afterglow underneath. |
+| Twilight · amber | The breeze settles. A far-off, glassy insect call hangs in the space it leaves. | Afterglow is warmest here. Let an upper vowel slowly open and recede. |
+| Evening · forest green | The canopy draws close. Soft, uneven rustles give a sense of shelter. | The vowels close to a low, gentle “mmm.” Keep the tone continuous. |
+| Night · blue | Very distant water and an occasional reply from somewhere high in the trees. | Thin the voices to a floating pair. Leave long stretches with no foreground event. |
+| Midnight · charcoal and pearl | Near stillness. You can just make out the air crossing the leaves. | Keep the quietest Hush audible. One faint high overtone catches the last color in Gyro’s rings. |
+
+**Mix and behavior.** Start from original [Afterglow](../../../../tools/ambience/choir.py), [Hush](../../../../tools/ambience/hush.py) and the [Midnight study](../../../../tools/ambience/midnight.py). Keep the mix continuous across midnight. Local time moves the balance over hours. Changing the light manually starts a gentle crossfade immediately from the current mix, including on rapid changes. Keep the same underlying voices running. No transition chimes or regularly repeating wildlife. Try gaps of several minutes between distinct calls.
+
+Weather has its own layer. During rain, pull back the stream and the wildlife so the soft patter on leaves becomes the focus. Wind follows the same gusts as the plants. Snow softens distant sounds. Let Gyro alone carry a pulse tied to its rings. Keep mono playback pleasant on a TV. Offer separate ambience, hum, weather and Gyro levels, including silence. Preserve mute and lower ambience behind dialogue, calls and media without sudden volume jumps.
+
+**First listening round.** Compare four uninterrupted minutes each of Midnight and Dawn at matched playback gain, followed by a continuous Midnight → Night → Evening → Dawn morning transition study. The green pass before sunrise should be brief and subtle. Try a second pass with only the weather changed. After those work, fill in Daylight and Twilight and make a complete day. Listen on TV speakers and headphones. Check for audible loop points, an intrusive beat, sharp sounds, fatigue over 30 minutes, muted restarts, and whether speech stays intelligible during a call. Keep these as listening studies until reviewed.
+
 Daniel picked the **choral pad** in Retrocausal Memories’ [Winter Ambient Music LIVESTREAM](https://www.youtube.com/watch?v=gUx-We2CTNI) for Crux Garden ambience. The stream changes. In Daniel’s 31-second December 18 clip, listen from 0:12 to 0:18. A high, wordless vowel emerges from the lower voices and dissolves back into them. The harmony barely shifts. Strong pitches recur near G2, B2, D3 and G3 (98, 124, 147 and 196 Hz), with a quieter A adding some tension. Use the pitches as listening cues.
 
 For an original Garden sound, let the lower voices hold while upper voices swell at different times. Keep the edges soft enough that it is hard to tell where a breath begins. Leave space for rain. Gyro’s rotation can have its own pulse while the Garden remains independent of it. The clip is reference material only.

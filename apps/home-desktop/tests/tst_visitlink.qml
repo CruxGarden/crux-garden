@@ -16,6 +16,9 @@ Item {
     Item { id:source; width:40; height:40 }
     QtObject {
         id:service
+        property var gardens:({})
+        property var actions:[]
+        function gardenAction(request) { actions=actions.concat([request]) }
         property string state:"idle"
         property string code:""
         property string prefix:""
@@ -170,6 +173,8 @@ Item {
         function init() {
             root.systemStill=true
             root.active=true
+            service.gardens=({})
+            service.actions=[]
             service.prefix=""
             service.state="idle"
             service.code=""
@@ -270,6 +275,303 @@ Item {
                 return top>=-1 && top+button.height<=view.height+1
             },500,name)
             verify(!button.contentItem.truncated)
+        }
+        function garden(state,fields={}) {
+            service.canCall=true
+            service.gardens=Object.assign({},service.gardens,{state},fields)
+        }
+        readonly property var family:({id:"local-identifier",name:"Grandma",avatar:2})
+        function saved(fields={}) {
+            garden("idle",Object.assign({enabled:true,available:true,relay:false,contacts:[family]},fields))
+        }
+        function pick(key) {
+            tryVerify(()=>!!item("Garden"+key)?.visible,500,key)
+            focusMenu("Garden"+key)
+            keyClick(Qt.Key_Select)
+        }
+        function test_gardenPair() {
+            saved({enabled:false})
+            show()
+            verify(!item("GardenSaved0"))
+            verify(!item("GardenSettings"))
+            verify(!item("Call").visible)
+            pick("Pair")
+            verify(item("Status").Accessible.name.includes("connect.crux.garden"))
+            compare(service.actions,[])
+            pick("Enable")
+            compare(service.actions,[{action:"enable"}])
+            saved({contacts:[]})
+            pick("Create")
+            compare(service.actions[1],{action:"create"})
+            garden("invite",{code:"91872340"})
+            compare(item("Code").text,"9187 2340")
+            garden("verify",{safety:"10452378"})
+            compare(item("Code").text,"1045 2378")
+            focused("Status")
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            compare(service.actions.length,2)
+            pick("Match")
+            pick("Name")
+            pick("Custom")
+            keyClick(Qt.Key_Down)
+            focused("GardenKeyA")
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Select)
+            compare(item("Value").text,"Ab")
+            pick("UseName")
+            compare(item("GardenName").text,"Ab")
+            pick("Portrait")
+            pick("Avatar7")
+            compare(item("GardenPortrait").avatar,7)
+            pick("Confirm")
+            compare(service.actions[2],{action:"confirm",name:"Ab",avatar:7,safety:"10452378"})
+            garden("confirming")
+            verify(item("Status").Accessible.name.includes("Waiting"))
+            saved({safety:""})
+            verify(!!item("GardenSaved0"))
+        }
+        function test_gardenEntering() {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=256; window.height=174
+                saved()
+                show()
+                pick("Pair")
+                pick("Enter")
+                keyClick(Qt.Key_Down)
+                focused("GardenKey1")
+                keyClick(Qt.Key_Select)
+                keyClick(Qt.Key_Right)
+                focused("GardenKey2")
+                for (let i=0;i<6;i++) keyClick(Qt.Key_Select)
+                verify(!item("GardenJoin"))
+                keyClick(Qt.Key_Down)
+                focused("GardenKey5")
+                keyClick(Qt.Key_Select)
+                compare(item("Value").text,"1222 2225")
+                pick("Join")
+                compare(service.actions,[{action:"join",code:"12222225"}])
+                garden("verify",{safety:"12345678"})
+                pick("Match")
+                focusMenu("GardenConfirm")
+                garden("verify",{safety:"98765432"})
+                focused("Status")
+                verify(!item("GardenConfirm"))
+                keyClick(Qt.Key_Select)
+                compare(service.actions.length,1)
+                keyClick(Qt.Key_Back)
+                compare(service.actions[1],{action:"cancel"})
+            } finally { window.width=w; window.height=h }
+        }
+        function test_gardenSettings() {
+            saved()
+            show()
+            pick("Settings")
+            pick("Availability")
+            compare(service.actions,[{action:"availability",value:false}])
+            saved({available:false})
+            pick("Availability")
+            pick("Allow")
+            compare(service.actions[1],{action:"availability",value:true})
+            saved()
+            pick("Relay")
+            verify(item("Status").Accessible.name.includes("encrypted"))
+            keyClick(Qt.Key_Back)
+            compare(service.actions.length,2)
+            pick("Relay")
+            pick("AllowRelay")
+            compare(service.actions[2],{action:"relay",value:true})
+            saved({relay:true})
+            pick("Relay")
+            compare(service.actions[3],{action:"relay",value:false})
+            saved()
+            pick("Disable")
+            pick("TurnOff")
+            compare(service.actions[4],{action:"disable"})
+            saved({enabled:false})
+            verify(!item("GardenSaved0"))
+            pick("Advanced")
+            verify(item("Call").visible && item("Computer").visible)
+            keyClick(Qt.Key_Back)
+            verify(!!item("GardenPair"))
+        }
+        function test_gardenContact() {
+            saved({online:false})
+            show()
+            verify(item("Status").Accessible.name.includes("Offline"))
+            saved({online:true})
+            pick("Saved0")
+            verify(item("Status").Accessible.name.includes(family.name))
+            pick("Call")
+            compare(service.actions,[{action:"call",id:family.id}])
+            garden("calling",{contactId:family.id})
+            keyClick(Qt.Key_Back)
+            compare(service.actions[1],{action:"cancel"})
+            saved()
+            pick("Saved0")
+            pick("Forget")
+            pick("Keep")
+            compare(service.actions.length,2)
+            pick("Forget")
+            pick("Remove")
+            compare(service.actions[2],{action:"forget",id:family.id})
+            saved({contacts:[]})
+            verify(!!item("GardenPair"))
+            verify(!item("GardenRemove"))
+        }
+        function incoming(nonce="once") {
+            garden("incoming",{contactId:family.id,inviteId:nonce})
+        }
+        function test_gardenRing() {
+            saved()
+            incoming()
+            wait(10)
+            verify(!panel.visible)
+            panel.allowPrompt=true
+            tryCompare(panel,"opened",true)
+            focused("GardenDecline")
+            compare(service.rings,1)
+            verify(item("Status").Accessible.name.includes(family.name))
+            verify(!item("Status").Accessible.name.includes(family.id))
+            panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+            focused("GardenDecline")
+            pick("Answer")
+            compare(service.actions,[{action:"answer",id:family.id,inviteId:"once"}])
+            incoming()
+            wait(10)
+            compare(service.rings,1)
+            garden("starting")
+            garden("active")
+            service.tvCalling=true
+            root.active=false
+            verify(panel.visible)
+            compare(service.actions.length,1)
+            compare(service.cancels,0)
+        }
+        function test_gardenInMenu() {
+            saved()
+            show()
+            focusMenu("GardenSaved0")
+            incoming()
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            focusMenu("GardenAnswer")
+            incoming("second")
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            keyClick(Qt.Key_Back)
+            compare(service.actions,[{action:"decline",id:family.id,inviteId:"second"}])
+            saved()
+            verify(panel.visible)
+            verify(!!item("GardenSaved0"))
+        }
+        function test_gardenBusyUnknown() {
+            saved()
+            panel.allowPrompt=true
+            garden("incoming",{contactId:"unknown",inviteId:"unexpected"})
+            wait(10)
+            verify(!panel.visible)
+            root.active=false
+            incoming()
+            wait(10)
+            verify(!panel.visible)
+            root.active=true
+            tryCompare(panel,"opened",true)
+            focused("GardenDecline")
+            saved()
+            tryCompare(panel,"visible",false)
+            compare(service.actions,[])
+        }
+        function test_gardenGlobalBack() {
+            saved()
+            show()
+            pick("Saved0")
+            pick("Call")
+            panel.close()
+            tryCompare(panel,"visible",false)
+            compare(service.actions,[{action:"call",id:family.id},{action:"cancel"}])
+            saved()
+            show()
+            pick("Pair")
+            pick("Create")
+            garden("invite",{code:"12345678"})
+            panel.close()
+            tryCompare(panel,"visible",false)
+            compare(service.actions.slice(2),[{action:"create"},{action:"cancel"}])
+        }
+        function test_gardenHeldApproval() {
+            saved()
+            panel.allowPrompt=true
+            incoming("first")
+            tryCompare(panel,"opened",true)
+            focused("GardenDecline")
+            const button=item("GardenAnswer")
+            const point=button.mapToItem(root,button.width/2,button.height/2)
+            mousePress(root,point.x,point.y)
+            verify(button.down)
+            incoming("new")
+            mouseRelease(root,point.x,point.y)
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            compare(service.actions,[])
+            pick("Answer")
+            compare(service.actions,[{action:"answer",id:family.id,inviteId:"new"}])
+        }
+        function test_gardenHiddenProfile() {
+            saved({enabled:false,available:false,relay:true})
+            show()
+            pick("Pair")
+            const hint=item("Status").Accessible.name
+            verify(hint.includes("Incoming calls are off"))
+            verify(hint.includes("saved relay"))
+            pick("Enable")
+            saved()
+            verify(!!item("GardenSaved0"))
+            garden("error",{enabled:false,message:"PRIVATE INFORMATION"})
+            verify(!item("Status").Accessible.name.includes("PRIVATE"))
+            verify(!item("GardenSaved0"))
+            pick("Advanced")
+            verify(item("Call").visible)
+            keyClick(Qt.Key_Back)
+            keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+        }
+        function test_gardenInterruptions() {
+            saved()
+            show()
+            pick("Advanced")
+            panel.allowPrompt=true
+            incoming()
+            wait(10)
+            verify(item("Call").visible)
+            compare(service.rings,0)
+            keyClick(Qt.Key_Back)
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            focusMenu("GardenAnswer")
+            root.active=false
+            tryCompare(panel,"visible",false)
+            compare(service.actions,[{action:"decline",id:family.id,inviteId:"once"}])
+            root.active=true
+            wait(10)
+            verify(!panel.visible)
+            compare(service.rings,1)
+        }
+        function test_gardenPairFailure() {
+            saved()
+            show()
+            pick("Pair")
+            pick("Enter")
+            enter("00001234")
+            pick("Join")
+            compare(service.actions,[{action:"join",code:"00001234"}])
+            garden("joining")
+            garden("error",{message:"That code expired. Get a new one."})
+            verify(item("Status").Accessible.name.includes("expired"))
+            pick("Cancel")
+            compare(service.actions[1],{action:"cancel"})
+            saved()
+            pick("Pair")
+            pick("Enter")
+            verify(!item("Value").text.includes("1234"))
+            verify(!item("GardenJoin"))
         }
         function openSetup() {
             service.canCall=true

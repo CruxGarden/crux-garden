@@ -1,0 +1,270 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { randomBytes } = require('node:crypto');
+const { tvConnectServer } = require('./tv-connect-server.cjs');
+const {
+  tvGardens,
+} = require('../../apps/home-desktop/garden-view/tv-gardens.cjs');
+
+async function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'home-tv-pair-')));
+  const grants = join(root, 'grants');
+  fs.mkdirSync(grants, { mode: 0o700 });
+  const server = tvConnectServer({
+    key: randomBytes(32),
+    relay: { address: 'turns:connect.crux.garden:5349', grants },
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = 'http://127.0.0.1:' + server.address().port;
+  const requests = [];
+  const running = new Set();
+  async function send(body) {
+    requests.push(body);
+    const res = await fetch(url + '/v1/tv', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'content-type': 'application/json' },
+    });
+    if (!res.ok)
+      throw Object.assign(new Error('fixture request'), { status: res.status });
+    return res.json();
+  }
+  async function settle() {
+    await Promise.allSettled([...running]);
+  }
+  const clients = [];
+  t.after(async () => {
+    clients.forEach((c) => c.close());
+    await settle();
+    server.closeAllConnections();
+    server.close();
+    fs.rmSync(root, { force: true, recursive: true });
+  });
+  function client(id) {
+    const home = join(root, id);
+    if (!fs.existsSync(home)) fs.mkdirSync(home, { mode: 0o700 });
+    let task;
+    const endpoint = {
+      home,
+      views: [],
+      launches: [],
+      get view() {
+        return this.views.at(-1);
+      },
+      async act(action, fields = {}) {
+        await instance.action({ action, ...fields });
+      },
+      async step() {
+        assert.ok(task, 'No scheduled action in ' + this.view.state);
+        const f = task;
+        task = null;
+        await f();
+      },
+      close() {
+        instance.close();
+      },
+      request: send,
+    };
+    function post(body) {
+      const r = endpoint.request(body);
+      running.add(r);
+      r.then(
+        () => running.delete(r),
+        () => running.delete(r),
+      );
+      return r;
+    }
+    const instance = tvGardens(
+      home,
+      id.repeat(64),
+      (p) => {
+        if (p.view) {
+          assert.doesNotMatch(
+            JSON.stringify(p.view),
+            /ticket|secret|signingKey|peerKey|credential|token/,
+          );
+          endpoint.views.push(p.view);
+        } else endpoint.launches.push(p.launch);
+      },
+      post,
+      Date.now,
+      (f) => {
+        task = f;
+      },
+    );
+    instance.action({ action: 'init' });
+    clients.push(endpoint);
+    return endpoint;
+  }
+  const a = client('a'),
+    b = client('b');
+  async function pair() {
+    for (const tv of [a, b]) await tv.act('enable');
+    await a.act('create');
+    assert.equal(a.view.state, 'invite');
+    await b.act('join', { code: a.view.code });
+    await a.step();
+    await b.step();
+    assert.equal(a.view.state, 'verify');
+    const safety = a.view.safety;
+    assert.match(safety, /^\d{8}$/);
+    assert.equal(b.view.safety, safety);
+    await a.act('confirm', { name: 'River House', avatar: 1, safety: 'stale' });
+    assert.equal(a.view.state, 'verify');
+    await a.act('confirm', { name: 'River House', avatar: 1, safety });
+    await a.step();
+    assert.equal(a.view.state, 'confirming');
+    assert.equal(a.view.contacts.length, 0);
+    await b.act('confirm', { name: 'Lake House', avatar: 5, safety });
+    await a.step();
+    await b.step();
+    assert.equal(a.view.contacts[0].name, 'River House');
+    assert.equal(b.view.contacts[0].name, 'Lake House');
+    assert.doesNotMatch(
+      JSON.stringify(requests),
+      /River House|Lake House|signingKey|avatar/,
+    );
+  }
+  return { a, b, client, pair, requests, send, settle, grants };
+}
+
+for (const mode of ['direct', 'one relay opt-in', 'two relay opt-ins'])
+  test(
+    'remote-only TV pairing, restart, answer and hangup | ' + mode,
+    async (t) => {
+      const { a, b, client, pair, requests, grants, settle } = await fixture(t);
+      assert.equal(requests.length, 0);
+      await pair();
+      b.close();
+      const guest = client('b');
+      assert.equal(guest.view.contacts[0].avatar, 5);
+      if (mode !== 'direct') await a.act('relay', { value: true });
+      if (mode === 'two relay opt-ins')
+        await guest.act('relay', { value: true });
+      await a.act('call', { id: a.view.contacts[0].id });
+      assert.equal(a.view.state, 'calling');
+      await guest.step();
+      assert.equal(guest.view.state, 'incoming');
+      const id = guest.view.contactId,
+        inviteId = guest.view.inviteId;
+      await guest.act('answer', { id, inviteId: 'old' });
+      assert.equal(guest.view.state, 'incoming');
+      assert.equal(guest.launches.length, 0);
+      await guest.act('answer', { id, inviteId });
+      await a.step();
+      const host = a.launches[0],
+        other = guest.launches[0];
+      assert.ok(host.host && !other.host);
+      assert.equal(host.profile.token, other.profile.token);
+      assert.notEqual(host.profile.signingKey, other.profile.signingKey);
+      assert.equal(
+        host.profile.peerKey,
+        requests.find((r) => r.action === 'join').key,
+      );
+      if (mode === 'two relay opt-ins') {
+        assert.notEqual(host.profile.pass.user, other.profile.pass.user);
+        assert.equal(fs.readdirSync(grants).length, 2);
+      } else {
+        assert.ok(!other.profile.pass && !host.profile.pass);
+        assert.equal(fs.readdirSync(grants).length, 0);
+      }
+      await guest.act('finished', { ok: true });
+      await a.act('finished', { ok: true });
+      await settle();
+      assert.equal(fs.readdirSync(grants).length, 0);
+      assert.equal(a.view.state, 'idle');
+      await guest.act('forget', { id });
+      guest.close();
+      assert.equal(client('b').view.contacts.length, 0);
+    },
+  );
+
+test('reject forged and repeated rings, stale answers, withdrawn calls and late poll results', async (t) => {
+  const { a, b, client, pair, send, settle } = await fixture(t);
+  await pair();
+  let saved;
+  b.request = async (body) => {
+    const result = await send(body);
+    if (body.action !== 'poll') return result;
+    saved = result;
+    return { ...result, relay: !result.relay };
+  };
+  await a.act('call', { id: a.view.contacts[0].id });
+  await b.step();
+  assert.equal(b.view.state, 'idle');
+  b.request = send;
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  const args = { id: b.view.contactId, inviteId: b.view.inviteId };
+  await b.act('decline', args);
+  await settle();
+  await a.step();
+  assert.equal(a.view.state, 'error');
+  await a.act('cancel');
+  b.close();
+  const c = client('b');
+  c.request = async () => saved;
+  await c.step();
+  assert.equal(c.view.state, 'idle');
+  c.request = send;
+  await a.act('call', { id: a.view.contacts[0].id });
+  await c.step();
+  assert.equal(c.view.state, 'incoming');
+  await c.act('answer', args);
+  assert.equal(c.view.state, 'incoming');
+  await a.act('cancel');
+  await settle();
+  await c.step();
+  assert.equal(c.view.state, 'idle');
+  let complete;
+  c.request = () =>
+    new Promise((resolve) => {
+      complete = resolve;
+    });
+  const before = c.step();
+  await c.act('disable');
+  complete(saved);
+  await before;
+  assert.equal(c.view.enabled, false);
+  assert.equal(c.view.contacts.length, 0);
+  assert.equal(c.launches.length, 0);
+});
+test('abandoned code, offline recovery, private storage and do not disturb', async (t) => {
+  const { a, b, client, send, requests, pair, settle } = await fixture(t);
+  await a.act('enable');
+  await a.act('create');
+  const code = a.view.code;
+  await a.act('cancel');
+  await settle();
+  await b.act('enable');
+  await b.act('join', { code });
+  assert.equal(b.view.state, 'error');
+  await b.act('cancel');
+  await pair();
+  b.request = async () => {
+    throw Error('offline');
+  };
+  await b.step();
+  assert.equal(b.view.online, false);
+  b.request = send;
+  await b.step();
+  assert.equal(b.view.online, true);
+  await b.act('availability', { value: false });
+  b.close();
+  const count = requests.length;
+  const silent = client('b');
+  assert.equal(silent.view.available, false);
+  assert.equal(requests.length, count);
+  const path = join(b.home, '.crux-tv-gardens');
+  assert.equal(fs.statSync(path).mode & 0o077, 0);
+  fs.chmodSync(path, 0o644);
+  const unsafe = client('b');
+  assert.equal(unsafe.view.state, 'error');
+  await unsafe.act('enable');
+  assert.equal(unsafe.view.enabled, false);
+  assert.equal(requests.length, count);
+});

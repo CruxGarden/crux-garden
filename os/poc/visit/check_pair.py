@@ -1,4 +1,6 @@
-"""Offscreen simulated TVs. Run check_pair.py [--group|--group-relay [--ring] [--trio] [--retry]] /path/to/check-tv-pair /path/to/tv-call."""
+"""Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact direct|preferred|fallback|one-pass|blocked|wrong-key.
+"""
 import contextlib
 import hashlib
 import json
@@ -14,12 +16,14 @@ import time
 
 
 class TV:
-    def __init__(self, binary, assets, *, group=None):
+    def __init__(self, binary, assets, *, group=None, pipe=None):
+        self.intermediate = False
         self.state = {}
         self.review = False
         self.approvals = 0
         self.proc = subprocess.Popen(
             [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            pass_fds=(pipe,) if pipe is not None else (),
             env=dict(os.environ, **(group or {}), QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
                      QT_FORCE_STDERR_LOGGING='1', QT_LOGGING_RULES='*.info=true'))
         threading.Thread(target=self.read, daemon=True).start()
@@ -28,8 +32,13 @@ class TV:
         for line in self.proc.stderr:
             if 'PAIR-STATE ' in line:
                 self.state = json.loads(line.split('PAIR-STATE ', 1)[1])
+                if self.state.get('numbers') or any(label in self.state['buttons'] for label in
+                        ['Host a visit', 'Another home', 'Continue visit', 'Accept', 'Numbers match']):
+                    self.intermediate = True
             elif line.strip() == 'Review':
                 self.review = True
+            elif 'Visit decision deny' in line:
+                self.review = False
             elif 'Visit decision allow' in line:
                 self.approvals += 1
                 self.review = False
@@ -44,8 +53,8 @@ class TV:
         self.proc.stdin.write(key)
         self.proc.stdin.flush()
 
-    def wait(self, condition, operation):
-        deadline = time.monotonic() + 35
+    def wait(self, condition, operation, timeout=35):
+        deadline = time.monotonic() + timeout
         while not condition(self.state):
             if self.proc.poll() is not None or time.monotonic() >= deadline:
                 raise RuntimeError(f'TV stopped or timed out during {operation}')
@@ -128,12 +137,80 @@ def run(a, b):
     b.back()
 
 
-def group_passes(cleanup):
-    # Private fixtures only. Give each TV a separate short-lived grant
-    # from the same generator used by the family relay CLI.
+def run_contact(binary, assets, cleanup, mode):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
     grants.mkdir(mode=0o700)
+    broker = cleanup.enter_context(subprocess.Popen([
+        'node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode
+    ], stdout=subprocess.PIPE, text=True))
+    cleanup.callback(broker.terminate)
+    launch = json.loads(broker.stdout.readline())
+    relay = start_relay(cleanup, grants) if mode != 'direct' else None
+    tvs = []
+    for call in launch['calls']:
+        profile = call['profile']
+        if mode in ('one-pass', 'blocked') and not call['host']:
+            del profile['pass']
+        if mode == 'wrong-key':
+            profile['peerKey'] = '1' * 64
+        reader, writer = os.pipe()
+        with os.fdopen(reader, 'rb'), os.fdopen(writer, 'wb') as stream:
+            stream.write(json.dumps(profile).encode() + b'\n')
+            stream.close()
+            group = dict(CG_TV_TEST_CONTACT_FD=str(reader), CG_TV_TEST_GROUP_PORT=str(launch['port']))
+            if call['host']:
+                group['CG_TV_TEST_CALLER'] = '1'
+            if relay:
+                group['CG_TV_TEST_RELAY_ADDRESS'] = relay
+            tvs.append(cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group, pipe=reader))))
+    if mode in ('wrong-key', 'blocked'):
+        for tv in tvs:
+            tv.wait(lambda d: 'Couldn’t connect' in d.get('text', ''), 'failed saved connection', timeout=50)
+            if tv.intermediate or tv.approvals or tv.state['captures'] or tv.state['forwards']:
+                raise RuntimeError('Rejected saved call reached an alternate route or media')
+        return
+    for tv in tvs:
+        tv.wait(lambda d: 'Call connected' in d.get('text', ''), 'verified contact connection')
+        if (tv.intermediate or tv.approvals or tv.review or tv.state['captures'] or tv.state['live']
+                or tv.state['forwards'] != int(mode == 'fallback')
+                or tv.state['peerCount'] != 1 + int(mode == 'fallback')
+                or 'Unmute' not in tv.state['buttons'] or 'Start video' not in tv.state['buttons']):
+            raise RuntimeError('Saved call did not join muted on its approved route')
+    a, b = tvs
+    a.press('Unmute')
+    a.wait(lambda _: a.review, 'native mic review')
+    a.key('n')
+    a.wait(lambda d: not a.review and 'Microphone off.' in d['text'], 'declining the mic')
+    if a.approvals or a.state['live'] or b.state['live']:
+        raise RuntimeError('A denied microphone started capture')
+    a.press('Unmute')
+    a.approve()
+    a.wait(lambda d: 'Mute' in d['buttons'], 'microphone on')
+    b.wait(lambda d: 'Their microphone is on' in d['text'], 'remote microphone status')
+    if b.review or b.approvals or b.state['captures']:
+        raise RuntimeError('Peer started a local device')
+    a.press('Start video')
+    a.approve()
+    a.wait(lambda d: 'Stop video' in d['buttons'], 'camera on')
+    b.wait(lambda d: d['video'], 'remote video')
+    b.press('Start video')
+    b.approve()
+    a.wait(lambda d: d['video'], 'camera without microphone')
+    if a.approvals != 2 or a.state['live'] != 2 or b.approvals != 1 or b.state['live'] != 1:
+        raise RuntimeError('Wrong number of media approvals')
+    a.press('Mute')
+    a.wait(lambda d: d['live'] == 1, 'mute releases microphone')
+    a.press('Stop video')
+    a.wait(lambda d: d['live'] == 0, 'camera released')
+    b.press('End call')
+    if b.proc.wait(timeout=5):
+        raise RuntimeError('End call did not exit')
+    a.wait(lambda d: 'Return Home' in d['buttons'] and d['live'] == 0, 'contact disconnected')
+    a.back()
+
+
+def start_relay(cleanup, grants):
     server = cleanup.enter_context(subprocess.Popen([
         os.environ['CG_TV_RELAY_BIN'], '--listen', '127.0.0.1:0', '--grants', str(grants)
     ], stdout=subprocess.PIPE, text=True))
@@ -141,7 +218,14 @@ def group_passes(cleanup):
     address = server.stdout.readline().strip()
     if not re.fullmatch(r'ready 127\.0\.0\.1:[0-9]+', address):
         raise RuntimeError('Expected a disposable loopback relay')
-    relay = 'turn:' + address.split()[1] + '?transport=tcp'
+    return 'turn:' + address.split()[1] + '?transport=tcp'
+
+
+def group_passes(cleanup):
+    folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
+    grants = folder / 'grants'
+    grants.mkdir(mode=0o700)
+    relay = start_relay(cleanup, grants)
     command = Path(__file__).resolve().parents[3] / 'tools/home-runtime/family-pass.cjs'
     result = []
     for index in range(3):
@@ -308,6 +392,12 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
 
 
 if __name__ == '__main__':
+    contact = None
+    if sys.argv[1:2] == ['--contact']:
+        contact = sys.argv[2]
+        if contact not in ('direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked'):
+            sys.exit('Expected direct, preferred, fallback, wrong-key, blocked or one-pass')
+        del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
     if group_test:
@@ -329,7 +419,13 @@ if __name__ == '__main__':
         for name in ('visit.html', 'visit.css', 'face.ttf'):
             shutil.copyfile(original / name, assets / name)
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
+        if contact in ('fallback', 'blocked'):
+            probe = b'window.blockDirect = true;\n' + probe
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
+        if contact:
+            run_contact(binary, assets, cleanup, contact)
+            print('PASS: paired TV contact', contact)
+            sys.exit(0)
         if group_test:
             run_group(binary, assets, cleanup, use_relay, ring, trio, retry)
             if retry:

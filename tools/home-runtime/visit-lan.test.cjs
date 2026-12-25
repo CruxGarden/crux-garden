@@ -23,6 +23,7 @@ async function sharedTV(t) {
   const root = fs.mkdtempSync(join(tmpdir(), 'tv-controller-'));
   const dir = join(root, '.local', 'share', 'Crux Garden Home', 'Home-v1');
   fs.mkdirSync(dir, { recursive: true });
+  const gardens = [];
   const status = [],
     remote = [];
   const tv = await startHome(runtime, dir, {
@@ -31,12 +32,14 @@ async function sharedTV(t) {
     loopbackPairing: true,
     offerDisplay: (p) => remote.push(p),
     offerLink: (p) => status.push(p),
+    offerGardens: (p) => gardens.push(p),
   });
   t.after(async () => {
     await tv.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
   return {
+    gardens,
     status,
     remote,
     tv,
@@ -103,6 +106,7 @@ async function fixture(t, action = 'start') {
     fs.rmSync(dir, { recursive: true, force: true });
   });
   assert.equal(personal.visitLink, undefined);
+  assert.equal(personal.tvGardens, undefined);
   const url = new URL(personal.url);
   const screen = await sharedTV(t);
   const id = nonce();
@@ -1335,3 +1339,17 @@ if (require.main === module) {
   });
 }
 module.exports = { sharedTV };
+
+test('only the installed TV owner pipe can enable saved TV calls', async (t) => {
+  const { tv, gardens } = await sharedTV(t);
+  assert.deepEqual(gardens, []);
+  tv.tvGardens({ action: 'init' });
+  assert.equal(gardens.at(-1).view.enabled, false);
+  await tv.tvGardens({ action: 'enable' });
+  assert.equal(gardens.at(-1).view.enabled, true);
+  await tv.tvGardens({ action: 'availability', value: false });
+  assert.equal(gardens.at(-1).view.available, false);
+  await tv.tvGardens({ action: 'disable' });
+  assert.equal(gardens.at(-1).view.enabled, false);
+  assert.ok(gardens.every((packet) => !packet.launch));
+});

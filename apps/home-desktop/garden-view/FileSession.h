@@ -222,6 +222,11 @@ public:
         screen.permitTV=[this] {
             return visitTV() && !display.available() && child.state()==QProcess::Running;
         };
+        screen.postGardens=[this](const QJsonObject &request) {
+            if (!visitTV() || child.state()!=QProcess::Running) return false;
+            const auto line=QJsonDocument(QJsonObject{{"tvGardens",request}}).toJson(QJsonDocument::Compact)+'\n';
+            return line.size()<=1024 && child.write(line)==line.size();
+        };
         screen.post=[this](const QJsonObject &packet) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;
             if ((packet.value("action")=="voice" || packet.value("action")=="camera") && child.bytesToWrite()>9600) return false;
@@ -243,6 +248,11 @@ public:
                 const auto end = buffer.indexOf('\n');
                 const auto reply = QJsonDocument::fromJson(buffer.left(end));
                 buffer.remove(0,end+1);
+                if (reply.object().contains("tvGardens")) {
+                    if (visitTV() && reply.object().size()==1)
+                        screen.receiveGardens(reply.object().value("tvGardens").toObject());
+                    continue;
+                }
                 if (reply.object().contains("visitLink")) {
                     if (visitTV() && reply.object().size()==1) {
                         screen.receive(reply.object().value("visitLink").toObject(),display.available(),display.stage());
@@ -324,6 +334,7 @@ public:
                     const QUrl url(reply.object()["web"].toString());
                     if (url.scheme()=="http" && url.host()=="127.0.0.1" && url.port()>0) {
                         browserUrl=url;
+                        if (visitTV() && TvCall::installed()) screen.postGardens({{"action","init"}});
                         emit browserChanged();
                     }
                     continue;

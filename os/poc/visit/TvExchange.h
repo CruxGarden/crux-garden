@@ -34,6 +34,12 @@ class TvExchange final : private QTcpServer {
                  FamilyConnecting, FamilyAnswering, GroupRinging };
     const bool trio;
     TvMeeting meeting;
+    // A contact helper has one fixed role and one possible second ICE
+    // attempt. Never let web input select a different contact or route.
+    enum class Contact { Off, Opening, Direct, Sent, Fallback, Relay, Closed };
+    Contact contact = Contact::Off;
+    bool caller = false;
+    QJsonObject approvedRoute;
     QJsonObject authorizedAnswer;
     bool discovery = false;
     bool relayOnly = false;
@@ -132,6 +138,7 @@ class TvExchange final : private QTcpServer {
     void reset() {
         if (state == GroupRinging && trio) missedGroupRing = true;
         state = Idle;
+        if (contact != Contact::Off) contact = Contact::Closed;
         meeting.cancel();
         authorizedAnswer = {};
         discovery = false;
@@ -292,9 +299,16 @@ class TvExchange final : private QTcpServer {
     }
     void finishFamily(QJsonObject result = {}) {
         if (meeting.verifiedPair()) result.insert("verifiedPair", true);
+        if (contact == Contact::Sent && !relayOnly && meeting.canForward())
+            result.insert("allowRelay", true);
         finish(200, result);
     }
     void completeFamily() {
+        if (contact == Contact::Sent && !relayOnly && meeting.canForward()) {
+            contact = Contact::Fallback;
+            state = Idle;
+            return arm(30000);
+        }
         if (!meeting.inGroup()) return reset();
         timer.stop();
         state = Idle;
@@ -315,7 +329,7 @@ class TvExchange final : private QTcpServer {
         awaitReply(s);
         arm(85000);
         meeting.start(host, offer, [this, host](std::optional<QByteArray> result) {
-            if (expired() || !result || (meeting.inGroup() && !meeting.verifiedPair()) ||
+            if (expired() || !result || ((meeting.inGroup() || contact != Contact::Off) && !meeting.verifiedPair()) ||
                 !validCode(*result, host ? "answer" : "offer", {}))
                 return reset();
             finishFamily({{"code", QString::fromLatin1(*result)}});
@@ -324,6 +338,37 @@ class TvExchange final : private QTcpServer {
             arm(40000);
         });
     }
+    void contactRequest(QTcpSocket *s, const QJsonObject &data, const QString &action) {
+        if (state != Idle) return respond(s, 409);
+        if (action == "options" && data.size() == 1 && contact == Contact::Opening) {
+            const auto options = meeting.options();
+            if (!options.value("paired").toBool()) return respond(s, 403);
+            contact = Contact::Direct;
+            approvedRoute = {{"family", options.value("family")}, {"discovery", options.value("discovery")}};
+            return respond(s, 200, {{"contact", caller ? "host" : "guest"}, {"paired", true},
+                                    {"discovery", options.value("discovery")}});
+        }
+        if (action == "contact-relay" && data.size() == 1 && contact == Contact::Fallback &&
+            !expired() && meeting.canForward()) {
+            meeting.cancel();
+            const auto options = meeting.options();
+            const auto address = options.value("relay").toString();
+            if (address.isEmpty()) return respond(s, 403);
+            contact = Contact::Relay;
+            approvedRoute = {{"family", options.value("family")}, {"relay", address}};
+            return respond(s, 200, {{"relay", address}});
+        }
+        if (action != "contact-start" || (contact != Contact::Direct && contact != Contact::Relay) ||
+            data.size() != (caller ? 2 : 1) || (caller && !data.value("code").isString()))
+            return respond(s, 403);
+        contact = Contact::Sent;
+        expiry = QDeadlineTimer(90000);
+        until = QDateTime::currentMSecsSinceEpoch() + 90000;
+        auto fields = approvedRoute;
+        fields.insert("action", action);
+        if (caller) fields.insert("code", data.value("code"));
+        familyRequest(s, fields, caller, false);
+    }
     void request(QTcpSocket *s, const QJsonObject &data) {
         const auto action = data.value("action").toString();
         if (state != Idle && expired()) reset();
@@ -331,6 +376,8 @@ class TvExchange final : private QTcpServer {
             reset();
             return respond(s, 200);
         }
+        if (contact != Contact::Off && !(action == "family-reply" && !caller && contact == Contact::Sent))
+            return contactRequest(s, data, action);
         if (trio && action != "options" && action != "group-ring" && action != "group-host" &&
             action != "group-join" && action != "group-reply") return respond(s, 403);
         if (action == "poll" && data.size() == 1) {
@@ -361,7 +408,7 @@ class TvExchange final : private QTcpServer {
             arm(15000);
             meeting.answer(answer, [this](std::optional<QByteArray> result) {
                 if (!result || !result->isEmpty() || expired() ||
-                    (meeting.inGroup() && !meeting.verifiedPair())) return reset();
+                    ((meeting.inGroup() || contact != Contact::Off) && !meeting.verifiedPair())) return reset();
                 finishFamily();
                 completeFamily();
             });
@@ -464,7 +511,17 @@ public:
     // GroupRinging state before reset, so a live call cannot request review.
     bool canReviewAgain() const { return missedGroupRing && state == Idle; }
     bool readyToShow() const { return meeting.readyToShow(); }
-    QJsonObject relayGrant(const QString &address) const { return meeting.relayGrant(address); }
+    bool useContact(const QJsonObject &config, bool host) {
+        if (trio || contact != Contact::Off || !meeting.useContact(config)) return false;
+        contact = Contact::Opening;
+        caller = host;
+        return true;
+    }
+    bool isContact() const { return contact != Contact::Off; }
+    QJsonObject relayGrant(const QString &address) const {
+        if (isContact() && contact != Contact::Relay) return {};
+        return meeting.relayGrant(address);
+    }
     // Only the native helper can authorize an answer on the selected route.
     // The browser receives a single hint, never the underlying grant.
     bool authorizeAnswer(const QString &host, const QString &relay = {}, const QString &discovery = {},

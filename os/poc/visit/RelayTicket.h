@@ -17,7 +17,8 @@ public:
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
         // Exercise the WebEngine dialog boundary without reading any device data.
         QJsonObject pass{{"address", "turns:relay.example:5349"}, {"fixture", true}};
-        if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_PORT")) {
+        if (exchange.isContact()) pass = exchange.relayGrant(address);
+        else if (qEnvironmentVariableIsSet("CG_TV_TEST_GROUP_PORT")) {
             static const QRegularExpression local(R"(^turn:127\.0\.0\.1:[1-9][0-9]{0,4}\?transport=tcp$)");
             if (!local.match(address).hasMatch()) return {};
             pass = QJsonDocument::fromJson(qgetenv("CG_TV_TEST_GROUP_PASS")).object();

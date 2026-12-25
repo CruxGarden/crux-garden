@@ -8,11 +8,12 @@
 // Parse before Qt can consume command-line options. Only a family already
 // provisioned on this TV can be selected, never a user-supplied endpoint.
 struct TvEntry {
-    enum Mode { Invalid, Visit, FamilyName, SetupStatus, Listen, ListenRelay, ListenLookup,
+    enum Mode { Invalid, Visit, ContactHost, ContactGuest, FamilyName, SetupStatus, Listen, ListenRelay, ListenLookup,
                 AnswerDirect, AnswerRelay, AnswerLookup } mode = Invalid;
     QString family, relay, discovery, groupTag;
     bool trio = false;
 
+    bool contact() const { return mode == ContactHost || mode == ContactGuest; }
     bool listening() const { return mode == Listen || mode == ListenRelay || mode == ListenLookup; }
     bool answering() const { return mode == AnswerDirect || mode == AnswerRelay || mode == AnswerLookup; }
 
@@ -59,6 +60,8 @@ struct TvEntry {
 private:
     static TvEntry parsePrimary(int argc, char **argv) {
         if (argc == 1) return {Visit, {}, {}, {}, {}};
+        if (argc == 2 && QByteArrayView(argv[1]) == "--contact-host") return {ContactHost, {}, {}, {}, {}};
+        if (argc == 2 && QByteArrayView(argv[1]) == "--contact-guest") return {ContactGuest, {}, {}, {}, {}};
         if (argc == 2 && QByteArrayView(argv[1]) == "--setup-status") return {SetupStatus, {}, {}, {}, {}};
         if (argc == 2 && QByteArrayView(argv[1]) == "--family-name") return {FamilyName, {}, {}, {}, {}};
         if (argc < 3 || argc > 5 || !*argv[2] || QByteArrayView(argv[2]).size() > 259) return {};

@@ -48,6 +48,14 @@ static TvEntry parse(QList<QByteArray> args) {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     Meeting meeting;
+    const auto caller = parse({"tv","--contact-host"});
+    const auto guest = parse({"tv","--contact-guest"});
+    if (!caller.contact() || caller.mode != TvEntry::ContactHost || !guest.contact() ||
+        guest.mode != TvEntry::ContactGuest || guest.listening() || guest.answering() ||
+        parse({"tv","--trio","--contact-host"}).mode != TvEntry::Invalid ||
+        parse({"tv","--contact-guest","secret"}).mode != TvEntry::Invalid ||
+        parse({"tv","--contact-host","--family-name"}).mode != TvEntry::Invalid)
+        qFatal("Contact helper accepted unexpected arguments");
     const auto status = parse({"tv", "--setup-status"});
     if (status.mode != TvEntry::SetupStatus || status.trio || status.listening() || status.answering() ||
         parse({"tv", "--trio", "--setup-status"}).mode != TvEntry::Invalid ||

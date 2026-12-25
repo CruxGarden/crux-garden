@@ -27,7 +27,7 @@ inline bool installed() {
     return false;
 #endif
 }
-inline void prepare(QProcess &child,const QProcessEnvironment &session,bool readOutput=false) {
+inline void prepare(QProcess &child,const QProcessEnvironment &session,bool readOutput=false,bool privateInput=false) {
     QProcessEnvironment env;
     for (const auto *key:{"HOME","LANG","LC_ALL","LC_CTYPE","LC_MESSAGES","XDG_RUNTIME_DIR",
                           "WAYLAND_DISPLAY","DBUS_SESSION_BUS_ADDRESS"})
@@ -43,9 +43,21 @@ inline void prepare(QProcess &child,const QProcessEnvironment &session,bool read
 #ifdef Q_OS_LINUX
     child.setUnixProcessParameters(QProcess::UnixProcessFlag::CloseFileDescriptors);
 #endif
-    child.setStandardInputFile(QProcess::nullDevice());
+    if (!privateInput) child.setStandardInputFile(QProcess::nullDevice());
     if (!readOutput) child.setStandardOutputFile(QProcess::nullDevice());
     child.setStandardErrorFile(QProcess::nullDevice());
+}
+
+// The private profile is never a command-line argument, environment variable
+// or a web page parameter. The helper validates it again before connecting.
+inline void launchContact(QProcess &child,bool host,QByteArray &input) {
+    prepare(child,QProcessEnvironment::systemEnvironment(),false,true);
+    child.setArguments({host ? "--contact-host" : "--contact-guest"});
+    child.start();
+    if (child.write(input)!=input.size()) child.kill();
+    child.closeWriteChannel();
+    input.fill(0);
+    input.clear();
 }
 
 // Only public addresses and the group roster tag reach Home. The helper checks its

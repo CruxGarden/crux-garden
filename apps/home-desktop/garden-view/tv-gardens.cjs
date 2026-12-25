@@ -1,0 +1,577 @@
+// OS Home private owner pipe only. No web route, profile export or device grant.
+// Each relationship gets its own signing key. The broker only sees the public
+// key, invitation, ticket and call metadata. Names and portraits stay here.
+'use strict';
+const fs = require('node:fs');
+const { join } = require('node:path');
+const { request } = require('node:https');
+const {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  verify,
+} = require('node:crypto');
+const { syncDirectory } = require('./object-store.cjs');
+const { check, hex } = require('./home-backup-profile.cjs');
+
+const origin = 'https://connect.crux.garden';
+const relayAddress = 'turns:connect.crux.garden:5349';
+const chars = (value, n) =>
+  typeof value === 'string' &&
+  value.length === n &&
+  /^[a-zA-Z0-9_-]+$/.test(value);
+const codeOk = (value) => typeof value === 'string' && /^\d{8}$/.test(value);
+const labelOk = (value) =>
+  typeof value === 'string' &&
+  value.length <= 32 &&
+  !!value.trim() &&
+  !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(value);
+const portraitOk = (n) => Number.isInteger(n) && n >= 0 && n < 8;
+const nonce = () => randomBytes(32).toString('base64url');
+const jwk = (obj) => ({
+  format: 'jwk',
+  key: { kty: 'OKP', crv: 'Ed25519', ...obj },
+});
+const publicHex = (key) =>
+  Buffer.from(key.export({ format: 'jwk' }).x, 'base64url').toString('hex');
+const b64 = (value) => Buffer.from(value, 'hex').toString('base64url');
+const privateKey = (item) =>
+  createPrivateKey(jwk({ x: b64(item.key), d: b64(item.signingKey) }));
+const fingerprint = (a, b) =>
+  String(
+    createHash('sha256')
+      .update('Crux TV pair v1\n' + [a, b].sort().join('\n'))
+      .digest()
+      .readUIntBE(0, 6) % 100000000,
+  ).padStart(8, '0');
+const ringText = (key, peer, { stamp, nonce, relay }) =>
+  Buffer.from(
+    JSON.stringify(['Crux TV ring v1', key, peer, stamp, nonce, relay]),
+  );
+function validRing(item, ring, now) {
+  return (
+    chars(ring.id, 43) &&
+    chars(ring.nonce, 43) &&
+    chars(ring.proof, 86) &&
+    typeof ring.relay === 'boolean' &&
+    Number.isSafeInteger(ring.stamp) &&
+    Math.abs(now - ring.stamp) <= 120000 &&
+    ring.stamp > item.last &&
+    verify(
+      null,
+      ringText(item.peerKey, item.key, ring),
+      createPublicKey(jwk({ x: b64(item.peerKey) })),
+      Buffer.from(ring.proof, 'base64url'),
+    )
+  );
+}
+
+function settings(home, profile) {
+  const path = join(home, '.crux-tv-gardens');
+  const defaults = {
+    profile,
+    enabled: false,
+    available: true,
+    relay: false,
+    contacts: [],
+  };
+  function read() {
+    let fd;
+    try {
+      fd = fs.openSync(
+        path,
+        fs.constants.O_RDONLY |
+          fs.constants.O_NOFOLLOW |
+          fs.constants.O_NONBLOCK,
+      );
+    } catch (e) {
+      if (e.code === 'ENOENT') return defaults;
+      throw e;
+    }
+    try {
+      const info = fs.fstatSync(fd);
+      check(
+        info.isFile() &&
+          info.uid === process.getuid() &&
+          info.nlink === 1 &&
+          !(info.mode & 0o077) &&
+          info.size <= 65536,
+      );
+      const data = JSON.parse(fs.readFileSync(fd, 'utf8'));
+      check(
+        data.profile === profile &&
+          ['enabled', 'available', 'relay'].every(
+            (k) => typeof data[k] === 'boolean',
+          ),
+      );
+      check(Array.isArray(data.contacts) && data.contacts.length <= 32);
+      const ids = new Set();
+      for (const c of data.contacts) {
+        check(
+          chars(c.id, 43) &&
+            !ids.has(c.id) &&
+            labelOk(c.name) &&
+            portraitOk(c.avatar) &&
+            hex(c.signingKey) &&
+            hex(c.key) &&
+            hex(c.peerKey) &&
+            c.key !== c.peerKey &&
+            chars(c.ticket, 86) &&
+            Number.isSafeInteger(c.last) &&
+            c.last >= 0 &&
+            publicHex(createPublicKey(privateKey(c))) === c.key,
+        );
+        ids.add(c.id);
+      }
+      return data;
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+  function write(data) {
+    const tmp = path + '.' + nonce();
+    const fd = fs.openSync(tmp, 'wx', 0o600);
+    try {
+      try {
+        fs.writeFileSync(fd, JSON.stringify(data));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(tmp, path);
+      syncDirectory(home);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+  return { read, write };
+}
+
+// Fixed HTTPS destination, no redirects or proxy credentials. Bound even a
+// chunked response and give the whole request a deadline, including DNS.
+function post(body) {
+  const data = Buffer.from(JSON.stringify(body));
+  return new Promise((resolve, reject) => {
+    const req = request(
+      origin + '/v1/tv',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': data.length,
+        },
+        signal: AbortSignal.timeout(8000),
+      },
+      async (response) => {
+        try {
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of response) {
+            check((size += chunk.length) <= 4096);
+            chunks.push(chunk);
+          }
+          if (response.statusCode !== 200)
+            throw Object.assign(new Error('TV request failed'), {
+              status: response.statusCode,
+            });
+          resolve(JSON.parse(Buffer.concat(chunks)));
+        } catch (e) {
+          reject(e);
+        }
+      },
+    );
+    req.once('error', reject);
+    req.end(data);
+  });
+}
+
+function tvGardens(
+  home,
+  profile,
+  send,
+  transport = post,
+  now = Date.now,
+  schedule = setTimeout,
+) {
+  check(hex(profile));
+  const file = settings(home, profile);
+  let data,
+    pending,
+    call,
+    timer,
+    closed = false,
+    online = true,
+    backoff = 4000;
+  let state = 'idle',
+    message = '',
+    revision = 0;
+  function publish(next = state, text = '') {
+    if (closed) return;
+    state = next;
+    message = text;
+    send({
+      view: {
+        state,
+        message,
+        online,
+        enabled: !!data?.enabled,
+        available: !!data?.available,
+        relay: !!data?.relay,
+        contacts: data?.enabled
+          ? data.contacts.map(({ id, name, avatar }) => ({ id, name, avatar }))
+          : [],
+        code: state === 'invite' ? pending.code || '' : '',
+        safety:
+          state === 'verify' || state === 'confirming' ? pending.safety : '',
+        contactId: call?.item.id || '',
+        inviteId: state === 'incoming' ? call.handle : '',
+      },
+    });
+  }
+  function save(changes) {
+    const next = { ...data, ...changes };
+    file.write(next);
+    data = next;
+  }
+  function advance() {
+    clearTimeout(timer);
+    return ++revision;
+  }
+  function release() {
+    if (pending?.secret)
+      void transport({ action: 'cancel', secret: pending.secret }).catch(
+        () => {},
+      );
+    if (call?.id)
+      void transport({
+        action: 'end',
+        ticket: call.item.ticket,
+        id: call.id,
+      }).catch(() => {});
+    pending = call = undefined;
+  }
+  function finish(reason = '') {
+    advance();
+    release();
+    publish(reason ? 'error' : 'idle', reason);
+    if (!reason) listen();
+  }
+  function wait(ms, callback) {
+    const at = revision;
+    timer = schedule(() => {
+      if (at === revision && !closed) return run(callback, at);
+    }, ms);
+    timer?.unref?.();
+  }
+  function run(callback, at) {
+    return (async () => callback(at))().catch((e) => {
+      if (at !== revision || closed) return;
+      finish(
+        {
+          410: 'That code expired. Get a new one.',
+          409: 'That TV is busy. Try again shortly.',
+          429: 'Please wait a minute and try again.',
+          403: 'Pair these TVs again to resume calls.',
+        }[e.status] ||
+          'Could not connect. Check your connection and try again.',
+      );
+    });
+  }
+  function listen() {
+    if (
+      data?.enabled &&
+      data.available &&
+      data.contacts.length &&
+      state === 'idle'
+    )
+      wait(backoff, poll);
+  }
+  async function poll(at) {
+    let response;
+    try {
+      response = await transport({
+        action: 'poll',
+        tickets: data.contacts.map((c) => c.ticket),
+      });
+      check(response.state === 'waiting' || response.state === 'ringing');
+    } catch {
+      if (at !== revision) return;
+      backoff = Math.min(backoff * 2, 60000);
+      if (online) {
+        online = false;
+        publish();
+      }
+      return listen();
+    }
+    if (at !== revision) return;
+    backoff = 4000;
+    if (!online) {
+      online = true;
+      publish();
+    }
+    const item =
+      Number.isInteger(response.index) && data.contacts[response.index];
+    if (
+      response.state !== 'ringing' ||
+      !item ||
+      !validRing(item, response, now())
+    )
+      return listen();
+    // Record before surfacing, including across restarts. Never ring twice.
+    save({
+      contacts: data.contacts.map((c) =>
+        c === item ? { ...c, last: response.stamp } : c,
+      ),
+    });
+    call = {
+      item,
+      handle: nonce(),
+      id: response.id,
+      host: false,
+      relay: data.relay && response.relay,
+      until: now() + 60000,
+    };
+    publish('incoming');
+    wait(1500, status);
+  }
+  async function pair(at) {
+    check(now() < pending.until);
+    const result = await transport({ action: 'pair', secret: pending.secret });
+    if (at !== revision) return;
+    if (result.state === 'waiting') check(!pending.peerKey);
+    else {
+      const { peerKey } = result;
+      check(
+        hex(peerKey) &&
+          peerKey !== '0'.repeat(64) &&
+          peerKey !== pending.key &&
+          (!pending.peerKey || pending.peerKey === peerKey),
+      );
+      if (result.state === 'paired') {
+        check(
+          state === 'confirming' &&
+            pending.peerKey === peerKey &&
+            chars(result.ticket, 86),
+        );
+        const { name, avatar, key, signingKey } = pending;
+        save({
+          contacts: [
+            ...data.contacts,
+            {
+              id: nonce(),
+              name,
+              avatar,
+              key,
+              signingKey,
+              peerKey,
+              ticket: result.ticket,
+              last: 0,
+            },
+          ],
+        });
+        pending = undefined;
+        return finish();
+      }
+      check(result.state === 'verify');
+      if (!pending.peerKey) {
+        pending.peerKey = peerKey;
+        pending.safety = fingerprint(pending.key, peerKey);
+        publish('verify');
+      }
+    }
+    wait(1800, pair);
+  }
+  async function startPair(at, code) {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const key = publicHex(publicKey);
+    const signingKey = Buffer.from(
+      privateKey.export({ format: 'jwk' }).d,
+      'base64url',
+    ).toString('hex');
+    publish(code ? 'joining' : 'creating');
+    const result = await transport(
+      code ? { action: 'join', code, key } : { action: 'create', key },
+    );
+    check(chars(result.secret, 43));
+    if (at !== revision)
+      return transport({ action: 'cancel', secret: result.secret });
+    if (!code) check(codeOk(result.code));
+    pending = {
+      key,
+      signingKey,
+      code: code ? '' : result.code,
+      secret: result.secret,
+      until: now() + 300000,
+    };
+    online = true;
+    publish(code ? 'joining' : 'invite');
+    wait(500, pair);
+  }
+  async function ring(at, item) {
+    const body = {
+      action: 'ring',
+      ticket: item.ticket,
+      relay: data.relay,
+      stamp: now(),
+      nonce: nonce(),
+    };
+    body.proof = sign(
+      null,
+      ringText(item.key, item.peerKey, body),
+      privateKey(item),
+    ).toString('base64url');
+    call = { item, host: true, relay: data.relay, until: now() + 60000 };
+    publish('calling');
+    const result = await transport(body);
+    check(chars(result.id, 43) && result.state === 'ringing');
+    if (at !== revision)
+      return transport({ action: 'end', ticket: item.ticket, id: result.id });
+    call.id = result.id;
+    online = true;
+    wait(1200, status);
+  }
+  async function status(at, answer = false) {
+    if (now() >= call.until)
+      return finish(call.host ? 'No answer. Try calling again.' : '');
+    const result = await transport({
+      action: answer ? 'answer' : 'status',
+      ticket: call.item.ticket,
+      id: call.id,
+      ...(answer ? { relay: call.relay } : {}),
+    });
+    if (at !== revision) return;
+    check(result.id === call.id);
+    if (result.state === 'ended')
+      return finish(call.host ? 'The other TV didn’t answer.' : '');
+    if (result.state === 'ringing' && !answer) return wait(1500, status);
+    check(
+      result.state === 'connected' &&
+        (call.host || answer) &&
+        chars(result.token, 43),
+    );
+    if (result.pass) check(call.relay && result.pass.address === relayAddress);
+    const { signingKey, peerKey } = call.item;
+    publish('active');
+    send({
+      launch: {
+        host: call.host,
+        profile: {
+          origin,
+          discovery: 'stun:connect.crux.garden:3478',
+          signingKey,
+          peerKey,
+          token: result.token,
+          ...(result.pass ? { pass: result.pass } : {}),
+        },
+      },
+    });
+  }
+  function action(req) {
+    if (closed || !req || typeof req.action !== 'string') return;
+    const op = req.action;
+    if (op === 'init' && !data) {
+      try {
+        data = file.read();
+      } catch {
+        return publish(
+          'error',
+          'Could not open saved TVs. Check the owner profile.',
+        );
+      }
+      publish();
+      listen();
+      return;
+    }
+    if (!data) return;
+    if (state === 'active') {
+      if (op === 'finished')
+        finish(req.ok ? '' : 'Could not start the call. Please try again.');
+      return;
+    }
+    if (op === 'cancel') return finish();
+    if (op === 'disable') {
+      advance();
+      release();
+      return run(() => {
+        save({ enabled: false });
+        publish('idle');
+      }, revision);
+    }
+    if (state === 'idle') {
+      if (op === 'enable' && !data.enabled)
+        return run(() => {
+          save({ enabled: true });
+          publish();
+          listen();
+        }, advance());
+      if (!data.enabled) return;
+      const item = data.contacts.find((c) => c.id === req.id);
+      if (
+        (op === 'availability' || op === 'relay') &&
+        typeof req.value === 'boolean'
+      )
+        return run(() => {
+          save({ [op === 'relay' ? 'relay' : 'available']: req.value });
+          publish();
+          listen();
+        }, advance());
+      if (op === 'forget' && item)
+        return run(() => {
+          save({ contacts: data.contacts.filter((c) => c !== item) });
+          publish();
+          listen();
+        }, advance());
+      if (op === 'create' || (op === 'join' && codeOk(req.code))) {
+        if (data.contacts.length >= 32)
+          return finish('Remove a saved TV before pairing another.');
+        return run(
+          (at) => startPair(at, op === 'join' ? req.code : ''),
+          advance(),
+        );
+      }
+      if (op === 'call' && item) return run((at) => ring(at, item), advance());
+    }
+    if (
+      op === 'confirm' &&
+      state === 'verify' &&
+      req.safety === pending.safety &&
+      labelOk(req.name) &&
+      portraitOk(req.avatar)
+    ) {
+      pending.name = req.name.trim();
+      pending.avatar = req.avatar;
+      publish('confirming');
+      return run(async (at) => {
+        await transport({
+          action: 'confirm',
+          secret: pending.secret,
+          peerKey: pending.peerKey,
+        });
+        if (at === revision) wait(400, pair);
+      }, advance());
+    }
+    if (
+      state === 'incoming' &&
+      req.id === call.item.id &&
+      req.inviteId === call.handle
+    ) {
+      if (op === 'decline') return finish();
+      if (op === 'answer') {
+        publish('starting');
+        return run((at) => status(at, true), advance());
+      }
+    }
+  }
+  return {
+    action,
+    close() {
+      closed = true;
+      advance();
+      release();
+    },
+  };
+}
+module.exports = { tvGardens };

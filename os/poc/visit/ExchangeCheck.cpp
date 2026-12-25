@@ -55,6 +55,83 @@ struct Fixture {
     }
 };
 
+static void checkContact() {
+    const auto bytes = [](QJsonObject config) {
+        return QJsonDocument(config).toJson(QJsonDocument::Compact) + '\n';
+    };
+    const QJsonObject profile{{"origin", "https://connect.crux.garden"},
+                              {"discovery", "stun:connect.crux.garden:3478"},
+                              {"token", QString(43, 'a')}, {"signingKey", QString(64, 'c')},
+                              {"peerKey", QString(64, '1')}};
+    const auto frame = bytes(profile);
+    CHECK(tvContactProfile(frame) == profile);
+    CHECK(tvContactProfile(frame.chopped(1)).isEmpty());
+    CHECK(tvContactProfile(frame + frame).isEmpty());
+    CHECK(tvContactProfile(frame + ' ').isEmpty());
+    CHECK(tvContactProfile("{\"token\":\"ignored\"," + frame.sliced(1)).isEmpty());
+    for (const auto key : profile.keys()) {
+        auto bad = profile;
+        bad.remove(key);
+        CHECK(tvContactProfile(bytes(bad)).isEmpty());
+    }
+    const QJsonObject changed{{"origin", "https://another.example"},
+                              {"discovery", "stun:connect.crux.garden:3479"},
+                              {"token", QString(44, 'a')}, {"signingKey", QString(64, '0')},
+                              {"peerKey", QString(64, 'c')}, {"groupKeys", QJsonArray{}}};
+    for (const auto key : changed.keys()) {
+        auto bad = profile;
+        bad[key] = changed.value(key);
+        CHECK(tvContactProfile(bytes(bad)).isEmpty());
+    }
+    QJsonObject pass{{"format", "crux-family-relay-1"}, {"address", "turns:connect.crux.garden:5349"},
+                     {"user", QString(32, 'a')}, {"credential", QString(64, 'd')},
+                     {"expires", QDateTime::currentSecsSinceEpoch() + 3600}};
+    auto enabled = profile;
+    enabled["pass"] = pass;
+    CHECK(tvContactProfile(bytes(enabled)) == enabled);
+    pass["address"] = "turns:relay.example:5349";
+    enabled["pass"] = pass;
+    CHECK(tvContactProfile(bytes(enabled)).isEmpty());
+    pass["address"] = "turns:connect.crux.garden:5349";
+    pass["expires"] = QDateTime::currentSecsSinceEpoch() - 1;
+    enabled["pass"] = pass;
+    CHECK(tvContactProfile(bytes(enabled)).isEmpty());
+    const auto throughPipe = [](const QByteArray &data) {
+        int fds[2];
+        CHECK(::pipe(fds) == 0);
+        CHECK(::write(fds[1], data.constData(), data.size()) == data.size());
+        ::close(fds[1]);
+        const auto result = tvContactProfile(tvReadContact(fds[0]));
+        ::close(fds[0]);
+        return result;
+    };
+    CHECK(throughPipe(frame) == profile);
+    CHECK(throughPipe(frame + frame).isEmpty());
+    CHECK(throughPipe(QByteArray(4096, ' ') + frame).isEmpty());
+    CHECK(throughPipe({}).isEmpty());
+
+    // No calls are made here. Contact mode allows one options read and
+    // prevents the regular helper's manual, LAN, family and group actions.
+    qputenv("CG_TV_TEST_GROUP_PORT", "49153");
+    for (const bool host : {true, false}) {
+        Fixture visit;
+        CHECK(visit.exchange.useContact(profile, host));
+        const auto result = visit.post({{"action","options"}});
+        const QJsonObject expected{{"contact", host ? "host" : "guest"},
+                                   {"discovery","stun:127.0.0.1:49153"}, {"paired",true}};
+        CHECK(result == expected);
+        for (const auto op : {"options", "local", "host", "join", "family-join", "ring",
+                              "group-ring", "group-host", "contact-relay"})
+            visit.post({{"action",op}}, 403);
+        CHECK(visit.exchange.relayGrant("turns:connect.crux.garden:5349").isEmpty());
+        visit.post({{"action","contact-start"},{"origin","https://other.example"}}, 403);
+        visit.post({{"action","stop"}});
+        visit.post({{"action","options"}}, 403);
+    }
+    qunsetenv("CG_TV_TEST_GROUP_PORT");
+    qInfo("PASS: contact profile, bounded pipe, role, address and one-use checks");
+}
+
 // Install synthetic grants in memory only. Exercise the production profile
 // selection logic without reading any root files or dialing a real family.
 static void checkTrioSlot() {
@@ -283,6 +360,7 @@ int main(int argc, char **argv) {
         fflush(stdout);
         return app.exec();
     }
+    checkContact();
     checkTrioSlot();
     QJsonObject config{{"origin", "https://family.example:8443"}, {"token", QString(64, 'a')}};
     const QJsonObject shown{{"family", "family.example:8443"}};

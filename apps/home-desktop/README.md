@@ -52,6 +52,22 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 ### Call from TV
 
+#### Pair with the remote
+
+This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv-introductions) running. The operator sets it up once. Nobody at home needs a server address, a USB file or a keyboard. You still need a private way to share a short code and check that you are talking to the right person.
+
+1. On each TV, open **Apps → Visit family → Connect TVs**. Review the service and choose **Enable and continue**. If already enabled, choose **Pair a TV**.
+2. Choose **Create invitation** on one TV. Share the eight digits privately. On the other TV choose **Enter code**, use the arrows and OK and choose **Continue** within five minutes.
+3. Compare the second set of eight digits on both screens. Cancel if they differ or if you cannot verify the other household. If they match, each side chooses **Digits match**, a local name and picture, then **Save TV**.
+4. Choose the saved TV and **Call**. The other person selects **Answer** or **Decline**. Both start with the microphone and camera off. Each person can turn on either one, mute, stop video and hang up using the remote.
+5. If a direct call fails, both homes can choose **Call settings → Allow relay** and retry. The next call tries a direct connection first. If that fails, an available relay can forward encrypted traffic. It sees addresses, timing and traffic volume.
+
+Incoming calls work while Home runs and can show the invitation. **Stop incoming calls** silences them. **Turn off TV connections** hides saved TVs and stops checking. **Forget TV** removes one relationship on this TV. Anyone using a shared TV with connections enabled can call its saved contacts. Pairing grants no access to files or appliances.
+
+#### Advanced setup
+
+Choose **Advanced** in Visit family for local codes, computer links, existing family profiles and three-TV groups. The following paths start from that menu.
+
 Use **Apps → Visit family → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
 
 On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each TV. Leave **Link to computer** for visits that use your saved personal contacts or groups.

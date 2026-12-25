@@ -78,14 +78,16 @@ Window {
         onPermissionRequested: permission => {
             const type = permission.permissionType
             const mic = type === WebEnginePermission.PermissionType.MediaAudioCapture
-            const both = type === WebEnginePermission.PermissionType.MediaAudioVideoCapture
+            const contact = typeof contactCall !== "undefined" && contactCall
+            const camera = contact && type === WebEnginePermission.PermissionType.MediaVideoCapture
+            const both = !contact && type === WebEnginePermission.PermissionType.MediaAudioVideoCapture
             const origin = permission.origin.toString()
-            if (!window.active || review.visible || (!mic && !both) ||
+            if (!window.active || review.visible || (!mic && !both && !camera) ||
                     (origin !== visitOrigin && origin !== visitOrigin + "/")) {
                 permission.deny()
                 return
             }
-            review.capture = both ? "microphone and camera" : "microphone"
+            review.capture = both ? "microphone and camera" : camera ? "camera" : "microphone"
             review.allow = false
             review.request = permission
             review.forceActiveFocus()
