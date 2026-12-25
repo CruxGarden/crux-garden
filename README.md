@@ -6,21 +6,21 @@
 
 ## Try the standalone app
 
-**Home 0.1.153 · Unsigned test downloads** · [Instructions and source files](https://iso.crux.garden/testing/home/0.1.153/TESTING.txt) · [Checksums](https://iso.crux.garden/testing/home/0.1.153/SHA256SUMS)
+**Home 0.1.311 · Unsigned test downloads** · [Instructions and source files](https://iso.crux.garden/testing/home/0.1.311/TESTING.txt) · [Checksums](https://iso.crux.garden/testing/home/0.1.311/SHA256SUMS)
 
-Choose **App** at [crux.garden](https://crux.garden/#downloads) for your existing desktop. On a Mac, check **About This Mac** for the processor. The separate **Installer** writes a USB drive for Crux Garden OS.
+Choose **App** at [crux.garden](https://crux.garden/#downloads) for your existing desktop. On a Mac, check **About This Mac** for the processor. The separate [USB helper 0.1.49](https://iso.crux.garden/testing/installer/0.1.49/TESTING.txt) verifies the signed OS preview. Use an image writer for the unsigned OS test.
 
 | Test computer | Standalone app |
 | --- | --- |
-| Mac with Apple silicon | [Disk image](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-macOS-arm64.dmg) |
-| Intel Mac | [Disk image](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-macOS-x86_64.dmg) · [Intel instructions and checksum](https://iso.crux.garden/testing/home/0.1.153/intel/TESTING.txt) |
-| Windows on Intel or AMD x64 | [Setup](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Windows-x64.exe) |
-| Fedora 44 on Intel or AMD | [x86-64 RPM](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Fedora44-x86_64.rpm) |
-| Fedora 44 on ARM | [ARM64 RPM](https://iso.crux.garden/testing/home/0.1.153/Crux-Garden-Home-0.1.153-Fedora44-aarch64.rpm) |
+| Mac with Apple silicon | [Disk image](https://iso.crux.garden/testing/home/0.1.311/Crux-Garden-Home-0.1.311-macOS-arm64.dmg) |
+| Intel Mac | [Disk image](https://iso.crux.garden/testing/home/0.1.311/Crux-Garden-Home-0.1.311-macOS-x86_64.dmg) |
+| Windows on Intel or AMD x64 | [Setup](https://iso.crux.garden/testing/home/0.1.311/Crux-Garden-Home-0.1.311-Windows-x64.exe) |
+| Fedora 44 on Intel or AMD | [x86-64 RPM](https://iso.crux.garden/testing/home/0.1.311/Crux-Garden-Home-0.1.311-Fedora44-x86_64.rpm) |
+| Fedora 44 on ARM | [ARM64 RPM](https://iso.crux.garden/testing/home/0.1.311/Crux-Garden-Home-0.1.311-Fedora44-aarch64.rpm) |
 
-The additional Intel Mac build uses the same source kit with a macOS 12 deployment target. It passed under Rosetta. Native Intel hardware remains untested. Use its separate checksum above.
+The links above pin [this Home build](https://github.com/CruxGarden/crux-garden/actions/runs/51791949267). All five downloads use the same checksum list. For the latest approved downloads, visit [Downloads](https://crux.garden/#downloads).
 
-Use a test computer. These builds lack public signing and notarization. Keep security protections enabled. If your computer blocks launch, stop and report the message. The [original build](https://github.com/CruxGarden/crux-garden/actions/runs/50904861646) used revision `d74381fd0853a1354c86a572717bfedef04db06a`. These direct downloads require no GitHub account. The [published Fedora previews](tools/distribution/fedora-notes.md) remain separate.
+Use a test computer. These builds lack public signing and notarization. Keep security protections enabled. If your computer blocks launch, stop and report the message. The [published Fedora previews](tools/distribution/fedora-notes.md) remain separate.
 
 ## Try Crux Garden OS
 
@@ -28,12 +28,12 @@ Use a test computer. These builds lack public signing and notarization. Keep sec
 
 [Install from USB on a new PC](docs/projects/os/first-install.md) · [Print the team guide (PDF)](docs/projects/os/Crux-Garden-USB-Install.pdf)
 
-For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads). Read the guide and compare the checksum before using a blank test disk. Installation can erase the disk. Both images passed installation and two disk boots in UEFI virtual machines. Physical systems still need testing. These snapshots carry no guarantee of signed updates or rollback.
+For built-in local AI, choose **OS → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads). Read the guide and compare the checksum before using a blank test disk. Installation can erase the disk. The pinned images below passed offline installation and two disk boots in UEFI virtual machines. On Parallels 27 for Apple silicon, turn off 3D acceleration for this VM before starting. Hosted QEMU could not display the ARM installer. Physical systems still need testing. These snapshots carry no guarantee of signed updates or rollback.
 
 | Test system | Installer | Instructions and SHA-256 |
 | --- | --- | --- |
-| Intel or AMD PC | [x86-64 ISO](https://iso.crux.garden/testing/os/51431216629/x86_64/Crux-Garden-OS-x86_64.iso) | [x86-64 guide](https://iso.crux.garden/testing/os/51431216629/x86_64/TESTING.txt) |
-| ARM64 UEFI virtual machine | [ARM64 ISO](https://iso.crux.garden/testing/os/50904861794/arm64/Crux-Garden-OS-arm64.iso) | [ARM64 guide](https://iso.crux.garden/testing/os/50904861794/arm64/TESTING.txt) |
+| Intel or AMD PC | [x86-64 ISO](https://iso.crux.garden/testing/os/51791949087/x86_64/Crux-Garden-OS-x86_64.iso) | [x86-64 guide](https://iso.crux.garden/testing/os/51791949087/x86_64/TESTING.txt) |
+| ARM64 UEFI virtual machine | [ARM64 ISO](https://iso.crux.garden/testing/os/51791949087/arm64/Crux-Garden-OS-arm64.iso) | [ARM64 guide](https://iso.crux.garden/testing/os/51791949087/arm64/TESTING.txt) |
 
 Open [Gyro → Connect AI → Set up local AI](apps/home-desktop/README.md#prepare-local-ai-on-a-fresh-fedora-device). Download Qwen2.5 once, then chat offline without an account or API key. The [standalone app](#try-the-standalone-app) connects to [Ollama or LM Studio](apps/home-desktop/README.md#local-gyro-chat) running on your computer.
 

@@ -58,6 +58,21 @@ git push origin "refs/tags/$tag"
 
 [CloudFormation](downloads.yml) defines the dedicated `crux-garden-iso` stack in us-east-1. Supply the existing public zone ID as HostedZoneId and the ACM certificate covering iso.crux.garden as CertificateArn. Review a change set before changes. The versioned S3 bucket has public access blocked. CloudFront's signed origin requests allow read access only under release prefixes. The distribution accepts HTTPS downloads and byte ranges. Public traffic and storage can incur AWS charges. Monitor usage and retain the original files and corresponding sources. Changes to DNS or the origin can break every historical link.
 
+### Website download selection
+
+The public Downloads panel verifies the signature on `os-vpreview/channel.json` with the OS preview key. It looks for a complete published Fedora release on GitHub when showing RPMs. The test index `testing/latest.json` is independent of both channels. The site constructs download URLs itself. Each product and OS architecture can advance separately. If a request fails, the page retains known working links.
+
+To publish an approved unsigned test, verify all packages and, for an ISO, install on a blank disk and boot twice without the media. Use a new versioned prefix in this stack. Upload only the reviewed set, including sources, notices, `TESTING.txt` and `SHA256SUMS`. The final publication step checks the public bytes against the same flat directory and advances the index without rebuilding the website.
+
+```sh
+# Python 3.11+, current boto3, curl, and the authorized ISO publisher profile
+# product is home, installer, x86_64 or arm64
+# number is N for package version 0.1.N or the original OS build run ID
+python3 tools/distribution/promote_tests.py "$product" "$number" "$staged" --publish-approved
+```
+
+Omit the flag to verify without writing. Upload tools that have already compared every byte through CloudFront can provide their trusted local JSON receipt instead of a directory. Each array entry contains `url`, `bytes` and lowercase `sha256`. Never accept a receipt supplied by the build or a remote user. The index write is conditional on its previous ETag. After a conflict, check what was promoted and rerun only if still appropriate. Leave failed uploads unlisted.
+
 ## Sources and notices
 
 ### OpenH264 in the OS image

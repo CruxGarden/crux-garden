@@ -27,9 +27,9 @@ Use a spare Intel or AMD x86-64 UEFI PC, a blank internal drive, a keyboard, a T
 ## Download and verify
 
 - **Signed preview** · Follow the [signed download and verification steps](preview.md#download-and-verify). Choose the **x86_64 ISO** for USB. The separate [Crux Garden Installer](../../../apps/os-installer/README.md#try-the-helper) can download and verify this version for you.
-- **Unsigned team test with local AI** · [Download the x86-64 ISO (5.28 GB)](https://iso.crux.garden/testing/os/51431216629/x86_64/Crux-Garden-OS-x86_64.iso) or choose **OS → Linux PC · Intel or AMD → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads), even when preparing the USB on a Mac. Use test data only. This snapshot has no guarantee of signed updates or rollback.
+- **Unsigned team test with local AI** · Choose **OS → Linux PC · Intel or AMD → Unsigned test ISO** at [Downloads](https://crux.garden/#downloads), even when preparing the USB on a Mac. Use test data only. This snapshot has no guarantee of signed updates or rollback.
 
-For the unsigned ISO, run the command for your computer in the download folder. Compare the result with the [build’s SHA-256](https://iso.crux.garden/testing/os/51431216629/x86_64/TESTING.txt). Stop on a mismatch. This checks file integrity only.
+For the unsigned ISO, open **Test guide & checksum** beside that download and save the checksum at the same time. Run the command for your computer in the download folder and compare the result. Stop on a mismatch. This checks file integrity only.
 
 | System | Command |
 | --- | --- |

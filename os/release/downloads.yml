@@ -35,6 +35,20 @@ Resources:
         OriginAccessControlOriginType: s3
         SigningBehavior: always
         SigningProtocol: sigv4
+  DownloadIndexHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: crux-garden-download-index
+        CorsConfig:
+          AccessControlAllowCredentials: false
+          AccessControlAllowOrigins:
+            Items: ['*']
+          AccessControlAllowMethods:
+            Items: [GET, HEAD]
+          AccessControlAllowHeaders:
+            Items: ['*']
+          OriginOverride: true
   CDN:
     Type: AWS::CloudFront::Distribution
     Properties:
@@ -57,6 +71,21 @@ Resources:
           AllowedMethods: [GET, HEAD]
           # AWS managed CachingOptimized
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        CacheBehaviors:
+          - PathPattern: testing/latest.json
+            TargetOriginId: Images
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            # Allow the public website to read only these two small indexes.
+            ResponseHeadersPolicyId: !Ref DownloadIndexHeaders
+          - PathPattern: os-vpreview/channel.json
+            TargetOriginId: Images
+            ViewerProtocolPolicy: redirect-to-https
+            AllowedMethods: [GET, HEAD]
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            # Allow the public website to read only these two small indexes.
+            ResponseHeadersPolicyId: !Ref DownloadIndexHeaders
         ViewerCertificate:
           AcmCertificateArn: !Ref CertificateArn
           SslSupportMethod: sni-only
@@ -78,6 +107,11 @@ Resources:
               - !Sub '${Images.Arn}/testing/home/0.1.153/*'
               - !Sub '${Images.Arn}/testing/os/50904861794/*'
               - !Sub '${Images.Arn}/testing/os/51431216629/x86_64/*'
+              - !Sub '${Images.Arn}/testing/home/0.1.311/*'
+              - !Sub '${Images.Arn}/testing/installer/0.1.49/*'
+              - !Sub '${Images.Arn}/testing/os/51791949087/x86_64/*'
+              - !Sub '${Images.Arn}/testing/os/51791949087/arm64/*'
+              - !Sub '${Images.Arn}/testing/latest.json'
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${CDN}'

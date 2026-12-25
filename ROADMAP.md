@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Downloads](https://crux.garden/#downloads).** [Website update](https://github.com/CruxGarden/app/commit/75b7bf108ae2d576f3d8607e5dce20729e5ce925) deployed. The signed OS choice follows the verified preview channel (48 at rollout). The [unsigned test index](https://iso.crux.garden/testing/latest.json) lists Home 0.1.311, USB helper 0.1.49 and both OS images from run 51791949087. All eleven file choices checked in Chromium. No change to signed builds or automatic updates. See [website download selection](os/release/README.md#website-download-selection) for the final publication step.
+
 **December 25 · [Home MVP progress report](ROADMAP.md#december-25-mvp-progress-report).** After a timeout or wrong code, restart TV setup on the same computer address and change just the port on the TV. This always requires fresh approval. Fixed clipped Steam and Jellyfin warnings, an early desktop reminder and the Android thermostat confirmation. Visits still require a private computer at each home. Development branch only.
 
 **December 25 · [Cancel and retry a family visit](apps/home-desktop/README.md#return-after-an-interrupted-visit).** Either person can cancel during verification. Both can return to the same saved contact if the connection drops while comparing numbers. Direct only stays on. A new visit needs fresh approval. The iPhone app accepts a typed thermostat setting. Fixed late reminder sounds in the browser and an unintended TV launcher selection. Development branch only.
