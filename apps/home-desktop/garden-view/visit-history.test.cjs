@@ -59,6 +59,30 @@ test('only explicit saves persist and list reveals metadata for this profile', (
   assert.deepEqual(fs.readdirSync(directory), [second]);
 });
 
+test('retrying a lost save reply finds one private copy and cannot replace it', (t) => {
+  const { home, command } = fixture(t);
+  const attempt = { ...save, nonce: 'd'.repeat(32) };
+  const [status, result] = command(attempt);
+  assert.equal(status, 200);
+  const { id } = result;
+  assert.notEqual(id, attempt.nonce);
+  const original = command(list);
+  assert.deepEqual(command(attempt), [200, { id }]);
+  assert.deepEqual(command({ ...attempt, title: 'Another' }), [409]);
+  assert.deepEqual(command({ ...attempt, lines: save.lines.slice(1) }), [409]);
+  assert.deepEqual(command(list), original);
+  assert.deepEqual(command({ op: 'open', id }), [200, { lines: save.lines }]);
+  const other = (input) => visitHistory(home, 'b'.repeat(64), input);
+  const [otherStatus, { id: otherId }] = other(attempt);
+  assert.equal(otherStatus, 200);
+  assert.notEqual(otherId, id);
+  assert.deepEqual(other({ op: 'open', id }), [404]);
+  assert.deepEqual(command({ op: 'open', id: otherId }), [404]);
+  assert.deepEqual(command({ op: 'delete', id }), [200, { ok: true }]);
+  assert.deepEqual(command(list), [200, { items: [] }]);
+  assert.deepEqual(other({ op: 'open', id: otherId }), [200, { lines: save.lines }]);
+});
+
 test('visit commands reject arbitrary paths, extra data and invalid lines before writing', (t) => {
   const { home, command } = fixture(t);
   for (const malformed of [
@@ -66,6 +90,9 @@ test('visit commands reject arbitrary paths, extra data and invalid lines before
     { op: 'delete', id: ['a'.repeat(32)] },
     { op: 'list', path: '/' },
     { ...save, token: 'ignored?' },
+    { ...save, nonce: '../files.db' },
+    { ...save, nonce: null },
+    { ...save, nonce: 'a'.repeat(32), path: '/' },
     { ...save, title: ' ' },
     { ...save, title: 'a'.repeat(81) },
     { ...save, lines: [] },

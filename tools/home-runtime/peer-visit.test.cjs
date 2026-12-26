@@ -638,10 +638,28 @@ test(
       const tracks = (await captures(a)) + (await captures(b));
       await a.getByText('Save conversation', { exact: true }).click();
       await a.getByLabel('Conversation name').fill('Family weekend');
+      // Commit on the owner's Home but lose the reply. Only the owner's
+      // second click may try again, and it must find the same local copy.
+      let firstSave;
+      await a.route(new URL('/api/visits', a.url()).href, async (route) => {
+        const response = await route.fetch({ maxRedirects: 0 });
+        firstSave = (await response.json()).id;
+        await route.abort();
+      }, { times: 1 });
+      await button(a, 'Save on this Home').click();
+      await a.getByText(/Save not confirmed/).waitFor();
+      assert.ok(firstSave);
+      await a.getByLabel('Conversation name').fill('Another name');
+      await a.getByText(/Saving now creates a separate copy/).waitFor();
+      await a.getByLabel('Conversation name').fill('Family weekend');
+      await a.getByText(/keep just one copy/).waitFor();
       const result = a.waitForResponse((r) => r.url().endsWith('/api/visits'));
       await button(a, 'Save on this Home').click();
-      assert.equal((await result).status(), 200);
+      const confirmation = await result;
+      assert.equal(confirmation.status(), 200);
+      assert.equal((await confirmation.json()).id, firstSave);
       await a.getByText('Conversation saved.').waitFor();
+      assert.equal(await button(a, 'Save on this Home').isDisabled(), true);
       // A completed file can still be saved after the sender hangs up.
       await a.getByLabel('Send file', { exact: true }).setInputFiles({
         ...file, name: 'last.bin', buffer: Buffer.from('goodbye'),
@@ -764,18 +782,25 @@ test('history stays within its personal Home and survives service restart', asyn
     }
   }
   const list = { op: 'list' };
+  const attempt = {
+    op: 'save',
+    nonce: 'c'.repeat(32),
+    title: 'Family',
+    lines: [{ at: Date.now(), mine: false, body: 'Hello' }],
+  };
   let id;
   await local('personal', {}, async (request) => {
     assert.equal((await request(list, 'wrong')).status, 401);
-    const result = await request({
-      op: 'save',
-      title: 'Family',
-      lines: [{ at: Date.now(), mine: false, body: 'Hello' }],
-    });
+    const result = await request(attempt);
     assert.equal(result.status, 200);
     id = (await result.json()).id;
   });
   await local('personal', {}, async (request) => {
+    // The browser missed the first reply and explicitly retries after restart.
+    const retry = await request(attempt);
+    assert.equal(retry.status, 200);
+    assert.deepEqual(await retry.json(), { id });
+    assert.equal((await (await request(list)).json()).items.length, 1);
     const saved = await (await request({ op: 'open', id })).json();
     assert.equal(saved.lines[0].body, 'Hello');
   });

@@ -162,7 +162,7 @@ test(
       const input = createInterface({ input: child.stdout })[
         Symbol.asyncIterator
       ]();
-      async function read(state) {
+      async function read(state, onIncoming) {
         for (;;) {
           const { value, done } = await input.next();
           assert.ok(!done, 'owner stopped before ' + state);
@@ -177,6 +177,7 @@ test(
             /signingKey|credential|ticket|token|peerKey/,
           );
           if (data.view.state === 'error') assert.fail(data.view.message);
+          if (data.view.state === 'incoming') onIncoming?.(data.view);
           if (data.view.state === state) return data.view;
         }
       }
@@ -391,6 +392,39 @@ test(
     nextB.act('answer', { id: guest.id, inviteId: direct.inviteId });
     for (const tv of [nextA, nextB]) {
       assert.ok(!(await tv.read('launch')).profile.pass);
+      tv.act('finished', { ok: true });
+    }
+    for (const tv of [nextA, nextB]) await tv.read('idle');
+
+    // Both remotes dial before the next incoming poll. Either TV may win.
+    // Exactly one sees an offer and makes a fresh direct-only decision.
+    const rings = counts.get('ring');
+    const answers = counts.get('answer');
+    const endpoints = [
+      [nextA, caller.id],
+      [nextB, guest.id],
+    ];
+    for (const [tv, id] of endpoints) tv.act('call-fallback', { id });
+    let accepted;
+    const calls = await Promise.all(
+      endpoints.map(async ([tv, id]) => {
+        await tv.read('calling');
+        return tv.read('launch', (offer) => {
+          assert.equal(accepted, undefined);
+          assert.equal(counts.get('answer'), answers);
+          assert.equal(offer.contactId, id);
+          assert.equal(offer.relayOffered, true);
+          accepted = tv;
+          tv.act('answer-direct', { id, inviteId: offer.inviteId });
+        });
+      }),
+    );
+    assert.equal(counts.get('ring'), rings + 2);
+    assert.equal(counts.get('answer'), answers + 1);
+    assert.ok(accepted && calls[0].profile.token === calls[1].profile.token);
+    for (const [i, [tv]] of endpoints.entries()) {
+      assert.equal(calls[i].host, tv !== accepted);
+      assert.ok(!calls[i].profile.pass);
       tv.act('finished', { ok: true });
     }
     for (const tv of [nextA, nextB]) {

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Calling at the same time](apps/home-desktop/README.md#pair-with-the-remote).** Saved TVs now resolve simultaneous calls with one invitation and a fresh choice to answer. A retry can recover a saved conversation after a lost reply. Also fixed remote focus during installation checks and overlapping Calendar reminders on both phones. Tested locally. The operator service and two real households remain outstanding.
+
 **December 25 · [TV connection status](apps/home-desktop/README.md#pair-with-the-remote).** Check the service while pairing or from a saved TV. Private calls show whether media travels directly or via relay. An expired [file transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) now needs a fresh offer after sleep. Also improved compact owner approval and calendar alerts. Hardware and independent network checks remain.
 
 **December 25 · [One call at a time](apps/home-desktop/README.md#pair-with-the-remote).** Two saved TVs can each approve relay fallback for one call or insist on a direct call without changing defaults. Also improved interrupted backup checks, reminder retries after clock changes and return to games on smaller TVs. Physical and separate-network testing remains open.
@@ -1287,7 +1289,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** Both TVs can see which route a private call actually used. A queued file action after sleep cannot extend an expired pause, stall or recovery check. A Fedora wake can still alert for a deadline that remained due when the clock moved back. The compact install screen keeps the owner's response visible alongside Check approval. The family call test job runs without downloading the unrelated API archive.
+**Latest fixes.** If two remotes dial the same person or group at once, the first invitation stays open. The other viewer can answer immediately. An interrupted check for Steam or Jellyfin lands on status. Retrying a conversation save recovers the same copy while the visit is open. iOS and Android keep one Calendar retry when two deadlines overlap.
+
+**Earlier fixes.** Both TVs can see which route a private call actually used. A queued file action after sleep cannot extend an expired pause, stall or recovery check. A Fedora wake can still alert for a deadline that remained due when the clock moved back. The compact install screen keeps the owner's response visible alongside Check approval. The family call test job runs without downloading the unrelated API archive.
 
 **Earlier fixes.** For two saved TVs the remote now offers one-call relay approval on each side. The call still tries direct first. Simulated calls run silently. External backup rechecks stored parts before adding a recovery date. A startup retry after a clock change avoids repeating old reminder sounds. Guide keeps the running app visible when switching back fails.
 
@@ -2034,6 +2038,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Simultaneous calls and interrupted saves.** [Packaged owners](tools/home-runtime/tv-installed.test.cjs) dialing each other over local TLS reached the same room after a fresh answer. A [three-TV trial](tools/home-runtime/tv-gardens.test.cjs) kept the original group route and required both other viewers. In [two isolated Homes](tools/home-runtime/peer-visit.test.cjs), a dropped reply and explicit retry left one private conversation copy. Check Saved conversations after reloading the browser.
 
 **December 25 · [Check before calling](docs/adr/0114-garden-visits.md).** Use the remote to check the introduction service from pairing or a saved person or group. Retry and return without ringing anyone. A private call distinguishes trying a relay from actually being connected through it. Eight synthetic TV scenarios passed. The isolated multi-party trial also tested eight participants and a host outage. Bringing that automatic handoff into installed TVs and testing across households remain open.
 

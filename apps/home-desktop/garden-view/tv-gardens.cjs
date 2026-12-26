@@ -471,10 +471,13 @@ function tvGardens(
     const item = Number.isInteger(response.index) && listening[response.index];
     pollAfter = undefined;
     if (response.state !== 'ringing' || !item) return listen();
-    if (!validRing(item, response, now())) {
+    if (!receiveRing(item, response)) {
       pollAfter = item.id;
-      return listen();
+      listen();
     }
+  }
+  function receiveRing(item, response) {
+    if (!validRing(item, response, now())) return false;
     // Record before surfacing, including across restarts. Never ring twice.
     save({
       contacts: data.contacts.map((c) =>
@@ -505,8 +508,12 @@ function tvGardens(
       until: now() + 60000,
     };
     serviceCheck = '';
+    online = true;
+    backoff = 4000;
+    pollAfter = undefined;
     publish('incoming');
     wait(1500, status);
+    return true;
   }
   // The broker may commit the operation just before Wi-Fi drops. Replay
   // only an idempotent read or an already approved, identical decision.
@@ -766,6 +773,29 @@ function tvGardens(
     try {
       result = await transport(body);
     } catch (error) {
+      // When both households call at once, the first invitation wins.
+      // Check only this TV or group. A conflict alone proves nothing, and
+      // the outgoing route choice never counts as answering the other call.
+      if (
+        error.status === 409 &&
+        !closed &&
+        at === revision &&
+        data.available &&
+        !item.silenced
+      ) {
+        const offer = await transport({
+          action: 'poll',
+          tickets: [item.ticket],
+        }).catch(() => undefined);
+        if (closed || at !== revision) return;
+        if (
+          offer?.state === 'ringing' &&
+          offer.index === 0 &&
+          receiveRing(item, offer)
+        )
+          return;
+        throw error;
+      }
       // The broker may have started ringing before the response was lost.
       // Look up this exact receipt once. Never repeat a ring, switch routes
       // or retry a denial. Back may precede the error itself. Look up

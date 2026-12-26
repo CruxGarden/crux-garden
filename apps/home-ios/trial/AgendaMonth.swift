@@ -60,23 +60,24 @@ struct HomeAgenda: Decodable {
   // Check once more after a second, then let later items take their turn if
   // this phone's clock is ahead of Home. One list covers all elapsed items.
   func nextDeadline(started: Int64, now: Int64) -> Deadline? {
-    var next: Deadline?
+    var upcoming: Int64?
+    var crossed: Int64?
     // Ignore timestamps outside the range Home can express as a JS Date.
     for item in items where !item.due && item.at <= 8_640_000_000_000_000 {
-      let checkAt: Int64
       if item.at > now {
-        checkAt = item.at + 200
+        upcoming = min(upcoming ?? item.at, item.at)
       } else if item.at > started - 1000 {
         // Home evaluated the list near the start of the request. Its reply
         // can arrive well outside this window, especially just after resume.
-        checkAt = now + 1000
-      } else {
-        continue
+        crossed = max(crossed ?? item.at, item.at)
       }
-      if let next, next.checkAt < checkAt || (next.checkAt == checkAt && next.at >= item.at) { continue }
-      next = Deadline(at: item.at, checkAt: checkAt)
     }
-    return next
+    // An upcoming item can bring the read forward. Keep the newest crossed
+    // deadline for recovery if a refresh fails before that item is due.
+    if let crossed {
+      return Deadline(at: crossed, checkAt: min(now + 1000, upcoming.map { $0 + 200 } ?? .max))
+    }
+    return upcoming.map { Deadline(at: $0, checkAt: $0 + 200) }
   }
 
   // A slow deadline check can outlast its own retry window while another

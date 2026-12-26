@@ -98,7 +98,8 @@ C.Popup {
     }
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
-    property bool checkingSetup:false
+    // Distinguish Check approval and Check again from a game library scan.
+    property Item checkSource:null
     property bool setupMissed:false
     // A catalog refresh can hide a client or put a different app in its row.
     property string setupClient:""
@@ -275,9 +276,9 @@ C.Popup {
         focusTV()
     }
     function restoreSetupAfterMiss() {
-        if (!checkingSetup || status!=="missing" || appHandoff.installingClient || !opened ||
+        if (checkSource!==setupCheck || status!=="missing" || appHandoff.installingClient || !opened ||
             setupClient!==client || !view.focus) return false
-        checkingSetup=false
+        checkSource=null
         // Returning from the owner console still needs an immediate check.
         setupMissed=host.active
         showingSetup=true
@@ -400,8 +401,8 @@ C.Popup {
         else if (games && sameClient && ["ready","installFailed","installDenied","incomplete"].includes(status))
             focusAfterCheck(options.itemAt(current))
     }
-    onClientChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
-    onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkingSetup=false }
+    onClientChanged:{ reviewingInstall=false; showingSetup=false; checkSource=null }
+    onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkSource=null }
     onCanResumeChanged:if (running) followTVState()
     onStatusChanged:if (television && opened) {
         if (restoreSetupAfterMiss()) return
@@ -414,9 +415,12 @@ C.Popup {
             (!leftLibrary && (lostLauncher || (listing && (retry || approved))))
         // A manual check can finish after the viewer returned to the launcher
         // list. Keep Down and OK on that list if they left the waiting view.
-        const foundDeployment=(showingSetup || (checkingSetup && view.focus)) && setupClient===client &&
+        const foundDeployment=(showingSetup || (checkSource===setupCheck && view.focus)) && setupClient===client &&
             (status==="ready" || status==="incomplete")
-        if (status!=="checking") checkingSetup=false
+        // A retry can find a manual installation while a different window
+        // or dialog owns the remote. Don't arm Open behind that surface.
+        const interruptedRetry=checkSource===action && view.focus && status==="ready" && (!host.active || !activeFocus)
+        if (status!=="checking") checkSource=null
         // A confirmed installation or launch has left the owner review.
         if (status==="installing" || status==="starting" || status==="running") setupClient=""
         showingSetup=false
@@ -432,7 +436,7 @@ C.Popup {
             forgetGames(status==="unavailable" ? "" : retryGameId)
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
-        if (foundDeployment) {
+        if (foundDeployment || interruptedRetry) {
             if (!exitFocused) clientStatus.focus=true
             return
         }
@@ -683,7 +687,7 @@ C.Popup {
         resumeFocus=null
         setupClient=""
         showingSetup=false
-        checkingSetup=false
+        checkSource=null
         reviewingInstall=false
         if (television ? ["checking","starting","approved","installing"].includes(status) :
                 status==="checking" && hasLibrary) appHandoff.clear()
@@ -923,11 +927,11 @@ C.Popup {
                         if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
                         panel.showingSetup=false
                         view.forceActiveFocus(Qt.TabFocusReason)
-                        panel.checkingSetup=true
+                        panel.checkSource=setupCheck
                         appHandoff.select(panel.role,panel.client)
                         // No listener can return missing without changing status.
                         if (panel.restoreSetupAfterMiss()) return
-                        panel.checkingSetup=panel.status==="checking"
+                        panel.checkSource=panel.status==="checking" ? setupCheck : null
                         if (panel.status!=="checking") panel.focusAfterCheck(view)
                     }
                 }
@@ -1238,7 +1242,10 @@ C.Popup {
                                     appHandoff.select(panel.role,panel.client)
                                     // Check again becomes disabled. Keep Back and Escape
                                     // inside the panel while waiting for a reply.
-                                    if (television && panel.status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
+                                    if (television && panel.status==="checking") {
+                                        panel.checkSource=action
+                                        view.forceActiveFocus(Qt.TabFocusReason)
+                                    }
                                 } else {
                                     panel.fromTitle=false
                                     panel.retryGameId=""

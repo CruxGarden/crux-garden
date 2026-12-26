@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 25 · Overlapping deadlines.** On [iOS](../../apps/home-ios/trial/AgendaMonth.swift) and [Android](../../apps/home-android/trial/AgendaMonth.kt), a nearby upcoming reminder can move the next Calendar refresh earlier. Keep the latest just-crossed deadline when checking whether a lost read warrants one retry. A single list covers both reminders. Home decides which ones are due.
+
 **December 25 · Fedora wake after a clock change.** The [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) tracks each deadline in a pending group while claiming and checking its schedule. Discard any that become future or stale before submission. Send at most one alert for those that stayed due. A new schedule or a competing wake invalidates the pending group. The [isolated test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) uses a temporary marker and a counting callback.
 
 **December 25 · Startup retries.** Keep the latest observed startup cutoff across failed reads and writes during one opening. If the clock goes back before retry, avoid chiming again for deadlines already covered at startup. Use the current clock for new timers. This assumes the system could have delivered the original notification. No delivery receipt is implied. See [agenda tests](../../apps/home-desktop/garden-view/agenda.test.cjs).

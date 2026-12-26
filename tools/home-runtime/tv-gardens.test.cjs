@@ -1109,6 +1109,99 @@ test('ring lookup cannot create a missed invitation or retry a denial', async (t
   }
 });
 
+test('crossed private calls present the signed invitation and require a new route decision', async (t) => {
+  const { a, b, client, pair, requests, grants } = await fixture(t);
+  await pair(client('c'), b, 'Hill House');
+  await pair();
+  const id = b.view.contacts[1].id;
+  await a.act('call-fallback', savedId(a));
+  await b.act('call-fallback', { id });
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.view.contactId, id);
+  assert.equal(b.view.relayOffered, true);
+  assert.equal(requests.at(-1).action, 'poll');
+  assert.deepEqual(requests.at(-1).tickets, [requests.at(-2).ticket]);
+  assert.equal(b.launches.length, 0);
+  assert.equal(
+    requests.some((r) => r.action === 'answer'),
+    false,
+  );
+  await b.act('answer', { id, inviteId: b.view.inviteId });
+  await a.step();
+  for (const tv of [a, b]) {
+    assert.equal(tv.launches.length, 1);
+    assert.equal(!!tv.launches[0].profile.pass, false);
+  }
+  assert.equal(fs.readdirSync(grants).length, 0);
+});
+
+test('crossed group calls preserve the first caller, route and both approvals', async (t) => {
+  const {
+    a,
+    b,
+    all: [, , c],
+  } = await savedTrio(t);
+  await c.act('call-group-relay', savedId(c));
+  await a.act('call-group', savedId(a));
+  await b.step();
+  for (const tv of [a, b]) {
+    assert.equal(tv.view.state, 'incoming');
+    assert.equal(tv.view.callerSeat, 3);
+    assert.equal(tv.view.groupRelay, true);
+  }
+  await answerGroup(a);
+  await answerGroup(b, true);
+  await c.step();
+  assert.equal(c.launches.length, 0);
+  await answerGroup(a, true);
+  await b.step();
+  await c.step();
+  for (const tv of [a, b, c]) assert.equal(tv.launches.length, 1);
+});
+
+for (const scenario of [
+  'silenced',
+  'unavailable',
+  'bad index',
+  'changed offer',
+  'cancel',
+  'offline',
+]) {
+  test('crossed calls respect ' + scenario, async (t) => {
+    const { a, b, pair, send, requests } = await fixture(t);
+    await pair();
+    if (scenario === 'silenced')
+      await b.act('silence', { ...savedId(b), value: true });
+    if (scenario === 'unavailable')
+      await b.act('availability', { value: false });
+    await a.act('call', savedId(a));
+    const start = requests.length;
+    b.request = async (body) => {
+      const reply = await send(body);
+      if (body.action === 'poll') {
+        if (scenario === 'bad index') reply.index = 1;
+        if (scenario === 'changed offer') reply.relay = true;
+        if (scenario === 'cancel') await b.act('cancel');
+        if (scenario === 'offline') throw Error('offline');
+      }
+      return reply;
+    };
+    await b.act('call', savedId(b));
+    assert.deepEqual(
+      requests.slice(start).map((r) => r.action),
+      ['silenced', 'unavailable'].includes(scenario)
+        ? ['ring']
+        : ['ring', 'poll'],
+    );
+    assert.equal(b.view.state, scenario === 'cancel' ? 'idle' : 'error');
+    assert.equal(b.launches.length, 0);
+    assert.equal(
+      b.views.some((v) => v.state === 'incoming'),
+      false,
+    );
+  });
+}
+
 test('a saved group survives restarts and can ring from any seat, only with two explicit answers', async (t) => {
   const { all, client, settle } = await savedTrio(t);
   all.forEach((tv) => tv.close());

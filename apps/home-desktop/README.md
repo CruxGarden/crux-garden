@@ -48,11 +48,15 @@ When both Homes support it, choose **Audio only** on an incoming video call to t
 
 If a camera disconnects during video and both Homes support switching to audio, the call continues with both cameras off. Muted microphones stay muted. Losing a microphone ends the call.
 
+If you see **Save not confirmed**, leave the conversation open and choose **Save on this Home** again with the same name and messages. Home checks for the first copy. If you reloaded, renamed the conversation or received another message, check **Saved conversations** before making a new copy.
+
 Check the file name and size each time you accept a file. If someone cancels an offer and replaces it, choose again. If the connection breaks in your personal Home browser, **Delivery unknown** means the other Home may have received that message. Copy any **Unsent draft** before closing or choosing **Start over**. Drafts stay out of saved conversations and future visits.
 
 ### Call from TV
 
 #### Pair with the remote
+
+If you call each other at the same time, the first call stays open. On the other TV, look for the incoming call and choose **Answer**. The remote starts on **Decline**. For a group, both guests must answer. After a call you started, the saved contact stays selected so you can call again when you choose.
 
 If a saved call takes a moment to start, leave the call screen open. Home checks once whether the person or group is already ringing. Press **Back** to cancel.
 

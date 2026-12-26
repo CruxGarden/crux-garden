@@ -824,6 +824,49 @@ Item {
             compare(item("GardenSaved0").avatar,family.avatar)
             compare(service.actions[1],{action:"cancel"})
         }
+        function test_crossedCallsRequireNewPress() {
+            saved()
+            show()
+            pick("Saved0")
+            pick("Call")
+            garden("calling",{contactId:family.id})
+            incoming("crossed")
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            panel.handle({key:Qt.Key_Down,isAutoRepeat:true})
+            panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+            focused("GardenDecline")
+            compare(service.rings,1)
+            compare(service.actions,[{action:"call",id:family.id}])
+            pick("Answer")
+            compare(service.actions[1],{action:"answer",id:family.id,inviteId:"crossed"})
+        }
+        function test_returnAfterSavedCall_data() {
+            return ["finished","removed","all"].map(tag=>({tag}))
+        }
+        function test_returnAfterSavedCall(data) {
+            const other={id:"second",name:"Cousins",avatar:6}
+            saved({contacts:[other,family]})
+            show()
+            pick("Saved1")
+            pick("Call")
+            garden("calling",{contactId:family.id})
+            garden("active")
+            if (data.tag==="all") {
+                garden("error",{contactId:"",message:"Could not start the call. Please try again."})
+                pick("Cancel")
+            }
+            saved({contactId:"",contacts:data.tag==="removed" ? [other] : [family,other]})
+            focused("Status")
+            if (data.tag==="finished") {
+                verify(item("Status").Accessible.name.includes(family.name))
+                verify(!!item("GardenCall"))
+                panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                keyClick(Qt.Key_Select)
+                compare(service.actions.length,1)
+                keyClick(Qt.Key_Back)
+            }
+            verify(!!item("GardenSaved0"))
+        }
         function test_gardenReturnToCaller() {
             const other={id:"second",name:"Cousins",avatar:6}
             saved({contacts:[other,family]})

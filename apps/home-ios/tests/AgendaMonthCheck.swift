@@ -99,7 +99,17 @@ import Foundation
     precondition(checkAt([-1200]) == nil)
     precondition(checkAt([-1300], started: -1100) == .init(at: start - 1300, checkAt: start + 1000))
     precondition(checkAt([-1200, 3000]) == .init(at: start + 3000, checkAt: start + 3200))
-    precondition(checkAt([-200, 300]) == .init(at: start + 300, checkAt: start + 500))
+    // The upcoming reminder brings the check forward. If a manual refresh
+    // drops before then, the crossed reminder still qualifies for recovery.
+    for offsets: [Int64] in [[-1200, 300], [300, -1200]] {
+      let together = checkAt(offsets, started: -1100)!
+      precondition(together.checkAt == start + 500)
+      precondition(snapshot(offsets).canRetryDeadline(together.at, now: start + 100))
+      precondition(!snapshot([300]).canRetryDeadline(together.at, now: start + 100))
+      let old = checkAt(offsets, started: -200)!
+      precondition(!snapshot(offsets).canRetryDeadline(old.at, now: start + 100))
+    }
+    precondition(checkAt([-200, 300]) == .init(at: start - 200, checkAt: start + 500))
     // A stalled resume read crossed two deadlines. One check covers both.
     precondition(checkAt([-3000, -2500, 6000], started: -4000)
       == .init(at: start - 2500, checkAt: start + 1000))

@@ -162,11 +162,21 @@ fun main() {
     check(calendarPoll(now, listOf(later, deadlineAt), started) == CalendarPoll(1_000, deadlineAt))
     // An earlier check for another item covers both. Once the original
     // deadline was already a second old at submission, stop rechecking it.
-    check(calendarPoll(now, listOf(deadlineAt, now + 300), started) == CalendarPoll(400, now + 300))
+    val timeout = java.net.SocketTimeoutException()
+    for (pending in listOf(listOf(deadlineAt, now + 300), listOf(now + 300, deadlineAt))) {
+        val together = calendarPoll(now, pending, started)
+        check(together.delay == 400L)
+        // Refresh loses its reply before the upcoming reminder. The earlier
+        // reminder still needs its check, provided it remains pending.
+        check(together.mayRetry("list", timeout, now + 100, pending))
+        check(!together.mayRetry("list", timeout, now + 100, listOf(now + 300)))
+        check(!together.retry().mayRetry("list", timeout, now + 1_100, pending))
+        val old = calendarPoll(now, pending, deadlineAt + 1_000)
+        check(!old.mayRetry("list", timeout, now + 100, pending))
+    }
     check(calendarPoll(now, listOf(deadlineAt), deadlineAt + 1_000) == CalendarPoll(15_000))
     check(calendarPoll(now + 1_000, listOf(deadlineAt, later), now + 1_000) == CalendarPoll(5_600, later))
 
-    val timeout = java.net.SocketTimeoutException()
     checkRejectedChange(now)
     // Refresh at +1.6 seconds replaces the seven-second timer check.
     val manual = calendarPoll(now + 1_600, listOf(now + 7_000))

@@ -1,7 +1,8 @@
 // Explicit personal saves only. Like device grants these live outside the
 // graph, object store, search index and Home backup snapshots.
 'use strict';
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const fs = require('node:fs');
 const { join } = require('node:path');
 const { firstMarker, finishLink } = require('./first-start.cjs');
@@ -50,7 +51,13 @@ function valid(input) {
     case 'delete':
       return keys === 2 && validId(input.id);
     case 'save':
-      return keys === 3 && text(input.title, 80) && validLines(input.lines);
+      return (
+        (Object.hasOwn(input, 'nonce')
+          ? keys === 4 && validId(input.nonce)
+          : keys === 3) &&
+        text(input.title, 80) &&
+        validLines(input.lines)
+      );
     default:
       return false;
   }
@@ -80,7 +87,7 @@ function readVisit(file, id, profile, open) {
         readAt(fd, size - end - 1, end + 1).toString('utf8'),
       );
       check(validLines(lines) && lines.length === meta.count);
-      return { lines };
+      return { title: meta.title, lines };
     },
     maxVisitBytes,
   );
@@ -103,7 +110,23 @@ function visitHistory(directory, profile, input) {
     check(info.uid === BigInt(process.getuid()) && !(info.mode & 0o077n));
   }
   if (input.op === 'save') {
-    const id = randomBytes(16).toString('hex');
+    // The file itself is the durable receipt for an explicit save retry.
+    // Scope the nonce to this profile, without indexing text or storing a
+    // second copy. Never replace a different conversation on a collision.
+    const id = input.nonce
+      ? createHash('sha256')
+          .update('visit-save:' + profile + ':' + input.nonce)
+          .digest('hex')
+          .slice(0, 32)
+      : randomBytes(16).toString('hex');
+    const file = join(root, id);
+    if (input.nonce && stat(file)) {
+      const saved = readVisit(file, id, profile, true);
+      return saved?.title === input.title &&
+        isDeepStrictEqual(saved.lines, input.lines)
+        ? [200, { id }]
+        : [409];
+    }
     const summary = {
       profile,
       id,
@@ -112,7 +135,7 @@ function visitHistory(directory, profile, input) {
       count: input.lines.length,
     };
     firstMarker(
-      join(root, id),
+      file,
       JSON.stringify(summary) + '\n' + JSON.stringify(input.lines),
     );
     return [200, { id }];
@@ -130,7 +153,7 @@ function visitHistory(directory, profile, input) {
   if (!stat(file)) return [404];
   const visit = readVisit(file, input.id, profile, input.op === 'open');
   if (!visit) return [404];
-  if (input.op === 'open') return [200, visit];
+  if (input.op === 'open') return [200, { lines: visit.lines }];
   fs.unlinkSync(file);
   syncDirectory(root);
   return [200, { ok: true }];

@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Interrupted installation check.** Remember which [control](../../apps/home-desktop/garden-view/CompanionPanel.qml) started a check. If Check again discovers a ready client while another window or dialog owns the remote, return focus to read-only status. A fresh Down selects Open. Preserve ordinary game scans, uninterrupted checks and a viewer who already moved back to the list.
+
 **December 25 · Owner approval on a small TV.** The [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) reserves space for the result alongside Check approval, even after automatic checks stop. Compact windows can show it again after another dialog. Manual retry only checks the owner's decision.
 
 **December 25 · Compact screens.** Keep the name and focus of the running app when a Guide shortcut fails after another dialog. Wrap Resume on narrow screens. See the [remote tests](../../apps/home-desktop/tests/tst_heroic.qml).

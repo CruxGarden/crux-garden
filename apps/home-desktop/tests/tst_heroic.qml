@@ -1923,6 +1923,54 @@ Item {
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvRecheckInterrupted_data() {
+            return [{tag:"Steam while away",area:"games",id:"steam"},
+                    {tag:"Steam under dialog",area:"games",id:"steam",dialog:true},
+                    {tag:"Jellyfin while away",area:"films",id:"jellyfin"},
+                    {tag:"Jellyfin under dialog",area:"films",id:"jellyfin",dialog:true},
+                    {tag:"Heroic still waiting",area:"games",id:"heroic",waiting:true},
+                    {tag:"Music moved to Back",area:"music",id:"jellyfin",back:true}]
+        }
+        function test_tvRecheckInterrupted(data) {
+            const session=root.appHandoff
+            tv(data.area)
+            if (panel.games) { panel.choose(panel.choices.indexOf(data.id)); keyClick(Qt.Key_Right) }
+            session.status="installFailed"
+            focused("companionOpen")
+            compare(control("companionOpen").text,"Check again")
+            session.held=data.id
+            session.offer.pending=true
+            keyClick(Qt.Key_Select)
+            compare(session.status,"checking")
+            // An owner's manual installation can finish during the STATUS probe.
+            if (data.back) keyClick(Qt.Key_Up)
+            if (data.waiting) session.status="ready"
+            else if (data.dialog) replyUnderDialog(()=>{ session.status="ready" })
+            else {
+                root.active=false
+                session.status="ready"
+                wait(0)
+                root.active=true
+            }
+            wait(0)
+            if (data.back) {
+                focused("companionBack")
+                keyClick(Qt.Key_Select)
+                tryCompare(panel,"visible",false)
+                compare(session.launches,0)
+                return
+            }
+            if (!data.waiting) {
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(session.installs,0)
+                focused("companionStatus")
+                keyClick(Qt.Key_Down)
+            }
+            focused("companionOpen")
+            keyClick(Qt.Key_Select)
+            compare(root.launched,data.id)
+        }
         function test_tvManualDeployment_data() {
             return [{tag:"Steam without listener",area:"games",id:"steam"},
                     {tag:"Jellyfin explicit",area:"films",id:"jellyfin",manual:true},

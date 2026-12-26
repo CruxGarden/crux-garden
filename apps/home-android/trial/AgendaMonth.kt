@@ -131,23 +131,22 @@ internal data class CalendarPoll(val delay: Long, val deadline: Long? = null, pr
 }
 
 internal fun calendarPoll(now: Long, pending: Iterable<Long>, requestStartedAt: Long = now): CalendarPoll {
-    var poll = CalendarPoll(Long.MAX_VALUE)
+    var upcoming: Long? = null
+    var crossed: Long? = null
     for (at in pending) {
         if (at !in 0L..8_640_000_000_000_000L) continue // Outside Home’s date range.
-        val remaining = at - now
-        val delay = when {
-            remaining > 0 -> remaining + 100
+        if (at > now) {
+            upcoming = minOf(upcoming ?: at, at)
+        } else if (at > requestStartedAt - 1_000L) {
             // Home can still see a pending item when a check starts just
-            // after the phone's deadline. A slow reply must not consume
-            // that window. The next read starts at least a second later.
-            remaining <= 0 && at > requestStartedAt - 1_000L -> 1_000L
-            else -> continue
+            // after the phone's deadline. A slow reply must not consume that window.
+            crossed = maxOf(crossed ?: at, at)
         }
-        // One read covers all crossed deadlines. Keep the newest for the retry window.
-        if (delay < poll.delay || (delay == poll.delay && at > (poll.deadline ?: Long.MIN_VALUE)))
-            poll = CalendarPoll(delay, at)
     }
-    // Keep the next deadline even when a periodic list starts first. If
-    // that list fails after crossing it, the deadline still gets its check.
-    return CalendarPoll(minOf(15_000L, poll.delay), poll.deadline)
+    // An upcoming item can bring the read forward. Keep the newest crossed
+    // deadline for recovery if a refresh fails before that item is due.
+    val delay = upcoming?.let { it - now + 100 } ?: 15_000L
+    if (crossed != null) return CalendarPoll(minOf(1_000L, delay), crossed)
+    // Keep the next deadline even when a periodic list starts first.
+    return CalendarPoll(minOf(15_000L, delay), upcoming)
 }

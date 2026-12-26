@@ -583,6 +583,10 @@ C.Popup {
             pendingAction=""
             if (data.state==="idle" && automatic && !reviewing && panel.opened) panel.close()
             if (enabled && data.state==="calling" && data.contactId===selected) callTarget=selected
+            // Keep the caller's place after hanging up. On failure, let the
+            // viewer choose between this TV and the whole list instead.
+            if (data.state==="active" && callTarget && data.contactId===callTarget) returnToSaved=true
+            if (data.state==="error") returnToSaved=false
             // A ring can interrupt typing before an invitation was submitted.
             // Restore only the local draft. Never restore a confirmation or focus.
             const resume=interruptedDraft && data.state==="idle" && enabled

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 export type Line = { mine: boolean; body: string; at: number; alias?: string };
 type Saved = { id: string; title: string; at: number; count: number };
@@ -18,10 +18,20 @@ async function request(token: string, input: object) {
 
 export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
   const [name, rename] = useState('');
+  const submitting = useRef(false);
   const [busy, wait] = useState(false);
   const [saved, remember] = useState<Line>();
-  const [error, report] = useState(false);
-  if (!lines.length) return null;
+  const [uncertain, report] = useState<{
+    title: string;
+    last: Line;
+    nonce: string;
+  }>();
+  const last = lines.at(-1);
+  if (!last) return null;
+  const title = name.trim();
+  // The live transcript only appends and drops old lines. A new last line
+  // or title is a different save, never a retry of the previous snapshot.
+  const retry = uncertain?.last === last && uncertain.title === title;
   return (
     <details>
       <summary>Save conversation</summary>
@@ -34,14 +44,18 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          if (busy || !name.trim()) return;
+          if (submitting.current || !title || saved === last) return;
+          const nonce = retry
+            ? uncertain.nonce
+            : crypto.randomUUID().replaceAll('-', '');
+          submitting.current = true;
           wait(true);
-          report(false);
           try {
             // Delivery numbers belong only to the live visit.
-            await request(token, {
+            const result = await request(token, {
               op: 'save',
-              title: name.trim(),
+              nonce,
+              title,
               lines: lines.map(({ mine, body, at, alias }) => ({
                 mine,
                 body,
@@ -49,10 +63,17 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
                 alias,
               })),
             });
-            remember(lines.at(-1));
+            if (
+              typeof result?.id !== 'string' ||
+              !/^[a-f0-9]{32}$/.test(result.id)
+            )
+              throw Error();
+            report(undefined);
+            remember(last);
           } catch {
-            report(true);
+            report({ title, last, nonce });
           } finally {
+            submitting.current = false;
             wait(false);
           }
         }}
@@ -61,17 +82,23 @@ export function SaveVisit({ token, lines }: { token: string; lines: Line[] }) {
           aria-label="Conversation name"
           placeholder="Conversation name"
           value={name}
+          disabled={busy}
           maxLength={80}
           onChange={(e) => rename(e.target.value)}
         />
-        <button disabled={busy || !name.trim() || saved === lines.at(-1)}>
+        <button disabled={busy || !title || saved === last}>
           Save on this Home
         </button>
       </form>
-      {error && (
-        <p role="alert">Could not save this conversation on this Home.</p>
+      {uncertain && !busy && (
+        <p role="alert">
+          Save not confirmed.{' '}
+          {retry
+            ? 'Try saving again to keep just one copy.'
+            : 'The name or messages changed. Saving now creates a separate copy.'}
+        </p>
       )}
-      {saved === lines.at(-1) && <p role="status">Conversation saved.</p>}
+      {saved === last && <p role="status">Conversation saved.</p>}
     </details>
   );
 }
