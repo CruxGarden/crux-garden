@@ -91,6 +91,21 @@ fun main() {
     check(reviewedAppliance(lights, listOf(hall.copy(unit = "°F")), "reviewed", heat::get) == null)
     check(reviewedAppliance(lights, emptyList(), "reviewed", heat::get) == null)
 
+    // Home supplies a proposal. Only the reviewed device supplies the
+    // current target, even when it is between allowed steps.
+    fun review(device: SharedThermostat, target: Double, revision: String = "reviewed"): ApplianceChange.Temperature? {
+        val reply = heat + mapOf("target" to target, "unit" to device.unit, "current" to 99)
+        return reviewedAppliance(emptyList(), listOf(device), revision, reply::get) as? ApplianceChange.Temperature
+    }
+    val between = hall.copy(target = 20.3)
+    val halfStep = checkNotNull(review(between, 20.5))
+    check(halfStep.current == "Current target 20.3°C" && halfStep.question == "Set Hall to 20.5°C?")
+    check(review(between, 20.3) == null)
+    check(review(between, 20.5, "replaced") == null)
+    check(review(between.copy(mode = "off"), 20.5) == null)
+    val warm = checkNotNull(review(fahrenheit.copy(target = 68.0), 70.0))
+    check(warm.current == "Current target 68°F" && warm.question == "Set Hall to 70°F?")
+
     val labels = listOf(change.device.id, eveningRetryNames(listOf(hallLamp.id), roomLights)!!.single(),
         roomZones.single().title, (reviewedAppliance(roomLights + other, roomZones, "reviewed", ask::get) != null).toString())
     println("HOUSEHOLD " + labels.joinToString("\t"))

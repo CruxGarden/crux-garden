@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Return to a game after a partial scan.** When a scan omits the last title and someone browses another launcher, keep the original launcher and game ID together. On return, restore the exact installed game if available. If it is still missing, require an explicit selection before Play. Verify Steam and Heroic with both an empty library and a partial result in the [TV tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 25 · Returning to Films and Music.** If another window or dialog interrupts an installation check for Jellyfin, keep focus on the result when the panel becomes active. Down selects Open. An OK intended for the previous screen cannot start playback. Game library scans keep their own selection behavior.
 
 **December 25 · Interrupted installation check.** Remember which [control](../../apps/home-desktop/garden-view/CompanionPanel.qml) started a check. If Check again discovers a ready client while another window or dialog owns the remote, return focus to read-only status. A fresh Down selects Open. Preserve ordinary game scans, uninterrupted checks and a viewer who already moved back to the list.

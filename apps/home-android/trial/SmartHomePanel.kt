@@ -173,8 +173,6 @@ internal class SmartHomePanel(
         return List(array.length()) { array.getJSONObject(it) }
     }
 
-    private fun Double.display(): String = BigDecimal.valueOf(this).stripTrailingZeros().toPlainString()
-
     private fun askGyro(lights: List<SharedLight>, thermostats: List<SharedThermostat>, reviewed: String) {
         val allowed = {
             if (active && until <= System.currentTimeMillis()) expired.run()
@@ -196,7 +194,7 @@ internal class SmartHomePanel(
             val target = BigDecimal.valueOf(thermostat.target)
             val step = BigDecimal.valueOf(thermostat.step)
             val next = listOf(target + step, target - step).firstOrNull { thermostat.allows(it.toDouble()) } ?: target
-            "Set the temperature in ${thermostat.title} to ${next.toDouble().display()} degrees."
+            "Set the temperature in ${thermostat.title} to ${next.stripTrailingZeros().toPlainString()} degrees."
         } else return
         gyro.show(prompt, example, allowed) { text ->
             send(JSONObject().put("op", "reviewAppliance").put("text", text).put("revision", reviewed)) { reply ->
@@ -217,8 +215,10 @@ internal class SmartHomePanel(
                     }
                     is ApplianceChange.Temperature -> {
                         val device = change.device
-                        builder.setTitle("Review temperature")
-                            .setMessage("Set ${device.title} to ${change.target.display()}${device.unit}?")
+                        builder.setTitle("Review temperature").setMessage(change.question)
+                            .setView(label(change.current).apply {
+                                setPadding(dp(24), dp(4), dp(24), dp(12))
+                            })
                         command.put("op", "temperature").put("id", device.id).put("target", change.target)
                         "Set"
                     }
@@ -285,8 +285,7 @@ internal class SmartHomePanel(
         for ((index, device) in shown.withIndex()) {
             val thermostat = thermostats[index]
             val (_, title, unit, mode, min, max, step, target) = device
-            val knownUnit = unit == "°C" || unit == "°F"
-            fun reading(value: Double) = if (knownUnit && value.isFinite()) value.display() + unit else "Unavailable"
+            fun reading(value: Double) = device.reading(value)
             val row = entry()
             row.addView(label(title, 20))
             row.addView(label(mode.replace('_', ' ').replaceFirstChar { it.uppercase() } +

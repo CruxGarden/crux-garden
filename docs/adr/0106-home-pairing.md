@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 25 · Sleep during Fedora timer registration.** A deadline may expire while Home releases its Calendar lock. When that happens, reacquire the lock and reload the marker. Prune expired slots only for the same generation. Another wake may have claimed a neighboring reminder or a reopened Home may have replaced the plan. Keep the exact 15-second boundary eligible. [Synthetic clock checks](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) include a backward correction before helper startup.
+
 **December 25 · Interrupted Calendar read or write.** Once Home is running, retain the latest clock observed during a failed attempt. After the clock moves backward, use that instant to retire stale reminders already on the schedule before calculating sound and shutdown alerts. New timers and snoozes use the corrected clock. Keep the exact 15-second boundary eligible.
 
 **December 25 · Overlapping deadlines.** On [iOS](../../apps/home-ios/trial/AgendaMonth.swift) and [Android](../../apps/home-android/trial/AgendaMonth.kt), a nearby upcoming reminder can move the next Calendar refresh earlier. Keep the latest just-crossed deadline when checking whether a lost read warrants one retry. A single list covers both reminders. Home decides which ones are due.
@@ -109,6 +111,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 25 · Thermostat review.** Android now shows the observed target alongside the proposed Gyro setpoint like iOS. Show the unit on both readings and preserve a reported target between steps. The proposed change still needs an allowed step, the reviewed device and explicit confirmation.
 
 **December 25 · Shared room names.** A light and a thermostat can both be called Hall. Resolve a request for a light using the visible lamp names alone. Use the same unambiguous display labels in the controls, confirmation and Evening retry. Reject a second lamp with an equivalent spoken name. [Parity](../../parity/features/household-controls.json) compares the two phone models without issuing a device command.
 

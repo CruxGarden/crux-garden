@@ -1,5 +1,6 @@
 package garden.crux.home
 
+import java.math.BigDecimal
 import kotlin.math.abs
 import kotlin.math.round
 
@@ -9,6 +10,12 @@ internal data class SharedThermostat(
     val min: Double, val max: Double, val step: Double, val target: Double,
     val adjustable: Boolean, val failed: Boolean = false
 ) {
+    // A reported target can sit between permitted steps. Show it unchanged.
+    fun reading(value: Double): String =
+        if (value.isFinite() && (unit == "°C" || unit == "°F"))
+            BigDecimal.valueOf(value).stripTrailingZeros().toPlainString() + unit
+        else "Unavailable"
+
     val editable get() = adjustable && unit in listOf("°C", "°F") && mode in listOf("heat", "cool") &&
         min.isFinite() && max.isFinite() && min < max && target in min..max &&
         step.isFinite() && step > 0 && step <= max - min

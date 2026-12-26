@@ -80,10 +80,11 @@ public:
             });
         });
     }
+    // FileSession checks the OS owner session and installed helper on each request.
     std::function<bool()> permitTV;
     bool tvCalling() const { return call.active(); }
     Q_INVOKABLE bool canCallFromTV() const {
-        return !tvCalling() && id.isEmpty() && permitTV && permitTV() && TvCall::installed();
+        return !tvCalling() && id.isEmpty() && permitTV && permitTV();
     }
     std::function<bool(QJsonObject)> postGardens;
     QVariantMap gardens() const { return gardenView; }
@@ -120,6 +121,7 @@ public:
                 if (host) {
                     if (gardenView.value("state")!="idle") return;
                 } else if (gardenView.value("state")!="incoming" || gardenView.value("contactId")!=target ||
+                           gardenView.value("inviteId").toString().isEmpty() ||
                            gardenView.value("inviteId")!=request.value("inviteId") ||
                            (groupAnswer && gardenView.value("groupRelay").toBool()!=viaRelay)) return;
             }
@@ -159,8 +161,16 @@ public:
                        view.value("missed").toBool()) {
                 audience.savedMissed();
             }
+            // Simultaneous dials can change calling straight to incoming.
+            // Retire the outgoing decision before QML offers Answer. Repeating
+            // the same invitation must not unlock a second answer.
+            const bool newRing=next.value("state")=="incoming" &&
+                (gardenView.value("state")!="incoming" ||
+                 gardenView.value("contactId")!=next.value("contactId") ||
+                 gardenView.value("inviteId")!=next.value("inviteId"));
+            if (newRing || next.value("state")=="idle" || next.value("state")=="error")
+                expectedCall.clear();
             gardenView=next;
-            if (next.value("state")=="idle" || next.value("state")=="error") expectedCall.clear();
             emit gardensChanged();
             return;
         }
@@ -249,7 +259,7 @@ private:
         else TvCall::launchHelper(child,args);
     }};
     bool launchTV(const QStringList &args) {
-        if (!call.open(args)) return false;
+        if (!TvCall::installed() || !call.open(args)) return false;
         emit changed();
         return true;
     }

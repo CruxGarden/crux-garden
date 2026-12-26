@@ -122,16 +122,23 @@ function room(
     }
     close();
   }
+  // Saved groups and one-time codes share the same short-lived call profile.
+  function retryGroup(reason: string) {
+    return leave(
+      reason +
+        ' Return Home. Open your saved group and choose Try a relay. For a new code, choose Meet on three TVs, then Try a relay. All three TVs must agree.',
+    );
+  }
   function fail() {
     if (state === 'ringing')
       return leave(
         'We couldn’t reach both TVs. Ask TVs 2 and 3 to stop waiting, then wait again on the same connection before you ring.',
       );
     if (state === 'connecting' && temporary)
-      return leave(
+      return retryGroup(
         selected.relay
-          ? 'Couldn’t reach all three TVs through the relay. Return Home and try a new relay code on all three TVs.'
-          : 'Couldn’t reach all three TVs. Return Home and choose Meet on three TVs, then Try a relay. Everyone must agree to the new code.',
+          ? 'Couldn’t reach all three TVs through the relay.'
+          : 'Couldn’t reach all three TVs directly.',
       );
     if (state === 'connecting' && selected.relay)
       return leave(
@@ -417,12 +424,7 @@ function room(
       if (typeof result.code !== 'string') throw Error();
       return result.code;
     }
-    let resolve!: () => void, reject!: (error: Error) => void;
-    const linked = new Promise<void>((yes, no) => {
-      resolve = yes;
-      reject = no;
-    });
-    signal.addEventListener('abort', () => reject(Error()), { once: true });
+    let resolve!: () => void;
     async function update(e: VisitEvent) {
       if (signal.aborted) return;
       switch (e.state) {
@@ -479,6 +481,11 @@ function room(
     members.push(member);
     peer.calls.onmessage = (e) => receive(member, e.data);
     peer.files.onmessage = fail;
+    // If WebRTC setup throws there is no pending link to cancel.
+    const linked = new Promise<void>((yes, no) => {
+      resolve = yes;
+      signal.addEventListener('abort', () => no(Error()), { once: true });
+    });
     if (host) void peer.start().catch(fail);
     else
       void verified('group-join')
@@ -499,10 +506,9 @@ function room(
     try {
       relay = takeRelay(selected.relay);
     } catch {
+      if (temporary) return retryGroup('The relay approval expired.');
       return leave(
-        temporary
-          ? 'The relay code expired. Return Home and create a new relay code.'
-          : 'The family relay pass is missing or expired. Ask the owner for a new pass.',
+        'The family relay pass is missing or expired. Ask the owner for a new pass.',
       );
     }
     for (const other of [0, 1, 2]) {

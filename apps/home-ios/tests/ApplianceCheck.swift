@@ -104,7 +104,15 @@ struct ApplianceCheck {
     }
     precondition(review(20.3).match(heating) == nil)
     precondition(review(20.5, revision: "replaced").match(heating) == nil)
-    precondition(review(20.5).match(heating)?.change.packet["target"] as? Double == 20.5)
+    let halfStep = review(20.5).match(heating)!
+    precondition(halfStep.change.packet["target"] as? Double == 20.5)
+    precondition(halfStep.current == "Current target " + between.reading(20.3))
+    precondition(halfStep.question == "Set Hall to " + between.reading(20.5) + "?")
+    let fahrenheit = hall("°F", target: 68, min: 60, max: 80)
+    let warm = ApplianceReview(kind: .temperature, id: between.id, revision: "reviewed",
+      on: nil, unit: "°F", target: 70).match(fahrenheit)!
+    precondition(warm.current == "Current target 68°F" && warm.question == "Set Hall to 70°F?")
+    precondition(review(20.5).match(hall("°F", target: 20.3)) == nil)
     let zoneReview = review(20.5).match(sharedRoom)!
     precondition(zoneReview.question.contains(between.id) && zoneReview.label.contains(between.id))
 

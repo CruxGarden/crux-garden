@@ -244,6 +244,55 @@ int main(int argc,char **argv) {
         }
         if (QFile::exists(path)) return 96;
     }
+    // A sleep can also span the lock release. The owner sees the old
+    // slot expire but the clock corrects before the helper starts. A
+    // competing reopen must retain ownership of any replacement marker.
+    enum class Handoff { Alone, Reopened, Claimed };
+    for (const auto race:{Handoff::Alone,Handoff::Reopened,Handoff::Claimed}) {
+        const Plan replacement{QUuid::createUuid().toString(QUuid::Id128),false,{101,400}};
+        QString generation;
+        bool slept=false;
+        int sent=0;
+        const auto send=[&](bool){ ++sent; };
+        const auto clock=[&] {
+            if (generation.isEmpty() || QFile::exists(path+".lock")) return qint64(100);
+            if (slept) return qint64(101);
+            slept=true;
+            if (race==Handoff::Reopened && !replacement.save(path))
+                qFatal("Fixture could not replace Calendar plan");
+            if (race==Handoff::Claimed)
+                deliverDue(path,generation,[]{ return qint64(117); },send);
+            return qint64(117);
+        };
+        const auto arm=[&](const QString &token,const QList<qint64> &wakes) {
+            generation=token;
+            return wakes==QList<qint64>{102,300};
+        };
+        const auto recover=[&](const QString &token) {
+            deliverDue(path,token,[]{ return qint64(101); },send);
+        };
+        if (!registerTimer(path,{101,102,300},true,true,clock,arm,recover) || !slept) return 103;
+        recover(generation);
+        const auto remaining=Plan::read(path);
+        if (sent!=int(race==Handoff::Claimed)) {
+            qWarning("Expired Calendar slot replayed after releasing registration lock");
+            return 104;
+        }
+        if (race==Handoff::Reopened) {
+            if (remaining.token!=replacement.token || remaining.sound ||
+                remaining.times!=replacement.times || !QFile::remove(path)) return 105;
+        } else {
+            // Never restore the fresh neighbour if the manager already claimed it.
+            const auto expected=race==Handoff::Claimed ? QJsonArray{300} : QJsonArray{102,300};
+            if (remaining.token!=generation || remaining.times!=expected) return 106;
+            for (const qint64 at:{102,300}) {
+                for (int i=0;i<2;++i)
+                    deliverDue(path,generation,[&]{ return at; },send);
+                if (sent!=(at==102 ? 1 : 2)) return 107;
+            }
+            if (QFile::exists(path)) return 108;
+        }
+    }
     // A clock correction during registration must not forget a deadline
     // already expired when the marker was published.
     {

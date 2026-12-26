@@ -541,6 +541,10 @@ C.Popup {
         if (current!==i) {
             setupClient=""
             rememberInstallation()
+            // An empty or partial rescan can leave the previous title missing.
+            // Keep its ID with the original launcher while browsing other rows.
+            if (listing && retryGameId && !pendingGameReturn && choices.includes(client))
+                pendingGameReturn={client:client,id:retryGameId}
             forgetGames()
             current=i
             if (television) tvSelection=choices[i]

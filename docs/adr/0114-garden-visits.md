@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · Answer after simultaneous calls.** A signed incoming invitation can replace a dial without an idle view in between. Before publishing that change to QML, the [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) retires the outgoing decision. A repeated view of the same invitation keeps its single-answer guard. Answer requires the current contact, a nonempty matching invitation and an allowed route. Opening the helper still requires the installed TV session.
+
+A saved three-TV group and a one-time group have the same temporary media profile. Keep group history out of the helper. On connection failure, show how to ring the saved group again or request a fresh code. Each household still approves the relay. A failed WebRTC constructor must leave no pending connection promise or request for devices.
+
 **December 25 · Return from an outage.** A failed listen can extend the wait to one minute, as long as a call rings. A successful manual check replaces a delayed listen with the normal four-second wait. Leave an in-flight request alone. The anonymous check carries no contact tickets. The regular poll retains availability and silence filters.
 
 A response in the TV queue can outlive the invitation during sleep. Count pairing time from the local request, reject a stale comparison before sending approval and recheck the deadline after the reply. Check the saved call deadline again before using any room credential. Close an expired room and require a new call. The [installed fixture](../../tools/home-runtime/tv-installed.test.cjs) uses three separate loopback HTTPS listeners with simulated household addresses and temporarily returns HTTP 503 to just one of them. This exercises admission, recovery and consent. NAT and media across independent networks still need separate tests.

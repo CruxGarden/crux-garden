@@ -220,7 +220,7 @@ public:
             else if (screen.linked()) screen.displayChanged(display.stage());
         });
         screen.permitTV=[this] {
-            return visitTV() && !display.available() && child.state()==QProcess::Running;
+            return visitTV() && !display.available() && child.state()==QProcess::Running && TvCall::installed();
         };
         screen.postGardens=[this](const QJsonObject &request) {
             if (!visitTV() || child.state()!=QProcess::Running) return false;

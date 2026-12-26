@@ -135,20 +135,34 @@ bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
     // Retire expired slots under the lock so a correction before either
     // wake starts cannot revive them. A save may itself span another sleep.
     auto latest=qMax(published,now());
-    while (plan.times.first().toInteger()<latest-maxAge) {
-        if (plan.claim(path,latest-maxAge-1).isEmpty()) {
-            QFile::remove(path);
-            return false;
+    for (;;) {
+        const auto first=plan.times.first().toInteger();
+        if (first<latest-maxAge) {
+            if (plan.claim(path,latest-maxAge-1).isEmpty()) {
+                QFile::remove(path);
+                return false;
+            }
+            if (plan.times.isEmpty()) return QFile::remove(path);
+            latest=qMax(latest,now());
+            continue;
         }
-        if (plan.times.isEmpty()) return QFile::remove(path);
-        latest=qMax(latest,now());
+        // An absolute wake can pass before the manager arms it. Recover
+        // using the same claim as any competing system wake.
+        lock.unlock();
+        const auto released=now();
+        if (first>=released-maxAge) {
+            if (wakeups.first()<=released && first<=released) wake(plan.token);
+            return true;
+        }
+        // Sleep across unlock can expire more slots. Retire them before
+        // handing off to a helper that may see a corrected clock. A reopen
+        // or another wake may already have replaced or advanced this plan.
+        if (!lock.tryLock(300)) return false;
+        const auto remaining=Plan::read(path);
+        if (remaining.token!=plan.token || remaining.times.isEmpty()) return true;
+        plan=remaining;
+        latest=qMax(released,now());
     }
-    // An absolute wake can pass before the manager arms it. Check once
-    // after registration using the same claim as any competing system wake.
-    lock.unlock();
-    const auto released=now();
-    if (wakeups.first()<=released && plan.times.first().toInteger()<=released) wake(plan.token);
-    return true;
 }
 
 template<class Clock,class Notify>

@@ -67,7 +67,10 @@ internal fun verifiedTemperature(id: String, target: Double, unit: String?,
 
 internal sealed interface ApplianceChange {
     data class Light(val device: SharedLight, val on: Boolean) : ApplianceChange
-    data class Temperature(val device: SharedThermostat, val target: Double) : ApplianceChange
+    data class Temperature(val device: SharedThermostat, val target: Double) : ApplianceChange {
+        val question get() = "Set ${device.title} to ${device.reading(target)}?"
+        val current get() = "Current target ${device.reading(device.target)}"
+    }
 }
 
 /** Resolve proposals against the displayed snapshot. Never take a device name

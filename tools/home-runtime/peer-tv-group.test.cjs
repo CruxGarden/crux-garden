@@ -1140,6 +1140,8 @@ test(
       'selected private',
       'selected invalid',
       'selected revoked',
+      'invited direct',
+      'invited relay',
     ]) {
       const page = await browser.newPage({ reducedMotion: 'reduce' });
       page.setDefaultTimeout(5000);
@@ -1160,6 +1162,14 @@ test(
         ...(receiver && { answerRelay: relay }),
         ...(review && { groupOnly: true }),
       };
+      const invited = mode.startsWith('invited ');
+      if (invited) {
+        options.groupOnly = true;
+        options.temporary = true;
+        options.groupSeat = 0;
+        delete options.answerRelay;
+        if (mode === 'invited direct') delete options.relay;
+      }
       if (mode === 'ambiguous') options.answerDirect = true;
       if (mode === 'stale') options.answerRelay = 'turns:other.example:5349';
       if (mode === 'wrong seat') options.groupSeat = 0;
@@ -1223,9 +1233,10 @@ test(
       });
       await page.addInitScript(() => {
         window.opened = 0;
+        window.connections = 0;
         window.RTCPeerConnection = class {
           constructor() {
-            window.opened++;
+            window.connections++;
             throw Error();
           }
         };
@@ -1236,7 +1247,15 @@ test(
       });
       await page.clock.install();
       await page.goto(origin);
-      if (mode.startsWith('selected')) {
+      if (invited) {
+        await press(page, 'Start together');
+        const alert = await page.getByRole('alert').innerText();
+        assert.match(alert, /saved group/i);
+        assert.match(alert, /Try a relay/);
+        assert.match(alert, /code/i);
+        await press(page, 'Return Home');
+        await page.waitForFunction(() => document.title === 'Visit ended');
+      } else if (mode.startsWith('selected')) {
         if (mode === 'selected host' || mode === 'selected guest') {
           const host = mode === 'selected host';
           await page.getByText('Family call · TV ' + (host ? 1 : 3)).waitFor();
@@ -1347,9 +1366,16 @@ test(
       await page.clock.fastForward(1000);
       assert.equal(await page.getByText('Review group again').count(), 0, mode);
       assert.equal(await page.evaluate(() => window.opened), 0, mode);
+      assert.equal(
+        await page.evaluate(() => window.connections),
+        mode === 'invited direct' ? 1 : 0,
+        mode,
+      );
       assert.deepEqual(
         events,
-        mode === 'review delivered' ? ['relay prompt'] : [],
+        mode === 'review delivered' || mode === 'invited relay'
+          ? ['relay prompt']
+          : [],
         mode,
       );
       await page.close();

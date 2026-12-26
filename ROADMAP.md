@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Answer a call when both TVs dial](apps/home-desktop/README.md#pair-with-the-remote).** Fixed the native Answer action for simultaneous calls. A group can retry from its saved entry after a failed connection. Also fixed game selection after incomplete scans, a Fedora reminder race and Android thermostat review. Independent living-room trials remain open.
+
 **December 25 · [Recover after Wi-Fi returns](apps/home-desktop/README.md#pair-with-the-remote).** A successful check resumes normal TV listening. Late replies after sleep cannot open an expired call. Jellyfin setup returns safely to the result. Calendar blocks stale alerts after a failed operation and a clock correction. The [phone checks](tools/parity/README.md#check-smart-home-and-calendar) now compare Smart Home reviews through Parity.
 
 **December 25 · [Calling at the same time](apps/home-desktop/README.md#pair-with-the-remote).** Saved TVs now resolve simultaneous calls with one invitation and a fresh choice to answer. A retry can recover a saved conversation after a lost reply. Also fixed remote focus during installation checks and overlapping Calendar reminders on both phones. Tested locally. The operator service and two real households remain outstanding.
@@ -1291,7 +1293,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** Simulated an outage during a saved call with three distinct household addresses on loopback. The receiving TV recovered the invitation and waited for a fresh answer. Added deadline checks after sleep, TV focus recovery in Films and Music, stale alert prevention and matching phone reviews for lights and thermostats sharing a name.
+**Latest fixes.** A new incoming invitation replaces the pending outgoing choice in the native session. Repeated views of one invitation cannot send Answer twice. The three-TV helper explains how to retry from a saved group and handles WebRTC setup failure without opening devices. Steam and Heroic remember the intended game across partial scans. Fedora rechecks reminder ownership after sleep. Android shows both thermostat targets before approval.
+
+**Earlier fixes.** Simulated an outage during a saved call with three distinct household addresses on loopback. The receiving TV recovered the invitation and waited for a fresh answer. Added deadline checks after sleep, TV focus recovery in Films and Music, stale alert prevention and matching phone reviews for lights and thermostats sharing a name.
 
 **Earlier fixes.** If two remotes dial the same person or group at once, the first invitation stays open. The other viewer can answer immediately. An interrupted check for Steam or Jellyfin lands on status. Retrying a conversation save recovers the same copy while the visit is open. iOS and Android keep one Calendar retry when two deadlines overlap.
 
@@ -2042,6 +2046,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [TV checks](apps/home-desktop/tests/VisitDisplayCheck.cpp).** Tested simultaneous dialing through the Qt command gate for private and group calls. [Three-TV browser checks](tools/home-runtime/peer-tv-group.test.cjs) cover direct setup failure and missing relay permission. The next hardware check is a simultaneous dial from independent networks with only the remotes, followed by a deliberate relay retry and return to Home.
 
 **December 25 · [Operator outage during a ring](docs/adr/0114-garden-visits.md).** Packaged Home owners pair through separate local HTTPS listeners. The service can disappear on one side during a call invitation. Check connection resumes listening without a redial or automatic answer. Cancelling or sleeping through the final group answer retired all three temporary passes and allowed a newly approved call. The trial uses synthetic IPv4 and IPv6 identities. Verify two actual networks and media separately.
 

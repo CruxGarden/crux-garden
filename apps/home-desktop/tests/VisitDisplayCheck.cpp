@@ -55,6 +55,51 @@ int main(int argc,char **argv) {
     recent.reset();
     CHECK(recent.gardens().isEmpty());
     CHECK(!recent.listening() && !recent.invited());
+    // The owner can replace an outgoing call with the other household's
+    // signed invitation. Exercise the actual remote-to-owner command gate.
+    // Keep the helper closed. No device or media permission is involved.
+    for (const bool group:{false,true}) {
+        VisitLinkSession crossed;
+        crossed.permitTV=[] { return true; };
+        QList<QJsonObject> requests;
+        crossed.postGardens=[&](QJsonObject cmd){ requests.append(cmd);return true; };
+        QJsonObject view{{"state","idle"},{"enabled",true},{"available",true},
+            {"contacts",QJsonArray{QJsonObject{{"id","saved"},{"group",group}}}}};
+        crossed.receiveGardens({{"view",view}});
+        const auto dial=group ? "call-group-relay" : "call-fallback";
+        crossed.gardenAction({{"action",dial},{"id","saved"}});
+        CHECK(requests.size()==1 && requests.last().value("action")==dial);
+        view.insert("contactId","saved");
+        view.insert("state","calling");
+        crossed.receiveGardens({{"view",view}});
+        view.insert("state","incoming");
+        view.insert("inviteId","incoming-id");
+        view.insert("relayOffered",false);
+        view.insert("groupRelay",false);
+        crossed.receiveGardens({{"view",view}});
+        CHECK(requests.size()==1);
+        const auto answer=group ? "answer-group" : "answer-direct";
+        crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","old"}});
+        crossed.gardenAction({{"action",group ? "answer-group-relay" : "answer-fallback"},
+                              {"id","saved"},{"inviteId","incoming-id"}});
+        CHECK(requests.size()==1);
+        crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","incoming-id"}});
+        CHECK(requests.size()==2 && requests.last().value("action")==answer);
+        CHECK(requests.last().value("inviteId")=="incoming-id");
+        crossed.receiveGardens({{"view",view}});
+        crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","incoming-id"}});
+        CHECK(requests.size()==2 && !crossed.tvCalling());
+        view.remove("inviteId");
+        crossed.receiveGardens({{"view",view}});
+        crossed.gardenAction({{"action",answer},{"id","saved"}});
+        CHECK(requests.size()==2);
+        view.insert("inviteId","new");
+        crossed.receiveGardens({{"view",view}});
+        crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","incoming-id"}});
+        CHECK(requests.size()==2);
+        crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","new"}});
+        CHECK(requests.size()==3 && requests.last().value("inviteId")=="new");
+    }
     QJsonObject sentLink;
     int writes=0;
     recent.post=[&](QJsonObject packet) { ++writes; sentLink=packet; return true; };

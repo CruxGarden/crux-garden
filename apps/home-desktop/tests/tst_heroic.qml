@@ -3594,7 +3594,9 @@ Item {
                 }
                 for (const first of ["empty","missing"]) {
                     const tag=client.tag+" "+first
-                    cases.push({tag:tag+" then restored",client,first},{tag:tag+" still missing",client,first,removed:true})
+                    cases.push({tag:tag+" then restored",client,first},{tag:tag+" still missing",client,first,removed:true},
+                        {tag:tag+" restored after browsing",client,first,browse:true},
+                        {tag:tag+" still missing after browsing",client,first,browse:true,removed:true})
                 }
             }
             return cases
@@ -3674,6 +3676,7 @@ Item {
             const library=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
                            {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},
                            {id:"8",title:data.retry ? "Oak II" : "Oak",installed:!data.removed}]
+            const browseLibrary=data.browse && data.first==="missing"
             if (data.first) {
                 // Refresh again without picking a replacement game.
                 root.installed=data.first==="empty" ? [] : library.slice(0,-1)
@@ -3686,12 +3689,33 @@ Item {
                     keyClick(Qt.Key_Down)
                 } else verify(control("emptyGames").visible)
                 focused(data.client.scan)
+                if (data.browse) {
+                    // Cross another launcher's row without choosing a replacement.
+                    const steam=panel.steam
+                    keyClick(Qt.Key_Left)
+                    keyClick(steam ? Qt.Key_Up : Qt.Key_Down)
+                    focused(steam ? "companion_heroic" : "companion_steam")
+                    if (browseLibrary) {
+                        // The other launcher can use the same ID for a different game.
+                        root.installed=[library[0],{id:"8",title:"Birch",installed:true}]
+                        keyClick(Qt.Key_Right)
+                        keyClick(Qt.Key_Down)
+                        keyClick(Qt.Key_Select)
+                        focused("tvGames")
+                        compare(control("tvGames").currentIndex,0)
+                        keyClick(Qt.Key_Left)
+                    }
+                    keyClick(steam ? Qt.Key_Down : Qt.Key_Up)
+                    keyClick(Qt.Key_Right)
+                    keyClick(Qt.Key_Down)
+                    focused(data.client.scan)
+                }
             }
             root.installed=library
             session.deferLibrary=true
             keyClick(Qt.Key_Select)
             compare(session.status,"checking")
-            compare(root.requests,data.first ? 3 : 2)
+            compare(root.requests,browseLibrary ? 4 : data.first ? 3 : 2)
             // Also cover a reply received while Home is inactive.
             if (panel.steam) root.active=false
             session.finishLibrary()
