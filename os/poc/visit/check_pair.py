@@ -330,6 +330,8 @@ def run_contact(binary, assets, cleanup, mode, networks=None):
             raise RuntimeError('TV controls did not recover after hang-up')
         if any(grants.iterdir()):
             raise RuntimeError('A relay pass survived the final hang-up')
+        if env.get('CG_TV_PACKAGED') == '1':
+            print('PASS: two packaged Home services, two-way audio and video over relay and direct', flush=True)
         return
     launch = json.loads(broker.stdout.readline())
     relay = start_relay(cleanup, grants) if mode not in ('direct', 'no-route', 'temporary', 'saved') else None
@@ -444,6 +446,16 @@ def exercise_contact(tvs, mode, remote=False):
     a.wait(lambda d: d['video'], 'camera without microphone')
     if a.approvals != 2 or a.state['live'] != 2 or b.approvals != 1 or b.state['live'] != 1:
         raise RuntimeError('Wrong number of media approvals')
+    if remote:
+        # After camera-only consent, let the recipient join the conversation.
+        # Local capture and signaling alone cannot establish two-way delivery.
+        b.press('Unmute')
+        b.approve()
+        for tv in (a, b):
+            tv.wait(lambda d: d['live'] == 2 and d.get('receiving'),
+                    'receiving audio packets and decoded video')
+        b.press('Mute')
+        b.wait(lambda d: d['live'] == 1, 'recipient releases microphone')
     if mode == 'recovery':
         return check_recovery(a, b)
     if mode == 'direct' and not remote:

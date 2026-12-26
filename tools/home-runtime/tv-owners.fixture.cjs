@@ -100,6 +100,17 @@ module.exports = function ownerFixture(
     return {
       act,
       read,
+      // In the Qt walkthrough the remote supplies the entire action,
+      // including the attempt ID. Never synthesize a missing field here.
+      sendRemote(tvGardens) {
+        child.stdin.write(JSON.stringify({ tvGardens }) + '\n');
+      },
+      async followRemote(receive) {
+        for await (const line of input) {
+          const { tvGardens } = JSON.parse(line);
+          if (tvGardens) receive(tvGardens);
+        }
+      },
       async start() {
         await read('ready');
         act('init');

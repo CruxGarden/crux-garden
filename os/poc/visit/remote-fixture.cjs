@@ -146,8 +146,10 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
           // just the final view. Deliver the in-progress check as well so
           // the menu can distinguish a fresh reply from an old poll.
           if (expected === 'check') {
-            assert.equal(client.state.view.serviceCheck, 'checking');
-            await client.press();
+            const checking = client.owner.checking
+              ? await client.owner.checking() : client.state.view;
+            assert.equal(checking.serviceCheck, 'checking');
+            await client.press(undefined, undefined, { view: checking });
           }
           await result;
         }
@@ -210,7 +212,7 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       if (callback) {
         // End both menu processes and owners. Only the stored contacts
         // survive. This time the original recipient places the call.
-        for (const client of clients) client.owner.close();
+        for (const client of clients) await client.owner.close();
         await Promise.all(children.splice(0).map(async (child) => {
           const done = once(child, 'exit');
           child.stdin.end();
@@ -279,7 +281,7 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
   } finally {
     closeSockets?.();
     for (const child of children) child.stdin.end();
-    for (const client of clients) client.owner?.close();
+    for (const client of clients) await client.owner?.close();
   }
 }
 module.exports = { remoteMenus };

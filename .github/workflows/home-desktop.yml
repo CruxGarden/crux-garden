@@ -204,9 +204,17 @@ jobs:
               visit-fixture -IB os/poc/visit/check_pair.py --contact "$scenario" /src/build/check-tv-pair /assets || status=1
           done
           exit "$status"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: source-kit
+          path: ${{ runner.temp }}/tv-owners
       - name: Call between two offline household networks and call back after restart
-        timeout-minutes: 9
+        timeout-minutes: 10
         run: |
+          tar -xzf "$RUNNER_TEMP/tv-owners/Home-sources.tar.gz" -C "$RUNNER_TEMP/tv-owners" runtime
+          export HOME_RUNTIME="$RUNNER_TEMP/tv-owners/runtime"
+          test -f "$HOME_RUNTIME/home.cjs"
+          export CG_TV_PACKAGED=1
           (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun)
           export CG_TV_STUN_BIN="$RUNNER_TEMP/tv-stun"
           node --test os/poc/visit/routed-menu.test.cjs

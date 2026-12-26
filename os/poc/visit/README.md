@@ -184,12 +184,12 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
-The separate [routed trial](routed_pair.py) gives each offscreen Fedora TV its own network and links them through an offline Linux router. Only the test driver uses the runner's network administration tools inside the new namespaces. No router uplink, port publishing or host network access is required by either TV. Both use the same loopback port numbers for the [meeting and relay bridges](routed-menu.cjs). The fixture runs the local contact owners and service on the runner. It forwards only test signaling and TURN over TCP through private sockets. Direct WebRTC traffic must traverse the router.
+The separate [routed trial](routed_pair.py) gives each offscreen Fedora TV its own network and links them through an offline Linux router. Only the test driver uses the runner's network administration tools inside the new namespaces. No router uplink, port publishing or host network access is required by either TV. Both use the same loopback port numbers for the [meeting and relay bridges](routed-menu.cjs). The [two Home services](packaged-pair.cjs) run on the runner with separate temporary profiles. Both use the runtime archived for the desktop builds. A temporary TLS listener on loopback carries their contact requests to the local broker. It forwards only test signaling and TURN over TCP through private sockets. Direct WebRTC traffic must traverse the router.
 
 1. Pair with the two remote menus and compare codes. Decline a call.
 2. Drop traffic between the two networks without editing the call offers. Withhold one participant's relay approval and require a safe return with no media capture or relay attempt.
-3. Keep the block. Approve a relay for one call on both TVs. Verify the route, microphone and camera prompts, two-way video and hang-up.
-4. Restore routing, restart both menus and reload the saved contacts. Call back from the original recipient. Require one new ring, a direct connection and fresh media decisions.
+3. Keep the block. Approve a relay for one call on both TVs. Verify the route, microphone and camera prompts, incoming audio packets and decoded video frames on both sides, then hang up.
+4. Restore routing, restart both Home processes and menus and reload the saved contacts. Call back from the original recipient. Require one new ring, a direct connection and fresh media decisions.
 
 A second pass repeats the same four steps behind **two independent NAT gateways**. Both TVs use the same private address on separate networks. Each gateway translates outbound UDP and admits replies to an existing flow. The offline router runs the pilot’s [address lookup helper](../../../tools/home-runtime/visit-relay/cmd/tv-stun) for the two translated addresses only. Both TVs must discover their translated address on each attempt. Disabling forwarding between gateways leaves lookup available. Restoring it must allow a direct callback without a relay or port forwarding.
 
@@ -222,6 +222,13 @@ To check one-call relay permission, continue in the same shell with Go installed
 ```sh
 (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$work/family-relay" ./cmd/family-relay)
 CG_TV_RELAY_BIN="$work/family-relay" python3 -IB os/poc/visit/check_pair.py --contact remote-relay "$work/build/check-tv-pair" "$work/assets"
+```
+
+To repeat the portable relay check with the bundled Home processes, use a kit built with `--home-service` or `--device` and OpenSSL on the path. This uses the normal Home input and output pipes. The [test launcher](../../../tools/home-runtime/tv-owners.fixture.cjs) redirects the introductions URL to a local TLS listener and trusts its temporary certificate only in the children. The test drops each ring reply and checks that the caller recovers the invitation without ringing twice. Only synthetic devices run. Speaker output stays muted.
+
+```sh
+CG_TV_PACKAGED=1 HOME_RUNTIME="$KIT/runtime" CG_TV_RELAY_BIN="$work/family-relay" \
+  python3 -IB os/poc/visit/check_pair.py --contact remote-relay "$work/build/check-tv-pair" "$work/assets"
 ```
 
 To test a [saved family group](../../../apps/home-desktop/README.md#meet-on-three-tvs) in the same build, run both checks. A guest rings after all three owners restart. One household answers and one declines. No helper should start. The guest rings again and both answer. The direct caller returns Home before the remaining pair chooses devices again. The relay case checks one grant per TV, the shared hangup and removal of all grants.

@@ -109,6 +109,23 @@
     return stream;
   };
   // This stream stays on the private pipe to the synthetic key driver.
+  // Check actual inbound media on the current route. Keep candidate and
+  // device details out of the report. Never unmute local playback.
+  let receiving = false;
+  async function sampleMedia() {
+    const pc = peers.at(-1);
+    if (pc?.connectionState === 'connected' && tracks.length) {
+      try {
+        const reports = [...(await pc.getStats()).values()]
+          .filter(stat => stat.type === 'inbound-rtp');
+        receiving = pc === peers.at(-1) &&
+          reports.some(stat => stat.kind === 'audio' && stat.packetsReceived > 2) &&
+          reports.some(stat => stat.kind === 'video' && stat.framesDecoded > 2);
+      } catch { receiving = false; }
+    } else receiving = false;
+    setTimeout(sampleMedia, 250);
+  }
+  sampleMedia();
   let last;
   setInterval(() => {
     const state = JSON.stringify({
@@ -127,7 +144,7 @@
       offers,
       receipts,
       peerCount: peers.length,
-      gathered, mapped,
+      gathered, mapped, receiving,
       connected: peers.some(peer => peer.connectionState === 'connected'),
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),

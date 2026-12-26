@@ -88,7 +88,14 @@ async function run() {
   if (remote) {
     const { remoteMenus } = require('./remote-fixture.cjs');
     const exerciseRelay = mode === 'remote-relay' || mode === 'remote-group-relay';
-    await remoteMenus(process.argv[4], clients, until, port, exerciseRelay);
+    if (process.env.CG_TV_PACKAGED === '1') {
+      if (mode !== 'remote-relay') throw Error();
+      const { packagedPair } = require('./packaged-pair.cjs');
+      await packagedPair(folder, post, (pair) =>
+        remoteMenus(process.argv[4], pair, until, port, exerciseRelay));
+    } else {
+      await remoteMenus(process.argv[4], clients, until, port, exerciseRelay);
+    }
     if (rings !== (remoteGroup ? 2 : exerciseRelay ? 5 : 4) || lookups !== rings) throw Error();
     process.stdout.write('complete\n');
     return;
