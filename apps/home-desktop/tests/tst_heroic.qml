@@ -3341,12 +3341,67 @@ Item {
             compare(games.currentItem.text,"Play  ·  Oak")
             compare(session.launches,1)
         }
+        function reinstallLauncher(data) {
+            const session=root.appHandoff,steam=panel.steam
+            // Losing the launcher during Play requires owner setup, but a
+            // successful reinstall should still find this title by ID.
+            session.offer.missing=true
+            keyClick(Qt.Key_Select)
+            focused("companionOpen")
+            compare(session.status,"missing")
+            compare(panel.titles.length,0)
+            for (let attempt=0;attempt<2;attempt++) {
+                keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                keyClick(Qt.Key_Select)
+                focused("companionCheckApproval")
+                tryCompare(session,"waiting",true,500)
+                session.offer.missing=false
+                session.held=panel.client
+                session.replyToSetup()
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                compare(session.installs,attempt)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(session.installs,attempt+1)
+                if (data.away) {
+                    keyClick(Qt.Key_Back)
+                    tryCompare(panel,"visible",false)
+                    // Reopen Steam while installation still runs and
+                    // Heroic after it has already finished.
+                    if (steam) tv()
+                }
+                session.finishInstall(attempt===1,attempt===0 && steam)
+                if (data.away && !steam) {
+                    tv()
+                    focused("companion_heroic")
+                    keyClick(Qt.Key_Right)
+                }
+                focused("companionOpen")
+                compare(session.launches,1)
+                compare(root.requests,1)
+                if (attempt===0 && !steam) {
+                    // Check for a late installation before starting a fresh review.
+                    session.offer.missing=true
+                    keyClick(Qt.Key_Select)
+                    compare(session.status,"missing")
+                    compare(session.installs,1)
+                }
+            }
+            compare(session.status,"ready")
+            keyClick(Qt.Key_Down)
+            focused(data.client.scan)
+        }
         function test_tvRefreshReturn_data() {
             const cases=[]
             for (const client of test_tvInstalledGames_data()) {
-                for (const retry of ["","changed","failed","incomplete"]) {
+                for (const retry of ["","changed","failed","incomplete","reinstall"]) {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
+                    if (retry==="reinstall") cases.push({tag:tag+" away",client,retry,away:true},
+                        {tag:tag+" away removed",client,retry,away:true,removed:true})
                 }
                 for (const first of ["empty","missing"]) {
                     const tag=client.tag+" "+first
@@ -3392,7 +3447,9 @@ Item {
                 session.status="changed"
                 session.deferLaunch=false
             }
-            if (data.retry==="incomplete") {
+            if (data.retry==="reinstall") {
+                reinstallLauncher(data)
+            } else if (data.retry==="incomplete") {
                 // An owner can repair the same launcher without reinstalling.
                 // Play can detect damage immediately or after checking the title.
                 if (panel.steam) session.deferLaunch=true
