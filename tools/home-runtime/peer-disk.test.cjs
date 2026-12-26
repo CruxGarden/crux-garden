@@ -238,8 +238,9 @@ test(
   },
 );
 
-// Separate peer connections and pages for every offer. Only the native
-// pickers are substituted. The receiver's disk survives across visits.
+// Separate peer connections and pages for every offer. Chromium opens and
+// cancels real picker requests. Successful selections use private storage
+// because CDP cannot choose a native path or read the initial directory.
 test(
   'a fresh visit checks the saved bytes before sending only the missing suffix',
   { timeout: 90000 },
@@ -263,6 +264,8 @@ test(
       .update(original)
       .digest('hex');
     const batch = 256 * 1024;
+    // Changing this key would forget the browser's prior folder selection.
+    const recoveryPicker = 'home-visit-recovery';
     async function offer(mode) {
       const [a, b] = await Promise.all(
         contexts.map(async (ctx) => {
@@ -301,8 +304,17 @@ test(
         window.target = await root.getFileHandle('family.mov', {
           create: true,
         });
-        window.showSaveFilePicker = async () => target;
-        window.showOpenFilePicker = async () => [target];
+        window.choices = [];
+        window.selectPart = () => {
+          window.showSaveFilePicker = async (options) => {
+            choices.push(options);
+            return target;
+          };
+          window.showOpenFilePicker = async (options) => {
+            choices.push(options);
+            return [target];
+          };
+        };
         if (mode.startsWith('final-')) {
           // Only finish flushes this file's 19-byte tail. Hold the real
           // writer's acknowledgement after the browser has staged the bytes.
@@ -347,12 +359,35 @@ test(
         });
       await b.getByText('Keep progress if disconnected').click();
       assert.equal(await b.evaluate(() => window.received), 0);
-      await b
-        .getByText(
-          mode === 'drop' ? 'Save with recovery' : 'Continue from disk',
-          { exact: true },
-        )
-        .click();
+      const choose = b.getByText(
+        mode === 'drop' ? 'Save with recovery' : 'Continue from disk',
+        { exact: true },
+      );
+      if (mode === 'drop' || mode === 'resume') {
+        const session = await b.context().newCDPSession(b);
+        const dialogs = [];
+        session.on('Page.fileChooserOpened', (event) => dialogs.push(event));
+        await session.send('Page.enable');
+        await session.send('Page.setInterceptFileChooserDialog', {
+          enabled: true,
+          cancel: true,
+        });
+        await choose.click();
+        await b.getByText(/No file chosen/).waitFor();
+        assert.equal(dialogs.length, 1);
+        assert.equal(dialogs[0].mode, 'selectSingle');
+        assert.equal(dialogs[0].backendNodeId, undefined);
+        assert.equal(await b.evaluate(() => window.received), 0);
+        await session.detach();
+      }
+      await b.evaluate(() => selectPart());
+      await choose.click();
+      const choices = await b.evaluate(() => window.choices);
+      assert.deepEqual(choices, [
+        mode === 'drop'
+          ? { id: recoveryPicker, suggestedName: 'family.mov' }
+          : { id: recoveryPicker },
+      ]);
       if (mode.startsWith('final-')) {
         await b.waitForFunction(() => !!window.releaseTail);
         if (mode === 'final-cancel') {

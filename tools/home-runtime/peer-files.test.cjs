@@ -1118,18 +1118,16 @@ test('wrong local progress file allows another choice before contacting the send
         ? [{ getFile: async () => new File(['wrong'], 'private.txt') }]
         : [part];
     };
-    window.offer = () => channel.receive({
+    channel.receive({
       type: 'offer', id: crypto.randomUUID(), name: 'Trip.mov',
       size: 17000000, stream: 1, recovery: 1,
     });
-    offer();
   });
   const details = page.getByText('Keep progress if disconnected');
   await details.click();
   await page.getByText('Save with recovery').click();
-  await page.getByText('Choose a new, empty file for recovery.').waitFor();
-  await page.evaluate(() => { channel.packets.length = 0; offer(); });
-  await details.click();
+  await page.getByText(/Accept uses temporary browser storage.*No file chosen/).waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
   await page.getByText('Continue from disk').click();
   await page.getByText(/Choose another unfinished file/).waitFor();
   assert.deepEqual(await page.evaluate(() => channel.packets), []);
@@ -1142,4 +1140,50 @@ test('wrong local progress file allows another choice before contacting the send
   assert.deepEqual(second, first);
   await page.getByText('Cancel receipt').click();
   assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['check', 'decline']);
+});
+
+test('a cancelled recovery picker belongs only to its live offer, and writer failures still decline', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.offer = (id, name) => channel.receive({
+      type: 'offer', id, name, size: 17000000, stream: 1, recovery: 1,
+    });
+    window.showOpenFilePicker = () => new Promise((_, reject) => {
+      window.dismissPicker = () => reject(new DOMException('Cancelled', 'AbortError'));
+    });
+    window.first = crypto.randomUUID();
+    offer(first, 'First.mov');
+  });
+  const details = page.getByText('Keep progress if disconnected');
+  const resume = page.getByText('Continue from disk');
+  await details.click();
+  await resume.click();
+  await page.waitForFunction(() => !!window.dismissPicker);
+  await page.evaluate(() => {
+    channel.receive({ type: 'cancel', id: first });
+    offer(crypto.randomUUID(), 'Second.mov');
+    dismissPicker();
+  });
+  await page.getByText(/Second\.mov/).waitFor();
+  assert.equal(await page.getByText(/First\.mov|No file chosen/).count(), 0);
+  await details.click();
+  await resume.click();
+  await page.evaluate(() => dismissPicker());
+  await page.getByText(/No file chosen/).waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+  await page.getByText('Decline file').click();
+  await page.getByText('File declined.').waitFor();
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['decline']);
+  await page.evaluate(() => {
+    window.showOpenFilePicker = async () => [{
+      getFile: async () => ({ size: 262144 }),
+      createWritable: async () => { throw new DOMException('Write failed', 'AbortError'); },
+    }];
+    offer(crypto.randomUUID(), 'Third.mov');
+  });
+  await details.click();
+  await resume.click();
+  await page.getByText(/Check write permission/).waitFor();
+  assert.equal(await resume.count(), 0);
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['decline', 'decline']);
 });

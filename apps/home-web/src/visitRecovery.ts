@@ -9,7 +9,9 @@ import {
 // Ask the browser to start in the last recovery folder. The same constant
 // covers all contacts. Home never saves a path, file handle or permission.
 const pickerId = 'home-visit-recovery';
-export class InvalidProgressFile extends Error {}
+// Only a local choice before opening a writer or requesting the prefix
+// check can be retried. Never pass browser error details to the UI.
+export class RecoveryChoiceError extends Error {}
 
 type OpenPicker = (options: { id: string }) => Promise<FileSystemFileHandle[]>;
 type SavePicker = (options: {
@@ -79,17 +81,29 @@ export async function recoveryFile(
   resume: boolean,
   signal: AbortSignal,
 ) {
-  const handle = resume
-    ? (await browser().showOpenFilePicker!({ id: pickerId }))[0]
-    : await browser().showSaveFilePicker!({
-        id: pickerId,
-        suggestedName: name,
-      });
+  let handle: FileSystemFileHandle | undefined;
+  try {
+    handle = resume
+      ? (await browser().showOpenFilePicker!({ id: pickerId }))[0]
+      : await browser().showSaveFilePicker!({
+          id: pickerId,
+          suggestedName: name,
+        });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof DOMException && error.name === 'AbortError')
+      throw new RecoveryChoiceError(
+        'No file chosen. Try again or decline this offer.',
+      );
+    throw error;
+  }
   signal.throwIfAborted();
   if (!handle) throw Error();
   const original = await handle.getFile();
   if (resume && !validPrefix(original.size, size))
-    throw new InvalidProgressFile();
+    throw new RecoveryChoiceError(
+      'Choose another unfinished file. The selected file has no usable progress.',
+    );
   if (!resume && original.size !== 0) throw Error();
   signal.throwIfAborted();
   const options = { keepExistingData: resume, mode: 'exclusive' };

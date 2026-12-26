@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import {
   canRecover,
-  InvalidProgressFile,
+  RecoveryChoiceError,
   validPrefix,
   prefixDigest,
   recoveryFile,
@@ -775,24 +775,23 @@ export function PeerFiles({
     function presentOffer(
       offer: Incoming,
       recoverable: boolean,
-      retryProgress = false,
+      retryNotice = '',
     ) {
       const { name, size } = offer;
       // Replace both buttons even if a cancellation and a new offer render
       // together. A held press belongs only to the offer the person saw.
       showIn({
         offerKey: ++offerNumber,
-        retryProgress,
+        retryProgress: !!retryNotice,
         text:
           name +
           ' · ' +
           size.toLocaleString() +
           ' bytes' +
-          (retryProgress
-            ? ' · Choose another unfinished file. The selected file has no usable progress.'
-            : size > memoryThreshold
-              ? ' · Accept uses temporary browser storage.'
-              : ''),
+          (size > memoryThreshold
+            ? ' · Accept uses temporary browser storage.'
+            : '') +
+          (retryNotice ? ' · ' + retryNotice : ''),
         disk: size > memoryThreshold && canSaveDirect(),
         recover:
           size > memoryThreshold && recoverable && canRecover()
@@ -866,14 +865,14 @@ export function PeerFiles({
           }
           offer.writing = Promise.resolve();
         } catch (error) {
-          // Only a local size rejection before opening a writer or sending
-          // the prefix length can reuse the offer. Digest failures end it.
+          // A dismissed picker or unusable local size leaves the decision
+          // open. Writer failures and mismatched saved bytes end the offer.
           if (incoming !== offer) return;
-          if (recover === 'continue' && error instanceof InvalidProgressFile) {
+          if (recover && error instanceof RecoveryChoiceError) {
             offer.recovery?.abort();
             offer.recovery = undefined;
             offer.preparing = false;
-            presentOffer(offer, true, true);
+            presentOffer(offer, true, error.message);
             return;
           }
           cancelReceipt(
