@@ -386,6 +386,47 @@ Item {
             keyClick(Qt.Key_Back)
             compare(service.actions[2],{action:"cancel"})
         }
+        function test_saveTrioNeedsComparison() {
+            saved({contacts:[]})
+            show()
+            pick("Trio")
+            pick("SaveGroup")
+            compare(service.actions.length,0)
+            pick("CreateSavedTrio")
+            compare(service.actions[0],{action:"create-saved-trio"})
+            garden("trioInvite",{code:"12345678",contactId:"attempt"})
+            garden("saveTrioVerify",{code:"",safety:"12345670"})
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.actions.length,1)
+            pick("SaveTrio")
+            compare(service.actions[1],{action:"save-trio",id:"attempt",safety:"12345670"})
+        }
+        function test_groupCaller_data() {return [{tag:"direct",relay:false},{tag:"relay",relay:true}]}
+        function test_groupCaller(data) {
+            saved({relay:!data.relay,contacts:[Object.assign({},family,{group:true})]})
+            show()
+            pick("Saved0")
+            verify(!item("GardenCall"))
+            if(data.relay) {
+                pick("GroupRelay")
+                compare(service.actions.length,0)
+                pick("RingRelay")
+            } else pick("RingGroup")
+            compare(service.actions,[{action:data.relay?"call-group-relay":"call-group",id:family.id}])
+        }
+        function test_groupGuest_data() {return test_groupCaller_data()}
+        function test_groupGuest(data) {
+            saved({relay:!data.relay,contacts:[Object.assign({},family,{group:true})]})
+            garden("incoming",{contactId:family.id,inviteId:"return",groupRelay:data.relay,callerSeat:2})
+            panel.allowPrompt=true
+            tryCompare(panel,"opened",true)
+            focused("GardenDecline")
+            verify(item("Status").Accessible.name.includes("3 TVs"))
+            verify(item("Status").Accessible.name.includes("TV 2 is calling"))
+            pick("Answer")
+            compare(service.actions,[{action:data.relay?"answer-group-relay":"answer-group",id:family.id,inviteId:"return"}])
+        }
         function test_remoteRelayTrio() {
             saved({contacts:[],relay:false})
             show()

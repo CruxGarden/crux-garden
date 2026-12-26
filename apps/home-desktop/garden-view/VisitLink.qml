@@ -238,7 +238,7 @@ C.Popup {
             switch (screen) {
             case "home": {
                 const list=contacts.map((person,i)=>["Saved"+i,
-                    who(person)+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
+                    who(person)+(person.group ? " (3 TVs)" : "")+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
                 list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
                 if (enabled) list.push(["Trio","Meet on three TVs"],["Settings","Call settings"])
                 list.push(["Advanced","Advanced"],["Close","Close"])
@@ -260,7 +260,17 @@ C.Popup {
                 [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],back])
             case "trio":return card("Meet on three TVs",
                 "Create a direct code or enter one from the other TV. Codes last five minutes. No contacts are saved.",
-                [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],back])
+                [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],["SaveGroup","Set up repeat calls"],back])
+            case "saveGroup":return card("Set up repeat calls",
+                "Share a new code with both households. They choose Enter group code. If all three agree, anyone in the group can ring the other two.",
+                [["CreateSavedTrio","Create setup code"],back])
+            case "saveTrioVerify":return card("Save these three TVs?",
+                "Check the digits with both households. If all three save, either home can ring the group. No call starts now. You can silence or forget the group.",
+                safety && data.contactId ? [cancel,["SaveTrio","All match · save group",null,data.contactId,safety]] : [cancel],
+                safety ? digits(safety) : "")
+            case "groupRelay":return card("Call through a relay?",
+                "For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Both other TVs must agree.",
+                [["RingRelay","Ring both via relay",null,selected],back])
             case "relayTrio":return card("Can’t connect directly?",
                 "A new code lets connect.crux.garden forward this encrypted call. It sees addresses and timing. All three TVs must agree.",
                 [["CreateRelayTrio","Create relay code"],back])
@@ -277,7 +287,7 @@ C.Popup {
                 "Check these digits with both households. Continue only if all three match. Your microphone and camera stay off.",
                 safety && data.contactId ? [cancel,["ApproveTrio","All three match",null,data.contactId,safety]] : [cancel],
                 safety ? digits(safety) : "")
-            case "trioWaiting":return card("Waiting for everyone","Each TV must confirm the same digits before you can start.",[cancel],
+            case "trioWaiting":return card("Waiting for everyone","Each TV must confirm the same digits.",[cancel],
                 safety ? digits(safety) : "")
             case "enter":return card("Enter code","Use the invitation from the other TV.",
                 typed.length===8 ? [["Join","Continue"],back] : [back])
@@ -317,13 +327,18 @@ C.Popup {
                 const quiet=!!contact?.silenced
                 const incomingHint=!available ? "Incoming calls are off in Call settings. " :
                     quiet ? "Calls from this TV are silenced. " : ""
+                if (contact?.group) return card(current+(contact.seat ? " · You’re TV "+contact.seat : ""),incomingHint+"Both other TVs must answer. Your mic and camera start off.",
+                    [["RingGroup","Ring both TVs",contact.avatar,selected],["GroupRelay","Try a relay"],["Edit","Edit name or portrait"],
+                     [quiet ? "AllowTV" : "Silence",quiet ? "Allow group calls" : "Silence group calls",null,selected],["Forget","Forget group"],back])
                 return card(current,incomingHint+(data.relay ? "Relay permitted. " : "Direct call. ")+
                     "Your microphone and camera start off.",
                     [["Call","Call",contact?.avatar],["Edit","Edit name or portrait"],
                      [quiet ? "AllowTV" : "Silence",quiet ? "Allow calls from this TV" : "Silence calls from this TV",null,selected],
                      ["Forget","Forget TV"],back])
             }
-            case "forget":return card("Forget "+current+"?","You’ll need a new invitation to pair again.",
+            case "forget":return contact?.group ? card("Forget "+current+"?",
+                "This TV will stop getting group calls. Private calls stay separate. To rejoin, set up a new group together.",
+                [["Keep","Keep group"],["Remove","Forget group"]]) : card("Forget "+current+"?","You’ll need a new invitation to pair again.",
                 [["Keep","Keep TV"],["Remove","Forget this TV"]])
             case "settings":return card("Call settings",
                 "connect.crux.garden introduces saved TVs. Turning calls off keeps your saved TVs here.",
@@ -347,20 +362,24 @@ C.Popup {
                 "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
                 [["Allow","Allow incoming calls"],back])
             case "relay":return card("Allow a relay?",
-                "For saved TVs, connect.crux.garden can forward encrypted calls and see connection details. Group codes ask separately.",
+                "For private calls, connect.crux.garden can forward encrypted calls and see connection details. Group calls ask separately.",
                 [["AllowRelay","Allow relay"],back])
             case "disable":return card("Turn off TV connections?",
                 "Incoming calls stop and saved TVs stay hidden until you enable connections again.",
                 [["KeepOn","Keep on"],["TurnOff","Turn off"]])
-            case "incoming":return card(who(caller)+" is calling",
+            case "incoming":return caller?.group ? card(who(caller)+" · 3 TVs",
+                (data.callerSeat ? "TV "+data.callerSeat+" is calling. " : "")+(
+                data.groupRelay ? "For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Mic and camera stay off." :
+                    "Direct group call. Your mic and camera stay off until you choose."),
+                [["Decline","Decline"],["Answer",data.groupRelay ? "Answer via relay" : "Answer group",caller.avatar]]) : card(who(caller)+" is calling",
                 (data.relay ? "Relay permitted. " : "Direct call. ")+"Your microphone and camera stay off until you approve each.",
                 [["Decline","Decline"],["Answer","Answer",caller?.avatar]])
             case "calling":return card("Calling "+who(caller)+"…","Waiting for an answer.",[cancel])
-            case "starting":return card("TV call","Opening the call window…",[cancel])
+            case "starting":return card("TV call",caller?.group ? "Waiting for all three TVs…" : "Opening the call window…",[cancel])
             case "active":return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
             default: {
                 // Only local messages from the TV service can be displayed here.
-                const known=["This service is unavailable. Check your connection or try a direct code.","That code expired. Get a new one.","That TV is busy. Try again shortly.",
+                const known=["The group call ended before everyone joined.","The group relay is unavailable. Try again later.","This service is unavailable. Check your connection or try a direct code.","That code expired. Get a new one.","That TV is busy. Try again shortly.",
                     "Please wait a minute and try again.","TV connections are unavailable on this network.",
                     "No answer. Try calling again.","The other TV didn’t answer.",
                     "Remove a saved TV before pairing another.","Could not open saved TVs. Check the owner profile.",
@@ -417,6 +436,13 @@ C.Popup {
             } else if (key==="Pair") navigate(enabled ? "pair" : "enable")
             else if (key==="Enable") { navigate("pair"); send("enable") }
             else if (key==="Trio") navigate("trio")
+            else if (key==="SaveGroup") navigate("saveGroup")
+            else if (key==="CreateSavedTrio") send("create-saved-trio")
+            else if (key==="SaveTrio" && screen==="saveTrioVerify" && safety && row[4]===safety && row[3]===data.contactId)
+                send("save-trio",{id:data.contactId,safety})
+            else if (key==="GroupRelay" && contact?.group) navigate("groupRelay")
+            else if ((key==="RingGroup" || key==="RingRelay") && contact?.group && row[3]===selected)
+                send(key==="RingRelay" ? "call-group-relay" : "call-group",{id:selected})
             else if (key==="RelayTrio") navigate("relayTrio")
             else if (key==="CreateRelayTrio") send("create-relay-trio")
             else if (key==="ApproveRelayTrio" && screen==="relayVerify" && safety && row[4]===safety && row[3]===data.contactId)
@@ -485,9 +511,10 @@ C.Popup {
             if (!incoming || sending) return
             const args={id:data.contactId,inviteId:data.inviteId}
             const dismiss=!answer && automatic
+            const approval=caller?.group ? (data.groupRelay ? "answer-group-relay" : "answer-group") : "answer"
             handled=reviewing
             reviewing=""
-            send(answer ? "answer" : "decline",args)
+            send(answer ? approval : "decline",args)
             if (dismiss && panel.opened) panel.close()
         }
         function back() {
@@ -497,7 +524,8 @@ C.Popup {
             if (screen==="home") return panel.close()
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
-            if (screen==="relayTrio") return navigate("trio")
+            if (screen==="relayTrio" || screen==="saveGroup") return navigate("trio")
+            if (screen==="groupRelay") return navigate("contact")
             if (screen==="trioEnter") { typed=""; return navigate("trio") }
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
@@ -673,8 +701,8 @@ C.Popup {
         // Global Home or Back can close the popup without going through
         // the selected button. Revoke a pending launch on explicit exit.
         else if (garden.primary && host.active && !calling && garden.phase!=="active" &&
-                 (["call","answer","create","join","confirm","create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio"].includes(garden.pendingAction) ||
-                  ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","relayVerify","trioWaiting"].includes(garden.phase)))
+                 (["call","answer","call-group","answer-group","call-group-relay","answer-group-relay","create-saved-trio","save-trio","create","join","confirm","create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio"].includes(garden.pendingAction) ||
+                  ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","relayVerify","saveTrioVerify","trioWaiting"].includes(garden.phase)))
             link?.gardenAction({action:"cancel"})
         garden.clear()
         if (!handedOff && !garden.primary) link?.cancel()

@@ -58,7 +58,24 @@ const ringText = (key, peer, { stamp, nonce, relay }) =>
   Buffer.from(
     JSON.stringify(['Crux TV ring v1', key, peer, stamp, nonce, relay]),
   );
+const groupProof = (keys, caller, { stamp, nonce, relay }) =>
+  Buffer.from(
+    JSON.stringify([
+      'Crux TV saved group v1',
+      keys,
+      caller,
+      stamp,
+      nonce,
+      relay,
+    ]),
+  );
 function validRing(item, ring, now) {
+  const group = item.groupKeys;
+  if (
+    group &&
+    (![0, 1, 2].includes(ring.caller) || group[ring.caller] === item.key)
+  )
+    return false;
   return (
     chars(ring.id, 43) &&
     chars(ring.nonce, 43) &&
@@ -66,11 +83,15 @@ function validRing(item, ring, now) {
     typeof ring.relay === 'boolean' &&
     Number.isSafeInteger(ring.stamp) &&
     Math.abs(now - ring.stamp) <= 120000 &&
-    ring.stamp > item.last &&
+    ring.stamp > (group ? item.lastBySeat[ring.caller] : item.last) &&
     verify(
       null,
-      ringText(item.peerKey, item.key, ring),
-      createPublicKey(jwk({ x: b64(item.peerKey) })),
+      group
+        ? groupProof(group, ring.caller, ring)
+        : ringText(item.peerKey, item.key, ring),
+      createPublicKey(
+        jwk({ x: b64(group ? group[ring.caller] : item.peerKey) }),
+      ),
       Buffer.from(ring.proof, 'base64url'),
     )
   );
@@ -125,9 +146,19 @@ function settings(home, profile) {
             (c.silenced === undefined || typeof c.silenced === 'boolean') &&
             hex(c.signingKey) &&
             hex(c.key) &&
-            hex(c.peerKey) &&
-            c.key !== c.peerKey &&
-            chars(c.ticket, 86) &&
+            (c.groupKeys === undefined
+              ? hex(c.peerKey) && c.key !== c.peerKey && chars(c.ticket, 86)
+              : c.peerKey === undefined &&
+                Array.isArray(c.groupKeys) &&
+                c.groupKeys.length === 3 &&
+                new Set(c.groupKeys).size === 3 &&
+                c.groupKeys.includes(c.key) &&
+                c.groupKeys.every((k) => hex(k) && k !== '0'.repeat(64)) &&
+                Array.isArray(c.lastBySeat) &&
+                c.lastBySeat.length === 3 &&
+                c.lastBySeat.every((n) => Number.isSafeInteger(n) && n >= 0) &&
+                chars(c.ticket, 87) &&
+                c.ticket.startsWith('G')) &&
             (c.room === undefined || chars(c.room, 43)) &&
             Number.isSafeInteger(c.last) &&
             c.last >= 0 &&
@@ -233,12 +264,17 @@ function tvGardens(
         available: !!data?.available,
         relay: !!data?.relay,
         contacts: data?.enabled
-          ? data.contacts.map(({ id, name, avatar, silenced = false }) => ({
-              id,
-              name,
-              avatar,
-              silenced,
-            }))
+          ? data.contacts.map(
+              ({ id, name, avatar, key, groupKeys, silenced = false }) => ({
+                ...(groupKeys
+                  ? { group: true, seat: groupKeys.indexOf(key) + 1 }
+                  : {}),
+                id,
+                name,
+                avatar,
+                silenced,
+              }),
+            )
           : [],
         code:
           state === 'invite' || state === 'trioInvite'
@@ -249,11 +285,18 @@ function tvGardens(
           'confirming',
           'trioVerify',
           'relayVerify',
+          'saveTrioVerify',
           'trioWaiting',
         ].includes(state)
           ? pending.safety
           : '',
         contactId: pending?.handle || call?.item.id || '',
+        ...(call?.item.groupKeys
+          ? {
+              groupRelay: call.relay,
+              ...(state === 'incoming' ? { callerSeat: call.callerSeat } : {}),
+            }
+          : {}),
         inviteId: state === 'incoming' ? call.handle : '',
       },
     });
@@ -325,6 +368,8 @@ function tvGardens(
         return finish();
       }
       if (failure) return finish(failure);
+      if (call?.item.groupKeys && call.relay && [429, 503].includes(e.status))
+        return finish('The group relay is unavailable. Try again later.');
       if (e.status === 503 && state === 'creating')
         return finish(
           'This service is unavailable. Check your connection or try a direct code.',
@@ -431,7 +476,17 @@ function tvGardens(
     save({
       contacts: data.contacts.map((c) =>
         c.id === item.id
-          ? { ...c, last: response.stamp, room: response.id }
+          ? {
+              ...c,
+              ...(item.groupKeys
+                ? {
+                    lastBySeat: item.lastBySeat.map((n, i) =>
+                      i === response.caller ? response.stamp : n,
+                    ),
+                  }
+                : { last: response.stamp }),
+              room: response.id,
+            }
           : c,
       ),
     });
@@ -440,7 +495,8 @@ function tvGardens(
       handle: nonce(),
       id: response.id,
       host: false,
-      relay: data.relay && response.relay,
+      ...(item.groupKeys ? { callerSeat: response.caller + 1 } : {}),
+      relay: item.groupKeys ? response.relay : data.relay && response.relay,
       until: now() + 60000,
     };
     serviceCheck = '';
@@ -458,6 +514,7 @@ function tvGardens(
         'trio',
         'approve-trio',
         'approve-relay-trio',
+        'save-trio',
         'status',
         'answer',
       ].includes(body.action),
@@ -547,10 +604,50 @@ function tvGardens(
       );
       check(result.relay === undefined || result.relay === true);
       const relay = result.relay === true;
+      check(result.save === undefined || result.save === true);
+      const persist = result.save === true;
+      check(!persist || !relay);
+      if (p.requestedSave !== undefined) check(p.requestedSave === persist);
+      if (p.roster) check(p.persist === persist);
+      if (persist && data.contacts.length >= 32)
+        return finish('Remove a saved TV before pairing another.');
+      check(!persist || result.state === 'saved' || result.state === 'verify');
       if (p.requestedRelay !== undefined) check(p.requestedRelay === relay);
       if (p.roster)
         check(p.trioRelay === relay && p.roster.every((k, i) => k === keys[i]));
       check(result.pass === undefined || (result.state === 'ready' && relay));
+      if (result.state === 'saved') {
+        check(
+          persist &&
+            p.roster &&
+            state === 'trioWaiting' &&
+            chars(result.ticket, 87) &&
+            result.ticket.startsWith('G') &&
+            result.token === undefined,
+        );
+        let name = 'Family group';
+        for (let i = 2; labelTaken(data.contacts, name); i++)
+          name = 'Family group ' + i;
+        save({
+          contacts: [
+            ...data.contacts,
+            {
+              id: nonce(),
+              name,
+              avatar: 3,
+              groupKeys: p.roster,
+              key: p.key,
+              signingKey: p.signingKey,
+              last: 0,
+              lastBySeat: [0, 0, 0],
+              ticket: result.ticket,
+            },
+          ],
+        });
+        // Other screens have a separate pickup. Never cancel their saved setup.
+        pending = undefined;
+        return finish();
+      }
       if (result.state === 'ready') {
         check(state === 'trioWaiting' && p.roster && chars(result.token, 43));
         if (relay) check(result.pass?.address === relayAddress);
@@ -575,21 +672,28 @@ function tvGardens(
       if (!p.roster) {
         p.roster = keys.slice();
         p.trioRelay = relay;
+        p.persist = persist;
         p.safety = String(
           createHash('sha256')
             .update(
-              (relay ? 'Crux TV relay trio v1\n' : 'Crux TV trio v1\n') +
-                keys.join('\n'),
+              (persist
+                ? 'Crux TV saved trio v1\n'
+                : relay
+                  ? 'Crux TV relay trio v1\n'
+                  : 'Crux TV trio v1\n') + keys.join('\n'),
             )
             .digest()
             .readUIntBE(0, 6) % 100000000,
         ).padStart(8, '0');
-        publish(relay ? 'relayVerify' : 'trioVerify');
+        publish(
+          persist ? 'saveTrioVerify' : relay ? 'relayVerify' : 'trioVerify',
+        );
       }
     }
     wait(1500, trio);
   }
-  async function startPair(at, code, group = false, relay = false) {
+  async function startPair(at, action, code) {
+    const group = action.endsWith('-trio');
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const key = publicHex(publicKey);
     const signingKey = Buffer.from(
@@ -598,16 +702,7 @@ function tvGardens(
     ).toString('hex');
     publish(code ? 'joining' : 'creating');
     const result = await transport(
-      code
-        ? { action: group ? 'join-trio' : 'join', code, key }
-        : {
-            action: relay
-              ? 'create-relay-trio'
-              : group
-                ? 'create-trio'
-                : 'create',
-            key,
-          },
+      code ? { action, code, key } : { action, key },
     );
     check(chars(result.secret, 43));
     if (at !== revision)
@@ -619,7 +714,11 @@ function tvGardens(
       code: code ? '' : result.code,
       secret: result.secret,
       ...(group
-        ? { handle: nonce(), requestedRelay: code ? undefined : relay }
+        ? {
+            handle: nonce(),
+            requestedRelay: code ? undefined : action === 'create-relay-trio',
+            requestedSave: code ? undefined : action === 'create-saved-trio',
+          }
         : {}),
       until: now() + 300000,
     };
@@ -635,8 +734,8 @@ function tvGardens(
     );
     wait(500, group ? trio : pair);
   }
-  async function ring(at, item) {
-    call = { item, host: true, relay: data.relay };
+  async function ring(at, item, relay = data.relay) {
+    call = { item, host: true, relay };
     publish('calling');
     // A manual call may arrive before the first poll after a restart.
     if (item.room) {
@@ -644,15 +743,17 @@ function tvGardens(
       if (at !== revision) return;
     }
     const body = {
-      action: 'ring',
+      action: item.groupKeys ? 'ring-group' : 'ring',
       ticket: item.ticket,
-      relay: data.relay,
+      relay,
       stamp: now(),
       nonce: nonce(),
     };
     body.proof = sign(
       null,
-      ringText(item.key, item.peerKey, body),
+      item.groupKeys
+        ? groupProof(item.groupKeys, item.groupKeys.indexOf(item.key), body)
+        : ringText(item.key, item.peerKey, body),
       privateKey(item),
     ).toString('base64url');
     call.until = now() + 60000;
@@ -683,23 +784,46 @@ function tvGardens(
     };
     // A passive receiver must dismiss a stale ring if the caller disappears.
     const result =
-      call.host || answer
+      call.host || answer || call.accepted
         ? await recoverReply(at, body, call.until)
         : await transport(body);
     if (at !== revision) return;
     check(result.id === call.id);
     if (result.state === 'ended')
       return finish(
-        call.host ? 'The other TV didn’t answer.' : '',
+        call.item.groupKeys && (call.host || call.accepted)
+          ? 'The group call ended before everyone joined.'
+          : call.host
+            ? 'The other TV didn’t answer.'
+            : '',
         state === 'incoming',
       );
-    if (result.state === 'ringing' && !answer) return wait(1500, status);
+    if (result.state === 'ringing' && (!answer || call.item.groupKeys))
+      return wait(1500, status);
     check(
       result.state === 'connected' &&
-        (call.host || answer) &&
+        (call.host || answer || call.accepted) &&
         chars(result.token, 43),
     );
     if (result.pass) check(call.relay && result.pass.address === relayAddress);
+    if (call.item.groupKeys) {
+      check(call.relay === !!result.pass);
+      publish('active');
+      send({
+        launch: {
+          trio: true,
+          profile: {
+            origin,
+            discovery: 'stun:connect.crux.garden:3478',
+            token: result.token,
+            signingKey: call.item.signingKey,
+            groupKeys: call.item.groupKeys,
+            ...(call.relay ? { pass: result.pass } : {}),
+          },
+        },
+      });
+      return;
+    }
     const { signingKey, peerKey } = call.item;
     publish('active');
     send({
@@ -806,32 +930,40 @@ function tvGardens(
           listen();
         }, advance());
       if (
-        op === 'create-relay-trio' ||
-        op === 'create-trio' ||
-        (op === 'join-trio' && codeOk(req.code))
-      )
+        [
+          'create',
+          'create-trio',
+          'create-relay-trio',
+          'create-saved-trio',
+        ].includes(op) ||
+        (['join', 'join-trio'].includes(op) && codeOk(req.code))
+      ) {
+        if (
+          ['create', 'join', 'create-saved-trio'].includes(op) &&
+          data.contacts.length >= 32
+        )
+          return finish('Remove a saved TV before pairing another.');
         return run(
           (at) =>
             startPair(
               at,
-              op === 'join-trio' ? req.code : '',
-              true,
-              op === 'create-relay-trio',
+              op,
+              op === 'join' || op === 'join-trio' ? req.code : '',
             ),
           advance(),
         );
-      if (op === 'create' || (op === 'join' && codeOk(req.code))) {
-        if (data.contacts.length >= 32)
-          return finish('Remove a saved TV before pairing another.');
+      }
+      if ((op === 'call-group' || op === 'call-group-relay') && item?.groupKeys)
         return run(
-          (at) => startPair(at, op === 'join' ? req.code : ''),
+          (at) => ring(at, item, op === 'call-group-relay'),
           advance(),
         );
-      }
-      if (op === 'call' && item) return run((at) => ring(at, item), advance());
+      if (op === 'call' && item && !item.groupKeys)
+        return run((at) => ring(at, item), advance());
     }
     if (
-      ((op === 'approve-trio' && state === 'trioVerify') ||
+      ((op === 'save-trio' && state === 'saveTrioVerify') ||
+        (op === 'approve-trio' && state === 'trioVerify') ||
         (op === 'approve-relay-trio' && state === 'relayVerify')) &&
       req.id === pending.handle &&
       req.safety === pending.safety
@@ -881,7 +1013,15 @@ function tvGardens(
       req.inviteId === call.handle
     ) {
       if (op === 'decline') return finish();
-      if (op === 'answer') {
+      if (
+        op ===
+        (call.item.groupKeys
+          ? call.relay
+            ? 'answer-group-relay'
+            : 'answer-group'
+          : 'answer')
+      ) {
+        call.accepted = true;
         publish('starting');
         return run((at) => status(at, true), advance());
       }

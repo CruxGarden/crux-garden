@@ -54,14 +54,23 @@ function ticketCodec(key) {
       .digest();
   }
   return {
-    issue() {
-      // Both tickets refer to a fresh random pair, never a device key.
+    issue(group = false) {
+      // Group tickets are separate from private pairs, even for the same TVs.
       const id = randomBytes(32);
-      return [0, 1].map((side) =>
-        Buffer.concat([id, tag(id, side)]).toString('base64url'),
+      return (group ? [0, 1, 2] : [0, 1]).map(
+        (side) =>
+          (group ? 'G' : '') +
+          Buffer.concat([id, tag(id, group ? 'group/' + side : side)]).toString(
+            'base64url',
+          ),
       );
     },
     read(value) {
+      const group =
+        typeof value === 'string' &&
+        value.length === 87 &&
+        value.startsWith('G');
+      if (group) value = value.slice(1);
       check(
         typeof value === 'string' && /^[a-zA-Z0-9_-]{86}$/.test(value),
         403,
@@ -70,6 +79,17 @@ function ticketCodec(key) {
       check(bytes.toString('base64url') === value, 403);
       const id = bytes.subarray(0, 32);
       const mac = bytes.subarray(32);
+      if (group) {
+        const sides = [0, 1, 2].filter((side) =>
+          timingSafeEqual(tag(id, 'group/' + side), mac),
+        );
+        check(sides.length === 1, 403);
+        return {
+          pair: 'group/' + id.toString('hex'),
+          side: sides[0],
+          group: true,
+        };
+      }
       const first = timingSafeEqual(tag(id, 0), mac);
       const second = timingSafeEqual(tag(id, 1), mac);
       check(first !== second, 403);
@@ -274,6 +294,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
     if (
       action === 'create' ||
       action === 'create-trio' ||
+      action === 'create-saved-trio' ||
       action === 'create-relay-trio'
     ) {
       exact('key');
@@ -292,6 +313,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         keys: [key],
         secrets: [secret],
         relayTrio,
+        saveTrio: action === 'create-saved-trio',
         confirmed: Array(action === 'create' ? 2 : 3).fill(false),
         until: time + 5 * minute,
       };
@@ -347,10 +369,11 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       if (!pair.tickets) return { state: 'verify', peerKey };
       return { state: 'paired', peerKey, ticket: pair.tickets[side] };
     }
-    // No contact tickets. Every seat approves both the roster and route.
+    // Each seat approves the same roster and purpose. Saving never opens media.
     if (
       action === 'trio' ||
       action === 'approve-trio' ||
+      action === 'save-trio' ||
       action === 'approve-relay-trio'
     ) {
       if (action === 'trio') exact('secret');
@@ -360,6 +383,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       check(group?.confirmed.length === 3, 410);
       const side = group.secrets.indexOf(secret);
       if (action !== 'trio') {
+        check(group.saveTrio === (action === 'save-trio'), 409);
         check(group.relayTrio === (action === 'approve-relay-trio'), 409);
         check(
           group.keys.length === 3 &&
@@ -367,6 +391,11 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
           409,
         );
         group.confirmed[side] = true;
+        if (group.saveTrio) {
+          if (!group.tickets && group.confirmed.every(Boolean))
+            group.tickets = tickets.issue(true);
+          return {};
+        }
         if (!group.token && group.confirmed.every(Boolean)) {
           if (group.relayTrio) {
             group.relayUntil = time + 4 * hour;
@@ -391,6 +420,12 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         return {};
       }
       if (group.keys.length < 3) return { state: 'waiting' };
+      if (group.saveTrio) {
+        const review = { roster: group.keys, save: true };
+        return group.tickets
+          ? { ...review, state: 'saved', ticket: group.tickets[side] }
+          : { ...review, state: 'verify' };
+      }
       const shared = {
         roster: group.keys,
         ...(group.relayTrio ? { relay: true } : {}),
@@ -420,15 +455,23 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       const contacts = body.tickets.map(tickets.read);
       for (const [index, { pair, side }] of contacts.entries()) {
         const call = calls.get(pair);
-        if (call && call.caller !== side && !call.token)
+        if (
+          call &&
+          call.caller !== side &&
+          !call.answers?.has(side) &&
+          !call.token
+        )
           return { state: 'ringing', id: call.id, index, ...call.invitation };
       }
       return { state: 'waiting' };
     }
-    if (action === 'ring') {
+    if (action === 'ring' || action === 'ring-group') {
       exact('ticket', 'relay', 'proof', 'stamp', 'nonce');
       ring(time);
-      const { pair, side } = tickets.read(ticket);
+      const { pair, side, group } = tickets.read(ticket);
+      check(!!group === (action === 'ring-group'), 403);
+      // Do not ring the other households for an unavailable relay-only route.
+      if (group && relay === true) check(grants, 503);
       check(
         typeof relay === 'boolean' &&
           validId(nonce) &&
@@ -448,7 +491,14 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       calls.set(pair, {
         id,
         caller: side,
-        invitation: { relay, proof, nonce, stamp },
+        ...(group ? { answers: new Set([side]), collected: new Set() } : {}),
+        invitation: {
+          relay,
+          proof,
+          nonce,
+          stamp,
+          ...(group ? { caller: side } : {}),
+        },
         until: time + minute,
       });
       return { state: 'ringing', id };
@@ -458,13 +508,45 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       exact('ticket', 'id', 'relay');
       check(typeof relay === 'boolean');
     } else exact('ticket', 'id');
-    const { pair, side } = tickets.read(ticket);
+    const { pair, side, group } = tickets.read(ticket);
     const call = calls.get(pair);
     if (action === 'end') {
       if (call?.id === id) end(pair, call);
       return {};
     }
     if (call?.id !== id) return { state: 'ended', id };
+    if (group) {
+      if (action === 'answer') {
+        check(side !== call.caller && relay === call.invitation.relay, 403);
+        call.answers.add(side);
+        if (!call.token && call.answers.size === 3) {
+          const expires = time + 4 * hour;
+          if (relay) {
+            try {
+              check(grants, 503);
+              call.grant = grants(time, expires, pair, 3);
+            } catch (error) {
+              end(pair, call);
+              throw error;
+            }
+          }
+          call.token = random();
+          call.channel = meetingChannel(call.token, 45000, 6);
+          channels.set(call.token, call.channel);
+          call.until = time + 90000;
+          call.expires = expires;
+        }
+      }
+      if (!call.token) return { state: 'ringing', id };
+      call.collected.add(side);
+      if (call.collected.size === 3) call.until = call.expires;
+      return {
+        state: 'connected',
+        id,
+        token: call.token,
+        ...(call.grant ? { pass: call.grant.passes[side] } : {}),
+      };
+    }
     if (action === 'answer') {
       check(side !== call.caller, 403);
       if (call.token) check(call.answerRelay === relay, 409);

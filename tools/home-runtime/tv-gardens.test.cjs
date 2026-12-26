@@ -890,3 +890,197 @@ test('temporary approval cannot authorize a changed roster or survive a cancelle
   assert.equal(a.view.state, 'idle');
   for (const tv of [a, b, c]) assert.equal(tv.launches.length, 0);
 });
+
+async function savedTrio(t) {
+  const env = await fixture(t);
+  const { a, b, client, requests } = env;
+  const all = [a, b, client('c')];
+  for (const tv of all) await tv.act('enable');
+  await a.act('create-saved-trio');
+  assert.equal(a.view.state, 'trioInvite');
+  for (const tv of all.slice(1))
+    await tv.act('join-trio', { code: a.view.code });
+  for (const tv of all) await tv.step();
+  for (const tv of all) {
+    assert.equal(tv.view.state, 'saveTrioVerify');
+    assert.equal(tv.view.safety, a.view.safety);
+    const fields = { id: tv.view.contactId, safety: tv.view.safety };
+    await tv.act('approve-trio', fields);
+    assert.equal(tv.view.state, 'saveTrioVerify');
+    await tv.act('save-trio', fields);
+    assert.equal(tv.view.contacts.length, 0);
+  }
+  for (const tv of all) {
+    await tv.step();
+    assert.equal(tv.view.state, 'idle');
+    assert.equal(tv.view.contacts[0].group, true);
+    assert.equal(tv.launches.length, 0);
+    assert.doesNotMatch(
+      JSON.stringify(tv.views),
+      /ticket|signingKey|groupKeys/,
+    );
+  }
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /Family group|signingKey|avatar/,
+  );
+  return { ...env, all };
+}
+const savedId = (tv) => ({ id: tv.view.contacts[0].id });
+const answerGroup = (tv, relay = false) =>
+  tv.act(relay ? 'answer-group-relay' : 'answer-group', {
+    ...savedId(tv),
+    inviteId: tv.view.inviteId,
+  });
+
+test('a saved group survives restarts and can ring from any seat, only with two explicit answers', async (t) => {
+  const { all, client, settle } = await savedTrio(t);
+  all.forEach((tv) => tv.close());
+  const tvs = ['a', 'b', 'c'].map(client);
+  for (const [i, host] of tvs.entries()) {
+    const relay = i === 1;
+    const [b, c] = tvs.filter((tv) => tv !== host);
+    await host.act('call', savedId(host));
+    assert.equal(host.view.state, 'idle');
+    await host.act(relay ? 'call-group-relay' : 'call-group', savedId(host));
+    for (const guest of [b, c]) {
+      await guest.step();
+      assert.equal(guest.view.state, 'incoming');
+      assert.equal(guest.view.groupRelay, relay);
+      assert.equal(guest.view.callerSeat, i + 1);
+      assert.equal(host.view.contacts[0].seat, i + 1);
+      await answerGroup(guest, !relay);
+      assert.equal(guest.view.state, 'incoming');
+    }
+    await answerGroup(b, relay);
+    await host.step();
+    await b.step();
+    assert.equal(b.view.state, 'starting');
+    assert.equal(host.view.state, 'calling');
+    await answerGroup(c, relay);
+    await b.step();
+    await host.step();
+    for (const tv of tvs) {
+      assert.equal(tv.view.state, 'active');
+      const { trio, profile } = tv.launches[i];
+      assert.equal(trio, true);
+      assert.equal(profile.groupKeys.length, 3);
+      assert.equal(profile.token, host.launches[i].profile.token);
+      assert.equal(!!profile.pass, relay);
+      assert.equal(tv.view.relay, false);
+      await tv.act('finished', { ok: true });
+    }
+    await settle();
+  }
+});
+test('silencing or forgetting a group stops incoming calls and a decline retires everyone’s pending ring', async (t) => {
+  const {
+    all: [a, b, c],
+    settle,
+    requests,
+  } = await savedTrio(t);
+  await a.act('call-group', savedId(a));
+  await b.step();
+  await c.step();
+  await answerGroup(b);
+  await c.act('decline', { ...savedId(c), inviteId: c.view.inviteId });
+  await settle();
+  await a.step();
+  await b.step();
+  for (const tv of [a, b, c]) {
+    assert.equal(tv.launches.length, 0);
+    await tv.act('cancel');
+  }
+  await b.act('silence', { ...savedId(b), value: true });
+  await c.act('forget', savedId(c));
+  assert.equal(c.view.contacts.length, 0);
+  await a.act('call-group', savedId(a));
+  const n = requests.length;
+  await b.step();
+  await c.step();
+  assert.equal(requests.length, n);
+  assert.equal(b.view.state, 'idle');
+  assert.equal(c.view.state, 'idle');
+});
+
+test('saved group invitations pin the caller and route, prevent replay on restart, and reject a relay downgrade', async (t) => {
+  const {
+    all: [a, b, c],
+    client,
+    send,
+  } = await savedTrio(t);
+  await a.act('call-group-relay', savedId(a));
+  let captured;
+  for (const key of ['relay', 'caller']) {
+    b.request = async (body) => {
+      const result = await send(body);
+      if (body.action === 'poll') {
+        captured = result;
+        return { ...result, [key]: key === 'relay' ? false : 2 };
+      }
+      return result;
+    };
+    await b.step();
+    assert.equal(b.view.state, 'idle');
+  }
+  b.request = send;
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  await c.step();
+  await answerGroup(b, true);
+  c.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'answer') delete result.pass;
+    return result;
+  };
+  await answerGroup(c, true);
+  assert.equal(c.view.state, 'error');
+  assert.equal(c.launches.length, 0);
+  b.close();
+  const back = client('b');
+  back.request = async (body) =>
+    body.action === 'poll' ? captured : send(body);
+  await back.step();
+  assert.equal(back.view.state, 'idle');
+  assert.equal(back.launches.length, 0);
+});
+
+test('a saved group recovers after three interrupted owners and requires fresh answers', async (t) => {
+  const { all, client, send, settle } = await savedTrio(t);
+  const [a, b, c] = all;
+  await c.act('call-group-relay', savedId(c));
+  await a.step();
+  await b.step();
+  const old = a.view.inviteId;
+  await answerGroup(a, true);
+  await answerGroup(b, true);
+  await c.step();
+  await a.step();
+  for (const tv of all) {
+    assert.equal(tv.view.state, 'active');
+    tv.request = async (body) => {
+      if (body.action === 'end') throw Error('offline');
+      return send(body);
+    };
+    tv.close();
+  }
+  await settle();
+  const [first, second, third] = ['a', 'b', 'c'].map(client);
+  await third.act('call-group', savedId(third));
+  for (const tv of [first, second]) {
+    await tv.step();
+    assert.equal(tv.view.state, 'incoming');
+    assert.equal(tv.view.groupRelay, false);
+    assert.equal(tv.view.callerSeat, 3);
+    await tv.act('answer-group', { ...savedId(tv), inviteId: old });
+    assert.equal(tv.view.state, 'incoming');
+    await answerGroup(tv);
+  }
+  await first.step();
+  await third.step();
+  for (const tv of [first, second, third]) {
+    assert.equal(tv.view.state, 'active');
+    assert.equal(tv.launches[0].profile.pass, undefined);
+    assert.notEqual(tv.launches[0].profile.token, a.launches[0].profile.token);
+  }
+});

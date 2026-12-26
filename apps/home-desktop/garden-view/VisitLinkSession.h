@@ -90,29 +90,38 @@ public:
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
         static const QStringList allowed={"enable","disable","check","availability","relay","rename","silence","forget",
+            "create-saved-trio","save-trio","call-group","call-group-relay","answer-group","answer-group-relay",
             "create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio","create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
-        const bool host=op=="call";
-        const bool viaRelay=op=="approve-relay-trio";
-        const bool trio=viaRelay || op=="approve-trio";
-        if (host || op=="answer" || trio) {
+        const bool groupHost=op=="call-group" || op=="call-group-relay";
+        const bool groupAnswer=op=="answer-group" || op=="answer-group-relay";
+        const bool host=op=="call" || groupHost;
+        const bool viaRelay=op=="approve-relay-trio" || op=="call-group-relay" || op=="answer-group-relay";
+        const bool trio=op=="approve-relay-trio" || op=="approve-trio";
+        if (host || op=="answer" || groupAnswer || trio) {
             if (setup.active() || listening() || invited() || !expectedCall.isEmpty()) return;
             const auto target=request.value("id").toString();
             if (target.isEmpty()) return;
             if (trio) {
                 if (gardenView.value("state")!=(viaRelay ? "relayVerify" : "trioVerify") || gardenView.value("contactId")!=target ||
                     gardenView.value("safety")!=request.value("safety")) return;
-            } else if (host) {
-                if (gardenView.value("state")!="idle") return;
+            } else {
                 bool found=false;
-                for (const auto &item:gardenView.value("contacts").toList())
-                    if (item.toMap().value("id")==target) found=true;
+                for (const auto &item:gardenView.value("contacts").toList()) {
+                    const auto contact=item.toMap();
+                    if (contact.value("id")==target && contact.value("group").toBool()==(groupHost || groupAnswer))
+                        found=true;
+                }
                 if (!found) return;
-            } else if (gardenView.value("state")!="incoming" || gardenView.value("contactId")!=target ||
-                       gardenView.value("inviteId")!=request.value("inviteId")) return;
+                if (host) {
+                    if (gardenView.value("state")!="idle") return;
+                } else if (gardenView.value("state")!="incoming" || gardenView.value("contactId")!=target ||
+                           gardenView.value("inviteId")!=request.value("inviteId") ||
+                           (groupAnswer && gardenView.value("groupRelay").toBool()!=viaRelay)) return;
+            }
             expectedCall=target;
             contactHost=host;
-            temporaryGroup=trio;
+            temporaryGroup=trio || groupHost || groupAnswer;
             temporaryRelay=viaRelay;
         }
         if (op=="cancel" || op=="disable" || op=="decline") expectedCall.clear();
@@ -123,14 +132,16 @@ public:
         if (packet.value("view").isObject()) {
             const auto view=packet.value("view").toObject();
             QVariantMap next;
-            for (const auto *key:{"state","enabled","available","relay","online","serviceCheck","code","safety","message","contactId","inviteId"})
+            for (const auto *key:{"state","enabled","available","relay","groupRelay","online","serviceCheck","code","safety","message","contactId","inviteId"})
                 if (view.value(key).isBool() || view.value(key).isString()) next.insert(key,view.value(key).toVariant());
+            const int callerSeat=view.value("callerSeat").toInt();
+            if (callerSeat>=1 && callerSeat<=3) next.insert("callerSeat",callerSeat);
             QVariantList contacts;
             for (const auto &row:view.value("contacts").toArray()) {
                 const auto item=row.toObject();
                 contacts.append(QVariantMap{{"name",item.value("name").toString()},
                     {"id",item.value("id").toString()},{"avatar",item.value("avatar").toInt()},
-                    {"silenced",item.value("silenced").toBool()}});
+                    {"group",item.value("group").toBool()},{"seat",item.value("seat").toInt()},{"silenced",item.value("silenced").toBool()}});
             }
             next.insert("contacts",contacts);
             if (!next.value("enabled").toBool() || !next.value("available").toBool() ||

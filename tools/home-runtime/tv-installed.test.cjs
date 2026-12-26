@@ -16,7 +16,7 @@ const { tvConnectServer } = require('./tv-connect-server.cjs');
 
 test(
   'packaged TV owners survive lost approvals over TLS and can redial after both exit mid-call',
-  { timeout: 50000 },
+  { timeout: 75000 },
   async (t) => {
     const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-owners-')));
     const key = join(root, 'tls.key'),
@@ -263,7 +263,55 @@ test(
       assert.equal(view.relay, false);
       assert.deepEqual(view.contacts, []);
     }
+    // The third owner can return after restart without a USB profile. Save
+    // no private pair contacts and keep relay permission local to this call.
+    drop.add('save-trio');
+    a.act('create-saved-trio');
+    const setup = await a.read('trioInvite');
+    for (const tv of group.slice(1)) tv.act('join-trio', { code: setup.code });
+    const setupViews = await Promise.all(
+      group.map((tv) => tv.read('saveTrioVerify')),
+    );
+    for (const [i, tv] of group.entries()) {
+      const { contactId, safety } = setupViews[i];
+      assert.ok(safety && safety === setupViews[0].safety);
+      tv.act('save-trio', { id: contactId, safety });
+    }
+    const records = await Promise.all(group.map((tv) => tv.read('idle')));
+    assert.ok(
+      records.every((v) => v.contacts.length === 1 && v.contacts[0].group),
+    );
     await third.close();
+    const returning = owner('c');
+    assert.deepEqual((await returning.start()).contacts, records[2].contacts);
+    returning.act('call-group-relay', { id: records[2].contacts[0].id });
+    const invitations = await Promise.all([
+      a.read('incoming'),
+      first.read('incoming'),
+    ]);
+    for (const [i, tv] of [a, first].entries()) {
+      const { contactId, inviteId, groupRelay } = invitations[i];
+      assert.equal(groupRelay, true);
+      assert.equal(contactId, records[i].contacts[0].id);
+      tv.act('answer-group-relay', { id: contactId, inviteId });
+    }
+    const againGroup = [a, first, returning];
+    const returnCalls = await Promise.all(
+      againGroup.map((tv) => tv.read('launch')),
+    );
+    assert.ok(
+      returnCalls.every(
+        (r) => r.trio && r.profile.token === returnCalls[0].profile.token,
+      ),
+    );
+    assert.equal(new Set(returnCalls.map((r) => r.profile.pass.user)).size, 3);
+    for (const [i, tv] of againGroup.entries()) {
+      tv.act('finished', { ok: true });
+      await tv.read('idle');
+      tv.act('forget', { id: records[i].contacts[0].id });
+      assert.deepEqual((await tv.read('idle')).contacts, []);
+    }
+    await returning.close();
     a.act('create');
     first.act('join', { code: (await a.read('invite')).code });
     const { safety } = await a.read('verify');
@@ -298,7 +346,8 @@ test(
     assert.equal(counts.get('join'), 1);
     assert.equal(counts.get('confirm'), 3);
     assert.equal(counts.get('ring'), 1);
-    assert.equal(counts.get('answer'), 2);
+    assert.equal(counts.get('answer'), 4);
+    assert.equal(counts.get('save-trio'), 4);
     // Neither side can send a hang-up. A normal startup and an explicit
     // redial must recover without resetting the broker or pairing again.
     await Promise.all([a.powerLoss(), b.powerLoss()]);

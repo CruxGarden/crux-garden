@@ -30,8 +30,9 @@ async function run() {
     if (!res.ok) throw Error();
     return res.json();
   }
-  const relayed = mode === 'temporary-relay';
-  const temporary = mode === 'temporary' || relayed;
+  const saved = mode === 'saved' || mode === 'saved-relay';
+  const relayed = mode === 'temporary-relay' || mode === 'saved-relay';
+  const temporary = mode === 'temporary' || relayed || saved;
   const names = temporary ? ['one', 'two', 'three'] : ['one', 'two'];
   const clients = names.map((name) => {
     const path = join(folder, name);
@@ -66,21 +67,49 @@ async function run() {
   }
   const [a, b] = clients;
   if (temporary) {
-    await a.run(relayed ? 'create-relay-trio' : 'create-trio');
+    await a.run(
+      saved
+        ? 'create-saved-trio'
+        : relayed
+          ? 'create-relay-trio'
+          : 'create-trio',
+    );
     for (const guest of clients.slice(1))
       await guest.run('join-trio', { code: a.state.view.code });
     await until(() =>
       clients.every(
-        (c) => c.state.view.state === (relayed ? 'relayVerify' : 'trioVerify'),
+        (c) =>
+          c.state.view.state ===
+          (saved ? 'saveTrioVerify' : relayed ? 'relayVerify' : 'trioVerify'),
       ),
     );
     for (const c of clients) {
       const { safety, contactId } = c.state.view;
       if (!safety || safety !== a.state.view.safety) throw Error();
-      await c.run(relayed ? 'approve-relay-trio' : 'approve-trio', {
-        id: contactId,
-        safety,
+      await c.run(
+        saved ? 'save-trio' : relayed ? 'approve-relay-trio' : 'approve-trio',
+        {
+          id: contactId,
+          safety,
+        },
+      );
+    }
+    if (saved) {
+      await until(() => clients.every((c) => c.state.view.contacts[0]?.group));
+      if (clients.some((c) => c.state.launch)) throw Error();
+      // A guest initiates the return visit, independent of USB seat order.
+      await b.run(relayed ? 'call-group-relay' : 'call-group', {
+        id: b.state.view.contacts[0].id,
       });
+      for (const guest of [a, clients[2]]) {
+        await until(() => guest.state.view.state === 'incoming');
+        const { inviteId, contactId, groupRelay } = guest.state.view;
+        if (groupRelay !== relayed) throw Error();
+        await guest.run(relayed ? 'answer-group-relay' : 'answer-group', {
+          id: contactId,
+          inviteId,
+        });
+      }
     }
     await until(() => clients.every((c) => c.state.launch?.trio));
     const calls = clients.map((c) => c.state.launch);

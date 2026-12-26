@@ -666,3 +666,87 @@ test('TV service check returns only clock and relay configuration and needs no t
   await post({ action: 'check', ticket: random() }, 400);
   await post({ action: 'check' }, 403, '/v1/tv', { Origin: 'https://tv.test' });
 });
+
+test('a saved group relay request without an operator relay rings nobody', async (t) => {
+  const { send, proof } = await fixture(t);
+  const roster = [publicKey(), publicKey(), publicKey()];
+  const { code, secret } = await send('create-saved-trio', { key: roster[0] });
+  const seats = [{ secret }];
+  for (const key of roster.slice(1))
+    seats.push(await send('join-trio', { code, key }));
+  for (const seat of seats) await send('save-trio', { ...seat, roster });
+  const tickets = await Promise.all(
+    seats.map(async (seat) => (await send('trio', seat)).ticket),
+  );
+  await send('ring-group', { ticket: tickets[0], ...proof(true) }, 503);
+  assert.deepEqual(await send('poll', { tickets: tickets.slice(1) }), {
+    state: 'waiting',
+  });
+  await send('ring-group', { ticket: tickets[0], ...proof() });
+  assert.equal(
+    (await send('poll', { tickets: tickets.slice(1) })).state,
+    'ringing',
+  );
+});
+test('saved group tickets stay distinct from private calls and cannot outvote an absent TV', async (t) => {
+  const relay = relayConfig(t);
+  const { send, advance, pair, proof } = await fixture(t, { relay });
+  const roster = [publicKey(), publicKey(), publicKey()];
+  const { code, secret } = await send('create-saved-trio', { key: roster[0] });
+  const seats = [{ secret }];
+  for (const key of roster.slice(1))
+    seats.push(await send('join-trio', { code, key }));
+  for (const seat of seats) {
+    assert.deepEqual(await send('trio', seat), {
+      state: 'verify',
+      roster,
+      save: true,
+    });
+    for (const action of ['approve-trio', 'approve-relay-trio'])
+      await send(action, { ...seat, roster }, 409);
+    await send('save-trio', { ...seat, roster });
+  }
+  const tickets = [];
+  for (const seat of seats) {
+    const result = await send('trio', seat);
+    assert.deepEqual(result, {
+      state: 'saved',
+      save: true,
+      roster,
+      ticket: result.ticket,
+    });
+    tickets.push(result.ticket);
+  }
+  assert.equal(new Set(tickets).size, 3);
+  advance(6 * minute);
+  const [a, b, c] = tickets;
+  const [privateTV] = await pair();
+  await send('ring-group', { ticket: privateTV, ...proof() }, 403);
+  await send('ring', { ticket: a, ...proof() }, 403);
+  const start = async () => send('ring-group', { ticket: b, ...proof(true) });
+  const { id } = await start();
+  const poll = (ticket) => send('poll', { tickets: [ticket] });
+  assert.equal((await poll(a)).caller, 1);
+  assert.equal((await poll(c)).caller, 1);
+  const answer = (ticket, allow = true, status = 200) =>
+    send('answer', { ticket, id, relay: allow }, status);
+  await answer(b, true, 403);
+  await answer(a, false, 403);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await answer(a), { state: 'ringing', id });
+  assert.deepEqual(await poll(a), { state: 'waiting' });
+  assert.equal((await poll(c)).state, 'ringing');
+  assert.equal(fs.readdirSync(relay.grants).length, 0);
+  const last = await answer(c);
+  assert.deepEqual(last, await answer(c));
+  assert.equal(fs.readdirSync(relay.grants).length, 3);
+  // Missing host pickup cannot keep the group or its passes busy for four hours.
+  advance(90000);
+  assert.equal((await send('status', { ticket: b, id })).state, 'ended');
+  assert.equal(fs.readdirSync(relay.grants).length, 0);
+  const next = await start();
+  await send('end', { id, ticket: c });
+  assert.equal((await poll(a)).id, next.id);
+  await send('end', { id: next.id, ticket: c });
+  assert.deepEqual(await poll(a), { state: 'waiting' });
+});

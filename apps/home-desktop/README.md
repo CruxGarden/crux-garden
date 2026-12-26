@@ -100,7 +100,20 @@ This mode has no access to your private conversations or files. Closing the visi
 
 ### Meet on three TVs
 
-**For one call with the remotes**, all three TVs need the updated OS preview and access to the same [operator service](../../os/poc/visit/README.md#tv-introductions). The operator must enable the three networks. This option saves no contacts. It uses no USB setup files.
+All three TVs need the matching OS build and access to the same [operator service](../../os/poc/visit/README.md#tv-introductions). The operator must enable the three networks. You can set up either kind of visit with the remotes.
+
+**To save a group for repeat calls**
+
+1. On each TV open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Select **Meet on three TVs**.
+2. One person chooses **Set up repeat calls → Create setup code**. Share the eight digits privately with the other two households. They choose **Enter group code** within five minutes.
+3. Compare the second set of digits with both households over a trusted channel. If all three screens agree, each person chooses **All match · save group**. Cancel if anything differs. This step saves the group without starting a call.
+4. Look for **Family group (3 TVs)** in Visit family. Each household can give the group its own name under **Edit name or portrait**. Open it to see your TV number. Any member can choose **Ring both TVs**.
+5. The other two households each choose **Answer group** within a minute. Decline is selected first. On all three TVs choose the same connection and **Start together**. Each person chooses **Audio only** or **Share video** and approves device access separately.
+6. If a direct call fails, choose the group again and select **Try a relay → Ring both via relay**. Both other TVs must choose **Answer via relay**. The relay sees addresses and timing and carries encrypted traffic. This choice applies to one call.
+
+Everyone must be present. Leaving ends the call for all three. To call again after a restart, open the saved group and ring again. **Silence group calls** stops incoming rings from this group. **Forget group** removes it from this TV. To rejoin, all three households set up a new group. Private two-TV contacts stay separate.
+
+**For one call without saving contacts**
 
 1. Open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Choose **Meet on three TVs**.
 2. One household chooses **Create group code** and shares the eight digits privately with the other two. Both choose **Enter group code** within five minutes.
@@ -111,7 +124,7 @@ This mode has no access to your private conversations or files. Closing the visi
 
 The operator must provide a relay. It forwards encrypted traffic and sees addresses and timing. Your choice applies only to this visit. It leaves your saved two-TV settings alone. A relay code never switches to a direct call. If the service is busy or the code expires, return Home and create a new code later.
 
-**For repeat calls with ringing or a separately managed family relay**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
+**For an independently operated family server**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
 
 On each TV, open **Apps → Visit family → Switch to three TVs**. Check the TV number. This only chooses who to call. It leaves the microphone and camera off.
 
