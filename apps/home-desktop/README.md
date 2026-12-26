@@ -102,6 +102,12 @@ This mode has no access to your private conversations or files. Closing the visi
 
 All three TVs need the matching OS build and access to the same [operator service](../../os/poc/visit/README.md#tv-introductions). The operator must enable the three networks. You can set up either kind of visit with the remotes.
 
+**If the call pauses**
+
+During a brief interruption, the TVs turn off their microphones and cameras as they detect the break. Give them up to 30 seconds to reconnect on the same route. When **All three TVs verified** returns, choose **Audio only** or **Share video** again. Everyone needs to approve their own devices. Select **Unmute** when you’re ready to speak.
+
+If the visit ends, ring the saved group again or make a new one-time code. Leaving the visit ends it for everyone. Home won’t switch to a relay on its own.
+
 **To save a group for repeat calls**
 
 1. On each TV open **Apps → Visit family**. If connections are off, choose **Connect TVs → Enable and continue**. Select **Meet on three TVs**.
@@ -155,9 +161,9 @@ Only connections set up by the owner appear. Nobody changes routes automatically
 
 1. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
 2. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
-3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If someone loses their connection, start a fresh visit together.
+3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If the connection drops, wait for the TVs to reconnect. Choose devices again and then **Unmute**. If the visit ends, start a fresh visit together.
 
-If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. A disconnected camera stays off for the rest of the group call. To share video again, start a new visit.
+If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. A disconnected camera stays off. To share video again, select **Share video** at the next device review.
 
 **No switch?** An older setup with only a trio uses **Visit family → Call from TV → Family call**. Guests can wait under **Visit family**. Otherwise, check the [group setup](../../os/poc/visit/README.md#prepare-three-tvs) or [use a computer for a group call](#group-calls-on-a-connected-tv).
 
@@ -819,7 +825,8 @@ Use **Apps → Calendar → New** or **Calendar → New reminder, task or event*
 - **Show latest** brings forward one missed occurrence. **Skip** skips an occurrence more than one minute late. **Snooze** defers it by ten minutes while preserving the original cadence.
 - Home checks for due items while the UI is running. The count appears on Home or the browser Calendar control. Use **Complete** for tasks, **Dismiss** for a due reminder or event, or cancel a series. **Activity** shows the latest state of each retained occurrence.
 - If a save loses its reply, refresh Calendar before entering another item. Home recognizes a retry of the same draft while it still has the item or its activity record. Starting a new draft deliberately creates another item, even with the same title and time.
-- On a paired phone, stay in Calendar and select **Refresh** after an unconfirmed save. If you already see your new item, choose **Clear retry**. If it’s missing, **Retry save** sends the original draft again. Leaving Calendar, switching apps, losing access or submitting another change clears this option. Edits and timers require a fresh review.
+- On a paired phone, stay in Calendar and select **Refresh** after an unconfirmed save. If you already see your new item, choose **Clear retry**. If it’s missing, **Retry save** sends the original draft again. Leaving Calendar, switching apps, losing access or submitting another change clears this option. Edits require a fresh review.
+- If a timer start is uncertain, **Refresh** and check the timers first. If it’s there, choose **Clear retry**. Otherwise **Retry timer** repeats the same request. If Home received it, the original deadline stands while Home retains the receipt. If Home missed it, the countdown starts now. Leaving Calendar clears this option.
 - The local profile stores up to 256 active schedules and 200 recent occurrences. Schedules survive restart. Delivery is in the app. No background push, arbitrary scripts or unattended device changes are enabled.
 - The Qt and local browser clients share this profile. [Pair a personal phone](#pair-a-personal-phone) and grant Calendar separately to use the same schedules. Times are displayed locally on the phone. Repeating schedules and day conditions follow the Home computer’s clock.
 
@@ -1344,7 +1351,7 @@ This is branch work. The current team downloads predate these controls.
 
 If the app finishes installing while you are reviewing the request, Home shows the result. Press Down to choose **Open** or **Check again**, then OK. Pressing OK again on the result alone does nothing.
 
-If a game launcher needs repair, check again after the repair and scan for games. Home looks for the same game by ID. If it’s gone, select another game before pressing OK.
+If Steam or Heroic needs repair or reinstallation, check again afterward and scan for games. Home looks for the game you selected by ID, even if two titles have the same name. If it’s gone, select another game before pressing OK. Each install still needs owner approval and confirmation.
 
 On a short screen, watch the message above **Cancel** after owner approval. Wait for **Down for Install**. Press Down, check the selected app, then press OK to install it. Approval alone leaves **Cancel** selected.
 

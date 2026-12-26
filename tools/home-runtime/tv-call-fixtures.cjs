@@ -50,7 +50,11 @@ async function familyRelay(t, count) {
     '--grants',
     folder,
   ]);
-  t.after(() => child.kill());
+  let paused = false;
+  t.after(() => {
+    if (paused) child.kill('SIGCONT');
+    child.kill();
+  });
   const [ready] = await once(createInterface({ input: child.stdout }), 'line');
   assert.match(ready, /^ready 127\.0\.0\.1:\d+$/);
   const relay = 'turn:' + ready.split(' ')[1] + '?transport=tcp';
@@ -67,6 +71,18 @@ async function familyRelay(t, count) {
   return {
     relay,
     grants,
+    async whilePaused(check) {
+      // Only the relay we just started on loopback. Keep its allocations
+      // alive and let WebRTC detect the stalled paths on its own.
+      paused = child.kill('SIGSTOP');
+      assert.ok(paused);
+      try {
+        await check();
+      } finally {
+        child.kill('SIGCONT');
+        paused = false;
+      }
+    },
     revoke(i) {
       require('./family-pass.cjs').familyPass([
         'revoke',

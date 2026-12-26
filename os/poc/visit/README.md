@@ -158,6 +158,12 @@ python3 -IB os/poc/visit/check_pair.py --group --ring --trio --retry /tmp/visit-
 python3 -IB os/poc/visit/check_pair.py --group-relay --ring --trio --retry /tmp/visit-build/check-tv-pair "$work/assets"
 ```
 
+On Linux or macOS, run the following with the test exports above to pause only the temporary relay. All three browsers must detect an actual interruption, release every input, recheck the same three connections between TVs and request permission again. Confirm that microphones start muted and all six directions receive fresh audio packets. The test uses synthetic devices on loopback.
+
+```sh
+CG_TV_PAUSE_RELAY=1 node --test --test-name-pattern 'actual relay interruption' tools/home-runtime/peer-tv-group.test.cjs
+```
+
 The retry trials leave TV 3 out of the first attempt. Confirm that TV 2 receives no partial ring. The driver simulates Home launching a fresh helper after TV 1 selects **Review group again**. Both guests then start fresh waits. Check that no contact or capture begins on the host until the next deliberate action and that a completed call offers no retry.
 
 The final two checks launch the dedicated group review in three simulated TV windows with independent permissions and remote input. They verify that no private call controls appear. The relay test issues three disposable passes and uses a loopback TCP listener. The browser tests additionally check address lookup, all six relayed peer connections, denial and revocation. These checks do not validate NAT traversal, public TLS, real devices or household upload capacity.

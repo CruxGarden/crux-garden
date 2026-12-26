@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [Brief interruptions on three TVs](../../apps/home-web/src/TvGroup.tsx).** While a three-TV call is live, stop capture and playback as soon as a link reports disconnection or either household signals a pause. Tell both peers, including the still reachable one. Keep only the existing ordered peer connections. Require the same three TVs to exchange fresh identifiers and confirm the identical ordered list over both links within 30 seconds. An interruption during setup, a closed channel, conflicting lists, timeout or a hangup ends the visit. Leaving sends an end message where possible without waiting to release devices.
+
+After recovery everyone chooses again. Only request capture after all three choices. Each TV approves its own devices and the microphone starts muted. No automatic relay selection, new participant, new connection or replacement organizer. The [loopback trial](../../tools/home-runtime/peer-tv-group.test.cjs) can stall the relay process to exercise real WebRTC disconnection and recovery.
+
 **December 25 · [Review an interrupted group again](../../apps/home-web/src/GroupReview.tsx).** Only a broken live group offers this shortcut in the personal browser. A deliberate departure ends the visit. Let people save text before clearing the old chat. Check the saved organizer or the host’s ordered contacts and meeting addresses again. Carry forward only the proposed aliases, seat, people and route for a new review. Keep the old comparison number in memory to reject a repeat. Never reuse a relay pass, review approval, TV delegation, file offer or media grant.
 
 The organizer checks the saved contacts. A guest authenticates the organizer and compares the proposed aliases and seat with the last visit. Matching aliases alone cannot authenticate the other guests. Require fresh invitations and a new comparison with everyone. A different group, route or organizer needs a separate review. Automatic organizer replacement still needs an independent control path.

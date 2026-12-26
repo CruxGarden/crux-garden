@@ -8,7 +8,7 @@ The device builds [native Home](../../apps/home-desktop/README.md) with `HOME_DE
 
 ## Set up calls between TVs
 
-Use [Call from TV](../../apps/home-desktop/README.md#call-from-tv) on the same network with just the remotes. For different networks, the owner can [import the family server settings and an optional relay pass from USB](visit/README.md#set-up-a-tv-from-usb). This requires a keyboard once per TV and a private meeting service for the pair.
+Use [Call from TV](../../apps/home-desktop/README.md#call-from-tv) on the same network with just the remotes. For different networks, see [the two setup options](../../docs/projects/os/first-install.md#optional-tv-calls). Remote setup needs an operator who has enabled all participating networks. The separate family server setup needs a keyboard and private USB drive once per TV.
 
 ## Pair a controller
 

@@ -490,6 +490,39 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
     play_group(tvs, use_relay, ring, trio)
 
 
+def check_group_recovery(tvs, use_relay):
+    a, b, c = tvs
+    before = [(tv.state['captures'], tv.approvals) for tv in tvs]
+    a.key('i')
+    for tv in tvs:
+        tv.wait(lambda d: 'Call paused' in d['text'] and not tv.review and
+                not d['live'] and not d['playing'] and d['focus'] == 'Return Home',
+                'all three TVs release capture and playback')
+    a.key('c')
+    for tv in tvs:
+        tv.wait(lambda d: 'Audio only' in d['buttons'] and d['focus'] == 'Return Home',
+                'fresh choice on the same three links')
+    a.press('Audio only')
+    b.press('Share video')
+    b.wait(lambda d: 'Waiting for everyone' in d['text'], 'last TV must choose again')
+    for tv, (captures, approvals) in zip(tvs, before):
+        if tv.review or tv.state['captures'] != captures or tv.approvals != approvals:
+            raise RuntimeError('An old decision survived group interruption')
+    c.press('Audio only')
+    for tv in tvs:
+        tv.approve()
+    for tv, (captures, approvals) in zip(tvs, before):
+        tv.wait(lambda d: 'Unmute' in d['buttons'] and d['playing'] == 2
+                and d['videos'] == (0 if tv is b else 1)
+                and d['live'] == (2 if tv is b else 1), 'fresh muted playback')
+        if (tv.state['speakingTo'] or tv.state['captures'] != captures + 1 or
+                tv.approvals != approvals + 1 or tv.state['peerCount'] != 2 or
+                tv.state['relayOnly'] != use_relay):
+            raise RuntimeError('Unexpected group device or route after recovery')
+    b.press('Unmute')
+    b.wait(lambda d: d['speakingTo'] == 2, 'unmute both approved links')
+
+
 def play_group(tvs, use_relay, ring, trio):
     for tv in reversed(tvs[1:] if ring else tvs):
         tv.press('Start together')
@@ -520,6 +553,7 @@ def play_group(tvs, use_relay, ring, trio):
     b.wait(lambda d: d['videos'] == 1 and 'TV 1 · Audio only' in d['text'], 'camera stopped')
     if trio and not ring:
         check_group_devices(a, b, c)
+    check_group_recovery(tvs, use_relay)
     c.back()
     for tv in (a, b):
         tv.wait(lambda d: d['live'] == 0 and 'Group visit ended' in d['text'], 'group exit')
@@ -561,6 +595,8 @@ if __name__ == '__main__':
             probe = b'window.blockDirect = true;\n' + probe
         if contact == 'both-blocked':
             probe = b'window.blockBoth = true;\n' + probe
+        if group_test or contact in ('temporary', 'temporary-relay', 'saved', 'saved-relay'):
+            probe = b'window.testGroupRecovery = true;\n' + probe
         if contact == 'recovery':
             probe = b'window.testRecovery = true;\n' + probe
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())

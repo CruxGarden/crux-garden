@@ -153,12 +153,19 @@ async function press(page, name, hold = false) {
 for (const scenario of [
   'mixed audio and video',
   'partial microphone replacement',
+  'brief interruption',
+  'two simultaneous interruptions',
+  'lost link times out',
+  'interrupted roster mismatch',
   'address lookup',
   'ring direct',
   'ring lookup',
   'expired relay pass',
   ...(process.env.CG_TV_RELAY_BIN
-    ? ['family relay', 'revoked pass', 'ring relay']
+    ? ['family relay', 'revoked pass', 'ring relay', 'brief relay interruption']
+    : []),
+  ...(process.env.CG_TV_PAUSE_RELAY === '1' && process.env.CG_TV_RELAY_BIN
+    ? ['actual relay interruption']
     : []),
   'denied camera',
   'different visit IDs',
@@ -170,12 +177,15 @@ for (const scenario of [
     const notified = Promise.withResolvers();
     const release = Promise.withResolvers();
     const expired = scenario === 'expired relay pass';
+    const stall = scenario === 'actual relay interruption';
     const relayed =
+      stall ||
       scenario === 'family relay' ||
+      scenario === 'brief relay interruption' ||
       scenario === 'revoked pass' ||
       ring === 'relay';
     const helper = await addressHelper(t);
-    const { relay, grants, revoke } = relayed
+    const { relay, grants, revoke, whilePaused } = relayed
       ? await familyRelay(t, 3)
       : { relay: 'turns:relay.example:5349' };
     const options = { discovery: helper.address, relay };
@@ -380,10 +390,19 @@ for (const scenario of [
     );
     const all = (fn) => Promise.all(pages.map(fn));
     const ended = async (p) => {
-      // ICE detects silent relay loss on a different timetable from a clean hangup.
-      await p
-        .getByRole('alert')
-        .waitFor({ timeout: scenario === 'revoked pass' ? 35000 : 14000 });
+      // Keep the original cutoff for capture. A silent loss may then
+      // spend up to 30 seconds waiting for these same links, devices off.
+      const silent =
+        scenario === 'disconnected TV' || scenario === 'revoked pass';
+      if (silent)
+        await p.waitForFunction(
+          () =>
+            tracks.every((t) => t.readyState === 'ended') &&
+            !document.querySelector('figure'),
+          undefined,
+          { timeout: scenario === 'revoked pass' ? 35000 : 14000 },
+        );
+      await p.getByRole('alert').waitFor({ timeout: silent ? 32000 : 14000 });
       await p.waitForFunction(
         () =>
           tracks.every((t) => t.readyState === 'ended') &&
@@ -532,6 +551,197 @@ for (const scenario of [
     if (scenario === 'disconnected TV') {
       await c.close();
       await Promise.all([ended(a), ended(b)]);
+      for (const p of [a, b])
+        assert.deepEqual(
+          await p.evaluate(() => [requests.length, peers.length]),
+          [1, 2],
+        );
+      return;
+    }
+    if (/interruption|lost link|interrupted roster/.test(scenario)) {
+      // The stall case pauses our loopback relay process. For deterministic
+      // ordering in the other cases inject only ICE state transitions. Keep
+      // the real data channels, connections and media for every case.
+      const network = (p, down) =>
+        p.evaluate((down) => {
+          const pc = peers[0];
+          if (down)
+            Object.defineProperty(pc, 'connectionState', {
+              configurable: true,
+              get() {
+                return pc.signalingState === 'closed'
+                  ? 'closed'
+                  : 'disconnected';
+              },
+            });
+          else delete pc.connectionState;
+          pc.dispatchEvent(new Event('connectionstatechange'));
+        }, down);
+      await press(b, 'Mute');
+      await press(c, 'Stop video');
+      await a.getByText('TV 3 · Audio only').waitFor();
+      if (scenario === 'interrupted roster mismatch') {
+        await b.evaluate(() => {
+          const send = RTCDataChannel.prototype.send;
+          let tamper = true;
+          RTCDataChannel.prototype.send = function (value) {
+            if (tamper && typeof value === 'string' && value.length === 110) {
+              tamper = false;
+              value = crypto.randomUUID() + value.slice(36);
+            }
+            return send.call(this, value);
+          };
+        });
+      }
+      if (scenario === 'lost link times out')
+        await a.evaluate(() => {
+          const timeout = window.setTimeout;
+          window.setTimeout = (fn, ms, ...args) =>
+            timeout(fn, ms === 30000 ? 1500 : ms, ...args);
+        });
+      const both = scenario === 'two simultaneous interruptions';
+      if (!stall)
+        await Promise.all([network(a, true), both && network(c, true)]);
+      if (scenario === 'interrupted roster mismatch') {
+        await network(a, false);
+        await all(ended);
+        for (const p of pages)
+          assert.equal(await p.evaluate(() => requests.length), 1);
+        return;
+      }
+      const paused = async (p) => {
+        await p
+          .getByText(/Call paused/)
+          .waitFor({ timeout: stall ? 20000 : 3500 });
+        assert.equal(await p.locator('figure').count(), 0);
+        assert.equal(
+          await p.getByText('Audio only', { exact: true }).count(),
+          0,
+        );
+        assert.equal(await p.locator(':focus').innerText(), 'Return Home');
+        assert.deepEqual(
+          await p.evaluate(() => [
+            tracks.every((t) => t.readyState === 'ended'),
+            requests.length,
+            peers.length,
+          ]),
+          [true, 1, 2],
+        );
+      };
+      if (stall) {
+        await whilePaused(async () => {
+          await all(paused);
+          for (const p of pages)
+            await p.waitForFunction(() =>
+              peers.every((pc) => pc.connectionState === 'disconnected'),
+            );
+        });
+      } else await all(paused);
+      if (scenario === 'lost link times out') {
+        await all(ended);
+        return;
+      }
+      if (!stall) await network(a, false);
+      if (both) {
+        await all(paused);
+        await network(c, false);
+      }
+      await all(async (p) => {
+        await p
+          .getByText(/All three TVs verified/)
+          .waitFor({ timeout: stall ? 15000 : 5000 });
+        if (stall)
+          assert.ok(
+            await p.evaluate(() =>
+              peers.every((pc) => pc.connectionState === 'connected'),
+            ),
+          );
+        assert.equal(await p.locator(':focus').innerText(), 'Return Home');
+      });
+      await press(a, 'Audio only');
+      await press(b, 'Share video');
+      for (const p of pages)
+        assert.equal(await p.evaluate(() => requests.length), 1);
+      await press(c, 'Audio only');
+      await all(async (p, i) => {
+        await p.getByText(/Muted · Camera/).waitFor({ timeout: 7000 });
+        assert.equal(await p.locator('video').count(), i === 1 ? 0 : 1);
+        assert.deepEqual(
+          await p.evaluate(() => [
+            requests.slice(1),
+            peers.length,
+            peers.every((pc) =>
+              pc
+                .getSenders()
+                .some(
+                  (s) =>
+                    s.track?.kind === 'audio' &&
+                    s.track.readyState === 'live' &&
+                    !s.track.enabled,
+                ),
+            ),
+          ]),
+          [[{ audio: true, video: i === 1 }], 2, true],
+        );
+      });
+      await press(b, 'Unmute');
+      // Validate fresh inbound audio on all six legs, even when muted
+      // tracks are producing silence. A surviving tile is insufficient.
+      if (stall)
+        await all(async (p) => {
+          await p.waitForFunction(
+            async () => {
+              const counts = await Promise.all(
+                peers.map(async (pc) => {
+                  const stats = Array.from((await pc.getStats()).values());
+                  return stats.find(
+                    (s) => s.type === 'inbound-rtp' && s.kind === 'audio',
+                  )?.packetsReceived;
+                }),
+              );
+              const last = window.afterPause;
+              window.afterPause = counts;
+              return last && counts.every((count, i) => count > last[i]);
+            },
+            undefined,
+            { polling: 300, timeout: 7000 },
+          );
+        });
+      await a.waitForFunction(
+        () => document.querySelector('figure video')?.videoWidth > 0,
+      );
+      assert.ok(
+        await b.evaluate(() =>
+          peers.every((pc) =>
+            pc
+              .getSenders()
+              .some((s) => s.track?.kind === 'audio' && s.track.enabled),
+          ),
+        ),
+      );
+      assert.deepEqual(tickets, relayed ? [1, 1, 1] : [0, 0, 0]);
+      if (both) {
+        // No earlier decision survives a second interruption, even with
+        // both of the other TVs ready and a Back instead of a third vote.
+        await network(b, true);
+        await all((p) => p.getByText(/Call paused/).waitFor());
+        await network(b, false);
+        await all((p) => p.getByText(/All three TVs verified/).waitFor());
+        await press(a, 'Share video');
+        await press(b, 'Audio only');
+        await c.keyboard.press('Escape');
+        await Promise.all([ended(a), ended(b)]);
+        await c.waitForFunction(
+          () =>
+            document.title === 'Visit ended' &&
+            tracks.every((t) => t.readyState === 'ended'),
+        );
+        for (const p of [a, b])
+          assert.equal(await p.evaluate(() => requests.length), 2);
+        return;
+      }
+      await press(b, 'End for everyone');
+      await all(ended);
       return;
     }
     if (scenario === 'partial microphone replacement') {

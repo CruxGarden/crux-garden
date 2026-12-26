@@ -15,6 +15,7 @@ type View =
   | 'capture'
   | 'ready'
   | 'live'
+  | 'paused'
   | 'missed'
   | 'ended';
 type Mode = 'audio' | 'video';
@@ -57,13 +58,15 @@ function room(
   const control = new AbortController();
   const { signal } = control;
   const members: Member[] = [];
-  const nonce = crypto.randomUUID();
+  let nonce = crypto.randomUUID();
+  const interrupted = new Set<number>();
+  let resumed = false;
   let relay: RTCIceServer | undefined;
   let session = '',
     mode: Mode | undefined,
     local: MediaStream | undefined;
   let state: View = ring ? 'ringing' : 'connecting';
-  const timer = window.setTimeout(
+  let timer = window.setTimeout(
     () =>
       state === 'ringing'
         ? fail()
@@ -89,6 +92,19 @@ function room(
     close(state === 'ringing' ? () => change('missed', reason) : undefined);
     play([]);
     change('ended', reason);
+  }
+  function hangUp() {
+    if (signal.aborted) return;
+    // A working edge can still tell the other TV to end immediately
+    // during a partial outage. Never wait for delivery to release devices.
+    for (const { peer } of members) {
+      try {
+        if (peer.calls.readyState === 'open') peer.calls.send('left');
+      } catch {
+        // The remote peer also ends on channel closure or pause expiry.
+      }
+    }
+    close();
   }
   function fail() {
     if (state === 'ringing')
@@ -121,11 +137,57 @@ function room(
       m.peer.calls.send(value);
     }
   }
+  // Keep only the original authenticated links. Stop capture before sending
+  // a pause to both neighbors, including the one still reachable. Each
+  // ordered channel must supply a fresh nonce and echo the same roster.
+  function pause() {
+    if (state === 'paused') return;
+    if (!published || reconnecting || document.hidden) throw Error();
+    published = false;
+    resumed = true;
+    local?.getTracks().forEach((track) => track.stop());
+    local = undefined;
+    mode = undefined;
+    play([]);
+    microphone('muted');
+    phase('paused');
+    timer = window.setTimeout(
+      () => leave('The three TVs couldn’t reconnect. Start a new visit.'),
+      30000,
+    );
+    nonce = crypto.randomUUID();
+    session = 'joining';
+    for (const m of members) {
+      m.nonce = m.roster = m.mode = undefined;
+      m.ready = false;
+    }
+    send('pause:' + nonce);
+  }
+
+  function linkStatus(other: number, down: boolean) {
+    if (signal.aborted) return;
+    try {
+      if (down) {
+        interrupted.add(other);
+        pause();
+      } else if (interrupted.delete(other)) {
+        advance();
+      }
+    } catch {
+      fail();
+    }
+  }
+
   // Per-link ordering alone cannot tell us whether both links on a TV
   // belong to the same visit. Match all three fresh IDs before consent.
   function advance() {
     if (signal.aborted || members.length !== 2) return;
-    if (state === 'connecting' && session && members.every((m) => m.nonce)) {
+    if (
+      (state === 'connecting' || state === 'paused') &&
+      !interrupted.size &&
+      session &&
+      members.every((m) => m.nonce)
+    ) {
       if (session === 'joining') {
         const roster: string[] = [];
         roster[seat] = nonce;
@@ -137,7 +199,16 @@ function room(
         send(session);
       }
       if (members.some((m) => m.roster && m.roster !== session)) throw Error();
-      if (members.every((m) => m.roster === session)) phase('choose');
+      if (members.every((m) => m.roster === session)) {
+        if (state === 'paused') {
+          clearTimeout(timer);
+          timer = window.setTimeout(
+            () => leave('The group didn’t resume in time.'),
+            120000,
+          );
+        }
+        phase('choose');
+      }
     }
     if (state === 'waiting' && members.every((m) => m.mode)) {
       phase('capture');
@@ -156,7 +227,18 @@ function room(
     if (signal.aborted) return;
     try {
       if (typeof value !== 'string' || value.length > 112) throw Error();
-      if (!m.nonce && /^[0-9a-f-]{36}$/.test(value)) m.nonce = value;
+      if (value === 'left')
+        return leave('TV ' + (m.seat + 1) + ' ended the visit for everyone.');
+      if (/^pause:[0-9a-f-]{36}$/.test(value)) {
+        pause();
+        if (m.nonce) throw Error();
+        m.nonce = value.slice(6);
+      } else if (state === 'paused' && !m.nonce) {
+        // A camera update sent before this peer heard the pause can cross
+        // our notice. Its old media is already disconnected.
+        if (value === 'camera-off') return;
+        throw Error();
+      } else if (!m.nonce && /^[0-9a-f-]{36}$/.test(value)) m.nonce = value;
       else if (m.nonce && !m.roster && value.length === 110) m.roster = value;
       else if (m.roster && !m.mode && (value === 'audio' || value === 'video'))
         m.mode = value;
@@ -217,7 +299,13 @@ function room(
       (e) => void update(e).catch(fail),
       relay,
       (notice) => {
-        if (notice) fail();
+        if (notice) linkStatus(other, true);
+        // Closing a failed peer also clears its notice. Give the terminal
+        // error priority so a closed connection can never lift a pause.
+        else
+          queueMicrotask(() => {
+            if (peer.calls.readyState === 'open') linkStatus(other, false);
+          });
       },
       undefined,
       !relay,
@@ -403,7 +491,7 @@ function room(
       return fail();
     clearTimeout(timer);
     stream.getTracks().forEach((t) => {
-      t.enabled = true;
+      t.enabled = !resumed || t.kind !== 'audio';
     });
     published = true;
     play(remoteStreams());
@@ -411,13 +499,18 @@ function room(
   void connect().catch(fail);
   return {
     choose,
-    close,
-    leave,
+    hangUp,
+    endForEveryone() {
+      hangUp();
+      play([]);
+      change('ended', 'You ended the call for all three TVs.');
+    },
     reconnectMic,
     stopCamera,
     mute(muted: boolean) {
       const track = local?.getAudioTracks()[0];
       if (
+        !published ||
         !track ||
         track.readyState !== 'live' ||
         signal.aborted ||
@@ -479,6 +572,7 @@ export function TvGroup({
             (!call.current || !reviewAgain || document.hidden)
           )
             return;
+          if (next === 'paused') video('off');
           setPhase(next);
           setReason(message || '');
         },
@@ -496,7 +590,7 @@ export function TvGroup({
   }
   useLayoutEffect(
     () => () => {
-      call.current?.close();
+      call.current?.hangUp();
       call.current = null;
     },
     [],
@@ -594,6 +688,12 @@ export function TvGroup({
             : 'Checking all three TVs…'}
         </p>
       )}
+      {phase === 'paused' && (
+        <p role="status">
+          Call paused. Microphone and camera off. Reconnecting the same three
+          TVs…
+        </p>
+      )}
       {phase === 'choose' && (
         <>
           <p>
@@ -601,8 +701,9 @@ export function TvGroup({
             {route === 'relay'
               ? 'Using the family relay.'
               : 'Connected directly.'}{' '}
-            Anyone on the other two TVs can hear you and see any video you
-            share.
+            {mic === 'muted'
+              ? 'Choose again to resume. Your microphone will start muted. Share video turns your camera on.'
+              : 'Anyone on the other two TVs can hear you and see any video you share.'}
           </p>
           <button onClick={() => call.current?.choose('audio')}>
             Audio only
@@ -670,12 +771,7 @@ export function TvGroup({
               Stop video
             </button>
           )}
-          <button
-            data-hangup
-            onClick={() =>
-              call.current?.leave('You ended the call for all three TVs.')
-            }
-          >
+          <button data-hangup onClick={() => call.current?.endForEveryone()}>
             End for everyone
           </button>
         </>

@@ -56,7 +56,7 @@
     delete pc.connectionState;
     if (state === 'connected') reconnected = true;
   }
-  if (window.testRecovery) window.addEventListener('keydown', (event) => {
+  if (window.testRecovery || window.testGroupRecovery) window.addEventListener('keydown', (event) => {
     if (event.key === 'F8') connection('disconnected');
     if (event.key === 'F9') connection('connected');
     if (event.key === 'F10') connection('failed');
@@ -86,7 +86,7 @@
     }
     // The second TV asks for its microphone after the first recovery.
     // Simulate another loss while Qt is still awaiting a decision.
-    if (reconnected && captures === 2) setTimeout(() => connection('disconnected'), 750);
+    if (window.testRecovery && reconnected && captures === 2) setTimeout(() => connection('disconnected'), 750);
     const stream = await capture(constraints);
     tracks.push(...stream.getTracks());
     return stream;
