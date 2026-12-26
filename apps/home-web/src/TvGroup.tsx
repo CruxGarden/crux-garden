@@ -27,6 +27,14 @@ const micStatus: Record<Mic, string> = {
   retrying: 'Checking microphone…',
   unavailable: 'Microphone unavailable',
 };
+type Camera = 'on' | 'off' | 'lost' | 'retrying' | 'unavailable';
+const cameraStatus: Record<Camera, string> = {
+  on: 'Camera on',
+  off: 'Camera off',
+  lost: 'Camera disconnected',
+  retrying: 'Checking camera…',
+  unavailable: 'Camera unavailable',
+};
 type Member = {
   seat: number;
   peer: GardenPeer;
@@ -52,7 +60,7 @@ function room(
   change: (phase: View, reason?: string) => void,
   play: (tiles: Display[]) => void,
   microphone: (state: Mic) => void,
-  cameraLost: () => void,
+  setCamera: (state: Camera) => void,
   temporary: boolean,
 ) {
   const control = new AbortController();
@@ -142,8 +150,9 @@ function room(
   // ordered channel must supply a fresh nonce and echo the same roster.
   function pause() {
     if (state === 'paused') return;
-    if (!published || reconnecting || document.hidden) throw Error();
+    if (!published || document.hidden) throw Error();
     published = false;
+    reconnecting = undefined;
     resumed = true;
     local?.getTracks().forEach((track) => track.stop());
     local = undefined;
@@ -236,15 +245,19 @@ function room(
       } else if (state === 'paused' && !m.nonce) {
         // A camera update sent before this peer heard the pause can cross
         // our notice. Its old media is already disconnected.
-        if (value === 'camera-off') return;
+        if (value === 'camera-off' || value === 'camera-on') return;
         throw Error();
       } else if (!m.nonce && /^[0-9a-f-]{36}$/.test(value)) m.nonce = value;
       else if (m.nonce && !m.roster && value.length === 110) m.roster = value;
       else if (m.roster && !m.mode && (value === 'audio' || value === 'video'))
         m.mode = value;
       else if (m.mode && !m.ready && value === 'ready') m.ready = true;
-      else if (m.mode === 'video' && m.ready && value === 'camera-off') {
-        m.mode = 'audio';
+      else if (
+        m.ready &&
+        ((m.mode === 'video' && value === 'camera-off') ||
+          (m.mode === 'audio' && value === 'camera-on'))
+      ) {
+        m.mode = value === 'camera-on' ? 'video' : 'audio';
         if (published) play(remoteStreams());
       } else throw Error();
       advance();
@@ -395,7 +408,7 @@ function room(
       if (!published) return fail();
       if (track.kind === 'video') {
         stopCamera();
-        cameraLost();
+        setCamera('lost');
       } else {
         local.removeTrack(track);
         microphone('lost');
@@ -414,55 +427,73 @@ function room(
       fail();
     }
   }
-  let reconnecting = false;
-  async function reconnectMic() {
+  let reconnecting: Mode | undefined;
+  async function reconnectDevice(kind: Mode) {
     if (
       !published ||
       signal.aborted ||
       document.hidden ||
       reconnecting ||
       !local ||
-      local.getAudioTracks().length
+      local.getTracks().some((track) => track.kind === kind)
     )
       return;
-    reconnecting = true;
-    microphone('retrying');
+    // The stream belongs to one consent round. A browser may resolve an
+    // old permission after the same three TVs have already rejoined.
+    const round = local;
+    reconnecting = kind;
+    const report = kind === 'audio' ? microphone : setCamera;
+    report('retrying');
     let capture: MediaStream | undefined;
     try {
-      capture = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const [track] = capture.getAudioTracks();
+      capture = await navigator.mediaDevices.getUserMedia({ [kind]: true });
+      const [track] = capture.getTracks();
       if (
         signal.aborted ||
+        local !== round ||
         document.hidden ||
-        !track ||
+        track?.kind !== kind ||
         track.readyState !== 'live' ||
         capture.getTracks().length !== 1
       )
         throw Error();
       // close() must release this device even while the senders switch.
-      // Never send speech until both replacements and a fresh Unmute.
+      // Keep the new track silent or black until both links are ready.
+      // The other device and its permission are never changed here.
       track.enabled = false;
-      local.addTrack(track);
+      round.addTrack(track);
       const results = await Promise.allSettled(
-        members.map(({ peer }) => peer.audio.sender.replaceTrack(track)),
+        members.map(({ peer }) => peer[kind].sender.replaceTrack(track)),
       );
       if (
         signal.aborted ||
+        local !== round ||
         document.hidden ||
         track.readyState !== 'live' ||
         results.some((result) => result.status === 'rejected')
       )
         throw Error();
       watch(track);
-      microphone('muted');
+      if (kind === 'audio') {
+        microphone('muted');
+      } else {
+        try {
+          send('camera-on');
+        } catch {
+          // If only one notice got through, the roster no longer agrees.
+          return fail();
+        }
+        track.enabled = true;
+        setCamera('on');
+      }
     } catch {
       capture?.getTracks().forEach((track) => {
         track.stop();
-        local?.removeTrack(track);
+        round.removeTrack(track);
       });
-      if (!signal.aborted) microphone('unavailable');
+      if (!signal.aborted && local === round) report('unavailable');
     } finally {
-      reconnecting = false;
+      if (local === round) reconnecting = undefined;
     }
   }
   function remoteStreams() {
@@ -505,7 +536,7 @@ function room(
       play([]);
       change('ended', 'You ended the call for all three TVs.');
     },
-    reconnectMic,
+    reconnectDevice,
     stopCamera,
     mute(muted: boolean) {
       const track = local?.getAudioTracks()[0];
@@ -514,7 +545,7 @@ function room(
         !track ||
         track.readyState !== 'live' ||
         signal.aborted ||
-        reconnecting
+        reconnecting === 'audio'
       )
         return;
       track.enabled = !muted;
@@ -547,7 +578,7 @@ export function TvGroup({
   const [reason, setReason] = useState('');
   const [tiles, play] = useState<Display[]>([]);
   const [mic, microphone] = useState<Mic>('on');
-  const [camera, video] = useState<'on' | 'off' | 'lost'>('off');
+  const [camera, video] = useState<Camera>('off');
   const call = useRef<ReturnType<typeof room> | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   function start(ring = false) {
@@ -573,12 +604,18 @@ export function TvGroup({
           )
             return;
           if (next === 'paused') video('off');
+          if (
+            (next === 'ended' || next === 'paused') &&
+            document.title === 'Call connected'
+          )
+            document.title = 'Call paused';
+          if (next === 'choose') document.title = 'Call connected';
           setPhase(next);
           setReason(message || '');
         },
         play,
         microphone,
-        () => video('lost'),
+        video,
         !!temporary,
       );
     } catch {
@@ -743,8 +780,7 @@ export function TvGroup({
             ))}
           </div>
           <p role="status">
-            {micStatus[mic]} ·{' '}
-            {camera === 'lost' ? 'Camera disconnected' : `Camera ${camera}`}
+            {micStatus[mic]} · {cameraStatus[camera]}
           </p>
           {mic === 'on' || mic === 'muted' ? (
             <button onClick={() => call.current?.mute(mic === 'on')}>
@@ -752,13 +788,13 @@ export function TvGroup({
             </button>
           ) : (
             <button
-              disabled={mic === 'retrying'}
-              onClick={() => void call.current?.reconnectMic()}
+              disabled={mic === 'retrying' || camera === 'retrying'}
+              onClick={() => void call.current?.reconnectDevice('audio')}
             >
               Reconnect mic
             </button>
           )}
-          {camera === 'on' && (
+          {camera === 'on' ? (
             <button
               onClick={() => {
                 call.current?.stopCamera();
@@ -769,6 +805,18 @@ export function TvGroup({
               }}
             >
               Stop video
+            </button>
+          ) : (
+            <button
+              disabled={camera === 'retrying' || mic === 'retrying'}
+              onClick={() => {
+                panel.current
+                  ?.querySelector<HTMLButtonElement>('[data-hangup]')
+                  ?.focus();
+                void call.current?.reconnectDevice('video');
+              }}
+            >
+              {camera === 'off' ? 'Start video' : 'Reconnect camera'}
             </button>
           )}
           <button data-hangup onClick={() => call.current?.endForEveryone()}>

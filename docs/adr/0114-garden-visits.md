@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [Camera changes in a three-TV call](../../apps/home-web/src/TvGroup.tsx).** An audio-only participant can add video without restarting the visit. Allow a camera-only request in the native group window after both authenticated exchanges. Require local approval each time. Leave the microphone and both connections alone. Keep the new track disabled until both senders accept it. If either fails, release the camera and keep listening. A camera notice changes the sender's tile only. It cannot activate another TV's devices.
+
+Close a pending device prompt on interruption or remote hangup. Associate a replacement with its current local stream. Even if all three TVs rejoin before an old permission resolves, stop the stale device without changing the new stream, its status or its pending requests. This applies to the TV call window. The private computer's separate TV playback controls retain their existing restrictions.
+
 **December 25 · [Brief interruptions on three TVs](../../apps/home-web/src/TvGroup.tsx).** While a three-TV call is live, stop capture and playback as soon as a link reports disconnection or either household signals a pause. Tell both peers, including the still reachable one. Keep only the existing ordered peer connections. Require the same three TVs to exchange fresh identifiers and confirm the identical ordered list over both links within 30 seconds. An interruption during setup, a closed channel, conflicting lists, timeout or a hangup ends the visit. Leaving sends an end message where possible without waiting to release devices.
 
 After recovery everyone chooses again. Only request capture after all three choices. Each TV approves its own devices and the microphone starts muted. No automatic relay selection, new participant, new connection or replacement organizer. The [loopback trial](../../tools/home-runtime/peer-tv-group.test.cjs) can stall the relay process to exercise real WebRTC disconnection and recovery.
@@ -22,7 +26,7 @@ The restricted broker issues three different short-lived passes after all approv
 
 **December 25 · [One-time groups on three TVs](../../apps/home-desktop/README.md#meet-on-three-tvs).** Use a separate temporary roster for the operator-assisted path. Reusing two saved relationships would give no proof that the other two households recognize each other. Each TV generates a fresh key, checks that its public key appears exactly once and compares digits derived from the ordered three-key roster with both other households. The [broker](../../tools/home-runtime/tv-connect-server.cjs) requires separate approvals for the same roster before issuing an ephemeral meeting token. Cancel retires the invitation. The private native pipe binds the launch to that local approval, with no saved relationship, USB profile, relay pass or device access. Each TV explicitly selects the same direct route or address lookup. Each signed exchange uses the existing group protocol. Keep persistent groups, ringing and relay setup separate until all three can review and revoke those choices.
 
-A group microphone replacement requires fresh permission and starts muted. Losing a camera ends video for that participant for the rest of the visit. Other participants keep their own device choices.
+A group microphone replacement requires fresh permission and starts muted. Losing a camera stops that participant's video until they choose to share it again. Other participants keep their own device choices.
 
 **December 25 · [Check TV connections and recover lost replies](../../apps/home-desktop/README.md#pair-with-the-remote).** A remote request can check admission and clock skew through the restricted introduction service without a ticket or contact identifier. Relay configuration is informational. It cannot change the viewer’s choice or reserve a pass. Normal incoming calls take priority over the check.
 

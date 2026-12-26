@@ -11,6 +11,9 @@ class RelayTicket final : public QObject {
     [[maybe_unused]] const TvExchange &exchange;
 public:
     explicit RelayTicket(const TvExchange &exchange) : exchange(exchange) {}
+    // The temporary page may request a camera by itself after both
+    // authenticated group exchanges. Each request still needs native approval.
+    Q_INVOKABLE bool groupExchanged() const { return exchange.groupExchanged(); }
     Q_INVOKABLE QString take(const QString &address) {
         if (used || address.isEmpty()) return {};
         used = true;

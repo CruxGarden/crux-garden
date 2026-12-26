@@ -555,6 +555,7 @@ public:
         return result;
     }
     bool inGroup() const { return groupLocked; }
+    bool groupExchanged() const { return groupLocked && groupRound == 2; }
     int activePeer() const { return groupPeer; }
     QString groupTag() const { return profile.pair.groupTag(trio); }
     bool approveGroup(const QJsonObject &data, const QString &tag) {

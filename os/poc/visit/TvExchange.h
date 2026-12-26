@@ -521,6 +521,7 @@ public:
         return true;
     }
     bool isContact() const { return contact != Contact::Off; }
+    bool groupExchanged() const { return meeting.groupExchanged(); }
     QJsonObject relayGrant(const QString &address) const {
         if (isContact() && contact != Contact::Relay) return {};
         return meeting.relayGrant(address);

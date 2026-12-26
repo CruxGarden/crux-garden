@@ -163,7 +163,7 @@ Only connections set up by the owner appear. Nobody changes routes automatically
 2. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
 3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If the connection drops, wait for the TVs to reconnect. Choose devices again and then **Unmute**. If the visit ends, start a fresh visit together.
 
-If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. A disconnected camera stays off. To share video again, select **Share video** at the next device review.
+If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. If you started with audio or stopped your video, select **Start video**. If the camera disconnected, plug it back in and select **Reconnect camera**. Press Right and OK to allow it once. Both other TVs will see you. Your microphone stays as you left it. If you decline, you can keep talking or listening.
 
 **No switch?** An older setup with only a trio uses **Visit family → Call from TV → Family call**. Guests can wait under **Visit family**. Otherwise, check the [group setup](../../os/poc/visit/README.md#prepare-three-tvs) or [use a computer for a group call](#group-calls-on-a-connected-tv).
 

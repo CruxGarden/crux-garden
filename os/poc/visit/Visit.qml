@@ -40,7 +40,7 @@ Window {
         onTitleChanged: if (title === "Visit ended") {
             console.info("Visit closed by page")
             Qt.quit()
-        } else if (title === "Call paused" && typeof contactCall !== "undefined" && contactCall) {
+        } else if (title === "Call paused") {
             if (review.visible) review.finish(false)
         } else if (title === "Review group again") {
             // Exit this isolated window. Home revalidates the group before
@@ -81,10 +81,11 @@ Window {
             const type = permission.permissionType
             const mic = type === WebEnginePermission.PermissionType.MediaAudioCapture
             const contact = typeof contactCall !== "undefined" && contactCall
-            const camera = contact && type === WebEnginePermission.PermissionType.MediaVideoCapture
+            const camera = type === WebEnginePermission.PermissionType.MediaVideoCapture &&
+                           (contact || (typeof relayTicket !== "undefined" && relayTicket.groupExchanged()))
             const both = !contact && type === WebEnginePermission.PermissionType.MediaAudioVideoCapture
             const origin = permission.origin.toString()
-            if (!window.active || review.visible || (contact && title === "Call paused") ||
+            if (!window.active || review.visible || title === "Call paused" ||
                     (!mic && !both && !camera) ||
                     (origin !== visitOrigin && origin !== visitOrigin + "/")) {
                 permission.deny()

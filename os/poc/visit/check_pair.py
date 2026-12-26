@@ -380,6 +380,28 @@ def check_group_devices(a, b, c):
     if c.approvals != 2 or c.state['captures'] != 4 or any(
             tv.approvals != 1 or tv.state['captures'] != 1 for tv in (a, b)):
         raise RuntimeError('Wrong group permission count after reconnect')
+    c.press('Mute')
+    c.wait(lambda d: not d['speakingTo'], 'mute replacement microphone')
+    c.press('Reconnect camera')
+    c.wait(lambda _: c.review, 'camera retry requires permission')
+    c.key('n')
+    c.wait(lambda d: not c.review and 'Camera unavailable' in d['text'] and
+           not d['speakingTo'] and d['live'] == 1, 'declined camera preserves mute')
+    c.press('Reconnect camera')
+    c.approve()
+    c.wait(lambda d: 'Stop video' in d['buttons'] and 'Unmute' in d['buttons'] and
+           not d['speakingTo'] and d['live'] == 2, 'restored camera preserves mute')
+    for tv in (a, b):
+        tv.wait(lambda d: d['videos'] == 1 and d['playing'] == 2, 'restored camera plays on both TVs')
+    b.press('Start video')
+    b.approve()
+    b.wait(lambda d: 'Stop video' in d['buttons'] and 'Unmute' in d['buttons'] and
+           not d['speakingTo'] and d['live'] == 2, 'audio-only participant adds video')
+    a.wait(lambda d: d['videos'] == 2, 'both cameras playing')
+    c.wait(lambda d: d['videos'] == 1, 'audio-only participant now visible')
+    if [(tv.approvals, tv.state['captures']) for tv in (a, b, c)] != [(1, 1), (2, 2), (3, 6)]:
+        raise RuntimeError('Unexpected device request during camera recovery')
+
 
 
 def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
@@ -493,12 +515,15 @@ def run_group(binary, assets, cleanup, use_relay, ring, trio, retry):
 def check_group_recovery(tvs, use_relay):
     a, b, c = tvs
     before = [(tv.state['captures'], tv.approvals) for tv in tvs]
-    a.key('i')
+    a.press('Start video')
+    a.wait(lambda _: a.review, 'camera approval before interruption')
+    before[0] = (before[0][0] + 1, before[0][1])
+    b.key('i')
     for tv in tvs:
         tv.wait(lambda d: 'Call paused' in d['text'] and not tv.review and
                 not d['live'] and not d['playing'] and d['focus'] == 'Return Home',
                 'all three TVs release capture and playback')
-    a.key('c')
+    b.key('c')
     for tv in tvs:
         tv.wait(lambda d: 'Audio only' in d['buttons'] and d['focus'] == 'Return Home',
                 'fresh choice on the same three links')
@@ -554,7 +579,15 @@ def play_group(tvs, use_relay, ring, trio):
     if trio and not ring:
         check_group_devices(a, b, c)
     check_group_recovery(tvs, use_relay)
+    # An approval left open on TV 1 must go away when TV 3 ends the call.
+    approvals = a.approvals
+    a.press('Start video')
+    a.wait(lambda _: a.review, 'new camera approval after resuming')
     c.back()
+    a.wait(lambda d: not a.review and not d['live'] and 'Group visit ended' in d['text'],
+           'remote hangup cancels pending camera approval', timeout=6)
+    if a.approvals != approvals:
+        raise RuntimeError('Camera approved without a local decision')
     for tv in (a, b):
         tv.wait(lambda d: d['live'] == 0 and 'Group visit ended' in d['text'], 'group exit')
         if 'Review group again' in tv.state['buttons']:

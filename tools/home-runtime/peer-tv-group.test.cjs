@@ -153,7 +153,9 @@ async function press(page, name, hold = false) {
 for (const scenario of [
   'mixed audio and video',
   'partial microphone replacement',
+  'partial camera replacement',
   'brief interruption',
+  'interruption during camera approval',
   'two simultaneous interruptions',
   'lost link times out',
   'interrupted roster mismatch',
@@ -599,6 +601,20 @@ for (const scenario of [
           window.setTimeout = (fn, ms, ...args) =>
             timeout(fn, ms === 30000 ? 1500 : ms, ...args);
         });
+      const pendingCamera = scenario === 'interruption during camera approval';
+      if (pendingCamera) {
+        await c.evaluate(() => {
+          const get = navigator.mediaDevices.getUserMedia;
+          navigator.mediaDevices.getUserMedia = (opts) => {
+            navigator.mediaDevices.getUserMedia = get;
+            return new Promise((resolve) => {
+              window.allowLate = () => resolve(get(opts));
+            });
+          };
+        });
+        await press(c, 'Start video');
+        await c.waitForFunction(() => !!window.allowLate);
+      }
       const both = scenario === 'two simultaneous interruptions';
       if (!stall)
         await Promise.all([network(a, true), both && network(c, true)]);
@@ -684,6 +700,28 @@ for (const scenario of [
           [[{ audio: true, video: i === 1 }], 2, true],
         );
       });
+      if (pendingCamera) {
+        // A delayed decision belongs to the previous round, even when
+        // the same three TVs already approved a new audio-only stream.
+        await c.evaluate(() => window.allowLate());
+        await c.waitForFunction(
+          () =>
+            requests.length === 3 &&
+            tracks.length === 4 &&
+            tracks.at(-1).readyState === 'ended',
+        );
+        await c.getByText('Muted · Camera off').waitFor();
+        for (const p of [a, b])
+          await p.getByText('TV 3 · Audio only').waitFor();
+        assert.deepEqual(
+          await c.evaluate(() =>
+            tracks
+              .filter((t) => t.readyState === 'live')
+              .map((t) => [t.kind, t.enabled]),
+          ),
+          [['audio', false]],
+        );
+      }
       await press(b, 'Unmute');
       // Validate fresh inbound audio on all six legs, even when muted
       // tracks are producing silence. A surviving tile is insufficient.
@@ -741,6 +779,72 @@ for (const scenario of [
         return;
       }
       await press(b, 'End for everyone');
+      await all(ended);
+      return;
+    }
+    if (scenario === 'partial camera replacement') {
+      await press(b, 'Mute');
+      await b
+        .getByRole('button', { name: 'Start video' })
+        .waitFor({ timeout: 2000 });
+      await b.evaluate(() => {
+        const sender = peers[1].getTransceivers()[1].sender;
+        const replace = sender.replaceTrack.bind(sender);
+        sender.replaceTrack = async (track) => {
+          if (track.enabled) throw Error('Camera started too soon');
+          sender.replaceTrack = replace;
+          throw Error('Simulated second video sender failure');
+        };
+      });
+      await press(b, 'Start video');
+      await b.getByText('Muted · Camera unavailable').waitFor();
+      assert.deepEqual(
+        await b.evaluate(() =>
+          tracks.map((t) => [t.kind, t.readyState, t.enabled]),
+        ),
+        [
+          ['audio', 'live', false],
+          ['video', 'ended', false],
+        ],
+      );
+      for (const p of [a, c]) await p.getByText('TV 2 · Audio only').waitFor();
+      await press(b, 'Reconnect camera');
+      await b.getByText('Muted · Camera on').waitFor();
+      for (const p of [a, c])
+        await p.waitForFunction(() => {
+          const videos = [...document.querySelectorAll('figure video')];
+          return (
+            videos.length === 2 &&
+            videos.every((el) => el.videoWidth && el.currentTime > 0)
+          );
+        });
+      await press(b, 'Stop video');
+      for (const p of [a, c]) await p.getByText('TV 2 · Audio only').waitFor();
+      assert.deepEqual(
+        await b.evaluate(() => [
+          requests.slice(1),
+          tracks[0].enabled,
+          tracks.at(-1).readyState,
+        ]),
+        [[{ video: true }, { video: true }], false, 'ended'],
+      );
+      // A delayed permission must not capture after the other TV hangs up.
+      await b.evaluate(() => {
+        const get = navigator.mediaDevices.getUserMedia;
+        navigator.mediaDevices.getUserMedia = (opts) =>
+          new Promise((resolve) => {
+            window.allow = () => resolve(get(opts));
+          });
+      });
+      await press(b, 'Start video');
+      await b.waitForFunction(() => !!window.allow);
+      await press(a, 'End for everyone');
+      await b.getByRole('alert').waitFor();
+      await b.evaluate(() => window.allow());
+      await b.waitForFunction(
+        () =>
+          tracks.length === 4 && tracks.every((t) => t.readyState === 'ended'),
+      );
       await all(ended);
       return;
     }
