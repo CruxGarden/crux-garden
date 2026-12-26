@@ -338,7 +338,7 @@ Use the same build on each Home. Keep group chat open. Only two people share at 
 1. Choose **Share privately** and select the other person's alias. They have one minute to **Allow sharing** or **Decline sharing**. If you both ask at once, the guest still needs to choose **Allow sharing**. Wait until **Send file** appears.
 2. Either person can use **Send file** or **Choose from Files**. The other person sees the name and size, then chooses **Accept file** or **Decline file**. For a [large file](#send-a-large-file), the recipient can also save straight to disk in a supported browser.
 3. Download the file or choose **Save to Files**. Check the destination and select **Save file** to keep it on your Home. Other people and apps with access to that folder may see it.
-4. Choose **Stop sharing** to continue chatting. If the sender stops first, you can still download the completed file before selecting **Close files**. Leaving chat clears unsaved files.
+4. Choose **Stop sharing** to continue chatting. If either of you stops, you can still download the completed file. Wait for any save to finish before selecting **Close files**. Leaving chat clears unsaved files.
 
 **Between two guests**
 
@@ -347,7 +347,7 @@ You both need to have saved each other and set up [Meet now](#meet-now) for each
 1. Each of you chooses **Share privately** and the other person’s group name. Select their name in your own saved contacts.
 2. Check the person, meeting server and route. Both choose **Connect for files** within 45 seconds. The organizer doesn’t introduce you or receive a copy. With a direct route, the other guest can see your network address. If the group uses a family relay, your files use it too.
 3. Wait for the name of the person you’re sharing with. Choose **Send file** or **Choose from Files** to [offer one or more files](#send-several-files). Each one needs acceptance. Save the files you want before leaving chat.
-4. Choose **Stop sharing** to end just this connection. Leaving the group also stops file sharing.
+4. Choose **Stop sharing** to end just this connection. You can still download a completed file. Wait for any save to finish before choosing **Close files** or leaving the group.
 
 ### Call the group
 
@@ -368,6 +368,15 @@ The organizer introduces the participants and can see the connection details. Di
 When a direct group chat breaks, two guests who already saved each other can meet without the organizer. Save any messages you want to keep first. On each private computer, choose **Visit one person instead**. Pick the other person by their name in your own contacts. A group nickname does not identify a saved contact.
 
 Choose **Review a new visit** to leave the old chat. This opens direct setup without calling anyone. Choose **Meet now** together if you both have the same family meeting server for each other. Otherwise exchange new invitation codes privately. Check the new numbers together. You can send private messages, offer files or ask to call. You each choose your devices again. A deliberate group exit or a relay session does not offer this shortcut.
+
+**If three or more guests are left**
+
+1. Save any messages you want to keep. Agree by phone or another trusted channel who will host. That person and each guest must already have saved each other.
+2. On each private computer choose **Choose a new organizer**. Select the same group nickname. Match it to your saved contact. If you’re hosting, match each remaining guest instead.
+3. Choose **Review new group**. Check the names carefully before sharing them. Everyone compares the new nine digits and the order of the nicknames. Decline if anything looks wrong.
+4. Start direct chat together. If you already use the same family meeting server you can each opt into **Review without copying codes**, then **Exchange chat codes automatically**. Otherwise exchange the codes privately.
+
+This makes a new group for one visit. The old organizer is left out. Messages, files and device permissions stay behind. A relay call or a deliberate exit won't offer this option.
 
 **To meet as a group again**
 
@@ -779,7 +788,7 @@ Open **Apps → Smart Home** in the Qt app, or **Smart Home** in the local brows
 
 1. Enter its local address with scheme and port, such as `https://192.168.1.10:8123`. Use a numeric private address or localhost. Prefer HTTPS with a trusted certificate. HTTP carries the token in clear text.
 2. Enter a Home Assistant access token in the password field and select **Check lights and thermostats**. Keep tokens out of chat. Each client holds its own connection in the Home service until **Disconnect** or Home shuts down. Closing a browser tab alone leaves the browser connection available to the same Home profile.
-3. Use each light's switch or select up to 16 lamps and run **Evening**. Compatible lamps use 35% brightness and warm white. Home checks the resulting states. **Retry failed lights** targets just those that failed the scene. **Refresh** checks for changes.
+3. Use each light's switch or select up to 16 lamps and run **Evening**. Compatible lamps use 35% brightness and warm white. Home checks the resulting states. **Retry failed lights** targets just those that failed the scene. Home skips renamed and unavailable lights. Choose **Refresh** and check the names before trying again.
 4. For a thermostat, compare the measured temperature with its target. In Qt use **−** or **+**, then **Set**. On the web enter a target, then select **Set**. Only single-target heating or cooling is supported. The thermostat must report usable limits. Home checks the temperature unit and re-reads the result. A verified target means the thermostat accepted the setting. The room can take time to reach it.
 
 **On a phone.** [Pair a personal phone](#pair-a-personal-phone), then share selected devices from the local browser. Open **Home options → Smart Home** on iOS or Android. Switch a lamp, select lights for **Evening**, or adjust a thermostat and press **Set**. Check the result before retrying. Use **Refresh** for a new reading from Home Assistant. After a partial Evening scene, Retry is available when all failed lamps are still shared and reachable. If sharing expires during a change, check the devices before repeating it.
@@ -1365,7 +1374,7 @@ To leave the Games panel with a TV remote, move to **Back**, press Left to selec
 
 If the app finishes installing while you are reviewing the request, Home shows the result. Press Down to choose **Open** or **Check again**, then OK. Pressing OK again on the result alone does nothing.
 
-If Steam or Heroic needs repair or reinstallation, check again afterward and scan for games. Home looks for the game you selected by ID, even if two titles have the same name. If it’s gone, select another game before pressing OK. Each install still needs owner approval and confirmation.
+If Steam or Heroic needs repair or reinstallation, you can use the remote to return Home while you wait. Afterward, open Games, check the launcher again and scan for games. Home looks for the game you selected by ID, even if two titles have the same name. If it’s gone, select another game before pressing OK. Each install still needs owner approval and confirmation.
 
 On a short screen, check the app name and countdown above **Cancel** after owner approval. Wait for **Down for Install**. Press Down, check the selected app, then press OK to install it. Approval alone leaves **Cancel** selected.
 

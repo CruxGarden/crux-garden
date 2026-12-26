@@ -98,6 +98,8 @@ On Android the notification shade can cover a resumed activity. The [household p
 
 ## Selected appliances on a personal phone
 
+**December 25 · [Evening retries](../../apps/home-desktop/garden-view/smart-lights.cjs).** The owner checks each selected lamp’s current entity, reviewed name and availability at its turn in the queue, including retries. A refresh retires a failed target whose name changed or disappeared. Verify the reviewed name again when observing a result. The same entity ID and display name cannot distinguish identical replacements. These checks do not retract a request already dispatched.
+
 **December 23 · Android commands waiting for a connection.** A confirmed manual or Gyro device change uses a single [cancellable upload](../../apps/home-android/trial/ReviewUpload.kt). Recheck expiry after opening the stream. Leaving the panel or observing a refusal or replacement grant cancels any remaining upload before the write. Once bytes have been handed to the stream, verify state on Home before trying again.
 
 **December 23 · Retry targets.** Both phones name the exact lamps in Home's Evening failure list on screen and for screen readers. Validate the entire list against the current grant, status and availability before offering retry. An individual switch failure alone stays separate. Use entity IDs when a name is empty, duplicated or matches another device's ID. The [iOS](../../apps/home-ios/tests/ApplianceCheck.swift) and [Android](../../apps/home-android/tests/ApplianceCheck.kt) fixtures exercise ambiguous names and partial failures.

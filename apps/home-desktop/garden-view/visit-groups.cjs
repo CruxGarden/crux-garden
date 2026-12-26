@@ -124,7 +124,12 @@ function visitGroups({ root, profile, read, idOk, nameOk }) {
     const [, contacts] = resolve(group.members, (item) => item);
     return contacts;
   }
-  return { command, forget, roster };
+  // Resolve an explicit one-time list without creating a saved group.
+  function oneTime(ids) {
+    if (!validMembers(ids)) return [400];
+    return resolve(ids, (item) => item);
+  }
+  return { command, forget, roster, oneTime };
 }
 
 module.exports = { visitGroups };

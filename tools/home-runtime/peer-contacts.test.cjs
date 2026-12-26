@@ -6743,3 +6743,331 @@ test('personal room setup and forgetting stay local until a separate check', { t
   assert.equal(await page.getByLabel(open).inputValue(), '');
   assert.deepEqual(errors, []);
 });
+
+// The three-Home network harness owns its own browser processes and routes.
+test(
+  'four Homes lose the organizer and three guests review a new direct group',
+  {
+    skip: !!(
+      process.env.CG_TEST_RELAY ||
+      process.env.CG_SPLIT_VISIT ||
+      process.env.CG_TEST_ROOM_SERVER
+    ),
+    timeout: 150000,
+  },
+  async (t) => {
+    const browser = await visitBrowser(t);
+    t.after(() => closeVisitBrowser(browser));
+    const start = setup(t);
+    const aliases = ['Willow', 'Birch', 'Rose', 'Cedar'];
+    const { meetingFile, server } = await family(t, 20000);
+    let exchanges = 0;
+    server.on('request', () => exchanges++);
+    const homes = await Promise.all(
+      aliases.map((alias, i) => start(alias, i ? { meetingFile } : {})),
+    );
+    const local = (i) => 'Local ' + i;
+    async function pair(a, b) {
+      const x = await homes[a].api({ op: 'offer', name: local(b) });
+      const y = await homes[b].api({ op: 'offer', name: local(a) });
+      await homes[a].api({ op: 'save', id: x.id, card: y.card });
+      await homes[b].api({ op: 'save', id: y.id, card: x.card });
+      return x.id;
+    }
+    const members = [];
+    for (const i of [1, 2, 3]) members.push(await pair(0, i));
+    await homes[0].api({
+      op: 'createGroup',
+      name: 'My private group',
+      members,
+    });
+    // Only Rose has both remaining guests saved. Birch and Cedar have no
+    // saved relationship with each other and must not be paired implicitly.
+    await pair(2, 1);
+    await pair(2, 3);
+    const errors = [];
+    const button = (p, name) => p.getByRole('button', { name, exact: true });
+    // Keep the call site in Playwright's stack without logging a dialog
+    // that may contain complete invitations or comparison numbers.
+    async function click(p, name) {
+      await button(p, name).click();
+    }
+    const field = (p, name) => p.getByRole('textbox', { name, exact: true });
+    const log = (p) => p.getByRole('log', { name: 'Group messages' });
+    const pages = await Promise.all(
+      homes.map(async (home) => {
+        const p = await browser.newPage({
+          permissions: ['local-network-access', 'camera', 'microphone'],
+          viewport: { width: 375, height: 660 },
+          reducedMotion: 'reduce',
+          deviceScaleFactor: 0.35,
+        });
+        p.setDefaultTimeout(15000);
+        p.on('pageerror', (e) => errors.push(e.name));
+        await limitRequests(p, new URL(home.url).origin, false, errors);
+        await p.addInitScript(() => {
+          window.devices = [];
+          const open = navigator.mediaDevices.getUserMedia.bind(
+            navigator.mediaDevices,
+          );
+          navigator.mediaDevices.getUserMedia = async (constraints) => {
+            const media = await open(constraints);
+            window.devices.push(media);
+            return media;
+          };
+        });
+        await p.goto(home.url.replace('#', '#visit:'));
+        // All four app shells are booting concurrently on one CI runner.
+        await p.locator('dialog.visit[open]').waitFor({ timeout: 30000 });
+        await click(p, 'Groups');
+        return p;
+      }),
+    );
+    const [a, b, c, d] = pages;
+    const rest = [b, c, d];
+    async function review(host, others) {
+      await host.getByLabel('I approve sharing these aliases').check();
+      await click(host, 'Create invitations');
+      const digits = await host.getByLabel('Group comparison').innerText();
+      for (const i of others) {
+        const p = pages[i];
+        const code = await field(
+          host,
+          'Invitation for ' + local(i) + ' · ' + aliases[i],
+        ).inputValue();
+        await field(p, 'Group invitation').fill(code);
+        await click(p, 'Check invitation');
+        assert.equal(
+          (await p.getByLabel('Group comparison').innerText()) === digits,
+          true,
+        );
+        assert.equal(await button(p, 'Approve group').isDisabled(), true);
+        await p.getByLabel('I checked everyone and all nine digits').check();
+        await click(p, 'Approve group');
+        const reply = await field(p, 'Your group reply').inputValue();
+        await field(host, 'Group reply').fill(reply);
+        await click(host, 'Check reply');
+        await host
+          .getByText(
+            new RegExp(
+              '^' +
+                (others.indexOf(i) + 1) +
+                ' of .* approved|^Everyone approved this list',
+            ),
+          )
+          .waitFor();
+      }
+      await click(host, 'Host direct chat');
+      for (const i of others) {
+        const p = pages[i];
+        const invite = await field(
+          host,
+          'Chat invitation for ' + aliases[i],
+        ).inputValue();
+        await field(p, 'Chat invitation').fill(invite);
+        await click(p, 'Join direct chat');
+        await field(host, 'Chat reply from ' + aliases[i]).fill(
+          await field(p, 'Your chat reply').inputValue(),
+        );
+        await click(host, 'Connect ' + aliases[i]);
+      }
+      for (const p of [host, ...others.map((i) => pages[i])])
+        await log(p).waitFor();
+      return digits;
+    }
+    await click(a, 'Review group');
+    await field(a, 'Your alias').fill(aliases[0]);
+    for (const i of [1, 2, 3]) {
+      await field(a, 'Alias for ' + local(i)).fill(aliases[i]);
+      await click(pages[i], 'I have an invitation');
+      await click(pages[i], local(0));
+    }
+    const prior = await review(a, [1, 2, 3]);
+    await field(b, 'Message everyone').fill('Only in first room');
+    await click(b, 'Send to group');
+    for (const p of pages)
+      await log(p).getByText('Only in first room').waitFor();
+    await click(a, 'Invite everyone · Microphone');
+    for (const p of rest) await click(p, 'Join with microphone');
+    const connected = (p) =>
+      p
+        .getByText('Group call connected', { exact: true })
+        .waitFor({ timeout: 25000 });
+    await Promise.all(pages.map(connected));
+    await field(d, 'Message everyone').fill('Do not send this');
+    // Closing the organizer window and owner service sends no Leave message.
+    await closeVisitPage(a);
+    await homes[0].close();
+    for (const p of rest) {
+      await button(p, 'Choose a new organizer').waitFor({ timeout: 15000 });
+      await p.waitForFunction(
+        () =>
+          window.devices.length === 1 &&
+          window.devices[0].getTracks().every((t) => t.readyState === 'ended'),
+      );
+      await click(p, 'Choose a new organizer');
+      const leader = p.getByRole('combobox', {
+        name: 'New organizer',
+        exact: true,
+      });
+      await leader.waitFor();
+      assert.equal(await leader.locator('option[value="Willow"]').count(), 0);
+      await leader.selectOption('Rose');
+      assert.equal(await button(p, 'Review new group').isDisabled(), true);
+      for (const i of p === c ? [1, 3] : [2]) {
+        const contact = p.getByRole('combobox', {
+          name: 'Contact for ' + aliases[i],
+          exact: true,
+        });
+        assert.equal(
+          await contact
+            .locator('option')
+            .filter({ hasText: local(0) })
+            .count(),
+          0,
+        );
+        await contact.selectOption({ label: local(i) });
+      }
+      if (p === c) {
+        assert.ok(
+          await p
+            .getByRole('combobox', { name: 'Contact for Cedar', exact: true })
+            .locator('option')
+            .filter({ hasText: local(1) })
+            .evaluate((option) => option.disabled),
+        );
+      }
+      if (p === b) {
+        // Cancel while the address book is being rechecked. A late result
+        // must never clear the unsaved conversation or begin another review.
+        const endpoint = '**/api/visit-contacts';
+        const entered = Promise.withResolvers();
+        const resume = Promise.withResolvers();
+        const hold = async (route) => {
+          if (route.request().postDataJSON()?.op !== 'list')
+            return route.fallback();
+          const response = await route.fetch();
+          entered.resolve();
+          await resume.promise;
+          await route.fulfill({ response }).catch(() => {});
+        };
+        await p.route(endpoint, hold);
+        try {
+          await click(p, 'Review new group');
+          await entered.promise;
+          await click(p, 'Cancel new group');
+        } finally {
+          resume.resolve();
+          await p.unroute(endpoint, hold);
+        }
+        await click(p, 'Choose a new organizer');
+        await leader.selectOption('Rose');
+        await p
+          .getByRole('combobox', { name: 'Contact for Rose', exact: true })
+          .selectOption({ label: local(2) });
+        assert.equal(await field(p, 'Group invitation').count(), 0);
+      }
+      await click(p, 'Review new group');
+    }
+    // A real signed invitation from the selected host with swapped seats
+    // must still fail before the viewer can approve.
+    const roster = (await homes[2].api({ op: 'list' })).items;
+    const wrong = await homes[2].api({
+      op: 'beginOneTimeReview',
+      members: [1, 3].map((i) => roster.find((p) => p.name === local(i)).id),
+      names: ['Rose', 'Cedar', 'Birch'],
+    });
+    await field(b, 'Group invitation').fill(wrong.invitations[0]);
+    await click(b, 'Check invitation');
+    await b.getByText(/does not match the previous group/).waitFor();
+    assert.equal(await button(b, 'Approve group').count(), 0);
+    await homes[2].api({ op: 'cancelReview', review: wrong.review });
+    // Automatic introduction is available through their own meeting server.
+    // Only the explicit choices below may send it anything.
+    assert.equal(await field(c, 'Your alias').inputValue(), 'Rose');
+    assert.equal(await field(c, 'Your alias').isEditable(), false);
+    assert.equal(await button(c, 'Create invitations').isDisabled(), true);
+    await c.getByLabel('I approve sharing these aliases').check();
+    for (const p of rest) {
+      const exchange = p.getByLabel('Review without copying codes');
+      assert.equal(await exchange.isChecked(), false);
+      await exchange.check();
+      assert.equal(await p.getByLabel('Use only our family relay').count(), 0);
+    }
+    assert.equal(exchanges, 0);
+    await click(b, 'Receive private invitation');
+    await click(c, 'Start private review');
+    await click(d, 'Receive private invitation');
+    const number = await c.getByLabel('Group comparison').innerText();
+    assert.notEqual(number, prior);
+    for (const p of [b, d]) {
+      assert.equal(
+        (await p
+          .getByLabel('Group comparison')
+          .innerText({ timeout: 15000 })) === number,
+        true,
+      );
+      assert.equal(await button(p, 'Approve group').isDisabled(), true);
+      await p.getByLabel('I checked everyone and all nine digits').check();
+      await click(p, 'Approve group');
+    }
+    assert.ok(exchanges > 0);
+    for (const p of rest) {
+      const exchange = p.getByLabel('Exchange chat codes automatically');
+      assert.equal(await exchange.isChecked(), false);
+      await exchange.check();
+      assert.equal(await p.getByLabel('Use only our family relay').count(), 0);
+      assert.equal(
+        await p.evaluate(() =>
+          window.devices
+            .flatMap((s) => s.getTracks())
+            .some((t) => t.readyState === 'live'),
+        ),
+        false,
+      );
+    }
+    await click(c, 'Host direct chat');
+    for (const p of [b, d]) await click(p, 'Join direct chat');
+    for (const p of rest) await log(p).waitFor({ timeout: 15000 });
+    for (const p of rest) {
+      assert.equal(await log(p).innerText(), '');
+      assert.equal(await field(p, 'Message everyone').inputValue(), '');
+      assert.equal(await p.evaluate(() => window.devices.length), 1);
+    }
+    await field(d, 'Message everyone').fill('Second room only');
+    await click(d, 'Send to group');
+    for (const p of rest) await log(p).getByText('Second room only').waitFor();
+    await click(c, 'Invite everyone · Mic and camera');
+    await click(b, 'Join with microphone');
+    await click(d, 'Join with mic and camera');
+    await Promise.all(rest.map(connected));
+    const tracks = await Promise.all(
+      rest.map((p) =>
+        p.evaluate(() =>
+          window.devices
+            .flatMap((s) => s.getTracks())
+            .filter((t) => t.readyState === 'live')
+            .map((t) => t.kind)
+            .sort(),
+        ),
+      ),
+    );
+    assert.deepEqual(tracks, [
+      ['audio'],
+      ['audio', 'video'],
+      ['audio', 'video'],
+    ]);
+    for (const home of homes.slice(1))
+      assert.deepEqual((await home.api({ op: 'listGroups' })).items, []);
+    await click(c, 'Leave group chat');
+    for (const p of [b, d]) {
+      await p.getByText(/Rose left the group/).waitFor();
+      assert.equal(await button(p, 'Choose a new organizer').count(), 0);
+    }
+    assert.deepEqual(errors, []);
+    t.diagnostic(
+      'VISIT_REGROUP ' +
+        JSON.stringify({ homes: pages.length, remaining: rest.length, tracks }),
+    );
+  },
+);

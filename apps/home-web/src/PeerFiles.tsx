@@ -100,6 +100,7 @@ type Row = {
   saveProgress?: () => void;
   confirming?: boolean;
   unconfirmed?: boolean;
+  keepLocal?: boolean;
   paused?: boolean;
   toggle?: () => void;
 };
@@ -115,9 +116,11 @@ export type FileDestination = {
 function ReceivedFile({
   download,
   destination,
+  onSavingProgress,
 }: {
   download: Download;
   destination?: FileDestination;
+  onSavingProgress?: (pending: boolean) => void;
 }) {
   const [review, setReview] = useState<FileDestination>();
   const [status, setStatus] = useState<'ready' | 'saving' | 'saved' | 'failed'>(
@@ -126,6 +129,11 @@ function ReceivedFile({
   const pending = useRef(false);
   const generation = useRef(0);
   const [check, setCheck] = useState<'idle' | 'checking' | 'changed'>('idle');
+  useLayoutEffect(() => {
+    if (status !== 'saving' || !onSavingProgress) return;
+    onSavingProgress(true);
+    return () => onSavingProgress(false);
+  }, [status, onSavingProgress]);
   // A refresh can change both the folder and its access during a visit.
   // Drop the old approval surface instead of silently retargeting a press.
   useLayoutEffect(() => {
@@ -311,12 +319,14 @@ export function PeerFiles({
   destination,
   ended,
   onSavingProgress,
+  onKeepLocal,
 }: {
   channel: RTCDataChannel;
   token?: string;
   destination?: FileDestination;
   ended?: boolean;
   onSavingProgress?: (pending: boolean) => void;
+  onKeepLocal?: (keep: boolean) => void;
 }) {
   const choose = useRef<(file: Source | SelectedFile[]) => void>(() => {});
   const [selection, review] = useState<SelectedFile[]>();
@@ -328,6 +338,12 @@ export function PeerFiles({
   const [received, showIn] = useState<Row>();
   const [checkpoint, reportCheckpoint] = useState('');
   const [download, showDownload] = useState<Download>();
+  // Stopping a private link must not dismiss a completed download or
+  // unmount a receiver that still needs to checkpoint its local file.
+  const keepLocal = !!download || !!received?.keepLocal || !!out?.confirming;
+  useLayoutEffect(() => {
+    onKeepLocal?.(keepLocal);
+  }, [keepLocal, onKeepLocal]);
 
   useLayoutEffect(() => {
     void sweepTransfers();
@@ -729,6 +745,7 @@ export function PeerFiles({
       const { pause } = item;
       const local = !!pause?.local;
       showIn({
+        keepLocal: !!item.recovery,
         text:
           (held(pause) ? pauseLabel(pause, 'sender') : 'Receiving') +
           ' ' +
@@ -986,7 +1003,7 @@ export function PeerFiles({
           if (!current) return cancelReceipt(item, destinationChanged);
         }
         clearTimeout(receiveTimer);
-        showIn({ text: 'Finishing save…' });
+        showIn({ text: 'Finishing save…', keepLocal: !sink.temporary });
         item.finishing = sink.writer.close().then(() => savedFile(sink, item.size));
         const stored = await item.finishing;
         if (incoming !== item) return;
@@ -1253,7 +1270,11 @@ export function PeerFiles({
       {download && (
         <div key={download.url}>
           <span role="status">{download.file.name}</span>
-          <ReceivedFile download={download} destination={destination} />
+          <ReceivedFile
+            download={download}
+            destination={destination}
+            onSavingProgress={onSavingProgress}
+          />
         </div>
       )}
       {!ended && received && (

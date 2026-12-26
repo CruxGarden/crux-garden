@@ -103,7 +103,7 @@ test('fixed scene uses hardware capabilities and verifies the actual light befor
   const s = await fixture(t, ({ path, method }) => {
     if (path === '/api/states') return rows;
     if (method === 'POST') return [lamp('other', 'on')];
-    if (path.endsWith('shade') && ++reads === 1) return lamp('shade', 'off');
+    if (path.endsWith('shade') && ++reads <= 2) return lamp('shade', 'off');
     return lamp(path.split('.').at(-1), 'on', { brightness: 90 });
   });
   await s.inspect();
@@ -118,7 +118,7 @@ test('fixed scene uses hardware capabilities and verifies the actual light befor
   assert.equal(result.applied, 4);
   assert.deepEqual(result.failedIds, []);
   assert.equal(result.lights[4].state, 'off');
-  assert.equal(reads, 2);
+  assert.equal(reads, 3); // One preflight and two observations.
   const calls = s.requests.filter((r) => r.method === 'POST');
   assert.ok(calls.every((r) => r.path === '/api/services/light/turn_on'));
   assert.deepEqual(
@@ -183,6 +183,82 @@ test('stale state, failed services and missing lights are visible; only failures
   assert.equal(retry.applied, 3);
   assert.deepEqual(retry.failedIds, []);
   assert.ok(retry.lights.every((r) => r.state === 'on' && !r.failed));
+});
+
+test('Evening and a phone retry skip lamps that changed after review', async (t) => {
+  const rows = [lamp('desk'), lamp('porch'), lamp('hall')];
+  const ids = rows.map((row) => row.entity_id);
+  const writes = [];
+  let accept = false;
+  const s = await fixture(
+    t,
+    ({ path, method, payload }, res) => {
+      if (path === '/api/states') return rows;
+      if (method === 'GET')
+        return rows.find((row) => path.endsWith(row.entity_id));
+      writes.push(payload.entity_id);
+      if (!accept) {
+        res.writeHead(500).end();
+        return;
+      }
+      rows.find((row) => row.entity_id === payload.entity_id).state = 'on';
+      return [];
+    },
+    { requireReview: true },
+  );
+  const initial = await s.inspect();
+  s.appliances.share({ id: 'phone', ids, revision: initial.revision });
+  const phone = s.appliances.lookup('phone');
+  const { revision } = await s.run({ op: 'status' }, phone);
+  rows[1].state = 'unavailable';
+  const first = await s.run({ op: 'evening', ids, revision }, phone);
+  assert.deepEqual(first.failedIds, ids);
+  assert.deepEqual(writes.sort(), ['light.desk', 'light.hall']);
+
+  // The same ID now identifies a differently named lamp. Retry must
+  // independently verify each failed lamp before sending any change.
+  rows[0].attributes.friendly_name = 'Replacement';
+  writes.length = 0;
+  accept = true;
+  const retry = await s.run({ op: 'retry', revision: first.revision }, phone);
+  assert.deepEqual(writes, ['light.hall']);
+  assert.equal(retry.applied, 1);
+  assert.deepEqual(retry.failedIds, ids.slice(0, 2));
+  assert.equal(retry.lights[0].state, 'unknown');
+  assert.equal(retry.lights[0].name, 'desk');
+  assert.equal(retry.lights[1].state, 'unavailable');
+
+  // A refresh can show the new name, but cannot transfer an old retry.
+  rows[1].state = 'off';
+  const refreshed = await s.run({ op: 'refresh' }, phone);
+  assert.equal(refreshed.lights[0].name, 'Replacement');
+  assert.deepEqual(refreshed.failedIds, ['light.porch']);
+  await s.run({ op: 'retry', revision: refreshed.revision }, phone);
+  assert.deepEqual(writes, ['light.hall', 'light.porch']);
+  s.appliances.clear();
+});
+
+test('a different lamp observed after a write cannot confirm the reviewed change', async (t) => {
+  const id = 'light.desk';
+  const row = lamp('desk');
+  const s = await fixture(t, ({ path, method }) => {
+    if (path === '/api/states') return [row];
+    if (method === 'GET') return row;
+    row.attributes.friendly_name += ' replacement';
+    row.state = 'on';
+    return [];
+  });
+  await s.inspect();
+  const scene = await s.run({ op: 'evening', ids: [id] });
+  assert.equal(scene.applied, 0);
+  assert.equal(scene.lights[0].state, 'unknown');
+  assert.deepEqual(scene.failedIds, [id]);
+  assert.deepEqual((await s.run({ op: 'refresh' })).failedIds, []);
+  const manual = await s.run({ op: 'setLight', id, on: true });
+  assert.equal(manual.applied, 0);
+  assert.equal(manual.lights[0].state, 'unknown');
+  assert.equal(manual.lights[0].failed, true);
+  assert.equal(s.requests.filter((r) => r.method === 'POST').length, 2);
 });
 
 test('reject malformed addresses, public destinations and credentials before any request', async (t) => {
@@ -283,8 +359,9 @@ test('failed parsing, oversized responses and ambiguous inventories fail closed'
 
 test('disconnect cancels in-flight control without racing a new connection', async (t) => {
   const started = Promise.withResolvers();
-  const s = await fixture(t, ({ method }) => {
-    if (method === 'GET') return [lamp('desk')];
+  const s = await fixture(t, ({ method, path }) => {
+    if (path === '/api/states') return [lamp('desk')];
+    if (method === 'GET') return lamp('desk');
     started.resolve();
   });
   await s.inspect();
@@ -295,7 +372,12 @@ test('disconnect cancels in-flight control without racing a new connection', asy
   const fresh = s.inspect();
   await assert.rejects(pending, { code: 'LIGHTS_DISCONNECTED' });
   assert.equal((await fresh).connected, true);
-  assert.equal(s.requests.length, 3);
+  assert.deepEqual(s.requests.map((request) => request.path), [
+    '/api/states',
+    '/api/states/light.desk',
+    '/api/services/light/turn_on',
+    '/api/states',
+  ]);
 });
 
 test(
@@ -494,15 +576,19 @@ test('revoking Evening leaves queued lamps and their earlier retries alone', asy
   const rows = ['a', 'b', 'c', 'd', 'e'].map((name) => lamp(name));
   const ids = rows.map((row) => row.entity_id);
   let interrupt = false;
+  const dispatched = [];
   const s = await fixture(
     t,
-    ({ path, method }, res) => {
+    ({ path, method, payload }, res) => {
       if (path === '/api/states') return rows;
       if (method === 'GET')
         return rows.find((row) => path.endsWith(row.entity_id));
       if (interrupt) {
-        s.appliances.revoke('phone');
-        return [];
+        // Hold the first four writes until all workers have passed
+        // their preflight checks. Revocation aborts their connections.
+        dispatched.push(payload.entity_id);
+        if (dispatched.length === 4) s.appliances.revoke('phone');
+        return;
       }
       res.writeHead(500);
       res.end();
@@ -517,8 +603,8 @@ test('revoking Evening leaves queued lamps and their earlier retries alone', asy
   s.requests.length = 0;
   const { revision } = await s.run({ op: 'status' }, phone);
   await assert.rejects(s.run({ op: 'evening', ids, revision }, phone));
-  // Four workers can dispatch before the first service reply. The fifth
-  // lamp was still queued when access ended.
+  assert.deepEqual(dispatched.sort(), ids.slice(0, 4));
+  // The fifth lamp was still queued when access ended.
   const owner = await s.run({ op: 'status' });
   assert.deepEqual(owner.failedIds, [ids[4]]);
   assert.deepEqual(

@@ -77,6 +77,39 @@ const collect = (owner, { review }, reply) =>
   owner.run({ op: 'collectReview', review, reply });
 const cancel = (owner, { review }) => owner.run({ op: 'cancelReview', review });
 
+test('a replacement organizer reviews a one-time list with no saved group or old grants', (t) => {
+  const { owner, guests, group } = fixture(t);
+  ok(owner.run({ op: 'removeGroup', id: group.id }));
+  const members = guests.map((guest) => guest.contact);
+  const start = { op: 'beginOneTimeReview', members, names };
+  for (const invalid of [
+    [],
+    members.slice(1),
+    [...members, members[1]],
+    [members[0], members[0]],
+    ['other', members[0]],
+  ])
+    assert.equal(owner.run({ ...start, members: invalid })[0], 400);
+  assert.equal(owner.run({ ...start, id: group.id })[0], 400);
+  assert.equal(owner.run({ ...start, op: 'beginReview' })[0], 400);
+  assert.equal(
+    owner.run({ ...start, members: [members[0], 'a'.repeat(32)] })[0],
+    404,
+  );
+  const review = ok(owner.run(start));
+  assert.equal(inspect(guests[1], review.invitations[0])[0], 403);
+  const replies = guests.map((guest, i) => {
+    assert.equal(ok(inspect(guest, review.invitations[i])).seat, i + 1);
+    return ok(answer(guest, review.invitations[i])).reply;
+  });
+  assert.equal(ok(collect(owner, review, replies[0])).state, 'waiting');
+  const another = ok(owner.run(start));
+  assert.equal(collect(owner, another, replies[0])[0], 403);
+  ok(owner.run({ op: 'forget', id: members[0] }));
+  assert.equal(collect(owner, review, replies[1])[0], 410);
+  assert.deepEqual(ok(owner.run({ op: 'listGroups' })).items, []);
+});
+
 test('only explicit aliases cross the two relationship boundaries and each seat must answer once', (t) => {
   const { owner, guests, begin, sensitive } = fixture(t);
   const before = fs.readdirSync(join(owner.root, 'visit-contacts'));

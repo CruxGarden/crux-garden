@@ -44,8 +44,8 @@ C.Popup {
     // Only hand off to Open or Check again while the viewer is still
     // waiting on the original installation row.
     property string progressClient:""
-    // Leaving an installing Games row remembers only its ID. Resolve it
-    // against the current catalog and recheck the status on the next visit.
+    // Resolve the installing launcher against the current catalog and
+    // recheck its status on the next visit.
     property string returnInstallClient:""
     // A visit that opened on Resume still needs a fresh launcher selection.
     property bool resumeVisit:false
@@ -510,13 +510,21 @@ C.Popup {
             retryGameId=pendingGameReturn.id
         else pendingGameReturn=null
     }
+    function rememberInstallation() {
+        if (!games || !installing) return
+        returnInstallClient=client
+        // The D-pad path to Home crosses other rows. Preserve the original
+        // title for a manual scan just as Back would, never a Play request.
+        if (retryGameId && choices.includes(client))
+            pendingGameReturn={client:client,id:retryGameId}
+    }
     function choose(i) {
         if (running || i<0 || i>=choices.length) return
         resumeVisit=false
         reviewingInstall=false
         if (current!==i) {
             setupClient=""
-            if (games && installing) returnInstallClient=client
+            rememberInstallation()
             forgetGames()
             current=i
             if (television) tvSelection=choices[i]
@@ -650,7 +658,7 @@ C.Popup {
     onAboutToHide:{
         deferredOpen=false
         deferredFocus=false
-        if (games && installing) returnInstallClient=client
+        rememberInstallation()
         if (running && fromTitle && client===runningClient && choices.includes(client))
             runningGameId=titles[tvGames.currentIndex]?.id || ""
         // Back can cancel a game before its player starts. Save only the
@@ -658,13 +666,11 @@ C.Popup {
         // An already running player can exit during the closing animation.
         if (games) {
             const cancelling=status==="starting" && fromTitle
-            // Back can also leave a confirmed reinstall running. Remember
-            // the same selection whether it finishes before or after return.
-            const reinstall=installing && !!retryGameId
-            const launcher=cancelling || reinstall ? client : runningClient
-            const gameId=cancelling ? titles[tvGames.currentIndex]?.id : reinstall ? retryGameId : runningGameId
-            pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
-                ? {client:launcher,id:gameId} : null
+            const launcher=cancelling ? client : runningClient
+            const gameId=cancelling ? titles[tvGames.currentIndex]?.id : runningGameId
+            if (launcher || pendingGameReturn?.client!==returnInstallClient)
+                pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
+                    ? {client:launcher,id:gameId} : null
         }
         resumeFocus=null
         setupClient=""

@@ -289,8 +289,12 @@ async function inventory(rows, connection, signal) {
   return { lights, thermostats };
 }
 
-function matches(row, data) {
-  if (row.state !== 'on') return false;
+// A renamed or replacement lamp can still have the reviewed entity ID.
+function reviewedState(connection, light, row) {
+  return label(row, connection.token) === light.name ? stateOf(row) : 'unknown';
+}
+
+function matchesSettings(row, data) {
   const { brightness, color_temp_kelvin: kelvin } = row.attributes || {};
   // Some integrations round device levels. If they expose the readings,
   // a lamp that was already on at the wrong setting hasn't succeeded yet.
@@ -351,10 +355,7 @@ async function controlLight(session, id, on, signal) {
   if (!light?.data || typeof on !== 'boolean')
     throw new Notice('Choose an available light and On or Off.', 'SELECTION');
   const before = await read(session.connection, id, signal);
-  if (
-    !['on', 'off'].includes(before.state) ||
-    label(before, session.connection.token) !== light.name
-  )
+  if (!['on', 'off'].includes(reviewedState(session.connection, light, before)))
     throw new Notice(
       'Light changed or unavailable. Refresh Home Assistant first.',
       'SELECTION',
@@ -370,7 +371,7 @@ async function controlLight(session, id, on, signal) {
     { entity_id: id },
     signal,
     (row) => {
-      next.state = stateOf(row);
+      next.state = reviewedState(session.connection, light, row);
       return next.state === (on ? 'on' : 'off');
     },
   );
@@ -613,6 +614,15 @@ function createLights({ requireReview = false } = {}) {
             });
         }
         signal.throwIfAborted();
+        // A refresh can expose a replacement at the same ID. Retire the
+        // previous retry instead of silently transferring it to that lamp.
+        const replaced = [];
+        for (const [id, light] of current.lights) {
+          if (lights.get(id)?.name === light.name) continue;
+          current.failed.delete(id);
+          replaced.push(id);
+        }
+        grants.forgetFailures(replaced);
         revision++;
         current.lights = lights;
         current.thermostats = thermostats;
@@ -741,6 +751,19 @@ function createLights({ requireReview = false } = {}) {
           if (!light.data) continue;
           light.state = 'unknown';
           lights.set(id, light);
+          // A scene or retry may have waited in the queue. Recheck each
+          // lamp at its turn without blocking the other selected lights.
+          let before;
+          try {
+            before = await read(current.connection, id, signal);
+          } catch {
+            continue;
+          }
+          const state = reviewedState(current.connection, light, before);
+          if (state !== 'on' && state !== 'off') {
+            light.state = state;
+            continue;
+          }
           if (
             await apply(
               current.connection,
@@ -748,8 +771,8 @@ function createLights({ requireReview = false } = {}) {
               light.data,
               signal,
               (row) => {
-                light.state = stateOf(row);
-                return matches(row, light.data);
+                light.state = reviewedState(current.connection, light, row);
+                return light.state === 'on' && matchesSettings(row, light.data);
               },
             )
           )

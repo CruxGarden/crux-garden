@@ -906,6 +906,8 @@ dialog.visit {
   white-space: normal;
 }
 .visit-groups input[type="checkbox"] { flex: none; }
+.visit-groups .visit-picker label:has(select),
+.visit-groups .visit-picker select { display: block; width: 100%; min-width: 0; }
 .visit textarea {height: auto;}
 .visit textarea,
 .visit input {

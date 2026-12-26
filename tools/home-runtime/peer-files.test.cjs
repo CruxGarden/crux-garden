@@ -13,6 +13,8 @@ const script = buildSync({
     contents: `
       import { createRoot } from 'react-dom/client';
       import { PeerFiles } from './PeerFiles';
+      import { GroupDestination, GroupFiles } from './GroupFiles';
+      import { ReviewLink } from './reviewLink';
       const root = createRoot(document.body);
       window.channel = Object.assign(new EventTarget(), {
         readyState: 'open', bufferedAmount: 0, packets: [], bytes: 0,
@@ -36,6 +38,21 @@ const script = buildSync({
           ended={ended} onSavingProgress={onSavingProgress} />
       );
       window.render();
+      window.renderGroup = (peer, destination, guest) => {
+        if (guest) {
+          // Replace only meeting setup. No server, contacts or real network.
+          ReviewLink.prototype.openFiles = async function() {
+            this.channel = window.channel;
+            return this.channel;
+          };
+        }
+        root.render(
+          <GroupDestination.Provider value={destination}>
+            <GroupFiles token="fixture" names={['Host', 'Guest', 'Other']}
+              peers={new Map([[guest ? 0 : 1, peer]])} guest={guest} />
+          </GroupDestination.Provider>
+        );
+      };
     `,
   },
   bundle: true,
@@ -59,6 +76,132 @@ async function client(t) {
   await page.getByLabel('Send file').waitFor();
   return page;
 }
+
+async function groupReceipt(page, betweenGuests) {
+  await page.evaluate((betweenGuests) => {
+    window.peer = {};
+    window.saves = 0;
+    const route = betweenGuests ? {
+      contacts: [{ id: 'other', meeting: 'test.invalid', name: 'Saved contact' }],
+      seat: 1, signal: new AbortController().signal,
+    } : undefined;
+    renderGroup(peer, {
+      id: 'folder', revision: 'v1', path: 'Family',
+      prepare: async () => 'v1',
+      save: async () => {
+        window.saves++;
+        await new Promise(resolve => { window.finishSave = resolve; });
+      },
+    }, route);
+    Object.assign(channel, {
+      label: 'crux-private-files-1', ordered: true,
+      maxRetransmits: null, maxPacketLifeTime: null,
+      close() { this.readyState = 'closed'; },
+    });
+    const send = channel.send.bind(channel);
+    channel.send = (value) => {
+      if (value !== 'approved') send(value);
+    };
+  }, betweenGuests);
+  await page.getByText('Share privately').waitFor();
+  if (betweenGuests) {
+    await page.getByText('Share privately').click();
+    await page.getByText('Share with Other').click();
+    await page.getByRole('button', { name: 'Saved contact' }).click();
+    await page.getByText('Connect for files').click();
+  } else {
+    await page.evaluate(() => peer.ondatachannel({ channel }));
+    await page.getByText('Allow sharing').click();
+    await page.evaluate(() => channel.onmessage({ data: 'ready' }));
+  }
+  await page.getByLabel('Send file', { exact: true }).waitFor();
+}
+
+async function stopDuringSave(t, betweenGuests) {
+  const page = await client(t);
+  await groupReceipt(page, betweenGuests);
+  await page.evaluate(() => {
+    window.id = crypto.randomUUID();
+    channel.receive({ type: 'offer', id, name: 'Only-two.txt', size: 3 });
+  });
+  await page.getByText('Accept file').click();
+  await page.evaluate(() => {
+    channel.receive(new TextEncoder().encode('abc').buffer);
+    channel.receive({ type: 'finish', id });
+  });
+  await page.getByText('Save to Files').click();
+  await page.getByText('Save file', { exact: true }).click();
+  await page.waitForFunction(() => !!window.finishSave);
+  await page.getByText('Stop sharing').click();
+  assert.equal(await page.evaluate(() => channel.readyState), 'closed');
+  const download = page.getByRole('link', { name: 'Download file' });
+  assert.equal(await download.count(), 1);
+  const close = page.getByText('Close files');
+  assert.ok(await close.isDisabled());
+  await page.evaluate(() => {
+    channel.receive({ type: 'offer', id: crypto.randomUUID(), name: 'Late.txt', size: 3 });
+    finishSave();
+  });
+  await page.getByText('Saved to Files.').waitFor();
+  assert.equal(await page.evaluate(() => saves), 1);
+  assert.equal(await page.getByText(/Late\.txt/).count(), 0);
+  assert.equal(await download.evaluate(async link => (await fetch(link.href)).text()), 'abc');
+  await close.click();
+  await page.getByText('Share privately').waitFor();
+  assert.equal(await download.count(), 0);
+}
+
+test('stopping a private group share keeps a pending local save and its download',
+  (t) => stopDuringSave(t, false));
+test('stopping a private group share between guests keeps a pending save and download',
+  (t) => stopDuringSave(t, true));
+
+test('stopping a private group share preserves confirmed disk progress', async (t) => {
+  const page = await client(t);
+  await groupReceipt(page, false);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    window.part = await root.getFileHandle('family.part', { create: true });
+    window.showOpenFilePicker = async () => [part];
+    window.showSaveFilePicker = async () => ({
+      getFile: () => part.getFile(),
+      createWritable: async (options) => {
+        const writer = await part.createWritable(options);
+        const close = writer.close.bind(writer);
+        writer.close = async () => {
+          await new Promise(resolve => { window.finishCheckpoint = resolve; });
+          await close();
+        };
+        return writer;
+      },
+    });
+    channel.receive({
+      type: 'offer', id: crypto.randomUUID(), name: 'Private.mov',
+      size: 17000000, stream: 1, recovery: 1,
+    });
+  });
+  await page.getByText('Keep progress if disconnected').click();
+  await page.getByText('Save with recovery').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
+  await page.evaluate(() => {
+    const block = new Uint8Array(16384).fill(23).buffer;
+    for (let n = 0; n < 17; n++) channel.receive(block);
+  });
+  await page.getByText('Save progress and stop').waitFor();
+  await page.getByText('Stop sharing').click();
+  await page.waitForFunction(() => !!window.finishCheckpoint);
+  assert.equal(await page.evaluate(() => channel.readyState), 'closed');
+  const close = page.getByText('Close files');
+  assert.ok(await close.isDisabled());
+  await page.evaluate(() => finishCheckpoint());
+  await page.getByText(/Ask for the same file again/).waitFor();
+  assert.ok(await page.evaluate(async () => {
+    const bytes = new Uint8Array(await (await part.getFile()).arrayBuffer());
+    return bytes.length === 262144 && bytes.every(byte => byte === 23);
+  }));
+  await close.click();
+  await page.getByText('Share privately').waitFor();
+});
 
 test('file offers require consent, bounded names and sizes, and complete bytes', async (t) => {
   const page = await client(t);

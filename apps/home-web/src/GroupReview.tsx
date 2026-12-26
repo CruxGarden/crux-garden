@@ -16,7 +16,7 @@ import {
 } from './VisitContacts';
 
 type Person = Pick<Contact, 'id' | 'name'>;
-type List = { id: string; members: Person[] };
+type List = { id: string | null; members: Person[] };
 type Review = { digits: string; expires: number };
 type Issued = Review & { review: string; invitations: string[] };
 type Checked = Review & { names: string[]; seat: number };
@@ -35,6 +35,7 @@ type Props = {
 };
 
 type Repeat = {
+  group?: List;
   generation: number;
   route: ReviewedRoute;
   names: string[];
@@ -52,6 +53,7 @@ export function GroupReview(props: Props) {
     <ReviewStep
       key={repeat?.generation ?? 0}
       {...props}
+      group={repeat ? repeat.group : props.group}
       contacts={repeat?.contacts ?? props.contacts}
       repeat={repeat}
       startOver={startOver}
@@ -129,21 +131,57 @@ function ReviewStep({
     button.closest('dialog')?.scrollTo(0, 0);
   }, [organizer, current, result, reply, expired]);
 
-  async function restart(selected: ReviewedRoute) {
-    if (!current || !chat || !active.current) return;
-    const saved = await loadContacts(token);
-    const fresh = peers.map((before) => {
+  async function recheck(
+    beforeList: (Contact | undefined)[],
+    signal?: AbortSignal,
+  ) {
+    const timeout = AbortSignal.timeout(5000);
+    const saved = await loadContacts(
+      token,
+      signal ? AbortSignal.any([timeout, signal]) : timeout,
+    );
+    const fresh = beforeList.map((before) => {
       const after = saved.find((c) => c.id === before?.id);
       if (
         !before ||
         !after ||
         before.name !== after.name ||
-        before.meeting !== after.meeting
+        before.meeting !== after.meeting ||
+        before.setup !== after.setup
       )
         throw Error();
       return after;
     });
-    if (group) {
+    return { saved, fresh };
+  }
+
+  async function regroup(
+    nextNames: string[],
+    seat: number,
+    selected: Contact[],
+    signal: AbortSignal,
+  ) {
+    if (!checked || !chat || !active.current || !organizer) throw Error();
+    const { saved, fresh } = await recheck(selected, signal);
+    if (!active.current || signal.aborted) return;
+    if (fresh.some((c) => c.id === organizer.id)) throw Error();
+    waiting?.stop();
+    startOver({
+      generation: (repeat?.generation ?? 0) + 1,
+      route: { kind: 'direct' },
+      contacts: saved,
+      previousDigits: checked.digits,
+      names: nextNames,
+      seat,
+      group: seat === 0 ? { id: null, members: fresh } : undefined,
+      organizer: seat === 0 ? undefined : fresh[0],
+    });
+  }
+
+  async function restart(selected: ReviewedRoute) {
+    if (!current || !chat || !active.current) return;
+    const { saved, fresh } = await recheck(peers);
+    if (group?.id) {
       const { items } = await request<{ items: List[] }>(token, {
         op: 'listGroups',
       });
@@ -162,6 +200,7 @@ function ReviewStep({
     startOver({
       generation: (repeat?.generation ?? 0) + 1,
       route: selected,
+      group,
       contacts: saved,
       previousDigits: current.digits,
       names: checked?.names ?? names,
@@ -338,8 +377,9 @@ function ReviewStep({
     if (relay === null) return;
     const selectedRoute = automatic ? family.reviewedRoute() : repeat?.route;
     const offer = await request<Issued>(token, {
-      op: 'beginReview',
-      id: group.id,
+      ...(group.id === null
+        ? { op: 'beginOneTimeReview', members: group.members.map((m) => m.id) }
+        : { op: 'beginReview', id: group.id }),
       names,
     });
     pending.current = offer.review;
@@ -480,7 +520,7 @@ function ReviewStep({
             : 'a direct connection'}
           . To change the people or connection, go back to Groups.
           {organizer && (
-            <> Your previous group was {repeat.names.join(' · ')}.</>
+            <> Check the aliases in this order. {repeat.names.join(' · ')}.</>
           )}
         </p>
       )}
@@ -551,6 +591,7 @@ function ReviewStep({
                 expires: checked.expires,
               }}
               privateVisit={privateVisit}
+              regroup={regroup}
               onEnter={joined}
               restart={restart}
             />

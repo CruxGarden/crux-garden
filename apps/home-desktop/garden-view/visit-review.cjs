@@ -99,10 +99,13 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
 
   function begin(input, groups) {
     const names = aliases(input.names);
-    if (!names || !idOk(input.id) || Object.keys(input).length !== 3)
+    const once = input.op === 'beginOneTimeReview';
+    if (!names || Object.keys(input).length !== 3 || (!once && !idOk(input.id)))
       return [400];
-    const members = groups.roster(input.id);
-    if (!members) return [404];
+    const [status, members] = once
+      ? groups.oneTime(input.members)
+      : [404, groups.roster(input.id)];
+    if (!members) return [status];
     if (names.length !== members.length + 1) return [400];
     if (outgoing.size >= 16) return [429];
     const review = token(),
@@ -116,7 +119,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
       ]);
     });
     remember(outgoing, review, expires, {
-      group: input.id,
+      group: once ? null : input.id,
       members: members.map(({ id, own, peer }) => ({ id, local: own.x, peer })),
       invitations: invitations.slice(),
       approved: 0,
@@ -190,7 +193,10 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
   // Recheck the entire ordered group at every organizer decision. Losing a
   // different member invalidates even previously approved seats.
   function currentRoster(groups, review, entry) {
-    const members = groups.roster(entry.group);
+    const members =
+      entry.group === null
+        ? groups.oneTime(entry.members.map((m) => m.id))[1]
+        : groups.roster(entry.group);
     if (
       members?.length !== entry.members.length ||
       members.some(
@@ -485,6 +491,7 @@ function visitReviews({ idOk, validProof, signProof, checkProof }) {
         if (index < 0 || entry.members[index].approval) return [403];
         return [200, { code: entry.invitations[index] }];
       }
+      case 'beginOneTimeReview':
       case 'beginReview':
         return begin(input, groups);
       case 'inspectReview':

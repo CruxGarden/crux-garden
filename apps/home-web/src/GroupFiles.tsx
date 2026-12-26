@@ -47,6 +47,8 @@ export function GroupFiles({
   const [choosing, choose] = useState(false);
   const [other, select] = useState<number>();
   const [notice, report] = useState('');
+  const [keepLocal, setKeepLocal] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   function release(s: Share) {
     clearTimeout(s.timer);
@@ -63,6 +65,13 @@ export function GroupFiles({
     release(s);
     show(undefined);
     report(message);
+  }
+  function disconnect(s: Share) {
+    if (active.current !== s || s.phase !== 'open') return;
+    release(s);
+    s.phase = 'ended';
+    active.current = s;
+    show({ ...s });
   }
   function live(s: Share) {
     if (active.current !== s) return false;
@@ -121,11 +130,7 @@ export function GroupFiles({
     channel.onclose = channel.onerror = () => {
       if (active.current !== s) return;
       if (s.phase !== 'open') return finish(s, 'Sharing request closed.');
-      // Let the recipient download an already completed file until dismissed.
-      release(s);
-      s.phase = 'ended';
-      active.current = s;
-      show({ ...s });
+      disconnect(s);
     };
     channel.onmessage = ({ data }) => {
       if (!live(s)) return;
@@ -239,9 +244,12 @@ export function GroupFiles({
                   : `Waiting for ${names[share.seat]}…`}
           </p>
           <button
+            disabled={ended && saving}
             onClick={() => {
               const s = active.current;
-              if (s?.serial === share.serial) finish(s);
+              if (s?.serial !== share.serial || s.phase !== share.phase) return;
+              if (s.phase === 'open' && (keepLocal || saving)) disconnect(s);
+              else finish(s);
             }}
           >
             {share.phase === 'ask'
@@ -261,6 +269,8 @@ export function GroupFiles({
               token={token}
               channel={share.channel}
               ended={ended}
+              onSavingProgress={setSaving}
+              onKeepLocal={setKeepLocal}
             />
           )}
         </div>

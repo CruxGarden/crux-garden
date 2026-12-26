@@ -6,7 +6,8 @@ import {
   useState,
 } from 'react';
 import { GroupFiles } from './GroupFiles';
-import { type Contact, loadContacts, ReviewVisit } from './VisitContacts';
+import type { Contact } from './VisitContacts';
+import { GuestRecovery, type Regroup } from './GuestRecovery';
 import { GroupTVLink } from './GroupTVVisit';
 import { GroupCallPanel } from './GroupCallPanel';
 import { GroupHostReview } from './GroupHostReview';
@@ -93,82 +94,6 @@ function Paste({
   );
 }
 
-// Aliases aren't contacts. Show fresh, local names only on request and
-// recheck the chosen relationship again before leaving the old chat.
-function PrivateReturn({
-  token,
-  organizer,
-  cancel,
-  choose,
-}: {
-  token: string;
-  organizer: string;
-  cancel: () => void;
-  choose: (person: Contact) => void;
-}) {
-  const [contacts, list] = useState<Contact[]>();
-  const [selected, select] = useState<Contact>();
-  const [failed, fail] = useState(false);
-  useEffect(() => {
-    const abort = new AbortController();
-    void loadContacts(
-      token,
-      AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
-    )
-      .then((people) => {
-        if (!abort.signal.aborted)
-          list(people.filter((p) => p.id !== organizer));
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) fail(true);
-      });
-    return () => abort.abort();
-  }, [token, organizer]);
-  return (
-    <section className="visit-picker" aria-label="Private visit">
-      <button
-        type="button"
-        key={selected?.id ?? 'pick'}
-        autoFocus
-        onClick={cancel}
-      >
-        Cancel private visit
-      </button>
-      {selected ? (
-        <>
-          <p>
-            Start fresh with just this person. Direct only. Unsaved group
-            messages will be cleared.
-          </p>
-          <ReviewVisit token={token} selected={selected} choose={choose} />
-        </>
-      ) : failed ? (
-        <p role="alert">Couldn’t check saved contacts. Cancel and try again.</p>
-      ) : !contacts ? (
-        <p role="status">Checking contacts…</p>
-      ) : contacts.length === 0 ? (
-        <p role="status">No other saved contacts on this Home.</p>
-      ) : (
-        <>
-          <p>
-            Choose someone you know from Saved contacts. Their group name may be
-            different. Ask them to choose you too.
-          </p>
-          {contacts.map((person) => (
-            <button
-              key={person.id}
-              type="button"
-              onClick={() => select(person)}
-            >
-              <bdi>{person.name}</bdi>
-            </button>
-          ))}
-        </>
-      )}
-    </section>
-  );
-}
-
 export function GroupChat({
   token,
   nativeDisplay,
@@ -177,6 +102,7 @@ export function GroupChat({
   onEnter,
   restart,
   privateVisit,
+  regroup,
 }: {
   token: string;
   nativeDisplay: boolean;
@@ -185,6 +111,7 @@ export function GroupChat({
   onEnter: (leave: () => void) => void;
   restart: (route: ReviewedRoute) => Promise<void>;
   privateVisit?: (person: Contact) => void;
+  regroup?: Regroup;
 }) {
   const waiting = useContext(GroupTVLink);
   const [started, begin] = useState(false);
@@ -196,7 +123,7 @@ export function GroupChat({
   const [problem, fail] = useState('');
   const [recovery, offerRecovery] = useState<ReviewedRoute>();
   const [retry, setRetry] = useState<'idle' | 'checking' | 'failed'>('idle');
-  const [individual, chooseIndividual] = useState(false);
+  const [instead, chooseInstead] = useState<'person' | 'group'>();
   const [draft, edit] = useState('');
   const [lines, record] = useState<Line[]>([]);
   const room = useRef<GroupRoom | null>(null);
@@ -492,19 +419,27 @@ export function GroupChat({
         'contacts' in plan &&
         plan.contacts.some((p) => p.id !== plan.id) &&
         retry !== 'checking' &&
-        (individual ? (
-          <PrivateReturn
+        (instead ? (
+          <GuestRecovery
             token={token}
-            organizer={plan.id}
-            cancel={() => chooseIndividual(false)}
+            plan={plan}
+            regroup={instead === 'group' ? regroup : undefined}
+            cancel={() => chooseInstead(undefined)}
             choose={privateVisit}
           />
         ) : (
-          <button type="button" onClick={() => chooseIndividual(true)}>
-            Visit one person instead
-          </button>
+          <>
+            {regroup && plan.names.length >= 4 && (
+              <button type="button" onClick={() => chooseInstead('group')}>
+                Choose a new organizer
+              </button>
+            )}
+            <button type="button" onClick={() => chooseInstead('person')}>
+              Visit one person instead
+            </button>
+          </>
         ))}
-      {recovery && !individual && (
+      {recovery && !instead && (
         <>
           <p>
             {host

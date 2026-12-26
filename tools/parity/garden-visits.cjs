@@ -8,12 +8,14 @@ deepStrictEqual(request, {
   feature: 'garden-visits',
   level: 'ui',
   target: 'web',
-  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local', 'room-consent'],
+  tests: ['direct', 'saved-display', 'tv-link', 'groups', 'review', 'chat', 'calls', 'group-tv', 'group-meeting', 'group-files', 'private-review', 'review-route', 'early-packets', 'host-review', 'host-probe', 'host-upload', 'host-local', 'room-consent', 'regroup'],
 });
 const env = { ...process.env };
 delete env.CG_TEST_RELAY;
 delete env.CG_PASS_FIXTURE;
 delete env.CG_SPLIT_VISIT;
+delete env.CG_TEST_ROOM_SERVER;
+delete env.CG_TEST_VISIT_FORWARDER;
 const result = spawnSync(
   process.execPath,
   [
@@ -113,6 +115,8 @@ if (probe.length !== 1) throw Error('Missing family host connection test');
 const hosts = [...result.stdout.matchAll(/^# VISIT_HOST_REVIEW (.+)$/gm)];
 if (hosts.length !== 1) throw Error('Missing common host check');
 if (earlyPackets.length !== 1) throw Error('Missing early packet result');
+const regroup = [...result.stdout.matchAll(/^# VISIT_REGROUP (.+)$/gm)];
+if (regroup.length !== 1) throw Error('Missing four-Home recovery result');
 const reviewRoute = [...result.stdout.matchAll(/^# VISIT_REVIEW_ROUTE (.+)$/gm)];
 if (reviewRoute.length !== 1) throw Error('Missing group route and recovery result');
 const privateReview = [...result.stdout.matchAll(/^# VISIT_PRIVATE_REVIEW (.+)$/gm)];
@@ -142,6 +146,7 @@ process.stdout.write(
     },
     'private-review': JSON.parse(privateReview[0][1]),
     'review-route': JSON.parse(reviewRoute[0][1]),
+    regroup: JSON.parse(regroup[0][1]),
     'early-packets': JSON.parse(earlyPackets[0][1]),
     'room-consent': JSON.parse(room[0][1]),
     'host-local': JSON.parse(local[0][1]),

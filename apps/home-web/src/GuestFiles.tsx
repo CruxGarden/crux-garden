@@ -27,6 +27,8 @@ export function GuestFiles({
   const [waiting, wait] = useState(false);
   const [channel, ready] = useState<RTCDataChannel>();
   const [ended, end] = useState(false);
+  const [keepLocal, setKeepLocal] = useState(false);
+  const [saving, setSaving] = useState(false);
   useLayoutEffect(() => {
     const close = () => {
       current.current?.close();
@@ -65,7 +67,15 @@ export function GuestFiles({
   }
   return (
     <>
-      <button onClick={back}>
+      <button
+        disabled={ended && saving}
+        onClick={() => {
+          if (channel && !ended && (keepLocal || saving)) {
+            current.current?.close();
+            end(true);
+          } else back();
+        }}
+      >
         {ended ? 'Close files' : channel ? 'Stop sharing' : 'Cancel sharing'}
       </button>
       {ended ? (
@@ -119,6 +129,8 @@ export function GuestFiles({
           token={token}
           channel={channel}
           ended={ended}
+          onSavingProgress={setSaving}
+          onKeepLocal={setKeepLocal}
         />
       )}
     </>

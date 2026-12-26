@@ -3377,7 +3377,14 @@ Item {
                 keyClick(Qt.Key_Select)
                 compare(session.installs,attempt+1)
                 if (data.away) {
-                    keyClick(Qt.Key_Back)
+                    if (data.viaHome) {
+                        // Reaching Home by D-pad crosses other launcher rows.
+                        for (let i=0;i<=data.client.moves;i++) keyClick(Qt.Key_Up)
+                        selectHome()
+                        keyClick(Qt.Key_Select)
+                        tryCompare(root,"screen",0)
+                        root.showSection(2)
+                    } else keyClick(Qt.Key_Back)
                     tryCompare(panel,"visible",false)
                     // Reopen Steam while installation still runs and
                     // Heroic after it has already finished.
@@ -3411,7 +3418,9 @@ Item {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
                     if (retry==="reinstall") cases.push({tag:tag+" away",client,retry,away:true},
-                        {tag:tag+" away removed",client,retry,away:true,removed:true})
+                        {tag:tag+" away removed",client,retry,away:true,removed:true},
+                        {tag:tag+" via Home",client,retry,away:true,viaHome:true},
+                        {tag:tag+" via Home removed",client,retry,away:true,viaHome:true,removed:true})
                 }
                 for (const first of ["empty","missing"]) {
                     const tag=client.tag+" "+first
