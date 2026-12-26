@@ -93,7 +93,8 @@ Window {
                 permission.deny()
                 return
             }
-            review.capture = both ? "microphone and camera" : camera ? "camera" : "microphone"
+            review.cameraNext = both
+            review.capture = camera ? "camera" : "microphone"
             review.allow = false
             review.request = permission
             review.forceActiveFocus()
@@ -106,11 +107,21 @@ Window {
         property var request: null
         property bool allow: false
         property string capture
+        property bool cameraNext: false
         visible: request !== null
         anchors.fill: parent
         color: palette.window
         MouseArea { anchors.fill: parent }
         function finish(accepted) {
+            // One WebEngine request can cover both devices. Keep it pending
+            // until each has its own decision. Cancel at either step grants
+            // neither. Keep the original timeout and default to Cancel again.
+            if (accepted && window.active && cameraNext) {
+                cameraNext = false
+                allow = false
+                capture = "camera"
+                return
+            }
             const pending = request
             request = null
             page.forceActiveFocus()

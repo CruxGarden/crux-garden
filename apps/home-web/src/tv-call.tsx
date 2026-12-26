@@ -593,6 +593,12 @@ function exit() {
   document.title = 'Visit ended';
 }
 
+// A remote hang-up or refusal can arrive between the two native prompts.
+// Reopen the permission gate only for a freshly answered call.
+function captureReview(pending: boolean) {
+  document.title = pending ? 'TV call' : 'Call paused';
+}
+
 // Hand control back to the native launcher. A new helper must revalidate
 // this exact group before offering any route or starting another ring.
 function reviewGroupAgain() {
@@ -1187,6 +1193,7 @@ function TVCall() {
             </p>
             <PeerCall
               tv
+              onCaptureReview={captureReview}
               supportsVoiceOnly={peer.supportsVoiceOnly}
               audio={peer.audio}
               video={peer.video}

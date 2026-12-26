@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV consent](#peer-to-peer-garden-connections).** Each device gets a separate decision in a direct video visit. Refusing either stops both pending reviews. The direct return call after restart remains open.
+
 **December 26 · [Direct calling](#peer-to-peer-garden-connections).** Test an offline router before any optional service. A one-time visit on loopback passed. Direct saved contacts, restart and ringing still need to work without a broker.
 
 **December 26 · [Peer-to-peer calls](#peer-to-peer-garden-connections).** A direct visit is first in the TV menu. Simulated one-time invitations worked without a service. Saved calls still use assistance. The AWS fallback remains off.
@@ -2140,6 +2142,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Individual permissions](os/poc/visit/Visit.qml).** The offscreen direct trial verifies that a camera refusal leaves both devices off and clears the peer’s pending permission before redial. Keep the installed TV and two-household trials separate from this proof.
 
 **December 26 · [Route isolation](os/poc/visit/README.md#check-two-tvs).** The Linux check now starts without a meeting server, lookup or relay. Require a safe stop on a dropped route and received audio and video on each TV when reachable. Report this separately from assisted pairing and from the two-household acceptance test. Hosted help remains optional and requires both homes to agree.
 

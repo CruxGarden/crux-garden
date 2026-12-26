@@ -72,7 +72,10 @@ static void exercise() {
     QObject::connect(timer, &QTimer::timeout, [] {
         auto *window = QGuiApplication::focusWindow();
         auto *review = window ? window->findChild<QObject *>("review") : nullptr;
-        if (review && review->property("visible").toBool()) qInfo("Review");
+        if (review && review->property("visible").toBool()) {
+            if (review->property("capture").toString() == "camera") qInfo("Review camera");
+            else qInfo("Review");
+        }
     });
     timer->start(100);
 }

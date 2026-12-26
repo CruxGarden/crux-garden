@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV device approvals](#home).** Fixed a stale camera prompt after the other party cancelled a direct visit. Both TVs now approve each device separately before capture. Muted Qt checks passed. Next remove the broker dependency from saving and calling a contact. Continue monitoring the installation and two-network jobs.
+
 **December 26 · [Isolated TV routes](#home).** A direct visit now has a separate Linux lab check with no operator. Loopback passed with incoming sound and picture measured on both sides. Check the routed job before claiming a pass. The next product gap is saving and ringing a direct contact after restart without a broker.
 
 **December 26 · [Direct TV visits](#home).** Call directly is first. The one-time path passed offscreen with no broker. An unavailable host stopped without contacting a service. Recalling a saved contact still depends on the broker. AWS standby is isolated and idle. Check this commit’s x86 installer and TV jobs. No real home networks tested.
@@ -2204,6 +2206,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [Direct visit permissions](apps/home-desktop/README.md#direct-visit-between-homes).** Reproduced a pending camera prompt after the peer refused. The TV page now signals cancellation to the native helper. A combined WebEngine request waits for separate microphone and camera decisions with Cancel selected at both steps. The original timeout covers both. Local offscreen Release checks covered seven choices including two refusals, direct cancellation on both screens followed by a fresh video call with received media and a subsequent voice call. Also checked the saved-contact call separately. Watch the [isolated Linux route job](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211) and [earlier OS install](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350). Neither earlier commit includes this permission fix. No release or AWS changes.
 
 **December 26 · Test the direct path before assistance.** The [Linux driver](os/poc/visit/routed_pair.py) runs two offscreen TVs behind an offline router. It drops the route to a listening host, then starts a fresh visit with routing restored. Only the separate non-installed probe accepts the two benchmark addresses. The assisted tests still run separately. Local checks passed for the driver, Release compilation, exchange, blocked and successful muted loopback calls, repository verification and desktop Home visits. Watch [the previous installer run](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350) separately. No public network, hardware or AWS changes. The [test boundary](os/poc/visit/README.md#check-two-tvs) matters when reporting results.
 

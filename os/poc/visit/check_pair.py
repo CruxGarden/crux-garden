@@ -50,8 +50,8 @@ class TV:
                 if self.state.get('numbers') or any(label in self.state['buttons'] for label in
                         ['Host a visit', 'Another home', 'Continue visit', 'Accept', 'Numbers match']):
                     self.intermediate = True
-            elif line.strip() == 'Review':
-                self.review = True
+            elif line.strip() in ('Review', 'Review camera'):
+                self.review = line.strip()
             elif 'Visit decision deny' in line:
                 self.review = False
             elif 'Visit decision allow' in line:
@@ -180,8 +180,26 @@ def run(a, b, direct=False, blocked=False, networks=None):
         tv.wait(lambda d: 'Call declined.' in d['text'], 'decline')
         if tv.state['captures'] or tv.approvals:
             raise RuntimeError('Unexpected capture before answer')
-    b.press('Video call')
-    a.press('Answer with video')
+
+    def review_video():
+        b.press('Video call')
+        a.press('Answer with video')
+        for tv in (a, b):
+            tv.wait(lambda _: tv.review == 'Review', 'microphone review')
+            tv.key('y')
+            tv.wait(lambda _: tv.review == 'Review camera', 'independent camera review')
+            if tv.approvals or tv.state['live']:
+                raise RuntimeError('Devices opened before both decisions')
+
+    if direct:
+        review_video()
+        a.key('n')
+        for tv in (a, b):
+            tv.wait(lambda d: not tv.review and 'Video call' in d['buttons'],
+                    'camera refusal closes both pending prompts', timeout=8)
+            if tv.approvals or tv.state['live']:
+                raise RuntimeError('Refused video capture started')
+    review_video()
     for tv in (a, b):
         tv.approve()
     for tv in (a, b):

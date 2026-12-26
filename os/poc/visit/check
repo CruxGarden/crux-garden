@@ -93,10 +93,10 @@ env -i HOME="$work" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$work" \
 # Qt can surface Cancel as an ambiguous AbortError. Require the actual
 # native decisions in order as well as the JavaScript track assertions.
 decisions=$(sed -n 's/^qml: Visit decision //p' "$work/output")
-if [[ $decisions != $'deny\nallow\nallow\nallow' ]]; then
-  echo 'Expected Cancel followed by three explicit approvals' >&2
+if [[ $decisions != $'deny\ndeny\nallow\nallow\nallow' ]]; then
+  echo 'Expected microphone and camera refusals followed by three fresh grants' >&2
   exit 1
 fi
-grep -qx 'Review 4' "$work/output"
+grep -qx 'Review 7' "$work/output"
 grep -qx 'qml: Visit closed by page' "$work/output"
-echo 'PASS: TV panel, four capture reviews, fake tracks, Opus, VP8, data channel and Close'
+echo 'PASS: TV panel, seven capture reviews, fake tracks, Opus, VP8, data channel and Close'

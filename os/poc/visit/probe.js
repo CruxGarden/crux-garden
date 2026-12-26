@@ -1,17 +1,20 @@
 // Appended only to a disposable copy of the TV build by check.
 (async () => {
   const capture = (video) => navigator.mediaDevices.getUserMedia({ audio: true, video });
-  try {
-    const unexpected = await capture(false);
-    unexpected.getTracks().forEach(t => t.stop());
-    throw new Error('Cancel granted access');
-  } catch (e) {
-    // Qt 6.11 returns INVALID_STATE for an empty set of granted devices.
-    // The native harness independently requires Cancel and three approvals.
-    if (!(e instanceof DOMException)) throw e;
-    const qtDenied = e.name === 'AbortError' && e.message === 'Invalid state';
-    if (e.name !== 'NotAllowedError' && !qtDenied) throw e;
+  async function refuse(video) {
+    try {
+      const unexpected = await capture(video);
+      unexpected.getTracks().forEach(t => t.stop());
+      throw new Error('Cancel granted access');
+    } catch (e) {
+      // Qt 6.11 returns INVALID_STATE for an empty set of granted devices.
+      if (!(e instanceof DOMException)) throw e;
+      const qtDenied = e.name === 'AbortError' && e.message === 'Invalid state';
+      if (e.name !== 'NotAllowedError' && !qtDenied) throw e;
+    }
   }
+  await refuse(false);
+  await refuse(true); // Microphone approved, camera refused. Neither may start.
   for (const video of [false, false, true]) {
     const stream = await capture(video);
     const tracks = stream.getTracks();

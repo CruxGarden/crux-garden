@@ -13,6 +13,7 @@ type Link = {
   controlToken?: string;
   display?: Display;
   tv?: boolean;
+  onCaptureReview?: (pending: boolean) => void;
   interruption?: string;
   supportsVoiceOnly?: boolean;
   channel: RTCDataChannel;
@@ -85,6 +86,7 @@ export function PeerCall({
   audio,
   video,
   tv,
+  onCaptureReview,
   interruption,
   saved,
   waitingTV,
@@ -177,6 +179,7 @@ export function PeerCall({
     setPrepared(undefined);
     if (!active) return;
     show(null);
+    if (active.phase === 'connecting' && !active.local) onCaptureReview?.(false);
     active.waiting?.stop();
     tvCamera.current?.();
     tvInput.current?.();
@@ -309,6 +312,7 @@ export function PeerCall({
     current.current = active;
     setCall({ ...active });
     try {
+      onCaptureReview?.(true);
       const local = await navigator.mediaDevices.getUserMedia({
         audio: true,
         video: active.kind === 'video',
@@ -400,7 +404,7 @@ export function PeerCall({
       window.removeEventListener('pagehide', disconnect);
       disconnect();
     };
-  }, [channel, audio, video, supportsVoiceOnly]);
+  }, [channel, audio, video, supportsVoiceOnly, onCaptureReview]);
 
   function closeDisplay() {
     const active = current.current;
