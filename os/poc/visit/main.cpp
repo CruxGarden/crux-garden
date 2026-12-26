@@ -88,7 +88,14 @@ int main(int argc, char **argv) {
     const QDir assets(QString::fromLocal8Bit(argv[1]));
     // Only the standalone probe permits test inputs and simulated capture.
     // Fake microphones generate a periodic tone. Keep it off the host speakers.
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream --mute-audio");
+    QByteArray flags("--use-fake-device-for-media-stream --mute-audio");
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+    // Only the offline two-TV fixture needs numeric candidates on its
+    // disposable bridge. Leave local address masking alone on real networks.
+    if (qgetenv("CG_TV_TEST_BRIDGE") == "1")
+        flags += " --disable-features=WebRtcHideLocalIpsWithMdns";
+#endif
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
 #endif
     const auto isolate = [](const QByteArray &path) {
         for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"})

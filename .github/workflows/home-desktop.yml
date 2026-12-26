@@ -173,8 +173,14 @@ jobs:
       - name: Check direct calls and one-call relay consent on two TV remotes
         run: |
           (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/relay" ./cmd/family-relay)
-          docker run --rm --network none --cap-drop ALL --shm-size=512m \
-            -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
+          # WebRTC needs a non-loopback interface for the direct call. Only
+          # this fixture joins the bridge. No host gateway or published ports.
+          network=$(docker network create --internal --driver bridge \
+            --opt com.docker.network.bridge.gateway_mode_ipv4=isolated \
+            "tv-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
+          trap 'docker network rm "$network" >/dev/null' EXIT
+          docker run --rm --network "$network" --cap-drop ALL --shm-size=512m \
+            -e CG_TV_TEST_BRIDGE=1 -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
             --entrypoint python3 -v "$RUNNER_TEMP/visit-tv/tv-call:/assets:ro" \
             visit-fixture -IB os/poc/visit/check_pair.py --contact remote-relay /src/build/check-tv-pair /assets
   package:

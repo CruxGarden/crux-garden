@@ -358,7 +358,11 @@ C.Popup {
         } else if (value.op!=="list") forgetTimer()
         // A review belongs to one owner inventory. Discard it before a
         // change or refresh, including a failed or interrupted operation.
-        if (value.op!=="status") lightReview=null
+        if (!calendar && (value.op!=="status" || devices.connected)) {
+            lightReview=null
+            proposal=null
+        }
+        if (!calendar && ["refresh","inspect","disconnect"].includes(value.op)) selected=[]
         if (calendar) {
             pollId=""
             retryChangeRead=changed
@@ -619,15 +623,17 @@ C.Popup {
                 }
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }
             } else {
+                const priorLamps=panel.lamps
                 panel.devices=result
                 if (panel.lightReview && !result.connected) {
                     panel.lightReview=null
                     panel.notice="Connect Home Assistant, then ask Gyro again."
                 }
-                panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id && ["on","off"].includes(l.state)))
+                // A normal switch or retry can also reveal a reassigned entity ID.
+                panel.selected=panel.selected.filter(id=>panel.lamps.some(l=>l.id===id &&
+                    ["on","off"].includes(l.state) && priorLamps.some(old=>old.id===id && old.name===l.name)))
                 if (op==="temperature" || op==="setLight") {
                     panel.notice=result.applied===1?"Change verified.":"Change not verified. Check the device."
-                    if (op==="temperature" && result.applied===1) panel.proposal=null
                 }
                 if (op==="evening" || op==="retry") panel.notice=result.applied+" verified · "+result.failedIds.length+" to check"
             }

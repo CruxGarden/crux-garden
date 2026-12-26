@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Returning from play.** Once a launcher leaves the catalog it loses its pending return focus. Restoring that launcher during play cannot redirect the remote back to its installation screen. An already approved installation can finish in the background.
+
 Leaving an owner check or installation review with Home or Back preserves the interrupted launcher and game selection. Recheck approval and begin a fresh review on Cancel. Never resume a confirmation, start an install or displace another installation when the panel opens.
 
 When a player returns from repairing Heroic or Steam, recover the previous selection by game ID after rescanning. If it disappeared, wait for a new selection. Recovery cannot start a game or replace an install in progress.

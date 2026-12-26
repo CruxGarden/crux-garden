@@ -4913,6 +4913,7 @@ Item {
                     {tag:"Steam repaired after returning Home",index:3,home:true,repair:true},
                     {tag:"Heroic resumed from Home, game removed",index:2,home:true,removed:true},
                     {tag:"Steam resumed from Home during setup",index:3,home:true,pending:true,backToGame:true},
+                    {tag:"Heroic withdrawn during setup while Steam plays",index:3,home:true,pending:true,dropInstaller:true},
                     {tag:"Steam removed and readded on Home",index:3,home:true,dropLauncher:true},
                     {tag:"Heroic after browsing Films",index:2,detour:true},
                     {tag:"Steam resumed from Films",index:3,media:"films"},
@@ -4978,13 +4979,16 @@ Item {
             }
             compare(session.resumptions,1)
             root.active=false
-            if (data.dropLauncher) {
+            if (data.dropLauncher || data.dropInstaller) {
                 const catalog=root.gardenNavPartners
+                const withdrawn=data.dropInstaller ? "heroic" : client
                 try {
-                    root.gardenNavPartners={films:catalog.films,games:catalog.games.filter(id=>id!==client)}
+                    root.gardenNavPartners={films:catalog.films,games:catalog.games.filter(id=>id!==withdrawn)}
                 } finally { root.gardenNavPartners=catalog }
             }
+            if (data.dropInstaller) compare(session.installingClient,"heroic")
             if (data.pending && !data.installing) session.finishInstall(true)
+            const returnToSetup=data.pending && !data.dropInstaller
             if (data.closing) {
                 // Guide returns to Home. The player exits during the Back animation.
                 session.canResume=true
@@ -5019,9 +5023,9 @@ Item {
                     compare(root.requests,1)
                     return
                 }
-                compare(panel.client,data.pending ? "heroic" : client)
+                compare(panel.client,returnToSetup ? "heroic" : client)
             }
-            focused("companion_"+(data.pending ? "heroic" : client))
+            focused("companion_"+(returnToSetup ? "heroic" : client))
             compare(panel.runningGameId,"")
             compare(root.requests,1)
             compare(session.launches,1)
@@ -5078,7 +5082,7 @@ Item {
             tryCompare(session,"status","ready")
             wait(0)
             const games=control("tvGames")
-            const restore=data.backToGame ? !data.replaced && !data.otherLaunch : !data.switchClient && !data.pending
+            const restore=data.backToGame ? !data.replaced && !data.otherLaunch : !data.switchClient && !returnToSetup
             compare(games.currentIndex,data.removed ? -1 : restore ? 2 : 0)
             if (data.browse) compare(panel.pendingGameReturn,null)
             if (data.removed) {

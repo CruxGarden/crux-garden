@@ -668,6 +668,7 @@ C.Popup {
         property bool browsingLauncher:false
         function onGardenNavPartnersChanged() {
             const launchers=panel.host.gardenNavPartners.games || []
+            if (panel.returnInstallClient && !launchers.includes(panel.returnInstallClient)) panel.returnInstallClient=""
             if (panel.runningGameId && !launchers.includes(panel.runningClient)) panel.runningGameId=""
             if (panel.pendingGameReturn && !launchers.includes(panel.pendingGameReturn.client)) panel.pendingGameReturn=null
         }

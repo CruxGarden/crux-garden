@@ -540,11 +540,10 @@ export function Household({ token }: { token: string }) {
           throw new Error('Invalid device result');
         setLights(result);
         notify(confirmation);
-        select((ids) =>
-          ids.filter((id) =>
-            result.lights.some((l: Lamp) => l.id === id && available(l)),
-          ),
-        );
+        // The same entity IDs may now refer to different appliances.
+        // Like the phones, retire unsent choices with the reviewed inventory.
+        // Evening retries are a separate list supplied by Home.
+        select([]);
       }
       return true;
     } catch (error) {
@@ -1214,7 +1213,7 @@ export function Household({ token }: { token: string }) {
                   <h3>Thermostats</h3>
                   {thermostats.map((device) => (
                     <ThermostatControl
-                      key={device.id + '-' + device.target + '-' + device.unit}
+                      key={lights.revision + ':' + device.id}
                       device={device}
                       name={label(device)}
                       notice={

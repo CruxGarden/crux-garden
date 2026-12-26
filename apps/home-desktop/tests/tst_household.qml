@@ -1517,6 +1517,39 @@ Item {
             verify(control("scheduleKind").visible)
             compare(control("scheduleRepeat").index,0)
         }
+        function inventory(room){
+            return {connected:true,lights:[{id:"light.a",name:room,state:"off"}],failedIds:[],
+                thermostats:[{id:"climate.a",name:room,state:"heat",current:19,target:20,
+                    min:15,max:28,step:0.5,unit:"°C",adjustable:true}]}
+        }
+        function test_reviewEndsWithInventory(){
+            root.devices=inventory("Hall")
+            panel.review(21,"°C","")
+            ready()
+            compare(control("setTemperature_climate.a").text,"Set 21°C")
+            control("evening_light.a").click()
+            compare(panel.selected,["light.a"])
+            root.devices=inventory("Study")
+            control("refreshDevices").click()
+            ready()
+            compare(panel.selected,[])
+            verify(!control("runEvening").enabled)
+            compare(panel.proposal,null)
+            compare(control("setTemperature_climate.a").text,"Set 20°C")
+            compare(root.changes,[{op:"refresh"}])
+        }
+        function test_replacedLampLosesSelection(){
+            root.devices=inventory("Hall")
+            panel.present("smartHome")
+            ready()
+            control("evening_light.a").click()
+            compare(panel.selected,["light.a"])
+            root.devices=inventory("Study")
+            panel.send({op:"status"})
+            ready()
+            compare(panel.selected,[])
+            compare(root.changes,[])
+        }
         function test_named(){
             panel.review(70,"","Hall")
             ready()

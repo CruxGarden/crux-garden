@@ -22,9 +22,9 @@ const bundle = buildSync({
 }).outputFiles[0].text;
 
 async function panel(t, prepare) {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({ offline: true });
   page.setDefaultTimeout(3000);
   await page.setContent('<main></main>');
   await page.evaluate(() => {
@@ -327,6 +327,50 @@ test('a refused Calendar poll retires the visible reminder and edit draft', asyn
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(await title.inputValue(), '');
   assert.deepEqual(await page.evaluate(() => window.ops), ['tick', 'list', 'list', 'list']);
+});
+
+test('Smart Home controls cannot transfer a draft or selection to a replacement device', async (t) => {
+  const page = await panel(t, () => {
+    const original = window.fetch;
+    window.commands = [];
+    window.fetch = async (path, init) => {
+      if (path !== '/api/lights') return original(path, init);
+      const command = JSON.parse(init.body);
+      window.commands.push(command);
+      const replaced = window.commands.length > 1;
+      return Response.json({
+        connected: true, revision: window.commands.length, failedIds: [],
+        lights: [{ id: 'light.one', name: replaced ? 'Porch' : 'Desk', state: 'off', failed: false }],
+        thermostats: [{
+          id: 'climate.hall', name: replaced ? 'Studio' : 'Hall', state: replaced ? 'cool' : 'heat',
+          target: command.target ?? 20.3, current: 19, unit: '°C', min: 15, max: 28, step: 0.5,
+          adjustable: true, failed: false,
+        }],
+        applied: command.op === 'temperature' ? 1 : 0,
+      });
+    };
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Smart Home').click();
+  await page.getByRole('spinbutton', { name: /New target for Hall/ }).fill('23.5');
+  await page.getByLabel('Include Desk in Evening').check();
+  await button('Refresh').click();
+
+  const target = page.getByRole('spinbutton', { name: /New target for Studio/ });
+  const porch = page.getByLabel('Include Porch in Evening');
+  assert.deepEqual([await target.inputValue(), await porch.isChecked()], ['20.3', false]);
+  assert.equal(await button('Run Evening (0)').isDisabled(), true);
+  // A reported target between steps is visible but cannot be submitted as-is.
+  await button('Set').click();
+  assert.equal(await target.evaluate((input) => input.validity.stepMismatch), true);
+  await target.press('ArrowUp');
+  assert.equal(await target.inputValue(), '20.5');
+  assert.deepEqual(await page.evaluate(() => window.commands.map((c) => c.op)), ['status', 'refresh']);
+  await button('Set').click();
+  await page.getByText('Target verified at 20.5°C.').waitFor();
+  assert.deepEqual(await page.evaluate(() => window.commands.slice(2)), [
+    { op: 'temperature', id: 'climate.hall', target: 20.5, revision: 2 },
+  ]);
 });
 
 test('Smart Home discards inconsistent Evening, retry and manual switch results', async (t) => {

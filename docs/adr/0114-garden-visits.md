@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Two-TV test isolation.** Use a private network interface for synthetic direct calls in CI. Only the two-screen test executable inside the isolated fixture opts into numeric local candidates. Keep normal address masking for installed clients. Report connection progress as counts and booleans without addresses, invitation codes or screen contents.
+
 Test one-call relay approval on two independent menus. With direct negotiation blocked, an offer alone must produce no passes or capture. After both approve a fresh call, verify a relay-only retry and removal of both temporary grants before the following direct call. Preserve the households’ existing settings.
 
 The [two-TV remote check](../../os/poc/visit/README.md#check-two-tvs) follows each household’s own pairing and answer decisions into separate native clients. Run with generated identities, synthetic capture and muted speakers. A hangup must dismiss a pending permission request. Redial always needs a new answer and fresh media choices.

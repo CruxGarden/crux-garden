@@ -132,6 +132,8 @@ On Android the notification shade can cover a resumed activity. The [household p
 
 ## Selected appliances on a personal phone
 
+**December 26 · Refreshed devices.** Reusing an entity ID can transfer an unsent temperature or Evening selection to a different room. Web resets the temperature editor with each inventory revision and clears unsent lamp choices on a new snapshot. Qt discards proposals and selections on explicit refresh, disconnect or inspection. It can keep a checked lamp through a manual switch if the ID and name still match and the lamp remains available. Home owns the list of failed lights for retry.
+
 When the reported thermostat target is between steps, Qt can move to the next lower or higher legal setting from the device minimum. Require an explicit Set. Reject an invalid proposed temperature from Gyro without rounding it.
 
 For Evening, choose brightness and warmth per light at dispatch, including retries. Preserve known limits when an individual control response omits them and report what each lamp actually confirmed.

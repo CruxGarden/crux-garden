@@ -44,19 +44,24 @@ async function star(t, mode = 'hold') {
     window.receipts = 0;
     window.authorized = true;
     window.nomination = null;
+    window.rechecked = new Set();
     function renominate(pc) {
       const ice = pc.sctp.transport.iceTransport;
-      // Reproduce the conflicting pair even though the initial stats said
-      // host/host. The successful test always uses the browser's real pair.
-      if (mode === 'paced-prflx') {
-        ice.getSelectedCandidatePair = () => ({
-          local: { type: 'host' },
-          remote: { type: 'prflx' },
-        });
+      // This event is synthetic. Chromium's live getter can still return
+      // a peer-reflexive candidate after getStats reports host/host.
+      // Supply the intended pair only during this synchronous dispatch.
+      // Native events and the follow-up stats checks use the real links.
+      const original = ice.getSelectedCandidatePair;
+      const remote = mode === 'paced-prflx' ? 'prflx' : 'host';
+      ice.getSelectedCandidatePair = () => {
+        window.nomination = ['host', remote];
+        return { local: { type: 'host' }, remote: { type: remote } };
+      };
+      try {
+        ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+      } finally {
+        ice.getSelectedCandidatePair = original;
       }
-      const pair = ice.getSelectedCandidatePair();
-      window.nomination = [pair?.local.type, pair?.remote.type];
-      ice.dispatchEvent(new Event('selectedcandidatepairchange'));
     }
     window.times = [];
     window.acks = [];
@@ -129,6 +134,9 @@ async function star(t, mode = 'hold') {
             window.releaseStats = resolve;
           });
         const stats = new Map(await super.getStats());
+        // The host must recheck both real paths before the second batch.
+        if (this.seat === host && window.nomination && blocks.length === 4)
+          rechecked.add(this);
         if (
           (mode === 'wrong-route' ||
             (mode === 'paced-route' && blocks.length)) &&
@@ -330,6 +338,7 @@ test('paced video sends exactly six seconds of test payload to both guests with 
     outcome: results.sort(),
     descriptions: signals.length,
     nomination,
+    rechecked: rechecked.size,
     blocksSent: blocks.length,
     receipts: acks.length,
   }));
@@ -343,6 +352,7 @@ test('paced video sends exactly six seconds of test payload to both guests with 
     JSON.stringify(progress),
   );
   assert.deepEqual(progress.nomination, ['host', 'host']);
+  assert.equal(progress.rechecked, 2);
   const metrics = await page.evaluate(() => ({
     totals: [1, 2].map((i) =>
       blocks.filter(([id]) => id === i).reduce((n, [, size]) => n + size, 0),

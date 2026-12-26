@@ -57,7 +57,12 @@ class TV:
         deadline = time.monotonic() + timeout
         while not condition(self.state):
             if self.proc.poll() is not None or time.monotonic() >= deadline:
-                raise RuntimeError(f'TV stopped or timed out during {operation}')
+                # Never print UI text, session details, candidates or codes.
+                counts = {key: value for key, value in self.state.items()
+                          if key in ('peerCount', 'gathered', 'connected', 'forwards', 'captures')
+                          and type(value) in (int, bool)}
+                raise RuntimeError(f'TV stopped or timed out during {operation} '
+                                   f'(exit={self.proc.poll()}, counts={counts})')
             time.sleep(0.035)
 
     def press(self, label):

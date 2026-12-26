@@ -136,6 +136,10 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
+The [Home workflow](../../../.github/workflows/home-desktop.yml) runs the two screens in one container on a disposable internal Docker bridge with isolated gateway mode. This gives WebRTC a non-loopback interface without publishing a port. Only that offline test uses `CG_TV_TEST_BRIDGE=1` to gather numeric candidates without mDNS. Keep the flag unset on ordinary networks. The single-screen test still uses `--network none`.
+
+On timeout, check `peerCount` and `gathered` first. Zero candidates after a peer starts can indicate missing interfaces. The `connected` field reports whether any peer is currently connected. Avoid logging addresses, codes, offers or screen text.
+
 The optional `--contact remote` check drives two offscreen Qt menus and the native call windows with simulated remotes. It enters and compares the codes, restarts both Homes, declines a call and answers twice with lost invitation replies. It checks microphone refusal, separate grants, mute and hangup during camera review. Speakers stay muted. The test passes launch profiles through pipes and uses a local introduction service. Test the installed launcher and separate networks on hardware as well.
 
 For this check, set `KIT` to the assembled kit’s absolute `src` directory containing `tv/Palettes.js`. Use a Qt SDK with WebEngine and Multimedia. From the repository root, run the following in a scratch environment.

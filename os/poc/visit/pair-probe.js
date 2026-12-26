@@ -31,11 +31,15 @@
     return new Response(JSON.stringify(data));
   };
   const peers = [];
+  let gathered = 0;
   const Peer = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Peer {
     constructor(options) {
       super(options);
       peers.push(this);
+      this.addEventListener('icecandidate', ({candidate}) => {
+        if (candidate?.candidate) gathered++;
+      });
     }
     setRemoteDescription(description) {
       // Simulate an unreachable direct peer without dialing a public network.
@@ -108,6 +112,8 @@
       groupRings,
       forwards,
       peerCount: peers.length,
+      gathered,
+      connected: peers.some(peer => peer.connectionState === 'connected'),
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),
       playing: [...document.querySelectorAll('figure audio, figure video')]
