@@ -324,11 +324,11 @@ internal class CalendarPanel(
                         show(Timeline.UPCOMING)
                     } else {
                         if (mutation && timeline == Timeline.MONTH) {
-                            val delivery = when {
-                                op == "snooze" -> snoozedDelivery(input, it)
-                                input.has("at") -> input.getLong("at")
-                                else -> null
-                            }
+                            val items = it.getJSONArray("items")
+                            val delivery = deliveries(List(items.length()) { i -> items.getJSONObject(i) })
+                                .savedDelivery(op, input.optString("id"),
+                                    if (op == "snooze") input.getLong("occurrence") else null,
+                                    it.optString("savedId"))
                             if (delivery != null) selectedDay = AgendaMonth(selectedDay).day(delivery)
                         }
                         render()
@@ -375,16 +375,8 @@ internal class CalendarPanel(
         }.start()
     }
 
-    // A relative snooze may cross midnight. Follow only the delivery Home
-    // returned for this occurrence, even if another entry has the same title.
-    private fun snoozedDelivery(input: JSONObject, response: JSONObject): Long? {
-        val items = response.getJSONArray("items")
-        for (i in 0 until items.length()) {
-            val item = items.getJSONObject(i)
-            if (item.getString("id") == input.getString("id") &&
-                item.getLong("occurrence") == input.getLong("occurrence")) return item.getLong("at")
-        }
-        return null
+    private fun deliveries(items: List<JSONObject>) = items.associate {
+        it.getString("id") to AgendaDelivery(it.getString("title"), it.getLong("occurrence"), it.getLong("at"))
     }
 
     private fun show(value: Timeline) {
@@ -490,9 +482,7 @@ internal class CalendarPanel(
         timelineFilter.visibility = if (timelineFilter.text.isEmpty()) GONE else VISIBLE
         timelineFilter.stateDescription = if (dueOnly) "Showing due items" else null
         skippedHint.visibility = if (skippedOnly) VISIBLE else GONE
-        val deliveries = if (!inHistory) emptyMap() else current.associate {
-            it.getString("id") to AgendaDelivery(it.getString("title"), it.getLong("occurrence"), it.getLong("at"))
-        }
+        val deliveries = if (!inHistory) emptyMap() else deliveries(current)
         fun delivery(row: JSONObject) = if (deliveries.isEmpty()) null else deliveries.deliveryFor(
             row.getString("id"), row.getString("state"), row.getLong("occurrence")
         )
@@ -518,6 +508,9 @@ internal class CalendarPanel(
         val first = list.firstVisiblePosition
         val top = list.getChildAt(0)?.top ?: 0
         val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        val zone = ZoneId.systemDefault()
+        fun timestamp(at: Long) = format.format(Date(at)) +
+            (repeatedTimeLabel(at, zone)?.let { " · $it" } ?: "")
         list.adapter = object : BaseAdapter() {
             override fun getCount() = rows.size
             override fun getItem(i: Int) = rows[i]
@@ -561,19 +554,19 @@ internal class CalendarPanel(
                     textSize = if (ticking) 24f else 16f
                     typeface = if (ticking) timerFace else Typeface.DEFAULT
                     fontFeatureSettings = if (ticking) "tnum" else null
-                    text = if (ticking) remaining(at) else format.format(Date(at))
+                    text = if (ticking) remaining(at) else timestamp(at)
                 }
                 (line.getChildAt(3) as TextView).apply {
                     visibility = if (inHistory || shifted) VISIBLE else GONE
-                    text = if (inHistory) "Scheduled for " + format.format(Date(occurrence))
-                        else if (shifted) "Originally scheduled for " + format.format(Date(occurrence))
+                    text = if (inHistory) "Scheduled for " + timestamp(occurrence)
+                        else if (shifted) "Originally scheduled for " + timestamp(occurrence)
                         else ""
                 }
                 (line.getChildAt(4) as TextView).apply {
                     val frequency = row.optString("repeat")
                     val days = row.optString("condition")
                     text = when {
-                        ticking -> (if (shifted) "Snoozed until " else "Ends ") + format.format(Date(at))
+                        ticking -> (if (shifted) "Snoozed until " else "Ends ") + timestamp(at)
                         inHistory || frequency == "none" -> ""
                         shifted || row.optBoolean("due") -> frequency.replaceFirstChar { it.uppercase() } +
                             (if (days == "always") "" else " · $days")
@@ -583,7 +576,7 @@ internal class CalendarPanel(
                     visibility = if (text.isEmpty()) GONE else VISIBLE
                 }
                 val target = delivery(row)
-                val destination = target?.let { format.format(Date(it.at)) }
+                val destination = target?.let { timestamp(it.at) }
                 (line.getChildAt(5) as TextView).apply {
                     text = when {
                         target != null && (target.at != occurrence || target.title != row.getString("title")) -> {
@@ -799,6 +792,25 @@ internal class CalendarPanel(
             else (now / 60_000 + 10) * 60_000
         }
         var local = Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime()
+        var chosen: Long? = null
+        val occurrence = Button(host).apply { isAllCaps = false }
+        fun showChoices() {
+            val choices = scheduleChoices(local, seed, zone)
+            occurrence.visibility = if (choices.size == 2) VISIBLE else GONE
+            if (choices.size != 2) return
+            val labels = choices.map { checkNotNull(repeatedTimeLabel(it, zone)) }.toTypedArray()
+            val index = choices.indexOf(scheduleInstant(local, seed, zone, chosen))
+            occurrence.text = "Repeated time · " + labels[index]
+            occurrence.setOnClickListener {
+                present(AlertDialog.Builder(host).setTitle("This time occurs twice when clocks go back.")
+                    .setSingleChoiceItems(labels, index) { picker, selected ->
+                        if (picker !in dialogs) return@setSingleChoiceItems
+                        chosen = choices[selected]
+                        showChoices()
+                        picker.dismiss()
+                    }.setNegativeButton("Cancel", null).create())
+            }
+        }
         fun date() = local.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
         fun time() = local.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
         val day = Button(host).apply {
@@ -807,6 +819,7 @@ internal class CalendarPanel(
                 present(DatePickerDialog(host, { _, y, m, d ->
                     local = LocalDate.of(y, m + 1, d).atTime(local.toLocalTime())
                     text = date()
+                    showChoices()
                 }, local.year, local.monthValue - 1, local.dayOfMonth))
             }
         }
@@ -816,10 +829,13 @@ internal class CalendarPanel(
                 present(TimePickerDialog(host, { _, h, m ->
                     local = local.withHour(h).withMinute(m)
                     text = time()
+                    showChoices()
                 }, local.hour, local.minute, android.text.format.DateFormat.is24HourFormat(host)))
             }
         }
         fields.addView(LinearLayout(host).apply { addView(day, weight()); addView(hour, weight()) })
+        fields.addView(occurrence, full, wrap)
+        showChoices()
         val repeat = choice("Repeat", "repeat", "none" to "Once", "daily" to "Daily", "weekly" to "Weekly")
         val condition = choice("Days", "condition", "always" to "All days", "weekdays" to "Weekdays", "weekends" to "Weekends")
         val missed = choice("If Home was off", "missed", "latest" to "Show latest", "skip" to "Skip after one minute")
@@ -834,7 +850,7 @@ internal class CalendarPanel(
                 title.error = "Enter a title"
                 return@setOnClickListener
             }
-            val at = scheduleInstant(local, seed, zone)
+            val at = scheduleInstant(local, seed, zone, chosen)
             if (at == null) {
                 Toast.makeText(host, "Choose a valid local time.", Toast.LENGTH_LONG).show()
                 return@setOnClickListener

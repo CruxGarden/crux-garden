@@ -4691,6 +4691,47 @@ Item {
                 }
             } finally { window.width=w; window.height=h }
         }
+        function test_tvGameEndsOnWayHome_data() {
+            return [{tag:"Steam",index:3}, {tag:"Heroic removed",index:2,removed:true}]
+        }
+        function test_tvGameEndsOnWayHome(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Oak",installed:true},{id:"8",title:"Fir",installed:true}]
+            tv()
+            for (let i=0;i<data.index;i++) keyClick(Qt.Key_Down)
+            const id=panel.client
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            compare(root.played,"8")
+            root.active=false
+            session.guideAvailable=true
+            session.canResume=true
+            root.active=true
+            focused("companionResume")
+            keyClick(Qt.Key_Up)
+            selectHome()
+            session.exitClient()
+            focused("companionHome")
+            keyClick(Qt.Key_Select)
+            tryCompare(root,"screen",0)
+            root.installed=[{id:"1",title:"Fir",installed:true},{id:"8",title:"Oak",installed:!data.removed}]
+            tv()
+            compare(panel.client,id)
+            focused("companion_"+id)
+            compare(session.resumptions,0)
+            compare(root.requests,1)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused(data.removed ? "companionStatus" : "tvGames")
+            compare(control("tvGames").currentIndex,data.removed ? -1 : 1)
+            if (data.removed) keyClick(Qt.Key_Select)
+            compare(session.launches,1)
+        }
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
                     {tag:"Steam via Home button",index:3,home:true,homeButton:true},

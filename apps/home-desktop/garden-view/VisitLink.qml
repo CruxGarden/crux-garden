@@ -686,14 +686,18 @@ C.Popup {
         else if (prompt && invited && host.active) {
             dismiss.forceActiveFocus(Qt.TabFocusReason)
             ring()
-        } else if ((offerSetup || garden.primary && garden.screen==="home") && host.active) {
-            // Read once. Never select a previous audience, reopen a route or
-            // assume that a changed setup still reaches the original caller.
-            const kind=link.takeMissedInvitation()
-            if (kind==="saved") missed="Missed a call from a saved TV."
-            else if (kind==="group") missed="Missed a three-TV invitation. Start waiting with your group, then ask TV 1 to ring again."
-            else if (kind==="private") missed="Missed a private invitation. Wait for a private call, then ask them to ring again."
-        }
+        } else showMissed()
+    }
+    function showMissed() {
+        // The menu stays open behind a local visit. Focus can return before
+        // or after the helper exits. Consume the anonymous notice only when
+        // the viewer can read it, without turning it into an invitation.
+        if (!opened || !host.active || calling || prompt || garden.invitation ||
+            !(offerSetup || (garden.primary && garden.screen==="home"))) return
+        const kind=link.takeMissedInvitation()
+        if (kind==="saved") missed="Missed a call from a saved TV."
+        else if (kind==="group") missed="Missed a three-TV invitation. Start waiting with your group, then ask TV 1 to ring again."
+        else if (kind==="private") missed="Missed a private invitation. Wait for a private call, then ask them to ring again."
     }
     onShortcutChanged: if (visible) reset()
     onPhaseChanged: if (visible) {
@@ -715,7 +719,8 @@ C.Popup {
     Connections {
         target:panel.host
         function onActiveChanged() {
-            if (!panel.visible || panel.host.active) return
+            if (!panel.visible) return
+            if (panel.host.active) return panel.showMissed()
             panel.missed=""
             if (panel.prompt || garden.incoming) panel.close()
             else panel.reset()
@@ -728,6 +733,7 @@ C.Popup {
             panel.warning=ok ? "" : "Home couldn’t start or keep the call open. Try again."
             if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning
             panel.reset()
+            panel.showMissed()
             panel.refreshAudience()
         }
     }

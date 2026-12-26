@@ -56,6 +56,8 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 #### Two TVs on the same network
 
+If a saved TV calls during your visit, finish the current call first. When you return, Home shows a missed call without naming the caller. If the other TV is still ringing, choose **Answer** or **Decline**. Home never calls back automatically.
+
 On both TVs, choose **Apps → Visit family → On this network → Open TV calls**. This works even with saved TV connections turned off. You can also choose **On this network** after checking the connection. You don't need an introduction service, setup files or a phone.
 
 1. Choose **Host a visit** on one TV. On the other choose **Join a visit** and enter the seven digits within five minutes.
@@ -860,6 +862,8 @@ For voice in the Qt conversation, open the microphone control or press **Ctrl+Sh
 On Mac and Fedora, a reminder due just as you quit may arrive a couple of seconds later. Alerts in that same second share a notification. Reopening Home immediately can cancel that notification. Check Calendar for missed items.
 
 ## Calendar
+
+If you schedule a daily task for Sunday and choose **Weekdays**, Month takes you to Monday, even when that starts a new month. When the clocks go back, the paired phone apps let you choose **First** or **Second** for a time that occurs twice. The UTC offset helps tell them apart.
 
 Choose **Snooze 10 min** on a due item. Home counts from the moment it processes your request, even if your phone’s clock is off. Calendar shows the new time and the original scheduled time. In **Month**, the selection follows the new date if it changes. Renaming keeps the snooze. Changing the time replaces it. Check the series warning before editing future occurrences or cancelling a repeat. History shows when you acted and which occurrence it affected.
 

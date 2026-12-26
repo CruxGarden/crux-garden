@@ -1913,6 +1913,58 @@ async function pairPhone(page) {
   return { phone, token };
 }
 
+test('Month view follows the saved weekday after editing or creating a Sunday entry', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-month-edit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(10000);
+  await page.clock.setFixedTime(new Date(2094, 1, 1, 9));
+  // Home advances this Sunday into March when the user chooses Weekdays.
+  const at = new Date(2094, 1, 28, 9).getTime();
+  await home.navigate({
+    v: 1,
+    id: 'household-1',
+    op: 'household',
+    area: 'agenda',
+    value: { op: 'add', kind: 'task', title: 'Tea', at, repeat: 'daily' },
+  });
+  const click = (name) => page.getByRole('button', { name, exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const month = dialog.getByRole('group', { name: 'Month view' });
+  await page.goto(home.url);
+  await click('Calendar');
+  await click('Month');
+  await month.getByRole('button', { name: /February 28, 2094/ }).click();
+  await click('Edit Tea');
+  await dialog.locator('select[name="condition"]').selectOption('weekdays');
+  await click('Save changes');
+  await month.waitFor();
+  assert.equal(await month.getByRole('heading').innerText(), 'March 2094');
+  await dialog.getByRole('button', { name: 'Edit Tea' }).waitFor();
+  assert.match(await page.locator(':focus').getAttribute('aria-label'), /March 1, 2094/);
+
+  await click('Previous month');
+  await month.getByRole('button', { name: /February 28, 2094/ }).click();
+  await dialog.getByText('New reminder, task or event').click();
+  await dialog.getByLabel('Title').fill('Breakfast');
+  await dialog.getByLabel('When').fill('2094-02-28T08:00');
+  await dialog.locator('select[name="repeat"]').selectOption('daily');
+  await dialog.locator('select[name="condition"]').selectOption('weekdays');
+  await click('Save');
+  await dialog.getByLabel('Title').waitFor({ state: 'hidden' });
+  assert.equal(await month.getByRole('heading').innerText(), 'March 2094');
+  await dialog.getByRole('button', { name: 'Edit Breakfast' }).waitFor();
+  assert.match(await page.locator(':focus').getAttribute('aria-label'), /March 1, 2094/);
+});
+
 test('Month view preserves both occurrences of a repeated hour', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-repeat-month-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

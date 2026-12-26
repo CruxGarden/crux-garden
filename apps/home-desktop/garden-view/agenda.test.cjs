@@ -435,9 +435,10 @@ test('an uncertain save can be retried across edits, delivery and restart withou
   assert.deepEqual(saved, retry);
   assert.equal(writes(), 1);
   const [original] = saved.items;
+  assert.equal(saved.savedId, original.id);
   const ref = ({ id, occurrence, revision }) => ({ id, occurrence, revision });
   const renamed = await run({ op: 'edit', ...ref(original), title: 'Water roses' });
-  assert.deepEqual(await open()(draft), renamed);
+  assert.deepEqual(await open()(draft), { ...renamed, savedId: original.id });
   await assert.rejects(run({ ...draft, title: 'Another reminder' }), /already saved/);
   at(friday);
   const due = await open()(draft);

@@ -54,6 +54,10 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 
 ## Calendar on a personal phone
 
+**December 26 · Which day and which minute.** When a local minute occurs twice, the phone editors offer the two instants in chronological order with their UTC offsets. Preserve an existing delivery down to the millisecond when the same occurrence is chosen. Home still applies day conditions.
+
+For an add with a creation receipt, [Home](../../apps/home-desktop/garden-view/agenda.cjs) returns the live row ID as `savedId` to the submitting client. A retry follows that same row after an edit. A retired row has no destination. Keep the receipt and its fingerprint private. Month follows the returned row’s delivery on adds and edits. For a snooze, check both the row ID and original occurrence. No title matching, new database fields or changes to grants.
+
 **December 24 · [iOS recovery after a timeout](../../apps/home-ios/trial/PairedCalendar.swift).** A manual refresh or a Gyro review can replace an interrupted timer check. Keep the spent retry until a fresh authorized agenda or clearing the session. Clear details on a second timeout or refusal. The [simulator checks](../../apps/home-ios/tests/PendingAccessTests.swift) exercise foreground recovery.
 
 **December 24 · [Android recovery after a timeout](../../apps/home-android/trial/CalendarPanel.kt).** Carry the original timer deadline through a pending recovery read and a foreground Gyro review. If the review interrupts the retry, the replacement read keeps its spent retry budget. A second timeout clears private details. The [emulator check](../../apps/home-android/tests/CalendarFocusCheck.py) verifies the exact sequence with no writes or chimes.

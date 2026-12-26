@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Home MVP](#home-mvp-completion-plan).** A local TV call can finish without losing a missed call notice. Returning to Home keeps the highlighted game through a simultaneous player exit. All four Calendar clients follow the saved day. Paired phones now offer both occurrences of a repeated time.
+
 **December 26 · [Local TV calls](apps/home-desktop/README.md#two-tvs-on-the-same-network).** The remote can open a same-network visit straight from Visit family, with pairing off. Tested both directions on simulated TVs. Forget now tries to retire an interrupted room. Fixed installation feedback on short TVs, a silent Calendar takeover and stale appliance results across web and both phones. Across-home introductions still need an operator and real network testing.
 
 **December 25 · [Redial after a restart](docs/adr/0114-garden-visits.md).** Three simulated TVs recovered a saved group after an interrupted call launch. Also restored remote navigation when GOG loses Files, protected the next weekday reminder and cleared stale Evening controls on web. Physical TV and network testing remain open.
@@ -1299,7 +1301,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** Local TV visits are visible before enabling pairing. Short screens show the current installation check and how to leave. On silent reopen Home keeps trying to retire old reminder schedules. Web and both phone clients reject stale appliance confirmations.
+**Latest fixes.** During a local call, a second household can leave an anonymous missed call notice. Home shows it on return. If Steam or Heroic exits as someone presses Home, the next manual scan can restore the title by ID. Month follows weekday rules into the next month on all four clients, even on a retried save. Phone owners can choose the first or second occurrence of a repeated minute.
+
+**Earlier fixes.** Local TV visits are visible before enabling pairing. Short screens show the current installation check and how to leave. On silent reopen Home keeps trying to retire old reminder schedules. Web and both phone clients reject stale appliance confirmations.
 
 **Earlier fixes.** A TV can redial after interrupted cleanup. The GOG remote stays usable if Files goes away. A previous weekday reminder can no longer suppress the next occurrence on shutdown. Web Home drops inconsistent Evening retries and asks for a refresh.
 
@@ -2058,6 +2062,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Returning from a local call.** Exercised the [TV chooser](apps/home-desktop/garden-view/VisitLink.qml) with a simulated installed launcher and two muted browser clients. A saved TV ringing during the call leaves an anonymous hint when the viewer returns. Home discards an expired invitation and never dials back automatically. Physical remotes, actual media devices and calls between homes still need testing.
 
 **December 26 · Same network.** [On this network](apps/home-desktop/README.md#two-tvs-on-the-same-network) opens the existing two-TV chooser from Visit family or the connection result. No background discovery or account enrollment. Tested the remote paths in Qt and, separately, synthetic calls both ways in the packaged TV page. Forget after an interrupted relay launch removes local identity offline and attempts one final hang-up. The installed owner trial verified grant removal when the service is reachable. Validate on two real TVs next. Remote family pairing on separate residential networks remains a separate trial.
 

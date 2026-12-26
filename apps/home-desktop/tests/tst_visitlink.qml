@@ -322,6 +322,48 @@ Item {
             keyClick(Qt.Key_Back)
             verify(!!item(row.enabled ? "GardenCheck" : "GardenPair"))
         }
+        function test_savedRingWhileVisitingLocally_data() {
+            return ["missed", "late focus", "still ringing"].map(tag=>({tag}))
+        }
+        function test_savedRingWhileVisitingLocally(row) {
+            saved()
+            show()
+            pick("Local")
+            pick("OpenLocal")
+            compare(service.launches,1)
+            root.active=false
+            incoming()
+            wait(10)
+            compare(service.rings,0)
+            verify(!item("GardenAnswer"))
+            if (row.tag!=="still ringing") {
+                service.missed="saved"
+                saved({contactId:"", inviteId:""})
+                compare(service.missed,"saved")
+            }
+            if (row.tag!=="late focus") root.active=true
+            wait(10)
+            compare(service.rings,0)
+            service.finishCall(true)
+            root.active=true
+            if (row.tag==="still ringing") {
+                tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+                compare(service.rings,1)
+                keyClick(Qt.Key_Back)
+                compare(service.actions,[{action:"decline",id:family.id,inviteId:"once"}])
+            } else {
+                tryVerify(()=>item("Status").Accessible.name.includes("Missed a call from a saved TV"),500)
+                verify(!item("Status").Accessible.name.includes(family.name))
+                compare(service.rings,0)
+                compare(service.missed,"")
+                keyClick(Qt.Key_Back)
+                tryCompare(panel,"visible",false)
+                show()
+                verify(!item("Status").Accessible.name.includes("Missed"))
+                compare(service.actions,[])
+            }
+            compare(service.launches,1)
+        }
         function test_localVisitPermissionLost() {
             saved({enabled:false,contacts:[]})
             show()

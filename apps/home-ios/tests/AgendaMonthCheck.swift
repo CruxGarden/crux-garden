@@ -59,6 +59,13 @@ import Foundation
       condition: "always", missed: "latest", at: end, occurrence: end,
       revision: 0, timerSeconds: nil, due: false, repeat: "none")
     let agenda = HomeAgenda(items: [other, task], history: [])
+    let added = HomeAgenda(items: [other, task], history: [], savedId: "fern")
+    precondition(added.savedDelivery(["op": "add", "at": start]) == task.at)
+    precondition(agenda.savedDelivery(["op": "add", "at": start]) == nil)
+    precondition(agenda.savedDelivery(["op": "edit", "id": "fern", "occurrence": start]) == task.at)
+    precondition(agenda.savedDelivery(["op": "snooze", "id": "fern", "occurrence": start]) == nil)
+    precondition(agenda.savedDelivery(["op": "snooze", "id": "fern", "occurrence": task.occurrence]) == task.at)
+    precondition(agenda.savedDelivery(["op": "complete", "id": "fern"]) == nil)
     func link(_ state: String, _ occurrence: Int64, id: String = "fern") -> HomeAgenda.Item? {
       let event = HomeAgenda.Record(id: id, title: "Water plants", state: state,
         kind: "task", at: start, occurrence: occurrence)
@@ -156,6 +163,24 @@ import Foundation
     precondition(suggestions == [repeated, folded].map { Int64($0.timeIntervalSince1970 * 1000) })
     let snoozed = Int64(folded.timeIntervalSince1970 * 1000) + 17_123
     precondition(scheduleTimestamp(repeated, seed: snoozed, calendar: calendar) == snoozed)
+    let earlier = suggestions[0]
+    let later = suggestions[1]
+    precondition(repeatedMinutes(repeated, seed: snoozed, calendar: calendar) == [earlier, snoozed])
+    precondition(scheduleTimestamp(repeated, seed: snoozed, calendar: calendar, chosen: earlier) == earlier)
+    precondition(scheduleTimestamp(repeated, seed: snoozed, calendar: calendar, chosen: snoozed) == snoozed)
+    precondition(scheduleTimestamp(repeated, seed: earlier, calendar: calendar, chosen: later) == later)
+    precondition(repeatedTimeLabel(earlier, calendar: calendar) == "First · UTC-07:00")
+    precondition(repeatedTimeLabel(snoozed, calendar: calendar) == "Second · UTC-08:00")
+    precondition(repeatedTimeLabel(later + 3_600_000, calendar: calendar) == nil)
+    precondition(scheduleTimestamp(folded.addingTimeInterval(3600), seed: snoozed,
+                                   calendar: calendar, chosen: earlier) == later + 3_600_000)
+    // Lord Howe turns clocks back only thirty minutes.
+    var island = calendar
+    island.timeZone = TimeZone(identifier: "Australia/Lord_Howe")!
+    let second = ISO8601DateFormatter().date(from: "2024-04-06T15:15:00Z")!
+    let secondAt = Int64(second.timeIntervalSince1970 * 1000)
+    precondition(repeatedMinutes(second, seed: secondAt, calendar: island) == [secondAt - 1_800_000, secondAt])
+    precondition(repeatedTimeLabel(secondAt, calendar: island) == "Second · UTC+10:30")
     precondition(allowed(repeated, original: snoozed, fromMonth: true, now: folded.addingTimeInterval(60)))
     precondition(scheduleTimestamp(folded.addingTimeInterval(3600), seed: snoozed,
                                    calendar: calendar) == snoozed - 17_123 + 3_600_000)

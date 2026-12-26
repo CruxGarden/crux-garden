@@ -48,6 +48,17 @@ struct HomeAgenda: Decodable {
 
   let items: [Item]
   let history: [Record]
+  var savedId: String?
+
+  // Day rules can move a save across a month boundary. Only snoozes
+  // must still refer to the same occurrence.
+  func savedDelivery(_ request: [String: Any]) -> Int64? {
+    guard let op = request["op"] as? String, ["add", "edit", "snooze"].contains(op),
+      let id = op == "add" ? savedId : request["id"] as? String,
+      let row = items.first(where: { $0.id == id }) else { return nil }
+    if op == "snooze", request["occurrence"] as? Int64 != row.occurrence { return nil }
+    return row.at
+  }
 
   // The phone's clock can prompt a read. Only Home decides what is due.
   var dueItems: [Item] { items.filter(\.due) }
@@ -158,7 +169,8 @@ struct AgendaMonth {
 
 // The picker shows only local minutes. Reselecting 01:30 during the
 // repeated hour must not move a snooze or suggestion to the other 01:30.
-func scheduleTimestamp(_ date: Date, seed: Int64?, calendar: Calendar = .current) -> Int64 {
+func scheduleTimestamp(_ date: Date, seed: Int64?, calendar: Calendar = .current, chosen: Int64? = nil) -> Int64 {
+  if let chosen, repeatedMinutes(date, seed: seed, calendar: calendar).contains(chosen) { return chosen }
   if let seed {
     let previous = Date(timeIntervalSince1970: Double(seed) / 1000)
     let shown: Set<Calendar.Component> = [.era, .year, .month, .day, .hour, .minute]
@@ -167,6 +179,36 @@ func scheduleTimestamp(_ date: Date, seed: Int64?, calendar: Calendar = .current
     }
   }
   return Int64(date.timeIntervalSince1970 / 60) * 60_000
+}
+
+// The offset can change by less than one hour. Verify that the other
+// instant really displays the same local minute before offering it.
+func repeatedMinutes(_ date: Date, seed: Int64?, calendar: Calendar = .current) -> [Int64] {
+  let zone = calendar.timeZone
+  let minute = floor(date.timeIntervalSince1970 / 60) * 60
+  let offset = zone.secondsFromGMT(for: date)
+  for delta in [-86400.0, 86400.0] {
+    let otherOffset = zone.secondsFromGMT(for: date.addingTimeInterval(delta))
+    guard otherOffset != offset else { continue }
+    let other = minute + Double(offset - otherOffset)
+    guard zone.secondsFromGMT(for: Date(timeIntervalSince1970: other)) == otherOffset else { continue }
+    return [minute, other].sorted().map { time in
+      if let seed, seed / 60_000 == Int64(time / 60) { return seed }
+      return Int64(time) * 1000
+    }
+  }
+  return []
+}
+
+func repeatedTimeLabel(_ at: Int64, calendar: Calendar = .current) -> String? {
+  let date = Date(timeIntervalSince1970: Double(at) / 1000)
+  let choices = repeatedMinutes(date, seed: at, calendar: calendar)
+  guard !choices.isEmpty else { return nil }
+  let offset = calendar.timeZone.secondsFromGMT(for: date)
+  let order = choices.first == at ? "First" : "Second"
+  let suffix = offset == 0 ? "" : String(format: "%@%02d:%02d", offset < 0 ? "-" : "+",
+                                         abs(offset) / 3600, abs(offset) / 60 % 60)
+  return order + " · UTC" + suffix
 }
 
 // Unchanged edits and ordinary Agenda adds may keep a time in the past.

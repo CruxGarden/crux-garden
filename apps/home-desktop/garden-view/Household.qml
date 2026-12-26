@@ -597,19 +597,23 @@ C.Popup {
                             : "Timer started. Keep Home open for the alert."
                     panel.forgetTimer()
                 }
-                if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) {
+                // A save receipt belongs only to this request. Storing it in
+                // the list would replace identical rows on the next refresh.
+                const snapshot={items:result.items,due:result.due,history:result.history}
+                if (JSON.stringify(panel.agenda)!==JSON.stringify(snapshot)) {
                     // Replacing the rows destroys their focus item. Keep the TV
                     // remote on a safe control after completing the last task.
                     if (panel.dueOnly && panel.dueItems.length && !result.due.length) {
                         dueFilter.forceActiveFocus(Qt.TabFocusReason)
                         panel.reveal(dueFilter)
                     }
-                    panel.agenda=result
+                    panel.agenda=snapshot
                 }
-                // A late snooze can land in a different day or month. Follow
-                // only this occurrence in the saved Home reply.
-                if (snoozed && panel.month) {
-                    const saved=result.items.find(i=>i.id===snoozed.id && i.occurrence===snoozed.occurrence)
+                // Follow Home's saved date. Only snoozes keep the old occurrence.
+                const movedId=snoozed?.id || (op==="add" ? result.savedId : op==="edit" && panel.editing?.id)
+                if (movedId && panel.month) {
+                    const saved=result.items.find(i=>i.id===movedId &&
+                        (!snoozed || i.occurrence===snoozed.occurrence))
                     if (saved) panel.focusDate(saved.at)
                 }
                 if (op==="add" || op==="edit") { panel.endSchedule(); panel.notice="Saved to Calendar." }

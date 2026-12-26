@@ -695,9 +695,11 @@ C.Popup {
         // selection for the next manual scan, never the launch request.
         // An already running player can exit during the closing animation.
         if (games) {
-            const cancelling=status==="starting" && fromTitle
-            const launcher=cancelling ? client : runningClient
-            const gameId=cancelling ? titles[tvGames.currentIndex]?.id : runningGameId
+            // A player can also finish between highlighting Home and pressing
+            // OK. The running client is already gone, but the title is still here.
+            const leavingTitle=fromTitle && (status==="starting" || (exitFocused && status==="returned"))
+            const launcher=leavingTitle ? client : runningClient
+            const gameId=leavingTitle ? titles[tvGames.currentIndex]?.id : runningGameId
             if (launcher || pendingGameReturn?.client!==returnInstallClient)
                 pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
                     ? {client:launcher,id:gameId} : null

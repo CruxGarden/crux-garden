@@ -69,7 +69,8 @@ Item {
             connected:true,applied:1,failedIds:[],lights:[{id:"light.a",name:"Lamp",state:"off"}],
             thermostats:["Den","Hall"].map(name=>({name,id:"climate."+name,state:"heat",current:65,
                 target:68,min:55,max:85,unit:"°F",step:1,adjustable:true}))
-        }:["edit","add"].includes(data.op) && editError ? {error:editError}:{items:schedules,due,history:activity}))
+        }:["edit","add"].includes(data.op) && editError ? {error:editError}:{items:schedules,due,history:activity,
+            savedId:data.op==="add" ? schedules[0]?.id : undefined}))
         return true
     }
     Household { id:panel; host:root; session:root; allowTimerSounds:!root.muted && !root.silent }
@@ -434,6 +435,53 @@ Item {
             ready()
             for (const id of states) verify(!control("viewNext_"+id).visible)
             compare(root.changes,[])
+        }
+        function test_addFollowsHomeDate() {
+            const sunday=new Date(2032,1,29,9)
+            const monday=new Date(2032,2,1,9).getTime()
+            root.television=true
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("month")
+            ready()
+            panel.selectDate(sunday)
+            panel.startSchedule(null,sunday.getTime())
+            control("scheduleTitle").text="Tea"
+            control("scheduleTime").text="2032-02-29 09:00"
+            control("scheduleRepeat").index=1
+            control("scheduleDays").index=1
+            root.schedules=[{id:"tea",title:"Tea",kind:"reminder",at:monday,occurrence:monday,
+                             revision:0,due:false,repeat:"daily",condition:"weekdays",missed:"latest"}]
+            control("saveSchedule").click()
+            ready()
+            compare(root.changes[0].op,"add")
+            compare(panel.monthIndex,2)
+            tryCompare(control("calendarDay_1"),"activeFocus",true)
+            compare(control("agendaRows").itemAt(0).modelData.at,monday)
+        }
+        function test_editFollowsHomeDate() {
+            const at=new Date(2032,1,29,9).getTime()
+            const monday=new Date(2032,2,1,9).getTime()
+            const item={id:"tea",title:"Tea",kind:"task",occurrence:at,revision:0,
+                        at,due:false,repeat:"daily",condition:"always",missed:"latest"}
+            root.schedules=[item]
+            root.television=true
+            panel.present("calendar")
+            ready()
+            panel.showCalendar("month")
+            ready()
+            panel.selectDate(new Date(at))
+            control("editSchedule_tea").click()
+            control("scheduleDays").index=1
+            // Weekdays moves Sunday's task to Monday, in the next month.
+            root.schedules=[Object.assign({},item,{at:monday,occurrence:monday,
+                                                   revision:1,condition:"weekdays"})]
+            control("saveSchedule").click()
+            ready()
+            compare(root.changes[0].condition,"weekdays")
+            compare(panel.monthIndex,2)
+            tryCompare(control("calendarDay_1"),"activeFocus",true)
+            compare(control("agendaRows").itemAt(0).modelData.at,monday)
         }
         function test_snoozeFollowsHomeDate() {
             const occurrence=new Date(2032,1,29,23,56).getTime()

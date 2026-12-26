@@ -37,6 +37,7 @@ private struct ScheduleDraft {
   var kind = "reminder"
   var date: Date
   private let seed: Int64?
+  var chosenTime: Int64?
   var frequency = "none"
   var condition = "always"
   var missed = "latest"
@@ -85,7 +86,8 @@ private struct ScheduleDraft {
     return fields
   }
 
-  var delivery: Int64 { scheduleTimestamp(date, seed: seed) }
+  var choices: [Int64] { repeatedMinutes(date, seed: seed) }
+  var delivery: Int64 { scheduleTimestamp(date, seed: seed, chosen: chosenTime) }
 }
 
 // Only the paired Home owns schedules. A nil response indicates that this
@@ -234,13 +236,8 @@ struct PairedCalendar: View {
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {
           if let op = packet["op"] as? String, op == "add" || op == "timer" { dueOnly = false }
-          if timelineView == .month {
-            if screen == .schedule { selectedDay = draft.date }
-            if packet["op"] as? String == "snooze",
-              let id = packet["id"] as? String, let occurrence = packet["occurrence"] as? Int64,
-              let updated = response.items.first(where: { $0.id == id && $0.occurrence == occurrence }) {
-              selectedDay = Date(timeIntervalSince1970: Double(updated.at) / 1000)
-            }
+          if timelineView == .month, let at = response.savedDelivery(packet) {
+            selectedDay = Date(timeIntervalSince1970: Double(at) / 1000)
           }
           closeEditor()
         }
@@ -271,8 +268,9 @@ struct PairedCalendar: View {
   }
 
   private func timestamp(_ milliseconds: Int64) -> String {
-    Date(timeIntervalSince1970: Double(milliseconds) / 1000)
+    let shown = Date(timeIntervalSince1970: Double(milliseconds) / 1000)
       .formatted(date: .abbreviated, time: .shortened)
+    return shown + (repeatedTimeLabel(milliseconds).map { " · " + $0 } ?? "")
   }
 
   @ViewBuilder private var recovery: some View {
@@ -409,6 +407,13 @@ struct PairedCalendar: View {
                      items: [("Reminder", "reminder"), ("Task", "task"), ("Event", "event")])
     }
     DatePicker("When", selection: $draft.date)
+    let choices = draft.choices
+    if !choices.isEmpty {
+      Text("This time occurs twice when clocks go back.").font(.footnote)
+      PlasmaSegments(
+        style: style, selection: Binding(get: { draft.delivery }, set: { draft.chosenTime = $0 }),
+        items: choices.map { (repeatedTimeLabel($0) ?? timestamp($0), $0) })
+    }
     LabeledContent("Repeat") {
       Picker("Repeat", selection: $draft.frequency) {
         Text("Once").tag("none")

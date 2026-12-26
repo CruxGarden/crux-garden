@@ -135,7 +135,9 @@ test('native and browser use the same persisted owner agenda across restarts', a
   assert.deepEqual(await web('agenda', start), initial);
   assert.doesNotMatch(JSON.stringify(initial), /creation|fingerprint|1709000000000-1/);
   const [{ id, occurrence }] = initial.due;
-  assert.deepEqual(await web('agenda', list), initial);
+  const { savedId, ...snapshot } = initial;
+  assert.equal(savedId, id);
+  assert.deepEqual(await web('agenda', list), snapshot);
   assert.deepEqual(await native('agenda', { op: 'tick' }), {
     count: 1,
     reminders: [{ id, at: start.at, due: true }],
@@ -340,8 +342,10 @@ test('Calendar is a separate, persistent per-phone grant and cannot manage peers
   assert.deepEqual(await agenda(draft), result);
   assert.doesNotMatch(result.body, /creation|fingerprint|1709000000000-2/);
   assert.equal(result.status, 200);
-  assert.deepEqual(JSON.parse(result.body), await native('agenda', list));
-  const [{ id, occurrence }] = JSON.parse(result.body).due;
+  const { savedId, ...snapshot } = JSON.parse(result.body);
+  assert.deepEqual(snapshot, await native('agenda', list));
+  const [{ id, occurrence }] = snapshot.due;
+  assert.equal(savedId, id);
   assert.equal((await agenda({ op: 'complete', id })).status, 400);
   const complete = { op: 'complete', id, occurrence };
   const both = await Promise.all([agenda(complete), agenda(complete)]);

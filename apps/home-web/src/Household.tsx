@@ -510,10 +510,15 @@ export function Household({ token }: { token: string }) {
         }
         if (data.op !== 'tick') {
           setAgenda(result);
-          if (month && data.op === 'snooze') {
+          // Home applies day rules on save. Only snoozes retain the
+          // original occurrence when the date changes.
+          const movedId = data.op === 'add' ? result.savedId
+            : data.op === 'snooze' || data.op === 'edit' ? data.id : undefined;
+          if (month && movedId) {
             const saved = result.items.find(
               (item: Entry) =>
-                item.id === data.id && item.occurrence === data.occurrence,
+                item.id === movedId &&
+                (data.op !== 'snooze' || item.occurrence === data.occurrence),
             );
             if (saved) {
               focusMonth.current = true;
@@ -990,7 +995,6 @@ export function Household({ token }: { token: string }) {
                       }
                       lastAdd.current = add;
                       if (await run('agenda', draft)) {
-                        if (month) setDay(new Date(at));
                         if (dueOnly) setView('agenda');
                         edit(undefined);
                         delete form.dataset.creationId;

@@ -580,6 +580,11 @@ function createAgenda({ db, profile, now = Date.now }) {
     // A paired Files view only needs the number. Leave chimes to Home.
     if (input.op === 'dueCount')
       return { count: state.items.filter((item) => item.due).length };
+    // A day rule can move a new entry across a month boundary. Identify
+    // the live row even on a retry, without exposing its draft receipt.
+    const savedId = input.op === 'add' && input.creationId
+      ? state.items.find((row) => row.creation?.id === input.creationId)?.id
+      : undefined;
     const items = state.items
       .map(({ anchor, previous, deliveredThrough, edited, nonce, confirmedSeconds, creation, ...item }) => ({
         ...item,
@@ -587,6 +592,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       }))
       .sort((a, b) => a.at - b.at);
     return {
+      ...(savedId ? { savedId } : {}),
       items,
       due: items.filter((s) => s.due),
       history: state.history.map(({ nonce, confirmedSeconds, creation, ...item }) => item),

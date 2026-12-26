@@ -70,6 +70,12 @@ fun main() {
     // The renamed task's snooze crossed midnight. Another schedule has its old title.
     val task = AgendaDelivery("Water seedlings", end - 300_000, end + 300_000)
     val deliveries = mapOf("other" to AgendaDelivery("Water plants", end, end), "fern" to task)
+    check(deliveries.savedDelivery("add", "", null, "fern") == task.at)
+    check(deliveries.savedDelivery("add", "other", null, "") == null)
+    check(deliveries.savedDelivery("edit", "fern", start, "") == task.at)
+    check(deliveries.savedDelivery("snooze", "fern", start, "") == null)
+    check(deliveries.savedDelivery("snooze", "fern", task.occurrence, "") == task.at)
+    check(deliveries.savedDelivery("complete", "fern", task.occurrence, "") == null)
     for (state in listOf("completed", "dismissed", "skipped")) {
         check(deliveries.deliveryFor("fern", state, start) == task)
         check(deliveries.deliveryFor("fern", state, task.occurrence) == null)
@@ -115,6 +121,21 @@ fun main() {
     check(suggestions == listOf(folded - 3_600_000, folded))
     val snoozed = folded + 17_123
     check(scheduleInstant(repeated, snoozed, zone) == snoozed)
+    val earlier = folded - 3_600_000
+    check(scheduleChoices(repeated, snoozed, zone) == listOf(earlier, snoozed))
+    check(scheduleInstant(repeated, snoozed, zone, earlier) == earlier)
+    check(scheduleInstant(repeated, snoozed, zone, snoozed) == snoozed)
+    check(scheduleInstant(repeated, earlier, zone, folded) == folded)
+    check(repeatedTimeLabel(earlier, zone) == "First · UTC-07:00")
+    check(repeatedTimeLabel(snoozed, zone) == "Second · UTC-08:00")
+    check(repeatedTimeLabel(folded + 3_600_000, zone) == null)
+    check(scheduleInstant(repeated.plusHours(1), snoozed, zone, earlier) == folded + 3_600_000)
+    // Lord Howe turns clocks back only thirty minutes.
+    val island = ZoneId.of("Australia/Lord_Howe")
+    val second = Instant.parse("2024-04-06T15:15:00Z").toEpochMilli()
+    val islandTime = Instant.ofEpochMilli(second).atZone(island).toLocalDateTime()
+    check(scheduleChoices(islandTime, second, island) == listOf(second - 1_800_000, second))
+    check(repeatedTimeLabel(second, island) == "Second · UTC+10:30")
     check(scheduleInstant(repeated, start, zone) == folded - 3_600_000)
     check(scheduleInstant(repeated.plusHours(1), snoozed, zone) == folded + 3_600_000)
     // Changing just the date must not silently change 02:30 to 03:30.

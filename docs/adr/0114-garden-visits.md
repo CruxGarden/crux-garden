@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Returning from a local call.** The chooser stays open while the local call runs. Read a pending anonymous missed invitation only when Home is active, the call has finished and the chooser can display it. Focus and helper exit can arrive in either order. Live invitations take priority and focus Decline. A missed call grants no right to dial or answer. [Remote checks](../../apps/home-desktop/tests/tst_visitlink.qml) exercise both orders and the live ring.
+
 **December 26 · Local visits and interrupted rooms.** Expose the existing [local Host and Join route](../../apps/home-desktop/README.md#two-tvs-on-the-same-network) on the first screen and after a service check. Require a separate press to open the private chooser. Never select a saved group, enable introductions, start a call or change relay permission on that person's behalf. Back returns to the originating screen. The seven digits locate the other TV. Both people still compare eight digits before allowing media.
 
 When forgetting a saved contact or group after power loss, commit local removal first. If there is an interrupted room, send its idempotent hang-up once, sharing an in-flight request. Do not keep credentials for later retries. An offline removal still succeeds locally. Passes at an unreachable operator remain bounded by their expiry. The [installed check](../../tools/home-runtime/tv-installed.test.cjs) brings back just one TV with polling off and verifies both passes disappear.

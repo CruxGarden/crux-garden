@@ -41,6 +41,16 @@ internal class CalendarRetry<Packet : Any> private constructor(
 
 internal data class AgendaDelivery(val title: String, val occurrence: Long, val at: Long)
 
+// Day rules can change the occurrence on a save. Snoozes keep it.
+internal fun Map<String, AgendaDelivery>.savedDelivery(
+    op: String, id: String, occurrence: Long?, savedId: String
+): Long? = when (op) {
+    "add" -> get(savedId)?.at
+    "edit" -> get(id)?.at
+    "snooze" -> get(id)?.takeIf { it.occurrence == occurrence }?.at
+    else -> null
+}
+
 // A snooze keeps its original occurrence, even if the delivery crosses
 // midnight. Finished occurrences can only link to a later one from Home.
 internal fun Map<String, AgendaDelivery>.deliveryFor(id: String, state: String, occurrence: Long): AgendaDelivery? {
@@ -81,12 +91,26 @@ internal class AgendaMonth(
 // A date picker and a time picker can together name a minute that never
 // happened. Preserve the seed in a repeated hour, otherwise resolve only
 // after both choices are final. A gap needs a different time from the user.
-internal fun scheduleInstant(local: LocalDateTime, seed: Long, zone: ZoneId): Long? {
+internal fun scheduleChoices(local: LocalDateTime, seed: Long, zone: ZoneId): List<Long> {
     val minute = local.truncatedTo(ChronoUnit.MINUTES)
-    val initial = Instant.ofEpochMilli(seed).atZone(zone).toLocalDateTime()
-    if (minute == initial.truncatedTo(ChronoUnit.MINUTES)) return seed
-    val offset = zone.rules.getValidOffsets(minute).firstOrNull() ?: return null
-    return minute.toInstant(offset).toEpochMilli()
+    val initial = Instant.ofEpochMilli(seed).truncatedTo(ChronoUnit.MINUTES)
+    return zone.rules.getValidOffsets(minute).map {
+        val instant = minute.toInstant(it)
+        if (instant == initial) seed else instant.toEpochMilli()
+    }
+}
+
+internal fun scheduleInstant(local: LocalDateTime, seed: Long, zone: ZoneId, chosen: Long? = null): Long? {
+    val choices = scheduleChoices(local, seed, zone)
+    return chosen?.takeIf { it in choices } ?: seed.takeIf { it in choices } ?: choices.firstOrNull()
+}
+
+internal fun repeatedTimeLabel(at: Long, zone: ZoneId): String? {
+    val instant = Instant.ofEpochMilli(at).atZone(zone)
+    val offsets = zone.rules.getValidOffsets(instant.toLocalDateTime())
+    if (offsets.size != 2) return null
+    val order = if (instant.offset == offsets.first()) "First" else "Second"
+    return "$order · UTC" + instant.offset.id.removeSuffix("Z")
 }
 
 // Unchanged edits keep Home's exact delivery time, including a snooze.
