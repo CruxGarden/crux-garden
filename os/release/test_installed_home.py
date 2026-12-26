@@ -2,13 +2,16 @@
 import contextlib
 from pathlib import Path
 import runpy
+import socket
 import tempfile
+from threading import Thread
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 
 class InstalledHome(unittest.TestCase):
-    def exercise(self, failure=None, welcome=False):
+    def exercise(self, failure=None, welcome=False, serial=None):
         here = Path(__file__).resolve().parent
         check = runpy.run_path(str(here / "test-installed-home"))["check"]
         stock = (here.parent / "poc/home.ks").read_bytes()
@@ -22,9 +25,11 @@ class InstalledHome(unittest.TestCase):
                 proc = Mock()
                 proc.poll.return_value = None
                 proc.wait.return_value = 0
-                yield proc, None
+                yield proc, serial if phase == "interactive" else None
 
             def verify(phase, *_):
+                if serial and phase in ("installer", "selection", "partition", "install"):
+                    raise AssertionError("ARM installer menu is on the serial console")
                 if phase == failure:
                     raise RuntimeError(phase)
 
@@ -34,7 +39,7 @@ class InstalledHome(unittest.TestCase):
             keys = Mock()
             with patch.dict(check.__globals__, dict(
                 vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
-                time=Mock(), iso="test.iso", stock=stock, press=keys, screen_text=text
+                time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys, screen_text=text
             )):
                 check()
             self.assertEqual([phase for phase, _ in calls], ["interactive", "first", "second"])
@@ -45,6 +50,82 @@ class InstalledHome(unittest.TestCase):
 
             disk_keys = [event.args[0] for event in keys.call_args_list if event.args[0] in ("esc", "f12")]
             self.assertEqual(disk_keys, (["esc"] if welcome else []) + ["f12", "esc"] * 2)
+
+    def test_arm_serial_install_still_requires_both_graphical_boot_checks(self):
+        prompts = [
+            (b"UEFI\nprivate fixture\n3) [!] Installation \x1b[1mDestination", b"3\r"),
+            (b"1 disk selected; 64 GiB capacity; 64 GiB free", b"c\r"),
+            (b"3) [ ] Use Free Space", b"3\rc\r"),
+            (b"1) [ ] Standard Partition", b"1\rc\r"),
+            (b"Automatic partitioning selected", b"b\r"),
+            (b"Installation complete\nPress ENTER to quit:", b"\r"),
+        ]
+        for failure in (None, "first", "second"):
+            with self.subTest(failure=failure), contextlib.ExitStack() as stack:
+                reader, writer = [stack.enter_context(s) for s in socket.socketpair()]
+                writer.settimeout(3)
+                received = []
+
+                def guest():
+                    with writer:
+                        for text, expected in prompts:
+                            writer.sendall(text)
+                            data = bytearray()
+                            while len(data) < len(expected):
+                                chunk = writer.recv(len(expected) - len(data))
+                                if not chunk:
+                                    return
+                                data.extend(chunk)
+                            received.append(bytes(data))
+
+                thread = Thread(target=guest)
+                thread.start()
+                with patch("builtins.print") as output:
+                    try:
+                        if failure:
+                            with self.assertRaisesRegex(RuntimeError, failure):
+                                self.exercise(failure, serial=reader)
+                        else:
+                            self.exercise(welcome=True, serial=reader)
+                    finally:
+                        reader.close()
+                        thread.join(4)
+                self.assertFalse(thread.is_alive())
+                self.assertNotIn("private fixture", str(output.call_args_list))
+                self.assertEqual(received, [keys for _, keys in prompts])
+
+    def test_arm_installer_stops_at_unexpected_disk(self):
+        install = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["serial_install"]
+        guest = Mock()
+        guest.recv.side_effect = [b"Installation Dest", b"ination", b"2 disks selected; 64 GiB free", b""]
+        with patch.dict(install.__globals__, {"time": Mock(monotonic=time.monotonic)}), \
+                self.assertRaisesRegex(RuntimeError, "blank disk"):
+            install(guest)
+        guest.sendall.assert_called_once_with(b"3\r")
+
+    def test_serial_device_is_private_to_arm_installer(self):
+        start = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["vm"]
+        with tempfile.TemporaryDirectory() as scratch, contextlib.chdir(scratch):
+            for cpu, phase in (("aarch64", "interactive"), ("aarch64", "first"), ("x86_64", "interactive")):
+                with self.subTest(cpu=cpu, phase=phase), socket.socket(socket.AF_UNIX) as guest:
+                    interactive = cpu == "aarch64" and phase == "interactive"
+
+                    def launch(args):
+                        device = args[args.index("-serial") + 1]
+                        if interactive:
+                            self.assertEqual(device, "unix:installer.sock")
+                            guest.connect(device.removeprefix("unix:"))
+                            guest.sendall(b"test")
+                        else:
+                            self.assertEqual(device, "file:" + str(Path(scratch, phase + ".log")))
+                        return Mock()
+
+                    with patch.dict(start.__wrapped__.__globals__, {"cpu": cpu, "base": [], "evidence": Path(scratch)}), \
+                            patch("subprocess.Popen", side_effect=launch), start(phase, []) as (_, stream):
+                        if interactive:
+                            self.assertEqual(stream.recv(4), b"test")
+                        else:
+                            self.assertIsNone(stream)
 
     def test_inactive_display_reports_only_serial_milestones(self):
         wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Boot a candidate in UEFI QEMU on a disposable Ubuntu runner, without networking."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -51,18 +51,30 @@ def vm(phase, extra):
     # Hosted runners can recreate /dev/kvm after the previous VM exits.
     if "kvm" in base:
         run("sudo", "-n", "setfacl", "-m", f"u:{os.getuid()}:rw", "/dev/kvm")
-    process = sp.Popen([*base, "-qmp", "unix:monitor,server=on,wait=off",
-                        "-serial", "file:" + str(log), *extra])
-    try:
-        yield process, log
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(15)
-            except sp.TimeoutExpired:
-                process.kill()
-                process.wait()
+    with ExitStack() as resources:
+        # The Fedora ARM installer uses the virt machine's UART. Listen
+        # before launching QEMU, inside this runner's private scratch dir.
+        listener = None
+        serial = "file:" + str(log)
+        if cpu == "aarch64" and phase == "interactive":
+            listener = resources.enter_context(socket.socket(socket.AF_UNIX))
+            listener.bind("installer.sock")
+            listener.listen(1)
+            listener.settimeout(30)
+            serial = "unix:installer.sock"
+        process = sp.Popen([*base, "-qmp", "unix:monitor,server=on,wait=off",
+                            "-serial", serial, *extra])
+        try:
+            console = resources.enter_context(listener.accept()[0]) if listener else None
+            yield process, console
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(15)
+                except sp.TimeoutExpired:
+                    process.kill()
+                    process.wait()
 
 
 def screen_text(phase):
@@ -107,6 +119,39 @@ def virtual_cpu(cpu, kvm):
     return "cortex-a72" if cpu == "aarch64" else "max"
 
 
+def serial_install(console):
+    """Follow the ARM text menus on the same isolated blank disk."""
+    # Consume only new output at each step. Retain enough for a split prompt
+    # and strip terminal formatting. Never log raw guest console contents.
+    def choose(step, pattern, keys, timeout=180):
+        deadline = time.monotonic() + timeout
+        tail = b""
+        while time.monotonic() < deadline:
+            console.settimeout(max(0.1, deadline - time.monotonic()))
+            try:
+                chunk = console.recv(65536)
+            except TimeoutError:
+                break
+            if not chunk:
+                break
+            tail = (tail + chunk)[-131072:]
+            text = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", tail)
+            if re.search(pattern, text, re.I):
+                print("ARM installer reached", step, flush=True)
+                for key in keys:
+                    time.sleep(1)
+                    console.sendall(key + b"\r")
+                return
+        raise RuntimeError("ARM installer did not reach " + step)
+
+    choose("destination", rb"Installation\s+Destination", [b"3"], 900)
+    choose("blank disk", rb"\b1 disk selected[\s\S]{0,100}\b64 GiB free", [b"c"])
+    choose("use free space", rb"Use\s+Free\s+Space", [b"3", b"c"])
+    choose("standard partition", rb"Standard\s+Partition", [b"1", b"c"])
+    choose("storage confirmed", rb"Automatic\s+partitioning", [b"b"])
+    choose("ready to reboot", rb"Press\s+ENTER\s+to\s+(quit|reboot)", [b""], 1800)
+
+
 def check():
     # Only expose the disposable, blank test disk and the read-only installer.
     run("bsdtar", "-xf", iso, "home.ks")
@@ -116,15 +161,18 @@ def check():
     disc = ["-device", "virtio-scsi-pci,id=scsi",
             "-drive", f"file={iso},if=none,id=media,format=raw,readonly=on",
             "-device", "scsi-cd,drive=media,bootindex=1"]
-    with vm("interactive", disc) as (process, _):
-        wait_for_screen("installer", process, r"Installation Destination|User creation", 900)
-        press("3", "ret")
-        wait_for_screen("selection", process, r"disk selected|64 GiB free", 120)
-        press("c", "ret", "3", "ret", "c", "ret", "1", "ret", "c", "ret")
-        wait_for_screen("partition", process, r"Automatic\s+partit|begin installation|No user will be created", 60)
-        press("b", "ret")
-        wait_for_screen("install", process, r"Installation.*complete|Press ENTER|ENTER to (quit|reboot)|Installation.*finished", 750)
-        press("ret")
+    with vm("interactive", disc) as (process, console):
+        if console is not None:
+            serial_install(console)
+        else:
+            wait_for_screen("installer", process, r"Installation Destination|User creation", 900)
+            press("3", "ret")
+            wait_for_screen("selection", process, r"disk selected|64 GiB free", 120)
+            press("c", "ret", "3", "ret", "c", "ret", "1", "ret", "c", "ret")
+            wait_for_screen("partition", process, r"Automatic\s+partit|begin installation|No user will be created", 60)
+            press("b", "ret")
+            wait_for_screen("install", process, r"Installation.*complete|Press ENTER|ENTER to (quit|reboot)|Installation.*finished", 750)
+            press("ret")
         if process.wait(timeout=180) != 0:
             raise RuntimeError("Installer did not exit cleanly")
     # Each boot starts a new QEMU process without the ISO. Verify a live input
