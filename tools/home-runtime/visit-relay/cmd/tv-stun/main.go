@@ -3,6 +3,8 @@
 package main
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -85,13 +87,34 @@ func binding(raw []byte, from netip.AddrPort) []byte {
 	return reply.Raw
 }
 
-func serve(conn *net.UDPConn) error {
+// The supervised TV pilot accepts the same exact peers as its HTTPS
+// listener. Never put household addresses in the process argument list.
+func pilotPeers(line []byte) (map[netip.Addr]bool, error) {
+	var addresses []netip.Addr
+	invalid := errors.New("invalid household list")
+	if len(line) > 4096 || json.Unmarshal(line, &addresses) != nil || len(addresses) == 0 || len(addresses) > 32 {
+		return nil, invalid
+	}
+	peers := make(map[netip.Addr]bool)
+	for _, a := range addresses {
+		if !unicast(a) || peers[a] {
+			return nil, invalid
+		}
+		peers[a] = true
+	}
+	return peers, nil
+}
+
+func serve(conn *net.UDPConn, peers map[netip.Addr]bool) error {
 	var limits budget
 	var packet [maxPacket + 1]byte
 	for {
 		n, from, err := conn.ReadFromUDPAddrPort(packet[:])
 		if err != nil {
 			return err
+		}
+		if peers != nil && !peers[from.Addr()] {
+			continue
 		}
 		if n > maxPacket || !stun.IsMessage(packet[:n]) || !limits.allow(from.Addr(), time.Now()) {
 			continue
@@ -104,7 +127,21 @@ func serve(conn *net.UDPConn) error {
 
 func main() {
 	listen := flag.String("listen", "", "explicit UDP IP:port for address lookup")
+	supervised := flag.Bool("pilot", false, "restrict lookup to the supervisor's household list on stdin")
 	flag.Parse()
+	var peers map[netip.Addr]bool
+	if *supervised {
+		reader := bufio.NewReader(os.Stdin)
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			os.Exit(2)
+		}
+		peers, err = pilotPeers(line)
+		if err != nil {
+			os.Exit(2)
+		}
+		go func() { _, _ = reader.ReadByte(); os.Exit(0) }()
+	}
 	addr, err := parseListen(*listen)
 	if err != nil || flag.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "Set -listen to one interface IP and port, for example 127.0.0.1:3478.")
@@ -115,7 +152,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Could not start TV address lookup.")
 		os.Exit(1)
 	}
-	if serve(conn) != nil {
+	if *supervised {
+		fmt.Println("ready")
+	}
+	if serve(conn, peers) != nil {
 		fmt.Fprintln(os.Stderr, "TV address lookup stopped.")
 		os.Exit(1)
 	}

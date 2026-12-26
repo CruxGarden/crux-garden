@@ -336,7 +336,11 @@ func start(address, path string) (*relay, *turn.Server, error) {
 func main() {
 	addr := flag.String("listen", "127.0.0.1:8775", "loopback TCP address")
 	dir := flag.String("grants", "", "private grant directory")
+	supervised := flag.Bool("supervised", false, "stop when the supervisor pipe closes")
 	flag.Parse()
+	if *supervised {
+		go func() { var b [1]byte; _, _ = os.Stdin.Read(b[:]); os.Exit(0) }()
+	}
 	r, _, err := start(*addr, *dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Cannot start family relay. Check the loopback port and private grant directory.")

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Private TV service](#peer-to-peer-garden-connections).** One operator command now runs introductions, address lookup and optional relay. Two local Home services paired and called back over TLS after restart. Two installed TVs on different household networks still need an approved trial.
+
 **December 26 · [Calling back](#peer-to-peer-garden-connections).** Both Fedora targets passed direct and approved relay simulations. The recipient now places the return call in the two-TV test after both menus restart. Keep the release gate on two installed TVs across independent networks.
 
 **December 26 · [TV setup and group recovery](#peer-to-peer-garden-connections).** An operator can prepare and check a private trial without hand-editing key files. The TV can pair straight from a successful check. In a direct browser group, guests can plan a replacement organizer and regroup after an outage. Still requires new approvals. Keep release status separate from local trial results.
@@ -2104,6 +2106,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Run the trial](os/poc/visit/README.md#one-operator-command).** The operator can serve the existing TV endpoints without configuring two additional proxies. The same approved households apply to the three services. Direct calling remains the default. The [packaged owner tests](tools/home-runtime/tv-pilot.test.cjs) use TLS on loopback. They verify a saved relationship across service and client restarts, a return invitation with a new relay decision and removal of temporary grants. Pending authorization for a restricted host, trusted certificate, DNS, admitted households and two installed TVs.
 
 **December 26 · Return calls.** [Two remotes](os/poc/visit/remote-fixture.cjs) check that the saved contact survives a restart, the relay approval expires and the original recipient can ring the original caller directly. The [separate networks test](os/poc/visit/routed_pair.py) drops traffic in a router for the refusal and relay cases. Linux verification is pending. A public service and a two-household hardware trial are still outstanding.
 

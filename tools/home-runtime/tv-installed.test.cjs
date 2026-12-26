@@ -6,12 +6,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
-const { spawn, execFileSync } = require('node:child_process');
-const { createInterface } = require('node:readline');
+const { execFileSync } = require('node:child_process');
+const ownerFixture = require('./tv-owners.fixture.cjs');
 const { once } = require('node:events');
 const https = require('node:https');
 const http = require('node:http');
-const { randomBytes } = require('node:crypto');
 const { configureTvConnect } = require('./tv-connect-server.cjs');
 
 test(
@@ -144,108 +143,12 @@ test(
       proxy.listen(0, '127.0.0.1');
       await once(proxy, 'listening');
     }
-    const preload = join(root, 'local-only.cjs');
-    fs.writeFileSync(
-      preload,
-      `
- const https=require('node:https'), original=https.request;
- https.request=(url,options,receive)=>{
-  if (url!=='https://connect.crux.garden/v1/tv') throw Error('Unexpected TV service');
-  return original('https://127.0.0.1:'+process.env.TEST_PORT+'/v1/tv',
-  {...options,servername:'tv.test',rejectUnauthorized:true},receive);
- };
- `,
+    const owner = ownerFixture(
+      root,
+      cert,
+      owners,
+      (name) => proxies.get(name).address().port,
     );
-    function owner(name) {
-      const home = join(root, name);
-      const directory = join(
-        home,
-        '.local',
-        'share',
-        'Crux Garden Home',
-        'Home-v1',
-      );
-      fs.mkdirSync(directory, { recursive: true });
-      const child = spawn(
-        process.execPath,
-        [
-          '--jitless',
-          '--require',
-          preload,
-          join(process.env.HOME_RUNTIME, 'home.cjs'),
-          directory,
-          'off',
-          'home',
-          'device:',
-        ],
-        {
-          env: {
-            HOME: home,
-            TEST_PORT: String(proxies.get(name).address().port),
-            PATH: process.env.PATH,
-            CRUX_OS_SESSION: '1',
-            NODE_EXTRA_CA_CERTS: cert,
-          },
-          stdio: ['pipe', 'pipe', 'ignore'],
-        },
-      );
-      owners.add(child);
-      const input = createInterface({ input: child.stdout })[
-        Symbol.asyncIterator
-      ]();
-      let attempt;
-      async function read(state, onIncoming) {
-        for (;;) {
-          const { value, done } = await input.next();
-          assert.ok(!done, 'owner stopped before ' + state);
-          const packet = JSON.parse(value);
-          if (state === 'ready' && packet.web && packet.profile) return;
-          const data = packet.tvGardens;
-          if (!data) continue;
-          if (state === 'launch' && data.launch) {
-            assert.equal(data.launch.attempt, attempt);
-            assert.ok(data.launch.until > Date.now());
-            return data.launch;
-          }
-          assert.ok(data.view, 'unexpected helper launch');
-          assert.doesNotMatch(
-            JSON.stringify(data.view),
-            /signingKey|credential|ticket|token|peerKey/,
-          );
-          if (data.view.state === 'error') assert.fail(data.view.message);
-          if (data.view.state === 'incoming') onIncoming?.(data.view);
-          if (data.view.state === state) return data.view;
-        }
-      }
-      function act(action, fields = {}) {
-        if (/^(call|answer|approve-)/.test(action))
-          attempt = randomBytes(16).toString('hex');
-        child.stdin.write(
-          JSON.stringify({ tvGardens: { action, attempt, ...fields } }) + '\n',
-        );
-      }
-      return {
-        act,
-        read,
-        async start() {
-          await read('ready');
-          act('init');
-          return read('idle');
-        },
-        async powerLoss() {
-          const exit = once(child, 'exit');
-          assert.ok(child.kill('SIGKILL'));
-          await exit;
-          owners.delete(child);
-        },
-        async close() {
-          const exit = once(child, 'exit');
-          child.stdin.end();
-          assert.equal((await exit)[0], 0);
-          owners.delete(child);
-        },
-      };
-    }
     let a = owner('a'),
       first = owner('b');
     for (const tv of [a, first]) {

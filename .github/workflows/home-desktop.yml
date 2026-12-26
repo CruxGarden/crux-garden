@@ -68,7 +68,9 @@ jobs:
           go version
           go list -mod=readonly -deps . > /dev/null
           go mod verify
-          go test -mod=readonly ./cmd/tv-stun
+          go test -mod=readonly ./cmd/tv-stun ./cmd/family-relay
+          go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun
+          go build -mod=readonly -o "$RUNNER_TEMP/family-relay" ./cmd/family-relay
       - run: |
           python3 -B -m unittest discover -s apps/home-desktop
           python3 -B -m unittest discover -s experiments/home-audit
@@ -94,7 +96,7 @@ jobs:
           node --jitless --test apps/home-desktop/garden-view/visit-transport.test.cjs
           node --test tools/home-runtime/browser.test.cjs
           node --test tools/home-runtime/household-access.test.cjs
-          node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs
+          TV_PILOT_BIN="$RUNNER_TEMP" node --test tools/home-runtime/tv-connect-server.test.cjs tools/home-runtime/tv-gardens.test.cjs tools/home-runtime/tv-installed.test.cjs tools/home-runtime/tv-pilot.test.cjs
           node --test tools/home-runtime/visit-lan.test.cjs
           node --test tools/home-runtime/peer-probe.test.cjs tools/home-runtime/peer-group-mesh.test.cjs tools/home-runtime/peer-call.test.cjs tools/home-runtime/peer-files.test.cjs tools/home-runtime/peer-recovery.test.cjs
           node --test --test-name-pattern "a fresh visit checks" tools/home-runtime/peer-disk.test.cjs

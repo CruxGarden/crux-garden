@@ -47,7 +47,7 @@ func TestLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); _ = serve(server) }()
+	go func() { defer close(stopped); _ = serve(server, nil) }()
 	defer func() { server.Close(); <-stopped }()
 	client, err := net.DialUDP("udp4", nil, server.LocalAddr().(*net.UDPAddr))
 	if err != nil {
@@ -125,5 +125,17 @@ func TestLimits(t *testing.T) {
 	}
 	if b.allow(ip.Next(), now) {
 		t.Fatal("ipv6 prefix limit")
+	}
+}
+
+func TestPilotRequiresHouseholds(t *testing.T) {
+	for _, line := range []string{"", "[]", "null", `["0.0.0.0"]`, `["127.0.0.1","127.0.0.1"]`, `["::"]`, `["192.0.2.1/24"]`, `["::ffff:192.0.2.1"]`} {
+		if _, err := pilotPeers([]byte(line)); err == nil {
+			t.Fatal("invalid policy accepted")
+		}
+	}
+	peers, err := pilotPeers([]byte(`["192.0.2.1","2001:db8::2"]`))
+	if err != nil || !peers[netip.MustParseAddr("192.0.2.1")] || !peers[netip.MustParseAddr("2001:db8::2")] || peers[netip.MustParseAddr("192.0.2.2")] {
+		t.Fatal("wrong household policy")
 	}
 }

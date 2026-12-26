@@ -10,6 +10,45 @@ Use the [remote walkthrough](../../../apps/home-desktop/README.md#pair-with-the-
 
 Use one server for the trial. The clients expect HTTPS on `connect.crux.garden`, address lookup on UDP 3478 and optional TURN over TLS on TCP 5349 at that name. A private test network can resolve the name locally with an appropriate trusted certificate. Never disable certificate checks. Keep the Home API private.
 
+#### One operator command
+
+Use the [pilot launcher](../../../tools/home-runtime/tv-pilot.cjs) on a dedicated unprivileged account with Node 22 and Go. Family members only use the remote. This launcher keeps the same saved contacts as the proxy setup below. Use one setup at a time.
+
+1. Start in the repository root. Choose an absolute private directory owned by that account (0700) outside any web root. In it, save an `addresses` file with one approved household IP per line. Use the addresses the server will actually see. This trial accepts 1–32 exact addresses. Replace the example paths. Keep the interface set to loopback for local testing.
+2. Prepare the directory **once**. Keep the existing directory if switching from a proxy. Preserve `tv.key` and `pilot.json` across restarts.
+
+   ```sh
+   umask 077
+   pilot=/private/path/family
+   node tools/home-runtime/tv-connect-server.cjs --prepare-pilot "$pilot" < /private/path/addresses
+   (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$pilot/tv-stun" ./cmd/tv-stun)
+   chmod 700 "$pilot/tv-stun"
+   ```
+
+3. Install the trusted certificate chain for `connect.crux.garden` as `fullchain.pem` and the matching key as `private.key` in the pilot directory. Both must be regular private files owned by the service account (0600). Keep keys out of source control. Restart after replacing either file or changing the household list.
+4. Check the files offline. The check validates the name, certificate dates and key match. It cannot verify trust on a different TV or prove reachability. Start the trial only with operator approval.
+
+   ```sh
+   launcher=tools/home-runtime/tv-pilot.cjs
+   interface=127.0.0.1
+   node "$launcher" --check "$pilot" "$interface"
+   node "$launcher" --start "$pilot" "$interface"
+   ```
+
+5. For an approved two-network trial, the operator must select a specific reachable interface and arrange DNS and source-preserving TCP forwarding from 443 to 8443. Restrict access to the approved households. Allow UDP 3478 for address lookup. A proxy that replaces the source IP will break admission. The launcher ignores forwarded identity headers. Keep the Home API private.
+6. The relay is off by default. To offer it, stop the process and build the additional helper. Allow TCP 5349 for approved households. Both TVs still choose whether to use it for each call.
+
+   ```sh
+   (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$pilot/family-relay" ./cmd/family-relay)
+   chmod 700 "$pilot/family-relay"
+   node "$launcher" --check "$pilot" "$interface" --relay
+   node "$launcher" --start "$pilot" "$interface" --relay
+   ```
+
+Stop with Ctrl+C. A failed helper stops the trial. This setup uses one household list for HTTPS, address lookup and the encrypted relay. Follow the [two-TV checks](#check-two-tvs) before inviting families. The [operator test](../../../tools/home-runtime/tv-pilot.test.cjs) uses disposable TLS credentials and two packaged Home services on loopback.
+
+#### Existing proxy setup
+
 1. Build the address service and optional relay from [visit-relay](../../../tools/home-runtime/visit-relay). Use `go build -mod=readonly -o tv-stun ./cmd/tv-stun` and `go build -mod=readonly -o family-relay ./cmd/family-relay`. Give tv-stun a single intended interface with `./tv-stun -listen 127.0.0.1:3478` for loopback. Choose the trial interface for two networks.
 2. Use an unprivileged service account. In a private directory owned by that account (mode 0700), save the approved public addresses as seen by the HTTPS proxy in a private file named `addresses`. Use one exact IPv4 or IPv6 address per line, 1–32 distinct addresses. The directory must be outside any web root. Replace `/private/path` below with its absolute path. Run from the repository root.
 
@@ -34,7 +73,7 @@ Temporary groups reuse the same permitted networks, request limits and two endpo
 
 To check three bundled owners in isolation, export `HOME_RUNTIME` pointing at the directory containing the built `home.cjs` and run [the TLS test](../../../tools/home-runtime/tv-installed.test.cjs) with `node --test tools/home-runtime/tv-installed.test.cjs` and OpenSSL on PATH. It pairs, saves a group, restarts a TV and answers a new group ring over loopback. Test actual media separately.
 
-Apply separate network restrictions to UDP address lookup and TLS relay traffic. The HTTP address list covers neither. The optional relay still requires credentials. The broker budgets eight concurrent peer allocations per process. A pair reserves two, a three-TV mesh six. The rolling hourly limit is 16 calls, with four per saved pair or saved group and four for all temporary groups combined. A relay group fails closed when full. Direct codes remain available.
+When using an external proxy, apply separate network restrictions to UDP address lookup and TLS relay traffic. That proxy’s HTTP address list covers neither. The optional relay still requires credentials. The broker budgets eight concurrent peer allocations per process. A pair reserves two, a three-TV mesh six. The rolling hourly limit is 16 calls, with four per saved pair or saved group and four for all temporary groups combined. A relay group fails closed when full. Direct codes remain available.
 
 All three TVs must pick up their separate passes within five minutes of final approval. Incomplete groups lose all passes at timeout. After pickup, closing the introduction channel discards the roster. Any TV ending the visit revokes all three passes. A four-hour deadline covers a lost hangup. See the [broker tests](../../../tools/home-runtime/tv-connect-server.test.cjs) for timeout, capacity and cancellation.
 

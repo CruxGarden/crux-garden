@@ -1,9 +1,10 @@
-// One household-operated broker behind trusted HTTPS. Expose only the two
+// One household-operated broker with native TLS or a trusted HTTPS proxy. Expose only the two
 // POST paths. Never forward caller-supplied headers or log request bodies.
 // The persistent key authenticates opaque TV tickets. All rendezvous state
 // is volatile, independent of Home accounts, contacts, files and devices.
 'use strict';
 const http = require('node:http');
+const https = require('node:https');
 const { isIP, SocketAddress } = require('node:net');
 const {
   randomBytes,
@@ -146,7 +147,7 @@ function pilotAdmission(config, key) {
   const approved = new Set(addresses.map(pilotAddress));
   check(!approved.has(undefined) && approved.size === addresses.length);
   const expected = Buffer.from(proxyKey);
-  return (headers) => {
+  function proxy(headers) {
     const supplied = headers['x-crux-tv-proxy'];
     check(
       validId(supplied) &&
@@ -154,7 +155,8 @@ function pilotAdmission(config, key) {
         approved.has(pilotAddress(headers['x-crux-tv-ip'])),
       403,
     );
-  };
+  }
+  return { proxy, allows: (address) => approved.has(pilotAddress(address)) };
 }
 
 function relayWriter({ grants, address }) {
@@ -225,6 +227,10 @@ function relayWriter({ grants, address }) {
 }
 
 function tvConnectServer({ key, relay, pilot, now = Date.now }) {
+  return broker({ key, relay, pilot, now });
+}
+
+function broker({ key, relay, pilot, now = Date.now }, credentials) {
   const tickets = ticketCodec(key);
   // Isolated, programmatic loopback fixtures may omit the proxy. The CLI
   // requires a private, non-empty pilot file before opening its listener.
@@ -596,8 +602,9 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
     return result;
   }
 
-  const server = http.createServer(
+  const server = (credentials ? https : http).createServer(
     {
+      ...credentials,
       requestTimeout: 10000,
       headersTimeout: 5000,
       connectionsCheckingInterval: 1000,
@@ -605,13 +612,21 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
     async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       try {
-        admit?.(req.headers);
+        if (credentials) {
+          // No forwarded address or shared proxy secret is accepted here.
+          check(
+            req.socket.encrypted && admit.allows(req.socket.remoteAddress),
+            403,
+          );
+        } else {
+          check(req.socket.remoteAddress === '127.0.0.1', 403);
+          admit?.proxy(req.headers);
+        }
         const time = now();
         request(time);
         sweep(time);
         check(
-          req.socket.remoteAddress === '127.0.0.1' &&
-            req.method === 'POST' &&
+          req.method === 'POST' &&
             !Object.hasOwn(req.headers, 'origin') &&
             req.headers['content-type'] === 'application/json',
           403,
@@ -777,7 +792,42 @@ function readPilot(file, config) {
   check(JSON.stringify(pilot) === raw.replace(/[ \r\n\t]/g, ''));
   return { key, pilot };
 }
-module.exports = { tvConnectServer, configureTvConnect };
+// Operator-only. Validate the same private policy before creating any
+// listener, even if no TLS proxy is available at the trial site.
+function securePilot(dir, relay) {
+  check(typeof relay === 'boolean');
+  privateDir(dir);
+  const settings = readPilot(
+    path.join(dir, 'tv.key'),
+    path.join(dir, 'pilot.json'),
+  );
+  const { allows } = pilotAdmission(settings.pilot, settings.key);
+  const credentials = {
+    cert: readPrivate(path.join(dir, 'fullchain.pem'), 65536),
+    key: readPrivate(path.join(dir, 'private.key'), 16384),
+    minVersion: 'TLSv1.2',
+    handshakeTimeout: 5000,
+  };
+  const cert = new (require('node:crypto').X509Certificate)(credentials.cert);
+  check(
+    cert.checkHost('connect.crux.garden', { subject: 'never' }) &&
+      Date.parse(cert.validFrom) <= Date.now() &&
+      Date.now() < Date.parse(cert.validTo),
+  );
+  if (relay)
+    settings.relay = {
+      address: 'turns:connect.crux.garden:5349',
+      grants: path.join(dir, 'grants'),
+    };
+  const server = broker(settings, credentials);
+  return {
+    server,
+    credentials,
+    allows,
+    addresses: settings.pilot.addresses.map(pilotAddress),
+  };
+}
+module.exports = { tvConnectServer, configureTvConnect, securePilot };
 if (require.main === module) {
   function failed() {
     console.error(
