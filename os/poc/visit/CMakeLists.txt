@@ -40,6 +40,13 @@ if(VISIT_CHECK)
     target_link_libraries(check-tv-pair PRIVATE Qt6::Quick Qt6::WebEngineQuick Qt6::Network Qt6::Test OpenSSL::Crypto)
     qt_add_resources(check-tv-pair pair_ui PREFIX "/" FILES Visit.qml)
 
+    # Same remote and muted media as the loopback probe. Exercise the
+    # installed route selection and candidate filter on two isolated links.
+    qt_add_executable(check-tv-routed main.cpp pair-keys.cpp RelayTicket.h)
+    target_compile_definitions(check-tv-routed PRIVATE TV_EXCHANGE_LOOPBACK_TEST TV_DIRECT_ROUTED_TEST)
+    target_link_libraries(check-tv-routed PRIVATE Qt6::Quick Qt6::WebEngineQuick Qt6::Network Qt6::Test OpenSSL::Crypto)
+    qt_add_resources(check-tv-routed routed_ui PREFIX "/" FILES Visit.qml)
+
     # Opt in with the source kit's src directory. The normal standalone
     # WebEngine checks do not depend on the desktop tree or Qt Multimedia.
     if(VISIT_REMOTE_KIT)

@@ -24,7 +24,7 @@ def progress(state):
 
 
 class TV:
-    def __init__(self, binary, assets, *, group=None, pipe=None, channel=None):
+    def __init__(self, binary, assets, *, group=None, pipe=None, channel=None, prefix=()):
         self.intermediate = False
         self.state = {}
         self.review = False
@@ -32,7 +32,7 @@ class TV:
         self.channel = channel
         self.on_exit = None
         self.proc = None if channel else subprocess.Popen(
-            [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            [*prefix, binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             pass_fds=(pipe,) if pipe is not None else (),
             env=dict(os.environ, **(group or {}), QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software',
                      QT_FORCE_STDERR_LOGGING='1', QT_LOGGING_RULES='*.info=true'))
@@ -116,7 +116,7 @@ class TV:
             self.on_exit()
 
 
-def run(a, b, direct=False, blocked=False):
+def run(a, b, direct=False, blocked=False, networks=None):
     for tv in (a, b):
         tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
         if tv.state['captures'] or tv.review or tv.approvals:
@@ -131,7 +131,8 @@ def run(a, b, direct=False, blocked=False):
         for tv in (a, b):
             tv.press('Direct visit')
         a.press('Host directly')
-        a.wait(lambda d: re.fullmatch(r'6[0-9]{47}', d.get('code', '')), 'direct code')
+        pattern = r'4[0-9]{17}' if networks else r'6[0-9]{47}'
+        a.wait(lambda d: re.fullmatch(pattern, d.get('code', '')), 'direct code')
         b.press('Enter direct code')
     else:
         a.press('Host a visit')
@@ -151,13 +152,20 @@ def run(a, b, direct=False, blocked=False):
         b.press('Delete')
         b.press(code[-1])
         if blocked:
-            # Close the temporary listener before attempting the connection.
-            a.back()
+            if networks:
+                # Keep the host listening while the router drops both directions.
+                networks.forward(False)
+            else:
+                a.back()
     b.press('Connect')
     if blocked:
         b.wait(lambda d: 'No connection service or relay was used.' in d['text'], 'direct failure')
         if b.state['captures'] or b.approvals or b.review or b.state['forwards'] or b.state['assisted']:
             raise RuntimeError('Unexpected fallback or capture')
+        if networks:
+            if not a.state.get('code') or a.state['captures'] or a.review or a.state['assisted']:
+                raise RuntimeError('Unexpected host activity during blocked route')
+            a.back()
         b.back()
         return
     for tv in (a, b):
@@ -179,8 +187,11 @@ def run(a, b, direct=False, blocked=False):
     for tv in (a, b):
         tv.wait(lambda d: 'Video call connected' in d['text'] and d['live'] == 2 and d['video'],
                 'two-way video')
-    if direct and any(tv.state['forwards'] or tv.state['assisted'] for tv in (a, b)):
-        raise RuntimeError('Unexpected service during direct visit')
+    if direct:
+        for tv in (a, b):
+            tv.wait(lambda d: d['receiving'], 'inbound audio packets and decoded video frames')
+            if tv.state['forwards'] or tv.state['assisted'] or tv.state['peerCount'] != 1:
+                raise RuntimeError('Unexpected service during direct visit')
     a.press('Mute')
     a.wait(lambda d: 'Muted' in d['text'], 'mute')
     b.press('End call')

@@ -18,6 +18,33 @@ class RouterTest(unittest.TestCase):
                 driver.Sandbox(cleanup)
             self.assertEqual(command.call_count, 3)
 
+    def test_direct_route_has_no_operator_or_host_network(self):
+        with patch.object(driver, 'Sandbox') as sandbox, \
+                patch.object(driver, 'TV') as tv, patch.object(driver, 'run') as run, \
+                patch.object(driver.subprocess, 'Popen') as service, ExitStack() as cleanup:
+            router, left, right = [Mock(ns=str(i), container=str(i)*64) for i in range(3)]
+            sandbox.side_effect = [router, left, right]
+            router.ip.return_value = ''
+            left.ip.return_value = 'src 198.18.70.2'
+            right.ip.return_value = 'src 198.18.71.2'
+            homes = driver.DirectHomes(cleanup)
+            self.assertEqual(homes.addresses, ['198.18.70.2', '198.18.71.2'])
+            with patch.object(homes, 'forward') as restore:
+                homes.visit('/fixture', blocked=True)
+                homes.visit('/fixture', blocked=False)
+                self.assertEqual(restore.call_args_list, [call(True), call(True)])
+            service.assert_not_called()
+            self.assertEqual(tv.call_count, 4)
+            for request, endpoint in zip(tv.call_args_list, [left, right, left, right]):
+                args = request.kwargs['prefix']
+                self.assertEqual(args[args.index('--network') + 1], 'container:' + endpoint.container)
+                self.assertEqual(args[args.index('--cap-drop') + 1], 'ALL')
+                self.assertEqual([arg for arg in args if arg.endswith(':ro')], ['/fixture:/assets:ro'])
+                self.assertEqual(args[-1], '/src/build/check-tv-routed')
+                self.assertFalse(any('CG_TV_' in arg for arg in args))
+            self.assertEqual([c.kwargs['blocked'] for c in run.call_args_list], [True, False])
+            self.assertTrue(all(c.kwargs['direct'] for c in run.call_args_list))
+
     def test_each_gateway_allows_media_and_only_operator_tcp_from_its_tv(self):
         with patch.object(driver, 'Sandbox') as sandbox, \
                 patch.object(driver.subprocess, 'Popen') as service, \

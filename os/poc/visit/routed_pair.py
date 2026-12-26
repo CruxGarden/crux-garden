@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_pair import run_contact
+from check_pair import TV, run, run_contact
 
 
 def output(*args):
@@ -75,6 +75,7 @@ def attach(router, link, endpoint, prefix):
 
 class Households:
     translated = False
+    subnets = ('192.168.76.', '192.168.77.')
 
     def __init__(self, stack):
         self.router = Sandbox(stack, router=True)
@@ -96,7 +97,7 @@ class Households:
                 configure_gateway(edge, inside, outside)
                 self.addresses.append(outside)
             else:
-                self.addresses.append(attach(self.router, link, tv, f'192.168.{76 + index}.'))
+                self.addresses.append(attach(self.router, link, tv, self.subnets[index]))
         if self.router.ip('route', 'show', 'default'):
             raise RuntimeError('Test router must have no uplink')
 
@@ -116,6 +117,33 @@ class Households:
                     raise RuntimeError('Could not restore direct route')
             elif not route.startswith('blackhole ' + address):
                 raise RuntimeError('Direct route was not blocked')
+
+
+class DirectHomes(Households):
+    # The synthetic routed client accepts only these two benchmark hosts.
+    # Never run an operator, DNS, STUN, TURN or proxy in these namespaces.
+    subnets = ('198.18.70.', '198.18.71.')
+
+    def visit(self, assets, blocked):
+        with contextlib.ExitStack() as stack:
+            self.forward(True)
+            clients = []
+            for tv in self.tvs:
+                prefix = [
+                    'docker', 'run', '--rm', '--init', '--log-driver', 'none', '-i',
+                    '--network', 'container:' + tv.container, '--cap-drop', 'ALL',
+                    '--user', f'{os.getuid()}:{os.getgid()}', '--shm-size=512m',
+                    '-v', str(assets) + ':/assets:ro',
+                    '-e', 'QT_QPA_PLATFORM=offscreen', '-e', 'QT_QUICK_BACKEND=software',
+                    '-e', 'QT_FORCE_STDERR_LOGGING=1', '-e', 'QT_LOGGING_RULES=*.info=true',
+                    '-e', 'HOME=/tmp',
+                    '--entrypoint', '/src/build/check-tv-routed',
+                ]
+                client = TV('visit-fixture', '/assets', prefix=prefix)
+                stack.enter_context(contextlib.closing(client))
+                client.wait(lambda d: bool(d.get('buttons')), 'direct TV startup')
+                clients.append(client)
+            run(*clients, direct=True, blocked=blocked, networks=self)
 
 
 def configure_gateway(edge, inside, outside):
@@ -195,11 +223,18 @@ def main(source, topology):
             shutil.copyfile(source / name, assets / name)
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (source / 'visit.js').read_bytes())
+        if isinstance(networks, DirectHomes):
+            networks.visit(assets, blocked=True)
+            print('PASS: isolated router blocked direct visit, no assistance or capture', flush=True)
+            networks.visit(assets, blocked=False)
+            print('PASS: two routed TVs, no operator, verified inbound audio and video', flush=True)
+            return
         run_contact(None, assets, stack, 'remote-relay', networks)
         path = 'two stateful NAT gateways and pilot STUN' if networks.translated else 'separate subnets'
         print('PASS:', path, 'restart and direct callback, relay grants retired', flush=True)
 
 
 if __name__ == '__main__':
+    main(Path(sys.argv[1]), DirectHomes)
     main(Path(sys.argv[1]), Households)
     main(Path(sys.argv[1]), TranslatedHomes)

@@ -200,7 +200,7 @@ class TvExchange final : private QTcpServer {
                         continue;
                     }
                 }
-#ifndef TV_EXCHANGE_LOOPBACK_TEST
+#if !defined(TV_EXCHANGE_LOOPBACK_TEST) || defined(TV_DIRECT_ROUTED_TEST)
                 else if (internet) {
                     // A masked .local name cannot resolve across homes. Advertise
                     // only the address of this specific signaling socket. Never
@@ -500,7 +500,7 @@ class TvExchange final : private QTcpServer {
                 code = offer;
                 arm();
                 if (internet) {
-#ifdef TV_EXCHANGE_LOOPBACK_TEST
+#if defined(TV_EXCHANGE_LOOPBACK_TEST) && !defined(TV_DIRECT_ROUTED_TEST)
                     const QHostAddress advertised("2600::abcd");
 #else
                     const auto advertised = here;
@@ -517,7 +517,7 @@ class TvExchange final : private QTcpServer {
             if (internet) {
                 peer = TvDirect::decode(data.value("invitation").toString(), port);
                 if (peer.isNull()) return respond(s, 400);
-#ifdef TV_EXCHANGE_LOOPBACK_TEST
+#if defined(TV_EXCHANGE_LOOPBACK_TEST) && !defined(TV_DIRECT_ROUTED_TEST)
                 if (peer != QHostAddress("2600::abcd")) return respond(s, 400);
                 peer = QHostAddress::LocalHost;
 #endif

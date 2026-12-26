@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct calling](#peer-to-peer-garden-connections).** Test an offline router before any optional service. A one-time visit on loopback passed. Direct saved contacts, restart and ringing still need to work without a broker.
+
 **December 26 · [Peer-to-peer calls](#peer-to-peer-garden-connections).** A direct visit is first in the TV menu. Simulated one-time invitations worked without a service. Saved calls still use assistance. The AWS fallback remains off.
 
 **December 26 · [First TV visit](#home-mvp-completion-plan).** Visit family is on the TV welcome screen. Two and three simulated TVs reached calls from the guide. Check the new offline installation jobs for the consent screen. A live two-home trial is still outstanding.
@@ -2138,6 +2140,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Route isolation](os/poc/visit/README.md#check-two-tvs).** The Linux check now starts without a meeting server, lookup or relay. Require a safe stop on a dropped route and received audio and video on each TV when reachable. Report this separately from assisted pairing and from the two-household acceptance test. Hosted help remains optional and requires both homes to agree.
 
 **December 26 · [One-time direct visits](apps/home-desktop/README.md#direct-visit-between-homes).** The first route must work without a mandatory directory, even for introductions. The routed address code needs compatible reachable networks. Simulated success and failure are covered. The next gate is a verified contact calling back after restart without broker access. Then test on two authorized installed TVs. Existing short-code service, ringing and TURN remain separate. A managed relay is a potential subscription benefit. Keep direct use and family-operated infrastructure independent of payment.
 

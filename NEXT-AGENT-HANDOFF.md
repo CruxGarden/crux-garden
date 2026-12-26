@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Isolated TV routes](#home).** A direct visit now has a separate Linux lab check with no operator. Loopback passed with incoming sound and picture measured on both sides. Check the routed job before claiming a pass. The next product gap is saving and ringing a direct contact after restart without a broker.
+
 **December 26 · [Direct TV visits](#home).** Call directly is first. The one-time path passed offscreen with no broker. An unavailable host stopped without contacting a service. Recalling a saved contact still depends on the broker. AWS standby is isolated and idle. Check this commit’s x86 installer and TV jobs. No real home networks tested.
 
 **December 26 · [Welcome to a family call](#home).** New TV users can press Down three times and OK to reach Visit family. The two-TV simulation passed a refused relay, an approved audio and video call, hang-up, restart and direct callback. Direct and relayed three-TV tests also passed. Check the new branch push for the installed welcome and consent screens. The [earlier run](https://github.com/CruxGarden/crux-garden/actions/runs/51988096582) checks disk boots alone. Neither run proves internet calls between installed TVs.
@@ -2202,6 +2204,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Test the direct path before assistance.** The [Linux driver](os/poc/visit/routed_pair.py) runs two offscreen TVs behind an offline router. It drops the route to a listening host, then starts a fresh visit with routing restored. Only the separate non-installed probe accepts the two benchmark addresses. The assisted tests still run separately. Local checks passed for the driver, Release compilation, exchange, blocked and successful muted loopback calls, repository verification and desktop Home visits. Watch [the previous installer run](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350) separately. No public network, hardware or AWS changes. The [test boundary](os/poc/visit/README.md#check-two-tvs) matters when reporting results.
 
 **December 26 · [Direct first](docs/adr/0114-garden-visits.md#decision).** Daniel approved private AWS infrastructure as fallback only. A single [standby stack](os/poc/visit/aws-fallback.yaml) exists in US East (N. Virginia). Read back the isolated subnet, local routes only, closed security group, encrypted launch settings, zero instances and zero interfaces. No endpoint, DNS change or household admission. Do not duplicate it. Keep the direct trial independent of this stack.
 

@@ -7,7 +7,15 @@
 // A short-lived address, not a credential. The independent comparison of
 // WebRTC fingerprints still has to succeed on both screens before calling.
 namespace TvDirect {
+#if defined(TV_DIRECT_ROUTED_TEST) && (!defined(TV_EXCHANGE_LOOPBACK_TEST) || defined(VISIT_DEVICE))
+#error The routed probe is only for the non-installed synthetic TV client
+#endif
 inline bool routable(const QHostAddress &ip) {
+#ifdef TV_DIRECT_ROUTED_TEST
+    // Only two isolated benchmark addresses. Never allow real destinations
+    // in this binary, even if it is accidentally started outside its fixture.
+    return ip == QHostAddress("198.18.70.2") || ip == QHostAddress("198.18.71.2");
+#else
     if (!ip.scopeId().isEmpty() || !ip.isGlobal() || ip.isMulticast()) return false;
     if (ip.protocol() == QAbstractSocket::IPv6Protocol) {
         // Ordinary global unicast only. Exclude special, transition and example ranges.
@@ -27,6 +35,7 @@ inline bool routable(const QHostAddress &ip) {
     for (const auto &block : reserved)
         if (ip.isInSubnet(QHostAddress::parseSubnet(block))) return false;
     return true;
+#endif
 }
 
 // Decimal chunks fit a TV remote. A mod-97 check rejects mistyped destinations
@@ -63,7 +72,7 @@ inline QHostAddress decode(const QString &digits, quint16 &port) {
     return ip;
 }
 
-#ifndef TV_EXCHANGE_LOOPBACK_TEST
+#if !defined(TV_EXCHANGE_LOOPBACK_TEST) || defined(TV_DIRECT_ROUTED_TEST)
 // Use one address on the physical interface, never a VPN, tunnel or
 // silently opened router port. Check both the outgoing and incoming peer.
 inline QHostAddress local(const QHostAddress &remote = {}) {
