@@ -67,9 +67,31 @@ fun main() {
     check(hall.manualTarget("٢٫٥") == null) // Never drop the separator and send 25.
     val room = applianceTitles(listOf("light.hall" to "Hall", hall.id to hall.title))
     check(room[hall.id] == hall.id && room["light.hall"] == "light.hall")
+    // A shared room name is unique among lamps. Use Home's lamp name to
+    // resolve the request and the same exact label as the Evening retry.
+    val hallLamp = SharedLight("light.hall", room.getValue("light.hall"), "off", failed = true, name = "Hall")
+    val roomLights = listOf(hallLamp)
+    val roomZones = listOf(hall.copy(title = room.getValue(hall.id)))
+    val ask = proposal + mapOf("id" to hallLamp.id, "on" to true)
+    val change = reviewedAppliance(roomLights, roomZones, "reviewed", ask::get) as ApplianceChange.Light
+    check(change.device.title == hallLamp.id && change.on)
+    check(eveningRetryNames(listOf(hallLamp.id), roomLights) == listOf(change.device.title))
+    val observed = hallLamp.copy(state = "on", failed = false)
+    check(verifiedSwitch(change.device.id, change.on, listOf(study, observed), 1))
+    check(!verifiedSwitch(change.device.id, change.on, listOf(study, hallLamp), 1))
+    val other = SharedLight("light.entry", "Hall lamp", "off")
+    check(reviewedAppliance(roomLights + other, roomZones, "reviewed", ask::get) == null)
+    for (invalid in listOf(hallLamp.copy(state = "unavailable"), hallLamp.copy(name = hallLamp.id)))
+        check(reviewedAppliance(listOf(invalid), roomZones, "reviewed", ask::get) == null)
     val heat = mapOf("kind" to "temperature", "id" to hall.id, "revision" to "reviewed",
         "unit" to "°C", "target" to 21.0)
     check(reviewedAppliance(lights, listOf(hall), "reviewed", heat::get) == ApplianceChange.Temperature(hall, 21.0))
+    check(reviewedAppliance(roomLights, roomZones, "reviewed", heat::get) ==
+        ApplianceChange.Temperature(roomZones.single(), 21.0))
     check(reviewedAppliance(lights, listOf(hall.copy(unit = "°F")), "reviewed", heat::get) == null)
     check(reviewedAppliance(lights, emptyList(), "reviewed", heat::get) == null)
+
+    val labels = listOf(change.device.id, eveningRetryNames(listOf(hallLamp.id), roomLights)!!.single(),
+        roomZones.single().title, (reviewedAppliance(roomLights + other, roomZones, "reviewed", ask::get) != null).toString())
+    println("HOUSEHOLD " + labels.joinToString("\t"))
 }

@@ -673,6 +673,47 @@ test('an expired alert cannot become fresh again when the clock is corrected', a
   }
 });
 
+for (const [interruption, message] of [
+  ['read failure', 'Read interrupted'],
+  ['write failure', 'Disk full'],
+  ['revocation', 'Calendar access ended.'],
+]) {
+  test(`an interrupted poll cannot revive stale reminders after ${interruption}`, async () => {
+    let pause = false;
+    let allowed = true;
+    const { run, at, fail, quitDeadlines } = fixture(() => {
+      if (!pause) return;
+      // A phone or the background poller wakes after the first window.
+      at(friday + 15001);
+      if (interruption === 'read failure') throw Error('Read interrupted');
+      if (interruption === 'revocation') allowed = false;
+    });
+    await run(reminder);
+    await run({ ...reminder, at: friday + 1 });
+    at(friday - 3000);
+    pause = true;
+    fail(interruption === 'write failure');
+    await assert.rejects(run(tick, () => allowed), { message });
+    pause = false;
+    fail(false);
+    // The owner's next command sees the corrected clock. Preserve the
+    // exact 15-second boundary and a new timer started after correction.
+    at(friday - 3000);
+    await run({ op: 'timer', seconds: 1, nonce: '1234-1' });
+    assert.deepEqual(await quitDeadlines(friday - 3000), [
+      friday / 1000 - 2,
+      friday / 1000 + 1,
+    ]);
+    at(friday + 1);
+    const { due: [timer, old, fresh] } = await run(tick);
+    const claim = ({ id, at }) => run({ op: 'chime', deadlines: [{ id, at }] });
+    assert.deepEqual(await claim(old), { play: false });
+    assert.deepEqual(await claim(timer), { play: true });
+    assert.deepEqual(await claim(fresh), { play: true });
+    assert.deepEqual(await claim(fresh), { play: false });
+  });
+}
+
 test('reminders can expire while an earlier due receipt is being saved', async () => {
   let pause = false;
   const { run, at, quitDeadlines } = fixture(undefined, () => {

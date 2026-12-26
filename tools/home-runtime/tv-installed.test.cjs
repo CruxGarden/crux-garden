@@ -1,5 +1,5 @@
-// Two disposable OS owners, as launched by Qt, through a local HTTPS proxy.
-// The only substituted boundary is DNS + port in the isolated owner processes.
+// Each disposable OS owner has a separate local TLS listener simulating
+// an approved household address. This does not simulate NAT or media traffic.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -22,7 +22,12 @@ test(
     const key = join(root, 'tls.key'),
       cert = join(root, 'tls.pem');
     const proxyKey = randomBytes(32).toString('base64url');
-    const pilot = { proxyKey, addresses: ['127.0.0.1'] };
+    const households = {
+      a: '192.0.2.10',
+      b: '198.51.100.20',
+      c: '2001:db8::30',
+    };
+    const pilot = { proxyKey, addresses: Object.values(households) };
     const grants = join(root, 'grants');
     fs.mkdirSync(grants, { mode: 0o700 });
     const broker = tvConnectServer({
@@ -31,10 +36,11 @@ test(
       relay: { grants, address: 'turns:connect.crux.garden:5349' },
     });
     const owners = new Set();
-    let proxy;
+    const proxies = new Map();
+    let interruptPoll = false;
     t.after(async () => {
       for (const child of owners) child.kill();
-      for (const service of [proxy, broker]) {
+      for (const service of [...proxies.values(), broker]) {
         if (!service) continue;
         service.closeAllConnections();
         service.close();
@@ -74,46 +80,57 @@ test(
       'ring',
     ]);
     const counts = new Map();
-    proxy = https.createServer(
-      { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
-      (req, res) => {
-        requests++;
-        assert.equal(req.method, 'POST');
-        assert.equal(req.url, '/v1/tv');
-        let body = '';
-        req.on('data', (chunk) => {
-          body += chunk;
-        });
-        const forward = http.request(
-          {
-            hostname: '127.0.0.1',
-            port: broker.address().port,
-            method: 'POST',
-            path: req.url,
-            headers: {
-              ...req.headers,
-              'x-crux-tv-proxy': proxyKey,
-              'x-crux-tv-ip': req.socket.remoteAddress,
-            },
+    const forwardRequest = (name) => (req, res) => {
+      requests++;
+      assert.equal(req.method, 'POST');
+      assert.equal(req.url, '/v1/tv');
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      const forward = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: broker.address().port,
+          method: 'POST',
+          path: req.url,
+          headers: {
+            ...req.headers,
+            'x-crux-tv-proxy': proxyKey,
+            'x-crux-tv-ip': households[name],
           },
-          (response) => {
-            const { action } = JSON.parse(body);
-            counts.set(action, (counts.get(action) || 0) + 1);
-            if (response.statusCode === 200 && drop.delete(action)) {
-              response.resume();
-              res.destroy();
-              return;
-            }
-            res.writeHead(response.statusCode, response.headers);
-            response.pipe(res);
-          },
-        );
-        forward.on('error', () => res.destroy());
-        req.pipe(forward);
-      },
-    );
-    proxy.listen(0, '127.0.0.1');
-    await once(proxy, 'listening');
+        },
+        (response) => {
+          const { action } = JSON.parse(body);
+          counts.set(action, (counts.get(action) || 0) + 1);
+          if (interruptPoll && name === 'b' && action === 'poll') {
+            interruptPoll = false;
+            response.resume();
+            res.writeHead(503);
+            res.end();
+            return;
+          }
+          if (response.statusCode === 200 && drop.delete(action)) {
+            response.resume();
+            res.destroy();
+            return;
+          }
+          res.writeHead(response.statusCode, response.headers);
+          response.pipe(res);
+        },
+      );
+      forward.on('error', () => res.destroy());
+      req.pipe(forward);
+    };
+    for (const name of Object.keys(households)) {
+      const proxy = https.createServer(
+        { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
+        forwardRequest(name),
+      );
+      proxies.set(name, proxy);
+      proxy.listen(0, '127.0.0.1');
+      await once(proxy, 'listening');
+    }
     const preload = join(root, 'local-only.cjs');
     fs.writeFileSync(
       preload,
@@ -121,7 +138,7 @@ test(
  const https=require('node:https'), original=https.request;
  https.request=(url,options,receive)=>{
   if (url!=='https://connect.crux.garden/v1/tv') throw Error('Unexpected TV service');
-  return original('https://127.0.0.1:${proxy.address().port}/v1/tv',
+  return original('https://127.0.0.1:'+process.env.TEST_PORT+'/v1/tv',
   {...options,servername:'tv.test',rejectUnauthorized:true},receive);
  };
  `,
@@ -151,6 +168,7 @@ test(
         {
           env: {
             HOME: home,
+            TEST_PORT: String(proxies.get(name).address().port),
             PATH: process.env.PATH,
             CRUX_OS_SESSION: '1',
             NODE_EXTRA_CA_CERTS: cert,
@@ -336,8 +354,20 @@ test(
     assert.equal(saved.silenced, true);
     b.act('silence', { id: guest.id, value: false });
     assert.equal((await b.read('idle')).contacts[0].silenced, false);
+    // One household loses the operator while the other is ringing. A
+    // successful manual check restores listening without a second dial.
+    interruptPoll = true;
     a.act('call', { id: caller.id });
+    assert.equal((await b.read('idle')).online, false);
+    assert.equal(interruptPoll, false);
+    const before = counts.get('answer');
+    b.act('check');
+    assert.equal((await b.read('idle')).serviceCheck, 'checking');
+    const checked = await b.read('idle');
+    assert.equal(checked.online, true);
+    assert.equal(checked.serviceCheck, 'relay');
     const invite = await b.read('incoming');
+    assert.equal(counts.get('answer'), before);
     assert.equal(invite.contactId, guest.id);
     b.act('answer', { id: guest.id, inviteId: invite.inviteId });
     const [left, right] = await Promise.all([

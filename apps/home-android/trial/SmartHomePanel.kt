@@ -189,8 +189,8 @@ internal class SmartHomePanel(
         }
         val example = if (lamp != null) {
             val action = if (lamp.state == "on") "off" else "on"
-            val name = if (lamp.title.endsWith(" light", true) || lamp.title.endsWith(" lamp", true))
-                lamp.title else "${lamp.title} light"
+            val name = if (lamp.name.endsWith(" light", true) || lamp.name.endsWith(" lamp", true))
+                lamp.name else "${lamp.name} light"
             "Turn $action the $name."
         } else if (thermostat != null) {
             val target = BigDecimal.valueOf(thermostat.target)
@@ -243,7 +243,8 @@ internal class SmartHomePanel(
         val names = applianceTitles((lights + thermostats).map { it.getString("id") to it.optString("name") })
         fun name(row: JSONObject) = names.getValue(row.getString("id"))
         val lamps = lights.map {
-            SharedLight(it.getString("id"), name(it), it.optString("state"), it.optBoolean("failed"))
+            SharedLight(it.getString("id"), name(it), it.optString("state"), it.optBoolean("failed"),
+                it.optString("name"))
         }
         val id = input.optString("id")
         val op = input.getString("op")

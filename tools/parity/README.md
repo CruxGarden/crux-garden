@@ -24,6 +24,13 @@ case has no result. A missing required case or a failed test blocks the check.
 
 ## Check Smart Home and Calendar
 
+Run the two native Smart Home review models without devices. The [adapter](appliances.py) compiles the Swift and Kotlin receipt suites. It reports the reviewed lamp, Evening retry label, thermostat label and whether a second matching lamp was accepted. Requires Swift on macOS for iOS, and Kotlin and Java for Android. The paired UI checks still require their platform runtimes.
+
+```sh
+npm run --silent parity -- check --feature household-controls --target ios --level logic --strict
+npm run --silent parity -- check --feature household-controls --target android --level logic --strict
+```
+
 The [owner check](probes/owner/CMakeLists.txt) builds FileSession with its visit headers for both the Qt panel and browser handoff. Keep Qt’s automatic meta-object generation enabled for these headers even in Calendar tests. A missing visit vtable here prevents the owner from launching.
 
 AC-calendar-alerts-7 delays a pending reply until a short remote timer has expired. A hidden Home that was listening at the deadline must wait for a fresh due response, make one claim and play one chime. Reopening Home after the deadline must stay quiet.

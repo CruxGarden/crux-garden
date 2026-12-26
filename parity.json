@@ -79,6 +79,7 @@
     "tools/parity/files.cjs",
     "tools/parity/paired.py",
     "tools/parity/household_pair.py",
+    "tools/parity/appliances.py",
     "tools/parity/test_household_pair.py",
     "tools/parity/probes/files/linked.cjs",
     ".github/workflows/parity.yml"
@@ -87,6 +88,20 @@
     "tools/parity/pairs/"
   ],
   "runners": [
+    {
+      "feature": "household-controls",
+      "level": "logic",
+      "target": "ios",
+      "environment": "Swift appliance review and receipts on macOS",
+      "command": ["python3", "-B", "tools/parity/appliances.py"]
+    },
+    {
+      "feature": "household-controls",
+      "level": "logic",
+      "target": "android",
+      "environment": "Kotlin appliance review and receipts on the JVM",
+      "command": ["python3", "-B", "tools/parity/appliances.py"]
+    },
     {
       "feature": "home-visits",
       "level": "ui",

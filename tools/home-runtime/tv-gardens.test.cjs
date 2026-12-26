@@ -47,7 +47,9 @@ async function fixture(t) {
   function client(id) {
     const home = join(root, id);
     if (!fs.existsSync(home)) fs.mkdirSync(home, { mode: 0o700 });
-    let task;
+    let task,
+      delay,
+      offset = 0;
     const endpoint = {
       home,
       views: [],
@@ -58,10 +60,17 @@ async function fixture(t) {
       async act(action, fields = {}) {
         await instance.action({ action, ...fields });
       },
+      get delay() {
+        return delay;
+      },
+      sleep(ms) {
+        offset += ms;
+      },
       async step() {
         assert.ok(task, 'No scheduled action in ' + this.view.state);
         const f = task;
         task = null;
+        delay = undefined;
         await f();
       },
       close() {
@@ -91,9 +100,11 @@ async function fixture(t) {
         } else endpoint.launches.push(p.launch);
       },
       post,
-      Date.now,
-      (f) => {
+      () => Date.now() + offset,
+      (f, ms) => {
         task = f;
+        delay = ms;
+        return {};
       },
     );
     instance.action({ action: 'init' });
@@ -738,6 +749,140 @@ test('Back while recovering a lost answer stops the retry and launches nothing',
   assert.equal(a.launches.length + b.launches.length, 0);
 });
 
+test('a successful service check resumes polling promptly after a long outage', async (t) => {
+  const { a, b, pair, requests, send } = await fixture(t);
+  await pair();
+  b.request = async () => {
+    throw Error('offline');
+  };
+  for (let i = 0; i < 4; i++) await b.step();
+  assert.equal(b.delay, 60000);
+  await a.act('call', savedId(a));
+  await b.act('check');
+  assert.equal(b.delay, 60000);
+  b.request = send;
+  await b.act('check');
+  assert.equal(b.view.serviceCheck, 'relay');
+  assert.equal(requests.at(-1).action, 'check');
+  assert.equal(b.delay, 4000);
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.launches.length, 0);
+  assert.equal(requests.filter((r) => r.action === 'ring').length, 1);
+});
+
+test('a simultaneous service check leaves an in-flight poll alone', async (t) => {
+  const { a, b, pair, send } = await fixture(t);
+  await pair();
+  b.request = async () => {
+    throw Error('offline');
+  };
+  await b.step();
+  await a.act('call', savedId(a));
+  const gate = Promise.withResolvers();
+  b.request = async (body) => {
+    if (body.action === 'poll') await gate.promise;
+    return send(body);
+  };
+  const reading = b.step();
+  await b.act('check');
+  assert.equal(b.delay, undefined);
+  gate.resolve();
+  await reading;
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.delay, 1500);
+});
+
+for (const action of ['answer', 'status']) {
+  test(
+    'sleep across a saved call deadline during ' +
+      action +
+      ' cannot open the helper',
+    async (t) => {
+      const { a, b, pair, send, settle, grants } = await fixture(t);
+      await pair();
+      const suspended = action === 'answer' ? b : a;
+      suspended.request = async (body) => {
+        const result = await send(body);
+        if (body.action === action && result.state === 'connected')
+          suspended.sleep(60001);
+        return result;
+      };
+      await a.act('call-fallback', savedId(a));
+      await b.step();
+      await b.act('answer-fallback', {
+        ...savedId(b),
+        inviteId: b.view.inviteId,
+      });
+      if (action === 'status') await a.step();
+      await settle();
+      assert.equal(suspended.launches.length, 0);
+      assert.equal(suspended.view.state, 'error');
+      assert.deepEqual(fs.readdirSync(grants), []);
+    },
+  );
+}
+
+for (const action of ['create', 'create-saved-trio']) {
+  test(
+    'an invitation delayed across sleep never shows a stale code | ' + action,
+    async (t) => {
+      const { a, send, requests } = await fixture(t);
+      await a.act('enable');
+      a.request = async (body) => {
+        const reply = await send(body);
+        if (body.action === action) a.sleep(300001);
+        return reply;
+      };
+      await a.act(action);
+      assert.equal(a.view.state, 'error');
+      assert.equal(a.view.message, 'That code expired. Get a new one.');
+      assert.equal(
+        a.views.some((v) => !!v.code),
+        false,
+      );
+      assert.equal(requests.at(-1).action, 'cancel');
+    },
+  );
+}
+
+test('confirm after sleep cannot send an expired comparison', async (t) => {
+  const { a, b, requests } = await fixture(t);
+  for (const tv of [a, b]) await tv.act('enable');
+  await a.act('create');
+  await b.act('join', { code: a.view.code });
+  await a.step();
+  assert.equal(a.view.state, 'verify');
+  a.sleep(300001);
+  await a.act('confirm', { name: 'One', avatar: 1, safety: a.view.safety });
+  assert.equal(a.view.state, 'error');
+  assert.equal(
+    requests.some((r) => r.action === 'confirm'),
+    false,
+  );
+});
+
+test('an expired comparison cannot accept delayed credentials', async (t) => {
+  const { a, b, send, requests } = await fixture(t);
+  for (const tv of [a, b]) await tv.act('enable');
+  await a.act('create');
+  await b.act('join', { code: a.view.code });
+  await a.step();
+  await b.step();
+  const safety = a.view.safety;
+  await a.act('confirm', { name: 'One', avatar: 1, safety });
+  await b.act('confirm', { name: 'Two', avatar: 2, safety });
+  a.request = async (body) => {
+    const reply = await send(body);
+    if (body.action === 'pair') a.sleep(300001);
+    return reply;
+  };
+  await a.step();
+  assert.equal(a.view.contacts.length, 0);
+  assert.equal(a.view.state, 'error');
+  assert.equal(requests.filter((r) => r.action === 'confirm').length, 2);
+});
+
 test('TV connection check is explicit, anonymous and independent of call permissions', async (t) => {
   const { a, b, pair, requests, grants } = await fixture(t);
   await a.act('check');
@@ -1242,6 +1387,67 @@ test('a saved group survives restarts and can ring from any seat, only with two 
     await settle();
   }
 });
+for (const interruption of ['cancel', 'sleep']) {
+  test(
+    'last group answer lost during ' +
+      interruption +
+      ' retires all passes before redial',
+    async (t) => {
+      const { all, send, settle, requests, grants } = await savedTrio(t);
+      const [a, b, c] = all;
+      await a.act('call-group-relay', savedId(a));
+      await b.step();
+      await c.step();
+      await answerGroup(b, true);
+      const stale = c.view.inviteId;
+      const committed = Promise.withResolvers();
+      const deliver = Promise.withResolvers();
+      c.request = async (body) => {
+        const response = await send(body);
+        if (body.action === 'answer') {
+          committed.resolve();
+          await deliver.promise;
+          if (interruption === 'cancel') throw Error('interrupted');
+        }
+        return response;
+      };
+      const answering = answerGroup(c, true);
+      await committed.promise;
+      assert.equal(fs.readdirSync(grants).length, 3);
+      if (interruption === 'cancel') await c.act('cancel');
+      else c.sleep(60001);
+      deliver.resolve();
+      await answering;
+      await settle();
+      assert.deepEqual(fs.readdirSync(grants), []);
+      await a.step();
+      await b.step();
+      await settle();
+      assert.equal(requests.filter((r) => r.action === 'answer').length, 2);
+      for (const tv of all) {
+        assert.equal(tv.launches.length, 0);
+        await tv.act('cancel');
+      }
+      c.request = send;
+      await a.act('call-group', savedId(a));
+      await b.step();
+      await c.step();
+      assert.equal(c.view.state, 'incoming');
+      assert.notEqual(c.view.inviteId, stale);
+      await c.act('answer-group', { ...savedId(c), inviteId: stale });
+      assert.equal(c.view.state, 'incoming');
+      await answerGroup(b);
+      await answerGroup(c);
+      await a.step();
+      await b.step();
+      for (const tv of all) {
+        assert.equal(tv.launches.length, 1);
+        assert.equal(tv.launches[0].profile.pass, undefined);
+      }
+    },
+  );
+}
+
 test('silencing or forgetting a group stops incoming calls and a decline retires everyone’s pending ring', async (t) => {
   const {
     all: [a, b, c],

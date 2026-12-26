@@ -2,6 +2,7 @@
   "title": "Review and confirm Smart Home actions",
   "goal": "Make manual and Gyro control explicit. Keep appliance and Calendar access separate from Files, including when permission ends during a review.",
   "criteria": [
+    {"id":"AC-household-controls-6","level":"logic","require":["ios","android"],"test":"room-review","expect":"When Hall names a lamp and a thermostat, review the lamp, identify the same lamp for an Evening retry, show the distinct thermostat and reject a second matching lamp.","expected":["light.hall","light.hall","climate.hall","false"]},
     {"id":"AC-household-controls-5","level":"ui","require":["desktop","web"],"test":"smart-home-colors","expected":20,"expect":"In every light and weather combination check the Smart Home setup panel and its resting and focused action against Qt. On desktop and TV also check field and placeholder contrast during entry."},
     {"id":"AC-household-controls-1","level":"ui","require":["desktop","web"],"test":"light-request","expect":"Cancel a simulated single-lamp request with no thermostat connected. Confirm a fresh request and verify the switch and lamp agree.","expected":["off","on",1,"light.study"]},
     {"id":"AC-household-controls-2","level":"ui","require":["desktop","web"],"test":"dictation","expect":"Enter a simulated 70 degree transcript in Gyro, choose between two thermostats and confirm the correct scale. Back without confirmation must leave both targets untouched.","expected":[true,0,"climate.hall",70,1]},

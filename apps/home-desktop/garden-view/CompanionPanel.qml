@@ -404,7 +404,14 @@ C.Popup {
     onClientChanged:{ reviewingInstall=false; showingSetup=false; checkSource=null }
     onRoleChanged:{ reviewingInstall=false; showingSetup=false; checkSource=null }
     onCanResumeChanged:if (running) followTVState()
-    onStatusChanged:if (television && opened) {
+    onStatusChanged:if (television && visible) {
+        // Jellyfin can become ready during entry, before onOpened assigns
+        // focus. Preserve the result when a dialog or window owns the remote.
+        const interruptedReady=view.focus && status==="ready" && (!host.active || !activeFocus)
+        if (!opened) {
+            if (!games && interruptedReady) clientStatus.focus=true
+            return
+        }
         if (restoreSetupAfterMiss()) return
         // Scan and Play recheck the launcher before emitting checking or
         // starting. The retry binding can still reflect the previous status.
@@ -417,9 +424,9 @@ C.Popup {
         // list. Keep Down and OK on that list if they left the waiting view.
         const foundDeployment=(showingSetup || (checkSource===setupCheck && view.focus)) && setupClient===client &&
             (status==="ready" || status==="incomplete")
-        // A retry can find a manual installation while a different window
-        // or dialog owns the remote. Don't arm Open behind that surface.
-        const interruptedRetry=checkSource===action && view.focus && status==="ready" && (!host.active || !activeFocus)
+        // Games also waits here for library scans. Only an installation
+        // check should interrupt returning to the list of titles.
+        const interruptedCheck=interruptedReady && (!games || checkSource===action)
         if (status!=="checking") checkSource=null
         // A confirmed installation or launch has left the owner review.
         if (status==="installing" || status==="starting" || status==="running") setupClient=""
@@ -436,7 +443,7 @@ C.Popup {
             forgetGames(status==="unavailable" ? "" : retryGameId)
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
-        if (foundDeployment || interruptedRetry) {
+        if (foundDeployment || interruptedCheck) {
             if (!exitFocused) clientStatus.focus=true
             return
         }
@@ -623,6 +630,7 @@ C.Popup {
         else if (resumeVisit) followTVState()
         else if (installing) focusTV()
         else if (games) choose(current)
+        else if (television && clientStatus.focus && status==="ready") clientStatus.forceActiveFocus(Qt.TabFocusReason)
         else if (television) focusTV()
         else closeButton.forceActiveFocus(Qt.TabFocusReason)
         // A retained launcher or Resume may already have focus, so moving

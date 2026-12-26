@@ -1535,6 +1535,53 @@ test('a failed startup save cannot rearm a closed-app reminder after clock corre
   });
 });
 
+test('a failed background save cannot replay stale alerts on the web, desktop or quit', async (t) => {
+  const at = Date.UTC(2026, 11, 24, 9);
+  let clock = at - 60000;
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => clock }),
+  );
+  const { native, web, quit } = await fixture(t);
+  for (const offset of [0, 1000, 1001, 3000])
+    await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
+
+  // A running owner tries to save the first due receipt. The write
+  // fails after sleep. The next browser poll sees a corrected clock.
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const save = prototype.putSetting;
+  let failing = true;
+  t.mock.method(prototype, 'putSetting', async function (key, value) {
+    if (failing && key.startsWith('home:agenda:1:')) {
+      clock = at + 16001;
+      throw Error('Interrupted save');
+    }
+    return save.call(this, key, value);
+  });
+  clock = at;
+  assert.ok((await native('agenda', { op: 'tick' })).error);
+  failing = false;
+  clock = at + 1001;
+  const { due } = await web('agenda', list);
+  assert.equal(due.length, 3);
+  // Leave the second expired reminder unclaimed to test the OS plan.
+  const request = {
+    op: 'chime',
+    deadlines: [due[0], due[2]].map(({ id, at }) => ({ id, at })),
+  };
+  // Preserve the exact 15-second boundary. The other two remain due in
+  // Calendar but cannot authorize playback or reach the next OS plan.
+  const browser = await web('agenda', request);
+  const desktop = await native('agenda', request);
+  const plan = await quit(true, at - 1);
+  assert.deepEqual({ browser, desktop, plan }, {
+    browser: { play: true, approvedAt: [at + 1001] },
+    desktop: { play: false },
+    plan: [at / 1000 + 3],
+  });
+});
+
 test('a slow startup read leaves crossed alerts with the OS but keeps later reminders audible', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;

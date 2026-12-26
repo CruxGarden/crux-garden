@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 25 · Interrupted Calendar read or write.** Once Home is running, retain the latest clock observed during a failed attempt. After the clock moves backward, use that instant to retire stale reminders already on the schedule before calculating sound and shutdown alerts. New timers and snoozes use the corrected clock. Keep the exact 15-second boundary eligible.
+
 **December 25 · Overlapping deadlines.** On [iOS](../../apps/home-ios/trial/AgendaMonth.swift) and [Android](../../apps/home-android/trial/AgendaMonth.kt), a nearby upcoming reminder can move the next Calendar refresh earlier. Keep the latest just-crossed deadline when checking whether a lost read warrants one retry. A single list covers both reminders. Home decides which ones are due.
 
 **December 25 · Fedora wake after a clock change.** The [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) tracks each deadline in a pending group while claiming and checking its schedule. Discard any that become future or stale before submission. Send at most one alert for those that stayed due. A new schedule or a competing wake invalidates the pending group. The [isolated test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) uses a temporary marker and a counting callback.
@@ -107,6 +109,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 25 · Shared room names.** A light and a thermostat can both be called Hall. Resolve a request for a light using the visible lamp names alone. Use the same unambiguous display labels in the controls, confirmation and Evening retry. Reject a second lamp with an equivalent spoken name. [Parity](../../parity/features/household-controls.json) compares the two phone models without issuing a device command.
 
 **December 25 · [Evening retries](../../apps/home-desktop/garden-view/smart-lights.cjs).** The owner checks each selected lamp’s current entity, reviewed name and availability at its turn in the queue, including retries. A refresh retires a failed target whose name changed or disappeared. Verify the reviewed name again when observing a result. The same entity ID and display name cannot distinguish identical replacements. These checks do not retract a request already dispatched.
 

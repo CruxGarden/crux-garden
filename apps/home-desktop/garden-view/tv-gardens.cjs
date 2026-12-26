@@ -312,6 +312,7 @@ function tvGardens(
   function advance() {
     serviceCheck = '';
     clearTimeout(timer);
+    timer = undefined;
     return ++revision;
   }
   // A picked-up room can stay busy for four hours if both TVs lose power.
@@ -357,7 +358,9 @@ function tvGardens(
   function wait(ms, callback) {
     const at = revision;
     timer = schedule(() => {
-      if (at === revision && !closed) return run(callback, at);
+      if (at !== revision || closed) return;
+      timer = undefined;
+      return run(callback, at);
     }, ms);
     timer?.unref?.();
   }
@@ -417,11 +420,18 @@ function tvGardens(
             : 'offline';
     }
     if (closed || revision !== at || state !== 'idle') return;
-    serviceCheck = result;
     if (['clock', 'direct', 'relay'].includes(result)) {
+      // A full minute of backoff can miss a whole call. Shorten only a
+      // pending wait. An in-flight poll may already have an invitation.
+      const delayed = timer !== undefined && backoff > 4000;
       online = true;
       backoff = 4000;
+      if (delayed) {
+        advance();
+        listen();
+      }
     }
+    serviceCheck = result;
     publish();
   }
   function listen() {
@@ -543,14 +553,20 @@ function tvGardens(
       return transport(body);
     }
   }
+  function pairingExpired() {
+    if (now() < pending.until) return false;
+    finish('That code expired. Get a new one.');
+    return true;
+  }
   async function pair(at) {
-    check(now() < pending.until);
+    if (pairingExpired()) return;
     const result = await recoverReply(
       at,
       { action: 'pair', secret: pending.secret },
       pending.until,
     );
     if (at !== revision) return;
+    if (pairingExpired()) return;
     if (result.state === 'waiting') check(!pending.peerKey);
     else {
       const { peerKey } = result;
@@ -596,14 +612,14 @@ function tvGardens(
   }
   async function trio(at) {
     const p = pending;
-    check(now() < p.until);
+    if (pairingExpired()) return;
     const result = await recoverReply(
       at,
       { action: 'trio', secret: p.secret },
       p.until,
     );
     if (at !== revision || closed) return;
-    check(now() < p.until);
+    if (pairingExpired()) return;
     if (result.state === 'waiting') check(!p.roster);
     else {
       const keys = result.roster;
@@ -712,6 +728,9 @@ function tvGardens(
       privateKey.export({ format: 'jwk' }).d,
       'base64url',
     ).toString('hex');
+    // The service starts the clock when it receives the request. A
+    // suspended TV cannot give a delayed reply another five minutes.
+    const until = now() + 300000;
     publish(code ? 'joining' : 'creating');
     const result = await transport(
       code ? { action, code, key } : { action, key },
@@ -732,8 +751,9 @@ function tvGardens(
             requestedSave: code ? undefined : action === 'create-saved-trio',
           }
         : {}),
-      until: now() + 300000,
+      until,
     };
+    if (pairingExpired()) return;
     online = true;
     publish(
       group
@@ -813,6 +833,7 @@ function tvGardens(
     if (at !== revision)
       return transport({ action: 'end', ticket: item.ticket, id: result.id });
     call.id = result.id;
+    if (callExpired()) return;
     save({
       contacts: data.contacts.map((c) =>
         c.id === item.id ? { ...c, room: result.id } : c,
@@ -821,12 +842,20 @@ function tvGardens(
     online = true;
     wait(1200, status);
   }
+  function callExpired() {
+    if (now() < call.until) return false;
+    finish(
+      call.host
+        ? 'No answer. Try calling again.'
+        : call.accepted
+          ? 'This call expired. Try again.'
+          : '',
+      state === 'incoming',
+    );
+    return true;
+  }
   async function status(at, answer = false) {
-    if (now() >= call.until)
-      return finish(
-        call.host ? 'No answer. Try calling again.' : '',
-        state === 'incoming',
-      );
+    if (callExpired()) return;
     const body = {
       action: answer ? 'answer' : 'status',
       ticket: call.item.ticket,
@@ -838,7 +867,9 @@ function tvGardens(
       call.host || answer || call.accepted
         ? await recoverReply(at, body, call.until)
         : await transport(body);
-    if (at !== revision) return;
+    // A connected reply can be queued while the TV sleeps. Do not
+    // launch a helper or use a relay pass once the local offer has expired.
+    if (at !== revision || callExpired()) return;
     check(result.id === call.id);
     if (result.state === 'ended')
       return finish(
@@ -1027,9 +1058,9 @@ function tvGardens(
       req.id === pending.handle &&
       req.safety === pending.safety
     ) {
+      if (pairingExpired()) return;
       publish('trioWaiting');
       return run(async (at) => {
-        check(now() < pending.until);
         await recoverReply(
           at,
           {
@@ -1050,6 +1081,7 @@ function tvGardens(
       portraitOk(req.avatar)
     ) {
       if (labelTaken(data.contacts, req.name)) return publish();
+      if (pairingExpired()) return;
       pending.name = req.name.trim();
       pending.avatar = req.avatar;
       publish('confirming');

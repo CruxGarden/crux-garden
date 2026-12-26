@@ -7,6 +7,17 @@ struct SharedDevices: Decodable {
     let id, name, state: String
     let failed: Bool
     var available: Bool { state == "on" || state == "off" }
+    // Home resolves "Hall", "Hall light" and "Hall lamp" as one spoken name.
+    var requestName: String {
+      var words = name.lowercased().split(whereSeparator: { $0.isWhitespace })
+      if words.last == "light" || words.last == "lamp" { words.removeLast() }
+      return words.joined(separator: " ")
+    }
+    func reviewable(in lights: [Lamp]) -> Bool {
+      let key = requestName
+      return available && !key.isEmpty && !lights.contains { $0.id == name.lowercased() }
+        && lights.filter { $0.requestName == key }.count == 1
+    }
   }
 
   struct Thermostat: Decodable, Identifiable {
@@ -119,11 +130,11 @@ struct SharedDevices: Decodable {
   }
 
   var canAsk: Bool {
-    lights.contains(where: { $0.available }) || thermostats.contains(where: { $0.adjustable })
+    lights.contains(where: { $0.reviewable(in: lights) }) || thermostats.contains(where: { $0.adjustable })
   }
 
   var example: String {
-    if let lamp = lights.first(where: { $0.available }) {
+    if let lamp = lights.first(where: { $0.reviewable(in: lights) }) {
       let name = lamp.name.trimmingCharacters(in: .whitespacesAndNewlines)
       let suffix = name.lowercased().split(whereSeparator: { $0.isWhitespace }).last
       let light = suffix == "light" || suffix == "lamp" ? name : name + " light"
@@ -216,21 +227,23 @@ struct ApplianceReview: Decodable {
     switch kind {
     case .light:
       guard let on, target == nil, unit == nil,
-        let lamp = unique(snapshot.lights, name: \.name), lamp.available else { return nil }
+        let lamp = unique(snapshot.lights, name: \.name), lamp.reviewable(in: snapshot.lights) else { return nil }
+      let title = snapshot.displayName(id: lamp.id, name: lamp.name)
       let state = on ? "On" : "Off"
       return Confirmation(
-        question: "Turn " + lamp.name + " " + state.lowercased() + "?",
+        question: "Turn " + title + " " + state.lowercased() + "?",
         current: "Currently " + lamp.state.capitalized,
-        label: "Confirm " + lamp.name + " " + state,
+        label: "Confirm " + title + " " + state,
         change: .light(lamp.id, on))
     case .temperature:
       guard on == nil, let target, let unit,
         let zone = unique(snapshot.thermostats, name: \.name),
         zone.unit == unit, zone.permits(target) else { return nil }
+      let title = snapshot.displayName(id: zone.id, name: zone.name)
       return Confirmation(
-        question: "Set " + zone.name + " to " + zone.reading(target) + "?",
+        question: "Set " + title + " to " + zone.reading(target) + "?",
         current: "Current target " + zone.reading(zone.target),
-        label: "Confirm " + zone.name + " " + zone.reading(target),
+        label: "Confirm " + title + " " + zone.reading(target),
         change: .temperature(zone.id, target, unit))
     }
   }

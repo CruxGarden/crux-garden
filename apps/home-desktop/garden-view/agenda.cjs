@@ -358,6 +358,7 @@ function createAgenda({ db, profile, now = Date.now }) {
   let expired = new Set();
   let dueOnOpen;
   let openingThrough = -1;
+  let unsettledThrough = -1;
   async function execute(
     input,
     { allowed = () => true, onCommit, closing = false },
@@ -382,14 +383,15 @@ function createAgenda({ db, profile, now = Date.now }) {
       );
       return proposal;
     }
-    // The old OS plan remains active through failed startup attempts.
-    // Keep the latest instant observed even when a read or save rejects
-    // and the clock moves back before the next try. Never use that old
-    // clock to advance the schedule or time a new request.
+    // Keep the latest clock across interruptions. Before the first snapshot
+    // the old OS plan may still alert. Once running, only the freshness of
+    // existing reminders depends on a previous attempt's clock.
     function sampleClock() {
       const current = now();
-      if (!dueOnOpen && !closing && time(current))
-        openingThrough = Math.max(openingThrough, current);
+      if (time(current)) {
+        if (dueOnOpen) unsettledThrough = Math.max(unsettledThrough, current);
+        else if (!closing) openingThrough = Math.max(openingThrough, current);
+      }
       return current;
     }
     const started = sampleClock();
@@ -424,6 +426,15 @@ function createAgenda({ db, profile, now = Date.now }) {
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     check(time(observed), 'Invalid clock.');
     const readThrough = Math.max(started, observed);
+    // A failed read, rejected write or revoked grant may have seen a later
+    // clock than this retry. Retire only the pre-existing deadlines. A
+    // timer or snooze created now must use the corrected clock.
+    if (unsettledThrough > readThrough) {
+      for (const { kind, at } of state.items)
+        if (kind === 'reminder' && unsettledThrough - at > alertWindowMs)
+          expired.add(at);
+      unsettledThrough = readThrough;
+    }
     const stamp = poll ? readThrough : started;
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
@@ -446,6 +457,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         if (expired.has(at) || through - at > alertWindowMs) stale.add(at);
       }
       expired = stale;
+      unsettledThrough = -1;
       if (!opening) return;
       dueOnOpen = new Set();
       for (const { id, at, due } of opening) {

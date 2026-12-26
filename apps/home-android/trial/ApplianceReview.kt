@@ -2,12 +2,22 @@ package garden.crux.home
 
 import kotlin.math.abs
 
-internal data class SharedLight(val id: String, val title: String, val state: String, val failed: Boolean = false) {
+internal data class SharedLight(
+    val id: String, val title: String, val state: String, val failed: Boolean = false,
+    val name: String = title
+) {
     val available get() = state == "on" || state == "off"
 
     // "Study", "Study light" and "Study lamp" all sound like the same request.
-    private val shortName = title.trim().lowercase().removeSuffix(" light").removeSuffix(" lamp")
-    fun reviewable(lights: List<SharedLight>) = available && title != id && shortName.isNotBlank() &&
+    // A thermostat with the same name changes the displayed title, but
+    // Home resolves a light request against lamp names alone.
+    private val key = name.trim().lowercase()
+    private val shortName = when (key.substringAfterLast(' ')) {
+        "light", "lamp" -> key.substringBeforeLast(' ', "")
+        else -> key
+    }
+    fun reviewable(lights: List<SharedLight>) = available && shortName.isNotBlank() &&
+        lights.none { it.id == key } &&
         lights.count { it.shortName == shortName } == 1
 }
 

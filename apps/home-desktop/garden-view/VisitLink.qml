@@ -392,7 +392,7 @@ C.Popup {
                 // Only local messages from the TV service can be displayed here.
                 const known=["The group call ended before everyone joined.","The group relay is unavailable. Try again later.","This service is unavailable. Check your connection or try a direct code.","That code expired. Get a new one.","That TV is busy. Try again shortly.",
                     "Please wait a minute and try again.","TV connections are unavailable on this network.",
-                    "No answer. Try calling again.","The other TV didn’t answer.",
+                    "No answer. Try calling again.","This call expired. Try again.","The other TV didn’t answer.",
                     "Remove a saved TV before pairing another.","Could not open saved TVs. Check the owner profile.",
                     "Could not start the call. Please try again."]
                 const hint=known.includes(data.message) ? data.message : "Check the connection and try again."

@@ -64,13 +64,30 @@ struct ApplianceCheck {
     }
     // A reported value between steps is an observation, never a proposed
     // setpoint. The first tap chooses the next permitted value in its direction.
-    let snapshot = hall("°C", target: 20.3)
-    let between = snapshot.thermostats[0]
+    let heating = hall("°C", target: 20.3)
+    let between = heating.thermostats[0]
     let hallLamp = Lamp(id: "light.hall", name: "Hall", state: "off", failed: true)
     let sharedRoom = SharedDevices(revision: "reviewed", until: .max, connected: true,
       lights: [hallLamp], thermostats: [between], failedIds: [hallLamp.id], applied: 0)
     precondition(sharedRoom.displayName(id: between.id, name: between.name) == "climate.hall")
     precondition(sharedRoom.retryNames == [hallLamp.id])
+    // A shared room name is unique among lamps. Confirmation must identify
+    // the same device as the controls and the Evening retry.
+    let ask = ApplianceReview(kind: .light, id: hallLamp.id, revision: "reviewed",
+                              on: true, unit: nil, target: nil)
+    let confirmation = ask.match(sharedRoom)!
+    precondition(sharedRoom.example == "Turn on the Hall light.")
+    precondition(confirmation.question == "Turn light.hall on?" && confirmation.label == "Confirm light.hall On")
+    precondition(confirmation.change.packet["id"] as? String == hallLamp.id)
+    let observed = Lamp(id: hallLamp.id, name: hallLamp.name, state: "on", failed: false)
+    precondition(confirmation.change.receipt(snapshot([study, observed])) == "Light verified on.")
+    precondition(confirmation.change.receipt(snapshot([study, hallLamp])).hasPrefix("Change unconfirmed"))
+    let other = Lamp(id: "light.entry", name: "Hall lamp", state: "off", failed: false)
+    let ambiguous = snapshot([hallLamp, other])
+    precondition(!ambiguous.canAsk && ask.match(ambiguous) == nil)
+    precondition(!snapshot([unavailable]).canAsk)
+    let unnamed = Lamp(id: hallLamp.id, name: hallLamp.id, state: "off", failed: false)
+    precondition(ask.match(snapshot([unnamed])) == nil)
     precondition(between.editable && !between.permits(20.3))
     precondition(between.adjacentTarget(from: 20.3, raising: false) == 20)
     precondition(between.adjacentTarget(from: 20.3, raising: true) == 20.5)
@@ -85,9 +102,11 @@ struct ApplianceCheck {
       ApplianceReview(kind: .temperature, id: between.id, revision: revision,
                       on: nil, unit: "°C", target: target)
     }
-    precondition(review(20.3).match(snapshot) == nil)
-    precondition(review(20.5, revision: "replaced").match(snapshot) == nil)
-    precondition(review(20.5).match(snapshot)?.change.packet["target"] as? Double == 20.5)
+    precondition(review(20.3).match(heating) == nil)
+    precondition(review(20.5, revision: "replaced").match(heating) == nil)
+    precondition(review(20.5).match(heating)?.change.packet["target"] as? Double == 20.5)
+    let zoneReview = review(20.5).match(sharedRoom)!
+    precondition(zoneReview.question.contains(between.id) && zoneReview.label.contains(between.id))
 
     let tenths = hall("°C", target: 20, min: 20, max: 20.3, step: 0.1).thermostats[0]
     var draft = 20.0
@@ -134,5 +153,10 @@ struct ApplianceCheck {
     precondition(unsupported.receipt(hall("°K")).hasPrefix("Change unconfirmed"))
     precondition(heat.receipt(hall("°F")).hasPrefix("Change unconfirmed"))
     precondition(heat.receipt(partial).hasPrefix("Change unconfirmed"))
+
+    let labels = [confirmation.change.packet["id"] as! String, sharedRoom.retryNames!.first!,
+                  sharedRoom.displayName(id: between.id, name: between.name),
+                  String(ask.match(ambiguous) != nil)]
+    print("HOUSEHOLD " + labels.joined(separator: "\t"))
   }
 }

@@ -1923,6 +1923,54 @@ Item {
                 compare(session.launches,0)
             } finally { window.width=w; window.height=h }
         }
+        function test_tvMediaEntryInterrupted_data() {
+            return [{tag:"Films initial check",area:"films"},
+                    {tag:"Music initial check",area:"music",away:true},
+                    {tag:"Films initial check after entry",area:"films",enter:true,late:true},
+                    {tag:"Films check during entry",area:"films",enter:true},
+                    {tag:"Music installation during entry",area:"music",enter:true,install:true},
+                    {tag:"Films installation during switch",area:"films",enter:true,install:true,away:true}]
+        }
+        function test_tvMediaEntryInterrupted(data) {
+            const session=root.appHandoff
+            try {
+                if (data.install) session.installingClient="jellyfin"
+                else { session.held="jellyfin"; session.offer.pending=true }
+                root.television=true
+                root.systemStill=!data.enter
+                sourceTile.forceActiveFocus()
+                panel.present(data.area,sourceTile)
+                if (data.enter) verify(panel.visible && !panel.opened)
+                else tryCompare(panel,"opened",true)
+                compare(session.status,data.install ? "installing" : "checking")
+                if (data.away) root.active=false
+                else {
+                    notice.open()
+                    tryCompare(notice,"activeFocus",true)
+                }
+                if (data.late) tryCompare(panel,"opened",true)
+                if (data.install) session.finishInstall(true)
+                else session.status="ready"
+                tryCompare(panel,"opened",true)
+                wait(0)
+                if (data.away) root.active=true
+                else {
+                    verify(notice.activeFocus)
+                    notice.close()
+                    tryCompare(panel,"activeFocus",true)
+                }
+                wait(0)
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                compare(session.installs,0)
+                focused("companionStatus")
+                fullyVisible("companionStatus")
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                compare(root.launched,"jellyfin")
+            } finally { notice.close(); root.systemStill=true }
+        }
         function test_tvRecheckInterrupted_data() {
             return [{tag:"Steam while away",area:"games",id:"steam"},
                     {tag:"Steam under dialog",area:"games",id:"steam",dialog:true},

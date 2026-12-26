@@ -56,6 +56,8 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 #### Pair with the remote
 
+After Wi-Fi comes back, choose **Check connection**. Once Home reaches the service, it resumes checking for incoming calls within four seconds if you allow them. A call that is still ringing needs your answer. If the TV slept through the call or the pairing code expired, start again.
+
 If you call each other at the same time, the first call stays open. On the other TV, look for the incoming call and choose **Answer**. The remote starts on **Decline**. For a group, both guests must answer. After a call you started, the saved contact stays selected so you can call again when you choose.
 
 If a saved call takes a moment to start, leave the call screen open. Home checks once whether the person or group is already ringing. Press **Back** to cancel.
