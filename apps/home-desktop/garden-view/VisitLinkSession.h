@@ -152,6 +152,12 @@ public:
             QVariantMap next;
             for (const auto *key:{"state","enabled","available","relay","groupRelay","online","serviceCheck","code","safety","message","contactId","inviteId"})
                 if (view.value(key).isBool() || view.value(key).isString()) next.insert(key,view.value(key).toVariant());
+            if (next.value("state")=="invite" || next.value("state")=="trioInvite") {
+                const auto kind=view.value("codeKind").toString();
+                if (kind=="pair" || kind=="direct" || kind=="relay" || kind=="save")
+                    next.insert("codeKind",kind);
+                next.insert("codeUntil",view.value("codeUntil").toInteger());
+            }
             next.insert("relayOffered",view.value("relayOffered").toBool());
             const int callerSeat=view.value("callerSeat").toInt();
             if (callerSeat>=1 && callerSeat<=3) next.insert("callerSeat",callerSeat);

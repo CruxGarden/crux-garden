@@ -121,6 +121,7 @@ struct PairedCalendar: View {
   @State private var polling = false
   @State private var pending: Task<Void, Never>?
   @State private var writing = false
+  @State private var change: CalendarChange?
   @State private var accessCheck = PendingAccessCheck()
   private var ink: Color { style.color(\.ink) }
   private func accessDenied(write: Bool = false) {
@@ -134,6 +135,7 @@ struct PairedCalendar: View {
     pending = nil
     polling = false
     writing = false
+    change = nil
     agenda = nil
     nextDeadline = nil
     deadlineRetryUsed = false
@@ -151,6 +153,7 @@ struct PairedCalendar: View {
     pending = nil
     polling = false
     writing = false
+    change = nil
     // A proposal or a rejected change can supersede the deadline read
     // without returning a new agenda. Recover only the read, never the write.
     if recoverDeadline, let nextDeadline,
@@ -213,6 +216,7 @@ struct PairedCalendar: View {
     let write = packet["op"] as? String != "list"
     let followMonth = timelineView == .month || resumeMonth
     writing = write
+    change = CalendarChange(packet)
     if write { unconfirmed = nil }
     if !quiet { notice = "" }
     pending = Task { @MainActor in
@@ -229,6 +233,11 @@ struct PairedCalendar: View {
         guard !Task.isCancelled else { return }
         guard let response else {
           accessDenied(write: write)
+          return
+        }
+        if change?.accepts(response, receipt: true) == false {
+          clear()
+          send()
           return
         }
         agenda = response
@@ -720,10 +729,18 @@ struct PairedCalendar: View {
         if let pending, !polling {
           // A late refusal still applies after the response fills Calendar,
           // until another request starts or the panel loses focus.
+          let checked = change
+          var changed = false
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
-            try await calendarRequest(["op": "list"]) != nil
+            guard let snapshot = try await calendarRequest(["op": "list"]) else { return false }
+            changed = checked?.accepts(snapshot, receipt: false) == false
+            return !changed
           }) {
-            accessDenied(write: writing)
+            if changed {
+              // If the receipt already arrived the list must catch up.
+              // Otherwise wait for the write and check its response above.
+              if self.pending == nil { send(quiet: true) }
+            } else { accessDenied(write: writing) }
           }
         } else { send(quiet: true) }
       }

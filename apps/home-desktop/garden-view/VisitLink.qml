@@ -148,6 +148,12 @@ C.Popup {
     QtObject {
         id:garden
         readonly property var data:panel.link?.gardens || ({})
+        // The owner starts the five minutes before sending its request.
+        // Recheck the wall clock on wake even while a reply is in flight.
+        readonly property double codeUntil:data.state==="invite" || data.state==="trioInvite" ? data.codeUntil || 0 : 0
+        property double codeClock:0
+        onCodeUntilChanged:codeClock=Date.now()
+        readonly property int minutesLeft:Math.ceil((codeUntil-Math.max(Date.now(),codeClock))/60000)
         readonly property bool supported:!!data.state
         readonly property bool enabled:supported && !!data.enabled
         readonly property bool available:enabled && !!data.available
@@ -287,7 +293,7 @@ C.Popup {
                 "Create an invitation on one TV. Enter its eight digits on the other.",
                 [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],check,back])
             case "trio":return card("Meet on three TVs",
-                "Create a direct code or enter one from the other TV. Codes last five minutes. No contacts are saved.",
+                "Create or enter a code for one call. Choose Set up repeat calls to save a group.",
                 [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],["SaveGroup","Set up repeat calls"],back])
             case "saveGroup":return card("Set up repeat calls",
                 "Share a new code with both households. They choose Enter group code. If all three agree, anyone in the group can ring the other two.",
@@ -311,8 +317,18 @@ C.Popup {
                 safety ? digits(safety) : "")
             case "trioEnter":return card("Enter group code","Enter the eight digits shared by the host.",
                 typed.length===8 ? [["JoinTrio","Continue"],back] : [back])
-            case "trioInvite":return card("Group code","Share these digits privately with both households. Wait for both TVs.",
-                [cancel],/^[0-9]{8}$/.test(data.code || "") ? digits(data.code) : "")
+            case "invite":
+            case "trioInvite": {
+                if (minutesLeft<=0 || !/^[0-9]{8}$/.test(data.code || ""))
+                    return card("Code expired","Cancel and create a new code.",[cancel])
+                const pair=screen==="invite"
+                const title=pair ? "Invitation code" : data.codeKind==="save" ? "Group setup code" :
+                            data.codeKind==="relay" ? "Group relay code" : "Group code"
+                const remaining=minutesLeft===1 ? "Less than a minute left." : minutesLeft+" minutes left."
+                const how=pair ? "Share privately. On the other TV choose Pair a TV, then Enter code." :
+                    "Share privately with both households. They choose Enter group code."
+                return card(title,how+" "+remaining,[cancel],digits(data.code))
+            }
             case "trioJoining":return card("Joining three TVs","Waiting for the other TVs.",[cancel])
             case "trioVerify":return card("Compare all three TVs",
                 "Check these digits with both households. Continue only if all three match. Your microphone and camera stay off.",
@@ -324,8 +340,6 @@ C.Popup {
                 typed.length===8 ? [["Join","Continue"],back] : [back])
             case "creating":return card("Creating invitation…","Keep this screen open.",[cancel])
             case "joining":return card("Connecting…","Waiting for the other TV.",[cancel])
-            case "invite":return card("Invitation code","Share these digits privately. On the other TV choose Pair a TV, then Enter code.",[cancel],
-                /^[0-9]{8}$/.test(data.code || "") ? digits(data.code) : "")
             case "verify":return card("Compare both TVs",
                 "Read these safety digits to each other. Continue only if all eight match on both TVs.",
                 safety ? [cancel,["Match","Digits match"]] : [cancel],safety ? digits(safety) : "")
@@ -669,6 +683,13 @@ C.Popup {
                 }
             }
         }
+    }
+    Timer {
+        running:panel.visible && panel.host.active && garden.primary && garden.codeUntil>0 && garden.minutesLeft>0
+        triggeredOnStart:true
+        interval:1000
+        repeat:true
+        onTriggered:garden.codeClock=Math.max(garden.codeClock,Date.now())
     }
     // A native guard can reject a request if another window became busy.
     // Restore the controls without automatically retrying the action.

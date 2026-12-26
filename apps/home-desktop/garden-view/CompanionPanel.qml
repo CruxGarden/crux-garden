@@ -549,7 +549,9 @@ C.Popup {
         // passing an approved launcher in the list shouldn't select it later.
         const ownerStep=showingSetup || (status==="checking" && !!checkSource) ||
             (approved && (reviewingInstall || action.focus || exitFocused || retryGameId))
-        const repairing=retryGameId && (status==="incomplete" || needsSetup)
+        // A repaired launcher can be ready before its library is rescanned.
+        // Preserve the title through Back or the rows crossed on the way Home.
+        const repairing=retryGameId && (status==="incomplete" || needsSetup || (status==="ready" && !listing))
         if (!installing && (appHandoff.installingClient || (!ownerStep && !repairing))) return
         returnInstallClient=client
         // The D-pad path to Home crosses other rows. Preserve the original

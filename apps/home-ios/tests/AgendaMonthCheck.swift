@@ -48,8 +48,38 @@ import Foundation
     precondition(CalendarRetry(["op": "add", "title": "Tea"]) == nil)
   }
 
+  @MainActor static func checkOverlappingChange() {
+    let packet: [String: Any] = ["op": "snooze", "id": "fern", "occurrence": Int64(100), "revision": Int64(7)]
+    precondition(CalendarChange(["op": "timer"]) == nil)
+    func snapshot(_ occurrence: Int64, _ revision: Int64, id: String = "fern") -> HomeAgenda {
+      let row = HomeAgenda.Item(id: id, title: "Water", kind: "reminder", condition: "always",
+        missed: "latest", at: occurrence, occurrence: occurrence, revision: revision,
+        timerSeconds: nil, due: false, repeat: "daily")
+      return HomeAgenda(items: [row], history: [])
+    }
+    let original = snapshot(100, 7)
+    let receipt = snapshot(100, 8)
+    let removed = snapshot(100, 8, id: "other")
+    for receiptFirst in [false, true] {
+      // A later edit, repeat or cancellation supersedes the snooze.
+      for newer in [snapshot(100, 9), snapshot(200, 9), removed] {
+        let change = CalendarChange(packet)!
+        precondition(change.accepts(receiptFirst ? receipt : newer, receipt: receiptFirst))
+        precondition(!change.accepts(receiptFirst ? newer : receipt, receipt: !receiptFirst))
+      }
+      // The original, a matching write or a matching cancellation is safe.
+      for result in [receipt, snapshot(200, 8), removed] {
+        let change = CalendarChange(packet)!
+        precondition(change.accepts(result, receipt: receiptFirst))
+        precondition(change.accepts(original, receipt: false))
+        precondition(change.accepts(result, receipt: !receiptFirst))
+      }
+    }
+  }
+
   static func main() {
     checkRetry()
+    checkOverlappingChange()
     var calendar = Calendar(identifier: .gregorian)
     calendar.locale = Locale(identifier: "en_US")
     calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!

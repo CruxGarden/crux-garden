@@ -45,6 +45,31 @@ private fun checkRetry() {
     check(capture(schedule - "creationId") == null)
 }
 
+private fun checkOverlappingChange() {
+    // Snoozing keeps the occurrence. A later edit or cancellation
+    // cannot be undone by the delayed snooze receipt.
+    for (receiptFirst in listOf(false, true)) {
+        for ((at, rev) in listOf(100L to 9L, 200L to 9L, null to null)) {
+            val change = CalendarChange(100, 7)
+            if (receiptFirst) {
+                check(change.accepts(100, 8, receipt = true))
+                check(!change.accepts(at, rev, receipt = false))
+            } else {
+                check(change.accepts(at, rev, receipt = false))
+                check(!change.accepts(100, 8, receipt = true))
+            }
+        }
+        // The permission check may see the original or the same
+        // successful write, including cancellation or the next repeat.
+        for ((at, rev) in listOf(100L to 8L, 200L to 8L, null to null)) {
+            val change = CalendarChange(100, 7)
+            check(change.accepts(at, rev, receipt = receiptFirst))
+            check(change.accepts(100, 7, receipt = false))
+            check(change.accepts(at, rev, receipt = !receiptFirst))
+        }
+    }
+}
+
 private fun checkRejectedChange(now: Long) {
     // A task and timer fall due together. Home can reject Complete
     // because the task is now due. Both still need a fresh list.
@@ -67,6 +92,7 @@ private fun checkRejectedChange(now: Long) {
 // Compile with trial/AgendaMonth.kt. No emulator or paired owner needed.
 fun main() {
     checkRetry()
+    checkOverlappingChange()
     val zone = ZoneId.of("America/Los_Angeles")
     fun grid(month: Int, day: Int, locale: Locale = Locale.US) =
         AgendaMonth(LocalDate.of(2024, month, day), zone, locale)

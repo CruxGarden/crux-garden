@@ -3690,7 +3690,7 @@ Item {
                 root.showSection(2)
             } else keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
-            // The owner repairs the launcher independently before the next visit.
+            // By the next visit the owner repair or approved reinstall is complete.
             session.incompleteClient=""
             session.offer.missing=false
             tv()
@@ -3832,7 +3832,9 @@ Item {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
                     if (retry==="reinstall" || retry==="incomplete")
-                        cases.push({tag:tag+" repaired after Back",client,retry,repairAway:true},
+                        cases.push({tag:tag+" Back after repair",client,retry,leaveReady:true},
+                            {tag:tag+" Home after repair, removed",client,retry,leaveReady:true,viaHome:true,removed:true},
+                            {tag:tag+" repaired after Back",client,retry,repairAway:true},
                             {tag:tag+" repaired after Home, removed",client,retry,repairAway:true,viaHome:true,removed:true})
                     if (retry==="reinstall") cases.push({tag:tag+" missing at Home",client,retry,leaveMissing:true,viaHome:true},
                         {tag:tag+" Back during approval",client,retry,revisit:"checking"},
@@ -3926,6 +3928,7 @@ Item {
                 keyClick(Qt.Key_Down)
                 focused(data.client.scan)
             }
+            if (data.leaveReady) leaveForOwnerRepair(data)
             // Duplicate titles require matching the previous selection by ID.
             const library=[{id:"3",title:"Ash",installed:true},{id:"4",title:"Elm",installed:true},
                            {id:"1",title:"Fir",installed:true},{id:"2",title:"Oak",installed:true},

@@ -73,6 +73,7 @@ internal abstract class HouseholdPanel(
         grant: PendingGrant,
         onRefusal: (Int?) -> Unit = {},
         upload: ReviewUpload? = null,
+        onSnapshot: (JSONObject) -> Unit = {},
         denied: () -> Unit
     ) {
         accessCheck.watch({ complete ->
@@ -86,6 +87,7 @@ internal abstract class HouseholdPanel(
                     // A late refusal still ends the original Files badge opt-in.
                     if (status == 401 || status == 403) onRefusal(status)
                     if (!active || host.isFinishing || host.isDestroyed) return@runOnUiThread
+                    if (allowed == true) result.getOrNull()?.let(onSnapshot)
                     // A transport failure leaves the original operation pending.
                     complete(allowed)
                 }

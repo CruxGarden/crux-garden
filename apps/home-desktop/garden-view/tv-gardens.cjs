@@ -276,10 +276,13 @@ function tvGardens(
               }),
             )
           : [],
-        code:
-          state === 'invite' || state === 'trioInvite'
-            ? pending.code || ''
-            : '',
+        ...(state === 'invite' || state === 'trioInvite'
+          ? {
+              code: pending.code,
+              codeUntil: pending.until,
+              codeKind: pending.codeKind,
+            }
+          : { code: '' }),
         safety: [
           'verify',
           'confirming',
@@ -443,15 +446,22 @@ function tvGardens(
     )
       wait(backoff, poll);
   }
-  let pollAfter;
+  let pollAfter, cleanupAfter;
   async function poll(at) {
     // The broker returns an index into this exact request. Never send the
     // ticket of a silenced contact or resolve that index in the full list.
     const eligible = data.contacts.filter((c) => !c.silenced);
     // Retry one interrupted hang-up alongside a normal poll, without
     // contacting silenced households or delaying another incoming call.
-    const stale = eligible.find((c) => c.room);
-    if (stale) void endRoom(stale, stale.room).catch(() => {});
+    // Rotate independently of incoming rings. One unreachable room must
+    // not keep every other household's relay grants alive until expiry.
+    const rooms = eligible.filter((c) => c.room);
+    if (rooms.length) {
+      const next = rooms.findIndex((c) => c.id === cleanupAfter) + 1;
+      const stale = rooms[next % rooms.length];
+      cleanupAfter = stale.id;
+      void endRoom(stale, stale.room).catch(() => {});
+    }
     // The broker reports only the first pending caller. After an invalid or
     // already seen ring, start with the next TV on the next scheduled poll.
     const offset = eligible.findIndex((c) => c.id === pollAfter) + 1;
@@ -748,6 +758,13 @@ function tvGardens(
       key,
       signingKey,
       code: code ? '' : result.code,
+      codeKind: !group
+        ? 'pair'
+        : action === 'create-saved-trio'
+          ? 'save'
+          : action === 'create-relay-trio'
+            ? 'relay'
+            : 'direct',
       secret: result.secret,
       ...(group
         ? {

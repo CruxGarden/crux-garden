@@ -117,6 +117,36 @@ struct HomeAgenda: Decodable {
   }
 }
 
+// The permission list can show the reviewed row or the write's result.
+// Any other revision or removal requires a fresh list. Keep only the
+// reviewed ID and version stamps, never the parallel list itself.
+@MainActor final class CalendarChange {
+  private struct Version: Equatable {
+    let occurrence, revision: Int64?
+  }
+  private let id: String
+  private let reviewed: Version
+  private var observed: Version?
+  private var conflict = false
+
+  init?(_ packet: [String: Any]) {
+    guard let id = packet["id"] as? String, let occurrence = packet["occurrence"] as? Int64,
+      let revision = packet["revision"] as? Int64 else { return nil }
+    self.id = id
+    reviewed = Version(occurrence: occurrence, revision: revision)
+  }
+
+  func accepts(_ snapshot: HomeAgenda, receipt: Bool) -> Bool {
+    guard !conflict else { return false }
+    let row = snapshot.items.first { $0.id == id }
+    let next = Version(occurrence: row?.occurrence, revision: row?.revision)
+    if !receipt && next == reviewed { return true }
+    if observed == nil { observed = next }
+    conflict = observed != next
+    return !conflict
+  }
+}
+
 // Group only the active deliveries Home returned. Their "at" values include
 // snoozes. The owner alone advances recurring schedules in its own zone.
 struct AgendaMonth {

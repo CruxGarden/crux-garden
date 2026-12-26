@@ -573,6 +573,56 @@ test('a stale ring cannot hide a second household that is calling', async (t) =>
   assert.equal(b.launches.length, 0);
 });
 
+test('one failed hang-up cannot keep another interrupted room and its passes open', async (t) => {
+  const { a, b, client, pair, send, settle, grants } = await fixture(t);
+  const c = client('c');
+  await pair();
+  await pair(c, b, 'Hill House');
+  const stale = new Set();
+  b.request = async (body) => {
+    if (body.action !== 'end') return send(body);
+    stale.add(body.id);
+    throw Error('offline');
+  };
+  for (const caller of [a, c]) {
+    await caller.act('call-fallback', savedId(caller));
+    await b.step();
+    assert.equal(b.view.state, 'incoming');
+    await b.act('answer-fallback', { id: b.view.contactId, inviteId: b.view.inviteId });
+    await caller.step();
+    assert.equal(caller.launches.length, 1);
+    await b.act('finished', { ok: true });
+    await settle();
+  }
+  assert.equal(stale.size, 2);
+  assert.equal(fs.readdirSync(grants).length, 4);
+  b.close();
+  const tv = client('b');
+  const [first] = stale;
+  let rejectFirst = true;
+  let attempts = 0;
+  tv.request = async (body) => {
+    if (body.action === 'end') {
+      attempts++;
+      if (rejectFirst && body.id === first) throw Error('unavailable');
+    }
+    return send(body);
+  };
+  for (const remaining of [4, 2, 2, 0]) {
+    if (!remaining) rejectFirst = false;
+    const before = attempts;
+    await tv.step();
+    await settle();
+    assert.equal(attempts, before + 1);
+    assert.equal(fs.readdirSync(grants).length, remaining);
+    assert.equal(tv.view.state, 'idle');
+  }
+  await tv.step();
+  await settle();
+  assert.equal(attempts, 4);
+  assert.equal(tv.launches.length, 0);
+});
+
 test('after both TVs go offline mid-call, a restart and redial clear only the old room', async (t) => {
   const { a, b, client, pair, send, settle, grants, requests } =
     await fixture(t);
@@ -884,6 +934,31 @@ for (const action of ['answer', 'status']) {
       assert.deepEqual(fs.readdirSync(grants), []);
     },
   );
+}
+
+for (const [action, kind] of [
+  ['create', 'pair'],
+  ['create-trio', 'direct'],
+  ['create-relay-trio', 'relay'],
+  ['create-saved-trio', 'save'],
+]) {
+  test('invitation keeps the original clock and purpose | ' + action, async (t) => {
+    const { a, send } = await fixture(t);
+    await a.act('enable');
+    a.request = async (body) => {
+      const response = await send(body);
+      if (body.action === action) a.sleep(90000);
+      return response;
+    };
+    const started = Date.now();
+    await a.act(action);
+    assert.equal(a.view.codeKind, kind);
+    assert.ok(a.view.codeUntil >= started + 300000);
+    assert.ok(a.view.codeUntil <= Date.now() + 300000);
+    await a.act('cancel');
+    assert.equal(a.view.codeUntil, undefined);
+    assert.equal(a.view.codeKind, undefined);
+  });
 }
 
 for (const action of ['create', 'create-saved-trio']) {

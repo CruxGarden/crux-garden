@@ -258,6 +258,21 @@ internal class CalendarPanel(
         val preview = op == "reviewTimer"
         val mutation = upload != null && !preview
         val followMonth = timeline == Timeline.MONTH || resumeMonth
+        val change = if (mutation && input.has("id") && input.has("occurrence") && input.has("revision"))
+            CalendarChange(input.getLong("occurrence"), input.getLong("revision")) else null
+        fun matches(data: JSONObject, receipt: Boolean): Boolean {
+            if (change == null) return true
+            val items = data.optJSONArray("items") ?: return false
+            val id = input.getString("id")
+            val row = (0 until items.length()).firstNotNullOfOrNull { index ->
+                items.optJSONObject(index)?.takeIf { it.optString("id") == id }
+            }
+            return change.accepts(
+                (row?.opt("occurrence") as? Number)?.toLong(),
+                (row?.opt("revision") as? Number)?.toLong(),
+                receipt
+            )
+        }
         writing = upload != null
         if (mutation) {
             unconfirmed = null
@@ -280,7 +295,14 @@ internal class CalendarPanel(
                 // A reply can finish and retire its timer while this access
                 // check is in flight. Only clear the matching request.
                 if (current()) deny()
-            }, upload, ::deny)
+            }, upload, onSnapshot = { snapshot ->
+                // A late check still belongs to this result until another
+                // request starts. Refresh the list only, never retry a write.
+                if (current() && agenda != null) {
+                    val agrees = matches(snapshot, receipt = false)
+                    if (!agrees && !writing) request(background = true)
+                }
+            }, denied = ::deny)
         }
         val requestStartedAt = System.currentTimeMillis()
         Thread {
@@ -309,6 +331,10 @@ internal class CalendarPanel(
                     return@runOnUiThread
                 }
                 result.onSuccess {
+                    if (!matches(it, receipt = true)) {
+                        erase()
+                        return@runOnUiThread request()
+                    }
                     // Recreating the month grid during a tap can discard the click.
                     // Still check the grant every poll and redraw at local midnight.
                     val sameMonth = background && timeline == Timeline.MONTH &&

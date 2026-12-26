@@ -344,13 +344,17 @@ int main(int argc,char **argv) {
     int sent=0;
     bool audible=false;
     const auto clock=[&]{ return now; };
-    // A suspend can interrupt the last marker removal. The helper still
+    // A suspend can interrupt the last lock release. The helper still
     // owns this claim, but must recheck the clock before submitting it.
     for (const qint64 resumed:{116,99,115}) {
         Plan last{plan.token,true,{100}};
         if (!last.save(path)) return 110;
         int submitted=0;
-        const auto finalClock=[&] { return QFile::exists(path) ? qint64(100) : resumed; };
+        int unlocked=0;
+        const auto finalClock=[&] {
+            if (!QFile::exists(path+".lock")) ++unlocked;
+            return unlocked>=2 ? resumed : qint64(100);
+        };
         const auto submit=[&](bool) { ++submitted; };
         deliverDue(path,last.token,finalClock,submit);
         deliverDue(path,last.token,clock,submit);
@@ -375,17 +379,24 @@ int main(int argc,char **argv) {
     // Reopening Home can replace the generation while the bus is busy.
     // The old helper must leave the new plan and its mute setting alone.
     Plan replacement{QUuid::createUuid().toString(QUuid::Id128),true,{101,300}};
-    if (!adjacent.save(path)) return 37;
-    now=100;
-    bool replaced=false;
-    deliverDue(path,plan.token,clock,[&](bool sound) {
-        slowSend(sound);
-        QLockFile takeover(path+".lock");
-        replaced=takeover.tryLock() && replacement.save(path);
-    });
-    const auto kept=Plan::read(path);
-    if (!replaced || sent!=3 || audible || kept.token!=replacement.token ||
-        kept.times!=replacement.times || !kept.sound || !QFile::remove(path)) return 38;
+    for (const bool last:{false,true}) {
+        Plan old{plan.token,false,last ? QJsonArray{100} : adjacent.times};
+        if (!old.save(path)) return 37;
+        now=100;
+        sent=0;
+        bool replaced=false;
+        deliverDue(path,old.token,clock,[&](bool sound) {
+            slowSend(sound);
+            QLockFile takeover(path+".lock");
+            if (!takeover.tryLock()) return;
+            const auto claimed=Plan::read(path);
+            replaced=claimed.token==old.token && claimed.times.isEmpty()==last &&
+                replacement.save(path);
+        });
+        const auto kept=Plan::read(path);
+        if (!replaced || sent!=1 || audible || kept.token!=replacement.token ||
+            kept.times!=replacement.times || !kept.sound || !QFile::remove(path)) return 38;
+    }
     // A suspend during submission can leave the crossed slots stale.
     // Consume them silently without disturbing the next future deadline.
     if (!adjacent.save(path)) return 39;
@@ -393,11 +404,11 @@ int main(int argc,char **argv) {
     now=100;
     deliverDue(path,plan.token,clock,[&](bool) { ++sent; now=118; });
     if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 40;
-    // Sleep during a claim, verification, unlock or submission. At second 117
-    // the slot at 101 has expired and the slot at 102 is exactly 15s old.
+    // Sleep during a claim, verification, unlock, final read or submission.
+    // At second 117 the slot at 101 has expired and 102 is exactly 15s old.
     // Correct the clock before the next claim. A new helper cannot replay
     // the stale slot, and the following reminder still fires exactly once.
-    for (const int pauseAt : {2,3,4,5}) {
+    for (const int pauseAt : {2,3,4,5,6}) {
         for (const qint64 corrected : {100,101}) {
             if (!adjacent.save(path)) return 83;
             sent=0;
@@ -410,7 +421,7 @@ int main(int argc,char **argv) {
             };
             const auto submit=[&](bool) { ++sent; };
             deliverDue(path,plan.token,resumeClock,submit);
-            const int initial=pauseAt==5 ? 1 : 0;
+            const int initial=pauseAt==6 ? 1 : 0;
             if (sent!=initial || Plan::read(path).times!=QJsonArray{102,300}) return 84;
             now=101;
             deliverDue(path,plan.token,clock,submit);
@@ -437,7 +448,7 @@ int main(int argc,char **argv) {
     }
     // Claim, verification or release can cross two more slots before
     // anything is sent. Consume all three before notifying, even on mute.
-    for (const int crossedAt:{2,3,4}) {
+    for (const int crossedAt:{2,3,4,5}) {
         for (const bool sound:{false,true}) {
             Plan delayed{plan.token,sound,{100,101,102,300}};
             if (!delayed.save(path)) return 62;
@@ -536,18 +547,21 @@ int main(int argc,char **argv) {
     // A competing wake already announced the pair. The first helper
     // cannot finish its deferred alert against the advanced marker,
     // even if it claims 102 just before a correction back to 100.
-    for (bool another : {false,true}) {
+    // Also cover a competing wake at release, with an immediate rollback.
+    struct Race { int sample; qint64 resumed; };
+    for (const Race wake:{Race{2,101},{2,102},{4,100}}) {
+        const bool another=wake.resumed==102;
         Plan pair{plan.token,true,another ? QJsonArray{100,101,102,300} : QJsonArray{100,101,300}};
         if (!pair.save(path)) return 90;
         int samples=0;
         sent=0;
         const auto submit=[&](bool) { ++sent; };
         const auto race=[&] {
-            if (++samples==2) {
+            if (++samples==wake.sample) {
                 deliverDue(path,pair.token,[]{ return qint64(101); },submit);
-                return another ? qint64(102) : qint64(101);
+                return wake.resumed;
             }
-            return another && samples==3 ? qint64(102) : qint64(100);
+            return another && samples==wake.sample+1 ? qint64(102) : qint64(100);
         };
         deliverDue(path,pair.token,race,submit);
         if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 91;
@@ -557,7 +571,7 @@ int main(int argc,char **argv) {
     if (!adjacent.save(path)) return 65;
     now=100;
     sent=0;
-    replaced=false;
+    bool replaced=false;
     const auto reopen=[&] {
         const auto sampled=now;
         now=102;
@@ -574,8 +588,9 @@ int main(int argc,char **argv) {
     // Reopening can also win after the claim when no other deadline
     // crossed. Removing a pending schedule or publishing a replacement
     // must silence the old helper before it starts a notification.
+    struct Reopen { int sample; bool replace; };
     for (const bool last:{false,true}) {
-        for (const bool replace:{false,true}) {
+        for (const Reopen takeover:{Reopen{2,false},{2,true},{4,false},{4,true}}) {
             Plan old{plan.token,true,last ? QJsonArray{100} : QJsonArray{100,300}};
             Plan muted{replacement.token,false,{200}};
             if (!old.save(path)) return 69;
@@ -583,22 +598,22 @@ int main(int argc,char **argv) {
             int samples=0;
             bool retired=false;
             const auto takeoverClock=[&] {
-                if (++samples==2) {
+                if (++samples==takeover.sample) {
                     TestOwner owner;
                     QuitAlerts reopened;
                     reopened.connectOwner(owner);
                     owner.setReady(true);
                     reopened.calendarReady();
-                    retired=!QFile::exists(path) && (!replace || muted.save(path));
+                    retired=!QFile::exists(path) && (!takeover.replace || muted.save(path));
                 }
                 return qint64(100);
             };
             deliverDue(path,old.token,takeoverClock,[&](bool){ ++sent; });
             if (!retired || sent) {
-                qWarning("Retired Calendar helper sent %d notifications",sent);
+                qWarning("Retired Calendar helper sent %d notifications after sample %d",sent,takeover.sample);
                 return 70;
             }
-            if (replace) {
+            if (takeover.replace) {
                 audible=false;
                 deliverDue(path,muted.token,[]{ return qint64(200); },[&](bool sound){ ++sent; audible|=sound; });
                 if (sent!=1 || audible) return 71;

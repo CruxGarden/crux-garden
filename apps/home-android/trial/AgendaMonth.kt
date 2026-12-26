@@ -41,6 +41,24 @@ internal class CalendarRetry<Packet : Any> private constructor(
     }
 }
 
+// A checked change and its parallel access read can finish in either
+// order. The read may still show the reviewed row. A different result,
+// including removal, must agree with the receipt before we rely on it.
+internal class CalendarChange(occurrence: Long, revision: Long) {
+    private val reviewed = occurrence to revision
+    private var observed: Pair<Long?, Long?>? = null
+    private var conflict = false
+
+    fun accepts(occurrence: Long?, revision: Long?, receipt: Boolean): Boolean {
+        if (conflict) return false
+        val next = occurrence to revision
+        if (!receipt && next == reviewed) return true
+        if (observed == null) observed = next
+        conflict = next != observed
+        return !conflict
+    }
+}
+
 internal data class AgendaDelivery(val title: String, val occurrence: Long, val at: Long)
 
 // Day rules can change the occurrence on a save. Snoozes keep it.

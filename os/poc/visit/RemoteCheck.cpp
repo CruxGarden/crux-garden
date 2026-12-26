@@ -66,6 +66,21 @@ int main(int argc, char **argv) {
         owner.receiveGardens({{"view", input.value("view")}});
         // Let deferred QML focus changes (especially Decline) settle first.
         QTest::qWait(35);
+        // The driver must never type or approve digits a viewer cannot see.
+        // Keep the actual code inside this process, including on failure.
+        const auto packet = input.value("view").toObject();
+        const auto state = packet.value("state").toString();
+        const bool sharing = state == "invite" || state == "trioInvite";
+        const auto key = input.value("key").toString();
+        if (sharing || key == "Match" || key == "SaveTrio") {
+            const auto expected = packet.value(sharing ? "code" : "safety").toString();
+            const auto label = view.rootObject()->findChild<QQuickItem *>("visitLinkCode");
+            if (!label || expected.size() != 8 || !label->isVisible() ||
+                label->property("truncated").toBool() ||
+                label->property("text").toString() != expected.left(4) + " " + expected.mid(4) ||
+                !view.contentItem()->boundingRect().contains(label->mapRectToScene(label->boundingRect())))
+                return 7;
+        }
         if (input.contains("launch")) {
             if (owner.tvCalling()) return 4;
             const auto relay = input.value("relay").toString();
@@ -79,7 +94,6 @@ int main(int argc, char **argv) {
         }
         if (input.value("finish").toBool() &&
             !QTest::qWaitFor([&] { return !owner.tvCalling() && !action.isEmpty(); }, 5000)) return 5;
-        const auto key = input.value("key").toString();
         if (!key.isEmpty()) {
             if (key != "Select") {
                 const auto target = "visitLinkGarden" + key;

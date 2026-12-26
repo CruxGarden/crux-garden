@@ -472,6 +472,51 @@ Item {
             focused("Status")
             verify(!!item("GardenPair"))
         }
+        function test_invitationExpiresWithoutOwnerUpdate() {
+            saved({contacts:[]})
+            show()
+            garden("invite",{code:"00112233",codeUntil:Date.now()+500})
+            compare(item("Code").text,"0011 2233")
+            focusMenu("GardenCancel")
+            tryCompare(item("Code"),"text","",2500)
+            verify(item("Status").Accessible.name.includes("expired"))
+            focused("GardenCancel")
+            garden("invite",{code:"12345678",codeUntil:Date.now()+300000})
+            compare(item("Code").text,"1234 5678")
+            compare(service.actions,[])
+        }
+        function test_invitationClock_data() {
+            return [
+                {tag:"pair",kind:"pair",title:"Invitation code"},
+                {tag:"group",kind:"direct",title:"Group code"},
+                {tag:"relay",kind:"relay",title:"Group relay code"},
+                {tag:"save",kind:"save",title:"Group setup code"}
+            ]
+        }
+        function test_invitationClock(row) {
+            saved({contacts:[]})
+            show()
+            const phase=row.kind==="pair" ? "invite" : "trioInvite"
+            garden(phase,{code:"01234567",codeUntil:Date.now()+175000,codeKind:row.kind})
+            const status=item("Status")
+            compare(item("Code").text,"0123 4567")
+            verify(status.Accessible.name.includes(row.title))
+            verify(status.Accessible.name.includes("3 minutes"))
+            focusMenu("GardenCancel")
+            garden(phase,{codeUntil:Date.now()+40000})
+            verify(status.Accessible.name.includes("Less than a minute"))
+            focused("GardenCancel")
+            // The owner can be waiting on a slow response after wake.
+            garden(phase,{codeUntil:Date.now()-1})
+            compare(item("Code").text,"")
+            verify(!status.Accessible.name.includes("0123"))
+            verify(status.Accessible.name.includes("expired"))
+            focused("GardenCancel")
+            compare(service.actions,[])
+            garden("verify",{code:"",safety:"90817263"})
+            compare(item("Code").text,"9081 7263")
+            verify(!status.Accessible.name.includes("expired"))
+        }
         function test_gardenPair() {
             saved({enabled:false})
             show()
@@ -486,7 +531,7 @@ Item {
             saved({contacts:[]})
             pick("Create")
             compare(service.actions[1],{action:"create"})
-            garden("invite",{code:"91872340"})
+            garden("invite",{codeUntil:Date.now()+300000,code:"91872340"})
             compare(item("Code").text,"9187 2340")
             garden("verify",{safety:"10452378"})
             compare(item("Code").text,"1045 2378")
@@ -553,7 +598,7 @@ Item {
             pick("Trio")
             pick("CreateTrio")
             compare(service.actions,[{action:"create-trio"}])
-            garden("trioInvite",{code:"09123456",contactId:"attempt"})
+            garden("trioInvite",{codeUntil:Date.now()+300000,code:"09123456",contactId:"attempt"})
             compare(item("Code").text,"0912 3456")
             garden("trioVerify",{code:"",safety:"32101234"})
             compare(item("Code").text,"3210 1234")
@@ -577,7 +622,7 @@ Item {
             compare(service.actions.length,0)
             pick("CreateSavedTrio")
             compare(service.actions[0],{action:"create-saved-trio"})
-            garden("trioInvite",{code:"12345678",contactId:"attempt"})
+            garden("trioInvite",{codeUntil:Date.now()+300000,code:"12345678",contactId:"attempt"})
             garden("saveTrioVerify",{code:"",safety:"12345670"})
             focused("Status")
             keyClick(Qt.Key_Select)
@@ -618,7 +663,7 @@ Item {
             compare(service.actions.length,0)
             pick("CreateRelayTrio")
             compare(service.actions,[{action:"create-relay-trio"}])
-            garden("trioInvite",{code:"09123456",contactId:"attempt"})
+            garden("trioInvite",{codeUntil:Date.now()+300000,code:"09123456",contactId:"attempt"})
             garden("relayVerify",{code:"",safety:"32101234"})
             focused("Status")
             verify(!item("GardenApproveTrio"))
@@ -1327,7 +1372,7 @@ Item {
             show()
             pick("Pair")
             pick("Create")
-            garden("invite",{code:"12345678"})
+            garden("invite",{codeUntil:Date.now()+300000,code:"12345678"})
             panel.close()
             tryCompare(panel,"visible",false)
             compare(service.actions.slice(2),[{action:"create"},{action:"cancel"}])

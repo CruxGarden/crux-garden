@@ -38,6 +38,14 @@ int main(int argc,char **argv) {
     CHECK(!recent.canCallFromTV() && !recent.callFromTV() && !recent.tvCalling());
     CHECK(!recent.checkCallSetup() && recent.callSetup().isEmpty());
     recent.closeCallSetup();
+    const auto expires=QDateTime::currentMSecsSinceEpoch()+300000;
+    QJsonObject invite{{"state","trioInvite"},{"code","00112233"},{"codeKind","save"},{"codeUntil",expires}};
+    recent.receiveGardens({{"view",invite}});
+    CHECK(recent.gardens().value("codeUntil").toLongLong()==expires);
+    CHECK(recent.gardens().value("codeKind")=="save");
+    invite.insert("state","trioVerify");
+    recent.receiveGardens({{"view",invite}});
+    CHECK(!recent.gardens().contains("codeUntil") && !recent.gardens().contains("codeKind"));
     // The QML menu must only see display fields, even on a malformed pipe response.
     QJsonObject command;
     recent.postGardens=[&](QJsonObject request) {command=request;return true;};

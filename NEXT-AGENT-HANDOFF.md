@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV invitation clock](#home).** Pairing now shows how long the code is valid, whether a group will be saved and when it needs a relay. Direct and relay tests with two and three offscreen remotes passed on macOS. Fedora TV verification remains open. Also fixed reminder cancellation, stale Calendar replies on phones and losing a game after launcher repair. Continue with isolated silent tests, leaving audio settings alone.
+
 **December 26 · [Three TV remotes](#home).** Saved groups passed direct and relay trials through three Qt menus on this Mac. Both Fedora two-TV jobs on 73fb976 failed during the blocked call check. Inspect the newer jobs before counting Linux as verified. Fixed narrow playback controls, a Windows reminder handoff and overlapping Smart Home changes on both phones. Keep checks silent and offscreen.
 
 **December 26 · [TV launch and return](#home).** Two muted Qt menus opened and watched their own native helpers. Refused an unapproved relay before launch. Direct and relay calls passed in isolated trials on macOS. Changed contact details now reset risky TV actions. Fixed game rescans and repeated snooze alerts. Check both Fedora TV jobs before claiming Linux readiness. Keep all tests silent and offscreen.
@@ -2172,6 +2174,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · TV invitation clock and interrupted calls.** The host passes the original deadline to the TV only while displaying the code. Waiting on a network reply cannot reset it. The [remote driver](os/poc/visit/RemoteCheck.cpp) checks the displayed digits and fit before continuing. Two and three simulated remotes passed direct and relay cases with synthetic media and local services. A new owner test keeps the first interrupted hang-up failing while the next room releases its relay access.
+
+Rebuilt Home Release on Apple silicon. Passed the native display and alert checks, 1,023 Qt checks per style in Basic and Fusion, 89 owner and service tests, the device source kit, 913 verification tests and the published Parity desktop visits, household, Calendar and phone control checks. All 19 web visits checks passed. Isolated Linux helper tests cover cancellation after unlock, competing delivery and a new schedule during the final notification. Steam and Heroic retain the intended game until a rescan after repair. iOS and Android Calendar compare versions through overlapping edits and refresh without repeating writes. Both phone SDK checks passed.
+
+Check [Home 51947611945](https://github.com/CruxGarden/crux-garden/actions/runs/51947611945) for the first detailed Fedora TV failure stage and [OS 51947611941](https://github.com/CruxGarden/crux-garden/actions/runs/51947611941) for both installers. Both were pending at this checkpoint. Earlier OS run 51944053797 passed x86 with ARM pending. Keep all tests offscreen and silent with synthetic devices. Real TVs, separate networks, actual background delivery and public distribution remain unverified for these changes.
 
 **December 26 · Saved groups from the couch.** Follow the [remote checks](os/poc/visit/README.md#check-two-tvs). Three offscreen Qt menus created and saved a group, restarted separate owners and recovered the lost replies to two invitations. A guest called, received one answer and one decline, then tried again. All three reviewed devices, exchanged synthetic media, muted and recovered from interruptions. On the direct route the caller returned Home before the other two chose to continue and approved devices again. The shared relay trial ended for everyone and retired all three grants. Both two-TV checks also passed on this Mac.
 

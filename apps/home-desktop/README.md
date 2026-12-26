@@ -68,6 +68,8 @@ If the short code doesn't work across your network, try **Network details** and 
 
 #### Pair with the remote
 
+Share the eight digits privately. The TV shows how much of the five minutes is left, starting when you request the code. If the digits disappear and you see **Code expired**, choose **Cancel** and make a fresh code. For three TVs, check the heading. **Group code** and **Group relay code** are for one call. **Group setup code** lets all three households save the group for repeat calls.
+
 If the name, picture or relay setting changes while you’re choosing, review the details again. An incoming call returns to **Decline**. For an outgoing call, move from the status row back to the action you want.
 
 If the TVs lost power during a call, open the saved person or group and call again. Everyone needs to choose **Answer** again. If Home went to sleep for over a minute while starting a call, press **Call** again when you're ready.

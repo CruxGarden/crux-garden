@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Final Fedora reminder.** Keep the schedule marker through the last dispatch. Check its token and remaining deadlines after releasing the lock, just before calling the notification service. A cancellation, replacement or another claim invalidates the old delivery. After dispatch, remove only the unchanged final marker under the lock. The [isolated helper tests](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) simulate these races without sending notifications.
+
 **December 26 · Windows handoff.** The tray checks that it still owns delivery after taking a due reminder and immediately before notifying. If Home reclaimed delivery during that gap, the old tray exits without asking the shell to notify. The [queue test](../../apps/home-desktop/tests/WindowsTrayCheck.cpp) simulates the handoff without sending a real alert.
 
 **December 26 · Repeated snoozes.** A later snooze can replace a previous delivery in Activity. If the clock then moves back across a restart, the older instant can ring again. Keep up to 200 displaced delivery times across the household in the same private Calendar write. These receipts contain no titles or identifiers. Load them before checking reminders and preparing the OS shutdown plan. A fresh deadline even one millisecond later remains eligible.
@@ -12,7 +14,7 @@ Restore the original and latest due instant from each new reminder receipt on th
 
 Catch up recurring occurrences before recording a failed poll’s cutoff. Retain that cutoff when checking sound eligibility so quitting or rolling the clock back cannot ring an expired occurrence. An occurrence exactly at the fifteen-second limit remains eligible once.
 
-**December 26 · Suspend during delivery.** The [Fedora helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) checks the clock again after deleting the last marker and releasing the lock. Drop any reminder older than the 15 second window. If another deadline passed before dispatch, group it with the pending reminder before contacting the notification service.
+**December 26 · Suspend during delivery.** The [Fedora helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) checks the clock again after releasing the lock. Drop any reminder older than the 15 second window. If another deadline passed before dispatch, group it with the pending reminder before contacting the notification service.
 
 **December 26 · Losing focus during a save.** A paired phone can start a timer while the console waits on a Calendar list or cancellation. Preserve the later title-free deadline read and its retry when the earlier foreground request completes. This may be the only read to see a short timer before it expires. [Signal tests](../../apps/home-desktop/tests/tst_household.qml) cover late replies, removal and loss of access. The owner still decides whether to play a sound.
 
@@ -65,6 +67,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 **December 19.** The [Home service](../../apps/home-desktop/garden-view/home.cjs) serializes device permission changes separately from SQLite operations. Waiting for a pending preview before processing a revocation would let the preview leave Home first. Check the grant at admission, before executing queued work and immediately before sending the response. A revoked device receives no response body or loses the connection if the listener closes. Revocation cannot recall delivered data or reverse an accepted mutation.
 
 ## Calendar on a personal phone
+
+**December 26 · Changes during a save.** An iOS or Android permission check can see a different schedule while an edit or snooze is pending. Compare the reviewed occurrence and revision with the result and the overlapping read for that item. If the replies disagree about a change or removal, refresh the list without repeating the write. Access denial still takes priority.
 
 **December 26 · Return to Month after a lost reply.** Store the origin of a pending add locally alongside its retry. Explicit retry uses the original request and creation ID. If the owner confirms a live row, restore Month on the returned delivery date. A stale or unauthorized request cannot restore a schedule. Timers keep their existing destination.
 

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV pairing](#peer-to-peer-garden-connections).** The TV shows the time left to enter a code and distinguishes a one-time call from saving a group. Tested direct and relayed calls with two and three simulated TVs on macOS. Fedora and real homes still need verification.
+
 **December 26 · [Three TV remotes](#peer-to-peer-garden-connections).** Tried saved group calls from three simulated remotes on macOS. Both direct and relayed calls passed. Fedora checks remain open. Fixed compact playback, a duplicate reminder risk and stale phone controls after overlapping household changes.
 
 **December 26 · [Calling from two TV menus](#peer-to-peer-garden-connections).** Both simulated menus now launch their own call windows and check the real process exits. A changed contact or relay choice needs a fresh selection. Also fixed lost game selections during a rescan and repeated snooze alerts after clock correction.
@@ -1315,7 +1317,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** A narrow player leaves room to seek with the D-pad. The Windows reminder tray checks ownership again before showing an alert. iOS and Android require a fresh review if a second device change conflicts with a pending command.
+**Latest fixes.** Keep the intended game through a launcher repair until the next scan. Fedora checks for cancellation through the final reminder. Both phones refresh Calendar after conflicting responses during edits and snoozes.
+
+**Earlier fixes.** A narrow player leaves room to seek with the D-pad. The Windows reminder tray checks ownership again before showing an alert. iOS and Android require a fresh review if a second device change conflicts with a pending command.
 
 **Earlier fixes.** Back during a Steam or Heroic rescan preserves the launcher and game for the next manual scan. A clock correction followed by restart no longer rings a recently superseded snooze again. TV contacts require a fresh choice if the displayed person or route changes during review.
 
@@ -2090,6 +2094,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Pairing and interrupted calls.** The [remote guide](apps/home-desktop/README.md#pair-with-the-remote) explains the invitation clock and three group choices. Expired digits disappear even during a stalled request. A failed hang-up now gives other saved households a turn to release their relay grants. Offscreen trials check that the invitation and comparison digits are visible and match before the next remote action.
 
 **December 26 · [Saved group trial](os/poc/visit/README.md#check-two-tvs).** Tested pairing and a guest calling after restart on three separate Qt menus. A single decline kept all devices off. Direct redial let the caller return Home before the remaining pair chose to continue. Relay redial ended the whole call and revoked the passes. These trials used simulated media on macOS. Check the Fedora failures on both architectures, then verify the installed experience on separate networks.
 

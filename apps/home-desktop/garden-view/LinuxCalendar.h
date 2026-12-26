@@ -222,20 +222,35 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // the whole group. Slots reached during notify still get a follow-up.
         if (crossedNext()) continue;
         // Home can retire the generation while the helper is paused.
-        // Verify ownership before removing a final token, and release
-        // the lock before the potentially slow notification call.
+        // Verify ownership under the lock, then release it before the
+        // potentially slow notification call.
         if (!lock.tryLock(registrationLockWaitMs)) return;
-        const auto remaining=Plan::read(path);
-        if (remaining.token!=token || remaining.times!=plan.times) return;
+        const auto ownsClaim=[&] {
+            const auto remaining=Plan::read(path);
+            return remaining.token==token && remaining.times==plan.times;
+        };
+        if (!ownsClaim()) return;
         if (crossedNext()) continue;
-        if (plan.times.isEmpty() && !QFile::remove(path)) return;
         lock.unlock();
-        // Removing the marker or lock can span suspend. Recheck freshness
-        // after the last file operation and group any newly due neighbours.
+        // Releasing the lock can span suspend. Group newly due
+        // neighbours and recheck freshness after the last file operation.
         if (crossedNext()) continue;
-        if (!unsent.isEmpty()) notify(plan.sound);
+        if (!unsent.isEmpty()) {
+            // Home can cancel or replace the schedule as soon as the
+            // lock is released. Atomic publication lets us check it again
+            // without blocking the new owner during a slow notification.
+            if (!ownsClaim()) return;
+            if (crossedNext()) continue;
+            if (!unsent.isEmpty()) notify(plan.sound);
+        }
+        if (plan.times.isEmpty()) {
+            // Keep the token cancellable through the last dispatch. Home
+            // may have installed a new schedule during the notification.
+            if (lock.tryLock(registrationLockWaitMs) && ownsClaim()) QFile::remove(path);
+            return;
+        }
         unsent.clear();
-        if (plan.times.isEmpty() || plan.times.first().toInteger()>observe()) return;
+        if (plan.times.first().toInteger()>observe()) return;
     }
 }
 }

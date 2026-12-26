@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 26 · Time to pair.** Show the original invitation deadline and purpose only while the host displays the code. Recheck time when the TV wakes and hide expired digits locally even if the owner is waiting on the network. The display clock cannot extend a session, approve a comparison or change a route. [Remote checks](../../os/poc/visit/RemoteCheck.cpp) require the expected digits to fit on each screen before continuing and keep them out of the logs.
+
+After an interrupted call, rotate hang-up retries among eligible saved contacts separately from the check for incoming calls. Skip silenced contacts. An unreachable room must not keep the next room from releasing its relay access.
+
 **December 26 · Saved groups.** Exercise the [three remotes](../../os/poc/visit/README.md#check-two-tvs) through separate Qt menus, owners and helper processes. All three must compare and save the group. One guest can then ring the other two. A decline after the first answer stops the attempt for everyone. On a direct call, the person leaving must be able to return Home while the remaining pair decide whether to continue. All three must agree to a relay on each relayed call, and ending the shared relay ends that call for everyone.
 
 **December 26 · Confirm the person on screen.** When a saved contact's displayed identity or the reviewed route changes, discard the old press. Incoming invitations return to Decline. Outgoing choices return to the status row. Changes unrelated to that choice leave focus alone. Name the selected group again before relay confirmation.
