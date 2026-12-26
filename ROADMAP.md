@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV pairing](#peer-to-peer-garden-connections).** The local call window points to pairing with a remote. Two isolated Homes declined once and completed two direct synthetic calls after pairing. Recovered remote focus after playback errors, suppressed expired reminders after sleep and added a verified fallback for one dependency outage. Physical trials and release validation remain open.
+
 **December 26 · [Home MVP](#home-mvp-completion-plan).** The TV checks the caller again when a local visit ends and requires a fresh selection if the audience or route changes. Expired installation approval no longer traps the remote. Fixed a background timer race and restored Month after a retried phone save. These are feature branch changes.
 
 **December 26 · [Home MVP](#home-mvp-completion-plan).** A local TV call can finish without losing a missed call notice. Returning to Home keeps the highlighted game through a simultaneous player exit. All four Calendar clients follow the saved day. Paired phones now offer both occurrences of a repeated time.
@@ -1303,7 +1305,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** If a group call changes while you review it, the remote returns to Decline. Expired owner approval leads to an installation check with a way back. Home preserves the newer timer check while a Calendar action finishes in the background. Both phones return to the saved date after a manual retry from Month.
+**Latest fixes.** A family can move from a local TV visit to pairing without opening a terminal. Video errors respect the open dialog and leave the remote on a usable control afterward. The Fedora helper drops expired reminders even after sleep during its last disk operation. The source kit can recover a pinned API dependency during a GitHub server outage.
+
+**Earlier fixes.** If a group call changes while you review it, the remote returns to Decline. Expired owner approval leads to an installation check with a way back. Home preserves the newer timer check while a Calendar action finishes in the background. Both phones return to the saved date after a manual retry from Month.
 
 **Earlier fixes.** During a local call, a second household can leave an anonymous missed call notice. Home shows it on return. If Steam or Heroic exits as someone presses Home, the next manual scan can restore the title by ID. Month follows weekday rules into the next month on all four clients, even on a retried save. Phone owners can choose the first or second occurrence of a repeated minute.
 
@@ -2066,6 +2070,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Returning from a local visit.** [Set up another home](apps/home-desktop/README.md#pair-with-the-remote) leads to a remote-only choice on both new and returning TVs. Service activation still requires consent. A scratch trial connected two offscreen Qt owners to the loopback broker and device call pages. Checked decline, two fresh answers, separate microphone and camera actions, mute, hang-up and return. Still need Fedora permission checks across this whole route and two independent household networks.
 
 **December 26 · A saved group during a local visit.** Tested the [native chooser](apps/home-desktop/garden-view/VisitLink.qml) with a temporary launcher and two muted browser clients. A missed group call left one anonymous hint. A replacement rang once with Decline selected and Back declined only the latest invitation. A silenced group left neither alert nor hint. These checks simulate the incoming owner messages. A call between independent household networks still needs verification.
 

@@ -70,7 +70,16 @@ FocusScope {
         const initial=photo || failed ? back : play
         initial.forceActiveFocus(Qt.TabFocusReason)
     }
-    onFailedChanged:if (failed) back.forceActiveFocus(Qt.TabFocusReason)
+    // A dialog can cover the player while a decoder fails or a control
+    // disappears. Qt may restore focus to that hidden control on return.
+    function recoverControl() {
+        if (!activeFocus || !visible) return
+        if (failed || photo) back.forceActiveFocus(Qt.TabFocusReason)
+        else if ((restart.activeFocus && !restart.visible) || (captions.activeFocus && !captions.visible))
+            play.forceActiveFocus(Qt.TabFocusReason)
+    }
+    onFailedChanged:if (failed) recoverControl()
+    onActiveFocusChanged:if (activeFocus) recoverControl()
     Keys.onPressed:event=>handlePlaybackKey(event)
     function handlePlaybackKey(event) {
         if (event.modifiers) return
@@ -170,8 +179,7 @@ FocusScope {
             // Qt FFmpeg can omit activeTracksChanged when changing subtitles.
             track=player.activeSubtitleTrack
         }
-        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
-            play.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged:if (!visible && activeFocus) viewer.recoverControl()
     }
     HeaderAction {
         id:restart; objectName:"mediaRestart"; text:"Start over"
@@ -181,8 +189,7 @@ FocusScope {
             player.position>0 && !viewer.atEnd
         // Remote transport keys can hide Start over while it still owns
         // focus. Keep Up available for Back through the playback button.
-        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
-            play.forceActiveFocus(Qt.TabFocusReason)
+        onVisibleChanged:if (!visible && activeFocus) viewer.recoverControl()
         KeyNavigation.down:play
         KeyNavigation.left:captions.visible ? captions : back
         onClicked:{

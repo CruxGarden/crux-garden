@@ -322,6 +322,27 @@ Item {
             keyClick(Qt.Key_Back)
             verify(!!item(row.enabled ? "GardenCheck" : "GardenPair"))
         }
+        function test_pairFromLocalReturn_data() {
+            return [{tag:"first setup",enabled:false},{tag:"another TV",enabled:true}]
+        }
+        function test_pairFromLocalReturn(row) {
+            saved({enabled:row.enabled,contacts:[]})
+            show()
+            pick("Local")
+            pick("OpenLocal")
+            verify(!item("GardenPair"))
+            service.finishCall(true)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(item("GardenPair")?.text,row.enabled ? "Pair a TV" : "Connect TVs")
+            pick("Pair")
+            focused("Status")
+            verify(!!item(row.enabled ? "GardenCreate" : "GardenEnable"))
+            keyClick(Qt.Key_Back)
+            verify(!!item("GardenLocal"))
+            compare(service.actions,[])
+            compare(service.launches,1)
+        }
         function test_savedRingWhileVisitingLocally_data() {
             return ["missed", "late focus", "still ringing"].map(tag=>({tag}))
         }

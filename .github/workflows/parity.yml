@@ -74,7 +74,7 @@ jobs:
           java -jar "$RUNNER_TEMP/android-history.jar"
       - name: Prepare the packaged browser client test
         run: |
-          npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+          node tools/home-runtime/install-locked.mjs
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
       - name: Run single-client checks and retain planned gaps
         run: |

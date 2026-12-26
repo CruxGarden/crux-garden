@@ -213,21 +213,26 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         // Sleep during a file update can expire this slot or cross another.
         // Keep checking the same generation even after a silent claim.
         lock.unlock();
-        const auto current=observe();
+        const auto crossedNext=[&] {
+            const auto current=observe();
+            return !plan.times.isEmpty() && plan.times.first().toInteger()<=current;
+        };
         // Nothing has been sent yet. If the save crossed another deadline,
         // recheck the generation and claim it before sending one alert for
         // the whole group. Slots reached during notify still get a follow-up.
-        if (!plan.times.isEmpty() && plan.times.first().toInteger()<=current) continue;
+        if (crossedNext()) continue;
         // Home can retire the generation while the helper is paused.
         // Verify ownership before removing a final token, and release
         // the lock before the potentially slow notification call.
         if (!lock.tryLock(registrationLockWaitMs)) return;
         const auto remaining=Plan::read(path);
         if (remaining.token!=token || remaining.times!=plan.times) return;
-        const auto ready=observe();
-        if (!plan.times.isEmpty() && plan.times.first().toInteger()<=ready) continue;
+        if (crossedNext()) continue;
         if (plan.times.isEmpty() && !QFile::remove(path)) return;
         lock.unlock();
+        // Removing the marker or lock can span suspend. Recheck freshness
+        // after the last file operation and group any newly due neighbours.
+        if (crossedNext()) continue;
         if (!unsent.isEmpty()) notify(plan.sound);
         unsent.clear();
         if (plan.times.isEmpty() || plan.times.first().toInteger()>observe()) return;

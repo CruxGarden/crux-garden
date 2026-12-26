@@ -247,12 +247,13 @@ C.Popup {
             const cancel=["Cancel","Cancel"]
             const check=["Check","Check connection"]
             const local=["Local","On this network"]
+            const pair=["Pair",enabled ? "Pair a TV" : "Connect TVs"]
             const current=who(contact)
             switch (screen) {
             case "home": {
                 const list=contacts.map((person,i)=>["Saved"+i,
                     who(person)+(person.group ? " (3 TVs)" : "")+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
-                list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
+                list.push(pair)
                 if (enabled) list.push(["Trio","Meet on three TVs"],["Settings","Call settings"])
                 list.push(local,["Advanced","Advanced"],["Close","Close"])
                 return card("Visit family",!enabled ?
@@ -266,7 +267,7 @@ C.Popup {
                 if (panel.calling) return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
                 return card("On this network",localNotice ||
                     "On one TV, choose Host a visit. On the other, choose Join a visit and enter the seven digits. No pairing service needed. Mic and camera start off.",
-                    [["OpenLocal","Open TV calls"],back])
+                    [["OpenLocal","Open TV calls"],pair,back])
             case "enable":return card("Connect TVs",
                 "connect.crux.garden introduces your TVs and sees connection details. "+
                 (data.available===false ? "Incoming calls are off. " : "Saved TVs can ring while Home runs. You choose whether to answer. ")+

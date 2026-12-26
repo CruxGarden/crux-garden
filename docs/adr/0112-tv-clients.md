@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Player focus after a dialog.** A playback failure must leave the active dialog in control of the remote. When [the viewer](../../apps/home-desktop/garden-view/HomeMedia.qml) regains focus, use Back after an error and Play if the previous control disappeared. Preserve a selection that still works.
+
 **December 26 · Expiry during Install.** If an owner offer expires as the viewer selects Install, keep the [remote](../../apps/home-desktop/garden-view/CompanionPanel.qml) on the check result. Up still reaches Back. If the check discovers an installed game client, opening it needs a new choice. A new offer requires a fresh review. [Remote coverage](../../apps/home-desktop/tests/tst_heroic.qml) exercises each case.
 
 **December 26 · Returning to a game list.** A launcher may report that the game finished after a person highlights Home and before they press OK. Keep the title and launcher identifiers for the next explicit scan even if the running session has ended. Discard pending launch actions. A missing title must never transfer its OK press to a different game. [Remote checks](../../apps/home-desktop/tests/tst_heroic.qml) cover this timing.

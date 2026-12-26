@@ -64,7 +64,7 @@ On both TVs, choose **Apps → Visit family → On this network → Open TV call
 2. Compare the next eight digits on both TVs. If they match, confirm on each screen. If they differ, cancel.
 3. Choose audio or video. Each person approves their own microphone and camera. Use **End call** to return.
 
-If the short code doesn't work across your network, try **Network details** and **Use address instead**. For TVs in different homes, follow the pairing steps below.
+If the short code doesn't work across your network, try **Network details** and **Use address instead**. For TVs in different homes, choose **Set up another home → Return Home** in the call window. Choose **Connect TVs** or **Pair a TV** on the menu that reappears. You can review the choices and go back without connecting.
 
 #### Pair with the remote
 
@@ -106,7 +106,7 @@ Incoming calls work while Home runs and can show the invitation. **Stop incoming
 
 Choose **Advanced** in Visit family for local codes, computer links, existing family profiles and three-TV groups. The following paths start from that menu.
 
-Use **Apps → Visit family → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
+Use **Apps → Visit family → Advanced → Call setup** to check the private pair, group number and any relay passes with your remote. Choose **Setup guide** for [USB instructions](../../os/poc/visit/README.md#set-up-a-tv-from-usb) or **Check again** after a change. This reads local settings without contacting another home. If you are waiting for an invitation, choose **Stop waiting** first. Back returns to the menu without starting a call.
 
 On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each TV. Leave **Link to computer** for visits that use your saved personal contacts or groups.
 

@@ -969,19 +969,15 @@ function TVCall() {
           <>
             <h2>Call between homes</h2>
             <p>
-              Get this TV’s private family.json on USB from someone you trust.
-              For a paired visit, each TV needs its own file.
+              Choose <b>Return Home</b>. In Visit family on each TV, choose{' '}
+              <b>Connect TVs</b> or <b>Pair a TV</b> with the remote.
             </p>
             <p>
-              On each TV, return Home. With a keyboard, press Ctrl+Alt+F2 and
-              sign in as the administrator. Insert the drive and run{' '}
-              <b>tvfamily</b>. Choose 1 and check the server address before
+              Create an invitation on one TV. Share its eight digits privately
+              with the other home. Compare the numbers on both screens before
               saving.
             </p>
-            <p>
-              Type <b>exit</b> to sign out. Press Ctrl+Alt+F1 and reopen Call
-              from TV.
-            </p>
+            <p>Using your own server? See Advanced in Visit family.</p>
             <button onClick={() => show({ state: 'start' })}>
               Back to calls
             </button>{' '}

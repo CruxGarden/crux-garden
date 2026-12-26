@@ -1,5 +1,6 @@
 // Run ../tests/check-playback with a source kit to generate the synthetic media.
 import QtQuick
+import QtQuick.Controls as C
 import QtTest
 import QtMultimedia
 import "Palettes.js" as Palette
@@ -35,6 +36,18 @@ Item {
             onBackRequested: root.original = null
         }
     }
+    C.Popup {
+        id: notice
+        parent: C.Overlay.overlay
+        modal: true
+        focus: true
+        width: 200
+        height: 90
+        contentItem: Item {
+            focus: true
+            Keys.onSelectPressed: notice.close()
+        }
+    }
     TestCase {
         name: "MediaResume"
         when: windowShown
@@ -51,6 +64,48 @@ Item {
             const player = findChild(loader.item, "mediaPlayer")
             player.audioOutput.muted = true
             return player
+        }
+        function test_dialogDuringPlayback_data() {
+            return [{ tag: "decoder failed", failure: true },
+                    { tag: "decoder failed while seeking", failure: true, seek: true },
+                    { tag: "Start over hidden", hide: true },
+                    { tag: "Start over still available" }]
+        }
+        function test_dialogDuringPlayback(data) {
+            const player = open("original.mp4", 5000)
+            tryCompare(player, "position", 5000)
+            if (data.seek) keyClick(Qt.Key_Down)
+            else {
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Right)
+            }
+            const prior = findChild(loader.item, data.seek ? "mediaSeek" : "mediaRestart")
+            tryCompare(prior, "activeFocus", true)
+            notice.open()
+            try {
+                tryCompare(notice, "activeFocus", true)
+                if (data.failure) {
+                    player.source = Qt.resolvedUrl("truncated.mp4")
+                    tryCompare(loader.item, "failed", true)
+                } else if (data.hide) {
+                    root.browsingPrivately = true
+                    tryCompare(prior, "visible", false)
+                }
+                // The next OK belongs to the dialog even after a decode error.
+                verify(notice.activeFocus)
+                keyClick(Qt.Key_Select)
+                tryCompare(notice, "visible", false)
+                verify(!!root.original)
+            } finally { notice.close() }
+            const target = data.failure ? "mediaBack" : data.hide ? "mediaPlay" : "mediaRestart"
+            tryCompare(findChild(loader.item, target), "activeFocus", true)
+            if (!data.failure) {
+                compare(player.position, 5000)
+                keyClick(data.hide ? Qt.Key_Up : Qt.Key_Left)
+            }
+            keyClick(Qt.Key_Select)
+            compare(root.original, null)
+            compare(root.saved, -1)
         }
         function test_resume_data() {
             return [{ tag: "original.wav" }, { tag: "original.mp4" }]

@@ -101,7 +101,7 @@ The Home listener and answer command bind each guest to its seat and a fingerpri
 
 ### Set up a TV from USB
 
-This requires an OS build with [tvfamily](tvfamily), the administrator password and a keyboard. Same-network calls work without this setup. For calls between homes, set up each TV once.
+These steps are for a private server you administer. They require an OS build with [tvfamily](tvfamily), the administrator password and a keyboard. For [pairing with the remote](../../../apps/home-desktop/README.md#pair-with-the-remote) through the introduction service, skip this section. Two TVs on one network can also call without any service.
 
 1. Finish any active visit and stop waiting for calls. In Home, close any open USB volumes. Disconnect other storage drives after safely ejecting them.
 2. Press **Ctrl+Alt+F2** and sign in as the administrator. Insert this TV’s private setup drive. Keep the files out of shared storage.

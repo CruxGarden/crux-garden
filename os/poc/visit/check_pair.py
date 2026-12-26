@@ -89,7 +89,8 @@ def run(a, b):
         if tv.state['captures'] or tv.review or tv.approvals:
             raise RuntimeError('Unexpected capture during relay startup')
     b.press('Set up another home')
-    b.wait(lambda d: 'tvfamily' in d['text'], 'owner setup instructions')
+    b.wait(lambda d: all(word in d['text'] for word in ('Connect TVs', 'Pair a TV', 'eight digits')),
+           'remote pairing instructions')
     if b.state['captures'] or b.review or b.approvals:
         raise RuntimeError('Unexpected media request in owner setup')
     b.press('Back to calls')

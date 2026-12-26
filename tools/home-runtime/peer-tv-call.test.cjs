@@ -476,7 +476,11 @@ for (const routeName of routes)
       } else if (!family) {
         await shot(a, 'start');
         await press(b, 'Set up another home');
-        await b.getByText('tvfamily', { exact: true }).waitFor();
+        const help = await b.locator('dialog').innerText();
+        assert.match(help, /Connect TVs/);
+        assert.match(help, /Pair a TV/);
+        assert.match(help, /eight digits/);
+        assert.doesNotMatch(help, /tvfamily|Ctrl\+Alt|family\.json|USB/i);
         assert.equal(await b.locator(':focus').innerText(), 'Return Home');
         assert.equal(
           await b

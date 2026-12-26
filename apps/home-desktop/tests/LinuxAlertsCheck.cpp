@@ -340,14 +340,29 @@ int main(int argc,char **argv) {
         if (registerTimer(path,{101},true,true,clock,arm,recover)!=success ||
             launches!=int(success) || sent || QFile::exists(path)) return 58;
     }
-    // systemd does not launch another instance while this one is
-    // submitting a notification. Two crossed slots need one follow-up.
-    Plan adjacent{plan.token,false,{100,101,102,300}};
-    if (!adjacent.save(path)) return 34;
     qint64 now=100;
     int sent=0;
     bool audible=false;
     const auto clock=[&]{ return now; };
+    // A suspend can interrupt the last marker removal. The helper still
+    // owns this claim, but must recheck the clock before submitting it.
+    for (const qint64 resumed:{116,99,115}) {
+        Plan last{plan.token,true,{100}};
+        if (!last.save(path)) return 110;
+        int submitted=0;
+        const auto finalClock=[&] { return QFile::exists(path) ? qint64(100) : resumed; };
+        const auto submit=[&](bool) { ++submitted; };
+        deliverDue(path,last.token,finalClock,submit);
+        deliverDue(path,last.token,clock,submit);
+        if (submitted!=int(resumed==115) || QFile::exists(path)) {
+            qWarning("Calendar submitted %d final alerts after resuming at %lld",submitted,resumed);
+            return 111;
+        }
+    }
+    // systemd does not launch another instance while this one is
+    // submitting a notification. Two crossed slots need one follow-up.
+    Plan adjacent{plan.token,false,{100,101,102,300}};
+    if (!adjacent.save(path)) return 34;
     const auto slowSend=[&](bool sound) {
         ++sent;
         audible=audible || sound;
@@ -378,11 +393,11 @@ int main(int argc,char **argv) {
     now=100;
     deliverDue(path,plan.token,clock,[&](bool) { ++sent; now=118; });
     if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 40;
-    // Sleep during a claim, verification or submission. At second 117
+    // Sleep during a claim, verification, unlock or submission. At second 117
     // the slot at 101 has expired and the slot at 102 is exactly 15s old.
     // Correct the clock before the next claim. A new helper cannot replay
     // the stale slot, and the following reminder still fires exactly once.
-    for (const int pauseAt : {2,3,4}) {
+    for (const int pauseAt : {2,3,4,5}) {
         for (const qint64 corrected : {100,101}) {
             if (!adjacent.save(path)) return 83;
             sent=0;
@@ -395,7 +410,7 @@ int main(int argc,char **argv) {
             };
             const auto submit=[&](bool) { ++sent; };
             deliverDue(path,plan.token,resumeClock,submit);
-            const int initial=pauseAt==4 ? 1 : 0;
+            const int initial=pauseAt==5 ? 1 : 0;
             if (sent!=initial || Plan::read(path).times!=QJsonArray{102,300}) return 84;
             now=101;
             deliverDue(path,plan.token,clock,submit);
@@ -420,29 +435,35 @@ int main(int argc,char **argv) {
         deliverDue(path,plan.token,pause,[&](bool) { ++sent; });
         if (sent!=jump.expected || Plan::read(path).times!=QJsonArray{300}) return 45;
     }
-    // A slow claim crosses two slots before anything has been sent.
-    // Consume all three before the first notification, even on mute.
-    for (const bool sound:{false,true}) {
-        Plan delayed{plan.token,sound,{100,101,102,300}};
-        if (!delayed.save(path)) return 62;
-        now=100;
-        sent=0;
-        bool valid=true;
-        const auto slowClaim=[&] { const auto sampled=now; now=102; return sampled; };
-        const auto send=[&](bool enabled) {
-            ++sent;
-            const auto remaining=Plan::read(path).times;
-            valid &= enabled==sound && (now==102 ? remaining==QJsonArray{300} : remaining.isEmpty());
-        };
-        deliverDue(path,plan.token,slowClaim,send);
-        deliverDue(path,plan.token,clock,send);
-        if (sent!=1 || !valid || Plan::read(path).times!=QJsonArray{300}) {
-            qWarning("Expected one alert for the delayed claim, got %d",sent);
-            return 63;
+    // Claim, verification or release can cross two more slots before
+    // anything is sent. Consume all three before notifying, even on mute.
+    for (const int crossedAt:{2,3,4}) {
+        for (const bool sound:{false,true}) {
+            Plan delayed{plan.token,sound,{100,101,102,300}};
+            if (!delayed.save(path)) return 62;
+            now=100;
+            sent=0;
+            bool valid=true;
+            int samples=0;
+            const auto slowClaim=[&] {
+                if (++samples==crossedAt) now=102;
+                return now;
+            };
+            const auto send=[&](bool enabled) {
+                ++sent;
+                const auto remaining=Plan::read(path).times;
+                valid &= enabled==sound && (now==102 ? remaining==QJsonArray{300} : remaining.isEmpty());
+            };
+            deliverDue(path,plan.token,slowClaim,send);
+            deliverDue(path,plan.token,clock,send);
+            if (sent!=1 || !valid || Plan::read(path).times!=QJsonArray{300}) {
+                qWarning("Expected one alert after pause %d, got %d",crossedAt,sent);
+                return 63;
+            }
+            now=300;
+            deliverDue(path,plan.token,clock,send);
+            if (sent!=2 || !valid || QFile::exists(path)) return 64;
         }
-        now=300;
-        deliverDue(path,plan.token,clock,send);
-        if (sent!=2 || !valid || QFile::exists(path)) return 64;
     }
     // After sleep several slots may have been claimed before a clock
     // correction. At 115 the slot at 95 has expired, but 100 is exactly

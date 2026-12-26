@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Pairing from the call window.** The local [TV window](../../apps/home-web/src/tv-call.tsx) explains how to return to Visit family and pair with the remotes. Keep invitation creation, service consent and contact storage in [Home](../../apps/home-desktop/garden-view/VisitLink.qml). On return, focus the status so an extra OK cannot start a call or enable a service. Keep the seven digits for a local visit separate from the eight digits for an invitation. Private server owners can still reach USB setup through Advanced.
+
 **December 26 · Recheck the caller on return.** A saved invitation can arrive while another call covers Home. The [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) checks the current incoming permission and the saved caller’s silence setting before forwarding Answer. Forgetting a caller or pausing calls also retires the missed notice. When a live review changes the caller, name or route, discard held input and focus Decline without an extra ring. An identical snapshot preserves focus. See the [remote](../../apps/home-desktop/tests/tst_visitlink.qml) and [native](../../apps/home-desktop/tests/VisitDisplayCheck.cpp) checks.
 
 **December 26 · Returning from a local call.** The chooser stays open while the local call runs. Read a pending anonymous missed invitation only when Home is active, the call has finished and the chooser can display it. Focus and helper exit can arrive in either order. Live invitations take priority and focus Decline. A missed call grants no right to dial or answer. [Remote checks](../../apps/home-desktop/tests/tst_visitlink.qml) exercise both orders and the live ring.

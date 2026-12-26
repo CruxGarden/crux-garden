@@ -255,7 +255,7 @@ jobs:
           export CMAKE_PREFIX_PATH="$RUNNER_TEMP/Qt/6.9.3/macos"
           export HOME_VISIT_KIT="$PWD/kit"
           npm ci
-          npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
+          node tools/home-runtime/install-locked.mjs
           node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
           npm run --silent parity -- check --feature home-visits --target desktop --level ui --strict
       - if: runner.os == 'Windows'
