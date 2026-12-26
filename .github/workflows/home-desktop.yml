@@ -170,11 +170,13 @@ jobs:
             visit-fixture --test os/poc/visit/ExchangeMeeting.test.cjs
           docker run --rm --network none --cap-drop ALL --shm-size=256m \
             -v "$RUNNER_TEMP/visit-tv:/assets:ro" visit-fixture
-      - name: Pair, decline and redial from two isolated TV remotes
+      - name: Check direct calls and one-call relay consent on two TV remotes
         run: |
+          (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/relay" ./cmd/family-relay)
           docker run --rm --network none --cap-drop ALL --shm-size=512m \
+            -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
             --entrypoint python3 -v "$RUNNER_TEMP/visit-tv/tv-call:/assets:ro" \
-            visit-fixture -IB os/poc/visit/check_pair.py --contact remote /src/build/check-tv-pair /assets
+            visit-fixture -IB os/poc/visit/check_pair.py --contact remote-relay /src/build/check-tv-pair /assets
   package:
     needs: source
     outputs:

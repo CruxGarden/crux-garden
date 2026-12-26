@@ -148,6 +148,13 @@ cmake --build "$work/build" --target check-tv-pair check-tv-remote
 python3 -IB os/poc/visit/check_pair.py --contact remote "$work/build/check-tv-pair" "$work/assets"
 ```
 
+To check one-call relay permission, continue in the same shell with Go installed. The first relay offer gets a direct-only answer. The blocked call must end without any relay passes. A second attempt requires both households to grant permission once. The test checks the relay connection and verifies that the next call is direct again. Only the test page blocks direct candidates. The relay listens on loopback.
+
+```sh
+(cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$work/family-relay" ./cmd/family-relay)
+CG_TV_RELAY_BIN="$work/family-relay" python3 -IB os/poc/visit/check_pair.py --contact remote-relay "$work/build/check-tv-pair" "$work/assets"
+```
+
 Keep synthetic calls silent. The test executable mutes Chromium output and the simulated call page. The key driver checks the page mute. Fake microphones still send media to the other test TV. Leave the host volume alone and use isolated fixtures. The fallback scenarios exercise one-call approvals on the remote. Check direct refusal as well as successful relay use. These tests do not check speaker output.
 
 The [saved contact fixture](contact-fixture.cjs) restarts both profiles and drops the first ring reply on direct and saved relay calls. Verify a single invitation and a working answer. The [three-TV browser suite](../../../tools/home-runtime/peer-tv-group.test.cjs) also staggers the two witnesses’ connection failures. Both must confirm the missing TV and choose their devices again. One-sided failure must end safely.

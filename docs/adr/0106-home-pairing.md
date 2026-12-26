@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+Restore the original and latest due instant from each new reminder receipt on the first read, including a shutdown read. A subsequent dismissal or cancellation must preserve an earlier delivery without marking a future snooze as delivered. Store this privately on the existing 200 Activity entries. Older records without this information and intermediate snoozes have no reconstructed timestamp.
+
 Catch up recurring occurrences before recording a failed poll’s cutoff. Retain that cutoff when checking sound eligibility so quitting or rolling the clock back cannot ring an expired occurrence. An occurrence exactly at the fifteen-second limit remains eligible once.
 
 **December 26 · Suspend during delivery.** The [Fedora helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) checks the clock again after deleting the last marker and releasing the lock. Drop any reminder older than the 15 second window. If another deadline passed before dispatch, group it with the pending reminder before contacting the notification service.
@@ -129,6 +131,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+When the reported thermostat target is between steps, Qt can move to the next lower or higher legal setting from the device minimum. Require an explicit Set. Reject an invalid proposed temperature from Gyro without rounding it.
 
 For Evening, choose brightness and warmth per light at dispatch, including retries. Preserve known limits when an individual control response omits them and report what each lamp actually confirmed.
 

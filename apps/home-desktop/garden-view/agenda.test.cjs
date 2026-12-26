@@ -835,6 +835,72 @@ test('a reminder saved after restart cannot replay the instant of a closed-app a
   assert.deepEqual(await claim(later), { play: false });
 });
 
+test('a dismissed OS snooze stays retired through another owner restart', async (t) => {
+  const reopen = storedAgenda(t);
+  let now = friday - minute;
+  const start = () => reopen(() => now);
+  const first = await start();
+  await first.run(reminder);
+  now = friday;
+  const { due: [item] } = await first.run(tick);
+  const original = { op: 'chime', deadlines: [{ id: item.id, at: friday }] };
+  assert.deepEqual(await first.run(original), { play: true });
+  const delivery = friday + 10 * minute;
+  await first.run({ op: 'snooze', id: item.id, at: delivery });
+  assert.deepEqual(await first.quitDeadlines(now), [delivery / 1000]);
+
+  // The OS may notify while Home is closed. The snooze, original time
+  // and acknowledgment are three distinct instants.
+  now = delivery + 2000;
+  const second = await start();
+  const { due: [due] } = await second.run(tick);
+  assert.equal(due.at, delivery);
+  await second.run({ op: 'dismiss', id: item.id });
+
+  // A clock correction makes both instants look upcoming. An early
+  // cancellation one millisecond later never delivered and must not mute it.
+  now = friday - minute;
+  const adjacent = { ...reminder, at: delivery + 1 };
+  const { items: [pending] } = await second.run(adjacent);
+  await second.run({ op: 'cancel', id: pending.id });
+  await second.run(reminder);
+  await second.run({ ...reminder, at: delivery });
+  await second.run(adjacent);
+  const slots = [delivery / 1000 + 1];
+  assert.deepEqual(await second.quitDeadlines(now), slots);
+
+  const third = await start();
+  const saved = await third.run(list);
+  assert.deepEqual(await third.quitDeadlines(now), slots);
+  assert.doesNotMatch(JSON.stringify(saved.history), /lastDelivery/);
+  now = delivery + 1;
+  const { due: reminders } = await third.run(tick);
+  const deadlines = reminders.map(({ id, at }) => ({ id, at }));
+  const packet = { op: 'chime', deadlines };
+  assert.deepEqual(await third.run(packet), { play: true, approvedAt: [delivery + 1] });
+  assert.deepEqual(await third.run(packet), { play: false });
+});
+
+test('cancelling a pending snooze retires only the reminder already delivered', async () => {
+  const { run, at, reopen, writes } = fixture();
+  const next = friday + 10 * minute;
+  await run(reminder);
+  at(friday);
+  const { due: [{ id }] } = await run(tick);
+  const packet = { op: 'chime', deadlines: [{ id, at: friday }] };
+  assert.deepEqual(await run(packet), { play: true });
+  await run({ op: 'snooze', id, at: next });
+  await run({ op: 'cancel', id });
+  assert.equal(writes(), 4);
+
+  at(friday - minute);
+  await run(reminder);
+  await run({ ...reminder, at: next });
+  // Even a first read during shutdown must respect the old delivery.
+  assert.deepEqual(await reopen().quitDeadlines(friday - minute), [next / 1000]);
+  assert.equal(writes(), 6);
+});
+
 test('a later chime cannot rearm a dismissed OS alert after a clock correction', async () => {
   const { run, at, quitDeadlines, reopen } = fixture();
   await run(reminder);

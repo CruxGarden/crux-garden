@@ -4,6 +4,8 @@
 
 ## Decision
 
+Leaving an owner check or installation review with Home or Back preserves the interrupted launcher and game selection. Recheck approval and begin a fresh review on Cancel. Never resume a confirmation, start an install or displace another installation when the panel opens.
+
 When a player returns from repairing Heroic or Steam, recover the previous selection by game ID after rescanning. If it disappeared, wait for a new selection. Recovery cannot start a game or replace an install in progress.
 
 **December 26 · Player focus after a dialog.** A playback failure must leave the active dialog in control of the remote. When [the viewer](../../apps/home-desktop/garden-view/HomeMedia.qml) regains focus, use Back after an error and Play if the previous control disappeared. Preserve a selection that still works.

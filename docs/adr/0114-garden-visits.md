@@ -4,6 +4,8 @@
 
 ## Decision
 
+Test one-call relay approval on two independent menus. With direct negotiation blocked, an offer alone must produce no passes or capture. After both approve a fresh call, verify a relay-only retry and removal of both temporary grants before the following direct call. Preserve the households’ existing settings.
+
 The [two-TV remote check](../../os/poc/visit/README.md#check-two-tvs) follows each household’s own pairing and answer decisions into separate native clients. Run with generated identities, synthetic capture and muted speakers. A hangup must dismiss a pending permission request. Redial always needs a new answer and fresh media choices.
 
 **December 26 · Pairing from the call window.** The local [TV window](../../apps/home-web/src/tv-call.tsx) explains how to return to Visit family and pair with the remotes. Keep invitation creation, service consent and contact storage in [Home](../../apps/home-desktop/garden-view/VisitLink.qml). On return, focus the status so an extra OK cannot start a call or enable a service. Keep the seven digits for a local visit separate from the eight digits for an invitation. Private server owners can still reach USB setup through Advanced.

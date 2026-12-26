@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { once } = require('node:events');
 
-async function remotePair(binary, clients, until, port) {
+async function remotePair(binary, clients, until, port, exerciseRelay) {
   const completions = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const children = [];
   try {
@@ -30,8 +30,8 @@ async function remotePair(binary, clients, until, port) {
         const { action, focus, rings } = JSON.parse(value);
         assert.equal(action.action, expected);
         if (expected) {
-          if (expected === 'call' || expected === 'answer') {
-            assert.ok(action.attempt && action.attempt !== client.attempt);
+          if (action.attempt) {
+            assert.notEqual(action.attempt, client.attempt);
             client.attempt = action.attempt;
           }
           await client.owner.action(action);
@@ -67,12 +67,25 @@ async function remotePair(binary, clients, until, port) {
 
     await a.press('Saved0');
     await b.press();
-    for (let ring = 1; ring <= 3; ring++) {
-      await a.press('Call', 'call');
+    // Start with a declined dial. If direct paths are blocked, first
+    // withhold one TV's permission, then grant on both TVs for one call.
+    // The final redial must still be direct without any relay offer.
+    const attempts = exerciseRelay
+      ? ['decline', 'refuse', 'once', 'direct']
+      : ['decline', 'direct', 'direct'];
+    for (const [index, choice] of attempts.entries()) {
+      const offer = choice === 'refuse' || choice === 'once';
+      if (offer) {
+        await a.press('Fallback');
+        await a.press('CallFallback', 'call-fallback');
+      } else {
+        await a.press('Call', 'call');
+      }
       await a.press();
       await until(() => b.state.view.state === 'incoming');
-      assert.deepEqual(await b.press(), { focus: 'visitLinkGardenDecline', rings: ring });
-      if (ring === 1) {
+      assert.equal(b.state.view.relayOffered, offer);
+      assert.deepEqual(await b.press(), { focus: 'visitLinkGardenDecline', rings: index + 1 });
+      if (choice === 'decline') {
         await b.press('Select', 'decline');
         await until(() => a.state.view.state === 'error');
         assert.ok(clients.every((c) => !c.state.launch));
@@ -81,12 +94,15 @@ async function remotePair(binary, clients, until, port) {
         await a.press();
         continue;
       }
-      await b.press('Answer', 'answer');
+      if (choice === 'once') await b.press('AnswerFallback', 'answer-fallback');
+      else await b.press('Answer', 'answer');
       await until(() => clients.every((c) => c.state.launch));
       for (const c of clients) {
         const launch = c.state.launch;
-        assert.ok(launch.attempt === c.attempt && launch.host === (c === a));
-        assert.ok(!launch.profile.pass && !launch.trio);
+        assert.ok(c.attempt && launch.attempt === c.attempt);
+        assert.equal(launch.host, c === a);
+        assert.equal(!!launch.profile.pass, choice === 'once');
+        assert.ok(!launch.trio && !c.state.view.relay);
         await c.press();
       }
       const calls = clients.map((c) => c.state.launch);
@@ -97,6 +113,7 @@ async function remotePair(binary, clients, until, port) {
         await c.owner.action({ action: 'finished', attempt: c.attempt, ok: true });
         delete c.state.launch;
         assert.equal(c.state.view.state, 'idle');
+        assert.equal(c.state.view.relay, false);
         assert.equal((await c.press()).focus, 'visitLinkStatus');
       }
     }

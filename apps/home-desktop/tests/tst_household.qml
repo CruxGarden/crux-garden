@@ -1536,6 +1536,27 @@ Item {
             verify(!findChild(panel.contentItem,"setTemperature_climate.Den").enabled)
             compare(root.changes.length,0)
         }
+        function test_manualTargetBetweenSteps(){
+            root.devices={connected:true,lights:[],failedIds:[],thermostats:[
+                {id:"climate.hall",name:"Hall",state:"heat",current:19,target:20.3,
+                    min:15,max:28,step:0.5,unit:"°C",adjustable:true}]}
+            panel.present("smartHome")
+            ready()
+            const lower=control("lower_climate.hall")
+            const raise=control("raise_climate.hall")
+            const set=control("setTemperature_climate.hall")
+            verify(lower.visible && lower.enabled && raise.visible && raise.enabled)
+            verify(!set.enabled)
+            lower.click()
+            compare(set.text,"Set 20°C")
+            raise.click()
+            compare(set.text,"Set 20.5°C")
+            compare(panel.thermostats[0].target,20.3)
+            compare(root.changes.length,0)
+            set.click()
+            ready()
+            compare(root.changes,[{op:"temperature",id:"climate.hall",target:20.5}])
+        }
         function test_eveningAndManualControls(){
             const snapshot=(study,den,failed=[],applied=1)=>({
                 connected:true,applied,failedIds:failed,

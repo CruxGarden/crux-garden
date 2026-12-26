@@ -73,6 +73,8 @@ const validRecord = (h) =>
   kinds.includes(h.kind) &&
   time(h.occurrence) &&
   time(h.at) &&
+  (h.lastDelivery === undefined ||
+    (h.kind === 'reminder' && time(h.lastDelivery))) &&
   ['due', 'skipped', 'snoozed', 'completed', 'dismissed', 'cancelled'].includes(
     h.state,
   );
@@ -172,7 +174,11 @@ function record(state, s, status, now) {
   const i = state.history.findIndex(
     (h) => h.id === s.id && h.occurrence === s.occurrence,
   );
-  if (i >= 0) state.history.splice(i, 1);
+  // Keep the last due instant on the same bounded receipt. A snooze may
+  // have delivered at neither the original time nor the dismissal time.
+  const previous = i >= 0 ? state.history.splice(i, 1)[0] : undefined;
+  const lastDelivery =
+    s.kind === 'reminder' && s.due ? s.at : previous?.lastDelivery;
   state.history.unshift({
     id: s.id,
     kind: s.kind,
@@ -180,6 +186,7 @@ function record(state, s, status, now) {
     occurrence: s.occurrence,
     at: now,
     state: status,
+    ...(lastDelivery !== undefined ? { lastDelivery } : {}),
     ...(s.creation ? { creation: s.creation } : {}),
     ...(s.nonce
       ? { nonce: s.nonce, confirmedSeconds: s.confirmedSeconds ?? s.timerSeconds }
@@ -427,6 +434,18 @@ function createAgenda({ db, profile, now = Date.now }) {
     check(time(observed), 'Invalid clock.');
     const readThrough = Math.max(started, observed);
     const stamp = poll ? readThrough : started;
+    // Restore prior receipts oldest first, before this read can record a
+    // new delivery. A dismissed item is no longer in the active OS plan.
+    if (!opened) {
+      for (let i = state.history.length - 1; i >= 0; i--) {
+        const { occurrence, lastDelivery } = state.history[i];
+        if (lastDelivery === undefined) continue;
+        // A snooze always follows the original due occurrence. Neither
+        // instant can become a new alert after a clock correction.
+        played.add(occurrence);
+        played.add(lastDelivery);
+      }
+    }
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
     // mutates them. A new timer or snooze cannot be in that plan.
@@ -598,7 +617,9 @@ function createAgenda({ db, profile, now = Date.now }) {
       ...(savedId ? { savedId } : {}),
       items,
       due: items.filter((s) => s.due),
-      history: state.history.map(({ nonce, confirmedSeconds, creation, ...item }) => item),
+      history: state.history.map(
+        ({ nonce, confirmedSeconds, creation, lastDelivery, ...item }) => item,
+      ),
     };
   }
   // Concurrent timer and button calls on the same owner must not race.

@@ -545,11 +545,12 @@ C.Popup {
     }
     function rememberInstallation() {
         if (!games || !choices.includes(client)) return
-        // The owner may repair a launcher outside Home after a damaged
-        // deployment or declined install. Keep the interrupted title without
-        // displacing an installation still in progress.
-        const repairing=retryGameId && (status==="incomplete" || needsSetup) && !appHandoff.installingClient
-        if (!installing && !repairing) return
+        // Return to an interrupted setup, never to its confirmation. Merely
+        // passing an approved launcher in the list shouldn't select it later.
+        const ownerStep=showingSetup || (status==="checking" && !!checkSource) ||
+            (approved && (reviewingInstall || action.focus || exitFocused || retryGameId))
+        const repairing=retryGameId && (status==="incomplete" || needsSetup)
+        if (!installing && (appHandoff.installingClient || (!ownerStep && !repairing))) return
         returnInstallClient=client
         // The D-pad path to Home crosses other rows. Preserve the original
         // title for a manual scan just as Back would, never a Play request.

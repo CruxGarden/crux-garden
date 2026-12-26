@@ -71,6 +71,42 @@ function temperature(line) {
     return { target: Number(value[1]), unit, name }
 }
 
+// A thermostat may report a target between valid steps. Let the user
+// move either way from that reading, but never round a Gyro request.
+function thermostatTargets(device, value, reviewing) {
+    const unavailable = { valid: false, lower: null, higher: null }
+    const { min, max, step } = device
+    if (!device.adjustable || !["heat","cool"].includes(device.state) ||
+        !["°C","°F"].includes(device.unit) || ![min, max, step, device.target].every(Number.isFinite) ||
+        min >= max || step <= 0 || step > max - min ||
+        device.target < min || device.target > max) return unavailable
+
+    function position(target) {
+        if (!Number.isFinite(target) || target < min || target > max) return null
+        const exact = (target - min) / step
+        const nearest = Math.round(exact)
+        if (!Number.isSafeInteger(nearest)) return null
+        // Match Home's checkTarget tolerance before enabling Set.
+        return Math.abs(exact - nearest) <= 1e-7 ? nearest : exact
+    }
+    const index = position(value)
+    const valid = Number.isSafeInteger(index)
+    if (index === null || (reviewing && !valid)) return unavailable
+
+    // Always start from the minimum. Preserve fractional device steps
+    // while avoiding accumulated drift at the last step.
+    function places(number) {
+        const [digits, exponent] = String(number).split("e")
+        return (digits.split(".")[1] || "").length - Number(exponent || 0)
+    }
+    const precision = Math.min(20, Math.max(0, places(min), places(step)))
+    function at(next) {
+        const target = Number((min + next * step).toFixed(precision))
+        return position(target) === next ? target : null
+    }
+    return { valid, lower: at(Math.ceil(index) - 1), higher: at(Math.floor(index) + 1) }
+}
+
 // Only direct, single-device changes. Keep group, compound and timed
 // instructions out of the one-switch confirmation path.
 function lightRequest(line) {
@@ -117,4 +153,4 @@ function route(line, cloud) {
     return { kind: "chat" }
 }
 
-if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature, timerRequest, lightRequest, resolveLight }
+if (typeof module !== "undefined") module.exports = { asksAboutFiles, withoutPrefix, route, temperature, thermostatTargets, timerRequest, lightRequest, resolveLight }

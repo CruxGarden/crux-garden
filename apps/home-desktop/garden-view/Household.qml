@@ -349,10 +349,6 @@ C.Popup {
         if (proposal.unit && proposal.unit!==item.unit) return null
         return proposal.target
     }
-    function allowed(item,t) {
-        return item.adjustable && Number.isFinite(t) && t>=item.min && t<=item.max &&
-            Math.abs((t-item.min)/item.step-Math.round((t-item.min)/item.step))<.0001
-    }
     function send(value,changed=false) {
         if (busy) return
         if (calendar && value.op==="timer") {
@@ -1025,26 +1021,34 @@ C.Popup {
                         required property var modelData
                         property var target:panel.proposed(modelData)
                         readonly property string unit:modelData.unit
-                        readonly property bool valid:panel.allowed(modelData,target)
+                        readonly property var choices:GyroRequests.thermostatTargets(modelData,target,!!panel.proposal)
+                        readonly property bool editable:choices.valid || choices.lower!==null || choices.higher!==null
                         width:body.width; spacing:6*panel.u
-                        function adjust(step) {
-                            const next=Number((target+step*modelData.step).toFixed(3))
-                            if (panel.allowed(modelData,next)) target=next
-                        }
                         Copy { text:zone.modelData.name; width:parent.width }
                         Hint { width:parent.width; text:zone.modelData.id+" · "+zone.modelData.state+(zone.modelData.failed?" · Check thermostat":"") }
                         Copy { width:parent.width; text:"Now "+(zone.modelData.current??"—")+zone.unit+"   ·   Target "+(zone.modelData.target??"—")+zone.unit }
                         Hint {
-                            visible:!zone.valid; width:parent.width
-                            text:!zone.modelData.adjustable?"Read only · requires a single heat or cool target.":"Check the thermostat name, range and unit."
+                            visible:!zone.choices.valid; width:parent.width
+                            text:!zone.modelData.adjustable?"Read only · requires a single heat or cool target.":
+                                zone.editable?"The reported target is between steps. Adjust it before selecting Set.":
+                                "Check the thermostat name, range and unit."
                         }
                         Strip {
-                            visible:zone.valid; width:parent.width
-                            Action { text:"−"; Accessible.name:"Lower target"; onClicked:zone.adjust(-1) }
-                            Action { objectName:"raise_"+zone.modelData.id; text:"+"; Accessible.name:"Raise target"; onClicked:zone.adjust(1) }
+                            visible:zone.editable; width:parent.width
+                            Action {
+                                objectName:"lower_"+zone.modelData.id; text:"−"; Accessible.name:"Lower target"
+                                enabled:panel.linked && !panel.busy && zone.choices.lower!==null
+                                onClicked:zone.target=zone.choices.lower
+                            }
+                            Action {
+                                objectName:"raise_"+zone.modelData.id; text:"+"; Accessible.name:"Raise target"
+                                enabled:panel.linked && !panel.busy && zone.choices.higher!==null
+                                onClicked:zone.target=zone.choices.higher
+                            }
                             Action {
                                 objectName:"setTemperature_"+zone.modelData.id
-                                text:"Set "+(zone.target??"—")+zone.unit; enabled:!panel.busy && zone.valid
+                                text:zone.choices.valid?"Set "+zone.target+zone.unit:"Set"
+                                enabled:panel.linked && !panel.busy && zone.choices.valid
                                 onClicked:panel.send({op:"temperature",id:zone.modelData.id,target:zone.target})
                             }
                         }

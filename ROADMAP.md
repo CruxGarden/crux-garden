@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Two TV remotes and a relay](#peer-to-peer-garden-connections).** Both TVs must agree to use a relay. The new trial covers one household declining, both agreeing for one call and a subsequent direct call. [Home](#home-mvp-completion-plan) also recovers interrupted game setup, prevents a repeated snooze alert across restarts and handles thermostat readings between steps.
+
 **December 26 · [TV calls](#peer-to-peer-garden-connections).** The TV trial now joins remote pairing and native call controls. Two Homes can decline and redial after restarting in isolation. Check an installed pair on separate networks next. Also covered game selection after repair, recurring alerts after sleep and different lamp capabilities in Evening.
 
 **December 26 · [TV pairing](#peer-to-peer-garden-connections).** The local call window points to pairing with a remote. Two isolated Homes declined once and completed two direct synthetic calls after pairing. Recovered remote focus after playback errors, suppressed expired reminders after sleep and added a verified fallback for one dependency outage. Physical trials and release validation remain open.
@@ -1307,7 +1309,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** After a launcher repair, Home looks up the selected game again and asks for a new choice if it disappeared. Recurring reminders catch up after sleep even if the next paired poll fails. Evening checks each lamp’s supported settings again on retry.
+**Latest fixes.** A player can leave an installation review and return to the right launcher. Confirm again after Home checks owner approval. Manual thermostat buttons move to a valid step from a reading in between. Calendar remembers the original and latest delivered times on new reminder receipts so a clock correction after restart cannot replay those alerts while retained.
+
+**Earlier fixes.** After a launcher repair, Home looks up the selected game again and asks for a new choice if it disappeared. Recurring reminders catch up after sleep even if the next paired poll fails. Evening checks each lamp’s supported settings again on retry.
 
 **Earlier fixes.** A family can move from a local TV visit to pairing without opening a terminal. Video errors respect the open dialog and leave the remote on a usable control afterward. The Fedora helper drops expired reminders even after sleep during its last disk operation. The source kit can recover a pinned API dependency during a GitHub server outage.
 
@@ -2074,6 +2078,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Relay retry from the couch](os/poc/visit/README.md#check-two-tvs).** The caller and recipient now see different recovery instructions after a blocked direct call. With two synthetic TVs, one-sided approval issued no passes. Approving once on both sides allowed a call through a local relay. Its passes disappeared before the next direct dial. Both TVs reviewed the microphone and camera again. Verify on two installed systems behind separate routers.
 
 **December 26 · Remote pairing through hangup.** The [two-TV trial](os/poc/visit/README.md#check-two-tvs) enters the code with a directional pad, compares the confirmation digits, restarts both owners, recovers lost replies and exercises permission dialogs in the native helper. Tested on loopback. An installed launcher, physical controllers, separate routers and a reachable introduction service still need a household trial. Keep relay permission independent.
 

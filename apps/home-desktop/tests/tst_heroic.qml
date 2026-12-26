@@ -3704,6 +3704,49 @@ Item {
             keyClick(Qt.Key_Down)
             focused(data.client.scan)
         }
+        function revisitOwnerReview(stage) {
+            const session=root.appHandoff,id=panel.client
+            const checks=session.heldProbes
+            if (stage==="checking") {
+                session.offer.pending=true
+                keyClick(Qt.Key_Select)
+                compare(session.status,"checking")
+                keyClick(Qt.Key_Back)
+            } else {
+                keyClick(Qt.Key_Select)
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                keyClick(Qt.Key_Down)
+                focused("companionInstallConfirm")
+                if (stage==="home") {
+                    keyClick(Qt.Key_Up)
+                    keyClick(Qt.Key_Up)
+                    selectHome()
+                    keyClick(Qt.Key_Select)
+                    tryCompare(root,"screen",0)
+                    root.showSection(2)
+                } else {
+                    keyClick(Qt.Key_Back)
+                    keyClick(Qt.Key_Back)
+                }
+            }
+            tryCompare(panel,"visible",false)
+            verify(!panel.reviewingInstall && !session.reviewReady)
+            compare(session.installs,0)
+            // The owner offer still exists. The old confirmation cannot carry over.
+            session.offer.pending=false
+            session.deferReview=true
+            tv()
+            compare(panel.client,id)
+            focused("companion_"+id)
+            keyClick(Qt.Key_Right)
+            focused("companionOpen")
+            compare(session.heldProbes,checks+(stage==="checking" ? 0 : 1))
+            compare(session.installs,0)
+            compare(session.launches,1)
+            compare(root.requests,1)
+        }
         function reinstallLauncher(data) {
             const session=root.appHandoff,steam=panel.steam
             // Losing the launcher during Play requires owner setup, but a
@@ -3725,10 +3768,19 @@ Item {
                 tryCompare(session,"waiting",true,500)
                 session.offer.missing=false
                 session.held=panel.client
-                session.replyToSetup()
+                if (data.revisit && !attempt) revisitOwnerReview(data.revisit)
+                else session.replyToSetup()
                 focused("companionOpen")
+                const checks=session.heldProbes
                 keyClick(Qt.Key_Select)
                 focused("companionInstallCancel")
+                compare(session.heldProbes,checks+1)
+                if (session.deferReview) {
+                    keyClick(Qt.Key_Down)
+                    focused("companionInstallCancel")
+                    session.replyToHeld(true)
+                    session.deferReview=false
+                }
                 compare(session.installs,attempt)
                 keyClick(Qt.Key_Down)
                 keyClick(Qt.Key_Select)
@@ -3783,6 +3835,9 @@ Item {
                         cases.push({tag:tag+" repaired after Back",client,retry,repairAway:true},
                             {tag:tag+" repaired after Home, removed",client,retry,repairAway:true,viaHome:true,removed:true})
                     if (retry==="reinstall") cases.push({tag:tag+" missing at Home",client,retry,leaveMissing:true,viaHome:true},
+                        {tag:tag+" Back during approval",client,retry,revisit:"checking"},
+                        {tag:tag+" Back during confirmation",client,retry,revisit:"back"},
+                        {tag:tag+" Home during confirmation, removed",client,retry,revisit:"home",removed:true},
                         {tag:tag+" away",client,retry,away:true},
                         {tag:tag+" away removed",client,retry,away:true,removed:true},
                         {tag:tag+" via Home",client,retry,away:true,viaHome:true},
@@ -4789,6 +4844,18 @@ Item {
                     session.finishInstall(true)
                     tv()
                     focused("companion_steam")
+                } else if (data.review && !data.lost) {
+                    // Remember which app the viewer was setting up, never the confirmation.
+                    const checks=session.heldProbes
+                    tv()
+                    compare(panel.client,"steam")
+                    focused("companion_steam")
+                    verify(!panel.reviewingInstall && !session.reviewReady)
+                    keyClick(Qt.Key_Right)
+                    keyClick(Qt.Key_Select)
+                    focused("companionInstallCancel")
+                    compare(session.heldProbes,checks+1)
+                    compare(session.installs,0)
                 }
             } finally { window.width=w; window.height=h }
         }

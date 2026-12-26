@@ -22,7 +22,8 @@ const service = tvConnectServer({
 async function run() {
   const port = service.address().port;
   // Exercise the missing-receipt path through both kinds of native call.
-  const dropReceipt = ['direct', 'saved-relay', 'remote'].includes(mode);
+  const remote = mode === 'remote' || mode === 'remote-relay';
+  const dropReceipt = remote || ['direct', 'saved-relay'].includes(mode);
   let rings = 0;
   let lookups = 0;
   async function post(body) {
@@ -83,10 +84,11 @@ async function run() {
     }
     throw Error();
   }
-  if (mode === 'remote') {
+  if (remote) {
     const { remotePair } = require('./remote-fixture.cjs');
-    await remotePair(process.argv[4], clients, until, port);
-    if (rings !== 3 || lookups !== 3) throw Error();
+    const exerciseRelay = mode === 'remote-relay';
+    await remotePair(process.argv[4], clients, until, port, exerciseRelay);
+    if (rings !== (exerciseRelay ? 4 : 3) || lookups !== rings) throw Error();
     process.stdout.write('complete\n');
     return;
   }
@@ -190,4 +192,4 @@ service.listen(0, '127.0.0.1', () =>
     process.exit(1);
   }),
 );
-setTimeout(() => process.exit(1), mode === 'remote' ? 180000 : 95000).unref();
+setTimeout(() => process.exit(1), mode === 'remote-relay' ? 240000 : mode === 'remote' ? 180000 : 95000).unref();
