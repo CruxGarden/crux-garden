@@ -36,11 +36,16 @@ class RouterTest(unittest.TestCase):
             child.stdin.write.assert_called_once_with('["198.18.0.2", "198.18.1.2"]\n')
             for gateway, address in ((left, '198.18.0.2'), (right, '198.18.1.2')):
                 rules = gateway.firewall.call_args_list
-                self.assertEqual(rules[0], call('-P', 'FORWARD', 'DROP'))
-                self.assertEqual(len(rules), 4)
-                self.assertIn('ESTABLISHED', rules[2].args)
-                self.assertEqual(rules[3].args[-3:], ('SNAT', '--to-source', address))
-                self.assertTrue(all('udp' in step.args for step in rules[1:]))
+                self.assertEqual(rules, [
+                    call('-P', 'FORWARD', 'DROP'),
+                    call('-A', 'INPUT', '-i', 'eth0', '-p', 'udp', '-j', 'DROP'),
+                    call('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', '192.168.1.2',
+                         '-p', 'udp', '-j', 'ACCEPT'),
+                    call('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-d', '192.168.1.2',
+                         '-p', 'udp', '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT'),
+                    call('-t', 'nat', '-A', 'POSTROUTING', '-s', '192.168.1.2', '-o', 'eth0',
+                         '-p', 'udp', '-j', 'SNAT', '--to-source', address),
+                ])
             for enabled, policy in ((False, 'DROP'), (True, 'ACCEPT')):
                 router.firewall.return_value = '-P FORWARD ' + policy
                 pair.forward(enabled)

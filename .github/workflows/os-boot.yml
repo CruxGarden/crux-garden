@@ -1,6 +1,11 @@
 name: Test installed Home
 run-name: UEFI install and two disk boots · OS run ${{ inputs.build }}
 on:
+  workflow_call:
+    inputs:
+      build:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       build:

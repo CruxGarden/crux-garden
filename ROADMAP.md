@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Family calls](#peer-to-peer-garden-connections).** Both ISO builds and ARM disk creation passed. The two-router trial worked through the relay and failed on a direct callback. The corrected test routers passed a separate two-way transport check. Verify the complete call and both offline installations in the next candidate jobs.
+
 **December 26 · [Two-way TV calls](#peer-to-peer-garden-connections).** Two bundled Home services passed a local relay call and direct callback using Qt remotes and simulated devices. Next verify both installer builds, then use two installed TVs on separate internet connections with approval. No public service is running from this work.
 
 **December 26 · [Family calls](#peer-to-peer-garden-connections).** The next test puts each TV behind its own router with identical private addresses. Internet use still needs an approved trial. The latest ARM installer stopped at Qt configuration. Both OS build steps now point to Fedora’s installed Qt modules. Check the replacement builds before sharing.
@@ -2116,6 +2118,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Direct callback behind home routers.** The [first Fedora trial](https://github.com/CruxGarden/crux-garden/actions/runs/51970436342) identified a problem in the simulated gateways. The fix restored direct packet delivery with either caller in a separate offline Linux VM. Approval is still required for relay use. Check both [packaged TV journeys](os/poc/visit/README.md#check-two-tvs) and the [fresh installer runs](os/release/README.md#test-installed-home-in-disposable-vms). A real two-home trial needs an approved private service and installed devices.
 
 **December 26 · Saved TV calls.** The [local walkthrough](os/poc/visit/README.md#check-two-tvs) now checks actual incoming audio packets and decoded video frames on both sides of the relay call and callback. Both Home services and both menus restart between calls. The Fedora jobs will run that same pair from the source kit with separate networks. A family trial still needs two installations, a private introduction service and approval for the homes involved.
 

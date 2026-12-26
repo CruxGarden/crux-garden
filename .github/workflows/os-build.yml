@@ -135,6 +135,17 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+  installed-home:
+    # Opt into the long offline test on a candidate push. The current
+    # run ID fixes the exact pair of installer artifacts under test.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/codex/') && contains(github.event.head_commit.message, '[test-install]')
+    needs: build
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/os-boot.yml
+    with:
+      build: ${{ format('{0}', github.run_id) }}
   arm-disk:
     if: github.event_name == 'push' || inputs.target == 'installers'
     needs: build

@@ -122,6 +122,12 @@ def configure_gateway(edge, inside, outside):
     # Only outbound UDP and stateful replies. No port forwards or static
     # inbound mapping. The outer router has no route to the private LAN.
     edge.firewall('-P', 'FORWARD', 'DROP')
+    # A peer can send its first ICE check before this TV sends one back.
+    # Drop unsolicited WAN datagrams destined for the gateway itself. An
+    # accepted local packet would reserve the reverse tuple in conntrack
+    # and make SNAT pick a different port from the one learned via STUN.
+    # Replies to a TV's existing mapping take FORWARD, never INPUT.
+    edge.firewall('-A', 'INPUT', '-i', 'eth0', '-p', 'udp', '-j', 'DROP')
     edge.firewall('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', inside, '-p', 'udp', '-j', 'ACCEPT')
     edge.firewall('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-d', inside, '-p', 'udp',
                   '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT')

@@ -46,6 +46,30 @@ class InstalledHome(unittest.TestCase):
             disk_keys = [event.args[0] for event in keys.call_args_list if event.args[0] in ("esc", "f12")]
             self.assertEqual(disk_keys, (["esc"] if welcome else []) + ["f12", "esc"] * 2)
 
+    def test_inactive_display_reports_only_serial_milestones(self):
+        wait = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["wait_for_screen"]
+        with tempfile.TemporaryDirectory() as scratch:
+            Path(scratch, "interactive.log").write_bytes(b"UEFI boot\\nprivate fixture\\nEFI stub")
+            proc = Mock()
+            proc.poll.return_value = None
+            clock = Mock()
+            clock.monotonic.side_effect = [0, 1, 10]
+            with patch.dict(wait.__globals__, dict(
+                    evidence=Path(scratch), time=clock, screen=Mock(),
+                    screen_text=Mock(return_value="Display output is not active."))), \
+                    patch("builtins.print") as output:
+                with self.assertRaisesRegex(RuntimeError, "Could not verify installer"):
+                    wait("installer", proc, "Installation Destination", 5)
+                self.assertEqual(output.call_args.args[1], ["UEFI", "EFI stub"])
+                self.assertNotIn("private fixture", str(output.call_args_list))
+
+    def test_arm_software_emulation_only(self):
+        cpu = runpy.run_path(str(Path(__file__).with_name("test-installed-home")))["virtual_cpu"]
+        for arch in ("x86_64", "aarch64"):
+            self.assertEqual(cpu(arch, True), "host")
+        self.assertEqual(cpu("x86_64", False), "max")
+        self.assertEqual(cpu("aarch64", False), "cortex-a72")
+
     def test_first_run_guide_requires_dismissal_before_system_menu(self):
         self.exercise(welcome=True)
         with self.assertRaises(RuntimeError):

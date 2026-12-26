@@ -80,6 +80,15 @@ def wait_for_screen(phase, process, pattern, timeout):
             print(result[:1300], flush=True)
             return
     print("Last screen", phase, result[-800:] if process.poll() is None else "VM exited", flush=True)
+    if phase == "installer":
+        # Distinguish a blank framebuffer from stalled firmware. Never
+        # publish raw guest logs, only the startup milestones seen.
+        path = evidence / "interactive.log"
+        serial = path.read_bytes().lower() if path.is_file() else b""
+        marks = [tag for tag in ("UEFI", "BdsDxe", "GRUB", "EFI stub", "Linux version",
+                                 "dracut", "anaconda", "Installation Destination", "Kernel panic")
+                 if tag.lower().encode() in serial]
+        print("Installer serial milestones", marks, "bytes", len(serial), flush=True)
     raise RuntimeError("Could not verify " + phase)
 
 
@@ -88,6 +97,14 @@ def press(*keys):
         monitor({"execute": "send-key", "arguments": {
             "keys": [{"type": "qcode", "data": key}], "hold-time": 75}})
         time.sleep(0.55)
+
+
+def virtual_cpu(cpu, kvm):
+    # Use a fixed 64-bit CPU for the ARM software emulator. Hardware
+    # acceleration still exposes the host CPU on matching runners.
+    if kvm:
+        return "host"
+    return "cortex-a72" if cpu == "aarch64" else "max"
 
 
 def check():
@@ -161,7 +178,7 @@ if __name__ == "__main__":
         sys.exit("Unknown installer")
     kvm = platform.machine() == cpu and os.access("/dev/kvm", os.R_OK | os.W_OK)
     base = ["qemu-system-" + cpu, "-machine", machine, "-accel", "kvm" if kvm else "tcg",
-            "-cpu", "host" if kvm else "max", "-smp", "4", "-m", "6144",
+            "-cpu", virtual_cpu(cpu, kvm), "-smp", "4", "-m", "6144",
             "-nodefaults", "-no-reboot", "-nic", "none", "-display", "none",
             "-drive", f"if=pflash,format=raw,readonly=on,file={firmware}",
             "-drive", "if=pflash,format=raw,file=vars.fd",
