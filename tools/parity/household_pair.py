@@ -36,7 +36,7 @@ def build_kit(work):
 
 
 def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
-            lighting_only=False, files=False, access=False):
+            lighting_only=False, files=False, access=False, household_only=False):
     calendar_only = target in ('ios', 'android')
     client = target if calendar_only else {'ios->desktop': 'ios', 'android->desktop': 'android'}[target]
     if kit is None:
@@ -48,8 +48,13 @@ def observe(work, target, *, kit=None, repeated_hour=False, review_only=False,
         # Leave time after the native tour deadline to shut down the disposable
         # device and discard its invitations. Individual UI waits stay short.
         budget = 900 if calendar_only else (1200 if client == 'ios' else 1620)
+        # Parity kills an adapter after 900 seconds. Leave time to reap the
+        # emulator and remove the temporary Home on the focused Android trip.
+        if household_only:
+            budget = 820
         output = run(sys.executable, '-B', f'tools/parity/{client}-trial.py',
                      timeout=budget, GARDEN_PAIRED_RUNTIME=str(kit / 'src/runtime'),
+                     GARDEN_HOUSEHOLD_TRIAL='1' if household_only else '0',
                      GARDEN_FILES_ACCESS_ONLY='1' if access else '0',
                      GARDEN_FILES_REPLAY_ONLY='1' if files else '0',
                      GARDEN_CALENDAR_TRIAL='1' if calendar_only and not repeated_hour else '0',
@@ -201,6 +206,8 @@ if __name__ == '__main__':
                 data = calendar_pair(Path(scratch), client, request['tests'])
             else:
                 data = observe(Path(scratch), request['target'],
+                               household_only=(request['target'] == 'android->desktop'
+                                               and request['feature'] == 'household'),
                                access=request['feature'] == 'files-access',
                                files=request['feature'] == 'personal-files',
                                review_only=request['feature'] == 'household-controls',

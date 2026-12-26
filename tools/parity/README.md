@@ -390,7 +390,14 @@ open until they run at those levels.
 
 Use the same Xcode, Android SDK and Java setup as the sample trials. Install Home runtime dependencies as above. [The adapter](household_pair.py) builds a fresh Home service and boots a disposable phone. Run the two checks in sequence on the Mac test host. Allow up to 20 minutes
 for the full iPhone tour and 27 for Android, including device cleanup.
-The published CLI limits each runner to 15 minutes. The longer budgets above apply when running the native scripts directly. Run permission withdrawal separately so it has its own fresh phone and time budget. The fixture holds valid Gyro replies for a timer and a light, backgrounds the phone, withdraws each grant and then releases the reply after the phone sees the denial. No appliance or Calendar control should return. Files must stay available. Only counts and the Files result enter the report.
+The published CLI limits each runner to 15 minutes. The longer budgets above apply when running the native scripts directly. The Android household check selects Daylight, exercises Calendar and Smart Home, then edits and reopens a note after both grants have been withdrawn. Home verifies the saved content. This check leaves the complete lighting cycle, Atlas traversal and file organization to their own tests and the full native tour.
+
+```sh
+npm run --silent parity -- check --feature household --level pair --target 'ios->desktop' --strict
+npm run --silent parity -- check --feature household --level pair --target 'android->desktop' --strict
+```
+
+Run permission withdrawal separately so it has its own fresh phone and time budget. The fixture holds valid Gyro replies for a timer and a light, backgrounds the phone, withdraws each grant and then releases the reply after the phone sees the denial. No appliance or Calendar control should return. Files must stay available. Only counts and the Files result enter the report.
 
 ```sh
 npm run --silent parity -- check --feature household-controls --level pair --target 'ios->desktop' --strict

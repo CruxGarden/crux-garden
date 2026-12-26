@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { startHome } = require(join(process.argv[2], 'home.cjs'));
 
 async function main() {
+  const householdOnly = process.argv[4] === '--household-only';
   const accessOnly = process.argv[4] === '--access-only';
   const replayOnly = process.argv[4] === '--replay-only';
   const lightingOnly = process.argv[4] === '--lighting-only';
@@ -126,7 +127,7 @@ async function main() {
     });
     let revision = folder.revision;
     // Cross both the 24-connection Atlas page and the 96-hit search page.
-    for (let i = 1; !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && i <= 98; i++) {
+    for (let i = 1; !householdOnly && !lightingOnly && !accessOnly && !replayOnly && !calendarOnly && !repeatedHour && !reviewOnly && i <= 98; i++) {
       const entry = await api('shelf', {
         op: 'create',
         id: folder.focus,
@@ -440,6 +441,8 @@ async function main() {
         await api('devices', { op: 'calendar', id: phone.id, enabled: true });
       }]);
     }
+    // Keep every household checkpoint through the last withdrawal.
+    if (householdOnly) steps.splice(steps.findIndex(([name]) => name === 'pause'));
     if (accessOnly) steps.splice(1, steps.findIndex(([name]) => name === 'second') - 1);
     if (lightingOnly) {
       steps.splice(1, steps.length - 1, ['lighting-calendar', async () => {
@@ -778,7 +781,9 @@ async function main() {
         const row = (await api('shelf')).items.find((i) => i.id === note.focus);
         assert.equal(row.parent, id);
         assert.equal(row.text.toLowerCase(), 'forestgolden');
-        assert.deepEqual(row.tags, ['dawn']);
+        // Home omits tags for a note that has never been tagged.
+        if (householdOnly) assert.equal(row.tags, undefined);
+        else assert.deepEqual(row.tags, ['dawn']);
         // Only synthetic outcomes leave this fixture. Never log the invitation.
         console.log(
           'HOUSEHOLD_PAIR ' +

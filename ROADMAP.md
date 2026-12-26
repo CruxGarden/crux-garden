@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Paired phone checks](tools/parity/README.md#connected-native-checks).** iPhone and Android each passed all six household checks against separate disposable Homes. Each phone reviewed a one-hour timer, a light and a 70°F request before confirmation. Both retried only the failed light and kept Files after Calendar and Smart Home access ended. These checks used simulated devices. Physical testing and broader platform coverage remain open.
+
 **December 25 · [Save a three-TV group](apps/home-desktop/README.md#meet-on-three-tvs).** All three households can save the group with their remotes. Any of them can ring the other two again after restarting. Direct and explicitly approved relay calls passed on simulated TVs. An operator still needs to admit the households. Field testing and larger rooms remain open. Also improved mobile checks for Smart Home, TV app installation checks and download retries for Home and OS builds.
 
 **December 25 · [Optional relay from the remote](apps/home-desktop/README.md#meet-on-three-tvs).** If a direct group visit fails, three households can explicitly approve a new relay code. No USB profile or persistent relay permission is needed. Synthetic TVs passed. At this checkpoint the group code was single-use. A restricted operator and real household testing remain necessary. Also tightened TV launch cancellation, expired reminders after sleep and web Smart Home confirmations.

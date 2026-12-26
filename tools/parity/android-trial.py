@@ -18,6 +18,7 @@ GPU = 'host' if os.environ.get('GARDEN_AVD_HOST_GPU') == '1' else 'swiftshader_i
 SERIAL = f'emulator-{PORT}'
 ADB = SDK / 'platform-tools/adb'
 PACKAGE = 'garden.crux.navigationtrial'
+HOUSEHOLD_ONLY = os.environ.get('GARDEN_HOUSEHOLD_TRIAL') == '1'
 LIGHTING_ONLY = os.environ.get('GARDEN_LIGHTING_TRIAL') == '1'
 REPEATED_HOUR = os.environ.get('GARDEN_REPEATED_HOUR_TRIAL') == '1'
 CALENDAR_ONLY = os.environ.get('GARDEN_CALENDAR_TRIAL') == '1'
@@ -26,7 +27,7 @@ REPLAY_ONLY = os.environ.get('GARDEN_FILES_REPLAY_ONLY') == '1'
 ACCESS_ONLY = os.environ.get('GARDEN_FILES_ACCESS_ONLY') == '1'
 # Stop inside the trial so the owner and AVD finally blocks can still run.
 FULL_TOUR = os.environ.get('GARDEN_PAIRED_RUNTIME') and not any(
-    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY))
+    (CALENDAR_ONLY, REPEATED_HOUR, REVIEW_ONLY, LIGHTING_ONLY, REPLAY_ONLY, ACCESS_ONLY, HOUSEHOLD_ONLY))
 DEADLINE = time.monotonic() + (1500 if FULL_TOUR else 780)
 
 
@@ -593,7 +594,8 @@ def connected(runtime, screen):
             raise ValueError('Unexpected Files access after re-pairing or revocation')
 
     with paired_owner(runtime, repeated_hour=REPEATED_HOUR, calendar_only=CALENDAR_ONLY, review_only=REVIEW_ONLY,
-                      lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY) as owner:
+                      lighting_only=LIGHTING_ONLY, replay_only=REPLAY_ONLY, access_only=ACCESS_ONLY,
+                      household_only=HOUSEHOLD_ONLY) as owner:
         action("File actions")
         action("Connect to Home")
         pair(owner.step('invite'))
@@ -859,7 +861,10 @@ def connected(runtime, screen):
             print('REVIEW_UI ' + json.dumps([calendar[0], lamp[0], calendar[1], lamp[1], files]))
             return
         check_colors('night')
-        for key in ('dawn', 'twilight', 'midnight', 'local', 'day'):
+        # Keep the manual tour intact. The household gate needs Daylight on
+        # Calendar and Smart Home, without running every weather combination.
+        lights = ('day',) if HOUSEHOLD_ONLY else ('dawn', 'twilight', 'midnight', 'local', 'day')
+        for key in lights:
             action('Home options')
             action('Lighting')
             action('Local time' if key == 'local' else palettes[key]['name'])
@@ -868,7 +873,8 @@ def connected(runtime, screen):
             if key != 'local':
                 check_colors(key)
         prior_weather = 'Clear'
-        for choice in ('Rain', 'Storm', 'Snow', 'Clear'):
+        weather_choices = () if HOUSEHOLD_ONLY else ('Rain', 'Storm', 'Snow', 'Clear')
+        for choice in weather_choices:
             action('Home options')
             action('Weather · ' + prior_weather)
             action(choice)
@@ -1030,6 +1036,11 @@ def connected(runtime, screen):
         verify_removed('unplug')
         action('Close')
         screen('appliances-return','Library','Dewdrop')
+        if HOUSEHOLD_ONLY:
+            # Prove Files still works after withdrawing both household grants.
+            # The owner also checks the edited bytes after relaunch.
+            replay_note()
+            return
         action('Observatory')
         action('Graph')
         action('Next group')

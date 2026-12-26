@@ -9,6 +9,24 @@ from household_pair import calendar_pair, check_calendar, observe, review_result
 
 class HouseholdPairTests(unittest.TestCase):
     @patch('household_pair.run')
+    def test_android_household_leaves_time_for_cleanup_and_requires_live_evidence(self, run):
+        def check():
+            return observe(Path('/fresh'), 'android->desktop', household_only=True)
+        month = 'HOUSEHOLD_MONTH [1,0,1]'
+        owner = 'HOUSEHOLD_PAIR {"timer-review":[0,["cancelled"]]}'
+        run.side_effect = ['', '', month + '\n' + owner]
+        self.assertEqual(check(), {'calendar-month': [1, 0, 1], 'timer-review': [0, ['cancelled']]})
+        env = run.call_args.kwargs
+        self.assertEqual(env['GARDEN_HOUSEHOLD_TRIAL'], '1')
+        self.assertEqual(env['GARDEN_REVIEW_TRIAL'], '0')
+        self.assertLess(780, env['timeout'])
+        self.assertLess(env['timeout'], 900)
+        for incomplete in (month, owner):
+            run.side_effect = ['', '', incomplete]
+            with self.assertRaises(ValueError):
+                check()
+
+    @patch('household_pair.run')
     def test_ios_reports_a_blocked_macro_without_repeating_the_build_log(self, run):
         with tempfile.TemporaryDirectory() as work:
             log = Path(work) / 'trial/build.log'
@@ -273,6 +291,7 @@ class HouseholdPairTests(unittest.TestCase):
             self.assertEqual(observe(work, target + '->desktop'),
                              {'grant': [True, False], 'calendar-month': [1, 0, 1]})
             self.assertEqual(run.call_args.kwargs['GARDEN_REVIEW_TRIAL'], '0')
+            self.assertEqual(run.call_args.kwargs['GARDEN_HOUSEHOLD_TRIAL'], '0')
             self.assertEqual(run.call_args.args[-1], 'tools/parity/' + target + '-trial.py')
             self.assertGreater(run.call_args.kwargs['timeout'], 1500 if target == 'android' else 960)
             self.assertEqual(run.call_args.kwargs['GARDEN_PAIRED_RUNTIME'], str(work / 'kit/src/runtime'))
