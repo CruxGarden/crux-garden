@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+Catch up recurring occurrences before recording a failed poll’s cutoff. Retain that cutoff when checking sound eligibility so quitting or rolling the clock back cannot ring an expired occurrence. An occurrence exactly at the fifteen-second limit remains eligible once.
+
 **December 26 · Suspend during delivery.** The [Fedora helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) checks the clock again after deleting the last marker and releasing the lock. Drop any reminder older than the 15 second window. If another deadline passed before dispatch, group it with the pending reminder before contacting the notification service.
 
 **December 26 · Losing focus during a save.** A paired phone can start a timer while the console waits on a Calendar list or cancellation. Preserve the later title-free deadline read and its retry when the earlier foreground request completes. This may be the only read to see a short timer before it expires. [Signal tests](../../apps/home-desktop/tests/tst_household.qml) cover late replies, removal and loss of access. The owner still decides whether to play a sound.
@@ -127,6 +129,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+For Evening, choose brightness and warmth per light at dispatch, including retries. Preserve known limits when an individual control response omits them and report what each lamp actually confirmed.
 
 **December 26 · Fresh control results.** Both phones require a changed opaque device revision and unchanged grant expiry for a completed write. A manual light switch supersedes Evening retry for that lamp, including when the switch is unconfirmed. A contradictory response requires a fresh read. Other failed lamps can still be retried after a consistent response. The [local web client](../../apps/home-web/src/Household.tsx) requires its numeric owner revision to advance before treating any write as verified.
 

@@ -20,6 +20,7 @@ static void exercise() {
             qFatal("Simulated call output must stay muted");
         auto *review = window->findChild<QObject *>("review");
         if (review && review->property("visible").toBool()) {
+            if (key == 'x') QTest::keyClick(window, Qt::Key_Back);
             if (key == 'y' || key == 'n') {
                 if (review->property("allow").toBool())
                     qFatal("Permission started on Allow");

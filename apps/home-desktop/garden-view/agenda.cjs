@@ -426,15 +426,6 @@ function createAgenda({ db, profile, now = Date.now }) {
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
     check(time(observed), 'Invalid clock.');
     const readThrough = Math.max(started, observed);
-    // A failed read, rejected write or revoked grant may have seen a later
-    // clock than this retry. Retire only the pre-existing deadlines. A
-    // timer or snooze created now must use the corrected clock.
-    if (unsettledThrough > readThrough) {
-      for (const { kind, at } of state.items)
-        if (kind === 'reminder' && unsettledThrough - at > alertWindowMs)
-          expired.add(at);
-      unsettledThrough = readThrough;
-    }
     const stamp = poll ? readThrough : started;
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
@@ -444,6 +435,18 @@ function createAgenda({ db, profile, now = Date.now }) {
       : state.items
           .filter((item) => item.kind === 'reminder')
           .map(({ at, due }) => ({ at, due }));
+    // A failed read, rejected write or revoked grant may have seen a later
+    // clock than this retry. Catch up repeats first so a missed Friday
+    // cannot hide an already expired Monday. Never advance for a chime
+    // claim, or apply the old clock to a new timer, snooze or edit.
+    const claiming = input.op === 'chime';
+    let changed = !claiming && evaluate(state, stamp);
+    if (unsettledThrough > readThrough) {
+      for (const { kind, at } of state.items)
+        if (kind === 'reminder' && unsettledThrough - at > alertWindowMs)
+          expired.add(at);
+      if (!claiming) unsettledThrough = readThrough;
+    }
     function observeDeliveries(current) {
       const through = Math.max(readThrough, current);
       check(time(through), 'Invalid clock.');
@@ -457,7 +460,9 @@ function createAgenda({ db, profile, now = Date.now }) {
         if (expired.has(at) || through - at > alertWindowMs) stale.add(at);
       }
       expired = stale;
-      unsettledThrough = -1;
+      // Read-only claims can arrive before a retry. Keep the cutoff until
+      // the first request that actually evaluates the saved occurrences.
+      if (!claiming) unsettledThrough = -1;
       if (!opening) return;
       opened = true;
       // Suppress only the prior delivery instant. A recurring reminder
@@ -468,7 +473,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         played.add(at);
       }
     }
-    if (input.op === 'chime') {
+    if (claiming) {
       const { deadlines } = input;
       check(
         Array.isArray(deadlines) &&
@@ -479,8 +484,7 @@ function createAgenda({ db, profile, now = Date.now }) {
               Object.keys(d).length === 2,
           ),
       );
-      // Never advance a schedule to satisfy a sound request. Only an
-      // already committed delivery still due on this owner qualifies.
+      // Only an already committed delivery still due on this owner qualifies.
       const current = sampleClock();
       observeDeliveries(current);
       const due = new Map();
@@ -517,7 +521,6 @@ function createAgenda({ db, profile, now = Date.now }) {
       const play = approvedAt.length > 0;
       return play && deadlines.length > 1 ? { play, approvedAt } : { play };
     }
-    let changed = evaluate(state, stamp);
     if (input.op === 'timer') {
       const { seconds, nonce } = input;
       check(

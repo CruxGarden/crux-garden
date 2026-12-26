@@ -544,12 +544,16 @@ C.Popup {
         else pendingGameReturn=null
     }
     function rememberInstallation() {
-        if (!games || !installing) return
+        if (!games || !choices.includes(client)) return
+        // The owner may repair a launcher outside Home after a damaged
+        // deployment or declined install. Keep the interrupted title without
+        // displacing an installation still in progress.
+        const repairing=retryGameId && (status==="incomplete" || needsSetup) && !appHandoff.installingClient
+        if (!installing && !repairing) return
         returnInstallClient=client
         // The D-pad path to Home crosses other rows. Preserve the original
         // title for a manual scan just as Back would, never a Play request.
-        if (retryGameId && choices.includes(client))
-            pendingGameReturn={client:client,id:retryGameId}
+        if (retryGameId) pendingGameReturn={client:client,id:retryGameId}
     }
     function choose(i) {
         if (running || i<0 || i>=choices.length) return

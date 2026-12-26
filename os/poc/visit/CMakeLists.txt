@@ -39,4 +39,24 @@ if(VISIT_CHECK)
     target_compile_definitions(check-tv-pair PRIVATE TV_EXCHANGE_LOOPBACK_TEST)
     target_link_libraries(check-tv-pair PRIVATE Qt6::Quick Qt6::WebEngineQuick Qt6::Network Qt6::Test OpenSSL::Crypto)
     qt_add_resources(check-tv-pair pair_ui PREFIX "/" FILES Visit.qml)
+
+    # Opt in with the source kit's src directory. The normal standalone
+    # WebEngine checks do not depend on the desktop tree or Qt Multimedia.
+    if(VISIT_REMOTE_KIT)
+        find_package(Qt6 REQUIRED COMPONENTS Multimedia)
+        set(home "${CMAKE_CURRENT_SOURCE_DIR}/../../../apps/home-desktop")
+        set(garden "${home}/garden-view")
+        qt_add_executable(check-tv-remote RemoteCheck.cpp
+            "${garden}/VisitLinkSession.h" "${garden}/VisitMicrophone.h" "${garden}/VisitPlayback.h")
+        target_include_directories(check-tv-remote PRIVATE "${garden}")
+        target_link_libraries(check-tv-remote PRIVATE Qt6::Quick Qt6::Multimedia Qt6::Network Qt6::Test)
+        set(remote_ui Remote.qml "${home}/ControlFrost.qml" "${garden}/VisitLink.qml"
+            "${home}/navigation/RouteMotion.qml" "${home}/navigation/RouteTransition.qml"
+            "${VISIT_REMOTE_KIT}/tv/Palettes.js")
+        foreach(file IN LISTS remote_ui)
+            get_filename_component(name "${file}" NAME)
+            set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+        endforeach()
+        qt_add_resources(check-tv-remote remote_scene PREFIX "/" FILES ${remote_ui})
+    endif()
 endif()

@@ -1,18 +1,16 @@
-const { chromium } = require('playwright');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { join } = require('node:path');
-const { standardPad } = require('./visit-fixtures.cjs');
+const { standardPad, launchSimulatedBrowser } = require('./visit-fixtures.cjs');
 const assets = process.env.CG_TV_VISIT;
 
 test(
   'two TV sessions require deliberate call consent and release camera and mic on Back',
   { timeout: 65000 },
   async (t) => {
-    const browser = await chromium.launch({
+    const browser = await launchSimulatedBrowser({
       args: [
         '--use-fake-ui-for-media-stream',
-        '--use-fake-device-for-media-stream',
         '--disable-features=WebRtcHideLocalIpsWithMdns',
       ],
     });

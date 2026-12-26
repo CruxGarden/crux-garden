@@ -720,6 +720,50 @@ for (const [interruption, message] of [
   });
 }
 
+for (const closing of [true, false]) {
+  test(`a failed wake poll cannot hand a stale weekday repeat to ${closing ? 'the OS' : 'another client'}`, async () => {
+    const monday = new Date(2026, 0, 5, 9).getTime();
+    const { run, at, fail, quitDeadlines, writes } = fixture();
+    for (const offset of [0, 1]) {
+      await run({
+        ...reminder,
+        at: friday + offset,
+        repeat: 'daily',
+        condition: 'weekdays',
+        missed: offset ? 'skip' : 'latest',
+      });
+    }
+    const { items } = await run(list);
+    // Home slept since Friday. A paired phone is first to see Monday's
+    // deadlines, but the write of the due receipts fails.
+    at(monday + 15001);
+    fail(true);
+    await assert.rejects(run({ op: 'dueCount' }), /Disk full/);
+    fail(false);
+
+    // The clock corrects before the retry. Only the second reminder was
+    // still within 15 seconds at the failed read.
+    at(monday + 1000);
+    if (closing) {
+      assert.deepEqual(await quitDeadlines(monday - 1), [monday / 1000 + 1]);
+      return;
+    }
+
+    // A stale browser request arrives first. It must neither advance
+    // the schedule nor lose the previous clock before the next poll.
+    const claim = (rows) => run({
+      op: 'chime', deadlines: rows.map(({ id, at }) => ({ id, at })),
+    });
+    assert.deepEqual(await claim(items), { play: false });
+    assert.equal(writes(), 2);
+    const { due, history } = await run(list);
+    assert.deepEqual(due.map((s) => s.at), [monday, monday + 1]);
+    assert.equal(history.length, 2);
+    assert.deepEqual(await claim(due), { play: true, approvedAt: [monday + 1] });
+    assert.deepEqual(await claim(due), { play: false });
+  });
+}
+
 test('reminders can expire while an earlier due receipt is being saved', async () => {
   let pause = false;
   const { run, at, quitDeadlines } = fixture(undefined, () => {

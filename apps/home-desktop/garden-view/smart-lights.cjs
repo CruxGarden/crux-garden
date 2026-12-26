@@ -139,24 +139,36 @@ function stateOf(row) {
     : 'unknown';
 }
 
-function evening(id, attributes) {
+// A per-lamp reading can omit capabilities or supply updated limits.
+// Keep only the controls we use, never the entire attribute object.
+function lampCapabilities(attributes, previous = {}) {
+  const {
+    supported_color_modes: supported,
+    min_color_temp_kelvin: min = previous.min ?? 1000,
+    max_color_temp_kelvin: max = previous.max ?? 40000,
+  } = attributes ?? {};
+  const reported = Array.isArray(supported) ? supported : [];
+  return {
+    dim: supported === undefined
+      ? previous.dim
+      : reported.some((mode) => modes.has(mode)),
+    warm: supported === undefined
+      ? previous.warm
+      : reported.includes('color_temp'),
+    min: Number.isInteger(min) ? min : NaN,
+    max: Number.isInteger(max) ? max : NaN,
+  };
+}
+
+function supportsKelvin({ warm, min, max }, kelvin) {
+  return warm && min >= 1000 && min <= kelvin && kelvin <= max && max <= 40000;
+}
+
+function evening(id, capabilities) {
   const data = { entity_id: id };
-  const supported = attributes?.supported_color_modes;
-  if (!Array.isArray(supported) || !supported.some((mode) => modes.has(mode)))
-    return data;
-  data.brightness_pct = 35;
-  if (supported.includes('color_temp')) {
-    const min = attributes.min_color_temp_kelvin ?? 1000;
-    const max = attributes.max_color_temp_kelvin ?? 40000;
-    if (
-      Number.isInteger(min) &&
-      Number.isInteger(max) &&
-      min >= 1000 &&
-      min <= max &&
-      max <= 40000
-    )
-      data.color_temp_kelvin = Math.max(min, Math.min(2700, max));
-  }
+  if (capabilities.dim) data.brightness_pct = 35;
+  const kelvin = Math.max(capabilities.min, Math.min(2700, capabilities.max));
+  if (supportsKelvin(capabilities, kelvin)) data.color_temp_kelvin = kelvin;
   return data;
 }
 
@@ -282,7 +294,7 @@ async function inventory(rows, connection, signal) {
         id,
         name,
         state: stateOf(row),
-        data: evening(id, row.attributes),
+        capabilities: lampCapabilities(row.attributes),
       });
     }
   }
@@ -290,11 +302,19 @@ async function inventory(rows, connection, signal) {
 }
 
 // A renamed or replacement lamp can still have the reviewed entity ID.
-function reviewedState(connection, light, row) {
-  return label(row, connection.token) === light.name ? stateOf(row) : 'unknown';
+function observeLight(connection, light, row) {
+  light.state =
+    label(row, connection.token) === light.name ? stateOf(row) : 'unknown';
+  if (light.state !== 'on' && light.state !== 'off') return false;
+  light.capabilities = lampCapabilities(row.attributes, light.capabilities);
+  return true;
 }
 
-function matchesSettings(row, data) {
+function matchesSettings(row, data, capabilities) {
+  // A switch can report On even if it no longer supports the settings sent.
+  if (data.brightness_pct && !capabilities.dim) return false;
+  if (data.color_temp_kelvin && !supportsKelvin(capabilities, data.color_temp_kelvin))
+    return false;
   const { brightness, color_temp_kelvin: kelvin } = row.attributes || {};
   // Some integrations round device levels. If they expose the readings,
   // a lamp that was already on at the wrong setting hasn't succeeded yet.
@@ -352,26 +372,23 @@ async function apply(connection, service, data, signal, observe) {
 
 async function controlLight(session, id, on, signal) {
   const light = session.lights.get(id);
-  if (!light?.data || typeof on !== 'boolean')
+  if (!light?.capabilities || typeof on !== 'boolean')
     throw new Notice('Choose an available light and On or Off.', 'SELECTION');
   const before = await read(session.connection, id, signal);
-  if (!['on', 'off'].includes(reviewedState(session.connection, light, before)))
+  const next = { ...light };
+  if (!observeLight(session.connection, next, before))
     throw new Notice(
       'Light changed or unavailable. Refresh Home Assistant first.',
       'SELECTION',
     );
-  const next = {
-    ...light,
-    state: 'unknown',
-    data: evening(id, before.attributes),
-  };
+  next.state = 'unknown';
   const ok = await apply(
     session.connection,
     on ? 'light/turn_on' : 'light/turn_off',
     { entity_id: id },
     signal,
     (row) => {
-      next.state = reviewedState(session.connection, light, row);
+      observeLight(session.connection, next, row);
       return next.state === (on ? 'on' : 'off');
     },
   );
@@ -748,7 +765,7 @@ function createLights({ requireReview = false } = {}) {
         while (queue.length && !signal.aborted) {
           const id = queue.shift();
           const light = { ...current.lights.get(id), failed: false };
-          if (!light.data) continue;
+          if (!light.capabilities) continue;
           light.state = 'unknown';
           lights.set(id, light);
           // A scene or retry may have waited in the queue. Recheck each
@@ -759,20 +776,21 @@ function createLights({ requireReview = false } = {}) {
           } catch {
             continue;
           }
-          const state = reviewedState(current.connection, light, before);
-          if (state !== 'on' && state !== 'off') {
-            light.state = state;
-            continue;
-          }
+          if (!observeLight(current.connection, light, before)) continue;
+          // Build the payload at dispatch, including on Retry. Only a
+          // post-write observation can supply the resulting power state.
+          const data = evening(id, light.capabilities);
+          light.state = 'unknown';
           if (
             await apply(
               current.connection,
               'light/turn_on',
-              light.data,
+              data,
               signal,
               (row) => {
-                light.state = reviewedState(current.connection, light, row);
-                return light.state === 'on' && matchesSettings(row, light.data);
+                observeLight(current.connection, light, row);
+                return light.state === 'on' &&
+                  matchesSettings(row, data, light.capabilities);
               },
             )
           )

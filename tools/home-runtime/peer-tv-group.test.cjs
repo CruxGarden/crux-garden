@@ -2,7 +2,7 @@
 // signatures on loopback. In CI browser-only runs the exchange is simulated.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { launchSimulatedBrowser } = require('./visit-fixtures.cjs');
 const { join } = require('node:path');
 const { once } = require('node:events');
 const { createInterface } = require('node:readline');
@@ -211,10 +211,9 @@ for (const scenario of [
       ? await setup(t, options, ring)
       : mockExchange(options, ring);
     const errors = [];
-    const browser = await chromium.launch({
+    const browser = await launchSimulatedBrowser({
       args: [
         '--use-fake-ui-for-media-stream',
-        '--use-fake-device-for-media-stream',
         '--disable-features=WebRtcHideLocalIpsWithMdns',
         ...(lookup
           ? [
@@ -1115,8 +1114,8 @@ test(
   'Three TVs reject ambiguous, expired and cancelled invitations',
   { timeout: 45000 },
   async (t) => {
-    const browser = await chromium.launch({
-      args: ['--disable-webgl', '--use-fake-device-for-media-stream'],
+    const browser = await launchSimulatedBrowser({
+      args: ['--disable-webgl'],
     });
     t.after(() => browser.close());
     for (const mode of [

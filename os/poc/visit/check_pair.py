@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -217,12 +217,30 @@ def run_contact(binary, assets, cleanup, mode):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
     grants.mkdir(mode=0o700)
-    broker = cleanup.enter_context(subprocess.Popen([
-        'node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode
-    ], stdout=subprocess.PIPE, text=True))
+    args = ['node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode]
+    if mode == 'remote':
+        args.append(binary.with_name('check-tv-remote').resolve(strict=True))
+    broker = cleanup.enter_context(subprocess.Popen(
+        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
     cleanup.callback(broker.terminate)
+    if mode == 'remote':
+        for turn in range(2):
+            with contextlib.ExitStack() as helpers:
+                launch = json.loads(broker.stdout.readline())
+                if turn:
+                    launch['calls'].reverse()  # Swap who grants audio first and who hangs up.
+                check_contact(binary, assets, helpers, mode, launch, None)
+            broker.stdin.write('finished\n')
+            broker.stdin.flush()
+        if broker.stdout.readline() != 'complete\n':
+            raise RuntimeError('TV controls did not recover after hang-up')
+        return
     launch = json.loads(broker.stdout.readline())
     relay = start_relay(cleanup, grants) if mode not in ('direct', 'temporary', 'saved') else None
+    check_contact(binary, assets, cleanup, mode, launch, relay)
+
+
+def check_contact(binary, assets, cleanup, mode, launch, relay):
     tvs = []
     for call in launch['calls']:
         profile = call['profile']
@@ -279,7 +297,7 @@ def run_contact(binary, assets, cleanup, mode):
     a, b = tvs
     a.press('Unmute')
     a.wait(lambda _: a.review, 'native mic review')
-    a.key('n')
+    a.key('x' if mode == 'remote' else 'n')
     a.wait(lambda d: not a.review and 'Microphone off. Choose Unmute' in d['text'], 'declining the mic')
     if a.approvals or a.state['live'] or b.state['live']:
         raise RuntimeError('A denied microphone started capture')
@@ -306,10 +324,19 @@ def run_contact(binary, assets, cleanup, mode):
     a.wait(lambda d: d['live'] == 1, 'mute releases microphone')
     a.press('Stop video')
     a.wait(lambda d: d['live'] == 0, 'camera released')
+    if mode == 'remote':
+        # The peer can hang up while this TV is still deciding about a
+        # fresh capture. The native prompt must disappear without a grant.
+        a.press('Start video')
+        a.wait(lambda _: a.review, 'camera review before hang-up')
     b.press('End call')
     if b.proc.wait(timeout=5):
         raise RuntimeError('End call did not exit')
     a.wait(lambda d: 'Return Home' in d['buttons'] and d['live'] == 0, 'contact disconnected')
+    if mode == 'remote':
+        a.wait(lambda _: not a.review, 'pending camera review dismissed')
+        if a.approvals != 2:
+            raise RuntimeError('A pending camera review was accepted on hang-up')
     a.back()
 
 
@@ -650,9 +677,9 @@ if __name__ == '__main__':
     contact = None
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
-        if contact not in ('saved', 'saved-relay', 'temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
+        if contact not in ('remote', 'saved', 'saved-relay', 'temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
                            'both-blocked', 'recovery'):
-            sys.exit('Expected saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
+            sys.exit('Expected remote, saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -686,7 +713,9 @@ if __name__ == '__main__':
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if contact:
             run_contact(binary, assets, cleanup, contact)
-            if contact in ('saved', 'saved-relay'):
+            if contact == 'remote':
+                print('PASS: offscreen TV pairing, decline, two calls, native permissions, hang-up and return')
+            elif contact in ('saved', 'saved-relay'):
                 print('PASS: saved group, guest rings, two answers, separate media approvals and device recovery', contact)
             elif contact == 'temporary-relay':
                 print('PASS: three temporary TVs, opt-in relay, separate approvals, relay-only call and device recovery')

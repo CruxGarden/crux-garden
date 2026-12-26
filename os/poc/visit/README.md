@@ -136,6 +136,18 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
+The optional `--contact remote` check drives two offscreen Qt menus and the native call windows with simulated remotes. It enters and compares the codes, restarts both Homes, declines a call and answers twice with lost invitation replies. It checks microphone refusal, separate grants, mute and hangup during camera review. Speakers stay muted. The test passes launch profiles through pipes and uses a local introduction service. Test the installed launcher and separate networks on hardware as well.
+
+For this check, set `KIT` to the assembled kit’s absolute `src` directory containing `tv/Palettes.js`. Use a Qt SDK with WebEngine and Multimedia. From the repository root, run the following in a scratch environment.
+
+```sh
+work=$(mktemp -d)
+node tools/home-runtime/build-visit.mjs "$KIT" "$work/assets" --tv-call
+cmake -S os/poc/visit -B "$work/build" -G Ninja -DVISIT_CHECK=ON -DVISIT_REMOTE_KIT="$KIT"
+cmake --build "$work/build" --target check-tv-pair check-tv-remote
+python3 -IB os/poc/visit/check_pair.py --contact remote "$work/build/check-tv-pair" "$work/assets"
+```
+
 Keep synthetic calls silent. The test executable mutes Chromium output and the simulated call page. The key driver checks the page mute. Fake microphones still send media to the other test TV. Leave the host volume alone and use isolated fixtures. The fallback scenarios exercise one-call approvals on the remote. Check direct refusal as well as successful relay use. These tests do not check speaker output.
 
 The [saved contact fixture](contact-fixture.cjs) restarts both profiles and drops the first ring reply on direct and saved relay calls. Verify a single invitation and a working answer. The [three-TV browser suite](../../../tools/home-runtime/peer-tv-group.test.cjs) also staggers the two witnesses’ connection failures. Both must confirm the missing TV and choose their devices again. One-sided failure must end safely.

@@ -855,6 +855,31 @@ test('revocation while Home rechecks a thermostat prevents the pending write and
   assert.deepEqual(await call(), { status: 403, body: '' });
 });
 
+test('phone Evening retry uses only the failed lamp’s current capabilities', async (t) => {
+  const { rows, writes, share, ok, ignore, inspect } = await sharedHome(t);
+  const study = 'light.study', table = 'light.table';
+  const lamp = rows.find((row) => row.entity_id === table);
+  lamp.attributes.supported_color_modes = ['color_temp'];
+  await inspect();
+  await share([study, table]);
+  const { revision } = await ok();
+  ignore.add(table);
+  const first = await ok({ op: 'evening', ids: [study, table], revision });
+  assert.deepEqual(first.failedIds, [table]);
+  assert.equal(first.applied, 1);
+  assert.deepEqual(writes.find((row) => row.entity_id === table),
+    { entity_id: table, brightness_pct: 35, color_temp_kelvin: 2700 });
+
+  // The integration now reports a plain switch at the same entity ID.
+  // Never replay unsupported settings or send another command to Study.
+  lamp.attributes.supported_color_modes = ['onoff'];
+  ignore.clear();
+  const retry = await ok({ op: 'retry', revision: first.revision });
+  assert.deepEqual(writes.slice(2), [{ entity_id: table }]);
+  assert.equal(retry.applied, 1);
+  assert.deepEqual(retry.failedIds, []);
+});
+
 test('Evening retry belongs to the requesting client and a later switch cancels its intent', async (t) => {
   const { web, second, share, ok, call, writes, ignore } = await sharedHome(t);
   const a = 'light.study',

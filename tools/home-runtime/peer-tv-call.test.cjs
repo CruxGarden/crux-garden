@@ -2,7 +2,7 @@
 // exchange are reachable. Optional native loopback fixture uses real Qt TLS.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { launchSimulatedBrowser } = require('./visit-fixtures.cjs');
 const { join } = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -181,10 +181,9 @@ for (const routeName of routes)
       const answer = new Promise((resolve) => {
         sendAnswer = resolve;
       });
-      const browser = await chromium.launch({
+      const browser = await launchSimulatedBrowser({
         args: [
           '--use-fake-ui-for-media-stream',
-          '--use-fake-device-for-media-stream',
           '--disable-features=WebRtcHideLocalIpsWithMdns',
           // Capture permission makes Chromium bind ICE to each interface.
           // Keep the lookup fixture on a loopback socket even then.
@@ -660,7 +659,7 @@ test(
   async (t) => {
     // These rejection checks open many fresh profiles. Avoid recompiling
     // the Plasma shader on software GPUs. Full TV calls still render it.
-    const browser = await chromium.launch({
+    const browser = await launchSimulatedBrowser({
       args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
     });
     t.after(() => browser.close());
@@ -768,7 +767,7 @@ test(
   async (t) => {
     // These rejection checks open many fresh profiles. Avoid recompiling
     // the Plasma shader on software GPUs. Full TV calls still render it.
-    const browser = await chromium.launch({
+    const browser = await launchSimulatedBrowser({
       args: process.env.CG_TV_CALL_SHOTS ? [] : ['--disable-webgl'],
     });
     t.after(() => browser.close());

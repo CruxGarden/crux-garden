@@ -2,14 +2,17 @@ const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
-// Always isolate camera and microphone grants from physical devices.
+// Fake microphones emit a periodic tone. Keep the tracks available to
+// WebRTC checks while silencing the browser, including on denial paths.
+function launchSimulatedBrowser({ args = [], ...options }) {
+  return require('playwright').chromium.launch({
+    ...options,
+    args: ['--mute-audio', '--use-fake-device-for-media-stream', ...args],
+  });
+}
+
 async function visitBrowser(t, split, which) {
-  const { chromium } = require('playwright');
-  const args = [
-    '--mute-audio',
-    '--use-fake-device-for-media-stream',
-    '--use-fake-ui-for-media-stream',
-  ];
+  const args = ['--use-fake-ui-for-media-stream'];
   let options = {};
   if (split) {
     if (process.env.CG_ROOM_PIN) {
@@ -33,9 +36,7 @@ async function visitBrowser(t, split, which) {
       },
     };
   } else args.push('--disable-features=WebRtcHideLocalIpsWithMdns');
-  const browser = await chromium.launch({ args, ...options });
-
-  return browser;
+  return launchSimulatedBrowser({ args, ...options });
 }
 const drains = new WeakMap();
 async function limitRequests(page, origin, split, errors) {
@@ -109,6 +110,7 @@ function standardPad(initial = 0) {
 }
 
 module.exports = {
+  launchSimulatedBrowser,
   standardPad,
   visitBrowser,
   limitRequests,

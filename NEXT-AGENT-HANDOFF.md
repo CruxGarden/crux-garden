@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Two TV remotes](#home).** Two disposable Homes paired using the Qt remote controls, restarted, declined once and completed two calls in the native TV helper. Hardware and separate internet connections remain unverified. Fixed game selection after launcher repair, stale repeat alerts and Evening light retries. Keep synthetic calls silent.
+
 **December 26 · [Pairing on TV](#home).** Fixed a path that still sent families to a keyboard and USB drive. Two isolated owners paired by remote, declined once and completed two direct calls with synthetic media. Also fixed TV player focus, late Fedora reminders and a build dependency outage. This was an isolated trial. No operator activation or public release. Keep checks silent and leave the Mac muted.
 
 **December 26 · [Consent on return](#home).** Checked a second household ringing a group during a local visit. A changed caller or route needs a new choice. A silenced caller stays quiet. Fixed an expired TV installation approval, missed remote timers while losing focus, and phone Calendar retries. Verified in isolation.
@@ -2162,6 +2164,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Two TV remotes.** The [offscreen trial](os/poc/visit/README.md#check-two-tvs) uses two real Qt choosers, disposable owners, a loopback introduction service and two native WebEngine processes. Each invitation response went missing. Status recovery found all three attempts. Declining launched nothing. The next two calls started muted, exchanged synthetic media after individual approval and ended during camera review. A test pipe passes the launch profile where the installed system uses its launcher. Recheck that boundary on Fedora with remotes and separate networks. No live captures, accounts or public endpoints. Keep Chromium muted even for permission denials. Leave system audio settings alone.
+
+The remote trial passed with Qt 6.9.3 on macOS and again from the minimal CI inputs. Direct, recovery, fallback, saved and saved-relay trials passed separately. Docker could not create a local Fedora container because its storage was full. Check the two Fedora TV jobs on GitHub. The Home kit passed 906 checks and four published Parity checks. Qt Basic and Fusion each passed 773 checks. The 84 TV checks and 101 Calendar and household checks passed. All 44 browser trials passed with a launch guard requiring fake devices and muted output. The previous revision passed USB Installer checks on both Fedora architectures, macOS, Windows and Linux. No release or merge.
 
 **December 26 · Pairing on TV.** On codex/home-library-integrations the [TV window](apps/home-web/src/tv-call.tsx) now guides families to [pair with the remote](apps/home-desktop/README.md#pair-with-the-remote). The network page exposes the same pairing choice as Visit family. No service activation or media request on return. Keep USB instructions in Advanced for owners running a private server. The [browser check](tools/home-runtime/peer-tv-call.test.cjs) and both new [Qt cases](apps/home-desktop/tests/tst_visitlink.qml) failed before this change. The Fedora pair driver now expects the remote instructions too.
 

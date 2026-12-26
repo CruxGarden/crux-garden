@@ -242,9 +242,10 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false)
             root.appHandoff.exitClient()
-            // A game can exit on Home after the panel closes. Each test
-            // starts a separate TV session without that saved selection.
+            // Each test starts a separate TV session without a launcher or
+            // title saved by a previous game exit or interrupted repair.
             panel.pendingGameReturn=null
+            panel.returnInstallClient=""
             root.appHandoff.guideAvailable=false
             root.active=true
             root.television=false
@@ -3677,6 +3678,32 @@ Item {
             compare(games.currentItem.text,"Play  ·  Oak")
             compare(session.launches,1)
         }
+        function leaveForOwnerRepair(data) {
+            const session=root.appHandoff,id=panel.client,installs=session.installs
+            if (data.viaHome) {
+                keyClick(Qt.Key_Left)
+                focused("companion_"+id)
+                for (let i=0;i<=data.client.moves;i++) keyClick(Qt.Key_Up)
+                selectHome()
+                keyClick(Qt.Key_Select)
+                tryCompare(root,"screen",0)
+                root.showSection(2)
+            } else keyClick(Qt.Key_Back)
+            tryCompare(panel,"visible",false)
+            // The owner repairs the launcher independently before the next visit.
+            session.incompleteClient=""
+            session.offer.missing=false
+            tv()
+            compare(panel.client,id)
+            focused("companion_"+id)
+            compare(session.status,"ready")
+            compare(session.installs,installs)
+            compare(session.launches,1)
+            compare(root.requests,1)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            focused(data.client.scan)
+        }
         function reinstallLauncher(data) {
             const session=root.appHandoff,steam=panel.steam
             // Losing the launcher during Play requires owner setup, but a
@@ -3686,6 +3713,10 @@ Item {
             focused("companionOpen")
             compare(session.status,"missing")
             compare(panel.titles.length,0)
+            if (data.leaveMissing) {
+                leaveForOwnerRepair(data)
+                return
+            }
             for (let attempt=0;attempt<2;attempt++) {
                 keyClick(Qt.Key_Down)
                 focused("companionSetup")
@@ -3725,6 +3756,11 @@ Item {
                 focused("companionOpen")
                 compare(session.launches,1)
                 compare(root.requests,1)
+                if (attempt===0 && data.repairAway) {
+                    compare(session.status,steam ? "installDenied" : "installFailed")
+                    leaveForOwnerRepair(data)
+                    return
+                }
                 if (attempt===0 && !steam) {
                     // Check for a late installation before starting a fresh review.
                     session.offer.missing=true
@@ -3743,7 +3779,11 @@ Item {
                 for (const retry of ["","changed","failed","incomplete","reinstall"]) {
                     const tag=client.tag+(retry ? " "+retry : "")
                     cases.push({tag,client,retry},{tag:tag+" removed",client,retry,removed:true})
-                    if (retry==="reinstall") cases.push({tag:tag+" away",client,retry,away:true},
+                    if (retry==="reinstall" || retry==="incomplete")
+                        cases.push({tag:tag+" repaired after Back",client,retry,repairAway:true},
+                            {tag:tag+" repaired after Home, removed",client,retry,repairAway:true,viaHome:true,removed:true})
+                    if (retry==="reinstall") cases.push({tag:tag+" missing at Home",client,retry,leaveMissing:true,viaHome:true},
+                        {tag:tag+" away",client,retry,away:true},
                         {tag:tag+" away removed",client,retry,away:true,removed:true},
                         {tag:tag+" via Home",client,retry,away:true,viaHome:true},
                         {tag:tag+" via Home removed",client,retry,away:true,viaHome:true,removed:true})
@@ -3811,13 +3851,16 @@ Item {
                 compare(control("companionOpen").text,"Check again")
                 compare(panel.titles.length,0)
                 verify(!control("companionSetup").visible)
-                session.incompleteClient=""
-                keyClick(Qt.Key_Select)
-                compare(session.status,"ready")
-                compare(session.launches,1)
-                compare(root.requests,1)
-                keyClick(Qt.Key_Down)
-                focused(data.client.scan)
+                if (data.repairAway) leaveForOwnerRepair(data)
+                else {
+                    session.incompleteClient=""
+                    keyClick(Qt.Key_Select)
+                    compare(session.status,"ready")
+                    compare(session.launches,1)
+                    compare(root.requests,1)
+                    keyClick(Qt.Key_Down)
+                    focused(data.client.scan)
+                }
             } else if (data.retry) {
                 focused("companionOpen")
                 compare(control("companionOpen").text,"Try again")

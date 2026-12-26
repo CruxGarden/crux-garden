@@ -135,6 +135,65 @@ test('fixed scene uses hardware capabilities and verifies the actual light befor
   await assert.rejects(s.run({ op: 'retry' }), { code: 'LIGHTS_SELECTION' });
 });
 
+test('Evening uses the latest lamp limits and keeps them through a sparse switch read', async (t) => {
+  const id = 'light.desk';
+  const row = lamp('desk', 'off', {
+    supported_color_modes: ['color_temp'],
+    min_color_temp_kelvin: 2000,
+    max_color_temp_kelvin: 4000,
+  });
+  const writes = [];
+  const s = await fixture(t, ({ path, method, payload }) => {
+    if (path === '/api/states') return [row];
+    if (method === 'GET') return row;
+    writes.push(payload);
+    row.state = path.endsWith('turn_off') ? 'off' : 'on';
+    return [];
+  });
+  await s.inspect();
+  row.attributes.min_color_temp_kelvin = 3200;
+  const scene = { op: 'evening', ids: [id] };
+  const warm = { entity_id: id, brightness_pct: 35, color_temp_kelvin: 3200 };
+  assert.equal((await s.run(scene)).applied, 1);
+  assert.deepEqual(writes[0], warm);
+
+  // A switch has no scene settings. A partial state response from it
+  // should neither remove dimming nor undo the last known Kelvin limit.
+  row.attributes = { friendly_name: 'desk' };
+  await s.run({ op: 'setLight', id, on: false });
+  await s.run(scene);
+  assert.deepEqual(writes.slice(1), [{ entity_id: id }, warm]);
+
+  row.attributes.supported_color_modes = ['brightness'];
+  await s.run(scene);
+  assert.deepEqual(writes[3], { entity_id: id, brightness_pct: 35 });
+});
+
+test('power alone cannot verify Evening when the lamp no longer supports dimming', async (t) => {
+  const id = 'light.desk';
+  const row = lamp('desk', 'off', { supported_color_modes: ['brightness'] });
+  const writes = [];
+  const s = await fixture(t, ({ path, method, payload }) => {
+    if (path === '/api/states') return [row];
+    if (method === 'GET') return row;
+    writes.push(payload);
+    row.state = 'on';
+    row.attributes.supported_color_modes = ['onoff'];
+    return [];
+  });
+  await s.inspect();
+  const first = await s.run({ op: 'evening', ids: [id] });
+  assert.equal(first.lights[0].state, 'on');
+  assert.equal(first.applied, 0);
+  assert.deepEqual(first.failedIds, [id]);
+  assert.deepEqual(writes, [{ entity_id: id, brightness_pct: 35 }]);
+
+  delete row.attributes.supported_color_modes;
+  const retry = await s.run({ op: 'retry' });
+  assert.equal(retry.applied, 1);
+  assert.deepEqual(writes[1], { entity_id: id });
+});
+
 test('stale state, failed services and missing lights are visible; only failures retry', async (t) => {
   let recovered = false;
   const writes = [];
