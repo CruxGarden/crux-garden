@@ -162,6 +162,7 @@ class KiwixSearch final : public QObject {
     Q_PROPERTY(QString archive READ archive NOTIFY changed)
     Q_PROPERTY(QStringList mounted READ mounted NOTIFY changed)
     QString (*resolveServer)()=Wikipedia::installedServer;
+    Wikipedia::TvShelf shelf;
     QString installation;
     QPointer<QProcess> child;
     QString pinned, mount, mountRequest;
@@ -195,7 +196,8 @@ class KiwixSearch final : public QObject {
     }
     void checkArchive() {
         const auto library=fromLibrary ? mount : QString{};
-        Wikipedia::inspect(this,[path=chosen,library] {
+        Wikipedia::inspect(this,[path=chosen,library,tv=!canOpen(),shelf=shelf] {
+            if (tv && (!shelf.available() || !shelf.accepts(QFileInfo(path.toLocalFile())))) return QString{};
             if (!library.isEmpty() && !Wikipedia::libraryMounted(library)) return QString{};
             return Wikipedia::archiveId(path);
         },
@@ -368,7 +370,7 @@ class KiwixSearch final : public QObject {
                     return;
                 }
                 if (child && !article) { failed("Kiwix Serve isn’t responding. Start the archive again."); return; }
-                finish(article ? "This article is unavailable or exceeds 2 MiB." : canOpen() ?
+                finish(article ? "This article is unavailable or exceeds 2 MiB." : (canOpen() || serverInstalled()) ?
                     "Choose Set up to open an archive, or check Kiwix Serve on port 8080." :
                     "Check Kiwix Serve on this computer, port 8080, and try again.");
                 return;
@@ -393,7 +395,7 @@ class KiwixSearch final : public QObject {
 public:
     template<class Navigation>
     KiwixSearch(Navigation *nav,bool isolated) {
-        if (canOpen() && !isolated) installation=resolveServer();
+        if (!isolated) installation=resolveServer();
         network.setProxy(QNetworkProxy::NoProxy);
         allowed=[nav=QPointer<Navigation>(nav),isolated] {
             if (isolated || !nav || nav->busy() || !nav->error().isEmpty()) return false;
@@ -402,7 +404,7 @@ public:
                    !catalog.value("ids").toMap().value("books").toString().isEmpty();
         };
         if (nav) connect(nav,&Navigation::changed,this,[this] {
-            if ((!book.id.isEmpty() || current || child || starting || !chosen.isEmpty() || !mount.isEmpty()) && !allowed()) clear();
+            if ((!book.id.isEmpty() || current || child || starting || !chosen.isEmpty() || !mount.isEmpty() || !archives.isEmpty()) && !allowed()) clear();
         });
     }
     ~KiwixSearch() override {
@@ -425,7 +427,7 @@ public:
         Q_UNUSED(session)
 #endif
     }
-    bool serverInstalled() const { return canOpen() && !installation.isEmpty(); }
+    bool serverInstalled() const { return !installation.isEmpty(); }
     bool running() const { return child && !starting; }
     bool preparing() const { return starting; }
     QString archive() const {
@@ -433,6 +435,7 @@ public:
         return fromLibrary ? Wikipedia::displayName(name) : name;
     }
     QStringList mounted() const {
+        if (!canOpen()) return archives;
         QStringList names;
         for (const auto &name:archives) names.append(Wikipedia::displayName(name));
         return names;
@@ -441,18 +444,27 @@ public:
         if (!allowed() || child || starting) return;
         clear();
         if (!serverInstalled()) return;
-        if (lookup) requestMount();
+        if (!canOpen()) {
+            finish("Looking for Wikipedia archives…");
+            Wikipedia::inspect(this,[shelf=shelf] { return shelf.list(); },
+                [this,rev=setupGeneration](const QStringList &list) {
+                    if (rev!=setupGeneration || !allowed()) return;
+                    archives=list;
+                    finish(list.isEmpty() ? "Ask the owner to add a Wikipedia archive to this TV." : QString{});
+                });
+        } else if (lookup) requestMount();
     }
     Q_INVOKABLE void chooseArchive(const QUrl &url) {
-        if (!serverInstalled() || !allowed() || child || starting) return;
+        if (!canOpen() || !serverInstalled() || !allowed() || child || starting) return;
         fromLibrary=false;
         chosen=url;
         finish({});
     }
     Q_INVOKABLE void chooseMounted(int index) {
         if (!serverInstalled() || !allowed() || child || starting || index<0 || index>=archives.size()) return;
-        chosen=QUrl::fromLocalFile(QDir(mount).filePath("Archives/"+archives.at(index)));
-        fromLibrary=true;
+        fromLibrary=canOpen();
+        const QDir folder(fromLibrary ? QDir(mount).filePath("Archives") : shelf.path);
+        chosen=QUrl::fromLocalFile(folder.filePath(archives.at(index)));
         finish({});
     }
     Q_INVOKABLE void startArchive() {

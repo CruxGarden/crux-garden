@@ -19,7 +19,9 @@
 namespace Wikipedia {
 inline QString installedServer() {
     QStringList candidates;
-#if defined(Q_OS_MACOS)
+#if defined(HOME_DEVICE)
+    candidates={"/usr/bin/kiwix-serve"};
+#elif defined(Q_OS_MACOS)
     candidates={"/opt/homebrew/bin/kiwix-serve","/usr/local/bin/kiwix-serve",
                 "/Applications/Kiwix.app/Contents/MacOS/kiwix-serve"};
 #elif defined(Q_OS_LINUX)
@@ -59,6 +61,41 @@ inline QString archiveId(const QUrl &url) {
     const auto id=QUuid::fromRfc4122(header.mid(8,16));
     return id.isNull() ? QString{} : id.toString(QUuid::WithoutBraces);
 }
+
+// Only an administrator supplies TV editions. Never scan imports, USB
+// drives or a path provided by the renderer. The server reads in place.
+struct TvShelf {
+    QString path="/var/lib/crux-wikipedia";
+    uint owner=0;
+
+    bool trusted(const QFileInfo &info) const {
+        return info.ownerId()==owner && !info.isSymLink() && info.isReadable() &&
+               !(info.permissions() & (QFileDevice::WriteGroup|QFileDevice::WriteOther)) &&
+               info.canonicalFilePath()==info.filePath();
+    }
+    bool available() const {
+        const QFileInfo folder(path);
+        return folder.isDir() && trusted(folder);
+    }
+    bool accepts(const QFileInfo &file) const {
+        const auto name=file.fileName();
+        static const QRegularExpression unsafe(R"([\p{Cc}\p{Cf}\\])");
+        return file.path()==path && name.endsWith(".zim",Qt::CaseInsensitive) &&
+               !name.startsWith('.') && !unsafe.match(name).hasMatch() &&
+               file.isFile() && trusted(file);
+    }
+    QStringList list() const {
+        if (!available()) return {};
+        QStringList names;
+        QDirIterator files(path,{"*.zim"},QDir::Files|QDir::NoSymLinks);
+        while (files.hasNext() && names.size()<128) {
+            files.next();
+            if (accepts(files.fileInfo())) names.append(files.fileName());
+        }
+        names.sort(Qt::CaseInsensitive);
+        return names;
+    }
+};
 
 inline bool libraryMounted(const QString &mount) {
 #ifdef Q_OS_MACOS

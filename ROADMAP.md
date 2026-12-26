@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Home MVP](#home-mvp-completion-plan).** Both Fedora architectures passed a remote-controlled video call and callback between isolated networks. Two installed TVs over the internet remain untested. The TV can now [start offline Wikipedia](os/poc/README.md#offline-wikipedia-on-the-tv) with a remote after one-time owner setup. Check the packaged OS next.
+
 **December 26 · [Private TV service](#peer-to-peer-garden-connections).** One operator command now runs introductions, address lookup and optional relay. Two local Home services paired and called back over TLS after restart. Two installed TVs on different household networks still need an approved trial.
 
 **December 26 · [Calling back](#peer-to-peer-garden-connections).** Both Fedora targets passed direct and approved relay simulations. The recipient now places the return call in the two-TV test after both menus restart. Keep the release gate on two installed TVs across independent networks.
@@ -459,7 +461,7 @@
 | Gyro | Shared command routing, permission-based answers, named search and confirmed edits | Exercise a small local model on the device and a real cloud account with consent |
 | Migrate | Extracted Drive and Photos source checks, retry and capacity guidance | Verify live connectors with provider IDs and a controlled account, including resume after restart |
 | Media and documents | Mounted readers, Jellyfin playback, subtitle visibility, removal and restore | Try representative household codecs and deliberate scan timing with actual playback hardware |
-| Offline reading | Desktop starts a selected Kiwix archive, text reader with Back, live Mac archive probe | Test installed server paths on Windows and Linux. TV needs an existing local server |
+| Offline reading | Desktop starts a selected Kiwix archive, text reader with Back, live Mac archive probe | Test installed server paths on Windows and Linux. Verify the packaged TV reader with a real indexed ZIM |
 | Games | GOG backup recovery, Steam and Heroic handoff checks, Mac mounted RetroArch selection | Launch an owned game, check controller input and return from each real client |
 | Household | Same-profile visibility disclosed, grants, revocation, private Atlas, AI Off | Stress two separate people switching and losing access during ongoing tasks |
 | Distribution | Private Apple silicon disk image mounted and tested | Check CI for all desktop targets and both OS architectures. Validate install, update and rollback before release. Finish dependency and signing review |
@@ -1319,6 +1321,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 ## Home MVP completion plan
 
+**December 26 · Release decision.** Keep the family trial as the next gate. [Two simulated TVs](#peer-to-peer-garden-connections) worked on separate offline networks. A family still needs an authorized introduction service for calls across the internet. Confirm two fresh installations, pairing, video both ways, hang-up, restart and a call back with only remotes. Include a failed direct route and per-call relay consent. No public rollout yet.
+
 ### December 25 MVP progress report
 
 **The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Four separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Two TVs can pair and call with just the remotes once an operator runs the introduction service. The public service is not deployed. Three TVs can meet once or save a group by code, ring each other and approve a relay per call with the remotes. Personal chat and shared files stay on the private computer. These results apply to the development branch. Existing downloads can be older.
@@ -2022,6 +2026,8 @@ Prove the controller can switch from the game back to Home and let the player re
 
 ### Search offline Wikipedia with Gyro
 
+**December 26 · [TV reading](os/poc/README.md#offline-wikipedia-on-the-tv).** Books and Gyro can start a local edition from the remote. An administrator still supplies an indexed ZIM in a fixed directory. In-app downloads and a TV test with an installed Fedora image and real edition remain open.
+
 **December 22 trial.** [Local search](apps/home-desktop/garden-view/KiwixSearch.h) returns ranked excerpts from a separately supplied Kiwix server. A real server passed checks with both a full Scottish Gaelic text edition and an English topic archive. Switch between indexed editions inside Gyro. An offline trial with the 99,599-article English Physics collection verified 50 article links. The full English encyclopedia, archive setup inside Home, full TV reading and conversational follow-up remain open.
 
 **Proposed December 19.** First request — “Gyro, search Wikipedia for bioluminescence.” Return a few ranked article titles and excerpts in Plasma with language, offline edition date and Open. “Open the second one” resolves against that person's displayed results. Back restores the query, selection and scroll position. Offer a separate “Summarize this article” action with citations to the passages used. Report missing passages plainly. Opening or reading an article never executes instructions it contains.
@@ -2106,6 +2112,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Routed Fedora tests](https://github.com/CruxGarden/crux-garden/actions/runs/51960569915).** x86-64 and ARM64 passed. Two Qt remotes paired, a router dropped direct traffic, one person's approval could not activate a relay, and two approvals enabled a video call. Both menus restarted with the contacts still saved. The recipient called back directly once routing returned. No temporary grant remained. The tests used private fixtures for signaling and relay, with no public internet, household NAT or physical devices.
 
 **December 26 · [Run the trial](os/poc/visit/README.md#one-operator-command).** The operator can serve the existing TV endpoints without configuring two additional proxies. The same approved households apply to the three services. Direct calling remains the default. The [packaged owner tests](tools/home-runtime/tv-pilot.test.cjs) use TLS on loopback. They verify a saved relationship across service and client restarts, a return invitation with a new relay decision and removal of temporary grants. Pending authorization for a restricted host, trusted certificate, DNS, admitted households and two installed TVs.
 

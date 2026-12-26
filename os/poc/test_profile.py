@@ -164,7 +164,7 @@ class ProfileTests(unittest.TestCase):
             path = app / name
             path.write_bytes((HERE / 'visit' / name).read_bytes())
             path.chmod(0o644)
-        for name in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'python3', 'llama-server'):
+        for name in ('bash', 'stat', 'cage', 'systemctl', 'pdfinfo', 'pdftoppm', 'kiwix-serve', 'python3', 'llama-server'):
             path = tools / name
             path.write_text('fixture')
             path.chmod(0o755)
@@ -303,7 +303,7 @@ log=$(mktemp)""" + loop + 'echo finished'
         for package in ('bluez', 'iwlbluetooth-firmware', 'python3-dbus', 'python3-gobject-base',
                         'flatpak', 'flatpak-libs', 'cage', 'xorg-x11-server-Xwayland', 'dbus-broker', 'dbus-tools',
                         'xdg-desktop-portal', 'xdg-desktop-portal-gtk',
-                        'pipewire', 'pipewire-pulseaudio', 'wireplumber'):
+                        'pipewire', 'pipewire-pulseaudio', 'wireplumber', 'kiwix-tools'):
             self.assertIn(package, packages)
         self.assertIn('/usr/bin/flatpak --version', recipe)
         self.assertIn('wlr_xwayland_create /usr/bin/cage', recipe)

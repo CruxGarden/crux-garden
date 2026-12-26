@@ -95,6 +95,23 @@ For a camera check, connect a webcam to the OS computer. An audio call must offe
 
 ## Optional game and media clients on TV
 
+### Offline Wikipedia on the TV
+
+The image includes [Fedora’s Kiwix Tools](https://packages.fedoraproject.org/pkgs/kiwix-tools/kiwix-tools/fedora-44.html). Home starts [Kiwix Serve](https://kiwix-tools.readthedocs.io/en/latest/kiwix-serve.html) on demand. No encyclopedia comes with the OS.
+
+**Owner setup once per edition.** Choose a trusted single-file Wikipedia ZIM with a full-text index. Only add public material. Everyone on this computer can read these files. From the administrator console, substitute the path to the downloaded file and use a new destination name for each edition. The following example installs one copy on the internal drive. Check free space first.
+
+```sh
+sudo install -d -o root -g root -m 0755 /var/lib/crux-wikipedia
+sudo install -o root -g root -m 0644 /path/to/wikipedia.zim /var/lib/crux-wikipedia/Wikipedia.zim
+```
+
+**With the remote.** Open **Books → Kiwix** or **Gyro → Wikipedia**. Press Up and Left to reach **Set up**, then OK. Move down to an edition, press OK and confirm **Start archive**. In the search box press OK to type with the remote. Choose a result and press Back to return to the list. **Stop** or close Wikipedia to end this local server. Try again with networking and AI turned off.
+
+Home reads in place. It lists up to 128 files in that folder only. Keep the directory and files root-owned without group or other write access. Links, hidden files and split archives are unsupported. After changing editions on disk, close Wikipedia and reopen setup.
+
+### Installing other TV apps
+
 During an installation review, let owner approval expire before pressing **Install**. Check that **Up** still reaches **Back**. If the app was installed elsewhere, verify that pressing OK on the new status leaves it closed. Move to **Open** to start it. If a different approval is waiting, review it separately.
 
 Before installing another app, open a short test video with two embedded subtitle tracks in Files. Press **Up** from Play and move **Right** to **Subtitles**. Cycle through both tracks and Off with Select. Check each language on the TV, including after pausing and resuming. An extra Right at the last control should leave the playback position intact. Down returns to Play. Reopen the video and check that Resume still works and captions start off.

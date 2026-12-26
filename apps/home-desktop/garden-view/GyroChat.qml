@@ -1267,7 +1267,7 @@ Item {
         }
         Loader {
             id:wikiPicker
-            active:wiki.configuring && !!chat.reference?.serverInstalled
+            active:wiki.configuring && !!chat.reference?.canOpen && !!chat.reference?.serverInstalled
             sourceComponent:Component {
                 Native.FileDialog {
                     title:"Choose a Wikipedia archive"
@@ -1370,19 +1370,28 @@ Item {
                         anchors.right:parent.right
                         text:chat.reference?.preparing ? "Cancel" : "Back"; width:92
                         onClicked:wiki.dismiss()
+                        Keys.onDownPressed:{
+                            if (wikiBrowse.visible && wikiBrowse.enabled) wikiBrowse.forceActiveFocus(Qt.TabFocusReason)
+                            else if (wikiStart.enabled) wikiStart.forceActiveFocus(Qt.TabFocusReason)
+                            else wikiArchives.focusArchive(0)
+                        }
                     }
                 }
                 Text {
                     width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
                     color:chat.host.ink; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
-                    text:chat.reference?.serverInstalled ?
+                    text:!chat.reference?.canOpen ?
+                        "Anyone on this TV can read the archive until you stop it or close Wikipedia." :
+                        chat.reference?.serverInstalled ?
                         "Start an indexed Wikipedia archive. Other users of this computer can access it until you stop it or close Wikipedia." :
                         "Home couldn’t find Kiwix Serve. Install Kiwix Tools, then reopen Home. If you already run a server on this computer, return to search."
                 }
                 Text {
                     width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
                     color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
+                    maximumLineCount:3; elide:Text.ElideMiddle
                     text:chat.reference?.preparing ? "Checking your archive…" : chat.reference?.notice || chat.reference?.archive ||
+                        !chat.reference?.canOpen ? "Choose an archive below." :
                         (chat.reference?.mounted?.length ? "Choose a mounted archive or browse this computer." :
                         chat.reference?.serverInstalled ? "Choose a Wikipedia .zim file on this computer." :
                         "Home checks port 8080 for an existing server.")
@@ -1391,6 +1400,7 @@ Item {
                     width:parent.width; spacing:8; visible:!!chat.reference?.serverInstalled
                     Choice {
                         id:wikiBrowse; objectName:"wikiBrowse"
+                        visible:!!chat.reference?.canOpen
                         text:"Choose file"; width:wikiStart.visible ? (parent.width-parent.spacing)/2 : parent.width
                         enabled:!chat.reference?.preparing
                         onClicked:wikiPicker.item?.open()
@@ -1399,15 +1409,31 @@ Item {
                     }
                     Choice {
                         id:wikiStart; objectName:"wikiStart"
-                        text:chat.reference?.preparing ? "Starting…" : "Start archive"; width:wikiBrowse.width
+                        text:chat.reference?.preparing ? "Starting…" : "Start archive"; width:wikiBrowse.visible ? wikiBrowse.width : parent.width
                         visible:!!chat.reference?.archive
                         enabled:visible && !chat.reference?.preparing
-                        onClicked:chat.reference.startArchive()
+                        onClicked:{
+                            if (!chat.reference.canOpen) wikiCancel.forceActiveFocus(Qt.TabFocusReason)
+                            chat.reference.startArchive()
+                        }
+                        Keys.onDownPressed:wikiArchives.focusArchive(wikiArchives.currentIndex)
                         KeyNavigation.up:wikiCancel
                     }
                 }
                 ListView {
                     id:wikiArchives
+                    function focusArchive(index) {
+                        if (chat.reference?.preparing || !count) return
+                        if (index<0) {
+                            const target=wikiStart.enabled ? wikiStart : wikiBrowse.visible ? wikiBrowse : wikiCancel
+                            target.forceActiveFocus(Qt.BacktabFocusReason)
+                            return
+                        }
+                        if (index>=count) return
+                        currentIndex=index
+                        positionViewAtIndex(index,ListView.Contain)
+                        currentItem?.forceActiveFocus(Qt.TabFocusReason)
+                    }
                     width:parent.width; height:Math.max(0,wiki.availableHeight-y)
                     spacing:6; clip:true; boundsBehavior:Flickable.StopAtBounds
                     model:chat.reference?.mounted || []
@@ -1418,6 +1444,9 @@ Item {
                         objectName:"wikiArchive"+index
                         width:wikiArchives.width-12; text:modelData
                         enabled:!chat.reference?.preparing
+                        checked:!chat.reference?.canOpen && chat.reference?.archive===modelData
+                        Keys.onUpPressed:wikiArchives.focusArchive(index-1)
+                        Keys.onDownPressed:wikiArchives.focusArchive(index+1)
                         onActiveFocusChanged:if (activeFocus) wikiArchives.currentIndex=index
                         onClicked:{
                             chat.reference.chooseMounted(index)
@@ -1441,7 +1470,7 @@ Item {
                     Choice {
                         id:wikiSetup; objectName:"wikiSetup"
                         anchors.right:wikiBack.left; anchors.rightMargin:8
-                        visible:!!chat.reference?.canOpen
+                        visible:!!chat.reference?.canOpen || !!chat.reference?.serverInstalled
                         text:wiki.serving ? "Stop" : "Set up"; width:92
                         KeyNavigation.right:wikiBack
                         KeyNavigation.down:wikiQuery
@@ -1463,6 +1492,7 @@ Item {
                         id:wikiBack; objectName:"wikiBack"
                         anchors.right:parent.right
                         text:wiki.choosingEdition ? "Cancel" : "Back"; width:92
+                        KeyNavigation.left:wikiSetup.visible ? wikiSetup : null
                         onClicked:wiki.dismiss()
                         Keys.onDownPressed:wikiQuery.forceActiveFocus(Qt.TabFocusReason)
                         Keys.onUpPressed:wiki.focusRow(entries.count-1)
@@ -1568,7 +1598,10 @@ Item {
                     width:parent.width; textFormat:Text.PlainText; wrapMode:Text.Wrap
                     color:chat.host.mint; font.family:outfitFamily; font.pixelSize:chat.host.sky.railLabelSize
                     text:wiki.typing ? "Back to finish typing. Press OK in the search field to search." : !chat.reference ? "Reconnect to Home to search." : chat.reference.busy ? "Checking Kiwix…" :
-                        wiki.choosingEdition ? "Choose a local Wikipedia edition." : chat.reference.notice || (!entries.count ? "Only your local Kiwix library receives this search." :
+                        wiki.choosingEdition ? "Choose a local Wikipedia edition." : chat.reference.notice ||
+                        (television && !wiki.serving && chat.reference.serverInstalled && !chat.reference.edition ?
+                        "Choose Set up to start an archive, or search a library already running on this TV." :
+                        !entries.count ? "Only your local Kiwix library receives this search." :
                         "Select an article to read offline.")
                 }
                 Flickable {

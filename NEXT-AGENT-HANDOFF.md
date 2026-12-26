@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV calls and reading](#home).** Both architectures passed the routed call and callback. Real home-to-home calling still requires Daniel’s approval for a private host, DNS, certificate, approved addresses and two installed devices. Prioritize this family journey over more small fixes. Verify the new TV Wikipedia support in both OS builds. Keep tests offscreen, silent and synthetic. Leave Mac audio settings alone.
+
 **December 26 · [One-command TV service](#home).** Two fresh packaged Home services paired and called back after restart through the [new launcher](os/poc/visit/README.md#one-operator-command) on loopback. No live service. Check the [Fedora routed trials](https://github.com/CruxGarden/crux-garden/actions/runs/51960569915) next. An actual home-to-home test requires Daniel to authorize the trial server, DNS, certificate, allowed homes and device use. Leave the Mac’s audio settings alone.
 
 **December 26 · [TV callback](#home).** [Fedora TV checks](https://github.com/CruxGarden/crux-garden/actions/runs/51953634598) passed on x86-64 and ARM64 with an isolated shared network. The new recipient callback after restart passed with two offscreen Qt menus on macOS. Check the [separate subnet trial](os/poc/visit/README.md#check-two-tvs) next. A real two-home call still requires an authorized private pilot and installed devices. No public pairing service is active.
@@ -2182,6 +2184,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · TV milestone.** Reviewed the [Fedora job logs](https://github.com/CruxGarden/crux-garden/actions/runs/51960569915) for ARM64 and x86-64. Both passed the [separate subnet test](os/poc/visit/routed_pair.py), including blocked direct traffic, refusal of one-sided relay consent, approved two-way video, hang-up, menu restart and a direct callback from the recipient. Three-TV calls passed separately. The Internet pilot still requires an authorized operator and two real homes. Until authorized, focus on installed-device behavior and practical network translation. Avoid rerunning variations of the same menu scenarios.
+
+**Offline reading on TV.** The [OS recipe](os/poc/Containerfile.deps) adds Kiwix Tools. [TV setup](os/poc/README.md#offline-wikipedia-on-the-tv) exposes only owner-supplied public editions, reads in place, asks before serving and keeps the TV reader browser-free. An owner still has to supply the archive outside Home. Both native reader tests passed with a synthetic child, including file rejection, search, reading and permission loss. Run `cmake --build build --target check-tv-wikipedia` on Unix in a desktop Home service build. Also passed 12 OS profile checks, root verification, the desktop Home visits Parity check and an offscreen Qt 6.9.3 walkthrough using the extracted Wikipedia popup with eight mock entries. Check Fedora builds and a real archive on an installed TV before claiming device support.
 
 **December 26 · Operator service.** [TV pilot](tools/home-runtime/tv-pilot.cjs) now runs HTTPS, source-restricted STUN and optional TURN over TLS from one private directory. Verified loopback startup, admission and shutdown both ways. Two packaged owner processes compared codes, paired and exchanged messages on the meeting endpoint. Both clients and the service restarted. The recipient called back with explicit relay approval, and temporary grants cleared at hang-up. The [automated test](tools/home-runtime/tv-pilot.test.cjs) also rejected an unapproved source even with valid proxy headers. Passed 101 Node tests, both Go suites, npm verify and published Parity home-visits desktop UI.
 

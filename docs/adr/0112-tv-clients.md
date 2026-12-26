@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Offline Wikipedia.** Ship Fedora’s [Kiwix Tools](https://packages.fedoraproject.org/pkgs/kiwix-tools/kiwix-tools/fedora-44.html) separately from Home as an OS package. Let the [owner supply public editions](../../os/poc/README.md#offline-wikipedia-on-the-tv) in one fixed directory. The TV cannot pass arbitrary file paths or launch a browser. Avoid making private imports available to other local users. Recheck permissions before serving the chosen edition on loopback. End the child when the reader closes or access is lost. The existing local server option remains independent.
+
 **December 26 · Pair after checking.** On Pair a TV, a connection check that just succeeded may offer Create invitation and Enter code alongside Back. Keep Back first. A stale poll, a different page or a failed check cannot create an invitation or choose a relay. Keep a provider setup guide open through a temporary outage. Refresh its state when access returns before accepting installation approval.
 
 **December 26 · A game closes while leaving.** Steam or Heroic may fail after the user highlights Home or Back. If the list disappears before OK, preserve the original launcher and game ID for the next manual scan. A new scan must still find the game before launch.

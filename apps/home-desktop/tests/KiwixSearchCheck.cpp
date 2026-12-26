@@ -34,6 +34,9 @@ struct KiwixCheck {
         reader.mount=root;
         reader.archives=Wikipedia::mountedArchives(root);
     }
+    static void tvShelf(KiwixSearch &reader,const QFileInfo &folder) {
+        reader.shelf={folder.canonicalFilePath(),folder.ownerId()};
+    }
     static void fixture(KiwixSearch &reader) {
         reader.resolveServer=[] { return QCoreApplication::applicationFilePath(); };
         reader.installation=reader.resolveServer();
@@ -270,7 +273,50 @@ int main(int argc,char **argv) {
     reader.chooseArchive(archive);
     if (!reader.canOpen()) {
         reader.startArchive();
-        return reader.busy() || !reader.archive().isEmpty() ? 41 : 0;
+        if (reader.busy() || !reader.archive().isEmpty() || !reader.serverInstalled()) return 41;
+        const QFileInfo folder(root.filePath("Archives"));
+        const auto rw=QFileDevice::ReadOwner|QFileDevice::WriteOwner;
+        if (!QFile::setPermissions(folder.filePath(),rw|QFileDevice::ExeOwner) ||
+            !file.setPermissions(rw)) return 66;
+        KiwixCheck::tvShelf(reader,folder);
+        if (!file.link(root.filePath("Archives/Shortcut.zim")) ||
+            !file.copy(root.filePath("Archives/Shared.zim")) ||
+            !QFile::setPermissions(root.filePath("Archives/Shared.zim"),
+                QFileDevice::ReadOwner|QFileDevice::WriteGroup)) return 54;
+        // Only the owner-approved, unlinked file is visible. Selecting
+        // an item is separate from consenting to start the local server.
+        reader.setup();
+        reader.clear();
+        reader.setup();
+        QElapsedTimer scan;
+        scan.start();
+        while (reader.mounted().isEmpty() && scan.elapsed()<3000) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents,20);
+            QThread::msleep(2);
+        }
+        if (reader.mounted()!=QStringList{"Book & Test.zim"}) return 55;
+        reader.chooseMounted(1);
+        if (!reader.archive().isEmpty()) return 56;
+        reader.chooseMounted(0);
+        if (reader.archive()!="Book & Test.zim" || reader.busy() || reader.running()) return 57;
+        const auto permissions=file.permissions();
+        if (!file.setPermissions(permissions|QFileDevice::WriteGroup)) return 58;
+        reader.startArchive();
+        if (!wait(reader) || reader.running() || reader.notice().isEmpty()) return 59;
+        if (!file.setPermissions(permissions)) return 60;
+        reader.startArchive();
+        if (!wait(reader,archiveWaitMs) || !reader.running()) return 61;
+        reader.search("fox");
+        if (!wait(reader) || reader.results().size()!=1) return 62;
+        reader.readArticle(0);
+        if (!wait(reader) || reader.paragraphs().size()!=3) return 63;
+        reader.openArticle(0);
+        if (nav.opened.isValid()) return 64;
+        auto owned=KiwixCheck::child(reader);
+        nav.access=false;
+        emit nav.changed();
+        return reader.running() || !reader.mounted().isEmpty() || !reader.paragraphs().isEmpty() ||
+               (owned && owned->state()!=QProcess::NotRunning && !owned->waitForFinished(2500)) ? 65 : 0;
     }
     if (reader.archive()!="Book & Test.zim" || reader.running() || reader.busy()) return 42;
     reader.startArchive();
