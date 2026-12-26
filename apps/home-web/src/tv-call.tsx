@@ -133,6 +133,9 @@ function connect(
       ? target
       : undefined;
   const saved = direct && 'saved' in direct ? direct.saved : undefined;
+  const joiningDirect =
+    direct &&
+    ('invitation' in direct ? direct.invitation !== '' : saved === 'call');
   const meeting = target && 'server' in target ? target : undefined;
   const controller = new AbortController();
   const { signal } = controller;
@@ -333,7 +336,9 @@ function connect(
         return receipt;
       case 'compare':
       case 'waiting':
-        if ((meeting && !meeting.host) || saved === 'call') {
+        // A new direct visit also needs the native reply before comparison.
+        // Only then is the contact ready for both TVs to save.
+        if ((meeting && !meeting.host) || joiningDirect) {
           if (!receipt) return fail();
           await receipt;
           if (signal.aborted) return;
@@ -386,12 +391,7 @@ function connect(
       meeting?.server.discovery,
       !!relay,
     );
-    if (
-      !target ||
-      meeting?.host ||
-      saved === 'wait' ||
-      (direct && 'invitation' in direct && direct.invitation === '')
-    )
+    if (!target || meeting?.host || (direct && !joiningDirect))
       return peer.start();
     const result = await exchange(
       meeting?.contact

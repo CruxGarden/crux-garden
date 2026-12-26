@@ -126,6 +126,7 @@ async function listenForRing(t, port, token, relay, discovery, identity) {
 
 const routes = [
   'Local network',
+  'Direct visit',
   'Family meeting',
   'Ring at Home',
   'Ring with lookup',
@@ -142,7 +143,8 @@ for (const routeName of routes)
           ' · two TVs make calls both ways with a remote and no private browser',
     { timeout: 90000 },
     async (t) => {
-      const family = routeName !== 'Local network';
+      const direct = routeName === 'Direct visit';
+      const family = !direct && routeName !== 'Local network';
       const ring = routeName.startsWith('Ring');
       const paired = routeName.includes('paired');
       const missingReceipt = routeName.endsWith('missing receipt');
@@ -289,6 +291,7 @@ for (const routeName of routes)
                 delete json.verifiedPair;
               }
             }
+            if (direct && request.action === 'reply') await waitForReceipt;
             if (!res.ok)
               errors.push('Exchange failed during ' + request.action);
             if (json.address === '127.0.0.1') json.address = address;
@@ -345,6 +348,17 @@ for (const routeName of routes)
                   verifiedPair: (paired && !missingReceipt) || undefined,
                 },
               });
+            case 'direct-status':
+            case 'direct-card':
+              return route.fulfill({ json: {} });
+            case 'direct-host':
+              offer = request.code;
+              return route.fulfill({
+                json: { invitation: '400000000015400249' },
+              });
+            case 'direct-join':
+              assert.equal(request.invitation, '400000000015400249');
+              return route.fulfill({ json: { code: offer } });
             case 'local':
               return route.fulfill({ json: { address } });
             case 'host':
@@ -359,6 +373,7 @@ for (const routeName of routes)
               return route.fulfill({ json: { code: offer } });
             case 'reply':
               reply = request.code;
+              if (direct) await waitForReceipt;
               return route.fulfill({ json: {} });
             case 'poll':
               return route.fulfill({ json: { code: reply } });
@@ -472,6 +487,25 @@ for (const routeName of routes)
         assert.equal(traffic, 0);
         await press(b, 'Wait for invitation');
         await press(a, 'Invite the other TV');
+      } else if (direct) {
+        for (const page of [a, b]) await press(page, 'Direct visit');
+        await press(a, 'Host directly');
+        const code = (await a.getByLabel('Direct code').innerText()).replace(
+          /\s/g,
+          '',
+        );
+        await press(b, 'Enter direct code');
+        await b.getByRole('button', { name: '1', exact: true }).waitFor();
+        for (const digit of code) await b.keyboard.press(digit);
+        await press(b, 'Connect');
+        // Media negotiation can finish before the joining TV receives its
+        // final native response. Don't let it confirm or save a partial visit.
+        await a.getByText('Numbers match').waitFor();
+        await b.waitForFunction(() => pc.connectionState === 'connected');
+        assert.equal(await b.locator('strong.visit-number').count(), 0);
+        assert.equal(await b.getByText('Numbers match').count(), 0);
+        assert.deepEqual(await b.evaluate(() => requests), []);
+        releaseReceipt();
       } else if (!family) {
         await shot(a, 'start');
         assert.equal(await a.locator(':focus').innerText(), 'Direct visit');

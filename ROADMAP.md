@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [First direct call](apps/home-web/src/tv-call.tsx).** Fixed a race where the joining TV could offer to confirm the numbers before its own native helper acknowledged the reply. The delayed response test passed with a simulated exchange and native loopback TLS. [1696c3b installed and booted twice on x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/52007566070/job/160828702093). That VM stopped at the launcher and consent screens. Track the [installed keypad](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) and [routed callback](https://github.com/CruxGarden/crux-garden/actions/runs/52016748538) separately.
+
 **December 26 · [TV callback checks](.github/workflows/home-desktop.yml).** An outdated simulated remote stopped at the camera prompt and prevented the separate network test from running. The updated driver passed locally. Both tests remain mandatory and the network test can now run even if the other test fails. Check CI for a saved return call across isolated networks and the [installed keypad run](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) separately.
 
 **December 26 · [First x86-64 TV boot check](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350/job/160803302362).** Candidate 3a370f6 installed offline, booted twice and reached the direct launcher and optional service prompt. It predates saved contacts. The [extended VM test](os/release/test-installed-home) now requires the packaged call window, direct keypad, invalid input and return to Home on x86-64. That installed result is pending.
@@ -2154,6 +2156,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Direct invitation confirmation](tools/home-runtime/peer-tv-call.test.cjs).** Delay the joining TV’s final local response until WebRTC is connected. Require the digits and confirmation action to remain hidden there until the response succeeds. This adds no remote steps.
 
 **December 26 · [Independent network test](os/poc/visit/README.md#check-two-tvs).** The direct two-TV loopback test passed in CI, but a later permission simulation prevented the offline router trial from starting. Fixed the simulation and kept the router trial independent of that result. No consent or fallback behavior changed.
 
