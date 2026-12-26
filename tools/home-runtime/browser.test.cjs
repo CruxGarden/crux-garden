@@ -3210,6 +3210,47 @@ async function activityCalendar(t) {
   return { home, agenda, page };
 }
 
+test('Calendar retries an uncertain Gyro timer only after review, preserving the original countdown', async (t) => {
+  const { home, agenda, page } = await activityCalendar(t);
+  await page.goto(home.url);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await button('Calendar').click();
+  const writes = [];
+  await page.route('**/api/agenda', async (route) => {
+    const packet = route.request().postDataJSON();
+    if (packet.op !== 'timer') return route.continue();
+    writes.push(packet);
+    if (writes.length === 1) {
+      await route.fetch(); // The first timer reached Home. Only the reply was lost.
+      return route.abort();
+    }
+    if (writes.length === 3) return route.abort(); // The second never reached Home.
+    return route.continue();
+  });
+  for (const attempt of [0, 1]) {
+    await page.getByText('Ask Gyro to set a timer').click();
+    await page.getByLabel('Timer request').fill('Set a one-hour timer');
+    await button('Review').click();
+    await button('Start timer · 1 hour').click();
+    await button('Refresh Calendar').waitFor();
+    assert.equal(await button('Retry timer').count(), 0);
+    const before = await agenda({ op: 'list' });
+    assert.equal(before.items.length, 1);
+    await button('Refresh Calendar').click();
+    await button('Retry timer').waitFor();
+    assert.equal(writes.length, attempt * 2 + 1);
+    await button('Retry timer').click();
+    await page.getByText('Ask Gyro to set a timer').waitFor();
+    assert.deepEqual(writes.at(-1), writes.at(-2));
+    assert.equal(writes.at(-1).seconds, 3600);
+    const after = await agenda({ op: 'list' });
+    assert.equal(after.items.length, attempt + 1);
+    assert.deepEqual(after.items[0], before.items[0]);
+    assert.equal(await page.getByRole('timer').count(), attempt + 1);
+  }
+  assert.notEqual(writes[0].nonce, writes[2].nonce);
+});
+
 test('Month view follows active and finished deliveries from Activity', async (t) => {
   const { home, agenda, page } = await activityCalendar(t);
   const late = Date.now() - 3600000;

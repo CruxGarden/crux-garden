@@ -199,6 +199,97 @@ test('late sound approvals respect newer hidden Calendar decisions', async (t) =
   });
 });
 
+test('a timer retry needs a successful manual read and ends with this Calendar visit', async (t) => {
+  const page = await panel(t, () => {
+    const fetch = window.fetch;
+    window.writes = [];
+    window.fetch = async (path, init) => {
+      const request = JSON.parse(init.body);
+      if (request.op !== 'timer') return fetch(path, init);
+      window.writes.push(request);
+      if (window.holdTimer) await new Promise((resolve) => { window.releaseTimer = resolve; });
+      return new Response(null, { status: window.rejectTimer ? 400 : 503 });
+    };
+  });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const open = () => page.getByRole('button', { name: /^Calendar/ }).click();
+  const ask = page.getByText('Ask Gyro to set a timer');
+  async function start() {
+    await ask.click();
+    await page.getByLabel('Timer request').fill('Set a 5-minute timer');
+    await button('Review').click();
+    await button('Start timer · 5 minutes').click();
+  }
+  const refresh = button('Refresh Calendar');
+  const retry = button('Retry timer');
+  await open();
+  await start();
+  await refresh.waitFor();
+  // The ordinary foreground poll and a failed manual check cannot approve a retry.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => window.ops.length >= 3);
+  assert.equal(await retry.count(), 0);
+  await page.evaluate(() => { window.denied = 503; });
+  await refresh.click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(await retry.count(), 0);
+  await page.evaluate(() => { window.denied = 0; });
+  await refresh.click();
+  await retry.click();
+  await refresh.waitFor();
+  const writes = await page.evaluate(() => window.writes);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(writes[0], writes[1]);
+  await button('Clear retry').click();
+  await start();
+  await refresh.click();
+  await retry.waitFor();
+  await button('Back').click();
+  await open();
+  await ask.waitFor();
+  assert.equal(await retry.count(), 0);
+  await start();
+  await page.evaluate(() => { window.denied = 403; });
+  await refresh.click();
+  await page.getByText(/Access ended/).waitFor();
+  await page.evaluate(() => {
+    window.denied = 0;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await ask.waitFor();
+  assert.equal(await button('Clear retry').count(), 0);
+  // A late failure after hiding and returning cannot recreate that review.
+  await page.evaluate(() => { window.holdTimer = true; });
+  await start();
+  await page.waitForFunction(() => !!window.releaseTimer);
+  await page.evaluate(() => {
+    for (const value of [true, false]) {
+      Object.defineProperty(document, 'hidden', { value, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    window.releaseTimer();
+  });
+  await ask.waitFor();
+  assert.equal(await button('Clear retry').count(), 0);
+  assert.equal(await page.evaluate(() => window.writes.length), 5);
+  // An explicit rejection cannot be retried as a missing response.
+  await page.evaluate(() => {
+    window.holdTimer = false;
+    window.rejectTimer = true;
+  });
+  await start();
+  await page.getByText('Home declined the timer.').waitFor();
+  assert.equal(await button('Clear retry').count(), 0);
+  // Another Calendar write retires the earlier timer decision.
+  await page.evaluate(() => { window.rejectTimer = false; });
+  await start();
+  await refresh.click();
+  await retry.waitFor();
+  await button('Dismiss').click();
+  await page.waitForFunction(() => window.ops.includes('dismiss'));
+  assert.equal(await retry.count(), 0);
+});
+
 test('a refused Calendar poll retires the visible reminder and edit draft', async (t) => {
   const page = await panel(t);
   await page.getByRole('button', { name: /^Calendar/ }).click();

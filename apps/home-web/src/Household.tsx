@@ -299,6 +299,10 @@ function ActivityDate({
 }
 
 type Area = 'agenda' | 'lights';
+type TimerStart = {
+  request: { op: 'timer'; seconds: number; nonce: string };
+  label: string;
+};
 
 export function Household({ token }: { token: string }) {
   const panel = useRef<HTMLDialogElement>(null);
@@ -313,6 +317,29 @@ export function Household({ token }: { token: string }) {
   const [day, setDay] = useState(() => new Date());
   const whenInput = useRef<HTMLInputElement>(null);
   const lastAdd = useRef('');
+  // Keep the exact reviewed packet only for this foreground Calendar visit.
+  // A lost acknowledgement can arrive after the person leaves or loses access.
+  const timerStart = useRef<TimerStart | undefined>(undefined);
+  const [timerRetry, setTimerRetry] = useState<{
+    start: TimerStart;
+    ready: boolean;
+  }>();
+  function clearTimerRetry() {
+    timerStart.current = undefined;
+    setTimerRetry(undefined);
+  }
+  useEffect(() => {
+    clearTimerRetry();
+    const hide = () => {
+      if (document.hidden) clearTimerRetry();
+    };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', clearTimerRetry);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', clearTimerRetry);
+    };
+  }, [token]);
   const dueOnly = view === 'due';
   const dueFilter = useRef<HTMLButtonElement>(null);
   const agendaTab = useRef<HTMLButtonElement>(null);
@@ -368,6 +395,8 @@ export function Household({ token }: { token: string }) {
       (!alongsideSave || pendingRequest.current === 'agenda');
     if (alongsideSave) refreshAfterSave.current = true;
     if (!quiet) {
+      if (target === 'agenda' && !['timer', 'list', 'tick'].includes(String(data.op)))
+        clearTimerRetry();
       writingItem.current = data.id;
       if (target === 'agenda' && typeof data.id === 'string')
         bell.retire(data.id);
@@ -403,6 +432,7 @@ export function Household({ token }: { token: string }) {
         setRefused((old) => ({ ...old, [target]: message }));
         if (target === 'agenda') {
           refreshAfterSave.current = false;
+          clearTimerRetry();
           lastAdd.current = '';
           edit(undefined);
           setAgenda(undefined);
@@ -417,6 +447,15 @@ export function Household({ token }: { token: string }) {
         return;
       }
       if (quiet && !res.ok) return;
+      // A timeout or server failure cannot say whether the countdown
+      // started. A rejected request is final, even with an empty body.
+      if (data.op === 'timer' && !res.ok) {
+        if (!current()) return;
+        if (res.status >= 500 || res.status === 408) return false;
+        const rejected = await res.json().catch(() => null);
+        if (current()) report(rejected?.error || 'Home declined the timer.');
+        return;
+      }
       const result = await res.json();
       if (!current()) return;
       if (!res.ok) {
@@ -475,6 +514,8 @@ export function Household({ token }: { token: string }) {
           (error instanceof DOMException && error.name === 'TimeoutError'))
       )
         return false;
+      if (!quiet && stamp === serial.current[target] && data.op === 'timer')
+        return false;
       if (!quiet && stamp === serial.current[target])
         report(
           'Reconnect to Home and check the latest state before trying again.',
@@ -490,6 +531,21 @@ export function Household({ token }: { token: string }) {
         }
       }
     }
+  }
+  async function startTimer(start: TimerStart) {
+    if (document.hidden || !panel.current?.open || pendingRequest.current) return;
+    timerStart.current = start;
+    setTimerRetry(undefined);
+    const saved = await run('agenda', start.request);
+    if (timerStart.current !== start) return;
+    if (saved === false) setTimerRetry({ start, ready: false });
+    else clearTimerRetry();
+  }
+  async function refreshTimer(start: TimerStart) {
+    if (document.hidden || timerStart.current !== start) return;
+    const fresh = await run('agenda', { op: 'list' });
+    if (fresh && timerStart.current === start)
+      setTimerRetry({ start, ready: true });
   }
   async function checkDeadline() {
     if (pendingRequest.current === 'agenda' && bell.active())
@@ -653,6 +709,7 @@ export function Household({ token }: { token: string }) {
         aria-labelledby="household-title"
         onClose={() => {
           setVisible(false);
+          clearTimerRetry();
           edit(undefined);
           panel.current?.querySelectorAll('form').forEach((form) => {
             delete form.dataset.creationId;
@@ -765,16 +822,46 @@ export function Household({ token }: { token: string }) {
                   items={agenda?.items ?? []}
                 />
               )}
-              {visible && !pending && agenda && view === 'agenda' && !editing && (
+              {visible && agenda && view === 'agenda' && !editing && timerRetry && (
+                <section aria-label="Unconfirmed timer">
+                  <p role="status">
+                    Timer start unconfirmed · {timerRetry.start.label}.{' '}
+                    {timerRetry.ready
+                      ? 'Check the timers below. If yours is there, clear the retry. Otherwise retry to start it now.'
+                      : 'Refresh Calendar before trying again.'}
+                  </p>
+                  <div className="actions">
+                    {timerRetry.ready ? (
+                      <button
+                        onClick={() => {
+                          if (timerStart.current === timerRetry.start)
+                            void startTimer(timerRetry.start);
+                        }}
+                      >
+                        Retry timer
+                      </button>
+                    ) : (
+                      <button onClick={() => void refreshTimer(timerRetry.start)}>
+                        Refresh Calendar
+                      </button>
+                    )}
+                    <button onClick={clearTimerRetry}>Clear retry</button>
+                  </div>
+                </section>
+              )}
+              {visible && !pending && agenda && view === 'agenda' && !editing && !timerRetry && (
                 <GyroRequest
-                  startTimer={(seconds) =>
-                    void run('agenda', {
-                      op: 'timer',
-                      seconds,
-                      nonce:
-                        Date.now() +
-                        '-' +
-                        crypto.getRandomValues(new Uint32Array(1))[0],
+                  startTimer={(seconds, label) =>
+                    void startTimer({
+                      label,
+                      request: {
+                        op: 'timer',
+                        seconds,
+                        nonce:
+                          Date.now() +
+                          '-' +
+                          crypto.getRandomValues(new Uint32Array(1))[0],
+                      },
                     })
                   }
                 />

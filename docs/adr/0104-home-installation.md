@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 25 · [Qt](../../apps/home-desktop/garden-view/Household.qml) and [web](../../apps/home-web/src/Household.tsx) timer replies.** After a missed Gyro start reply, the open Calendar retains the confirmed duration and original nonce in memory. Require a fresh authorized list before a manual retry. Qt asks for the list at the 22-second deadline. The web user explicitly refreshes after a transport failure or uncertain server response. An ordinary background poll cannot unlock the retry. A refusal, another Calendar write, backgrounding or leaving retires the decision. An already accepted timer keeps its deadline while Home retains its receipt.
+
 **December 25 · A paired phone can retry a timer.** Keep the original confirmed duration and request ID only in the open Calendar. After an uncertain start, require a successful authorized refresh before offering **Retry timer**. No automatic send. A different write, leaving the screen, backgrounding the phone or losing Calendar access discards the request. Home’s duplicate protection lasts while it retains the timer or its receipt.
 
 **December 25 · iOS Calendar.** A refresh or Gyro review can finish before a pending permission check. Keep the check until it returns, the operation is superseded or Calendar loses focus. A late denial clears the displayed private data. See [isolated simulator checks](../../apps/home-ios/tests/PendingAccessTests.swift).

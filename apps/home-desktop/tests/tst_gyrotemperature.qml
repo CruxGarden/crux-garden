@@ -50,6 +50,8 @@ Item {
     property var changes:[]
     property var lights:[]
     property bool lightsOnly:false
+    property bool dropTimer:false
+    property string heldList:""
     signal calendarChanged()
     signal householdReply(string serial,var result)
     function household(serial,area,data) {
@@ -58,9 +60,11 @@ Item {
         if (data.op==="setLight") root.lights=root.lights.map(lamp=>lamp.id===data.id ?
             Object.assign({},lamp,{state:data.on?"on":"off"}) : lamp)
         if (data.op==="timer") {
+            if (dropTimer) return true
             Qt.callLater(()=>householdReply(serial,{items:[{id:"single",kind:"reminder",title:"1-hour timer",timerSeconds:data.seconds,at:Date.now()+1000*data.seconds,repeat:"none"}],due:[],history:[]}))
             return true
         }
+        if (data.op==="list") { heldList=serial; return true }
         Qt.callLater(()=>householdReply(serial,connected ? {
             connected:true,applied:1,failedIds:[],lights:root.lights,
             thermostats:lightsOnly?[]:["Den","Hall"].map(name=>({name,id:"climate."+name.toLowerCase(),state:"heat",current:65,
@@ -95,6 +99,7 @@ Item {
             panel.close()
             tryCompare(panel,"visible",false)
             root.lightsOnly=false;root.changes=[];root.lights=[];root.connected=true;root.linked=true
+            root.dropTimer=false;root.heldList=""
         }
         function test_includedChat(){
             root.fileSession=desktop
@@ -177,6 +182,47 @@ Item {
             compare(root.changes[0].op,"timer")
             compare(root.changes[0].seconds,3600)
             compare(panel.countdown(panel.timerAt),"Timer · 1:00:00")
+            panel.updateTimers([],Date.now(),0)
+        }
+        function test_lostTimerReply_data(){
+            return [{tag:"typed",voice:false},{tag:"voice",voice:true}]
+        }
+        function test_lostTimerReply(row){
+            root.dropTimer=true
+            if (row.voice) {
+                startVoice()
+                microphone.deliver("Gyro, set a one-hour timer","")
+            } else verify(chat.offerTimer("Set a timer for 60 minutes"))
+            const dialog=findChild(chat,"gyroSpeech")
+            tryCompare(dialog,"opened",true)
+            compare(root.changes.length,0)
+            findChild(dialog.contentItem,"speechReview").click()
+            tryCompare(panel,"opened",true)
+            const sent=panel.request
+            const original=JSON.stringify(root.changes[0])
+            compare(root.changes[0].seconds,3600)
+            verify(!!root.changes[0].nonce)
+            const timeout=findChild(panel,"householdDeadline")
+            verify(!!timeout)
+            timeout.triggered()
+            verify(!!root.heldList)
+            const retry=findChild(panel.contentItem,"retryTimer")
+            verify(!retry.enabled)
+            root.householdReply(sent,{items:[],due:[],history:[]})
+            verify(!retry.enabled)
+            root.householdReply(root.heldList,{items:[],due:[],history:[]})
+            ready()
+            verify(retry.visible && retry.enabled)
+            compare(root.changes.length,1)
+            root.dropTimer=false
+            retry.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Return)
+            verify(!retry.enabled)
+            ready()
+            compare(root.changes.length,2)
+            compare(JSON.stringify(root.changes[1]),original)
+            verify(!retry.visible)
+            verify(!panel.notice.includes("Timer started"))
             panel.updateTimers([],Date.now(),0)
         }
         function test_typedTimer(){

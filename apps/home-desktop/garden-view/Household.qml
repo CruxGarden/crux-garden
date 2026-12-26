@@ -294,9 +294,27 @@ C.Popup {
         }
         refreshDue()
     }
+    // Keep one confirmed Gyro packet across a missed reply. A fresh list
+    // can reveal a saved timer, but only Home can match its private nonce.
+    property var timerRequest:null
+    property bool timerChecked:false
+    property bool timerReplay:false
+    readonly property bool timerVisit:visible && calendar && linked && host.visible && host.active!==false
+    onTimerVisitChanged:if (!timerVisit) forgetTimer()
+    onSessionChanged:forgetTimer()
+    function forgetTimer() {
+        timerRequest=null
+        timerChecked=false
+    }
     function startTimer(seconds) {
-        if (busy || visible) return
+        if (busy || visible || !linked || !host.visible || host.active===false ||
+            !Number.isInteger(seconds) || seconds<1 || seconds>86400) return
         present("calendar",{op:"timer",seconds,nonce:Date.now()+"-"+(serial+1)})
+    }
+    function retryTimer() {
+        if (!opened || !timerVisit || busy || !timerChecked || !timerRequest || adding) return
+        back.forceActiveFocus(Qt.TabFocusReason)
+        send(timerRequest)
     }
     function present(role,initial,light) {
         if (visible) return
@@ -331,6 +349,11 @@ C.Popup {
     }
     function send(value,changed=false) {
         if (busy) return
+        if (calendar && value.op==="timer") {
+            timerReplay=timerRequest===value
+            timerRequest=value
+            timerChecked=false
+        } else if (value.op!=="list") forgetTimer()
         // A review belongs to one owner inventory. Discard it before a
         // change or refresh, including a failed or interrupted operation.
         if (value.op!=="status") lightReview=null
@@ -346,6 +369,7 @@ C.Popup {
         snoozing=month && action==="snooze" ? value : null
         request="household-"+(++serial)
         if (!session.household(request,calendar?"agenda":"lights",value)) {
+            forgetTimer()
             request=""; lightReview=null; notice="Reconnect to Home and try again."
         } else {
             if (calendar && writeItem) retainChimes(d=>d.id!==writeItem)
@@ -472,8 +496,20 @@ C.Popup {
         failedRead=true
     }
     Timer {
-        id:deadline; interval:22000
-        onTriggered:{ panel.request=""; panel.lightReview=null; panel.refreshBeforeRetry(); panel.notice="No reply. Refresh before trying again." }
+        id:deadline; objectName:"householdDeadline"; interval:22000
+        onTriggered:{
+            panel.request=""
+            panel.lightReview=null
+            if (panel.timerVisit && panel.action==="timer" && panel.timerRequest) {
+                // A timeout cannot tell us whether Home started the timer.
+                // Refresh the list once. Never repeat the write here.
+                panel.send({op:"list"})
+                return
+            }
+            panel.forgetTimer()
+            panel.refreshBeforeRetry()
+            panel.notice="No reply. Refresh before trying again."
+        }
     }
     Connections {
         target:panel.session
@@ -518,12 +554,20 @@ C.Popup {
             panel.snoozing=null
             panel.request=""
             if (result.error || result.status==="error") {
+                panel.forgetTimer()
                 panel.lightReview=null
                 panel.notice=result.error || "Unable to update. Refresh and try again."
                 if (op==="edit") panel.refreshBeforeRetry()
                 return
             }
             if (panel.calendar) {
+                // A tick, empty packet or malformed list cannot establish
+                // access to Calendar or confirm a timer start.
+                if (panel.timerRequest && (!result.items?.filter || !result.due?.filter)) {
+                    panel.forgetTimer()
+                    panel.notice="Timer unconfirmed. Check Calendar."
+                    return
+                }
                 panel.retryChangeRead=false
                 // A tick sent after this request may have armed another
                 // device's timer. Keep it through the queued refresh.
@@ -532,9 +576,16 @@ C.Popup {
                     panel.updateTimers(result.items.filter(i=>i.timerSeconds),Date.now(),0,
                         result.items.filter(i=>i.kind==="reminder" && !i.timerSeconds))
                 }
-                if (op==="timer") panel.notice=afterQuit.alerts?.state==="enabled"
-                    ? "Timer started. Notifications are on for this quit."
-                    : "Timer started. Keep Home open for the alert."
+                if (op==="list" && panel.timerRequest && panel.timerVisit)
+                    panel.timerChecked=true
+                if (op==="timer") {
+                    // A replay may match a timer that already finished.
+                    panel.notice=panel.timerReplay ? "Timer request confirmed. Check Calendar or Activity."
+                        : afterQuit.alerts?.state==="enabled"
+                            ? "Timer started. Notifications are on for this quit."
+                            : "Timer started. Keep Home open for the alert."
+                    panel.forgetTimer()
+                }
                 if (JSON.stringify(panel.agenda)!==JSON.stringify(result)) {
                     // Replacing the rows destroys their focus item. Keep the TV
                     // remote on a safe control after completing the last task.
@@ -573,7 +624,7 @@ C.Popup {
     padding:20*u
     modal:true; focus:true
     onOpened:{ back.forceActiveFocus(Qt.TabFocusReason); scroll.contentY=0 }
-    onAboutToHide:lightReview=null
+    onAboutToHide:{ lightReview=null; forgetTimer() }
     onClosed:{ secret.clear(); panel.snoozing=null; panel.request=""; deadline.stop(); proposal=null; notice=""; devices={}; agenda={}; month=false; dueOnly=false; title.clear(); editing=null; needsRefresh=false; adding=false }
     enter:RouteTransition { entering:true }
     exit:RouteTransition { entering:false }
@@ -653,6 +704,26 @@ C.Popup {
                     Action { text:"Month"; objectName:"monthView"; checked:panel.month&&!panel.adding; onClicked:panel.showCalendar("month") }
                     Action { text:"New"; objectName:"newSchedule"; checked:panel.adding; enabled:!panel.busy; onClicked:panel.startSchedule(null) }
                     Action { text:"Activity"; objectName:"activityView"; checked:panel.history; onClicked:panel.showCalendar("activity") }
+                }
+                Column {
+                    width:parent.width; spacing:6*panel.u
+                    visible:panel.timerVisit && panel.timerChecked && !!panel.timerRequest && !panel.adding
+                    Hint {
+                        width:parent.width
+                        readonly property int seconds:panel.timerRequest?.seconds || 0
+                        readonly property int scale:seconds%3600===0 ? 3600 : seconds%60===0 ? 60 : 1
+                        text:"No reply. Check Calendar for the "+(seconds/scale)+"-"+
+                            (scale===3600?"hour":scale===60?"minute":"second")+
+                            " timer. If it wasn’t saved, retrying starts it now."
+                    }
+                    Strip {
+                        width:parent.width
+                        Action { objectName:"retryTimer"; text:"Retry timer"; enabled:visible && !panel.busy; onClicked:panel.retryTimer() }
+                        Action {
+                            objectName:"clearTimerRetry"; text:"Clear retry"; enabled:visible && !panel.busy
+                            onClicked:{ back.forceActiveFocus(Qt.TabFocusReason); panel.forgetTimer() }
+                        }
+                    }
                 }
                 Column {
                     property var alerts:typeof homeQuitAlerts!=="undefined" ? homeQuitAlerts : null

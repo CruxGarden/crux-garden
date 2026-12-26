@@ -9,6 +9,7 @@ Item {
     property bool television:false
     readonly property var activeFocusItem:Window.window?.activeFocusItem
     property bool linked:true
+    property bool active:true
     property bool muted:false
     property bool silent:false
     property bool holdLights:false
@@ -18,6 +19,7 @@ Item {
     property int claims:0
     property var claimed:[]
     property bool holdList:false
+    property bool holdTimer:false
     property bool holdCancel:false
     property bool holdPoll:false
     property bool refusePoll:false
@@ -49,6 +51,7 @@ Item {
             return true
         }
         if (data.op==="list" && holdList) return true
+        if (data.op==="timer" && holdTimer) return true
         if (data.op==="cancel" && holdCancel) return true
         if (data.op==="tick") {
             ++polls
@@ -83,6 +86,7 @@ Item {
             root.changes=[];root.schedules=[];root.activity=[];root.editError="";root.television=false
             panel.updateTimers([],Date.now())
             root.visible=true;root.linked=true;root.holdList=false;root.holdCancel=false;root.holdPoll=false;root.refusePoll=false;root.polls=0
+            root.active=true;root.holdTimer=false
             root.devices=null;root.holdLights=false;root.holdChime=false;root.chimeRequest=""
             root.muted=false;root.silent=false;root.claims=0;root.claimed=[];bell.clear()
         }
@@ -501,6 +505,54 @@ Item {
             ready()
             tryCompare(rows,"count",3)
             compare(root.changes.length,0)
+        }
+        function test_timerRetryRetired_data() {
+            return ["denied","malformed","timeout","hidden","inactive","disconnected","closed",
+                    "cleared","otherWrite","blurAfterRefresh","disconnectAfterRefresh"]
+                .map(tag=>({tag}))
+        }
+        function test_timerRetryRetired(row) {
+            root.holdTimer=true
+            root.holdList=true
+            panel.startTimer(90)
+            tryCompare(panel,"opened",true)
+            const original=panel.request
+            const deadline=findChild(panel,"householdDeadline")
+            deadline.triggered()
+            const list=panel.request
+            verify(list!==original && !!list)
+            compare(panel.action,"list")
+            const retry=control("retryTimer")
+            verify(!retry.enabled)
+            panel.retryTimer()
+            compare(root.changes.length,1)
+            const agenda={items:[],due:[],history:[]}
+            if (row.tag==="denied") root.householdReply(list,{error:"Access ended"})
+            else if (row.tag==="malformed") root.householdReply(list,{count:0})
+            else if (row.tag==="timeout") deadline.triggered()
+            else if (row.tag==="hidden") { root.visible=false;root.visible=true }
+            else if (row.tag==="inactive") { root.active=false;root.active=true }
+            else if (row.tag==="disconnected") { root.linked=false;root.linked=true }
+            else if (row.tag==="closed") { panel.close();tryCompare(panel,"visible",false) }
+            else {
+                root.householdReply(list,agenda)
+                verify(retry.visible && retry.enabled)
+                if (row.tag==="cleared") control("clearTimerRetry").click()
+                else if (row.tag==="blurAfterRefresh") { root.active=false;root.active=true }
+                else if (row.tag==="disconnectAfterRefresh") { root.linked=false;root.linked=true }
+                else panel.send({op:"cancel",id:"another"})
+            }
+            root.householdReply(list,agenda)
+            root.householdReply(original,agenda)
+            root.holdList=false
+            if (!panel.visible) panel.present("calendar")
+            ready()
+            panel.showCalendar("agenda")
+            ready()
+            verify(!retry.visible && !retry.enabled)
+            panel.retryTimer()
+            compare(root.changes.filter(item=>item.op==="timer").length,1)
+            compare(root.claims,0)
         }
         function test_timerVisibleAndReopened() {
             const at=Date.now()-1000

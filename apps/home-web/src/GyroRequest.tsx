@@ -84,7 +84,7 @@ function listen(done: (text: string, message: string) => void) {
 }
 
 type LocalRequest =
-  | { startTimer: (seconds: number) => void }
+  | { startTimer: (seconds: number, label: string) => void }
   | {
       devices: Thermostat[];
       lamps: Lamp[];
@@ -224,7 +224,7 @@ export function GyroRequest(props: LocalRequest) {
                 type="button"
                 onClick={() => {
                   reset();
-                  props.startTimer(timer.seconds);
+                  props.startTimer(timer.seconds, timer.label);
                 }}
               >
                 Start timer · {timer.label}
