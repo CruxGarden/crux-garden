@@ -52,6 +52,8 @@ function pauseLabel(pause: Pause | undefined, peer: string) {
   return 'Paused by you';
 }
 type Recovery = 'new' | 'continue';
+const unconfirmedDelivery =
+  'Delivery unconfirmed. Check with the recipient before sending again.';
 const destinationChanged =
   'Save stopped. The file changed on disk or is no longer available. Check it before trying again.';
 type Incoming = Offer & {
@@ -62,7 +64,7 @@ type Incoming = Offer & {
   credited: number;
   chunks?: ArrayBuffer[];
   preparing?: boolean;
-  finishing?: 'draining' | 'closing';
+  finishing?: 'draining' | Promise<File | undefined>;
   sink?: Sink;
   writing?: Promise<void>;
   written: number;
@@ -97,6 +99,7 @@ type Row = {
   recover?: (mode: Recovery) => void;
   saveProgress?: () => void;
   confirming?: boolean;
+  unconfirmed?: boolean;
   paused?: boolean;
   toggle?: () => void;
 };
@@ -351,11 +354,12 @@ export function PeerFiles({
     showIn(undefined);
     showDownload(undefined);
 
-    function endSend(text: string, delivered = false) {
+    function endSend(text: string, status?: 'delivered' | 'unconfirmed') {
       clearTimeout(sendTimer);
       stopSource();
       outgoing = undefined;
       if (batch) {
+        const delivered = status === 'delivered';
         const total = batch.files.length;
         if (delivered) batch.index++;
         const next = batch.files[batch.index];
@@ -373,7 +377,7 @@ export function PeerFiles({
             : ' ' + (delivered ? 'Sharing ended.' : text));
         batch = undefined;
       }
-      showOut({ text });
+      showOut({ text, unconfirmed: status === 'unconfirmed' });
     }
     function stopSource() {
       preparing?.abort();
@@ -395,38 +399,53 @@ export function PeerFiles({
       incoming = undefined;
       showIn({ text });
     }
+    function pendingSave(label: string, result: Promise<string>) {
+      savingProgress = true;
+      if (mounted) {
+        onSavingProgress?.(true);
+        reportCheckpoint(label);
+        showIn(undefined);
+      }
+      function settled(text: string) {
+        savingProgress = false;
+        if (mounted) {
+          onSavingProgress?.(false);
+          reportCheckpoint(text);
+        }
+      }
+      void result.then(settled, () =>
+        settled('Couldn’t confirm the save. Check the file on disk before trying again.'),
+      );
+    }
     function interruptReceipt() {
       const item = incoming;
       if (!item) return;
+      // Once close() starts, the browser may already have committed the
+      // entire file. Finish verifying it locally without replying to a
+      // disconnected peer or showing a private filename after the visit.
+      if (item.finishing && item.finishing !== 'draining' && !item.sink?.temporary) {
+        incoming = undefined;
+        pendingSave(
+          'Finishing save… Keep this window open.',
+          item.finishing.then((file) =>
+            file ? 'Saved to disk. The sender may not know.' : destinationChanged,
+          ),
+        );
+        return;
+      }
       // The sender can finish while the final disk writes are still pending.
       // Keep confirmed batches until close() takes ownership of the commit.
-      if (
-        !item.recovery ||
-        !item.sink ||
-        !item.chunks ||
-        item.finishing === 'closing'
-      )
+      if (!item.recovery || !item.sink || !item.chunks)
         return endReceipt('File transfer interrupted.');
       item.recovery.abort();
       clearTimeout(receiveTimer);
       incoming = undefined;
       // Freeze credit immediately. Queued writes now stop, and only fully
       // committed batches before the interruption count toward recovery.
-      savingProgress = true;
-      if (mounted) {
-        onSavingProgress?.(true);
-        reportCheckpoint('Saving progress… Keep this window open.');
-      }
-      void keepPrefix(
-        item.sink,
-        item.size,
-        item.written,
-        item.initial ?? 0,
-      ).then((n) => {
-        savingProgress = false;
-        if (mounted) {
-          onSavingProgress?.(false);
-          reportCheckpoint(
+      pendingSave(
+        'Saving progress… Keep this window open.',
+        keepPrefix(item.sink, item.size, item.written, item.initial ?? 0).then(
+          (n) =>
             n === 'changed'
               ? destinationChanged
               : n
@@ -434,17 +453,17 @@ export function PeerFiles({
                   n.toLocaleString() +
                   ' bytes. Ask for the same file again and choose Continue from disk.'
                 : 'No new progress saved. Check the file on disk before trying again.',
-          );
-        }
-      });
-      showIn(undefined);
+        ),
+      );
     }
     function closed() {
       live = false;
       review(undefined);
       pick(false);
       setOpen(false);
-      if (outgoing || preparing) endSend('File transfer interrupted.');
+      if (outgoing?.phase === 'sent')
+        endSend(unconfirmedDelivery, 'unconfirmed');
+      else if (outgoing || preparing) endSend('File transfer interrupted.');
       interruptReceipt();
     }
     function control(
@@ -495,7 +514,7 @@ export function PeerFiles({
       if (outgoing !== item) return;
       // Once finish is queued, the other Garden may already have the file.
       if (item.phase === 'sent') {
-        endSend('Delivery unconfirmed.');
+        endSend(unconfirmedDelivery, 'unconfirmed');
         return;
       }
       endSend(text);
@@ -967,11 +986,9 @@ export function PeerFiles({
           if (!current) return cancelReceipt(item, destinationChanged);
         }
         clearTimeout(receiveTimer);
-        item.finishing = 'closing';
         showIn({ text: 'Finishing save…' });
-        await sink.writer.close();
-        if (incoming !== item) return;
-        const stored = await savedFile(sink, item.size);
+        item.finishing = sink.writer.close().then(() => savedFile(sink, item.size));
+        const stored = await item.finishing;
         if (incoming !== item) return;
         if (!sink.temporary) {
           if (!stored) return cancelReceipt(item, destinationChanged);
@@ -1127,7 +1144,7 @@ export function PeerFiles({
               : 'Recipient cancelled.',
           );
         else if (type === 'received' && send.phase === 'sent')
-          endSend('File delivered.', true);
+          endSend('File delivered.', 'delivered');
       }
     }
 
@@ -1166,10 +1183,12 @@ export function PeerFiles({
   }, [channel, token, ended]);
 
   // Unmount even an open native chooser before switching to another peer.
-  if (channel !== owner || (ended && !download && !checkpoint)) return null;
+  if (channel !== owner || (ended && !download && !checkpoint && !out?.unconfirmed))
+    return null;
   return (
     <div className="peer-files">
       {checkpoint && <p role="status">{checkpoint}</p>}
+      {ended && out?.unconfirmed && <p role="status">{unconfirmedDelivery}</p>}
       {!ended && selection && (
         <ReviewFiles
           files={selection}

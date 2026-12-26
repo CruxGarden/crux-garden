@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Meet privately after a group drops](apps/home-desktop/README.md#call-the-group).** Two guests can start a fresh private visit without the organizer from a disconnected direct chat. Each must already have the other saved. All 18 Parity browser visit checks passed in isolation. See [MVP progress](#december-25-mvp-progress-report) for final file saves, TV approval and Calendar fixes. The changes are on the feature branch.
+
 **December 25 · [Stay on a call](apps/home-desktop/README.md#meet-on-three-tvs).** On direct three-TV calls, the two remaining TVs can choose to continue after the third leaves or goes offline. The remote defaults to Return Home. Both households approve again and start muted. Shared relay calls still end together. See [MVP progress](#december-25-mvp-progress-report).
 
 **December 25 · [Video from the couch](apps/home-desktop/README.md#meet-on-three-tvs).** Someone who joined a three-TV call with audio can add a camera, stop it and reconnect it from the remote. Each start needs local consent. [Calendar](apps/home-desktop/README.md#calendar) can recover a missed timer reply on desktop, web and paired phones. [TV Games](apps/home-desktop/README.md#from-the-couch) has a Home button for remotes without Guide. These are branch changes. Physical testing, installation checks and unrelated networks remain open.
@@ -1275,7 +1277,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Three separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Two TVs can pair and call with just the remotes once an operator runs the introduction service. The public service is not deployed. Three TVs can meet once or save a group by code, ring each other and approve a relay per call with the remotes. Personal chat and shared files stay on the private computer. These results apply to the development branch. Existing downloads can be older.
 
-**Latest fixes.** Two TVs can continue a direct call after the third drops out. The browser can retry a moved recovery file. Pausing video keeps the remote’s first step from Back on subtitles when available. The Fedora helper discards reminders that expired while scheduling, even after the clock turns back.
+**Latest fixes.** Check the local file if a personal visit drops during the final save and tell the sender when delivery is uncertain. Keep the app name and approval countdown visible on compact TV screens. Suppress expired reminders across slow saves and a clock correction. Check all Home API patches during packaging, including when dependencies are linked.
+
+**Earlier fixes.** Two TVs can continue a direct call after the third drops out. The browser can retry a moved recovery file. Pausing video keeps the remote’s first step from Back on subtitles when available. The Fedora helper discards reminders that expired while scheduling, even after the clock turns back.
 
 **Earlier fixes.** Three TVs can recover from a short interruption and replace a disconnected camera after fresh permission. Calendar can retry a missed Gyro timer request after a fresh read on Qt, web, iOS and Android. TV Games offers Home even on remotes without Guide. A late response cannot move focus from Home or Back to a launch action. The Fedora helper handles a backward clock correction during two nearby alarms.
 
@@ -1285,7 +1289,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
-| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Try direct first. If that fails, both sides can opt into a reachable family relay. [Manual invitations](apps/home-desktop/README.md#try-two-different-networks) avoid needing a meeting server. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Losing the organizer in a browser group or a shared relay call can still mean starting over. |
+| [Connect](apps/home-desktop/README.md#visit-family) | Invite a person, save a contact, chat and make voice or video calls. Three isolated Homes exercised group visits. Try direct first. If that fails, both sides can opt into a reachable family relay. [Manual invitations](apps/home-desktop/README.md#try-two-different-networks) avoid needing a meeting server. | Try two unrelated home networks. Check that families can recover from a failed route unaided. Two saved guests can meet privately after a direct outage. Keeping the original browser group together and recovering shared relay calls still need work. |
 | [File sharing](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) | A 5.88 GB video resumed after two direct drops and a 2.40 GB video after a relay stopped. Both matched their originals. | The receiver still chooses the partial file after a fresh visit and offer. Test different browsers, storage limits and real network outages. |
 | [TV](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) | [Pair with the remote](apps/home-desktop/README.md#pair-with-the-remote), check the service, save a TV, ring or answer and approve devices separately. [Three TVs](apps/home-desktop/README.md#meet-on-three-tvs) can save a group, ring from any member or meet just once. Two TVs can choose to stay after a direct call loses one TV. | Test the temporary [incoming invitation](apps/home-desktop/README.md#receive-a-visit-while-browsing-home) across two households. Test repeat visits, silencing and relay-only approvals on installed TVs. Verify the operator service on an installed OS. Check a real remote, camera, speaker echo and return to Home. |
 | [Atlas, Files and Migrate](apps/home-desktop/README.md#migrate-on-desktop) | Review imports, browse, search, tag and open files. Use extracted exports in published builds. Direct cloud connections depend on provider configuration. | Check repeat imports against real accounts where supported. Verify recovery without duplicates. |
@@ -1297,7 +1301,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **What to finish first**
 
 1. Verify remote pairing on two fresh TV installations with the private introduction service. Test a saved group across three installed TVs, including a restart and a fresh relay request.
-2. Carry organizer recovery from the separate room tests into the installed experience. If a participant has ruled out a route, keep it off.
+2. Extend recovery beyond two remaining TVs or a fresh private visit. Test another authorized Home holding the original room together after losing the organizer. Keep every participant’s route restrictions.
 3. Check folder recall with real browser dialogs after a fresh visit. Keep explicit acceptance and the saved byte check.
 
 **Next proof.** Start with two fresh installations on different networks. Pair privately, share a video, disconnect, resume, call back and add a third household. Check what happens when the organizer disconnects. Keep the [two-network walkthrough](apps/home-desktop/README.md#try-two-different-networks) separate from the isolated results.
@@ -2012,6 +2016,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Guests after an organizer outage](docs/adr/0114-garden-visits.md).** In the personal browser, two guests who have their own saved relationship can each choose **Visit one person instead** after losing the direct group. Tested a video call and pending file offer cut off together. Guests separately selected their contact, rejected a stale entry, verified a new visit, exchanged text privately and approved a fresh audio call. No message, offer, device grant or TV carried over. A deliberate departure or a relay session does not offer this route. Keeping a larger room alive on organizer loss remains a separate trial.
 
 **December 25 · [From three TVs to two](docs/adr/0114-garden-visits.md).** Tested the TV client after an agreed departure and a direct organizer outage using three isolated Qt processes. Each remaining TV must verify the departure independently and confirm the same new pair over the original link. Keep shared relay revocation intact and stop after abrupt relay failure. Next, test independent networks and design consent for a new call or participant returning after a departure. Hosting a larger group, moving a forwarding server and recovering the personal browser group remain separate work.
 

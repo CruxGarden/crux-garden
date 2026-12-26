@@ -16,7 +16,7 @@
 
 **December 25 · Launcher repair.** If an incomplete launcher interrupts Play, discard stale game rows. Keep only the selected game ID for the next scan of that launcher. A missing ID requires a new selection, even if another game has the same title. See [controller regressions](../../apps/home-desktop/tests/tst_heroic.qml).
 
-**December 25 · Short installation screens.** Keep the app name, countdown and status visible above the focused Cancel button while checking approval. Announce them with the button. Only show Down for Install when confirmation is available. Require a fresh Down and OK. Up from Install returns to Cancel with the status in view.
+**December 25 · Short installation screens.** [Reserve vertical space](../../apps/home-desktop/garden-view/CompanionPanel.qml) for two lines above Cancel throughout the review. Shorten the hint before sacrificing the app name or countdown. Keep the app name, countdown and status visible above the focused Cancel button while checking approval. Announce them with the button. Only show Down for Install when confirmation is available. Require a fresh Down and OK. Up from Install returns to Cancel with the status in view.
 
 **December 25 · [GOG codes on a short screen](../../apps/home-desktop/tests/tst_heroic.qml).** When the code and destination cannot fit together, stop on the complete code before the address and any backup action. OK on the code keeps it visible. Returning from another window cannot turn that action into a backup. Keep the full-height shortcut when everything fits.
 

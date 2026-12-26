@@ -312,7 +312,7 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 - **Save directly to disk** saves one copy outside Home and starts over after a disconnect. Both disk options need enough free space and a drive that supports the full file size.
 - To review the download before importing, choose **Accept file**. Large files use temporary browser storage. You can **Download file** or use **Save to Files** and confirm the folder. Allow space for temporary and saved copies. Private browsing can run out of storage even when the disk has room.
 - During a large transfer, choose **Pause send** or **Pause receipt**. A little data already on its way can still arrive. Choose **Resume send** or **Resume receipt** within 15 minutes. If both of you paused, you each need to resume. The receipt control disappears once the last part can already be on its way.
-- Keep both visits open until delivery finishes. After a disconnect the sender must offer the file again. The default choices restart at the beginning. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
+- Keep both visits open until delivery finishes. If you see **Delivery unconfirmed**, check with the recipient before offering the file again. The default choices restart at the beginning. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
 
 ### Continue an interrupted video or other large file
 
@@ -327,7 +327,7 @@ For files over 16 MiB, both people need the updated Home. The receiving browser 
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 
-Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. Once the browser starts closing the file, check the saved copy before retrying. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Avoid editing this file in another app. Home checks the size and modification time before saving. It checks that the file is still readable at the expected size after closing it. A size check alone cannot detect a different file of the same length. If it detects a change, check the file on disk before retrying. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
+Recovery keeps complete 256 KiB blocks if the connection drops, even while the last part is waiting to be written. If a personal visit drops during the final save, leave the window open while Home checks the local file. The sender may still need confirmation from you. If no complete block was saved, start again. Allow room for a temporary copy while the browser writes. Avoid editing this file in another app. Home checks the size and modification time before saving. It checks that the file is still readable at the expected size after closing it. A size check alone cannot detect a different file of the same length. If it detects a change, check the file on disk before retrying. Closing the browser, losing power or running out of space can lose progress. This does not automatically restart in the background.
 
 ### Share privately during group chat
 
@@ -362,6 +362,14 @@ Check the route and upload estimate on your private screen. For example, with tw
 5. Anyone can choose **End group call** to return everyone to text. **Leave group chat** ends both. Save any messages you want before leaving.
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
+
+**If the organizer goes offline**
+
+When a direct group chat breaks, two guests who already saved each other can meet without the organizer. Save any messages you want to keep first. On each private computer, choose **Visit one person instead**. Pick the other person by their name in your own contacts. A group nickname does not identify a saved contact.
+
+Choose **Review a new visit** to leave the old chat. This opens direct setup without calling anyone. Choose **Meet now** together if you both have the same family meeting server for each other. Otherwise exchange new invitation codes privately. Check the new numbers together. You can send private messages, offer files or ask to call. You each choose your devices again. A deliberate group exit or a relay session does not offer this shortcut.
+
+**To meet as a group again**
 
 If Home cannot verify the call route, the call stops. You can still chat if the group is connected. If the group chat breaks, save any messages you want to keep. On the private computer, choose **Review this group again**. Home checks your saved contacts before clearing the chat. The organizer can invite the same people under the same aliases. If their app closed, they can reopen the saved group and enter those aliases again.
 
@@ -1359,7 +1367,7 @@ If the app finishes installing while you are reviewing the request, Home shows t
 
 If Steam or Heroic needs repair or reinstallation, check again afterward and scan for games. Home looks for the game you selected by ID, even if two titles have the same name. If it’s gone, select another game before pressing OK. Each install still needs owner approval and confirmation.
 
-On a short screen, watch the message above **Cancel** after owner approval. Wait for **Down for Install**. Press Down, check the selected app, then press OK to install it. Approval alone leaves **Cancel** selected.
+On a short screen, check the app name and countdown above **Cancel** after owner approval. Wait for **Down for Install**. Press Down, check the selected app, then press OK to install it. Approval alone leaves **Cancel** selected.
 
 This is a TV trial. To set up a gamepad on the OS, open **Settings → Bluetooth** with a remote, keyboard or USB controller. Put the new controller in pairing mode, select **Scan**, choose its name and confirm **Pair**. For the standalone app, use your computer’s Bluetooth settings.
 

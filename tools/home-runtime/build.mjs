@@ -9,6 +9,7 @@ import {
   rmSync,
   cpSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   existsSync,
   mkdirSync,
@@ -55,7 +56,9 @@ try {
     'crux-lifecycle.repository.js',
     'crux-lifecycle.service.js',
   ]) {
-    const file = join(api, 'dist/src/local', name);
+    // esbuild resolves linked packages before calling the loader. Match
+    // its source identity even when node_modules is outside the checkout.
+    const file = realpathSync(join(api, 'dist/src/local', name));
     if (
       createHash('sha256').update(readFileSync(file)).digest('hex') !==
       provenance.files['src/local/' + name]
@@ -72,6 +75,7 @@ try {
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
+const unapplied = new Set(overrides.keys());
 const backend = await build({
   plugins: [
     {
@@ -82,10 +86,12 @@ const backend = await build({
             filter:
               /((crux-lifecycle|file-content)\.(repository|service)|garden-membership\.repository|graph-runtime|file-manifest)\.js$/,
           },
-          ({ path }) =>
-            overrides.has(path)
-              ? { contents: overrides.get(path), loader: 'js' }
-              : undefined,
+          ({ path }) => {
+            const file = realpathSync(path);
+            if (!overrides.has(file)) return;
+            unapplied.delete(file);
+            return { contents: overrides.get(file), loader: 'js' };
+          },
         );
       },
     },
@@ -107,6 +113,11 @@ const backend = await build({
     'tedious',
   ],
 });
+if (unapplied.size)
+  throw Error(
+    'Home API patches missing from bundle: ' +
+      [...unapplied].map((file) => basename(file)).join(', '),
+  );
 const service = await build({
   ...common,
   nodePaths: [modules],

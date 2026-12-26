@@ -29,8 +29,11 @@ const script = buildSync({
         },
         detach() { root.unmount(); },
       });
-      window.render = (destination, token) => root.render(
-        <PeerFiles channel={window.channel} destination={destination} token={token} />
+      window.saving = [];
+      const onSavingProgress = value => saving.push(value);
+      window.render = (destination, token, ended) => root.render(
+        <PeerFiles channel={window.channel} destination={destination} token={token}
+          ended={ended} onSavingProgress={onSavingProgress} />
       );
       window.render();
     `,
@@ -273,8 +276,12 @@ test('file sends wait for acceptance, pause for backpressure and stop on cancell
     256 * 1024 + file.buffer.length,
   );
   await page.evaluate(() => channel.dispatchEvent(new Event('close')));
-  await page.getByText('File transfer interrupted.').waitFor();
+  await page.getByText(/Delivery unconfirmed. Check with the recipient/).waitFor();
   assert(await picker.isDisabled());
+  await page.evaluate(() => render(undefined, undefined, true));
+  await picker.waitFor({ state: 'hidden' });
+  await page.getByText(/Check with the recipient before sending again/).waitFor();
+  assert.equal(await page.getByText(/Garden\.bin/).count(), 0);
 });
 
 test('a received file checks its folder before review and saves only the approved revision', async (t) => {
@@ -556,6 +563,24 @@ test('large file approval limits queued writes, rolls back on overflow and repor
   );
 });
 
+async function finishLargeFile(page) {
+  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
+  await page.evaluate(async () => {
+    const block = new ArrayBuffer(16384);
+    for (let batch = 0; batch < 64; batch++) {
+      for (let n = 0; n < 16; n++) channel.receive(block);
+      const deadline = performance.now() + 3000;
+      while (channel.packets.length < batch + 2) {
+        if (performance.now() >= deadline) throw Error('Disk credit timed out');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      if (channel.packets.at(-1).type !== 'written') throw Error('Missing disk credit');
+    }
+    channel.receive(new ArrayBuffer(1));
+    channel.receive({ type: 'finish', id });
+  });
+}
+
 test('a lost destination after close cannot confirm disk delivery', async (t) => {
   const page = await client(t);
   await page.evaluate(() => {
@@ -577,22 +602,68 @@ test('a lost destination after close cannot confirm disk delivery', async (t) =>
     });
   });
   await page.getByText('Save directly to disk').click();
-  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
-  await page.evaluate(async () => {
-    const block = new ArrayBuffer(16384);
-    for (let batch = 0; batch < 64; batch++) {
-      for (let n = 0; n < 16; n++) channel.receive(block);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    channel.receive(new ArrayBuffer(1));
-    channel.receive({ type: 'finish', id });
-  });
+  await finishLargeFile(page);
   await page.waitForFunction(() => ['received', 'stop'].includes(channel.packets.at(-1)?.type));
   assert.equal(await page.evaluate(() => bytesWritten), 16 * 1024 ** 2 + 1);
   assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'stop');
   assert.equal(await page.getByText(/Saved to disk/).count(), 0);
   await page.getByText(/file changed on disk/).waitFor();
 });
+
+for (const [result, notice] of [
+  ['intact', /Saved to disk/],
+  ['lost', /file changed on disk/],
+  ['rejected', /Couldn’t confirm the save/],
+]) {
+  test('disconnect during final save waits for local verification, destination ' + result, async (t) => {
+    const page = await client(t);
+    await page.evaluate(async () => {
+      window.id = crypto.randomUUID();
+      const root = await navigator.storage.getDirectory();
+      const file = await root.getFileHandle('partial', { create: true });
+      window.showOpenFilePicker = async () => [file];
+      window.showSaveFilePicker = async () => ({
+        getFile: () => file.getFile(),
+        createWritable: async (options) => {
+          const writer = await file.createWritable(options);
+          const close = writer.close.bind(writer);
+          writer.close = async () => {
+            await close();
+            await new Promise((resolve, reject) => {
+              window.acknowledgeClose = (failed) =>
+                failed ? reject(Error('private-path')) : resolve();
+            });
+          };
+          return writer;
+        },
+      });
+      channel.receive({
+        type: 'offer', id, name: 'Trip.mov', size: 16 * 1024 ** 2 + 1,
+        stream: 1, recovery: 1,
+      });
+    });
+    await page.getByText('Keep progress if disconnected').click();
+    await page.getByText('Save with recovery').click();
+    await finishLargeFile(page);
+    await page.waitForFunction(() => !!window.acknowledgeClose);
+    await page.evaluate(() => {
+      channel.dispatchEvent(new Event('close'));
+      render(undefined, undefined, true);
+    });
+    await page.getByLabel('Send file').waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => saving), [true]);
+    await page.getByText(/Finishing save/).waitFor();
+    await page.evaluate(async (result) => {
+      if (result === 'lost') await (await navigator.storage.getDirectory()).removeEntry('partial');
+      acknowledgeClose(result === 'rejected');
+    }, result);
+    await page.getByText(notice).waitFor();
+    assert.deepEqual(await page.evaluate(() => saving), [true, false]);
+    assert.equal(await page.getByText(/Trip\.mov|private-path|Ask for the same file/).count(), 0);
+    assert.equal(await page.evaluate(() => channel.packets.some(
+      p => p.type === 'received' || p.type === 'stop')), false);
+  });
+}
 
 test('disk sender waits for written bytes before reading beyond one window and ignores fake credits', async (t) => {
   const page = await client(t);

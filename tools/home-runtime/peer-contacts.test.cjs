@@ -3230,6 +3230,7 @@ test(
     let active;
     let reviewing = false;
     let guestFiles = false;
+    let privateReturn = false;
     const pages = await Promise.all(
       homes.map(async (home, i) => {
         const browser = browsers[split ? i : 0];
@@ -3255,6 +3256,7 @@ test(
           if (path !== '/api/visit-contacts') return;
           const body = r.postDataJSON();
           if (body.op === 'collectReview') active = body.review;
+          if (privateReturn && i > 0 && ['exchange', 'seal'].includes(body.op)) return;
           if (guestFiles && i > 0 && (body.op === 'reviewExchange' ||
             (body.op === 'seal' && /^[a-f0-9]{64}$/.test(JSON.parse(atob(body.code))[0]))))
             return;
@@ -6244,10 +6246,80 @@ test(
         await click(p, 'Save on this Home');
         await p.getByText('Conversation saved.').waitFor({ timeout: 6000 });
       }
-      await click(p, 'Leave group chat');
+      if (relay) {
+        assert.equal(await button(p, 'Visit one person instead').count(), 0);
+        await click(p, 'Leave group chat');
+      }
+    }
+    if (!relay) {
+      // The organizer is offline. Start an independent visit between two
+      // separately saved guests without sending group data or device grants.
+      const before = await attemptCount();
+      const signals = requests.length;
+      const captures = await counts();
+      const guests = [[b, 'Cousin Elm'], [c, 'Cousin Oak']];
+      for (const [p, local] of guests) {
+        assert.equal(await button(p, local).count(), 0);
+        await click(p, 'Visit one person instead');
+        await button(p, local).waitFor({ timeout: 5000 });
+        assert.equal(await p.locator(':focus').innerText(), 'Cancel private visit');
+        assert.equal(await button(p, 'My host').count(), 0);
+        await click(p, local);
+        if (p === b) {
+          const stale = async route => {
+            if (route.request().postDataJSON().op !== 'list') return route.continue();
+            const response = await route.fetch();
+            const json = await response.json();
+            json.items = json.items.filter(person => person.name !== local);
+            await route.fulfill({ response, json });
+          };
+          await p.route('**/api/visit-contacts', stale);
+          await click(p, 'Review a new visit');
+          await p.getByText(/This contact changed/).waitFor({timeout:5000});
+          await p.unroute('**/api/visit-contacts', stale);
+          await click(p, 'Cancel private visit');
+          await click(p, 'Visit one person instead');
+          await click(p, local);
+        }
+        await click(p, 'Review a new visit');
+        await p.getByText(/Direct only for this visit\. Both Homes/).waitFor({timeout:5000});
+        assert.equal(await p.getByText(/A private introduction|private unsent draft/).count(),0);
+        assert.equal(await button(p, 'Accept file').count(),0);
+      }
+      assert.equal(await attemptCount(), before);
+      assert.equal(requests.length, signals);
+      privateReturn = true;
+      for (const [p] of guests) await click(p, 'Meet now');
+      for (const [p, local] of guests) {
+        await p.getByText('Saved contact verified · ' + local, {exact:true}).waitFor({timeout:12000});
+        assert.equal(await field(p, 'Visit message').count(), 0);
+      }
+      assert.ok((await b.locator('.visit-number').innerText()) === (await c.locator('.visit-number').innerText()));
+      privateReturn = false;
+      for (const [p] of guests) await click(p, 'Numbers match');
+      await field(b, 'Visit message').fill('Just us now');
+      await click(b, 'Send');
+      await c.getByText('Just us now', {exact:true}).waitFor({timeout:5000});
+      assert.equal(await a.getByText('Just us now').count(),0);
+      assert.equal(requests.length, signals + 6);
+      assert.equal(await attemptCount(), before + 2);
+      assert.deepEqual(await counts(),captures);
+      await click(c, 'Audio call');
+      await button(b, 'Accept').waitFor({timeout:5000});
+      assert.deepEqual(await counts(),captures);
+      await click(b, 'Accept');
+      for (const [p] of guests) await button(p,'Mute').waitFor({timeout:9000});
+      await click(c, 'End call');
+      for (const [p] of guests) {
+        await button(p,'Audio call').waitFor({timeout:5000});
+        await p.waitForFunction(() => window.captures.every(s=>s.getTracks().every(t=>t.readyState==='ended')), null, {timeout:5000});
+      }
+      await click(b, 'Leave visit');
+      await click(c, 'Close');
+      for (const [p] of guests) await click(p, 'Visit');
     }
     for (const p of pages) {
-      await click(p, 'Back to Visit');
+      if (relay || p === a) await click(p, 'Back to Visit');
       await click(p, 'Saved conversations');
       await click(p, 'Show saved conversations');
       if (p === c) {
@@ -6366,10 +6438,11 @@ test(
       await click(a, 'Leave group chat');
       for (const p of [b, c]) {
         await p.getByText(/Red River left the group/).waitFor({ timeout: 8000 });
+        assert.equal(await button(p, 'Visit one person instead').count(), 0);
         assert.equal(await button(p, retry).count(), 0);
         await click(p, 'Leave group chat');
       }
-      exits.push('organizer outage during video and file offer', 'same group reviewed again');
+      exits.push('organizer outage during video and file offer', 'guests meet privately with fresh consent', 'same group reviewed again');
     }
     t.diagnostic(
       'VISIT_EARLY_PACKETS ' +
@@ -6439,13 +6512,13 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    // The second, fresh admission adds four peer endpoints on direct.
-    assert.equal(await attemptCount(), relay ? 30 : 38);
-    assert.equal(requests.length, 64);
+    // A second admission and an independent two-person visit on direct.
+    assert.equal(await attemptCount(), relay ? 30 : 40);
+    assert.equal(requests.length, relay ? 64 : 70);
     t.diagnostic('VISIT_GUEST_FILES ' + JSON.stringify({
       bytes: guestBytes.length, closed: true,
     }));
-    assert.deepEqual(await counts(), relay ? calls : calls.map((n) => n + 1));
+    assert.deepEqual(await counts(), relay ? calls : calls.map((n, i) => n + (i ? 2 : 1)));
     assert.deepEqual(errors, []);
     t.diagnostic(
       'VISIT_REVIEW ' +

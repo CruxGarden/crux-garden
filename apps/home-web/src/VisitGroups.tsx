@@ -19,9 +19,11 @@ type Group = {
 
 export function VisitGroups({
   token,
+  privateVisit,
   back,
 }: {
   token: string;
+  privateVisit: (person: Contact) => void;
   back: (person?: Contact) => void;
 }) {
   const [nativeTV, enableTV] = useState(false);
@@ -140,6 +142,10 @@ export function VisitGroups({
           token={token}
           group={checking === 'invitation' ? undefined : checking}
           contacts={people}
+          privateVisit={(person) => {
+            waiting?.stop();
+            privateVisit(person);
+          }}
           back={() => {
             waiting?.stop();
             check(undefined);

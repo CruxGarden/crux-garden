@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 25 · [Deadlines during owner writes](../../apps/home-desktop/garden-view/agenda.cjs).** Keep the latest clock seen during the read, including a first edit after restart. A reminder can expire before its due flag reaches storage. Retire the expired delivery before a backward clock correction can rearm playback or the quit plan. Keep the exact 15-second boundary eligible. Measure timers and snoozes from the original request.
+
 **December 25 · [Qt](../../apps/home-desktop/garden-view/Household.qml) and [web](../../apps/home-web/src/Household.tsx) timer replies.** After a missed Gyro start reply, the open Calendar retains the confirmed duration and original nonce in memory. Require a fresh authorized list before a manual retry. Qt asks for the list at the 22-second deadline. The web user explicitly refreshes after a transport failure or uncertain server response. An ordinary background poll cannot unlock the retry. A refusal, another Calendar write, backgrounding or leaving retires the decision. An already accepted timer keeps its deadline while Home retains its receipt.
 
 **December 25 · A paired phone can retry a timer.** Keep the original confirmed duration and request ID only in the open Calendar. After an uncertain start, require a successful authorized refresh before offering **Retry timer**. No automatic send. A different write, leaving the screen, backgrounding the phone or losing Calendar access discards the request. Home’s duplicate protection lasts while it retains the timer or its receipt.

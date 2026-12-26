@@ -401,14 +401,15 @@ function createAgenda({ db, profile, now = Date.now }) {
         state.history.every(validRecord),
       'The saved schedule could not be read.',
     );
-    // Storage can stall across a deadline. Include it in this poll, even
-    // on startup while the old OS schedule can still alert. A clock rollback
-    // cannot undo a deadline already reached when this read began. Keep
-    // timers and relative snoozes anchored to the original request.
+    // Storage can stall across a deadline, even on the first edit while
+    // the old OS schedule can still alert. Remember the read time before
+    // another write can see a corrected clock. Advance only polls so
+    // timers and relative snoozes start at the original request.
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
-    const observed = poll ? now() : started;
+    const observed = now();
     check(time(observed), 'Invalid clock.');
-    const stamp = Math.max(started, observed);
+    const readThrough = Math.max(started, observed);
+    const stamp = poll ? readThrough : started;
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
     // mutates them. A new timer or snooze cannot be in that plan.
@@ -418,15 +419,15 @@ function createAgenda({ db, profile, now = Date.now }) {
           .filter((item) => item.kind === 'reminder')
           .map(({ id, at, due }) => ({ id, at, due }));
     function observeDeliveries(current = now()) {
-      const through = Math.max(stamp, current);
+      const through = Math.max(readThrough, current);
       check(time(through), 'Invalid clock.');
       // A clock correction during storage or between clients must not
-      // revive an expired delivery. Only retain active deadlines, so a
-      // snooze of the same item gets its own window. On restart the
-      // opening snapshot already suppresses previously due reminders.
+      // revive an expired delivery. Pending reminders can expire while
+      // another receipt is being saved. Retain only active deadlines,
+      // so a snooze of the same item gets its own window.
       const stale = new Set();
-      for (const { kind, due, at } of state.items) {
-        if (kind !== 'reminder' || !due) continue;
+      for (const { kind, at } of state.items) {
+        if (kind !== 'reminder') continue;
         if (expired.has(at) || through - at > alertWindowMs) stale.add(at);
       }
       expired = stale;

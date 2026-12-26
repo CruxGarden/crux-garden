@@ -575,9 +575,16 @@ C.Popup {
     width:Math.min(parent.width/scale-24,games && !running ? (television ? 820 : 676) : 470)
     // Navigation can run before the new client's content has been laid out.
     // Compare with the available height, not the previous client's message.
-    readonly property real viewportLimit:parent.height/scale-24-2*padding
-    height:Math.min(viewportLimit,body.implicitHeight)+2*padding
+    readonly property real sheetLimit:parent.height/scale-24
+    readonly property real viewportLimit:sheetLimit-topPadding-bottomPadding
+    height:Math.min(viewportLimit,body.implicitHeight)+topPadding+bottomPadding
     padding:width<450 ? 16 : 24
+    // Keep the two-line approval and Cancel together even when a wider
+    // window increases the normal padding. Reserve the space throughout
+    // review so moving Down to Install never changes the viewport.
+    topPadding:reviewingInstall ? Math.max(4,Math.min(padding,
+        Math.floor((sheetLimit-reviewGuide.cancelHeight)/2))) : padding
+    bottomPadding:topPadding
     modal:true; focus:true; clip:true
     onAboutToShow:if (television) {
         // Park focus on Back's key handler until the controls are usable.
@@ -902,6 +909,8 @@ C.Popup {
             }
             Column {
                 id:reviewGuide
+                FontMetrics { id:reviewFont; font:approvalTimeLabel.font }
+                readonly property real cancelHeight:2*Math.ceil(reviewFont.height)+spacing+installCancel.height
                 readonly property bool stepped:implicitHeight>view.height
                 visible:panel.reviewingInstall
                 enabled:visible
@@ -925,9 +934,16 @@ C.Popup {
                     KeyNavigation.down:installCancel
                     // Cancel keeps focus while the check runs. The entire
                     // second button can be below a short screen, even on success.
-                    text:panel.approved && installCancel.activeFocus && reviewGuide.stepped ?
-                        panel.labels[panel.client]+" · "+panel.approvalClock+" left\n"+
-                        (panel.canConfirm ? "Down for Install" : "Checking approval") : panel.approvalTime
+                    text:{
+                        if (!panel.approved || !installCancel.activeFocus || !reviewGuide.stepped)
+                            return panel.approvalTime
+                        const name=panel.labels[panel.client]
+                        // Reserve the clock width across ticks. Shorten the hint,
+                        // never the app name, when larger text needs the room.
+                        const suffix=reviewFont.advanceWidth(name+" · 8:88 left")<=width ? " left" : ""
+                        const checking=reviewFont.advanceWidth("Checking approval")<=width ? "Checking approval" : "Checking…"
+                        return name+" · "+panel.approvalClock+suffix+"\n"+(panel.canConfirm ? "Down for Install" : checking)
+                    }
                 }
                 Choice {
                     id:installCancel; objectName:"companionInstallCancel"

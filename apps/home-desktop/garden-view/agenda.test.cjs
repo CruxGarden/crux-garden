@@ -658,6 +658,32 @@ test('an expired alert cannot become fresh again when the clock is corrected', a
   }
 });
 
+test('reminders can expire while an earlier due receipt is being saved', async () => {
+  let pause = false;
+  const { run, at, quitDeadlines } = fixture(undefined, () => {
+    if (pause) at(friday + 15001);
+  });
+  await run({ ...reminder, kind: 'task', at: friday - 500 });
+  await run(reminder);
+  await run({ ...reminder, at: friday + 1 });
+  at(friday - 500);
+  pause = true;
+  const snapshot = await run(tick);
+  pause = false;
+  assert.equal(snapshot.due.length, 1);
+
+  // The clock corrects before the next poll. Only the second reminder
+  // stayed inside the inclusive 15-second window throughout the pause.
+  at(friday - 100);
+  assert.deepEqual(await quitDeadlines(friday - 100), [friday / 1000 + 1]);
+  at(friday + 1);
+  const { due: [, old, fresh] } = await run(tick);
+  const claim = ({ id, at }) => run({ op: 'chime', deadlines: [{ id, at }] });
+  assert.deepEqual(await claim(old), { play: false });
+  assert.deepEqual(await claim(fresh), { play: true });
+  assert.deepEqual(await claim(fresh), { play: false });
+});
+
 test('quit omits a pending save for an instant already played before a clock rollback', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);
@@ -770,6 +796,43 @@ test('the old OS plan covers deadlines crossed while committing the first snapsh
       assert.deepEqual(await claim(due[2]), { play: false });
     }
   }
+});
+
+test('a deadline reached during the first edit stays with the OS after clock correction', async () => {
+  let pause = false;
+  const { run, at, quitDeadlines, reopen } = fixture(
+    () => {
+      if (pause) at(friday);
+    },
+    () => {
+      if (pause) at(friday - 500);
+    },
+  );
+  await run(reminder);
+  await run({ ...reminder, at: friday + 1 });
+  assert.deepEqual(await quitDeadlines(friday - minute), [
+    friday / 1000,
+    friday / 1000 + 1,
+  ]);
+
+  // The previous OS plan is still armed when the read finishes. The
+  // subsequent save sees a corrected clock before Home gets its snapshot.
+  at(friday - 1000);
+  const next = reopen();
+  pause = true;
+  const { items } = await next.run({ op: 'timer', seconds: 5, nonce: '1234-1' });
+  pause = false;
+  assert.equal(items[2].at, friday + 4000);
+  assert.deepEqual(await next.quitDeadlines(friday - 500), [
+    friday / 1000 + 1,
+    friday / 1000 + 4,
+  ]);
+  at(friday + 1);
+  const { due: [old, fresh] } = await next.run(tick);
+  const claim = ({ id, at }) =>
+    next.run({ op: 'chime', deadlines: [{ id, at }] });
+  assert.deepEqual(await claim(old), { play: false });
+  assert.deepEqual(await claim(fresh), { play: true });
 });
 
 test('a new timer started on reopen does not belong to the old OS plan', async () => {

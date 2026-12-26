@@ -592,29 +592,35 @@ Item {
             } finally { window.width=w; window.height=h }
         }
         function test_tvShortReviewCheck_data() {
-            return [{tag:"Jellyfin",area:"films",id:"jellyfin",narrow:true},
-                    {tag:"Steam",area:"games",id:"steam"}]
+            return [{tag:"Jellyfin",area:"films",id:"jellyfin",width:202,height:160},
+                    {tag:"Steam",area:"games",id:"steam",width:224,height:160},
+                    {tag:"RetroArch",area:"games",id:"retroarch",width:202,height:140,large:true},
+                    {tag:"Heroic",area:"games",id:"heroic",width:480,height:160}]
         }
         function test_tvShortReviewCheck(data) {
             const session=root.appHandoff,window=root.Window.window
             const w=window.width,h=window.height
-            const timer=control("companionApprovalTime")
+            const timer=control("companionApprovalTime"),size=timer.font.pixelSize
             function feedback(message,time) {
                 focused("companionInstallCancel")
                 fullyVisible("companionInstallCancel")
+                verify(!timer.separate,"Show the approval next to Cancel without a separate reading step")
                 fullyVisible("companionApprovalTime")
                 verify(timer.text.includes(message),timer.text)
                 verify(timer.text.includes(data.tag) && timer.text.includes(time),timer.text)
                 compare(control("companionInstallCancel").Accessible.description,timer.text)
             }
             try {
-                window.width=data.narrow ? 202 : 224
-                window.height=160
+                window.width=data.width
+                window.height=data.height
+                tryCompare(panel.parent,"width",data.width)
+                tryCompare(panel.parent,"height",data.height)
+                if (data.large) timer.font.pixelSize=18
                 session.held=data.id
                 session.deferReview=true
                 session.approvalSeconds=42
                 tv(data.area)
-                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                if (panel.games) { panel.choose(panel.choices.indexOf(data.id)); keyClick(Qt.Key_Right) }
                 keyClick(Qt.Key_Select)
                 feedback("Checking","0:42")
                 keyClick(Qt.Key_Down)
@@ -629,7 +635,7 @@ Item {
                 focused("companionOpen")
                 compare(session.installs,0)
                 compare(session.launches,0)
-            } finally { window.width=w; window.height=h }
+            } finally { timer.font.pixelSize=size; window.width=w; window.height=h }
         }
         function test_tvConfirmCountdown_data() {
             return [{tag:"short",area:"music",id:"jellyfin",w:260,h:182},

@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Verify bundled API patches](../../tools/home-runtime/build.mjs).** A linked dependency directory can give the loader and patcher different paths to the same local API. Match canonical paths after checking the source hashes and fail the build if any expected override goes unused. A copied patch file alone cannot prove that streaming import is in the runtime.
+
 Keep the [local API](0104-home-installation.md) as the single owner. Store graph metadata in `files.db`. New immutable objects up to 64 KiB, including manifests, go into `objects.db`, a SQLite WITHOUT ROWID table keyed by binary SHA-256. Other bytes remain hash-named files in `objects/`. Read previously stored loose objects in place. The [store](../../apps/home-desktop/garden-view/object-store.cjs) verifies bytes against their content address. Hash keys, version history and identity semantics are unchanged.
 
 Version 2 profiles require the pack database. A version 1 profile switches its marker on its first new packed write. Old Home builds refuse version 2. Preserve a complete offline backup before trying a new build. Restore the whole closed profile to roll back. Never delete loose originals or overwrite an existing profile to reclaim space. An explicit, verified repack of existing loose objects is future work.

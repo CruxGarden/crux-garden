@@ -30,6 +30,7 @@ type Props = {
   token: string;
   group?: List;
   contacts: Contact[];
+  privateVisit: (person: Contact) => void;
   back: () => void;
 };
 
@@ -62,6 +63,7 @@ function ReviewStep({
   token,
   group,
   contacts,
+  privateVisit,
   back,
   repeat,
   startOver,
@@ -548,6 +550,7 @@ function ReviewStep({
                 names: checked.names,
                 expires: checked.expires,
               }}
+              privateVisit={privateVisit}
               onEnter={joined}
               restart={restart}
             />

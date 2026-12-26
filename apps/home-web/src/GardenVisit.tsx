@@ -597,6 +597,12 @@ export function Visit({
           <GroupDestination.Provider value={destination}>
             <VisitGroups
               token={token}
+              privateVisit={(person) => {
+                startOver();
+                changeDirect(true);
+                select(person);
+                dialog.current?.scrollTo(0, 0);
+              }}
               back={(person) => {
                 select(person);
                 set({ state: 'choose' });
