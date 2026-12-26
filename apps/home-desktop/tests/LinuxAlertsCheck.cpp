@@ -210,6 +210,66 @@ int main(int argc,char **argv) {
         wake(generation);
         if (sent!=int(fresh)+1 || audible || QFile::exists(path)) return 80;
     }
+    // Registration can sleep until the first deadline has expired. The
+    // clock rolls back before either the helper or a competing manager
+    // wake reads the marker. Only the still-fresh neighbour may ring.
+    for (const bool sound:{false,true}) {
+        qint64 wall=100;
+        QString generation;
+        int sent=0;
+        bool audible=false;
+        const auto clock=[&]{ return wall; };
+        const auto arm=[&](const QString &token,const QList<qint64> &wakes) {
+            generation=token;
+            wall=117; // 101 expired, 102 is exactly 15 seconds old.
+            return wakes==QList<qint64>{102,300};
+        };
+        const auto wake=[&](const QString &token) {
+            wall=101;
+            deliverDue(path,token,clock,[&](bool enabled){ ++sent; audible|=enabled; });
+        };
+        if (!registerTimer(path,{101,102,300},sound,true,clock,arm,wake)) return 93;
+        wake(generation);
+        if (sent || Plan::read(path).times!=QJsonArray{102,300}) {
+            qWarning("A clock correction after registration revived an expired Calendar alert");
+            return 94;
+        }
+        for (const qint64 at:{102,300}) {
+            wall=at;
+            for (int i=0;i<2;++i)
+                deliverDue(path,generation,clock,[&](bool enabled){ ++sent; audible|=enabled; });
+            if (sent!=(at==102 ? 1 : 2) || audible!=sound) return 95;
+        }
+        if (QFile::exists(path)) return 96;
+    }
+    // A clock correction during registration must not forget a deadline
+    // already expired when the marker was published.
+    {
+        QString generation;
+        const auto clock=[&] {
+            if (!generation.isEmpty()) return qint64(101);
+            return QFile::exists(path) ? qint64(117) : qint64(100);
+        };
+        const auto arm=[&](const QString &token,const QList<qint64> &wakes) {
+            generation=token;
+            return wakes==QList<qint64>{119,300};
+        };
+        if (!registerTimer(path,{101,110,300},false,true,clock,arm,unexpectedWake)) return 97;
+        const auto kept=Plan::read(path);
+        if (kept.token!=generation || kept.times!=QJsonArray{110,300} || !QFile::remove(path)) return 98;
+    }
+    // Removing the expired first slot can itself span the last one's
+    // freshness limit. Leave no marker and start no recovery helper.
+    {
+        bool registered=false;
+        const auto clock=[&] {
+            if (!registered) return qint64(100);
+            return Plan::read(path).times.size()==2 ? qint64(117) : qint64(118);
+        };
+        const auto arm=[&](const QString &,const QList<qint64> &) { return registered=true; };
+        if (!registerTimer(path,{101,102},true,true,clock,arm,unexpectedWake) ||
+            !registered || QFile::exists(path)) return 99;
+    }
     // A verified reopening before the late helper starts retires that
     // generation. Failed registration must never launch a helper at all.
     for (const bool success:{true,false}) {

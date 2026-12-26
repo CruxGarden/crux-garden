@@ -152,7 +152,7 @@ export type VisitState =
   | 'connected';
 export type VisitEvent =
   | { state: VisitState; value?: string; relayUnavailable?: boolean }
-  | { state: 'error'; value: string; review?: boolean }
+  | { state: 'error'; value: string; review?: boolean; transportLost?: true }
   | { state: 'message'; value: string }
   | { state: 'receipt'; sequence: number };
 
@@ -229,7 +229,15 @@ export class GardenPeer {
       c.onopen = () => void this.opened();
       // A channel can close before the browser reports a failed route.
       // Offer a local review only once the signed contact reached comparison.
-      c.onclose = c.onerror = () => this.fail(undefined, !!this.digits);
+      c.onclose = () => this.fail(undefined, !!this.digits, true);
+      // Chromium reports an abrupt transport shutdown as an SCTP
+      // failure before close. Keep malformed messages and refusals final.
+      c.onerror = (event) =>
+        this.fail(
+          undefined,
+          !!this.digits,
+          (event as RTCErrorEvent).error?.errorDetail === 'sctp-failure',
+        );
     }
     this.text.onmessage = ({ data }) => {
       if (
@@ -251,7 +259,7 @@ export class GardenPeer {
     this.pc.onconnectionstatechange = () => {
       const state = this.pc.connectionState;
       if (state === 'failed' || state === 'closed') {
-        if (this.local && this.remote) this.fail();
+        if (this.local && this.remote) this.fail(undefined, false, true);
         else this.fail(noRoute);
       } else if (state === 'connected') {
         this.clearInterruption();
@@ -265,6 +273,7 @@ export class GardenPeer {
           () =>
             this.fail(
               'Could not reconnect. Start a new visit when both Homes are online.',
+              true,
               true,
             ),
           30000,
@@ -605,13 +614,19 @@ export class GardenPeer {
   private fail(
     value = 'The other Garden left or the connection was lost.',
     review = value === noRoute,
+    transportLost = false,
   ) {
     if (this.closed) return;
     this.close();
     if (this.directOnly && value === noRoute)
       value =
         'No direct connection this time. Check both Homes are online. To try a family relay, choose normal settings on both Homes first.';
-    this.emit({ state: 'error', value, review });
+    this.emit({
+      state: 'error',
+      value,
+      review,
+      ...(transportLost && { transportLost: true }),
+    });
   }
   close() {
     this.closed = true;

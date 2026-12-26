@@ -78,8 +78,45 @@ Item {
             compare(root.flushed, true)
             compare(play.activeFocus, true)
         }
-        function test_subtitlesFromSavedPosition() {
-            root.width = 320
+        function test_subtitleRemotePause_data() {
+            return [{ tag: "pause before enabling subtitles", before: true },
+                    { tag: "pause while on subtitles", before: false }]
+        }
+        function test_subtitleRemotePause(data) {
+            const player = open("captioned.mp4", 5000)
+            tryCompare(player, "position", 5000)
+            const captions = findChild(loader.item, "mediaSubtitles")
+            tryCompare(captions, "visible", true)
+            keyClick(Qt.Key_Select)
+            tryVerify(() => player.position > 5000)
+            if (data.before) {
+                loader.item.handlePlaybackKey({ key: Qt.Key_MediaPause })
+                tryCompare(player, "playbackState", MediaPlayer.PausedState)
+            }
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Right)
+            if (!data.before) {
+                tryCompare(captions, "activeFocus", true)
+                loader.item.handlePlaybackKey({ key: Qt.Key_MediaPause })
+                tryCompare(player, "playbackState", MediaPlayer.PausedState)
+            }
+            const position = player.position
+            tryCompare(findChild(loader.item, "mediaRestart"), "visible", true)
+            // The same sequence must select captions and then Back whether
+            // playback paused just before or after moving onto subtitles.
+            keyClick(Qt.Key_Select)
+            compare(player.position, position)
+            compare(player.activeSubtitleTrack, 0)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Select)
+            compare(root.saved, position)
+            compare(root.original, null)
+        }
+        function test_subtitlesFromSavedPosition_data() {
+            return [{ tag: "small", width: 320 }, { tag: "narrow", width: 202 }]
+        }
+        function test_subtitlesFromSavedPosition(data) {
+            root.width = data.width
             try {
                 const player = open("captioned.mp4", 5000)
                 tryCompare(player, "position", 5000)
@@ -87,25 +124,30 @@ Item {
                 const captions = findChild(loader.item, "mediaSubtitles")
                 const back = findChild(loader.item, "mediaBack")
                 tryCompare(captions, "visible", true)
-                verify(back.x + back.width < restart.x)
-                verify(restart.x + restart.width < captions.x)
-                verify(captions.width > 0 && captions.x + captions.width <= root.width)
+                verify(back.x + back.width < captions.x)
+                verify(captions.x + captions.width < restart.x)
+                verify(restart.x + restart.width <= root.width)
+                for (const item of [back, captions, restart]) verify(!item.contentItem.truncated, item.text)
+                compare(back.nextItemInFocusChain(true), captions)
+                compare(captions.nextItemInFocusChain(true), restart)
                 keyClick(Qt.Key_Up)
                 keyClick(Qt.Key_Right)
-                tryCompare(restart, "activeFocus", true)
-                keyClick(Qt.Key_Right)
                 tryCompare(captions, "activeFocus", true)
+                keyClick(Qt.Key_Right)
+                tryCompare(restart, "activeFocus", true)
                 // A repeated Right at the edge must not skip ten seconds.
                 keyClick(Qt.Key_Right)
                 compare(player.position, 5000)
+                keyClick(Qt.Key_Left)
+                tryCompare(captions, "activeFocus", true)
                 keyClick(Qt.Key_Select)
                 tryCompare(player, "activeSubtitleTrack", 0)
-                verify(captions.text.includes("1/2"))
+                verify(captions.text.includes(data.width === 320 ? "1/2" : "CC 1"))
                 compare(player.playbackState, MediaPlayer.StoppedState)
                 compare(player.position, 5000)
                 compare(root.saved, -1)
                 keyClick(Qt.Key_Left)
-                tryCompare(restart, "activeFocus", true)
+                tryCompare(back, "activeFocus", true)
                 keyClick(Qt.Key_Right)
                 keyClick(Qt.Key_Down)
                 tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true)

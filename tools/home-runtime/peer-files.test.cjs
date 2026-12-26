@@ -1187,3 +1187,33 @@ test('a cancelled recovery picker belongs only to its live offer, and writer fai
   assert.equal(await resume.count(), 0);
   assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['decline', 'decline']);
 });
+
+test('revoked access or a file disappearing after writer creation ends recovery', async (t) => {
+  const page = await client(t);
+  for (const revoked of [true, false]) {
+    await page.evaluate((revoked) => {
+      window.writerState = 'unopened';
+      window.showOpenFilePicker = async () => [{
+        getFile: async () => {
+          if (revoked) throw new DOMException('private-path', 'NotAllowedError');
+          if (writerState === 'open') throw new DOMException('private-path', 'NotFoundError');
+          return { size: 262144 };
+        },
+        createWritable: async () => {
+          window.writerState = 'open';
+          return { abort: async () => { window.writerState = 'aborted'; } };
+        },
+      }];
+      channel.receive({
+        type: 'offer', id: crypto.randomUUID(), name: 'Film.mov',
+        size: 17000000, stream: 1, recovery: 1,
+      });
+    }, revoked);
+    await page.getByText('Keep progress if disconnected').click();
+    await page.getByText('Continue from disk').click();
+    await page.getByText(/Check write permission/).waitFor();
+    assert.equal(await page.getByText(/private-path|Continue from disk/).count(), 0);
+    assert.equal(await page.evaluate(() => writerState), revoked ? 'unopened' : 'aborted');
+  }
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['decline', 'decline']);
+});

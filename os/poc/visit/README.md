@@ -134,6 +134,8 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
+For three TVs, run the [remote checks](check_pair.py) below. The saved direct group checks **Leave call** on TV 2. The temporary direct group terminates the TV 1 process without a hangup. Both remaining TVs must stop playback and capture, focus **Return Home**, request fresh choices and resume muted on the original link. The independently provisioned relay trial also checks a planned departure. Saved and temporary calls with a shared relay lease must hide **Leave call** and end together.
+
 For the three-TV variants, follow [Meet on three TVs](../../../apps/home-desktop/README.md#meet-on-three-tvs) with matching builds on all three. In a mixed audio and video call, mute the audio-only participant and select **Start video** there. Decline first, then approve. Check that both other TVs receive video only after approval and that the original microphone stays muted. Disconnect a camera and use **Reconnect camera**. End the visit from a different TV during a pending approval and check that the prompt closes without activating the camera. The [offscreen checks](check_pair.py) use simulated devices and remote presses.
 
 In a scratch environment with `VISIT_CHECK` enabled, an assembled kit, Go, Playwright Chromium and the Qt dependencies below, run from the repository root. These tests supply simulated capture, use loopback introduction and STUN services and create disposable grants. The Qt pair driver checks a synthetic single-use ticket separately from the browser relay trial.

@@ -18,6 +18,7 @@
 // receives a random generation so late wakes cannot consume a replacement.
 namespace LinuxCalendar {
 constexpr int maxSlots=32;
+constexpr qint64 maxAge=15;
 constexpr int registrationTimeoutMs=1500;
 // A wake or a final cancellation can race the outgoing systemd-run.
 constexpr int registrationLockWaitMs=registrationTimeoutMs+300;
@@ -121,16 +122,30 @@ bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
     if (!plan.save(path)) return false;
     // Publishing the marker can span sleep. Register future wakeups against
     // the new clock, keeping the original seconds for the helper's age check.
-    const auto wakeups=prepareQuitSchedule(plan.times,0,now()).wakeups;
+    const auto published=now();
+    const auto wakeups=prepareQuitSchedule(plan.times,0,published).wakeups;
     if (wakeups.isEmpty()) return QFile::remove(path);
     if (!start(plan.token,wakeups)) {
         QFile::remove(path);
         return false;
     }
+    // A detached helper cannot see the clock observed during registration.
+    // Retire expired slots under the lock so a correction before either
+    // wake starts cannot revive them. A save may itself span another sleep.
+    auto latest=qMax(published,now());
+    while (plan.times.first().toInteger()<latest-maxAge) {
+        if (!plan.claim(path,latest-maxAge-1)) {
+            QFile::remove(path);
+            return false;
+        }
+        if (plan.times.isEmpty()) return QFile::remove(path);
+        latest=qMax(latest,now());
+    }
     // An absolute wake can pass before the manager arms it. Check once
     // after registration using the same claim as any competing system wake.
     lock.unlock();
-    if (wakeups.first()<=now()) wake(plan.token);
+    const auto released=now();
+    if (wakeups.first()<=released && plan.times.first().toInteger()<=released) wake(plan.token);
     return true;
 }
 
@@ -138,7 +153,6 @@ template<class Clock,class Notify>
 void deliverDue(const QString &path,const QString &token,Clock now,Notify notify) {
     // A clock correction between wakeups must not revive reminders that
     // expired while a prior claim or notification was in flight.
-    constexpr qint64 maxAge=15;
     qint64 latestObserved=0;
     const auto observe=[&] {
         const qint64 sampled=now();

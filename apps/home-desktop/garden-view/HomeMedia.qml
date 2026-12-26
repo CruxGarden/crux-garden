@@ -124,34 +124,23 @@ FocusScope {
             hovered:button.hovered; pressed:button.down; keyboard:button.visualFocus
         }
     }
-    Action {
-        id:back; objectName:"mediaBack"; text:"‹  Back"
-        x:viewer.pad; y:viewer.pad
-        width:captions.compact ? 76 : 104
+    // Pause can reveal Start over while the viewer navigates. Keep the
+    // path from Back to subtitles stable, with Start over at the far edge.
+    readonly property bool tightHeader:width<300
+    readonly property int headerPad:tightHeader ? 6 : pad
+    readonly property int headerGap:tightHeader ? 4 : 8
+    component HeaderAction: Action {
+        horizontalPadding:viewer.tightHeader ? 2 : 8
+    }
+    HeaderAction {
+        id:back; objectName:"mediaBack"; text:viewer.tightHeader ? "Back" : "‹  Back"
+        x:viewer.headerPad; y:viewer.pad
+        width:viewer.tightHeader ? 46 : captions.compact ? 76 : 104
         onClicked:viewer.backRequested()
         KeyNavigation.down:play.visible ? play : null
-        KeyNavigation.right:restart.visible ? restart : captions.visible ? captions : null
+        KeyNavigation.right:captions.visible ? captions : restart.visible ? restart : null
     }
-    Action {
-        id:restart; objectName:"mediaRestart"; text:"Start over"
-        x:(captions.visible ? captions.x-8 : viewer.width-viewer.pad)-width; y:viewer.pad
-        width:captions.compact ? 100 : 120
-        visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
-            player.position>0 && !viewer.atEnd
-        // Remote transport keys can hide Start over while it still owns
-        // focus. Keep Up available for Back through the playback button.
-        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
-            play.forceActiveFocus(Qt.TabFocusReason)
-        KeyNavigation.down:play
-        KeyNavigation.left:back
-        KeyNavigation.right:captions.visible ? captions : null
-        onClicked:{
-            play.forceActiveFocus(Qt.TabFocusReason)
-            viewer.seekTo(0)
-            viewer.remember(0,true)
-        }
-    }
-    Action {
+    HeaderAction {
         id:captions; objectName:"mediaSubtitles"
         // Keep selection local to the open video. Qt decodes the tracks
         // already in the verified file and renders them on its VideoOutput.
@@ -162,14 +151,17 @@ FocusScope {
             player.subtitleTracks[track].stringValue(MediaMetaData.Language) : ""
         readonly property string selection:track<0 ? "Off" : (track+1)+"/"+count
         visible:controls.visible && player.hasVideo && count>0
-        x:viewer.width-viewer.pad-width; y:viewer.pad
-        width:compact ? Math.max(0,Math.min(132,viewer.width-2*viewer.pad-back.width-restart.width-16)) : 196
-        text:compact ? "CC  "+selection : track<0 ? "Subtitles  ·  Off" :
+        x:back.x+back.width+viewer.headerGap; y:viewer.pad
+        width:compact ? Math.max(0,Math.min(132,restart.x-viewer.headerGap-x)) : 196
+        text:viewer.tightHeader ? "CC "+(track<0 ? "Off" : track+1) :
+            compact ? "CC  "+selection : track<0 ? "Subtitles  ·  Off" :
             "CC  "+selection+(language ? "  ·  "+language : "")
         Accessible.name:"Subtitles, "+selection+(language ? ", "+language : "")
         Accessible.description:"Select to cycle through embedded tracks and Off."
-        KeyNavigation.left:restart.visible ? restart : back
+        KeyNavigation.left:back
         KeyNavigation.down:play
+        Keys.onRightPressed:event=>event.accepted=event.isAutoRepeat
+        KeyNavigation.right:restart.visible ? restart : null
         onClicked:if (visible) {
             player.activeSubtitleTrack=track+1<count ? track+1 : -1
             // Switching a buffered video before its first position tick can
@@ -181,9 +173,27 @@ FocusScope {
         onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
             play.forceActiveFocus(Qt.TabFocusReason)
     }
+    HeaderAction {
+        id:restart; objectName:"mediaRestart"; text:"Start over"
+        x:viewer.width-viewer.headerPad-width; y:viewer.pad
+        width:viewer.tightHeader ? 78 : captions.compact ? 100 : 120
+        visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
+            player.position>0 && !viewer.atEnd
+        // Remote transport keys can hide Start over while it still owns
+        // focus. Keep Up available for Back through the playback button.
+        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
+            play.forceActiveFocus(Qt.TabFocusReason)
+        KeyNavigation.down:play
+        KeyNavigation.left:captions.visible ? captions : back
+        onClicked:{
+            play.forceActiveFocus(Qt.TabFocusReason)
+            viewer.seekTo(0)
+            viewer.remember(0,true)
+        }
+    }
     Ink {
-        x:back.x+back.width+16; y:back.y
-        readonly property real edge:restart.visible ? restart.x-12 : captions.visible ? captions.x-12 : parent.width-viewer.pad
+        x:(captions.visible ? captions.x+captions.width : back.x+back.width)+16; y:back.y
+        readonly property real edge:restart.visible ? restart.x-12 : parent.width-viewer.pad
         height:back.height; width:Math.max(0,edge-x)
         text:viewer.media?.kind==="audio" && !viewer.failed ? "Audio" : viewer.title
         font.pixelSize:viewer.mood.type.topicTitle

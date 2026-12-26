@@ -106,7 +106,11 @@ All three TVs need the matching OS build and access to the same [operator servic
 
 During a brief interruption, the TVs turn off their microphones and cameras as they detect the break. Give them up to 30 seconds to reconnect on the same route. When **All three TVs verified** returns, choose **Audio only** or **Share video** again. Everyone needs to approve their own devices. Select **Unmute** when you’re ready to speak.
 
-If the visit ends, ring the saved group again or make a new one-time code. Leaving the visit ends it for everyone. Home won’t switch to a relay on its own.
+**If one person leaves**
+
+- Choose **Leave call** when available to give the other two TVs the option to continue. **Back** and **End for everyone** end the call for everyone.
+- If you stay, check which TV remains. Both TVs stop sharing sound and video. Choose **Audio only** or **Share video** again and approve your own devices within 30 seconds. Your microphone starts muted. Choose **Return Home** to decline.
+- A direct call can also offer this choice if one TV goes offline, even if it started the call. A shared relay pass ends with the group. If the visit ends, ring the saved group again or make a new one-time code. Home won’t switch to a relay on its own.
 
 **To save a group for repeat calls**
 
@@ -117,7 +121,7 @@ If the visit ends, ring the saved group again or make a new one-time code. Leavi
 5. The other two households each choose **Answer group** within a minute. Decline is selected first. On all three TVs choose the same connection and **Start together**. Each person chooses **Audio only** or **Share video** and approves device access separately.
 6. If a direct call fails, choose the group again and select **Try a relay → Ring both via relay**. Both other TVs must choose **Answer via relay**. The relay sees addresses and timing and carries encrypted traffic. This choice applies to one call.
 
-Everyone must be present. Leaving ends the call for all three. To call again after a restart, open the saved group and ring again. **Silence group calls** stops incoming rings from this group. **Forget group** removes it from this TV. To rejoin, all three households set up a new group. Private two-TV contacts stay separate.
+All three TVs must be present to start. To call again after a restart, open the saved group and ring again. **Silence group calls** stops incoming rings from this group. **Forget group** removes it from this TV. To rejoin, all three households set up a new group. Private two-TV contacts stay separate.
 
 **For one call without saving contacts**
 
@@ -161,9 +165,9 @@ Only connections set up by the owner appear. Nobody changes routes automatically
 
 1. Wait for **All three TVs verified**. The check identifies the TVs. Anyone nearby can listen or watch. Choose **Audio only** or **Share video** independently on each TV.
 2. Once everyone has chosen, each TV asks permission for its own devices. Press Right and OK for **Allow once**. Cancel ends the attempt for everyone.
-3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit for all three. If the connection drops, wait for the TVs to reconnect. Choose devices again and then **Unmute**. If the visit ends, start a fresh visit together.
+3. You can **Mute** or **Stop video**. The other TVs see an audio-only label when your camera stops. **Back**, **Return Home** or **End for everyone** ends this visit. **Leave call**, when available, lets the other two TVs choose whether to continue together. If the connection drops, wait for the TVs to reconnect. Choose devices again and then **Unmute**. If the visit ends, start a fresh visit together.
 
-If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. If you started with audio or stopped your video, select **Start video**. If the camera disconnected, plug it back in and select **Reconnect camera**. Press Right and OK to allow it once. Both other TVs will see you. Your microphone stays as you left it. If you decline, you can keep talking or listening.
+If a microphone disconnects, plug it back in and select **Reconnect mic**. Approve it, then **Unmute** when ready. If you started with audio or stopped your video, select **Start video**. If the camera disconnected, plug it back in and select **Reconnect camera**. Press Right and OK to allow it once. Everyone still on the call will see you. Your microphone stays as you left it. If you decline, you can keep talking or listening.
 
 **No switch?** An older setup with only a trio uses **Visit family → Call from TV → Family call**. Guests can wait under **Visit family**. Otherwise, check the [group setup](../../os/poc/visit/README.md#prepare-three-tvs) or [use a computer for a group call](#group-calls-on-a-connected-tv).
 
@@ -319,7 +323,7 @@ To finish later, choose **Save with recovery** when you accept the file. Once so
 For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
 
 1. On the offer, open **Keep progress if disconnected → Save with recovery**. Choose a new empty file. If the connection drops, keep Home open until it shows how many bytes were saved. For a personal visit, **Start over** and any **Review a new visit** option wait for the result. If no progress was saved, check the file on disk before trying again.
-2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Your browser may remember the last folder you used for recovery. If the size rules out that file, select **Continue from disk** again to choose another while the offer is still open. Allow the browser to write the correct file.
+2. Reconnect and ask the sender to offer the original again. Select **Keep progress if disconnected → Continue from disk** and choose the unfinished file. Your browser may remember the last folder you used for recovery. If the file moved or its size rules it out, select **Continue from disk** again to choose another while the offer is still open. Allow the browser to write the correct file.
 3. Home tells the sender how much is saved. Both sides reread the saved portion locally. If the bytes match, the sender sends the rest. A mismatch leaves the unfinished file alone. Choose a new file to restart instead.
 4. Wait for **Saved to disk**. **Cancel receipt** discards progress from this attempt. To remove an earlier partial copy, delete it from your drive.
 
@@ -1332,7 +1336,7 @@ These limits apply to preview. An imported video over 128 MiB can still be store
 
 The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movies still need a separate playback check.
 
-If a video contains subtitles, press **Up** from Play and move **Right** to **Subtitles** (or **CC** on a small screen). Press **Select** to cycle through tracks and Off. Press **Down** to return to Play. Each video starts with subtitles off. Home uses the tracks inside the video. The player does not fetch subtitles or open separate subtitle files.
+If a video contains subtitles, press **Up** from Play and move **Right** to **Subtitles** (or **CC** on a small screen). The first step right from Back still reaches the subtitles when paused. **Start over** comes after subtitles. Press **Select** on the subtitle control to cycle through tracks and Off. Press **Down** to return to Play. Each video starts with subtitles off. Home uses the tracks inside the video. The player does not fetch subtitles or open separate subtitle files.
 
 Reopening a seekable audio or video file restores the saved position and waits for **Resume**. **Start over**, Stop and reaching the end clear the position. Home keeps up to 128 positions locally per profile, keyed to the item and verified version. During playback it saves about every 15 seconds and flushes on pause or close. Private Atlas skips playback history.
 

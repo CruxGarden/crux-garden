@@ -238,6 +238,49 @@ test(
   },
 );
 
+// CDP cannot select a path in the native picker. Drop a disposable file
+// to obtain an OS-backed handle and move it before Home checks the choice.
+async function movedPartial(t, page, session, choose, prefix) {
+  const dir = fs.mkdtempSync(
+    resolve(require('node:os').tmpdir(), 'visit-picker-'),
+  );
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const path = resolve(dir, 'private-prefix.mov');
+  fs.writeFileSync(path, prefix, { flag: 'wx' });
+  await page.evaluate(() => {
+    document.ondragover = (event) => event.preventDefault();
+    document.ondrop = (event) => {
+      event.preventDefault();
+      window.localPart = event.dataTransfer.items[0].getAsFileSystemHandle();
+    };
+  });
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await session.send('Input.dispatchDragEvent', {
+      type,
+      x: 1,
+      y: 1,
+      data: { items: [], dragOperationsMask: 1, files: [path] },
+    });
+  }
+  const size = await page.evaluate(async () => {
+    const part = await localPart;
+    window.showOpenFilePicker = () =>
+      new Promise((resolve) => {
+        window.finishChoice = () => resolve([part]);
+      });
+    return (await part.getFile()).size;
+  });
+  assert.equal(size, prefix.length);
+  await choose.click();
+  await page.waitForFunction(() => !!window.finishChoice);
+  fs.renameSync(path, path + '.moved');
+  await page.evaluate(() => finishChoice());
+  await page.getByText(/file is no longer available/).waitFor();
+  assert.equal(await page.getByText(/private-prefix/).count(), 0);
+  assert.equal(await page.evaluate(() => window.received), 0);
+  assert.ok(fs.readFileSync(path + '.moved').equals(prefix));
+}
+
 // Separate peer connections and pages for every offer. Chromium opens and
 // cancels real picker requests. Successful selections use private storage
 // because CDP cannot choose a native path or read the initial directory.
@@ -363,6 +406,9 @@ test(
         mode === 'drop' ? 'Save with recovery' : 'Continue from disk',
         { exact: true },
       );
+      const expectedOptions = mode === 'drop'
+        ? { id: recoveryPicker, suggestedName: 'family.mov' }
+        : { id: recoveryPicker };
       if (mode === 'drop' || mode === 'resume') {
         const session = await b.context().newCDPSession(b);
         const dialogs = [];
@@ -372,22 +418,28 @@ test(
           enabled: true,
           cancel: true,
         });
+        await b.evaluate((picker) => {
+          const nativePicker = window[picker].bind(window);
+          window[picker] = (options) => {
+            window.nativeOptions = structuredClone(options);
+            return nativePicker(options);
+          };
+        }, mode === 'drop' ? 'showSaveFilePicker' : 'showOpenFilePicker');
         await choose.click();
         await b.getByText(/No file chosen/).waitFor();
+        assert.deepEqual(await b.evaluate(() => window.nativeOptions), expectedOptions);
         assert.equal(dialogs.length, 1);
         assert.equal(dialogs[0].mode, 'selectSingle');
         assert.equal(dialogs[0].backendNodeId, undefined);
         assert.equal(await b.evaluate(() => window.received), 0);
+        if (mode === 'resume')
+          await movedPartial(t, b, session, choose, original.subarray(0, prior));
         await session.detach();
       }
       await b.evaluate(() => selectPart());
       await choose.click();
       const choices = await b.evaluate(() => window.choices);
-      assert.deepEqual(choices, [
-        mode === 'drop'
-          ? { id: recoveryPicker, suggestedName: 'family.mov' }
-          : { id: recoveryPicker },
-      ]);
+      assert.deepEqual(choices, [expectedOptions]);
       if (mode.startsWith('final-')) {
         await b.waitForFunction(() => !!window.releaseTail);
         if (mode === 'final-cancel') {

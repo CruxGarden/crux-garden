@@ -70,6 +70,8 @@ The [Mac adapter](../../apps/home-desktop/garden-view/MacAlerts.mm) explicitly b
 
 ### Fedora Calendar handoff on quit
 
+**December 25 · [Clock changes during registration](../../apps/home-desktop/garden-view/LinuxCalendar.h).** Keep the schedule lock through registration. Remove deadlines more than 15 seconds past the latest time observed during registration, including during a slow save, before releasing the helper. A backward clock correction must never turn an expired reminder into a new one. Retain future slots in the same generation.
+
 **December 25 · [Clock correction between nearby deadlines](../../apps/home-desktop/garden-view/LinuxCalendar.h).** A later deadline can pass while the first is being claimed, then move back into the future before submission. The same helper may finish its unsent alert only while fresh and due. Recheck the schedule generation and exact remaining times under the lock. Another wake that advances the plan takes precedence.
 
 **December 24 · One alert for a slow save.** If another deadline passes while the [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) persists the first claim, check the generation again and claim it before sending one alert. A deadline reached during notification submission can still generate a follow-up. [Test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) with an isolated clock and simulated notifications.

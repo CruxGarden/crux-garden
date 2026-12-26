@@ -250,7 +250,7 @@ def run_contact(binary, assets, cleanup, mode):
             if mode in ('temporary-relay', 'saved-relay') and ('Encrypted calls go through' not in tv.state['text']
                     or tv.state['buttons'] != ['Start together', 'Return Home']):
                 raise RuntimeError('Relay consent did not lock the route')
-        return play_group(tvs, mode in ('temporary-relay', 'saved-relay'), False, True)
+        return play_group(tvs, mode in ('temporary-relay', 'saved-relay'), False, True, mode)
     if mode in ('wrong-key', 'blocked', 'both-blocked'):
         expected = {'wrong-key': 'saved TV', 'blocked': 'No relay was used',
                     'both-blocked': 'or through the relay'}[mode]
@@ -548,7 +548,50 @@ def check_group_recovery(tvs, use_relay):
     b.wait(lambda d: d['speakingTo'] == 2, 'unmute both approved links')
 
 
-def play_group(tvs, use_relay, ring, trio):
+def check_two_remaining(tvs, use_relay, abrupt):
+    # A saved participant deliberately leaves from the remote. For the
+    # temporary group kill the organizer's isolated process without a notice.
+    gone = 0 if abrupt else 1
+    a = tvs[gone]
+    b, c = [tv for tv in tvs if tv is not a]
+    before = [(tv.state['captures'], tv.approvals) for tv in (b, c)]
+    if abrupt:
+        a.proc.kill()
+        a.proc.wait(timeout=5)
+    else:
+        a.press('Leave call')
+        a.wait(lambda d: 'You left the call' in d['text'] and not d['live'], 'local exit')
+        a.back()
+    for tv, other, (captures, approvals) in zip((b, c), (c, b), before):
+        review = 'Continue with TV ' + str(tvs.index(other) + 1) + ' only?'
+        tv.wait(lambda d: review in d['text'] and d['focus'] == 'Return Home' and
+                not d['live'] and not d['playing'], 'review remaining TV', timeout=58)
+        if (tv.review or tv.approvals != approvals or tv.state['captures'] != captures or
+                ('TV 1 disconnected' if abrupt else 'TV 2 left') not in tv.state['text']):
+            raise RuntimeError('Wrong departure or a device started before review')
+    b.press('Share video')
+    b.wait(lambda d: 'Waiting for everyone' in d['text'], 'second household still needs to choose')
+    if b.review or c.review:
+        raise RuntimeError('One choice must not enable either device')
+    c.press('Audio only')
+    b.approve()
+    c.approve()
+    for tv, (captures, approvals) in zip((b, c), before):
+        tv.wait(lambda d: d['playing'] == 1 and d['videos'] == int(tv is c) and
+                d['live'] == (2 if tv is b else 1) and 'Unmute' in d['buttons'], 'muted pair')
+        if (tv.state['speakingTo'] or tv.approvals != approvals + 1 or
+                tv.state['captures'] != captures + 1 or tv.state['relayOnly'] != use_relay or
+                tv.state['peerCount'] != 2 or 'Leave call' in tv.state['buttons']):
+            raise RuntimeError('Existing route, mute or approvals changed')
+    c.press('Unmute')
+    c.wait(lambda d: d['speakingTo'] == 1, 'speech reaches only the remaining TV')
+    b.press('End for everyone')
+    for tv in (b, c):
+        tv.wait(lambda d: not d['live'] and 'Group visit ended' in d['text'], 'pair ends')
+        tv.back()
+
+
+def play_group(tvs, use_relay, ring, trio, mode=None):
     for tv in reversed(tvs[1:] if ring else tvs):
         tv.press('Start together')
     for tv in tvs:
@@ -579,6 +622,10 @@ def play_group(tvs, use_relay, ring, trio):
     if trio and not ring:
         check_group_devices(a, b, c)
     check_group_recovery(tvs, use_relay)
+    if mode in ('saved', 'temporary') or (ring and trio and use_relay):
+        return check_two_remaining(tvs, use_relay, mode == 'temporary')
+    if mode in ('temporary-relay', 'saved-relay') and any('Leave call' in tv.state['buttons'] for tv in tvs):
+        raise RuntimeError('A shared relay cannot keep a pair after revocation')
     # An approval left open on TV 1 must go away when TV 3 ends the call.
     approvals = a.approvals
     a.press('Start video')

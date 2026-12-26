@@ -154,6 +154,11 @@ for (const scenario of [
   'mixed audio and video',
   'partial microphone replacement',
   'partial camera replacement',
+  'planned departure',
+  'planned departure declined',
+  'conflicting departure',
+  'abrupt organizer loss',
+  'unverified departure',
   'brief interruption',
   'interruption during camera approval',
   'two simultaneous interruptions',
@@ -164,7 +169,13 @@ for (const scenario of [
   'ring lookup',
   'expired relay pass',
   ...(process.env.CG_TV_RELAY_BIN
-    ? ['family relay', 'revoked pass', 'ring relay', 'brief relay interruption']
+    ? [
+        'planned departure relay',
+        'family relay',
+        'revoked pass',
+        'ring relay',
+        'brief relay interruption',
+      ]
     : []),
   ...(process.env.CG_TV_PAUSE_RELAY === '1' && process.env.CG_TV_RELAY_BIN
     ? ['actual relay interruption']
@@ -183,6 +194,7 @@ for (const scenario of [
     const relayed =
       stall ||
       scenario === 'family relay' ||
+      scenario === 'planned departure relay' ||
       scenario === 'brief relay interruption' ||
       scenario === 'revoked pass' ||
       ring === 'relay';
@@ -304,6 +316,7 @@ for (const scenario of [
         await page.addInitScript(
           ({ deny, mix }) => {
             window.peers = [];
+            window.channels = [];
             window.requests = [];
             window.tracks = [];
             const Peer = window.RTCPeerConnection;
@@ -311,6 +324,11 @@ for (const scenario of [
               constructor(opts) {
                 super(opts);
                 peers.push(this);
+              }
+              createDataChannel(label, opts) {
+                const channel = super.createDataChannel(label, opts);
+                if (label === 'calls') window.channels.push(channel);
+                return channel;
               }
             };
             const get = navigator.mediaDevices.getUserMedia.bind(
@@ -404,6 +422,12 @@ for (const scenario of [
           undefined,
           { timeout: scenario === 'revoked pass' ? 35000 : 14000 },
         );
+      if (scenario === 'disconnected TV') {
+        // Both TVs must independently observe the loss. Let the fresh
+        // consent screen expire without answering on either TV.
+        await p.getByText(/TV 3 disconnected/).waitFor({ timeout: 26000 });
+        assert.equal(await p.locator(':focus').innerText(), 'Return Home');
+      }
       await p.getByRole('alert').waitFor({ timeout: silent ? 32000 : 14000 });
       await p.waitForFunction(
         () =>
@@ -537,6 +561,105 @@ for (const scenario of [
           .evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
       );
     });
+    if (/departure|organizer loss/.test(scenario)) {
+      const abrupt = scenario === 'abrupt organizer loss';
+      if (scenario === 'unverified departure') {
+        // One guest cannot announce the organizer's departure on its own.
+        await c.evaluate(() =>
+          channels[1].send('pair:0:lost:' + crypto.randomUUID()),
+        );
+        await b
+          .getByText(/Checking who is still here/)
+          .waitFor({ timeout: 3000 });
+        assert.equal(
+          await b.getByText('Audio only', { exact: true }).count(),
+          0,
+        );
+        assert.equal(
+          await b.evaluate(() => tracks.every((t) => t.readyState === 'ended')),
+          true,
+        );
+        await b.keyboard.press('Escape');
+        return;
+      }
+      if (abrupt) {
+        // Take away the organizer's connections with no departure message.
+        await a.evaluate(() => peers.forEach((pc) => pc.close()));
+      } else {
+        if (scenario === 'conflicting departure') {
+          await a.evaluate(() => {
+            const send = channels[1].send.bind(channels[1]);
+            channels[1].send = (value) =>
+              send(
+                value.startsWith('depart:')
+                  ? 'depart:' + crypto.randomUUID()
+                  : value,
+              );
+          });
+        }
+        await a
+          .getByRole('button', { name: 'Leave call' })
+          .waitFor({ timeout: 2000 });
+        await press(a, 'Leave call');
+        await ended(a);
+        if (scenario === 'conflicting departure') {
+          await Promise.all([ended(b), ended(c)]);
+          return;
+        }
+      }
+      for (const [p, other] of [
+        [b, 3],
+        [c, 2],
+      ]) {
+        await p
+          .getByText(abrupt ? /TV 1 disconnected/ : /TV 1 left/)
+          .waitFor({ timeout: 6000 });
+        await p.getByText(new RegExp('Continue with TV ' + other)).waitFor();
+        assert.equal(await p.locator(':focus').innerText(), 'Return Home');
+        assert.deepEqual(
+          await p.evaluate(() => [
+            requests.length,
+            tracks.every((t) => t.readyState === 'ended'),
+            peers.map((pc) => pc.connectionState),
+          ]),
+          [1, true, ['closed', 'connected']],
+        );
+      }
+      await press(b, 'Share video');
+      assert.equal(await b.evaluate(() => requests.length), 1);
+      if (scenario === 'planned departure declined') {
+        await c.keyboard.press('Escape');
+        await ended(b);
+        assert.equal(await b.evaluate(() => requests.length), 1);
+        return;
+      }
+      await press(c, 'Audio only');
+      for (const p of [b, c]) {
+        await p.getByText(/Muted · Camera/).waitFor();
+        assert.equal(await p.locator('figure').count(), 1);
+        assert.deepEqual(
+          await p.evaluate(() => [
+            requests.slice(1),
+            peers.length,
+            peers[1].getSenders()[0].track.enabled,
+          ]),
+          [[{ audio: true, video: p === b }], 2, false],
+        );
+        assert.equal(
+          await p.getByRole('button', { name: 'Leave call' }).count(),
+          0,
+        );
+      }
+      await c.waitForFunction(
+        () => document.querySelector('figure video')?.videoWidth > 0,
+      );
+      await press(c, 'Unmute');
+      await c.waitForFunction(() => peers[1].getSenders()[0].track.enabled);
+      assert.deepEqual(tickets, relayed ? [1, 1, 1] : [0, 0, 0]);
+      await press(b, 'End for everyone');
+      await Promise.all([ended(b), ended(c)]);
+      return;
+    }
     if (scenario === 'revoked pass') {
       revoke(1);
       await all(ended);

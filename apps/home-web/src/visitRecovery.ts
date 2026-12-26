@@ -99,7 +99,17 @@ export async function recoveryFile(
   }
   signal.throwIfAborted();
   if (!handle) throw Error();
-  const original = await handle.getFile();
+  let original: File;
+  try {
+    original = await handle.getFile();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (resume && error instanceof DOMException && error.name === 'NotFoundError')
+      throw new RecoveryChoiceError(
+        'The selected file is no longer available. Choose another unfinished file.',
+      );
+    throw error;
+  }
   if (resume && !validPrefix(original.size, size))
     throw new RecoveryChoiceError(
       'Choose another unfinished file. The selected file has no usable progress.',
