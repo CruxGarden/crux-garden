@@ -382,6 +382,35 @@ test('Smart Home discards inconsistent Evening, retry and manual switch results'
   assert.deepEqual(commands[3], { op: 'retry', revision: 3 });
 });
 
+test('a matching light state needs a newer Home revision before the switch is verified', async (t) => {
+  const page = await panel(t, () => {
+    const original = window.fetch;
+    const revisions = [7, 6, 8];
+    window.fetch = async (path, init) => {
+      const response = await original(path, init);
+      if (path !== '/api/lights') return response;
+      const snapshot = await response.json();
+      if (JSON.parse(init.body).op !== 'setLight') return Response.json({ ...snapshot, revision: 7 });
+      snapshot.lights[0].state = 'on';
+      return Response.json({ ...snapshot, revision: revisions.shift(), applied: 1 });
+    };
+  });
+  await page.getByRole('button', { name: 'Smart Home' }).click();
+  const lamp = page.getByRole('switch', { name: 'Private lamp' });
+  for (let i = 0; i < 2; ++i) {
+    await lamp.click();
+    await page.getByText(/Change unconfirmed|Light verified/).first().waitFor();
+    assert.equal(await page.getByText(/Light verified/).count(), 0);
+    assert.equal(await lamp.count(), 0);
+    await page.getByRole('button', { name: 'Refresh' }).click();
+  }
+  await lamp.click();
+  await page.getByText(/Light verified on/).first().waitFor();
+  assert.equal(await lamp.getAttribute('aria-checked'), 'true');
+  assert.deepEqual(await page.evaluate(() => window.ops.filter((op) => op !== 'tick')),
+    ['status', 'setLight', 'refresh', 'setLight', 'refresh', 'setLight']);
+});
+
 test('a refused Smart Home refresh removes the light and Evening selection', async (t) => {
   const page = await panel(t);
   await page.getByRole('button', { name: 'Smart Home' }).click();

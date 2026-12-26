@@ -46,8 +46,8 @@ static bool cancelPending(int waitMs) {
 bool QuitAlerts::reclaim() { return cancelPending(0); }
 
 QuitAlerts::~QuitAlerts() {
-    // The verified session may quit before the first retry or after the
-    // last one. With no event loop left, wait out a prior registration.
+    // The verified session may quit between retries. With no event loop
+    // left, wait out a prior registration.
     if (ownerReady && !reclaimed && retries>0) cancelPending(registrationLockWaitMs);
 }
 

@@ -157,6 +157,8 @@ C.Popup {
         property bool advanced:false
         property string page:"home"
         property string checkOrigin:"settings"
+        property string localOrigin:"home"
+        property string localNotice:""
         property string selected:""
         property string editSource:""
         property string callTarget:""
@@ -237,6 +239,7 @@ C.Popup {
             const back=["Back","Back"]
             const cancel=["Cancel","Cancel"]
             const check=["Check","Check connection"]
+            const local=["Local","On this network"]
             const current=who(contact)
             switch (screen) {
             case "home": {
@@ -244,14 +247,19 @@ C.Popup {
                     who(person)+(person.group ? " (3 TVs)" : "")+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
                 list.push(["Pair",enabled ? "Pair a TV" : "Connect TVs"])
                 if (enabled) list.push(["Trio","Meet on three TVs"],["Settings","Call settings"])
-                list.push(["Advanced","Advanced"],["Close","Close"])
+                list.push(local,["Advanced","Advanced"],["Close","Close"])
                 return card("Visit family",!enabled ?
-                    "TV connections are off. Pair with the remotes. No phone required. For local codes, computer links or USB setup, choose Advanced." :
+                    "For another home, pair the TVs using your remotes. For two TVs on the same Wi-Fi or Ethernet, choose On this network." :
                     data.online===false ? "Offline. Check the connection before calling." :
                     !available ? "Incoming calls are off." :
                     contacts.length && contacts.every(person=>person.silenced) ? "All saved TVs are silenced. Choose a TV to allow calls." :
                     "Saved TVs can ring while Home is running unless silenced.",list)
             }
+            case "local":
+                if (panel.calling) return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
+                return card("On this network",localNotice ||
+                    "On one TV, choose Host a visit. On the other, choose Join a visit and enter the seven digits. No pairing service needed. Mic and camera start off.",
+                    [["OpenLocal","Open TV calls"],back])
             case "enable":return card("Connect TVs",
                 "connect.crux.garden introduces your TVs and sees connection details. "+
                 (data.available===false ? "Incoming calls are off. " : "Saved TVs can ring while Home runs. You choose whether to answer. ")+
@@ -363,7 +371,7 @@ C.Popup {
                 ]
                 const row=results.find(r=>r[0]===data.serviceCheck)
                 return card(row ? row[1] : "Service unavailable",row ? row[2] :
-                    "Check Wi-Fi or Ethernet and try again. The TV service may be offline.",[back,["Check","Check again"]])
+                    "Check Wi-Fi or Ethernet and try again. The TV service may be offline.",[back,["Check","Check again"],local])
             }
             case "availability":return card("Allow incoming calls?",
                 "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
@@ -437,7 +445,20 @@ C.Popup {
             const key=row[0]
             if (key==="Back") return back()
             if (key==="Close") return panel.close()
-            if (key==="Advanced") {
+            if (key==="Local") {
+                localOrigin=page
+                localNotice=""
+                navigate("local")
+            } else if (key==="OpenLocal" && screen==="local" && !panel.calling) {
+                // Open only the private Host/Join chooser. Never reuse the
+                // audience from an earlier three-TV setup or enable pairing.
+                panel.reset()
+                localNotice=""
+                if (!panel.link?.canCallFromTV() ||
+                    (panel.trioSelected && !panel.link.chooseTrio(false)) ||
+                    panel.trioSelected || !panel.link.callFromTV())
+                    localNotice="Home couldn’t open calls. Check the TV installation."
+            } else if (key==="Advanced") {
                 advanced=true
                 panel.reset()
                 panel.refreshAudience()
@@ -543,6 +564,7 @@ C.Popup {
             if (sending) return
             if (incoming) return respond(false)
             if (screen==="home") return panel.close()
+            if (screen==="local") return navigate(localOrigin)
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
             if (screen==="relayTrio" || screen==="saveGroup") return navigate("trio")
@@ -704,6 +726,7 @@ C.Popup {
         function onTvCallFinished(ok) {
             if (!panel.visible || !panel.choosing) return
             panel.warning=ok ? "" : "Home couldn’t start or keep the call open. Try again."
+            if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning
             panel.reset()
             panel.refreshAudience()
         }

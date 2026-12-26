@@ -106,7 +106,8 @@ internal class SmartHomePanel(
                     check(it.get("revision") is String && it.getString("revision").isNotEmpty())
                     if (proposal == null) {
                         check(it.opt("connected") == true)
-                        it.getLong("until")
+                        val expires = it.getLong("until")
+                        if (write) check(followsWrite(grant.reviewed, grant.until, it.getString("revision"), expires))
                         val devices = it.devices("lights") + it.devices("thermostats")
                         val ids = devices.map { row ->
                             check(row.opt("failed") is Boolean)
@@ -255,13 +256,11 @@ internal class SmartHomePanel(
                 (it.opt("target") as? Number)?.toDouble() ?: Double.NaN,
                 it.optBoolean("adjustable"), it.getBoolean("failed"))
         }
-        val verified = when (op) {
-            "setLight" -> verifiedSwitch(id, input.getBoolean("on"), lamps, applied)
-            "temperature" -> verifiedTemperature(id, input.getDouble("target"), expectedUnit, shown, applied)
-            else -> false
-        }
         notice.text = when (op) {
-            "temperature", "setLight" -> if (verified) "Change verified." else "Change unconfirmed. Refresh to check."
+            "temperature" -> if (verifiedTemperature(id, input.getDouble("target"), expectedUnit, shown, applied))
+                "Change verified." else "Change unconfirmed. Refresh to check."
+            "setLight" -> switchReceipt(id, input.getBoolean("on"), lamps, failedIds, applied)
+                ?: return erase("Change unconfirmed. Refresh to check the device.")
             "evening", "retry" -> eveningReceipt(scene, lamps, failedIds, applied)
                 ?: return erase("Change unconfirmed. Refresh to check the device.")
             "status" -> "Devices changed. Review the new settings."

@@ -21,6 +21,15 @@ fun main() {
     val all = listOf(east, west, den)
     check(east.title == east.id && names["light.other"] == "light.other" && names[den.id] == "Den")
     check(eveningRetryNames(listOf(west.id), all) == listOf(west.id))
+    // A delayed switch reply must not revive an old Evening retry for
+    // East or claim a result from a replacement grant.
+    check(!followsWrite("reviewed", 1000, "reviewed", 1000))
+    check(!followsWrite("reviewed", 1000, "next", 2000))
+    check(!followsWrite("reviewed", 1000, "", 1000))
+    check(followsWrite("reviewed", 1000, "next", 1000))
+    check(switchReceipt(east.id, false, all, listOf(east.id, west.id), 0) == null)
+    check(switchReceipt(east.id, false, all, listOf(west.id), 0) == "Change unconfirmed. Refresh to check.")
+    check(switchReceipt(east.id, false, listOf(west), emptyList(), 1) == null)
     // An otherwise retryable West row cannot become the next button after
     // an East-only scene or retry. Requiring the reviewed IDs still permits
     // a complete failure and a partial success with an offline lamp.
@@ -43,9 +52,9 @@ fun main() {
     check(eveningReceipt(retry, listOf(success, success), emptyList(), 1) == null)
     check(eveningReceipt(selected, lights, retry + retry, 1) == null)
     check(eveningReceipt(retry, lights, listOf(study.id), 0) == null)
-    check(verifiedSwitch(study.id, true, lights, 1))
-    check(!verifiedSwitch(study.id, true, lights + study.copy(state = "off"), 1))
-    check(!verifiedSwitch(den.id, false, lights, 1))
+    check(switchReceipt(study.id, true, lights, retry, 1) == "Change verified.")
+    check(switchReceipt(study.id, true, lights + study.copy(state = "off"), retry, 1) == null)
+    check(switchReceipt(den.id, false, lights, emptyList(), 1) == "Change unconfirmed. Refresh to check.")
     val proposal = mapOf("kind" to "light", "id" to study.id, "on" to false, "revision" to "reviewed")
     check(reviewedAppliance(lights, emptyList(), "reviewed", proposal::get) == ApplianceChange.Light(study, false))
     check(reviewedAppliance(lights, emptyList(), "replaced", proposal::get) == null)
@@ -85,8 +94,9 @@ fun main() {
     check(change.device.title == hallLamp.id && change.on)
     check(eveningRetryNames(listOf(hallLamp.id), roomLights) == listOf(change.device.title))
     val observed = hallLamp.copy(state = "on", failed = false)
-    check(verifiedSwitch(change.device.id, change.on, listOf(study, observed), 1))
-    check(!verifiedSwitch(change.device.id, change.on, listOf(study, hallLamp), 1))
+    check(switchReceipt(change.device.id, change.on, listOf(study, observed), emptyList(), 1) == "Change verified.")
+    check(switchReceipt(change.device.id, change.on, listOf(study, hallLamp), emptyList(), 1) ==
+        "Change unconfirmed. Refresh to check.")
     val other = SharedLight("light.entry", "Hall lamp", "off")
     check(reviewedAppliance(roomLights + other, roomZones, "reviewed", ask::get) == null)
     for (invalid in listOf(hallLamp.copy(state = "unavailable"), hallLamp.copy(name = hallLamp.id)))

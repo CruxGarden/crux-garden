@@ -621,6 +621,65 @@ test('after both TVs go offline mid-call, a restart and redial clear only the ol
   assert.equal(guest.launches[0].profile.pass, undefined);
 });
 
+for (const scenario of ['private', 'group', 'offline', 'pending'])
+  test('forget after a lost hang-up | ' + scenario, async (t) => {
+    const group = scenario === 'group';
+    const env = group ? await savedTrio(t) : await fixture(t);
+    const { a, b, client, send, settle, grants } = env;
+    if (!group) await env.pair();
+    const tvs = group ? env.all : [a, b];
+    await a.act(group ? 'call-group-relay' : 'call-fallback', savedId(a));
+    await b.step();
+    if (group) {
+      await tvs[2].step();
+      await answerGroup(b, true);
+      await answerGroup(tvs[2], true);
+      await b.step();
+    } else {
+      await b.act('answer-fallback', {
+        ...savedId(b),
+        inviteId: b.view.inviteId,
+      });
+    }
+    await a.step();
+    assert.equal(fs.readdirSync(grants).length, tvs.length);
+    for (const tv of tvs) {
+      tv.request = async () => {
+        throw Error('offline');
+      };
+      tv.close();
+    }
+    await settle();
+
+    // Only one TV returns. Forget must work without another poll, even
+    // offline. An in-flight cleanup can finish after the row vanishes.
+    const tv = client('b');
+    const saved = savedId(tv);
+    const hold = Promise.withResolvers();
+    const ends = [];
+    tv.request = async (body) => {
+      if (body.action === 'end') {
+        ends.push(body);
+        if (scenario === 'offline') throw Error('offline');
+        if (scenario === 'pending') await hold.promise;
+      }
+      return send(body);
+    };
+    if (scenario === 'pending') await tv.step();
+    else await tv.act('availability', { value: false });
+    await tv.act('forget', saved);
+    assert.deepEqual(tv.view.contacts, []);
+    assert.equal(tv.view.state, 'idle');
+    hold.resolve();
+    await settle();
+    assert.equal(ends.length, 1);
+    if (scenario !== 'offline') assert.deepEqual(fs.readdirSync(grants), []);
+    await tv.act('forget', saved);
+    assert.equal(ends.length, 1);
+    tv.close();
+    assert.deepEqual(client('b').view.contacts, []);
+  });
+
 test('interrupted TV cleanup respects silence and a cancelled redial', async (t) => {
   const { a, b, client, pair, requests, send, settle } = await fixture(t);
   await pair();

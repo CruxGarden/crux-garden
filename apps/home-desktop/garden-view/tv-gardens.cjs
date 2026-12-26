@@ -1023,6 +1023,10 @@ function tvGardens(
       if (op === 'forget' && item)
         return run(() => {
           save({ contacts: data.contacts.filter((c) => c !== item) });
+          // This may be the only TV back after a power loss. Release the
+          // interrupted room once, without keeping a ticket for later or
+          // making local removal depend on the network.
+          if (item.room) void endRoom(item, item.room).catch(() => {});
           publish();
           listen();
         }, advance());

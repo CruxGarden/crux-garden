@@ -95,6 +95,12 @@ struct SharedDevices: Decodable {
   let applied: Int
   var expiry: Date { Date(timeIntervalSince1970: Double(until) / 1000) }
 
+  // Every completed control request advances Home's revision, even if a
+  // lamp did not respond. A write never replaces or renews the grant.
+  func followsWrite(from reviewed: SharedDevices) -> Bool {
+    until == reviewed.until && !revision.isEmpty && revision != reviewed.revision
+  }
+
   // A repeated ID cannot identify a single control or an observed result.
   var distinctDevices: Bool {
     let ids = lights.map(\.id) + thermostats.map(\.id)
@@ -169,8 +175,10 @@ enum ApplianceChange {
     guard result.distinctDevices else { return nil }
     switch self {
     case let .light(id, on):
-      guard result.applied == 1, let lamp = result.lights.first(where: { $0.id == id }),
-        !lamp.failed, lamp.state == (on ? "on" : "off")
+      // Even an unconfirmed individual switch retires its Evening retry.
+      guard !result.failedIds.contains(id),
+        let lamp = result.lights.first(where: { $0.id == id }) else { return nil }
+      guard result.applied == 1, !lamp.failed, lamp.state == (on ? "on" : "off")
       else { return uncertain }
       return "Light verified \(lamp.state)."
     case let .temperature(id, target, unit):
@@ -350,7 +358,8 @@ struct PairedSmartHome: View {
           entry = ""
           evening = []
           if let change {
-            guard let receipt = change.receipt(response) else {
+            guard let reviewed = devices, response.followsWrite(from: reviewed),
+              let receipt = change.receipt(response) else {
               clear("Change unconfirmed. Refresh to check the device.")
               return
             }

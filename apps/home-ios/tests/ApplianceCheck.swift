@@ -34,6 +34,19 @@ struct ApplianceCheck {
     let mixed = snapshot(all, failed: [west.id])
     precondition(mixed.displayName(id: east.id, name: east.name) == east.id)
     precondition(mixed.retryNames == [west.id])
+    // A delayed switch reply must not revive an old Evening retry for
+    // East or claim a result from a replacement grant.
+    let turnOff = ApplianceChange.light(east.id, false)
+    let stale = snapshot(all, failed: [east.id, west.id], applied: 0)
+    precondition(!stale.followsWrite(from: stale))
+    precondition(turnOff.receipt(stale) == nil)
+    let unrelated = snapshot(all, failed: [west.id], applied: 0, revision: "next")
+    precondition(unrelated.followsWrite(from: stale))
+    precondition(turnOff.receipt(unrelated)?.hasPrefix("Change unconfirmed") == true)
+    precondition(unrelated.retryNames == [west.id])
+    precondition(!snapshot(all, revision: "next", until: .max - 1).followsWrite(from: stale))
+    precondition(!snapshot(all, revision: "").followsWrite(from: stale))
+    precondition(turnOff.receipt(snapshot([west])) == nil)
     // An otherwise retryable West row cannot become the next button after
     // an East-only request. The entire result must match the reviewed IDs.
     let wrongLamp = snapshot(all, failed: [west.id], applied: 0)

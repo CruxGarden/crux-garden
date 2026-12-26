@@ -55,9 +55,17 @@ internal fun eveningReceipt(ids: List<String>, lamps: List<SharedLight>, failed:
     return "$applied verified. ${failed.size} unconfirmed."
 }
 
-internal fun verifiedSwitch(id: String, on: Boolean, lamps: List<SharedLight>, applied: Int): Boolean {
-    val lamp = lamps.singleOrNull { it.id == id } ?: return false
-    return applied == 1 && !lamp.failed && lamp.state == (if (on) "on" else "off")
+// Every completed control request advances Home's revision, even if a
+// lamp did not respond. A write never replaces or renews the grant.
+internal fun followsWrite(reviewed: String, reviewedUntil: Long, revision: String, until: Long): Boolean =
+    until == reviewedUntil && revision.isNotEmpty() && revision != reviewed
+
+internal fun switchReceipt(id: String, on: Boolean, lamps: List<SharedLight>, failed: List<String>, applied: Int): String? {
+    // Even an unconfirmed individual switch retires its Evening retry.
+    if (id in failed) return null
+    val lamp = lamps.singleOrNull { it.id == id } ?: return null
+    return if (applied == 1 && !lamp.failed && lamp.state == (if (on) "on" else "off"))
+        "Change verified." else "Change unconfirmed. Refresh to check."
 }
 
 internal fun verifiedTemperature(id: String, target: Double, unit: String?,

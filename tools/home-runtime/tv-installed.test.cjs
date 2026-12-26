@@ -501,10 +501,30 @@ test(
       assert.ok(!calls[i].profile.pass);
       tv.act('finished', { ok: true });
     }
-    for (const tv of [nextA, nextB]) {
-      await tv.read('idle');
-      await tv.close();
-    }
+    for (const tv of [nextA, nextB]) await tv.read('idle');
     assert.deepEqual(fs.readdirSync(grants), []);
+
+    // Only one household comes back after an interrupted relay launch.
+    // Forget before the first poll, with all incoming calls turned off.
+    nextA.act('call-fallback', { id: caller.id });
+    const last = await nextB.read('incoming');
+    nextB.act('answer-fallback', { id: guest.id, inviteId: last.inviteId });
+    for (const tv of [nextA, nextB])
+      assert.ok((await tv.read('launch')).profile.pass);
+    await Promise.all([nextA.powerLoss(), nextB.powerLoss()]);
+    assert.equal(fs.readdirSync(grants).length, 2);
+    const local = owner('b');
+    await local.start();
+    local.act('availability', { value: false });
+    assert.equal((await local.read('idle')).available, false);
+    local.act('forget', { id: guest.id });
+    assert.deepEqual((await local.read('idle')).contacts, []);
+    for (let i = 0; i < 100 && fs.readdirSync(grants).length; ++i)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(fs.readdirSync(grants), []);
+    await local.close();
+    const reopened = owner('b');
+    assert.deepEqual((await reopened.start()).contacts, []);
+    await reopened.close();
   },
 );

@@ -713,9 +713,9 @@ int main(int argc,char **argv) {
         helper.unlock();
     }
     if (QFile::exists(path)) return 20;
-    // A verified session may also outlast every automatic retry. After
-    // the helper releases the lock, an ordinary quit must still retire the
-    // old plan even when Calendar has no reason to refresh again.
+    // A paused publisher can outlast the whole initial retry ramp. A
+    // silent launch has no Calendar callback to retire its audible plan.
+    // Check while Home is still running, before destructor cleanup.
     {
         QuitAlerts prolonged;
         prolonged.connectOwner(owner,true);
@@ -724,6 +724,11 @@ int main(int argc,char **argv) {
         settle(6500); // 100 + 200 + ... + 1000 ms of lock retries.
         if (!QFile::exists(path)) return 42;
         helper.unlock();
+        settle(1500);
+        if (QFile::exists(path)) {
+            qWarning("Previous Calendar alerts still armed during a silent launch");
+            return 109;
+        }
     }
     if (QFile::exists(path)) return 43;
     qputenv("XDG_RUNTIME_DIR","relative");

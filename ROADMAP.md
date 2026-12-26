@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Local TV calls](apps/home-desktop/README.md#two-tvs-on-the-same-network).** The remote can open a same-network visit straight from Visit family, with pairing off. Tested both directions on simulated TVs. Forget now tries to retire an interrupted room. Fixed installation feedback on short TVs, a silent Calendar takeover and stale appliance results across web and both phones. Across-home introductions still need an operator and real network testing.
+
 **December 25 · [Redial after a restart](docs/adr/0114-garden-visits.md).** Three simulated TVs recovered a saved group after an interrupted call launch. Also restored remote navigation when GOG loses Files, protected the next weekday reminder and cleared stale Evening controls on web. Physical TV and network testing remain open.
 
 **December 25 · [Cancel and redial](docs/adr/0114-garden-visits.md).** A delayed TV call can no longer take over a retry to the same household. Installation review closes when access is interrupted. Calendar drops stale chimes after sleep. Both phones reject inconsistent Evening results. Physical living-room and network checks remain open.
@@ -1297,7 +1299,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** A TV can redial after interrupted cleanup. The GOG remote stays usable if Files goes away. A previous weekday reminder can no longer suppress the next occurrence on shutdown. Web Home drops inconsistent Evening retries and asks for a refresh.
+**Latest fixes.** Local TV visits are visible before enabling pairing. Short screens show the current installation check and how to leave. On silent reopen Home keeps trying to retire old reminder schedules. Web and both phone clients reject stale appliance confirmations.
+
+**Earlier fixes.** A TV can redial after interrupted cleanup. The GOG remote stays usable if Files goes away. A previous weekday reminder can no longer suppress the next occurrence on shutdown. Web Home drops inconsistent Evening retries and asks for a refresh.
 
 **Earlier fixes.** Each TV launch and completion must match the current local decision. An idle connection update can no longer unlock a second dial. Losing access during a TV installation review requires fresh confirmation. Calendar retires overdue sound requests while hidden. iOS and Android require a consistent Evening result before offering a retry.
 
@@ -2054,6 +2058,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Same network.** [On this network](apps/home-desktop/README.md#two-tvs-on-the-same-network) opens the existing two-TV chooser from Visit family or the connection result. No background discovery or account enrollment. Tested the remote paths in Qt and, separately, synthetic calls both ways in the packaged TV page. Forget after an interrupted relay launch removes local identity offline and attempts one final hang-up. The installed owner trial verified grant removal when the service is reachable. Validate on two real TVs next. Remote family pairing on separate residential networks remains a separate trial.
 
 **December 25 · Call again after losing power.** A saved group can start a new direct call after all three TVs stop during relay launch, even if the previous room's first hang-up reply is lost. Each guest must answer again. Sleeping through the outgoing minute cancels the pending dial. Verified through the [installed owner processes](tools/home-runtime/tv-installed.test.cjs) on loopback with synthetic households. Media and residential connectivity still need independent verification.
 

@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Silent reopen.** A previous Fedora schedule can remain locked beyond the first ten attempts. Keep trying to retire it once a second while the owner is verified. Stop on success or loss of the owner. A silent session has no Calendar callback to finish this handoff. [Linux regression](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) checks removal after a 6.5-second hold while the new session is still open.
+
 **December 25 · Recurrence across reopen.** [Calendar](../../apps/home-desktop/garden-view/agenda.cjs) remembers which deadlines the previous OS schedule could already have delivered. The same reminder can advance to a new weekday during the first successful read. Let that new occurrence enter the shutdown schedule once, including after a failed first read. A second reopen must never replay the earlier deadline.
 
 **December 25 · Delayed approval after wake.** The [Calendar panel](../../apps/home-desktop/garden-view/Household.qml) retires expired chime requests on the background clock even if the owner poll has stalled. A later clock correction cannot bring a retired request back. Keep eligible neighbors in the batch through the inclusive 15-second window.
@@ -115,6 +117,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 26 · Fresh control results.** Both phones require a changed opaque device revision and unchanged grant expiry for a completed write. A manual light switch supersedes Evening retry for that lamp, including when the switch is unconfirmed. A contradictory response requires a fresh read. Other failed lamps can still be retried after a consistent response. The [local web client](../../apps/home-web/src/Household.tsx) requires its numeric owner revision to advance before treating any write as verified.
 
 **December 25 · Evening on the web.** [Web Home](../../apps/home-web/src/Household.tsx) checks the returned devices and failures against the reviewed selection before showing results. A manual switch supersedes that lamp's old Evening retry. An inconsistent device response clears the controls until a fresh read. Losing access removes the controls.
 

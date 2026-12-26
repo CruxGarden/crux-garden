@@ -1555,7 +1555,8 @@ test('Smart Home checks the reviewed units, target and Evening set before report
   ];
   await page.route('**/api/lights', (route) => {
     requests.push(route.request().postDataJSON().op);
-    return route.fulfill({ json: replies.shift() });
+    // Use fresh observations so these cases exercise unit and state checks.
+    return route.fulfill({ json: { ...replies.shift(), revision: requests.length } });
   });
   await page.goto(home.url);
   await page.getByRole('button', { name: 'Smart Home' }).click();

@@ -804,7 +804,7 @@ C.Popup {
             panel.starting ? launchStatus :
             view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
             panel.games ? options.selectedRow :
-            clientStatus.checkingMedia ? view : panel.installing ? null : action)
+            clientStatus.checking ? view : panel.installing ? null : action)
     }
     contentItem:Flickable {
         id:view
@@ -821,7 +821,7 @@ C.Popup {
             const target=view.Window.window?.activeFocusItem
             // Keep focus on the waiting view so a late approval or a miss
             // can return to its own control. Scroll the check into sight.
-            if (target===view && clientStatus.checkingMedia) {
+            if (target===view && clientStatus.showingClientCheck) {
                 panel.reveal(clientStatus,view)
                 return
             }
@@ -834,7 +834,6 @@ C.Popup {
         }
         onContentHeightChanged:Qt.callLater(revealFocus)
         onHeightChanged:Qt.callLater(revealFocus)
-        onActiveFocusChanged:if (activeFocus && clientStatus.checkingMedia) Qt.callLater(revealFocus)
         C.ScrollBar.vertical:C.ScrollBar {}
         // Leave OK inert while waiting. A D-pad can still reach Back.
         KeyNavigation.up:television && view.activeFocus ? closeButton : null
@@ -1222,13 +1221,17 @@ C.Popup {
                             onFocusChanged:if (!focus) showStart=false
                             padding:0; quiet:true; font.pixelSize:15
                             readonly property bool checking:television && panel.status==="checking"
-                            readonly property bool checkingMedia:checking && !panel.games
+                            // Show the app and Back shortcut while checking installation.
+                            // A game library scan uses the same status but keeps its list.
+                            readonly property bool showingClientCheck:view.activeFocus && checking &&
+                                (!panel.games || !!panel.checkSource)
+                            onShowingClientCheckChanged:if (showingClientCheck) Qt.callLater(view.revealFocus)
                             readonly property bool returnToTitle:panel.status==="returned" && panel.fromTitle && panel.listing
                             readonly property bool actionNotice:television && (panel.approved || panel.retry || panel.status==="changed")
                             readonly property bool separate:(actionNotice || clientInstructions.separate) &&
                                 height+copy.spacing+action.height>panel.viewportLimit
                             text:panel.store ? panel.helper :
-                                (activeFocus && checking) || (view.activeFocus && checkingMedia) ?
+                                (activeFocus && checking) || showingClientCheck ?
                                 "Checking "+panel.labels[panel.client]+"… Press Up for Back." :
                                 activeFocus && tvGames.needsChoice ? "The selected game is no longer listed. Press Down to choose another." :
                                 activeFocus && panel.status==="returned" ? panel.labels[panel.client]+

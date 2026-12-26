@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Short TV screens.** The [client panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) keeps the app name and the direction to Back in view while checking Steam, Heroic and RetroArch. Up goes to Back. OK cannot submit an action while the result is pending.
+
 **December 25 · Interrupted installer backup.** If Files becomes busy or unavailable while **Back up installers** has focus, move the remote to the read-only status row. This keeps navigation available. Restoring access cannot turn the next OK into a backup without a new selection. See the [Heroic remote checks](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 25 · Recheck before installation.** If Home loses the catalog or the catalog becomes busy during review, the [TV panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) dismisses the review and discards the pending authorization check. Reconnecting requires another review starting on Cancel. The owner still checks the actual installation.

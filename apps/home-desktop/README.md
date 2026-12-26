@@ -54,6 +54,16 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 ### Call from TV
 
+#### Two TVs on the same network
+
+On both TVs, choose **Apps → Visit family → On this network → Open TV calls**. This works even with saved TV connections turned off. You can also choose **On this network** after checking the connection. You don't need an introduction service, setup files or a phone.
+
+1. Choose **Host a visit** on one TV. On the other choose **Join a visit** and enter the seven digits within five minutes.
+2. Compare the next eight digits on both TVs. If they match, confirm on each screen. If they differ, cancel.
+3. Choose audio or video. Each person approves their own microphone and camera. Use **End call** to return.
+
+If the short code doesn't work across your network, try **Network details** and **Use address instead**. For TVs in different homes, follow the pairing steps below.
+
 #### Pair with the remote
 
 If the TVs lost power during a call, open the saved person or group and call again. Everyone needs to choose **Answer** again. If Home went to sleep for over a minute while starting a call, press **Call** again when you're ready.
@@ -65,8 +75,6 @@ If you call each other at the same time, the first call stays open. On the other
 If a saved call takes a moment to start, leave the call screen open. Home checks once whether the person or group is already ringing. Press **Back** to cancel.
 
 Give each household a different local name so you know who is calling. If a name is already taken, choose a numbered suggestion or type another name. You can keep the invitation open while correcting it.
-
-If both TVs lose power during a call, open the saved contact and choose **Call** again. Home clears the interrupted call. The other TV must answer the new invitation. You can still cancel before the call goes out.
 
 This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv-introductions) running. The operator sets it up once. Nobody at home needs a server address, a USB file or a keyboard. You still need a private way to share a short code and check that you are talking to the right person.
 
@@ -90,7 +98,7 @@ Choose a saved TV → **Edit name or portrait** → **Save changes** to update i
 
 To pause incoming calls from just one household, select the saved TV and choose **Silence calls from this TV**. You can still call them. Choose **Allow calls from this TV** to resume. If you stopped all incoming calls in **Call settings**, that setting still applies. These choices stay on this TV after restart.
 
-Incoming calls work while Home runs and can show the invitation. **Stop incoming calls** silences them. **Turn off TV connections** hides saved TVs and stops checking. **Forget TV** removes one relationship on this TV. Anyone using a shared TV with connections enabled can call its saved contacts. Pairing grants no access to files or appliances.
+Incoming calls work while Home runs and can show the invitation. **Stop incoming calls** silences them. **Turn off TV connections** hides saved TVs and stops checking. **Forget TV** removes one relationship on this TV, even offline. If a call was interrupted, Home also tries once to close the old room. If the service is unreachable, its temporary passes expire there. Anyone using a shared TV with connections enabled can call its saved contacts. Pairing grants no access to files or appliances.
 
 #### Advanced setup
 
@@ -102,7 +110,7 @@ On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each T
 
 If your TV also has a [three-TV setup](#meet-on-three-tvs), Home starts on **Private call**. Stay here for a visit with one other TV. **Switch to three TVs** changes who you can call or wait for. You can switch back before you start. If you are already waiting, choose **Stop waiting** first. Anyone near either screen can still see and hear a private call.
 
-1. On both TVs open **Apps → Visit family → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
+1. On both TVs open **Apps → Visit family → Advanced → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
 2. For two different homes, use **Another home** instead. If you see **Set up another home**, open it for [owner setup from USB](../../os/poc/visit/README.md#set-up-a-tv-from-usb) first. Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
 3. Check both screens before you continue.
    - **Paired TV verified** means the other TV has the matching [owner-installed setup file](../../os/poc/visit/README.md#pair-two-tvs). Anyone there can answer. If you expect this visit, choose **Continue visit** on both TVs. No phone call is needed.

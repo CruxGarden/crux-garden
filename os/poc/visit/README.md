@@ -2,6 +2,8 @@
 
 ## Installed device
 
+For [two TVs on the same network](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network), choose **Visit family → On this network → Open TV calls**. The Host and Join path needs no operator or setup files. Leave introductions disabled for this test.
+
 ### TV introductions
 
 Use the [remote walkthrough](../../../apps/home-desktop/README.md#pair-with-the-remote) for two saved TVs or [a saved or temporary group](../../../apps/home-desktop/README.md#meet-on-three-tvs) for three. The following steps are for a service operator. No public endpoint is provisioned by this checkout. The command-line server requires an approved list of network addresses. Anyone sharing one of those public addresses can request an invitation. Use this only for a small, supervised trial.

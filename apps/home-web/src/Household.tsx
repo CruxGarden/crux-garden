@@ -526,7 +526,12 @@ export function Household({ token }: { token: string }) {
         // row alone cannot authorize retrying an unselected light.
         if (!validSnapshot(result)) throw new Error('Invalid device list');
         const confirmation = receipt(data, result, lights ?? undefined);
-        if (deviceChange && (!result.connected || !confirmation))
+        // The owner advances the revision on every completed write.
+        // A cached observation cannot confirm a new command.
+        if (
+          deviceChange &&
+          (!lights || !result.connected || result.revision <= lights.revision || !confirmation)
+        )
           throw new Error('Invalid device result');
         setLights(result);
         notify(confirmation);

@@ -1487,20 +1487,24 @@ Item {
             compare(session.launches,0)
             compare(session.resumptions,0)
         }
-        function test_tvShortMediaCheck_data() {
+        function test_tvShortClientCheck_data() {
             return [{tag:"Films on entry",area:"films",initial:true},
                     {tag:"Music recheck",area:"music"},
-                    {tag:"Films owner guide",area:"films",guide:true}]
+                    {tag:"Films owner guide",area:"films",guide:true},
+                    {tag:"Steam retry",area:"games",id:"steam"},
+                    {tag:"Heroic guide",area:"games",id:"heroic",guide:true},
+                    {tag:"RetroArch Back",area:"games",id:"retroarch",back:true}]
         }
-        function test_tvShortMediaCheck(data) {
+        function test_tvShortClientCheck(data) {
             const session=root.appHandoff,window=root.Window.window
             const w=window.width,h=window.height
             try {
                 window.width=224
                 window.height=160
-                session.held="jellyfin"
+                session.held=data.id || "jellyfin"
                 session.offer={valid:true,pending:true,missing:!data.initial}
                 tv(data.area)
+                if (panel.games) { panel.choose(panel.choices.indexOf(data.id)); keyClick(Qt.Key_Right) }
                 if (!data.initial) {
                     if (data.guide) {
                         keyClick(Qt.Key_Down)
@@ -1515,16 +1519,20 @@ Item {
                 }
                 compare(session.status,"checking")
                 fullyVisible("companionStatus")
-                verify(control("companionStatus").text.includes("Jellyfin"))
-                keyClick(Qt.Key_Up)
-                focused("companionBack")
-                keyClick(Qt.Key_Down)
-                fullyVisible("companionStatus")
-                verify(control("companionStatus").text.includes("Press Up"))
+                const message=control("companionStatus")
+                verify(message.text.includes(panel.labels[session.held]) && message.text.includes("Press Up"))
+                if (!panel.games) {
+                    keyClick(Qt.Key_Up)
+                    focused("companionBack")
+                    keyClick(Qt.Key_Down)
+                    fullyVisible("companionStatus")
+                    verify(message.text.includes("Press Up"))
+                }
                 keyClick(Qt.Key_Select)
                 verify(panel.opened && !panel.reviewingInstall)
+                if (data.back) keyClick(Qt.Key_Up)
                 session.status=data.guide ? "missing" : "approved"
-                focused(data.guide ? "companionCheckApproval" : "companionOpen")
+                focused(data.back ? "companionBack" : data.guide ? "companionCheckApproval" : "companionOpen")
                 compare(session.launches,0)
                 compare(session.installs,0)
                 verify(!panel.reviewingInstall)

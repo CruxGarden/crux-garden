@@ -40,10 +40,11 @@ public:
         if (!ownerReady || reclaimed) return;
         reclaimed=reclaim();
         if (reclaimed) retry.stop();
-        // A Fedora helper may still be consuming the previous generation.
-        // Back off from 100 ms to one second, including on a silent launch.
-        else if (!retry.isActive() && retries<10) {
-            ++retries;
+        // A suspended helper may hold the previous plan past the initial
+        // backoff. Silent launches have no Calendar callback, so keep
+        // checking once a second until takeover or loss of the owner.
+        else if (!retry.isActive()) {
+            retries=qMin(retries+1,10);
             retry.start(100*retries);
         }
     }

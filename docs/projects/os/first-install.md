@@ -78,7 +78,7 @@ Include the PC model, CPU, GPU, RAM, disk size, firmware and Secure Boot state, 
 
 ## Optional TV calls
 
-Open **Apps → Visit family**. On the same network, [call the other TV](../../../apps/home-desktop/README.md#call-from-tv) with the remotes.
+For two TVs on the same network, open **Apps → Visit family → On this network → Open TV calls**. Choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits, then compare the eight digits on both screens before confirming. [Local calls](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network) need no server setup.
 
 For calls between homes on a supported preview build, use **Connect TVs** if your operator has enabled [TV introductions](../../../os/poc/visit/README.md#tv-introductions) for each network. [Pair two TVs](../../../apps/home-desktop/README.md#pair-with-the-remote) or [meet on three TVs](../../../apps/home-desktop/README.md#meet-on-three-tvs) using the remotes. Compare the digits privately. A relay needs separate approval.
 

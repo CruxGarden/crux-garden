@@ -289,6 +289,52 @@ Item {
             focusMenu("Garden"+key)
             keyClick(Qt.Key_Select)
         }
+        function test_localVisitWithoutPairing_data() {
+            return [{tag:"disconnected",enabled:false},{tag:"failed check",enabled:true}]
+        }
+        function test_localVisitWithoutPairing(row) {
+            saved({enabled:row.enabled,contacts:[],available:false})
+            show()
+            if (row.enabled) {
+                pick("Pair")
+                pick("Check")
+                saved({contacts:[],available:false,online:false,serviceCheck:"offline"})
+            }
+            const actions=row.enabled ? [{action:"check"}] : []
+            pick("Local")
+            verify(item("Status").Accessible.name.includes("seven digits"))
+            compare(service.launches,0)
+            keyClick(Qt.Key_Back)
+            verify(!!item(row.enabled ? "GardenCheck" : "GardenPair"))
+            pick("Local")
+            // An old setup for three TVs must never change the audience.
+            service.hasTrio=true
+            service.chooseTrio(true)
+            pick("OpenLocal")
+            compare(service.launches,1)
+            verify(!service.launchedTrio)
+            verify(!item("GardenOpenLocal"))
+            service.finishCall(true)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            compare(service.launches,1)
+            compare(service.actions,actions)
+            keyClick(Qt.Key_Back)
+            verify(!!item(row.enabled ? "GardenCheck" : "GardenPair"))
+        }
+        function test_localVisitPermissionLost() {
+            saved({enabled:false,contacts:[]})
+            show()
+            pick("Local")
+            service.canCall=false
+            pick("OpenLocal")
+            compare(service.launches,0)
+            verify(item("Status").Accessible.name.includes("installation"))
+            compare(service.actions,[])
+            keyClick(Qt.Key_Back)
+            focused("Status")
+            verify(!!item("GardenPair"))
+        }
         function test_gardenPair() {
             saved({enabled:false})
             show()
