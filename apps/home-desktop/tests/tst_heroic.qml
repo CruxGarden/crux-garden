@@ -1825,6 +1825,61 @@ Item {
                 fullyVisible("companionResume")
             } finally { window.width=w; window.height=h }
         }
+        function test_tvIdentifyPlayer_data() {
+            const cases=[]
+            for (const client of test_tvInstall_data())
+                cases.push({tag:client.tag+" with Guide",client},
+                           {tag:client.tag+" without Guide",client,warning:true},
+                           {tag:client.tag+" loses Guide",client,warning:true,lost:true},
+                           {tag:client.tag+" loses Guide under a dialog",client,warning:true,lost:true,covered:true})
+            return cases
+        }
+        function test_tvIdentifyPlayer(data) {
+            const window=root.Window.window,session=root.appHandoff
+            const w=window.width,h=window.height
+            try {
+                window.width=202
+                window.height=160
+                tryCompare(panel.parent,"width",202)
+                tryCompare(panel.parent,"height",160)
+                session.runningClient=data.client.id
+                const warning="Guide is unavailable. Quit the app to return to Home."
+                session.guideAvailable=!data.warning || !!data.lost
+                if (data.warning && !data.lost) session.resumeProblem=warning
+                session.canResume=!data.warning
+                // Browse a different shelf while a game or movie is still open.
+                tv(data.client.area==="games" ? "music" : "games")
+                if (data.lost) {
+                    keyClick(Qt.Key_Up)
+                    focused("companionBack")
+                    keyClick(Qt.Key_Down)
+                    focused("companionRunningStatus")
+                    const loseGuide=()=>{
+                        session.guideAvailable=false
+                        session.resumeProblem=warning
+                    }
+                    if (data.covered) replyUnderDialog(loseGuide)
+                    else loseGuide()
+                }
+                const name=data.warning ? "resumeProblem" : "companionResume"
+                focused(name)
+                fullyVisible(name)
+                const target=control(name)
+                if (data.warning) {
+                    verify(target.text.includes(data.client.tag) && target.text.includes(warning),target.text)
+                    keyClick(Qt.Key_Select)
+                    compare(session.resumptions,0)
+                } else {
+                    compare(target.text,"Resume "+data.client.tag)
+                    verify(!target.contentItem.truncated && target.contentItem.contentWidth<=target.contentItem.width+1,
+                        "Show the whole app name on the focused Resume button")
+                    keyClick(Qt.Key_Select)
+                    compare(session.resumptions,1)
+                }
+                compare(session.launches,0)
+                compare(session.runningClient,data.client.id)
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvShortResume() {
             const window=root.Window.window,session=root.appHandoff
             const w=window.width,h=window.height

@@ -820,6 +820,86 @@ Item {
         function incoming(nonce="once") {
             garden("incoming",{contactId:family.id,inviteId:nonce})
         }
+        function test_oneCallFallback() {
+            saved()
+            show()
+            pick("Saved0")
+            pick("Fallback")
+            verify(item("Status").Accessible.name.includes("connect.crux.garden"))
+            compare(service.actions.length,0)
+            keyClick(Qt.Key_Back)
+            verify(!!item("GardenCall"))
+            pick("Fallback")
+            pick("CallFallback")
+            compare(service.actions,[{action:"call-fallback",id:family.id}])
+        }
+        function test_compactPairRoute_data() {return [{tag:"caller",host:true},{tag:"guest",host:false}]}
+        function test_compactPairRoute(data) {
+            const window=root.Window.window,w=window.width,h=window.height
+            try {
+                window.width=256; window.height=174
+                saved()
+                if (data.host) {
+                    show()
+                    pick("Saved0")
+                    pick("Fallback")
+                    focused("Status")
+                    keyClick(Qt.Key_Select)
+                    compare(service.actions.length,0)
+                    pick("CallFallback")
+                    compare(service.actions,[{action:"call-fallback",id:family.id}])
+                } else {
+                    garden("incoming",{contactId:family.id,inviteId:"new",relayOffered:true})
+                    panel.allowPrompt=true
+                    tryCompare(panel,"opened",true)
+                    focused("GardenDecline")
+                    focusMenu("GardenAnswer")
+                    focusMenu("GardenAnswerFallback")
+                    panel.handle({key:Qt.Key_Select,isAutoRepeat:true})
+                    compare(service.actions.length,0)
+                    keyClick(Qt.Key_Back)
+                    compare(service.actions,[{action:"decline",id:family.id,inviteId:"new"}])
+                }
+            } finally {
+                window.width=w; window.height=h
+            }
+        }
+        function test_oneCallDirect_data() {return [{tag:"host",host:true},{tag:"guest",host:false}]}
+        function test_oneCallDirect(data) {
+            saved({relay:true})
+            if (data.host) {
+                show()
+                pick("Saved0")
+                verify(!item("GardenFallback"))
+                pick("CallDirect")
+                compare(service.actions,[{action:"call-direct",id:family.id}])
+            } else {
+                garden("incoming",{contactId:family.id,inviteId:"now",relayOffered:true})
+                panel.allowPrompt=true
+                tryCompare(panel,"opened",true)
+                focused("GardenDecline")
+                pick("AnswerDirect")
+                compare(service.actions,[{action:"answer-direct",id:family.id,inviteId:"now"}])
+            }
+        }
+        function test_oneCallAnswer_data() {
+            return [{tag:"one time",offer:true,allow:true},{tag:"direct answer",offer:true,allow:false},
+                    {tag:"direct request",offer:false,allow:false},{tag:"both saved",offer:true,allow:false,saved:true}]
+        }
+        function test_oneCallAnswer(data) {
+            saved({relay:!!data.saved})
+            garden("incoming",{contactId:family.id,inviteId:"only",relayOffered:data.offer})
+            panel.allowPrompt=true
+            tryCompare(panel,"opened",true)
+            focused("GardenDecline")
+            compare(!!item("GardenAnswerFallback"),data.offer && !data.saved)
+            if (data.offer && !data.saved) {
+                verify(item("Status").Accessible.name.includes("connect.crux.garden"))
+                compare(item("GardenAnswer").text,"Answer direct")
+            }
+            pick(data.allow?"AnswerFallback":"Answer")
+            compare(service.actions,[{action:data.allow?"answer-fallback":"answer",id:family.id,inviteId:"only"}])
+        }
         function test_gardenRing() {
             saved()
             incoming()

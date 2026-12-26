@@ -224,7 +224,9 @@ function connect(
           : tryingRelay
             ? 'Couldn’t connect directly or through the relay. Check both TVs are online, then return Home to call again.'
             : directVerified
-              ? 'Couldn’t connect directly. No relay was used. Both homes can choose Allow relay in Call settings before trying again.'
+              ? meeting.host
+                ? 'Couldn’t connect directly. No relay was used. Return Home and choose Try a relay on the saved TV, or Check connection in Call settings.'
+                : 'Couldn’t connect directly. No relay was used. If the caller tries a relay, you can allow it just for that call.'
               : 'Couldn’t connect to the saved TV. Check both TVs are online, then return Home to call again.',
       });
     }

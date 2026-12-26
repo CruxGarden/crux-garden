@@ -15,6 +15,9 @@ static void exercise() {
         auto *window = QGuiApplication::focusWindow();
         if (!window)
             return;
+        auto *page = window->findChild<QObject *>("visitWebPage");
+        if (!page || !page->property("audioMuted").toBool())
+            qFatal("Simulated call output must stay muted");
         auto *review = window->findChild<QObject *>("review");
         if (review && review->property("visible").toBool()) {
             if (key == 'y' || key == 'n') {

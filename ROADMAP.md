@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [One call at a time](apps/home-desktop/README.md#pair-with-the-remote).** Two saved TVs can each approve relay fallback for one call or insist on a direct call without changing defaults. Also improved interrupted backup checks, reminder retries after clock changes and return to games on smaller TVs. Physical and separate-network testing remains open.
+
 **December 25 · [TV call recovery](docs/adr/0114-garden-visits.md).** A saved ring can survive a dropped reply. The two remaining TVs in a direct call can verify a loss even when one notices much later. Both choose their devices again. Also tested competing file saves, delayed alert replies and Home from the Jellyfin panel. These are branch tests. Independent internet connections and physical remotes remain open.
 
 **December 25 · [Choose a new organizer](apps/home-desktop/README.md#call-the-group).** When a direct group visit drops, three or more guests can agree on a new host from their saved contacts. Tested four isolated Homes, closed the first organizer during a call and got the other three talking again with new approvals. See [MVP progress](#december-25-mvp-progress-report) for file handoff, lighting and TV fixes. This is a new visit in the personal browser. No automatic room transfer or public release.
@@ -1283,7 +1285,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** [Visit family](apps/home-desktop/README.md#meet-on-three-tvs) checks a missing ring receipt once. Back can stop that invitation even if the receipt arrives late. Direct three-TV loss checks now allow for different connection timeouts. The personal browser checks for competing edits during direct saves. A delayed reminder cannot reuse another client’s chime. Home leaves a Jellyfin setup panel without approving an installation.
+**Latest fixes.** For two saved TVs the remote now offers one-call relay approval on each side. The call still tries direct first. Simulated calls run silently. External backup rechecks stored parts before adding a recovery date. A startup retry after a clock change avoids repeating old reminder sounds. Guide keeps the running app visible when switching back fails.
+
+**Earlier fixes.** [Visit family](apps/home-desktop/README.md#meet-on-three-tvs) checks a missing ring receipt once. Back can stop that invitation even if the receipt arrives late. Direct three-TV loss checks now allow for different connection timeouts. The personal browser checks for competing edits during direct saves. A delayed reminder cannot reuse another client’s chime. Home leaves a Jellyfin setup panel without approving an installation.
 
 **Earlier fixes.** Three guests can [review a new group](apps/home-web/src/GuestRecovery.tsx) after losing their organizer. Stopping a private file connection keeps a completed download available. The Evening scene checks each lamp again before acting. During Steam or Heroic repair the remote can return Home without losing the selected game.
 
@@ -2026,6 +2030,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · Private TV calls.** [Try a relay](docs/adr/0114-garden-visits.md) can request a single fallback without changing either TV’s preferences. The recipient can answer direct, agree to fallback or decline. Both households control media separately. Verified the owner exchange with isolated credentials. The introduction service must already be configured. A real cross-household trial and production availability are still open.
 
 **December 25 · [Delayed replies on TV](tools/home-runtime/tv-gardens.test.cjs).** Restarted isolated saved profiles before dropping a call reply. Confirmed one invitation for a saved pair and a saved group. The [three-TV checks](tools/home-runtime/peer-tv-group.test.cjs) cover staggered interruptions, a lost host and a contradictory recovery. A shared relay still ends on loss. Next verify the installed operator and two independent networks, including loss while approval is on screen. Keep fresh media consent and the chosen route.
 

@@ -1488,6 +1488,53 @@ test('reopening after a quit alert cannot export that same timer after a clock r
   );
 });
 
+test('a failed startup save cannot rearm a closed-app reminder after clock correction', async (t) => {
+  const at = Date.UTC(2026, 11, 24, 9);
+  let clock = at - 60000;
+  const agenda = require('./agenda.cjs');
+  const { createAgenda } = agenda;
+  t.mock.method(agenda, 'createAgenda', (config) =>
+    createAgenda({ ...config, now: () => clock }),
+  );
+  const { native, web, restart, quit } = await fixture(t);
+  for (const offset of [0, 1000, 2000, 3000])
+    await native('agenda', { op: 'add', kind: 'reminder', title: 'Private', at: at + offset });
+  const slots = (...offsets) => offsets.map((s) => at / 1000 + s);
+  assert.deepEqual(await quit(true, clock), slots(0, 1, 2, 3));
+  await restart();
+
+  // The OS still owns the first two slots while saving the first due
+  // receipt stalls, then fails. The user corrects the clock before Retry.
+  const prototype = require(runtime).LocalGraphRuntime.prototype;
+  const save = prototype.putSetting;
+  let failing = true;
+  t.mock.method(prototype, 'putSetting', async function (key, value) {
+    if (failing && key.startsWith('home:agenda:1:')) {
+      clock = at + 1000;
+      throw Error('Interrupted save');
+    }
+    return save.call(this, key, value);
+  });
+  clock = at;
+  assert.ok((await native('agenda', { op: 'tick' })).error);
+  failing = false;
+  clock = at - 500;
+  const retry = await native('agenda', list);
+  assert.deepEqual(retry.due, []);
+  assert.deepEqual(retry.history, []);
+  clock = at + 2000;
+  const { due } = await web('agenda', list);
+  assert.equal(due.length, 3);
+  const claim = ({ id, at }) => native('agenda', { op: 'chime', deadlines: [{ id, at }] });
+  // Leave the second old instant unclaimed to check the next quit plan.
+  const old = await claim(due[0]);
+  const fresh = await claim(due[2]);
+  const plan = await quit(true, at - 500);
+  assert.deepEqual({ old, fresh, plan }, {
+    old: { play: false }, fresh: { play: true }, plan: slots(3),
+  });
+});
+
 test('a slow startup read leaves crossed alerts with the OS but keeps later reminders audible', async (t) => {
   const at = Date.UTC(2026, 11, 24, 9);
   let clock = at - 60000;

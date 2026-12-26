@@ -199,6 +199,19 @@ async function driveStore(directory) {
     const info = file && stat(file);
     check(info && regular(info, chunk + 28) > 28, corrupt);
   }
+  function existingObject(id, versions) {
+    const file = object(id, false);
+    const info = file && stat(file);
+    check(info, corrupt);
+    if (versions) {
+      regular(info, chunk + 28);
+      // Keep only an ordered digest, even for a drive with millions of
+      // chunks. Access time can change during our own verification reads.
+      const fields = [id, info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs];
+      versions.update(fields.join(':') + '\n');
+    }
+    return file;
+  }
   function record(file, id) {
     const createdAt = read(file, 64).toString('utf8');
     check(
@@ -221,10 +234,12 @@ async function driveStore(directory) {
       check(Buffer.isBuffer(bytes) && bytes.length <= maxObject, corrupt);
       publish(object(id, true), bytes);
     },
-    async get(id) {
-      const file = object(id, false);
-      check(file && stat(file), corrupt);
+    async get(id, versions) {
+      const file = existingObject(id, versions);
       return read(file, id === saltName ? headerSize : maxObject);
+    },
+    checkChunk(id, versions) {
+      existingObject(id, versions);
     },
     async commit(id) {
       checkManifest(id);
@@ -280,7 +295,7 @@ async function missing(store, ids) {
   check(Array.isArray(answer) && answer.every((id) => wanted.has(id)), corrupt);
   return new Set(answer);
 }
-async function vault(store, passphrase, initialize) {
+async function vault(store, passphrase, initialize, driveVersions) {
   check(
     typeof passphrase === 'string' &&
       passphrase.trim() &&
@@ -331,7 +346,9 @@ async function vault(store, passphrase, initialize) {
     return Buffer.concat([nonce, body, cipher.final(), cipher.getAuthTag()]);
   }
   async function fetch(kind, id) {
-    const encrypted = await store.get(identifier(id));
+    const encrypted = driveVersions && kind === 'chunk'
+      ? await store.get(identifier(id), driveVersions)
+      : await store.get(identifier(id));
     check(
       Buffer.isBuffer(encrypted) &&
         encrypted.length >= 28 &&
@@ -409,7 +426,8 @@ async function backup({
   let keys;
   try {
     const { version, loose, checkClosed } = snapshot(source, objects, tmp);
-    keys = await vault(store, passphrase, true);
+    const versions = driveRoots.has(store) ? createHash('sha256') : undefined;
+    keys = await vault(store, passphrase, true, versions);
     const totals = { files: 1, bytes: 1, uploadedBytes: 0, reusedBytes: 0 };
     const pages = [];
     let rows = [],
@@ -480,15 +498,29 @@ async function backup({
     });
     await yieldToOwner();
     progress?.(progressOf(totals));
-    // Early inventory pages may have been written hours ago. Authenticate
-    // the drive's index again before publishing a date, one page at a time.
-    if (driveRoots.has(store)) {
-      for (const [index, page] of pages.entries()) {
-        if (index && index % 16 === 0) {
-          await yieldToOwner();
-          progress?.(progressOf(totals));
+    // Early chunks can disappear or change during a long copy. Recheck
+    // their versions in authenticated inventory order, without a second
+    // full media read or an in-memory copy of the entire inventory.
+    if (versions) {
+      const current = createHash('sha256');
+      let checked = 0;
+      for (const page of pages) {
+        const data = await keys.fetch('page', page);
+        const entries = JSON.parse(data.toString('utf8'));
+        for (const [, , , part] of entries) {
+          store.checkChunk(part, current);
+          if (++checked % 128 === 0) {
+            await yieldToOwner();
+            progress?.(progressOf(totals));
+          }
         }
-        await keys.fetch('page', page);
+      }
+      check(current.digest('hex') === versions.digest('hex'), corrupt);
+      // Even a short final batch can block on a removable drive. Process a
+      // queued Stop before the last manifest and recovery-header checks.
+      if (checked % 128) {
+        await yieldToOwner();
+        progress?.(progressOf(totals));
       }
       await keys.fetch('snapshot', id);
     }

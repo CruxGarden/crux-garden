@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · Keep overnight checks silent.** Leave host volume settings alone. Use silent fixtures without desktop notifications. Simulated TV calls now mute both Chromium output and the page. Check the new [single-call permission](apps/home-desktop/README.md#pair-with-the-remote) with the isolated pair driver. The operator service and two real networks still need verification.
+
 **December 25 · [Recover a ring or an uneven outage](docs/adr/0114-garden-visits.md).** A 4 GiB transfer resumed after a deliberate disconnect past 2 GiB. Tested saved calls after a lost reply and three direct TVs detecting an outage at different times. [Home](#home) has the file save, TV panel, reminder and CI checks. Check both OS architectures and desktop source before a hardware trial. The previous desktop source job timed out while checking a second host. No release or real household connections.
 
 **December 25 · [Regroup after a direct outage](docs/adr/0114-garden-visits.md).** Four isolated Homes tested a lost organizer and a new chat and video call for three guests. The personal browser starts a fresh visit with unanimous review. A seamless handoff and shared relay recovery remain open. See [Home](#home) for the TV checks, lamps, local file saves and build caveats. No release or real household connections.
@@ -2140,6 +2142,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 25 · TV relay consent, return to games, reminders and backups.** Keep test sound off. The [probe](os/poc/visit/README.md#check-two-tvs) mutes its fake microphone output and verifies page mute. For two saved TVs, the native launcher fixes permission for one attempt. A fresh signed invitation and a separate answer are required on redial. Controller tests cover Back and small screens. Guide now keeps the running player identifiable and reachable after a failed shortcut. Startup reminder retries keep the highest observed cutoff through a clock rollback. External backup checks chunk metadata again before publishing, including same-size replacements. Changes after that check still require restore verification.
+
+The device source kit passed 895 checks and npm verification passed all four targets. All 12 simulated pair and group scenarios passed with playback muted, including blocked paths and wrong-key rejection. Isolated checks passed for 57 installed owner and backup cases, 56 TV owner and operator cases, the native launch check and 5 published Parity household checks. Basic and Fusion passed 146 visit and 441 companion checks each. Separate tests covered 69 agenda and household cases and a 1,025-object external restore. Verify physical remotes, game switching, real reminder delivery, drive removal, separate household networks and speaker output with permission. No live service, media, release or deployment used. Check both OS architectures and desktop packaging on this branch before release.
 
 **December 25 · [TV visits](apps/home-desktop/README.md#meet-on-three-tvs).** The caller asks for the original ring receipt once after a missing reply. Back before or during lookup withdraws that exact invitation when recovered. The [operator](tools/home-runtime/tv-connect-server.cjs) needs the matching read-only lookup. Two direct TVs that lose a third at different times can spend up to 45 seconds reconciling local observations before each person chooses devices again. Losing only one link cannot evict a participant. Shared relay calls end on loss. Check across real routers and physical TVs next.
 

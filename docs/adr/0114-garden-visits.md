@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · Relay permission for a single private call.** Allow each TV to override its saved setting for the current attempt. Keep the caller’s signed offer separate from the receiving household’s decision. Bind the actions to the selected contact and incoming invitation respectively. The native launcher captures the local decision before the async response. A direct-only choice on either side rules out relay use. Start on Decline and require separate mic and camera choices. Group invitations retain their own rules. See [remote steps](../../apps/home-desktop/README.md#pair-with-the-remote) and [two-owner checks](../../tools/home-runtime/tv-installed.test.cjs).
+
+Synthetic WebEngine calls mute the test browser and its page to keep generated tones off speakers. The native key driver checks the mute. Production calls retain normal speaker output.
+
 **December 25 · Interrupted calls on TV.** When a saved person or group starts ringing but the reply disappears, the [caller](../../apps/home-desktop/garden-view/tv-gardens.cjs) can make one read-only `find-ring` request. The [operator](../../tools/home-runtime/tv-connect-server.cjs) requires the original caller ticket and exact invitation nonce. Only a matching live call returns its id. This cannot ring again, grant a pass, answer a call or extend its lifetime. A denial still ends the attempt. Back during ringing or lookup ends the original call if its id arrives late.
 
 The [three-TV call](../../apps/home-web/src/TvGroup.tsx) stops capture when a connection fails. A closed link on one TV can precede the other TV’s local connection timeout. Allow one extension from 15 to 45 seconds for a lost participant with independent local evidence, or from 30 to 45 seconds for a paused direct call with one interrupted, silent link. A remote claim alone cannot extend the wait. Both remaining TVs must independently agree on the loss over their healthy link. A contradictory recovery or missing proof ends the attempt. Shared relay access ends on a loss. Each remaining person chooses devices again and starts muted.

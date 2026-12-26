@@ -357,6 +357,7 @@ function createAgenda({ db, profile, now = Date.now }) {
   const played = new Set();
   let expired = new Set();
   let dueOnOpen;
+  let openingThrough = -1;
   async function execute(
     input,
     { allowed = () => true, onCommit, closing = false },
@@ -381,9 +382,24 @@ function createAgenda({ db, profile, now = Date.now }) {
       );
       return proposal;
     }
-    const started = now();
+    // The old OS plan remains active through failed startup attempts.
+    // Keep the latest instant observed even when a read or save rejects
+    // and the clock moves back before the next try. Never use that old
+    // clock to advance the schedule or time a new request.
+    function sampleClock() {
+      const current = now();
+      if (!dueOnOpen && !closing && time(current))
+        openingThrough = Math.max(openingThrough, current);
+      return current;
+    }
+    const started = sampleClock();
     check(time(started), 'Invalid clock.');
-    const row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
+    let row, observed;
+    try {
+      row = await db.get('SELECT value FROM settings WHERE key=?', [key]);
+    } finally {
+      observed = sampleClock();
+    }
     // Revocation runs independently while the storage owner is busy.
     // No asynchronous work between this check and submitting the write.
     check(allowed(), 'Calendar access ended.');
@@ -406,7 +422,6 @@ function createAgenda({ db, profile, now = Date.now }) {
     // another write can see a corrected clock. Advance only polls so
     // timers and relative snoozes start at the original request.
     const poll = ['list', 'tick', 'dueCount'].includes(input.op);
-    const observed = now();
     check(time(observed), 'Invalid clock.');
     const readThrough = Math.max(started, observed);
     const stamp = poll ? readThrough : started;
@@ -418,7 +433,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       : state.items
           .filter((item) => item.kind === 'reminder')
           .map(({ id, at, due }) => ({ id, at, due }));
-    function observeDeliveries(current = now()) {
+    function observeDeliveries(current) {
       const through = Math.max(readThrough, current);
       check(time(through), 'Invalid clock.');
       // A clock correction during storage or between clients must not
@@ -434,8 +449,8 @@ function createAgenda({ db, profile, now = Date.now }) {
       if (!opening) return;
       dueOnOpen = new Set();
       for (const { id, at, due } of opening) {
-        // A shutdown-only read still recovers deadlines crossed in the drain.
-        if (!due && (closing || at > through)) continue;
+        // A shutdown-only read does not extend the old plan into the drain.
+        if (!due && at > openingThrough) continue;
         dueOnOpen.add(id);
         played.add(at);
       }
@@ -453,7 +468,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       );
       // Never advance a schedule to satisfy a sound request. Only an
       // already committed delivery still due on this owner qualifies.
-      const current = now();
+      const current = sampleClock();
       observeDeliveries(current);
       const due = new Map();
       const active = new Set();
@@ -534,10 +549,15 @@ function createAgenda({ db, profile, now = Date.now }) {
         changed = true;
       }
     } else if (!poll) changed = change(state, input, stamp) || changed;
-    if (changed) await db.putSetting(key, JSON.stringify(state));
+    let completed;
+    try {
+      if (changed) await db.putSetting(key, JSON.stringify(state));
+    } finally {
+      completed = sampleClock();
+    }
     // A first read can itself write due receipts and stall across another
     // deadline. A failed write never produced a usable opening snapshot.
-    observeDeliveries();
+    observeDeliveries(completed);
     if (changed) {
       // A snooze or reschedule keeps the ID but starts a new delivery.
       for (const item of state.items) if (!item.due) dueOnOpen.delete(item.id);

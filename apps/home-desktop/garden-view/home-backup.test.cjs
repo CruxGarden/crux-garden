@@ -1377,18 +1377,19 @@ for (const damage of ['a missing inventory page', 'a corrupted root of the same 
       await put(id, bytes);
       written.push(join(objects, id.slice(0, 2), id));
     });
-    let finished = false;
+    let finished = false, damaged = false;
     await assert.rejects(
       backup({
         ...job,
         progress({ files }) {
-          if (files !== original.files) return;
+          if (damaged || files !== original.files) return;
           if (!finished) {
             finished = true;
             return;
           }
-          // The final progress update follows the first readback of both
-          // the inventory page and the root, before the date is published.
+          // Damage once after initial readback. Later cancellation checks
+          // also report the final file count and must not undo the flip.
+          damaged = true;
           assert.ok(written.length >= 2);
           if (damage === 'a missing inventory page') fs.unlinkSync(written.at(-2));
           else {
@@ -1401,6 +1402,7 @@ for (const damage of ['a missing inventory page', 'a corrupted root of the same 
       }),
       /damaged/,
     );
+    assert.ok(damaged);
     assert.deepEqual(await store.list(), {
       snapshots: [{ id: original.id, createdAt: original.createdAt }],
     });
@@ -1409,6 +1411,96 @@ for (const damage of ['a missing inventory page', 'a corrupted root of the same 
     assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
   });
 }
+
+for (const damage of ['removed', 'truncated', 'replaced at the same size']) {
+  test(`drive publication stops if a verified data chunk is ${damage}`, async (t) => {
+    const { directory, drive, root, graph, loose, raw } = fixture(t);
+    const store = await driveStore(drive);
+    const job = { directory, store, passphrase };
+    const original = await backup(job);
+    // Two identical full chunks share one encrypted object. Only this new
+    // snapshot needs it, so the previous recovery date must still work.
+    const chunk = 4 * 1024 * 1024;
+    const media = Buffer.alloc(2 * chunk + 17, 42);
+    const key = digest(media);
+    fs.writeFileSync(join(loose, key), media);
+    const db = new DatabaseSync(graph);
+    try {
+      db.prepare('INSERT INTO artifacts(fingerprint) VALUES(?)').run(key);
+    } finally {
+      db.close();
+    }
+    const put = store.put;
+    let file, changed = false;
+    t.mock.method(store, 'put', async (id, bytes) => {
+      await put(id, bytes);
+      if (bytes.length === chunk + 28)
+        file = join(drive, 'Crux Garden Backups', 'objects', id.slice(0, 2), id);
+    });
+    await assert.rejects(
+      backup({
+        ...job,
+        progress({ files }) {
+          if (changed || files !== original.files + 1) return;
+          assert.ok(file);
+          changed = true;
+          if (damage === 'removed') fs.unlinkSync(file);
+          else if (damage === 'truncated') fs.truncateSync(file, 100);
+          else {
+            fs.renameSync(file, join(root, 'detached'));
+            fs.writeFileSync(file, Buffer.alloc(chunk + 28));
+          }
+        },
+      }),
+      /damaged/,
+    );
+    assert.ok(changed);
+    const reconnected = await driveStore(drive);
+    assert.deepEqual((await reconnected.list()).snapshots.map(s => s.id), [original.id]);
+    const dest = join(root, 'recovered');
+    await restore({ store: reconnected, directory: dest, passphrase, id: original.id });
+    assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+    if (damage === 'removed') {
+      const retry = await backup({ ...job, store: reconnected });
+      assert.ok(retry.reusedBytes > 0);
+      const fresh = join(root, 'latest');
+      await restore({ store: reconnected, directory: fresh, passphrase, id: retry.id });
+      assert.ok(fs.readFileSync(join(fresh, 'objects', key)).equals(media));
+    }
+  });
+}
+
+test('Stop during the last drive data checks prevents publication and permits retry', async (t) => {
+  const { directory, drive, root, raw } = fixture(t);
+  const store = await driveStore(drive);
+  const job = { directory, store, passphrase };
+  const checkChunk = store.checkChunk;
+  let queued = false, stopped = false;
+  t.mock.method(store, 'checkChunk', (id, versions) => {
+    checkChunk(id, versions);
+    if (!queued) {
+      queued = true;
+      // A Stop message cannot reach the worker during synchronous disk I/O.
+      setImmediate(() => { stopped = true; });
+    }
+  });
+  await assert.rejects(
+    backup({
+      ...job,
+      progress() {
+        if (stopped) throw Error('Cancelled');
+      },
+    }),
+    /Cancelled/,
+  );
+  assert.ok(stopped);
+  assert.deepEqual(await store.list(), { snapshots: [] });
+  const retry = await backup(job);
+  assert.ok(retry.reusedBytes > 0);
+  const dest = join(root, 'recovered');
+  await restore({ store, directory: dest, passphrase, id: retry.id });
+  assert.deepEqual(fs.readFileSync(join(dest, 'objects', digest(raw))), raw);
+});
 
 test('a drive cannot publish a snapshot after its manifest is truncated', async (t) => {
   const { drive } = scratch(t);

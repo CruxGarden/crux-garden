@@ -339,6 +339,7 @@ C.Popup {
         } else if (readingResume) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
+            else if (runningStatus.focus && !runningStatus.visible) resumeNotice.forceActiveFocus(Qt.TabFocusReason)
         } else if (!exitFocused && !clientStatus.focus && !clientInstructions.focus &&
                    !(empty.visible && empty.focus)) focusTV()
     }
@@ -1027,6 +1028,8 @@ C.Popup {
                     readonly property bool separate:panel.canResume && !resumeNotice.visible &&
                         height+parent.spacing+resumeButton.height>panel.viewportLimit
                     onActiveFocusChanged:if (activeFocus && panel.canResume) panel.resumeFocus=runningStatus
+                    visible:!header.compact || !resumeNotice.visible
+                    onVisibleChanged:if (!visible && focus && panel.running) panel.followTVState()
                     text:panel.helper; padding:0
                     KeyNavigation.up:closeButton
                     KeyNavigation.down:resumeNotice.visible ? resumeNotice : resumeButton
@@ -1034,7 +1037,10 @@ C.Popup {
                 GuideStep {
                     id:resumeNotice; objectName:"resumeProblem"; visible:!!text
                     quiet:true; padding:0
-                    text:panel.running ? appHandoff.resumeProblem : ""
+                    // A short viewport can leave just this warning visible.
+                    // Name the actual player even when revisiting another shelf.
+                    text:panel.running && appHandoff.resumeProblem ?
+                        (header.compact ? panel.runningName+" · " : "")+appHandoff.resumeProblem : ""
                     onActiveFocusChanged:if (activeFocus && panel.canResume) panel.resumeFocus=resumeNotice
                     onVisibleChanged:if (!visible && focus && panel.running) panel.followTVState()
                     KeyNavigation.up:closeButton
@@ -1044,6 +1050,7 @@ C.Popup {
                     id:resumeButton; objectName:"companionResume"
                     visible:panel.canResume
                     width:parent.width; centered:true; chosen:true
+                    wrapLabel:true
                     text:"Resume "+panel.runningName
                     onActiveFocusChanged:if (activeFocus && !panel.resumeVisit) panel.resumeFocus=resumeButton
                     KeyNavigation.up:runningStatus.separate ? runningStatus :

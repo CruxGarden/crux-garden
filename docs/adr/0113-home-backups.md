@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Recheck external storage before publishing.** After readback, walk the encrypted inventory again and compare the observed chunk identities, sizes and timestamps. Yield every 128 entries and honor Stop. A changed or missing part prevents a new recovery date. Existing dates remain listed. This avoids reading the entire media collection twice. Metadata-preserving corruption and changes after the final check still require restore verification. See [drive tests](../../apps/home-desktop/garden-view/home-backup.test.cjs).
+
 **December 23 · Lost cloud receipt.** A connection reset after an immutable upload or snapshot commit can leave Home uncertain whether the service stored it. The [client](../../apps/home-desktop/garden-view/home-account.cjs) retries the same request up to three times using the original identifier. Keep refresh token rotation outside this retry loop and stop on quota refusal. The [account fixture](../../apps/home-desktop/garden-view/home-account.test.cjs) loses a receipt and returns the original snapshot on retry.
 
 **December 23 · Drive fills during backup.** If writing or flushing a new encrypted object fails, clean up the temporary file only if the path still identifies the file we opened. Check its identity after writing because exFAT can assign a different one on the first write. [Retry tests](../../apps/home-desktop/garden-view/home-backup.test.cjs) verify a replacement survives, no partial snapshot appears and a retry can reuse complete objects and restore the original bytes on a drive without hard links.

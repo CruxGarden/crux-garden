@@ -176,6 +176,7 @@ C.Popup {
         readonly property var caller:contacts.find(person=>person.id===data.contactId)
         readonly property string invitation:data.state==="incoming" && available && caller && !caller.silenced && data.inviteId ?
             JSON.stringify([data.contactId,data.inviteId]) : ""
+        readonly property bool canFallback:!caller?.group && data.relayOffered===true && !data.relay
         readonly property bool incoming:!!reviewing && reviewing===invitation && reviewing!==handled
         readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
             panel.host.active && !panel.calling && !panel.invited && !panel.waiting &&
@@ -268,6 +269,9 @@ C.Popup {
                 "Check the digits with both households. If all three save, either home can ring the group. No call starts now. You can silence or forget the group.",
                 safety && data.contactId ? [cancel,["SaveTrio","All match · save group",null,data.contactId,safety]] : [cancel],
                 safety ? digits(safety) : "")
+            case "fallback":return card("Allow a relay for this call?",
+                "Try "+current+" directly first. If both TVs agree and direct fails, connect.crux.garden may forward the encrypted call. It sees addresses and timing. Your settings stay the same.",
+                [back,["CallFallback","Allow once and call",null,selected]])
             case "groupRelay":return card("Call through a relay?",
                 "For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Both other TVs must agree.",
                 [["RingRelay","Ring both via relay",null,selected],back])
@@ -332,9 +336,10 @@ C.Popup {
                      [quiet ? "AllowTV" : "Silence",quiet ? "Allow group calls" : "Silence group calls",null,selected],["Forget","Forget group"],back])
                 return card(current,incomingHint+(data.relay ? "Relay permitted. " : "Direct call. ")+
                     "Your microphone and camera start off.",
-                    [["Call","Call",contact?.avatar],["Edit","Edit name or portrait"],
+                    [["Call","Call",contact?.avatar]].concat(data.relay ? [["CallDirect","Call direct only",null,selected]] : [["Fallback","Try a relay",null,selected]],[
+                     ["Edit","Edit name or portrait"],
                      [quiet ? "AllowTV" : "Silence",quiet ? "Allow calls from this TV" : "Silence calls from this TV",null,selected],
-                     ["Forget","Forget TV"],back])
+                     ["Forget","Forget TV"],back]))
             }
             case "forget":return contact?.group ? card("Forget "+current+"?",
                 "This TV will stop getting group calls. Private calls stay separate. To rejoin, set up a new group together.",
@@ -372,8 +377,12 @@ C.Popup {
                 data.groupRelay ? "For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Mic and camera stay off." :
                     "Direct group call. Your mic and camera stay off until you choose."),
                 [["Decline","Decline"],["Answer",data.groupRelay ? "Answer via relay" : "Answer group",caller.avatar]]) : card(who(caller)+" is calling",
-                (data.relay ? "Relay permitted. " : "Direct call. ")+"Your microphone and camera stay off until you approve each.",
-                [["Decline","Decline"],["Answer","Answer",caller?.avatar]])
+                (canFallback ? "Try direct first. If it fails, you can let connect.crux.garden forward this encrypted call. It sees addresses and timing. " :
+                 data.relay && data.relayOffered ? "Relay permitted if direct fails. " : "Direct call. ")+
+                "Mic and camera start off.",
+                [["Decline","Decline"],["Answer",canFallback ? "Answer direct" : "Answer",caller?.avatar]].concat(
+                    canFallback ? [["AnswerFallback","Allow relay once",null,data.inviteId]] :
+                    data.relay && data.relayOffered ? [["AnswerDirect","Answer direct",null,data.inviteId]] : []))
             case "calling":return card("Calling "+who(caller)+"…","Waiting for an answer.",[cancel])
             case "starting":return card("TV call",caller?.group ? "Waiting for all three TVs…" : "Opening the call window…",[cancel])
             case "active":return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
@@ -479,6 +488,10 @@ C.Popup {
             else if ((key==="Silence" || key==="AllowTV") && contact && row[3]===selected)
                 send("silence",{id:selected,value:key==="Silence"})
             else if (key==="Call" && contact) send("call",{id:selected})
+            else if (key==="CallDirect" && contact && !contact.group && row[3]===selected) send("call-direct",{id:selected})
+            else if (key==="Fallback" && contact && !contact.group && row[3]===selected) navigate("fallback")
+            else if (key==="CallFallback" && contact && !contact.group && row[3]===selected)
+                send("call-fallback",{id:selected})
             else if (key==="Return" && lastTV && row[3]===lastTV.id) back()
             else if (key==="Forget" && contact) navigate("forget")
             else if (key==="Keep" && contact) navigate("contact")
@@ -494,6 +507,8 @@ C.Popup {
             else if (key==="KeepOn") navigate("settings")
             else if (key==="TurnOff") send("disable")
             else if (key==="Answer" || key==="Decline") respond(key==="Answer")
+            else if (key==="AnswerFallback" && row[3]===data.inviteId && canFallback) respond(true,"answer-fallback")
+            else if (key==="AnswerDirect" && row[3]===data.inviteId && !caller?.group) respond(true,"answer-direct")
             else if (key==="Cancel") send("cancel")
         }
         function edit(key) {
@@ -507,11 +522,11 @@ C.Popup {
                 else if (/^[a-zA-Z'-]$/.test(key)) typed+=!typed || /[ '-]$/.test(typed) ? key.toUpperCase() : key.toLowerCase()
             }
         }
-        function respond(answer) {
+        function respond(answer,privateAnswer="answer") {
             if (!incoming || sending) return
             const args={id:data.contactId,inviteId:data.inviteId}
             const dismiss=!answer && automatic
-            const approval=caller?.group ? (data.groupRelay ? "answer-group-relay" : "answer-group") : "answer"
+            const approval=caller?.group ? (data.groupRelay ? "answer-group-relay" : "answer-group") : privateAnswer
             handled=reviewing
             reviewing=""
             send(answer ? approval : "decline",args)
@@ -525,7 +540,7 @@ C.Popup {
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
             if (screen==="relayTrio" || screen==="saveGroup") return navigate("trio")
-            if (screen==="groupRelay") return navigate("contact")
+            if (screen==="groupRelay" || screen==="fallback") return navigate("contact")
             if (screen==="trioEnter") { typed=""; return navigate("trio") }
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
@@ -701,7 +716,7 @@ C.Popup {
         // Global Home or Back can close the popup without going through
         // the selected button. Revoke a pending launch on explicit exit.
         else if (garden.primary && host.active && !calling && garden.phase!=="active" &&
-                 (["call","answer","call-group","answer-group","call-group-relay","answer-group-relay","create-saved-trio","save-trio","create","join","confirm","create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio"].includes(garden.pendingAction) ||
+                 (["call","answer","call-direct","answer-direct","call-fallback","answer-fallback","call-group","answer-group","call-group-relay","answer-group-relay","create-saved-trio","save-trio","create","join","confirm","create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio"].includes(garden.pendingAction) ||
                   ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","relayVerify","saveTrioVerify","trioWaiting"].includes(garden.phase)))
             link?.gardenAction({action:"cancel"})
         garden.clear()

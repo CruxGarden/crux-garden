@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Compact screens.** Keep the name and focus of the running app when a Guide shortcut fails after another dialog. Wrap Resume on narrow screens. See the [remote tests](../../apps/home-desktop/tests/tst_heroic.qml).
+
 **December 25 · [Return from a media shelf](../../apps/home-desktop/garden-view/CompanionPanel.qml).** The Jellyfin panel in Films and Music offers the same Home action as Games. Back returns to the shelf. Home also closes the shelf, clears pending approval and preserves a previously approved installation or running session. Handle remote shortcuts only while this panel has focus. The external player still owns its own input.
 
 **December 25 · [Leaving Games during installation](../../apps/home-desktop/garden-view/CompanionPanel.qml).** A remote can cross another launcher while moving to Home. Preserve the selected game's ID against the original launcher. Require a manual scan before restoring selection and leave it empty when the original disappears. Never restore a Play action.

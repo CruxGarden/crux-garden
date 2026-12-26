@@ -87,7 +87,8 @@ int main(int argc, char **argv) {
     }
     const QDir assets(QString::fromLocal8Bit(argv[1]));
     // Only the standalone probe permits test inputs and simulated capture.
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream");
+    // Fake microphones generate a periodic tone. Keep it off the host speakers.
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--use-fake-device-for-media-stream --mute-audio");
 #endif
     const auto isolate = [](const QByteArray &path) {
         for (auto key : {"HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"})

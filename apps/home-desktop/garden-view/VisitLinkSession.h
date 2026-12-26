@@ -90,15 +90,19 @@ public:
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
         static const QStringList allowed={"enable","disable","check","availability","relay","rename","silence","forget",
-            "create-saved-trio","save-trio","call-group","call-group-relay","answer-group","answer-group-relay",
+            "call-fallback","answer-fallback","call-direct","answer-direct","create-saved-trio","save-trio","call-group","call-group-relay","answer-group","answer-group-relay",
             "create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio","create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
         const bool groupHost=op=="call-group" || op=="call-group-relay";
         const bool groupAnswer=op=="answer-group" || op=="answer-group-relay";
-        const bool host=op=="call" || groupHost;
+        const bool host=op=="call" || op=="call-fallback" || op=="call-direct" || groupHost;
+        const bool answer=op=="answer" || op=="answer-fallback" || op=="answer-direct" || groupAnswer;
+        const bool fallback=op=="call-fallback" || op=="answer-fallback";
+        const bool offered=gardenView.value("relayOffered").toBool();
+        if (op=="answer-fallback" && !offered) return;
         const bool viaRelay=op=="approve-relay-trio" || op=="call-group-relay" || op=="answer-group-relay";
         const bool trio=op=="approve-relay-trio" || op=="approve-trio";
-        if (host || op=="answer" || groupAnswer || trio) {
+        if (host || answer || trio) {
             if (setup.active() || listening() || invited() || !expectedCall.isEmpty()) return;
             const auto target=request.value("id").toString();
             if (target.isEmpty()) return;
@@ -122,7 +126,9 @@ public:
             expectedCall=target;
             contactHost=host;
             temporaryGroup=trio || groupHost || groupAnswer;
-            temporaryRelay=viaRelay;
+            // Freeze the allowance for this attempt before any launch reply.
+            temporaryRelay=temporaryGroup ? viaRelay :
+                fallback || ((op=="call" || op=="answer") && gardenView.value("relay").toBool() && (host || offered));
         }
         if (op=="cancel" || op=="disable" || op=="decline") expectedCall.clear();
         if (!postGardens(QJsonObject::fromVariantMap(request))) expectedCall.clear();
@@ -134,6 +140,7 @@ public:
             QVariantMap next;
             for (const auto *key:{"state","enabled","available","relay","groupRelay","online","serviceCheck","code","safety","message","contactId","inviteId"})
                 if (view.value(key).isBool() || view.value(key).isString()) next.insert(key,view.value(key).toVariant());
+            next.insert("relayOffered",view.value("relayOffered").toBool());
             const int callerSeat=view.value("callerSeat").toInt();
             if (callerSeat>=1 && callerSeat<=3) next.insert("callerSeat",callerSeat);
             QVariantList contacts;
@@ -168,7 +175,7 @@ public:
                               (!launch.contains("trio") && !profile.contains("groupKeys") &&
                                launch.value("host").isBool() && launch.value("host").toBool()==contactHost)) &&
             gardenView.value("enabled").toBool() && !profile.isEmpty() &&
-            (temporaryGroup || !profile.contains("pass") || gardenView.value("relay").toBool())) {
+            (temporaryGroup || !profile.contains("pass") || temporaryRelay)) {
             contactInput=QJsonDocument(profile).toJson(QJsonDocument::Compact)+'\n';
             if (contactInput.size()<=4096) {
                 audience.stop();

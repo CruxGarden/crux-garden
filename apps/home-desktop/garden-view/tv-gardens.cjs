@@ -297,6 +297,9 @@ function tvGardens(
               ...(state === 'incoming' ? { callerSeat: call.callerSeat } : {}),
             }
           : {}),
+        ...(state === 'incoming' && !call.item.groupKeys
+          ? { relayOffered: call.relayOffered }
+          : {}),
         inviteId: state === 'incoming' ? call.handle : '',
       },
     });
@@ -496,6 +499,8 @@ function tvGardens(
       id: response.id,
       host: false,
       ...(item.groupKeys ? { callerSeat: response.caller + 1 } : {}),
+      // Keep the signed offer separate from this household's permission.
+      relayOffered: response.relay,
       relay: item.groupKeys ? response.relay : data.relay && response.relay,
       until: now() + 60000,
     };
@@ -974,8 +979,16 @@ function tvGardens(
           (at) => ring(at, item, op === 'call-group-relay'),
           advance(),
         );
-      if (op === 'call' && item && !item.groupKeys)
-        return run((at) => ring(at, item), advance());
+      if (
+        ['call', 'call-direct', 'call-fallback'].includes(op) &&
+        item &&
+        !item.groupKeys
+      )
+        return run(
+          (at) =>
+            ring(at, item, op === 'call' ? data.relay : op === 'call-fallback'),
+          advance(),
+        );
     }
     if (
       ((op === 'save-trio' && state === 'saveTrioVerify') ||
@@ -1029,18 +1042,16 @@ function tvGardens(
       req.inviteId === call.handle
     ) {
       if (op === 'decline') return finish();
-      if (
-        op ===
-        (call.item.groupKeys
-          ? call.relay
-            ? 'answer-group-relay'
-            : 'answer-group'
-          : 'answer')
-      ) {
-        call.accepted = true;
-        publish('starting');
-        return run((at) => status(at, true), advance());
-      }
+      if (call.item.groupKeys) {
+        if (op !== (call.relay ? 'answer-group-relay' : 'answer-group')) return;
+      } else if (op === 'answer-fallback' && call.relayOffered) {
+        call.relay = true;
+      } else if (op === 'answer-direct') {
+        call.relay = false;
+      } else if (op !== 'answer') return;
+      call.accepted = true;
+      publish('starting');
+      return run((at) => status(at, true), advance());
     }
   }
   return {

@@ -66,7 +66,9 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 2. Choose **Create invitation** on one TV. Share the eight digits privately. On the other TV choose **Enter code**, use the arrows and OK and choose **Continue** within five minutes.
 3. Compare the second set of eight digits on both screens. Cancel if they differ or if you cannot verify the other household. If they match, each side chooses **Digits match**, a local name and picture, then **Save TV**.
 4. Choose the saved TV and **Call**. The other person selects **Answer** or **Decline**. Both start with the microphone and camera off. Each person can turn on either one, mute, stop video and hang up using the remote.
-5. If a direct call fails, both homes can choose **Call settings → Allow relay** and retry. The next call tries a direct connection first. If that fails, an available relay can forward encrypted traffic. It sees addresses, timing and traffic volume.
+5. If a direct call fails, choose the saved TV, then **Try a relay → Allow once and call**. The other household can choose **Allow relay once**, **Answer direct** or **Decline**. Home tries a direct connection first. If that fails and both sides agree, an available relay can forward the encrypted call. It sees addresses, timing and traffic volume. The choice expires with this call.
+
+To keep allowing a relay when direct calls fail, each home can choose **Call settings → Allow relay**. For a private call that must stay direct, choose **Call direct only** or **Answer direct**. Either household can require a direct connection.
 
 **Before pairing or troubleshooting a call**, open **Visit family → Call settings → Check connection** after enabling TV connections. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
 

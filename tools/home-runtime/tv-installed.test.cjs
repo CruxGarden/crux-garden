@@ -363,12 +363,14 @@ test(
     const nextA = owner('a'),
       nextB = owner('b');
     await Promise.all([nextA.start(), nextB.start()]);
-    nextA.act('call', { id: caller.id });
+    nextA.act('call-fallback', { id: caller.id });
     const again = await nextB.read('incoming');
     assert.equal(again.contactId, guest.id);
     assert.notEqual(again.inviteId, invite.inviteId);
-    nextB.act('answer', { id: guest.id, inviteId: invite.inviteId });
-    nextB.act('answer', { id: guest.id, inviteId: again.inviteId });
+    assert.equal(again.relayOffered, true);
+    assert.equal(again.relay, false);
+    nextB.act('answer-fallback', { id: guest.id, inviteId: invite.inviteId });
+    nextB.act('answer-fallback', { id: guest.id, inviteId: again.inviteId });
     const [host, participant] = await Promise.all([
       nextA.read('launch'),
       nextB.read('launch'),
@@ -376,10 +378,25 @@ test(
     assert.ok(host.host && !participant.host);
     assert.notEqual(host.profile.token, left.profile.token);
     assert.equal(host.profile.token, participant.profile.token);
+    assert.ok(host.profile.pass && participant.profile.pass);
+    assert.notEqual(host.profile.pass.user, participant.profile.pass.user);
     for (const tv of [nextA, nextB]) {
       tv.act('finished', { ok: true });
+      assert.equal((await tv.read('idle')).relay, false);
+    }
+    // No new consent. A normal call must be direct again.
+    nextA.act('call', { id: caller.id });
+    const direct = await nextB.read('incoming');
+    assert.equal(direct.relayOffered, false);
+    nextB.act('answer', { id: guest.id, inviteId: direct.inviteId });
+    for (const tv of [nextA, nextB]) {
+      assert.ok(!(await tv.read('launch')).profile.pass);
+      tv.act('finished', { ok: true });
+    }
+    for (const tv of [nextA, nextB]) {
       await tv.read('idle');
       await tv.close();
     }
+    assert.deepEqual(fs.readdirSync(grants), []);
   },
 );

@@ -28,6 +28,8 @@ Window {
     }
     WebEngineView {
         id: page
+        objectName: "visitWebPage"
+        audioMuted: simulatedCapture
         anchors.fill: parent
         profile: temporary
         settings.localStorageEnabled: false

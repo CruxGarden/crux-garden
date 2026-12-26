@@ -43,6 +43,8 @@ async function run() {
   function checkRing() {
     if (rings !== 1 || lookups !== Number(dropReceipt)) throw Error();
   }
+  const once =
+    mode === 'fallback' || mode === 'preferred' || mode === 'both-blocked';
   const saved = mode === 'saved' || mode === 'saved-relay';
   const relayed = mode === 'temporary-relay' || mode === 'saved-relay';
   const temporary = mode === 'temporary' || relayed || saved;
@@ -80,7 +82,7 @@ async function run() {
     await c.restart();
     await c.run('enable');
     await c.run('relay', {
-      value: !temporary && (i === 0 || mode !== 'direct'),
+      value: !once && !temporary && (i === 0 || mode !== 'direct'),
     });
   }
   const [a, b] = clients;
@@ -149,14 +151,18 @@ async function run() {
     });
   await until(() => clients.every((c) => c.state.view.contacts.length === 1));
   for (const c of clients) await c.restart();
-  await a.run('call', { id: a.state.view.contacts[0].id });
+  await a.run(once ? 'call-fallback' : 'call', {
+    id: a.state.view.contacts[0].id,
+  });
   await until(() => b.state.view.state === 'incoming');
-  await b.run('answer', {
+  if (once && (!b.state.view.relayOffered || b.state.view.relay)) throw Error();
+  await b.run(once ? 'answer-fallback' : 'answer', {
     id: b.state.view.contactId,
     inviteId: b.state.view.inviteId,
   });
   await until(() => clients.every((c) => c.state.launch));
   checkRing();
+  if (once && clients.some((c) => c.state.view.relay)) throw Error();
   const calls = clients.map((c) => c.state.launch);
   if (
     !calls[0].host ||

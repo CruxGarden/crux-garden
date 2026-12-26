@@ -135,6 +135,84 @@ async function fixture(t) {
   return { a, b, client, pair, requests, send, settle, grants };
 }
 
+for (const choice of ['direct', 'allow once', 'caller only', 'saved caller'])
+  test('one-call fallback | ' + choice, async (t) => {
+    const { a, b, pair, client, settle, grants, requests } = await fixture(t);
+    await pair();
+    const saved = choice === 'saved caller';
+    const allowed = saved || choice === 'allow once';
+    if (saved) await a.act('relay', { value: true });
+    await a.act(
+      choice === 'direct' || saved ? 'call' : 'call-fallback',
+      savedId(a),
+    );
+    assert.equal(a.view.state, 'calling');
+    await b.step();
+    assert.equal(b.view.state, 'incoming');
+    assert.equal(b.view.relay, false);
+    assert.equal(b.view.relayOffered, choice !== 'direct');
+    const answer = { ...savedId(b), inviteId: b.view.inviteId };
+    await b.act('answer-fallback', { ...answer, inviteId: 'old' });
+    if (choice === 'direct') await b.act('answer-fallback', answer);
+    assert.equal(b.view.state, 'incoming');
+    assert.equal(
+      requests.some((r) => r.action === 'answer'),
+      false,
+    );
+    await b.act(allowed ? 'answer-fallback' : 'answer', answer);
+    await a.step();
+    for (const tv of [a, b]) {
+      assert.equal(!!tv.launches[0].profile.pass, allowed);
+      assert.equal(tv.view.relay, tv === a && saved);
+    }
+    assert.equal(fs.readdirSync(grants).length, allowed ? 2 : 0);
+    for (const tv of [a, b]) await tv.act('finished', { ok: true });
+    await settle();
+    assert.equal(fs.readdirSync(grants).length, 0);
+    for (const tv of [a, b]) tv.close();
+    const left = client('a');
+    const right = client('b');
+    assert.equal(left.view.relay, saved);
+    assert.equal(right.view.relay, false);
+    await left.act('call', savedId(left));
+    await right.step();
+    assert.equal(right.view.relayOffered, saved);
+    await right.act('answer', {
+      ...savedId(right),
+      inviteId: right.view.inviteId,
+    });
+    await left.step();
+    assert.ok(
+      !left.launches[0].profile.pass && !right.launches[0].profile.pass,
+    );
+  });
+
+for (const direct of ['caller', 'receiver'])
+  test(
+    'one-call direct override for ' + direct + ' keeps both defaults',
+    async (t) => {
+      const { a, b, pair, requests, grants } = await fixture(t);
+      await pair();
+      for (const tv of [a, b]) await tv.act('relay', { value: true });
+      await a.act(direct === 'caller' ? 'call-direct' : 'call', savedId(a));
+      await b.step();
+      assert.equal(b.view.state, 'incoming');
+      assert.equal(b.view.relayOffered, direct === 'receiver');
+      await b.act(direct === 'receiver' ? 'answer-direct' : 'answer', {
+        ...savedId(b),
+        inviteId: b.view.inviteId,
+      });
+      await a.step();
+      assert.equal(requests.find((r) => r.action === 'answer')?.relay, false);
+      assert.equal(fs.readdirSync(grants).length, 0);
+      for (const tv of [a, b]) {
+        assert.equal(tv.view.relay, true);
+        assert.equal(tv.launches.length, 1);
+        assert.equal(tv.launches[0].profile.pass, undefined);
+      }
+    },
+  );
+
 for (const mode of ['direct', 'one relay opt-in', 'two relay opt-ins'])
   test(
     'remote-only TV pairing, restart, answer and hangup | ' + mode,

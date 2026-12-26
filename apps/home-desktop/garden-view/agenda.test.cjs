@@ -775,6 +775,42 @@ test('a later chime cannot rearm a dismissed OS alert after a clock correction',
   );
 });
 
+test('a failed opening read retains the old OS cutoff without consuming the next deadline', async () => {
+  for (const quit of [false, true]) {
+    let interrupted = false;
+    const { run, at, quitDeadlines, reopen } = fixture(() => {
+      if (!interrupted) return;
+      at(friday);
+      throw Error('Read interrupted');
+    });
+    await run(reminder);
+    await run({ ...reminder, at: friday + 1 });
+    const slots = [friday / 1000, friday / 1000 + 1];
+    assert.deepEqual(await quitDeadlines(friday - minute), slots);
+
+    const next = reopen();
+    interrupted = true;
+    await assert.rejects(next.run(tick), /Read interrupted/);
+    interrupted = false;
+    at(friday - 3000);
+    if (quit) {
+      assert.deepEqual(await next.quitDeadlines(friday - 3000), [slots[1]]);
+      continue;
+    }
+
+    // The first successful edit starts a timer after the correction.
+    // Even though its time precedes the old cutoff, it was never in that plan.
+    await next.run({ op: 'timer', seconds: 1, nonce: '1234-1' });
+    assert.deepEqual(await next.quitDeadlines(friday - 3000), [slots[0] - 2, slots[1]]);
+    at(friday + 1);
+    const { due: [timer, old, fresh] } = await next.run(tick);
+    const claim = ({ id, at }) => next.run({ op: 'chime', deadlines: [{ id, at }] });
+    assert.deepEqual(await claim(old), { play: false });
+    assert.deepEqual(await claim(timer), { play: true });
+    assert.deepEqual(await claim(fresh), { play: true });
+  }
+});
+
 test('the old OS plan covers deadlines crossed while committing the first snapshot', async () => {
   for (const operation of ['chime', 'quit']) {
     let pause = false;

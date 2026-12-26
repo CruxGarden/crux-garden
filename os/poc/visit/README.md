@@ -134,6 +134,8 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
+Keep synthetic calls silent. The test executable mutes Chromium output and the simulated call page. The key driver checks the page mute. Fake microphones still send media to the other test TV. Leave the host volume alone and use isolated fixtures. The fallback scenarios exercise one-call approvals on the remote. Check direct refusal as well as successful relay use. These tests do not check speaker output.
+
 The [saved contact fixture](contact-fixture.cjs) restarts both profiles and drops the first ring reply on direct and saved relay calls. Verify a single invitation and a working answer. The [three-TV browser suite](../../../tools/home-runtime/peer-tv-group.test.cjs) also staggers the two witnesses’ connection failures. Both must confirm the missing TV and choose their devices again. One-sided failure must end safely.
 
 For three TVs, run the [remote checks](check_pair.py) below. The saved direct group checks **Leave call** on TV 2. The temporary direct group terminates the TV 1 process without a hangup. Both remaining TVs must stop playback and capture, focus **Return Home**, request fresh choices and resume muted on the original link. The independently provisioned relay trial also checks a planned departure. Saved and temporary calls with a shared relay lease must hide **Leave call** and end together.
