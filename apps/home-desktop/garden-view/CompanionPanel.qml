@@ -39,7 +39,10 @@ C.Popup {
         kiwix:"Search and read offline archives in Kiwix Serve on this computer."
     })
     readonly property string status: appHandoff?.status || ""
-    readonly property bool approved:television && status==="approved" && appHandoff.approvedFor(role,client)
+    // The native authorization check is a method. Observe navigation directly
+    // so a stale catalog cannot keep a confirmation open through a reconnect.
+    readonly property bool approved:television && status==="approved" && !!gardenNav &&
+        !gardenNav.busy && !gardenNav.error && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
     // Only hand off to Open or Check again while the viewer is still
     // waiting on the original installation row.
@@ -173,6 +176,9 @@ C.Popup {
         if (status==="starting") return "Preparing to open "+labels[client]+". Press Back to cancel."
         if (status==="checking") return "Checking this computer…"
         if (approved) return approvalTime+" Choose Install to review this download."
+        if (television && status==="approved") return gardenNav?.busy ?
+            "Checking access to "+labels[client]+"…" :
+            "Home couldn’t verify approval for "+labels[client]+". Check again when connected."
         if (otherInstall) {
             const partners=host.gardenNavPartners
             const shelf=partners.games?.includes(otherInstall) ? "Games" :

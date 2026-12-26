@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 25 · Delayed approval after wake.** The [Calendar panel](../../apps/home-desktop/garden-view/Household.qml) retires expired chime requests on the background clock even if the owner poll has stalled. A later clock correction cannot bring a retired request back. Keep eligible neighbors in the batch through the inclusive 15-second window.
+
 **December 25 · Sleep during Fedora timer registration.** A deadline may expire while Home releases its Calendar lock. When that happens, reacquire the lock and reload the marker. Prune expired slots only for the same generation. Another wake may have claimed a neighboring reminder or a reopened Home may have replaced the plan. Keep the exact 15-second boundary eligible. [Synthetic clock checks](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) include a backward correction before helper startup.
 
 **December 25 · Interrupted Calendar read or write.** Once Home is running, retain the latest clock observed during a failed attempt. After the clock moves backward, use that instant to retire stale reminders already on the schedule before calculating sound and shutdown alerts. New timers and snoozes use the corrected clock. Keep the exact 15-second boundary eligible.
@@ -111,6 +113,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 25 · Evening retries.** Check the reported number of applied changes and each failed lamp against the request and observed states before displaying any new retry controls. If they disagree, discard the result and ask for a refresh. A failed lamp from an unrelated request cannot be substituted for the selected one. Both phone clients cover a conflicting synthetic result.
 
 **December 25 · Thermostat review.** Android now shows the observed target alongside the proposed Gyro setpoint like iOS. Show the unit on both readings and preserve a reported target between steps. The proposed change still needs an allowed step, the reviewed device and explicit confirmation.
 

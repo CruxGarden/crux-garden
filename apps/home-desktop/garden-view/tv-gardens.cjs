@@ -683,6 +683,8 @@ function tvGardens(
         publish('active');
         send({
           launch: {
+            attempt: p.attempt,
+            until: p.until,
             trio: true,
             profile: {
               origin,
@@ -766,8 +768,8 @@ function tvGardens(
     );
     wait(500, group ? trio : pair);
   }
-  async function ring(at, item, relay = data.relay) {
-    call = { item, host: true, relay };
+  async function ring(at, item, relay, attempt) {
+    call = { item, host: true, relay, attempt };
     publish('calling');
     // A manual call may arrive before the first poll after a restart.
     if (item.room) {
@@ -893,6 +895,8 @@ function tvGardens(
       publish('active');
       send({
         launch: {
+          attempt: call.attempt,
+          until: call.until,
           trio: true,
           profile: {
             origin,
@@ -910,6 +914,8 @@ function tvGardens(
     publish('active');
     send({
       launch: {
+        attempt: call.attempt,
+        until: call.until,
         host: call.host,
         profile: {
           origin,
@@ -940,6 +946,11 @@ function tvGardens(
     }
     if (!data) return;
     if (state === 'active') {
+      // The OS helper can finish after a retry to the same household.
+      // Match the local decision, never just the contact or group.
+      if (!chars(req.attempt, 32) || req.attempt !== (call || pending)?.attempt)
+        return;
+      if (op === 'cancel') return finish();
       if (op === 'finished')
         finish(req.ok ? '' : 'Could not start the call. Please try again.');
       return;
@@ -1035,9 +1046,10 @@ function tvGardens(
           advance(),
         );
       }
+      if (!chars(req.attempt, 32)) return;
       if ((op === 'call-group' || op === 'call-group-relay') && item?.groupKeys)
         return run(
-          (at) => ring(at, item, op === 'call-group-relay'),
+          (at) => ring(at, item, op === 'call-group-relay', req.attempt),
           advance(),
         );
       if (
@@ -1047,7 +1059,12 @@ function tvGardens(
       )
         return run(
           (at) =>
-            ring(at, item, op === 'call' ? data.relay : op === 'call-fallback'),
+            ring(
+              at,
+              item,
+              op === 'call' ? data.relay : op === 'call-fallback',
+              req.attempt,
+            ),
           advance(),
         );
     }
@@ -1059,6 +1076,10 @@ function tvGardens(
       req.safety === pending.safety
     ) {
       if (pairingExpired()) return;
+      if (op !== 'save-trio') {
+        if (!chars(req.attempt, 32)) return;
+        pending.attempt = req.attempt;
+      }
       publish('trioWaiting');
       return run(async (at) => {
         await recoverReply(
@@ -1104,6 +1125,7 @@ function tvGardens(
       req.inviteId === call.handle
     ) {
       if (op === 'decline') return finish();
+      if (!chars(req.attempt, 32)) return;
       if (call.item.groupKeys) {
         if (op !== (call.relay ? 'answer-group-relay' : 'answer-group')) return;
       } else if (op === 'answer-fallback' && call.relayOffered) {
@@ -1111,6 +1133,7 @@ function tvGardens(
       } else if (op === 'answer-direct') {
         call.relay = false;
       } else if (op !== 'answer') return;
+      call.attempt = req.attempt;
       call.accepted = true;
       publish('starting');
       return run((at) => status(at, true), advance());

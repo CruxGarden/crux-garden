@@ -155,6 +155,8 @@ internal class SmartHomePanel(
                     writing = false
                     removeCallbacks(expired)
                     postDelayed(expired, remaining)
+                    // A rejected snapshot clears both callbacks in erase().
+                    postDelayed(poll, 15000)
                     val next = data.getString("revision")
                     if (!background || revision != next || until != data.getLong("until")) {
                         closeReview()
@@ -162,7 +164,6 @@ internal class SmartHomePanel(
                         until = data.getLong("until")
                         render(data, input, scene, unit)
                     }
-                    postDelayed(poll, 15000)
                 }
             }
         }.start()
@@ -261,8 +262,8 @@ internal class SmartHomePanel(
         }
         notice.text = when (op) {
             "temperature", "setLight" -> if (verified) "Change verified." else "Change unconfirmed. Refresh to check."
-            "evening", "retry" -> if (verifiedEvening(scene, lamps, failedIds, applied))
-                "$applied verified. " + failedIds.size + " unconfirmed." else "Change unconfirmed. Refresh to check."
+            "evening", "retry" -> eveningReceipt(scene, lamps, failedIds, applied)
+                ?: return erase("Change unconfirmed. Refresh to check the device.")
             "status" -> "Devices changed. Review the new settings."
             else -> "Shared until " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(until))
         }

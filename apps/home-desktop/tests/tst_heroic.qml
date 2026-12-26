@@ -909,6 +909,48 @@ Item {
             focused("companionOpen")
             compare(session.launches,0)
         }
+        function test_tvReviewLosesNavigation_data() {
+            return [{tag:"Steam confirmation",id:"steam",area:"games"},
+                    {tag:"Jellyfin waiting for owner",id:"jellyfin",area:"films",pending:true},
+                    {tag:"Heroic refreshing",id:"heroic",area:"games",busy:true}]
+        }
+        function test_tvReviewLosesNavigation(data) {
+            const session=root.appHandoff,nav=root.gardenNav
+            try {
+                session.held=data.id
+                session.deferReview=!!data.pending
+                tv(data.area)
+                if (panel.games) { panel.choose(panel.choices.indexOf(data.id)); keyClick(Qt.Key_Right) }
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                if (!data.pending) {
+                    keyClick(Qt.Key_Down)
+                    focused("companionInstallConfirm")
+                }
+                // Home can lose authorization while the previous catalog is still visible.
+                root.gardenNav={busy:!!data.busy,error:data.busy ? "" : "offline",destinations:nav.destinations}
+                verify(!panel.canConfirm && !panel.reviewingInstall)
+                verify(!control("companionInstallConfirm").enabled)
+                compare(control("companionOpen").text,"Check again")
+                verify(panel.helper.includes(panel.labels[data.id]))
+                verify(!session.reviewReady && !session.checkingHeld)
+                root.gardenNav=nav
+                // Restoring access cannot revive the outstanding owner reply.
+                session.replyToHeld(true)
+                verify(!panel.reviewingInstall && !session.reviewReady)
+                session.deferReview=false
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                compare(session.installs,0)
+                compare(session.launches,0)
+                compare(session.heldProbes,2)
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                compare(session.installs,1)
+                session.finishInstall(true)
+            } finally { root.gardenNav=nav }
+        }
         function test_tvDirectApprovalCatalog_data() {
             return [{tag:"replaced before review",before:true},
                     {tag:"removed while checking",pending:true},

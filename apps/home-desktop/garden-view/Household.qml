@@ -237,6 +237,9 @@ C.Popup {
     // Poll the owner at a deadline or every 15 seconds to discover changes.
     function calendarPulse(now=Date.now()) {
         if (!linked) return
+        // A pulse after sleep can see an expired approval before a poll
+        // returns. Don't let a later clock correction revive that chime.
+        retainChimes(d=>now-d.at<=15000)
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
         // A refused tick can fail faster than the native pulse. After

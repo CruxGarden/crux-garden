@@ -44,13 +44,15 @@ internal fun eveningRetryNames(ids: List<String>, lamps: List<SharedLight>): Lis
     }
 }
 
-internal fun verifiedEvening(ids: List<String>, lamps: List<SharedLight>, failed: List<String>, applied: Int): Boolean {
+// A null receipt discards the snapshot, including all its retry controls.
+internal fun eveningReceipt(ids: List<String>, lamps: List<SharedLight>, failed: List<String>, applied: Int): String? {
     if (ids.size !in 1..16 || ids.toSet().size != ids.size || failed.toSet().size != failed.size ||
-        !ids.containsAll(failed) || applied != ids.size - failed.size) return false
-    return ids.all { id ->
-        val lamp = lamps.singleOrNull { it.id == id } ?: return false
-        if (id in failed) lamp.failed else !lamp.failed && lamp.state == "on"
+        !ids.containsAll(failed) || applied != ids.size - failed.size) return null
+    for (id in ids) {
+        val lamp = lamps.singleOrNull { it.id == id } ?: return null
+        if (lamp.failed != (id in failed) || (!lamp.failed && lamp.state != "on")) return null
     }
+    return "$applied verified. ${failed.size} unconfirmed."
 }
 
 internal fun verifiedSwitch(id: String, on: Boolean, lamps: List<SharedLight>, applied: Int): Boolean {

@@ -51,7 +51,8 @@ int main(int argc,char **argv) {
     recent.gardenAction({{"action","call"},{"id","known"}});
     CHECK(command.isEmpty());
     recent.receiveGardens({{"launch",QJsonObject{{"host",true},{"profile",QJsonObject{{"token","private"}}}}}});
-    CHECK(!recent.tvCalling() && command.value("action")=="finished" && !command.value("ok").toBool());
+    // Unsolicited packets cannot close a different owner's active room.
+    CHECK(!recent.tvCalling() && command.isEmpty());
     recent.reset();
     CHECK(recent.gardens().isEmpty());
     CHECK(!recent.listening() && !recent.invited());
@@ -99,6 +100,71 @@ int main(int argc,char **argv) {
         CHECK(requests.size()==2);
         crossed.gardenAction({{"action",answer},{"id","saved"},{"inviteId","new"}});
         CHECK(requests.size()==3 && requests.last().value("inviteId")=="new");
+    }
+    // A cancelled dial and its retry can target the same saved group on
+    // the same route. A delayed launch must not consume the new decision.
+    for (bool group:{false,true}) {
+        VisitLinkSession session;
+        session.permitTV=[] { return true; };
+        QList<QJsonObject> requests;
+        session.postGardens=[&](QJsonObject cmd){ requests.append(cmd);return true; };
+        QJsonObject view{{"state","idle"},{"enabled",true},{"available",true},
+            {"contacts",QJsonArray{QJsonObject{{"id","family"},{"group",group}}}}};
+        session.receiveGardens({{"view",view}});
+        const QVariantMap dial{{"action",group ? "call-group" : "call-direct"},{"id","family"}};
+        session.gardenAction(dial);
+        CHECK(requests.size()==1);
+        const auto old=requests.last().value("attempt").toString();
+        session.gardenAction({{"action","cancel"}});
+        session.receiveGardens({{"view",view}});
+        session.gardenAction(dial);
+        CHECK(requests.size()==3);
+        // A previous connection check can complete after the button press
+        // but before the owner acknowledges the new dial.
+        view.insert("serviceCheck","direct");
+        session.receiveGardens({{"view",view}});
+        session.gardenAction(dial);
+        CHECK(requests.size()==3);
+        const auto current=requests.last().value("attempt").toString();
+        view.insert("state","active");
+        view.insert("contactId","family");
+        session.receiveGardens({{"view",view}});
+        // Withhold helper permission so even a regression cannot open a window.
+        int checks=0;
+        session.permitTV=[&] { ++checks;return false; };
+        QJsonObject launch{{"attempt",old},{"until",QDateTime::currentMSecsSinceEpoch()+30000},
+                           {"profile",QJsonObject{{"token","fixture"}}}};
+        if (group) {
+            launch.insert("trio",true);
+            launch.insert("profile",QJsonObject{{"groupKeys",QJsonArray{}}});
+        } else launch.insert("host",true);
+        session.receiveGardens({{"launch",launch}});
+        CHECK(requests.size()==3 && !session.tvCalling());
+        CHECK(old.size()==32 && current.size()==32 && old!=current);
+        CHECK(requests[1].value("attempt")==old);
+        CHECK(!session.gardens().contains("attempt"));
+        launch.insert("attempt",current);
+        launch.insert("until",QDateTime::currentMSecsSinceEpoch()-1);
+        session.receiveGardens({{"launch",launch}});
+        CHECK(requests.size()==4 && requests.last().value("action")=="finished");
+        CHECK(requests.last().value("attempt")==current && requests.last().value("ok")==false);
+        session.receiveGardens({{"launch",launch}});
+        CHECK(requests.size()==4 && checks==0);
+        // A fresh profile must still be refused if TV permission was lost.
+        view.insert("state","idle");
+        session.receiveGardens({{"view",view}});
+        session.permitTV=[] { return true; };
+        session.gardenAction(dial);
+        CHECK(requests.size()==5);
+        view.insert("state","active");
+        session.receiveGardens({{"view",view}});
+        const auto last=requests.last().value("attempt");
+        launch.insert("attempt",last);
+        launch.insert("until",QDateTime::currentMSecsSinceEpoch()+30000);
+        session.permitTV=[&] { ++checks;return false; };
+        session.receiveGardens({{"launch",launch}});
+        CHECK(requests.size()==6 && checks==1 && requests.last().value("attempt")==last);
+        CHECK(requests.last().value("action")=="finished" && requests.last().value("ok")==false);
     }
     QJsonObject sentLink;
     int writes=0;

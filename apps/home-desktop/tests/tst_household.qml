@@ -648,6 +648,30 @@ Item {
             compare(root.claims,1)
             compare(bell.count,row.play?1:0)
         }
+        function test_sleepDuringChimeApproval_data() {
+            return [{tag:"expired"},{tag:"expiredInBatch",batch:true},
+                    {tag:"freshInBatch",batch:true,play:true},{tag:"boundary",play:true}]
+        }
+        function test_sleepDuringChimeApproval(row) {
+            root.visible=false
+            root.holdChime=true
+            root.holdPoll=true
+            const at=Date.now()-1000
+            const pending=[timer("tea",at)]
+            if (row.batch) pending.push(timer("toast",at+1))
+            panel.updateTimers(pending,at-1000)
+            panel.updateTimers(pending.map(item=>timer(item.id,item.at,true)),at+2)
+            compare(root.claims,1)
+            const id=root.chimeRequest
+            // Home wakes while approval is in flight. The poll stalls and
+            // the clock corrects before the owner's delayed reply arrives.
+            panel.calendarPulse(at+(row.tag==="boundary" ? 15000 : 15001))
+            const reply=row.batch ? {play:true,approvedAt:[row.play ? at+1 : at]} : {play:true}
+            root.householdReply(id,reply)
+            root.householdReply(id,reply)
+            compare(bell.count,row.play ? 1 : 0)
+            compare(root.claims,1)
+        }
         function test_chimeAfterCalendarChange_data() {
             return [{tag:"cancelled"},{tag:"snoozed"},{tag:"moved"},
                     {tag:"unchanged",play:true},{tag:"otherStillDue",play:true}]

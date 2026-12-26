@@ -82,4 +82,6 @@ Open **Apps → Visit family**. On the same network, [call the other TV](../../.
 
 For calls between homes on a supported preview build, use **Connect TVs** if your operator has enabled [TV introductions](../../../os/poc/visit/README.md#tv-introductions) for each network. [Pair two TVs](../../../apps/home-desktop/README.md#pair-with-the-remote) or [meet on three TVs](../../../apps/home-desktop/README.md#meet-on-three-tvs) using the remotes. Compare the digits privately. A relay needs separate approval.
 
+If the TV sleeps before a call opens, return to **Visit family** and choose the saved person or group to call again. Each household still decides whether to answer and when to enable its microphone or camera.
+
 For an independently operated [family meeting service](../../../os/poc/visit/README.md#another-home), use **Call setup → Setup guide**. The owner needs a keyboard and [this TV’s setup files](../../../os/poc/visit/README.md#set-up-a-tv-from-usb) on a separate private USB drive. Keep the installer for recovery. If both files are on the same drive, use **10** for private calls or **11** for a three-TV group. Approve the optional relay separately. Use **Check again** on the TV to see what was saved.

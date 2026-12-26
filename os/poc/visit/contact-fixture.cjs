@@ -67,7 +67,12 @@ async function run() {
         );
         return client.owner.action({ action: 'init' });
       },
-      run: (op, fields = {}) => client.owner.action({ action: op, ...fields }),
+      run: (op, fields = {}) =>
+        client.owner.action({
+          action: op,
+          attempt: random().slice(0, 32),
+          ...fields,
+        }),
     };
     return client;
   });

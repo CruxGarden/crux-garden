@@ -162,9 +162,11 @@ enum ApplianceChange {
     }
   }
 
-  func receipt(_ result: SharedDevices) -> String {
+  // A nil receipt discards the snapshot. Its retry controls could otherwise
+  // target lamps outside the Evening selection the person just made.
+  func receipt(_ result: SharedDevices) -> String? {
     let uncertain = "Change unconfirmed. Refresh to check the device."
-    guard result.distinctDevices else { return uncertain }
+    guard result.distinctDevices else { return nil }
     switch self {
     case let .light(id, on):
       guard result.applied == 1, let lamp = result.lights.first(where: { $0.id == id }),
@@ -187,7 +189,7 @@ enum ApplianceChange {
           guard lamps.count == 1, let lamp = lamps.first else { return false }
           return failures.contains(id) ? lamp.failed : !lamp.failed && lamp.state == "on"
         })
-      else { return uncertain }
+      else { return nil }
       return "\(result.applied) verified. \(result.failedIds.count) unconfirmed."
     }
   }
@@ -347,7 +349,15 @@ struct PairedSmartHome: View {
           entering = nil
           entry = ""
           evening = []
-          notice = change?.receipt(response) ?? (poll ? "Devices changed. Review the new settings." : "")
+          if let change {
+            guard let receipt = change.receipt(response) else {
+              clear("Change unconfirmed. Refresh to check the device.")
+              return
+            }
+            notice = receipt
+          } else {
+            notice = poll ? "Devices changed. Review the new settings." : ""
+          }
         }
         devices = response
       } catch {

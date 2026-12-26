@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Cancel and redial.** Each local Call, Answer or one-time group approval gets a fresh identifier from the [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h). The [owner](../../apps/home-desktop/garden-view/tv-gardens.cjs) echoes it with the launch deadline. Keep the identifier on the local pipe, outside the profile, the network and the display. A queued reply to an earlier dial of the same group cannot open the helper or consume the current choice. Ignore an old completion even for the same group. Cancel can release a matching room while its helper is still starting. Check the deadline again in Qt after wake. An idle connectivity update for unchanged contacts can precede acknowledgment of a dial. Preserve that pending choice and block repeated OK presses.
+
 **December 25 · Answer after simultaneous calls.** A signed incoming invitation can replace a dial without an idle view in between. Before publishing that change to QML, the [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) retires the outgoing decision. A repeated view of the same invitation keeps its single-answer guard. Answer requires the current contact, a nonempty matching invitation and an allowed route. Opening the helper still requires the installed TV session.
 
 A saved three-TV group and a one-time group have the same temporary media profile. Keep group history out of the helper. On connection failure, show how to ring the saved group again or request a fresh code. Each household still approves the relay. A failed WebRTC constructor must leave no pending connection promise or request for devices.

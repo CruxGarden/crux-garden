@@ -1386,6 +1386,8 @@ This is branch work. The current team downloads predate these controls.
 
 #### From the couch
 
+If Home loses access while you review an installation, the review closes. Once the connection returns, select the app again, check the download details and choose **Install** if you still want it.
+
 If Steam or Heroic is still finding your games, you can browse another launcher and come back. Home reselects the game you left when it appears. If it stays missing, choose a game before pressing Play.
 
 To leave the Games panel with a TV remote, move to **Back**, press Left to select **Home**, then press OK. This drops an unconfirmed request. An installation already underway or a running game can continue. Once the game itself has focus, use the **Guide** button or exit the game and launcher.

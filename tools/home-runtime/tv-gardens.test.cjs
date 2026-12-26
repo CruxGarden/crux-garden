@@ -58,7 +58,11 @@ async function fixture(t) {
         return this.views.at(-1);
       },
       async act(action, fields = {}) {
-        await instance.action({ action, ...fields });
+        const attempt =
+          action === 'finished'
+            ? this.launches.at(-1)?.attempt
+            : randomBytes(16).toString('hex');
+        await instance.action({ action, attempt, ...fields });
       },
       get delay() {
         return delay;
@@ -1346,6 +1350,36 @@ for (const scenario of [
     );
   });
 }
+
+test('only the current TV attempt can finish a saved group after redial', async (t) => {
+  const { all, requests, settle } = await savedTrio(t);
+  const [a, b, c] = all;
+  for (let i = 0; i < 2; i++) {
+    const attempt = randomBytes(16).toString('hex');
+    await a.act('call-group', { ...savedId(a), attempt });
+    for (const guest of [b, c]) {
+      await guest.step();
+      await answerGroup(guest);
+    }
+    await a.step();
+    await b.step();
+    const launch = a.launches[i];
+    const stale = i ? a.launches[0].attempt : '0'.repeat(32);
+    await a.act('finished', { attempt: stale, ok: false });
+    await a.act('cancel', { attempt: stale });
+    assert.equal(a.view.state, 'active');
+    assert.equal(launch.attempt, attempt);
+    assert.ok(launch.until > Date.now());
+    assert.ok(
+      !JSON.stringify([a.views, requests, launch.profile]).includes(attempt),
+    );
+    // Cancel while the native window is still starting on the first try.
+    await a.act(i ? 'finished' : 'cancel', { attempt, ok: true });
+    assert.equal(a.view.state, 'idle');
+    for (const guest of [b, c]) await guest.act('finished', { ok: true });
+    await settle();
+  }
+});
 
 test('a saved group survives restarts and can ring from any seat, only with two explicit answers', async (t) => {
   const { all, client, settle } = await savedTrio(t);

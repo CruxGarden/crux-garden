@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Cancel and redial](docs/adr/0114-garden-visits.md).** A delayed TV call can no longer take over a retry to the same household. Installation review closes when access is interrupted. Calendar drops stale chimes after sleep. Both phones reject inconsistent Evening results. Physical living-room and network checks remain open.
+
 **December 25 · [Answer a call when both TVs dial](apps/home-desktop/README.md#pair-with-the-remote).** Fixed the native Answer action for simultaneous calls. A group can retry from its saved entry after a failed connection. Also fixed game selection after incomplete scans, a Fedora reminder race and Android thermostat review. Independent living-room trials remain open.
 
 **December 25 · [Recover after Wi-Fi returns](apps/home-desktop/README.md#pair-with-the-remote).** A successful check resumes normal TV listening. Late replies after sleep cannot open an expired call. Jellyfin setup returns safely to the result. Calendar blocks stale alerts after a failed operation and a clock correction. The [phone checks](tools/parity/README.md#check-smart-home-and-calendar) now compare Smart Home reviews through Parity.
@@ -1293,7 +1295,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** A new incoming invitation replaces the pending outgoing choice in the native session. Repeated views of one invitation cannot send Answer twice. The three-TV helper explains how to retry from a saved group and handles WebRTC setup failure without opening devices. Steam and Heroic remember the intended game across partial scans. Fedora rechecks reminder ownership after sleep. Android shows both thermostat targets before approval.
+**Latest fixes.** Each TV launch and completion must match the current local decision. An idle connection update can no longer unlock a second dial. Losing access during a TV installation review requires fresh confirmation. Calendar retires overdue sound requests while hidden. iOS and Android require a consistent Evening result before offering a retry.
+
+**Earlier fixes.** A new incoming invitation replaces the pending outgoing choice in the native session. Repeated views of one invitation cannot send Answer twice. The three-TV helper explains how to retry from a saved group and handles WebRTC setup failure without opening devices. Steam and Heroic remember the intended game across partial scans. Fedora rechecks reminder ownership after sleep. Android shows both thermostat targets before approval.
 
 **Earlier fixes.** Simulated an outage during a saved call with three distinct household addresses on loopback. The receiving TV recovered the invitation and waited for a fresh answer. Added deadline checks after sleep, TV focus recovery in Films and Music, stale alert prevention and matching phone reviews for lights and thermostats sharing a name.
 
@@ -2046,6 +2050,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Cancelled TV call](apps/home-desktop/tests/VisitDisplayCheck.cpp).** A delayed launch, expiry after sleep, lost permission and an idle update during redial are covered in the native gate. [Saved group tests](tools/home-runtime/tv-gardens.test.cjs) deliver an old helper completion during a new call and require the room to stay open. Still verify Back followed by redial on real TVs.
 
 **December 25 · [TV checks](apps/home-desktop/tests/VisitDisplayCheck.cpp).** Tested simultaneous dialing through the Qt command gate for private and group calls. [Three-TV browser checks](tools/home-runtime/peer-tv-group.test.cjs) cover direct setup failure and missing relay permission. The next hardware check is a simultaneous dial from independent networks with only the remotes, followed by a deliberate relay retry and return to Home.
 

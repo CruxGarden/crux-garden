@@ -103,6 +103,8 @@ public:
         if (op=="answer-fallback" && !offered) return;
         const bool viaRelay=op=="approve-relay-trio" || op=="call-group-relay" || op=="answer-group-relay";
         const bool trio=op=="approve-relay-trio" || op=="approve-trio";
+        auto command=QJsonObject::fromVariantMap(request);
+        command.remove("attempt");
         if (host || answer || trio) {
             if (setup.active() || listening() || invited() || !expectedCall.isEmpty()) return;
             const auto target=request.value("id").toString();
@@ -125,6 +127,10 @@ public:
                            gardenView.value("inviteId")!=request.value("inviteId") ||
                            (groupAnswer && gardenView.value("groupRelay").toBool()!=viaRelay)) return;
             }
+            // The same TV or group may be rung again immediately after Back.
+            // Keep this identifier on the private owner pipe, outside QML.
+            expectedAttempt=QUuid::createUuid().toString(QUuid::Id128);
+            command.insert("attempt",expectedAttempt);
             expectedCall=target;
             contactHost=host;
             temporaryGroup=trio || groupHost || groupAnswer;
@@ -132,8 +138,11 @@ public:
             temporaryRelay=temporaryGroup ? viaRelay :
                 fallback || ((op=="call" || op=="answer") && gardenView.value("relay").toBool() && (host || offered));
         }
-        if (op=="cancel" || op=="disable" || op=="decline") expectedCall.clear();
-        if (!postGardens(QJsonObject::fromVariantMap(request))) expectedCall.clear();
+        if (op=="cancel" || op=="disable" || op=="decline") {
+            if (!expectedAttempt.isEmpty()) command.insert("attempt",expectedAttempt);
+            clearDecision();
+        }
+        if (!postGardens(command)) clearDecision();
     }
     void receiveGardens(const QJsonObject &packet) {
         if (packet.size()!=1) return;
@@ -168,17 +177,25 @@ public:
                 (gardenView.value("state")!="incoming" ||
                  gardenView.value("contactId")!=next.value("contactId") ||
                  gardenView.value("inviteId")!=next.value("inviteId"));
-            if (newRing || next.value("state")=="idle" || next.value("state")=="error")
-                expectedCall.clear();
+            // An idle poll or connection check may already be in the pipe
+            // when Call is pressed. It cannot finish a dial it hasn't seen.
+            const bool refresh=contactHost && gardenView.value("state")=="idle" &&
+                next.value("enabled").toBool() && gardenView.value("contacts")==contacts;
+            if (newRing || (next.value("state")=="idle" && !refresh) || next.value("state")=="error")
+                clearDecision();
             gardenView=next;
             emit gardensChanged();
             return;
         }
-        if (!packet.value("launch").isObject() || contactActive) return;
+        if (!packet.value("launch").isObject() || !activeAttempt.isEmpty()) return;
         const auto launch=packet.value("launch").toObject();
+        if (expectedAttempt.isEmpty() || launch.value("attempt")!=expectedAttempt) return;
+        const auto attempt=std::exchange(expectedAttempt,QString());
         const auto target=std::exchange(expectedCall,QString());
         const auto profile=launch.value("profile").toObject();
-        if (canCallFromTV() && !setup.active() && !listening() && !invited() &&
+        // A queued profile can arrive after wake, past the owner's deadline.
+        if (launch.value("until").toInteger()>QDateTime::currentMSecsSinceEpoch() &&
+            canCallFromTV() && !setup.active() && !listening() && !invited() &&
             gardenView.value("state")=="active" && !target.isEmpty() && gardenView.value("contactId")==target &&
             (temporaryGroup ? (launch.value("trio").toBool() && !launch.contains("host") &&
                                profile.contains("groupKeys") && profile.contains("pass")==temporaryRelay) :
@@ -189,14 +206,14 @@ public:
             contactInput=QJsonDocument(profile).toJson(QJsonDocument::Compact)+'\n';
             if (contactInput.size()<=4096) {
                 audience.stop();
-                contactActive=true;
+                activeAttempt=attempt;
                 if (launchTV({temporaryGroup ? "--invited-trio" : contactHost ? "--contact-host" : "--contact-guest"})) return;
-                contactActive=false;
+                activeAttempt.clear();
             }
             contactInput.fill(0);
             contactInput.clear();
         }
-        if (postGardens) postGardens({{"action","finished"},{"ok",false}});
+        if (postGardens) postGardens({{"action","finished"},{"attempt",attempt},{"ok",false}});
     }
     QString callSetup() const { return setup.value(); }
     Q_INVOKABLE bool checkCallSetup() {
@@ -246,16 +263,21 @@ private:
     TvCall::SetupCheck setup{[this]{ emit ringChanged(); }};
     TvCall::Audience audience{[this]{ emit ringChanged(); }};
     QVariantMap gardenView;
-    QString expectedCall;
+    QString expectedCall,expectedAttempt,activeAttempt;
+    void clearDecision() {
+        expectedCall.clear();
+        expectedAttempt.clear();
+    }
     QByteArray contactInput;
-    bool contactActive=false,contactHost=false,temporaryGroup=false,temporaryRelay=false;
+    bool contactHost=false,temporaryGroup=false,temporaryRelay=false;
     TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
-        if (std::exchange(contactActive,false) && postGardens)
-            postGardens({{"action","finished"},{"ok",ok}});
+        const auto attempt=std::exchange(activeAttempt,QString());
+        if (!attempt.isEmpty() && postGardens)
+            postGardens({{"action","finished"},{"attempt",attempt},{"ok",ok}});
         emit changed();
         emit tvCallFinished(ok);
     },[this](QProcess &child,const QStringList &args) {
-        if (contactActive) TvCall::launchContact(child,contactHost,contactInput,temporaryGroup);
+        if (!activeAttempt.isEmpty()) TvCall::launchContact(child,contactHost,contactInput,temporaryGroup);
         else TvCall::launchHelper(child,args);
     }};
     bool launchTV(const QStringList &args) {
@@ -445,7 +467,7 @@ public:
         audience.stop();
         call.stop();
         gardenView.clear();
-        expectedCall.clear();
+        clearDecision();
         emit gardensChanged();
         // Child exit invalidates even an unused shortcut.
         shortcut.stop();

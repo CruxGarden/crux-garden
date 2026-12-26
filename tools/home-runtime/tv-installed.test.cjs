@@ -180,6 +180,7 @@ test(
       const input = createInterface({ input: child.stdout })[
         Symbol.asyncIterator
       ]();
+      let attempt;
       async function read(state, onIncoming) {
         for (;;) {
           const { value, done } = await input.next();
@@ -188,7 +189,11 @@ test(
           if (state === 'ready' && packet.web && packet.profile) return;
           const data = packet.tvGardens;
           if (!data) continue;
-          if (state === 'launch' && data.launch) return data.launch;
+          if (state === 'launch' && data.launch) {
+            assert.equal(data.launch.attempt, attempt);
+            assert.ok(data.launch.until > Date.now());
+            return data.launch;
+          }
           assert.ok(data.view, 'unexpected helper launch');
           assert.doesNotMatch(
             JSON.stringify(data.view),
@@ -200,8 +205,10 @@ test(
         }
       }
       function act(action, fields = {}) {
+        if (/^(call|answer|approve-)/.test(action))
+          attempt = randomBytes(16).toString('hex');
         child.stdin.write(
-          JSON.stringify({ tvGardens: { action, ...fields } }) + '\n',
+          JSON.stringify({ tvGardens: { action, attempt, ...fields } }) + '\n',
         );
       }
       return {
