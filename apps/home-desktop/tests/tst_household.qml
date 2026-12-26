@@ -1099,6 +1099,60 @@ Item {
             compare(bell.count,0)
             console.log("HOUSEHOLD_UI "+JSON.stringify({"external-save":[armed,root.polls,panel.nextDeadline,bell.count]}))
         }
+        function test_backgroundPollFailures_data() {
+            return [{tag:"send",refuse:true},{tag:"owner"},{tag:"timeout",timeout:true}]
+        }
+        function test_backgroundPollFailures(row) {
+            const now=Date.now()
+            const first=now-9000
+            const later=now-100
+            root.visible=false
+            root.refusePoll=!!row.refuse
+            root.holdPoll=true
+            panel.updateTimers([timer("first",first),timer("later",later)],first-100)
+            panel.calendarPulse(first)
+            const lost=panel.pollId
+            if (!row.refuse) {
+                panel.lastPollAt=first
+                if (!row.timeout) root.householdReply(lost,{error:"Unavailable"})
+            }
+            panel.calendarPulse(first+5000)
+            compare(root.polls,2)
+            panel.lastPollAt=first+5000
+            if (!row.refuse) root.householdReply(panel.pollId,{error:"Unavailable"})
+            // A fast error must not retry at every pulse. A later timer
+            // still needs an independent check before the next normal poll.
+            for (let time=first+5500;time<later;time+=500) panel.calendarPulse(time)
+            compare(root.polls,2)
+            compare(root.claims,0)
+            root.refusePoll=false
+            panel.calendarPulse(later)
+            compare(root.polls,3)
+            const latest=panel.pollId
+            verify(latest!=="" && latest!==lost)
+            if (lost) root.householdReply(lost,{count:0})
+            root.householdReply(latest,{count:1,timers:[timer("later",later,true)]})
+            compare(root.claimed,[{id:"later",at:later}])
+            compare(bell.count,1)
+        }
+        function test_lostTimerChangeThenError() {
+            root.visible=false
+            root.holdPoll=true
+            root.calendarChanged()
+            tryCompare(root,"polls",1)
+            panel.calendarPulse(panel.lastPollAt+5000)
+            compare(root.polls,2)
+            root.householdReply(panel.pollId,{error:"Unavailable"})
+            panel.calendarPulse()
+            compare(root.polls,2)
+            // A fresh signal still wakes Calendar immediately.
+            root.calendarChanged()
+            tryCompare(root,"polls",3)
+            const at=Date.now()+3000
+            root.householdReply(panel.pollId,{count:0,timers:[timer("phone",at)]})
+            compare(panel.armedTimers.phone,at)
+            compare(root.claims,0)
+        }
         function test_backgroundPollLossAndDisconnection() {
             const at=Date.now()-100
             root.visible=false

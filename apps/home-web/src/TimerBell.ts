@@ -33,7 +33,9 @@ export function watchCalendar(token: string, refresh: () => void) {
   const connection = new AbortController();
   const { signal } = connection;
   let retry: number | undefined;
+  let nextRecovery = 0;
   async function listen() {
+    let subscribed = false;
     try {
       const response = await fetch('/api/agenda/changes', {
         headers: { Authorization: 'Bearer ' + token },
@@ -44,13 +46,21 @@ export function watchCalendar(token: string, refresh: () => void) {
         const reader = response.body.getReader();
         while (!(await reader.read()).done) {
           if (signal.aborted) return;
+          subscribed = true;
           refresh();
         }
       }
     } catch {
       // A lost connection and an intentional mute both interrupt the read.
     }
-    if (!signal.aborted) retry = window.setTimeout(listen, 15000);
+    if (signal.aborted) return;
+    // A short timer can start and finish between ordinary polls. Home
+    // signals a fresh read on subscription. Allow one quick reconnect
+    // per poll interval when an established stream ends, even on EOF.
+    const now = performance.now();
+    const recover = subscribed && now >= nextRecovery;
+    if (recover) nextRecovery = now + 15000;
+    retry = window.setTimeout(listen, recover ? 1000 : 15000);
   }
   void listen();
   return () => {

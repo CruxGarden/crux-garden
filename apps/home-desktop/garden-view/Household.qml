@@ -104,6 +104,7 @@ C.Popup {
     onLinkedChanged: if (!linked) {
         calendarDirty=false
         retryChangeRead=false
+        failedRead=false
         pollId=""
         // A foreground list can arm Calendar too. Retire its request ID
         // along with a background poll before accepting replies on Retry.
@@ -131,6 +132,7 @@ C.Popup {
     property int dueCount: 0
     property string pollId: ""
     property bool retryChangeRead:false
+    property bool failedRead:false
     property double lastPollAt:0
     readonly property bool busy: request!==""
     readonly property real u: television ? Math.max(1,Math.min(parent.width/960,parent.height/540)) : 1
@@ -167,6 +169,7 @@ C.Popup {
     // and delivery time to change from pending to due in Home's reply.
     function updateTimers(timers,now,firstAt,reminders=[]) {
         if (!linked) return
+        failedRead=false
         // The first accepted snapshot takes over from the prior OS plan.
         // Never recover an elapsed deadline from before this handoff.
         if (!alertCutoff) alertCutoff=now
@@ -233,10 +236,18 @@ C.Popup {
         if (!linked) return
         if (timerAt && (nextDeadline || (visible && calendar))) clockNow=now
         const age=now-lastPollAt
+        // A refused tick can fail faster than the native pulse. After
+        // one retry, wait for a new deadline, change or ordinary poll.
+        if (failedRead && lastPollAt) {
+            if (age>=0 && age<15000 && latestAlert(now)<=lastPollAt &&
+                (!nextSilentAt || now<nextSilentAt)) return
+            failedRead=false
+        }
         // A change signal carries no deadline. Retry its read once while
         // there is no known due time to trigger the usual deadline check.
         if (retryChangeRead && allowTimerSounds && !latestAlert(now) &&
             (!lastPollAt || age>=5000)) {
+            failedRead=true
             // The change may have started a visible list just before Home
             // lost focus. Retire only that stalled list. A tick running
             // alongside an unrelated request must leave the request intact.
@@ -452,10 +463,13 @@ C.Popup {
         retryChangeRead=changed
         lastPollAt=Date.now()
         pollId="household-"+(++serial)
-        if (!session.household(pollId,"agenda",{op:"tick"})) {
-            pollId=""
-            lastPollAt=0
-        }
+        if (!session.household(pollId,"agenda",{op:"tick"})) failRead()
+    }
+    function failRead() {
+        pollId=""
+        const at=latestAlert(lastPollAt)
+        if (!failedRead && !(at && retriedDeadline===at)) lastPollAt=0
+        failedRead=true
     }
     Timer {
         id:deadline; interval:22000
@@ -468,6 +482,7 @@ C.Popup {
             // A pending background reply predates the save or cancellation.
             panel.pollId=""
             panel.retryChangeRead=false
+            panel.failedRead=false
             panel.calendarDirty=true
             Qt.callLater(panel.refreshCalendar)
         }
@@ -490,7 +505,7 @@ C.Popup {
                     if (panel.calendar && panel.busy) panel.newerDeadlines=true
                     panel.dueCount=result.count
                     panel.updateTimers(result.timers || [],Date.now(),result.timerAt,result.reminders || [])
-                } else panel.lastPollAt=0
+                } else panel.failRead()
                 return
             }
             if (!id || id!==panel.request) return

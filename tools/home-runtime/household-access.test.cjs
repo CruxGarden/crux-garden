@@ -59,7 +59,7 @@ async function panel(t, prepare) {
   return page;
 }
 
-test('late sound approvals respect newer hidden Calendar decisions', async (t) => {
+async function calendarWithAudio(t) {
   const page = await panel(t, () => {
     Object.defineProperty(navigator, 'locks', {
       value: { request: (_, options, acquired) => acquired({}) },
@@ -78,6 +78,61 @@ test('late sound approvals respect newer hidden Calendar decisions', async (t) =
       ? Promise.resolve(new Response(null, { status: 204 })) : fetch(path, init);
   });
   await page.getByRole('button', { name: /^Calendar/ }).click();
+  return page;
+}
+
+test('a hidden Calendar reconnects for a short timer without a busy retry loop', async (t) => {
+  const page = await calendarWithAudio(t);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 60000));
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true });
+    window.connections = 0;
+    window.reads = [];
+    window.fetch = async (path, { body }) => {
+      if (path === '/api/agenda/changes') {
+        if (++window.connections === 3) return new Response(null, { status: 403 });
+        return new Response(new ReadableStream({
+          start(controller) {
+            window.drop = () => controller.error(new Error('Disconnected'));
+            window.finish = () => controller.close();
+            controller.enqueue(new Uint8Array([10]));
+          },
+        }));
+      }
+      const request = JSON.parse(body);
+      window.reads.push(request);
+      if (request.op === 'chime') return Response.json({ play: true });
+      const due = Date.now() >= window.at;
+      const timers = window.at ? [{ id: 'remote', at: window.at, due }] : [];
+      return Response.json({ count: Number(due), timers });
+    };
+  });
+  await page.getByRole('button', { name: 'Alert sound' }).click();
+  await page.waitForFunction(() => window.reads.length === 1);
+  const at = await page.evaluate(() => {
+    window.drop();
+    // A phone starts a timer while the tab cannot see change signals.
+    window.at = Date.now() + 3000;
+    return window.at;
+  });
+  await page.clock.fastForward(1200);
+  assert.equal(await page.evaluate(() => window.connections), 2);
+  await page.evaluate(() => window.finish());
+  await page.clock.fastForward(2000);
+  const tick = { op: 'tick', alerts: true };
+  assert.deepEqual(await page.evaluate(() => window.reads), [
+    tick, tick, tick, { op: 'chime', deadlines: [{ id: 'remote', at }] },
+  ]);
+  assert.equal(await page.evaluate(() => window.connections), 2);
+  await page.clock.fastForward(15000);
+  await page.clock.fastForward(20000);
+  assert.equal(await page.evaluate(() => window.connections), 3);
+  assert.equal(await page.evaluate(() => window.chimes), 1);
+});
+
+test('late sound approvals respect newer hidden Calendar decisions', async (t) => {
+  const page = await calendarWithAudio(t);
   await page.getByRole('button', { name: 'Alert sound' }).click();
   await page.getByRole('button', { name: 'Alert sound', pressed: true }).waitFor();
   const played = await page.evaluate(async () => {
