@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Family calls and TV setup](#home-mvp-completion-plan).** The direct callback now works behind two simulated home routers on both architectures. A private internet trial and real TVs are still outstanding. The owner can review app permissions and approve with a compatible remote after signing in with a keyboard.
+
 **December 26 · [TV calling](#peer-to-peer-garden-connections).** The family milestone stays open until two installed TVs can pair, call each other and call back after restart over independent internet connections. The relay and direct callback passed locally with simulated devices. The next decision is whether to authorize a private two-home trial.
 
 **December 26 · [Family calls](#peer-to-peer-garden-connections).** Both ISO builds and ARM disk creation passed. The two-router trial worked through the relay and failed on a direct callback. The corrected test routers passed a separate two-way transport check. Verify the complete call and both offline installations in the next candidate jobs.
@@ -1328,6 +1330,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
 ## Home MVP completion plan
+
+**December 26 · Family trial.** [Both Fedora TV checks passed](https://github.com/CruxGarden/crux-garden/actions/runs/51977677314) with separate simulated networks, a blocked path, explicit relay consent and a direct callback after restart. Verify the [installations and two disk boots](https://github.com/CruxGarden/crux-garden/actions/runs/51977677544) separately. No public service or household trial has been authorized. The [new owner review](docs/adr/0112-tv-clients.md) supports cursor keys and OK for Flathub and one Steam, Heroic, RetroArch or Jellyfin installation. A keyboard is still needed for owner login and switching consoles.
 
 **December 26 · Release decision.** Keep the family trial as the next gate. [Two simulated TVs](#peer-to-peer-garden-connections) worked on separate offline networks. A family still needs an authorized introduction service for calls across the internet. Confirm two fresh installations, pairing, video both ways, hang-up, restart and a call back with only remotes. Include a failed direct route and per-call relay consent. No public rollout yet.
 

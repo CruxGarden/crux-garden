@@ -274,10 +274,24 @@ def plan(transaction, flatpak, ref):
     return rows
 
 
+def console_key(fd):
+    key = os.read(fd, 1)
+    if key != b'\x1b':
+        return key
+    # Accept both cursor modes. A lone Escape or a partial sequence cancels.
+    sequence = b''
+    for _ in range(2):
+        if not select.select([fd], [], [], 0.25)[0]:
+            return b''
+        sequence += os.read(fd, 1)
+    if sequence[:1] in (b'[', b'O'):
+        return {b'A': b'up', b'B': b'down', b'C': b'right', b'D': b'left'}.get(sequence[1:], b'')
+    return b''
+
+
 def pick_number():
-    # Only read the authenticated console. Arrow keys can choose a review,
-    # never an approval. Keep signals enabled and restore line editing for
-    # the separate, typed source and installation confirmations.
+    # The authenticated owner chooses an app and how to review it.
+    # Neither Enter nor Right here grants any permission.
     fd = sys.stdin.fileno()
     original = termios.tcgetattr(fd)
     choices = [('', 'Cancel'), *MENU.values()]
@@ -285,29 +299,21 @@ def pick_number():
     index = 0
     try:
         tty.setcbreak(fd)
-        print('Up/Down or 1-4, then Enter. Q cancels.')
+        print('Up/Down or 1-4. Q cancels.')
+        print('Right for remote. Enter for keyboard.')
         while True:
             number, name = choices[index]
             label = f'{number} {name}' if number else name
             print(f'\r> {label:<20}', end='', flush=True)
-            key = os.read(fd, 1)
-            if key in (b'\r', b'\n'):
-                return number
+            key = console_key(fd)
+            if key in (b'\r', b'\n', b'right'):
+                return number, key == b'right'
             if not index and key in shortcuts:
                 index = shortcuts[key]
-            elif key == b'\x1b':
-                # A lone Escape or an incomplete key sequence cancels.
-                sequence = b''
-                for _ in range(2):
-                    if not select.select([fd], [], [], 0.25)[0]:
-                        break
-                    sequence += os.read(fd, 1)
-                if sequence in (b'[A', b'OA'):
-                    index = max(0, index - 1)
-                elif sequence in (b'[B', b'OB'):
-                    index = min(len(choices) - 1, index + 1)
-                else:
-                    raise Refused('No app selected.')
+            elif key == b'up':
+                index = max(0, index - 1)
+            elif key == b'down':
+                index = min(len(choices) - 1, index + 1)
             else:
                 raise Refused('No app selected.')
     finally:
@@ -320,10 +326,10 @@ def choose_client():
     print('Choose one app to review for the shared TV.')
     for key, (number, label) in MENU.items():
         print(f'  {number}  {label} ({CLIENTS[key]})')
-    choice = pick_number()
+    choice, arrows = pick_number()
     for key, (number, _) in MENU.items():
         if choice == number:
-            return key
+            return key, arrows
     raise Refused('No app selected.')
 
 
@@ -361,7 +367,43 @@ def discard_typeahead():
         termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
 
 
-def review(key, lines, *, numbered=False):
+ARROW_HINT = 'Up/Down choose. OK selects. Esc quits.'
+PAGE_HINT = 'Right next. Left back. Esc quits.'
+
+
+def arrow_answer(confirm=None):
+    # Read the owner terminal directly. Drop queued keys before drawing
+    # each choice so input from a previous step cannot approve the next.
+    fd = sys.stdin.fileno()
+    original = termios.tcgetattr(fd)
+    selected = False
+    try:
+        tty.setcbreak(fd)
+        if not confirm:
+            print(PAGE_HINT, end='', flush=True)
+            key = console_key(fd)
+            if key == b'left':
+                return 'P'
+            return '' if key in (b'right', b'\r', b'\n') else 'Q'
+        print(ARROW_HINT)
+        while True:
+            discard_typeahead()
+            label = f'{confirm}    Up: Cancel' if selected else f'Cancel    Down: {confirm}'
+            print(f'\r> {label:<31}', end='', flush=True)
+            key = console_key(fd)
+            if key == b'left':
+                return 'P'
+            if key in (b'\r', b'\n'):
+                return confirm if selected else 'Q'
+            if key not in (b'up', b'down'):
+                return 'Q'
+            selected = key == b'down'
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, original)
+        print()
+
+
+def review(key, lines, *, numbered=False, arrows=False):
     # Terminal escapes, bidi controls and embedded newlines from metadata
     # must never be able to redraw or impersonate the administrator prompt.
     number, label = MENU[key]
@@ -384,6 +426,9 @@ def review(key, lines, *, numbered=False):
     if not pages or len(pages[-1]) + len(footer) > size:
         pages.append([])
     prompt = f'Approve with {confirm}'
+    if arrows:
+        require(numbered and width >= max(len(ARROW_HINT), len(PAGE_HINT)),
+                'Widen the console for remote review.')
     require(max(len(f'{label}  |  {len(pages)}/{len(pages)}'), len(prompt),
                 len('P goes back. Q cancels.')) <= width,
             'Widen the console before reviewing this installation.')
@@ -397,8 +442,11 @@ def review(key, lines, *, numbered=False):
         if last:
             for text in footer:
                 print(text)
-        print(('P goes back. ' if page else '') + 'Q cancels.')
-        answer = input(f'{prompt}\n> ' if last else 'Enter for next page > ')
+        if arrows:
+            answer = arrow_answer(confirm if last else None)
+        else:
+            print(('P goes back. ' if page else '') + 'Q cancels.')
+            answer = input(f'{prompt}\n> ' if last else 'Enter for next page > ')
         # A mode switch may have hidden part of the owner's review. Do not
         # carry these page boundaries or consent over to a smaller console.
         current = shutil.get_terminal_size()
@@ -444,7 +492,7 @@ def require_fresh_client(key, installation=None):
             'Press Ctrl+Alt+F1 and choose Check again in Home.')
 
 
-def install(key, *, numbered=False):
+def install(key, *, numbered=False, arrows=False):
     import gi
     gi.require_version('Flatpak', '1.0')
     from gi.repository import Flatpak, GLib
@@ -501,7 +549,7 @@ def install(key, *, numbered=False):
                 if metadata:
                     lines.append('Application metadata and permissions')
                     lines.extend(metadata.split('\n'))
-            approved = review(key, lines, numbered=True) if numbered else review(key, lines)
+            approved = review(key, lines, numbered=True, arrows=arrows) if numbered else review(key, lines)
             require(approved, 'Approval cancelled.')
 
             def unchanged():
@@ -546,25 +594,31 @@ def install(key, *, numbered=False):
         return True
 
 
-def confirm_source():
+def confirm_source(*, arrows=False):
     # This system-wide change persists even if the later app review is cancelled.
     columns, height = shutil.get_terminal_size()
     width = min(columns - 1, 96)
-    controls = ['Approve with ADD FLATHUB', 'Anything else cancels.']
+    controls = [ARROW_HINT] if arrows else ['Approve with ADD FLATHUB', 'Anything else cancels.']
     require(width >= max(map(len, controls)), 'Widen the console before reviewing Flathub.')
     warning = ('Flathub is a third-party app source. This adds its signing key and '
                'repository for all users. It stays configured if you cancel the app.')
-    lines = textwrap.wrap(warning, width) + textwrap.wrap(FLATHUB_REPO, width) + controls
-    require(len(lines) + 1 <= height, 'Enlarge the console before reviewing Flathub.')
+    lines = textwrap.wrap(warning, width) + textwrap.wrap(FLATHUB_REPO, width)
+    needed = len(lines) + len(controls) + 1
+    require(needed <= height, 'Enlarge the console before reviewing Flathub.')
     discard_typeahead()
     print(*lines, sep='\n')
-    require(input('> ') == 'ADD FLATHUB', 'Source setup cancelled.')
+    if arrows:
+        answer = arrow_answer('ADD FLATHUB')
+    else:
+        print(*controls, sep='\n')
+        answer = input('> ')
+    require(answer == 'ADD FLATHUB', 'Source setup cancelled.')
     current = shutil.get_terminal_size()
-    require(current.columns > width and current.lines >= len(lines) + 1,
+    require(current.columns > width and current.lines >= needed,
             'The console shrank. Run setup again to review Flathub.')
 
 
-def setup_source(key=None):
+def setup_source(key=None, *, arrows=False):
     """Only the owner console may opt in to the fixed system source."""
     tool = '/usr/bin/flatpak'
     try:
@@ -576,7 +630,7 @@ def setup_source(key=None):
             require_fresh_client(key)
         if b'flathub' in names.splitlines():
             return  # install() still validates the actual URL, keys and verification settings.
-        confirm_source()
+        confirm_source(arrows=arrows)
         if key is not None:
             require_fresh_client(key)
         subprocess.run([tool, 'remote-add', '--system', '--if-not-exists', '--from', 'flathub', FLATHUB_REPO],
@@ -598,12 +652,12 @@ def main():
         os.chdir('/')
         os.environ.clear()
         os.environ.update(PATH='/usr/bin:/bin', HOME='/root', LANG='C.UTF-8')
-        key = choose_client() if numbered else sys.argv[1]
+        key, arrows = choose_client() if numbered else (sys.argv[1], False)
         # Check the local entry before offering a persistent source change.
         require_fresh_client(key)
         if numbered or sys.argv[2:]:
-            setup_source(key)
-        install(key, numbered=numbered)
+            setup_source(key, arrows=arrows)
+        install(key, numbered=numbered, arrows=arrows)
     except Refused as error:
         sys.exit(str(error))
     except (Exception, KeyboardInterrupt):

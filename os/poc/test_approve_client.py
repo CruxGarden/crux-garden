@@ -504,9 +504,23 @@ class TransactionTests(unittest.TestCase):
         self.assertTrue(approval.install('jellyfin', numbered=True))
         self.transaction.add_install.assert_called_once_with('flathub', REF, None)
         self.assertEqual(self.review.call_args.args[0], 'jellyfin')
-        self.assertEqual(self.review.call_args.kwargs, {'numbered': True})
+        self.assertEqual(self.review.call_args.kwargs, {'numbered': True, 'arrows': False})
         self.assertIn(REF, self.review.call_args.args[1])
         self.assertEqual(self.offer.call_args.args[0], 'jellyfin')
+
+    def test_remote_approval_keeps_the_exact_offer_and_tv_handoff(self):
+        self.assertTrue(approval.install('jellyfin', numbered=True, arrows=True))
+        self.assertEqual(self.review.call_args.kwargs, {'numbered': True, 'arrows': True})
+        self.assertIn(REF, self.review.call_args.args[1])
+        self.transaction.add_install.assert_called_once_with('flathub', REF, None)
+        self.assertEqual(self.offer.call_args.args[0], 'jellyfin')
+        self.assertEqual(self.peer.reply, b'INSTALLED\n')
+
+    def test_remote_cancellation_stops_before_tv_handoff(self):
+        self.review.return_value = False
+        with self.assertRaisesRegex(approval.Refused, 'Approval cancelled'):
+            approval.install('jellyfin', numbered=True, arrows=True)
+        self.offer.assert_not_called()
 
     def test_reject_unsigned_redirected_and_disabled_sources(self):
         for fn, bad in ((self.remote.get_gpg_verify, False), (self.remote.get_disabled, True),
@@ -574,7 +588,7 @@ class TransactionTests(unittest.TestCase):
             run.return_value.stdout = b'other\n'
             self.local.list_installed_refs_by_kind.return_value = [Mock(get_name=lambda: approval.CLIENTS['steam'])]
             approval.setup_source('jellyfin')
-            confirm.assert_called_once_with()
+            confirm.assert_called_once_with(arrows=False)
             self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes', 'remote-add'])
             self.assertEqual(self.flatpak.Installation.new_system.call_count, 2)
             self.offer.assert_not_called()
@@ -652,7 +666,7 @@ class TransactionTests(unittest.TestCase):
 class OwnerMenuTerminalTests(unittest.TestCase):
     """Run just the picker and a synthetic review. No sudo or Flatpak."""
 
-    def picker(self, steps, result, *, lines=1):
+    def picker(self, steps, result, *, lines=1, source=False):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
@@ -663,16 +677,18 @@ class OwnerMenuTerminalTests(unittest.TestCase):
 import runpy, sys
 owner = runpy.run_path(sys.argv[1])
 try:
-    key = owner['choose_client']()
+    key, arrows = owner['choose_client']()
+    print('Reviewing', key)
+    if sys.argv[3] == 'True':
+        owner['confirm_source'](arrows=arrows)
+    print('Approved', owner['review'](key, ['Synthetic permission'] * int(sys.argv[2]),
+                                      numbered=True, arrows=arrows))
 except owner['Refused']:
     print('Cancelled')
 except KeyboardInterrupt:
     print('Interrupted')
-else:
-    print('Reviewing', key)
-    print('Approved', owner['review'](key, ['Synthetic permission'] * int(sys.argv[2]), numbered=True))
 """
-        args = [sys.executable, '-I', '-B', '-c', script, approval.__file__, str(lines)]
+        args = [sys.executable, '-I', '-B', '-c', script, approval.__file__, str(lines), str(source)]
         with subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, env={'PATH': '/usr/bin:/bin'}) as proc:
             try:
                 output = b''
@@ -690,6 +706,32 @@ else:
             finally:
                 if proc.poll() is None:
                     proc.kill()
+
+    def test_remote_reviews_source_and_permissions_separately(self):
+        self.picker([(b'> Cancel', b'\x1b[B\x1b[C'),
+                     (b'Flathub is a third-party', b''),
+                     (b'> Cancel', b'\x1bOB'),
+                     (b'> ADD FLATHUB', b'\r'),
+                     (b'Right next', b'\x1b[C'),
+                     (b'> Cancel', b'\x1b[D'),
+                     (b'Right next', b'\x1bOC'),
+                     (b'App 1  Heroic for GOG', b''),
+                     (b'> Cancel', b'\x1b[B'),
+                     (b'> INSTALL 1', b'\r')], b'Approved True', source=True, lines=12)
+
+    def test_remote_never_accepts_queued_or_default_choices(self):
+        self.picker([(b'> Cancel', b'2\x1b[C\x1b[B\r'),
+                     (b'> Cancel', b'\r')], b'Cancelled', source=True)
+        self.picker([(b'> Cancel', b'3\x1b[C'),
+                     (b'Right next', b'\x1b[C\x1b[B\r'),
+                     (b'> Cancel', b'\r')], b'Approved False', lines=12)
+        self.picker([(b'> Cancel', b'4\x1b[C'),
+                     (b'> Cancel', b'\x1b[B\r'),
+                     (b'> INSTALL 4', b'\x1b[A'),
+                     (b'> Cancel', b'\r')], b'Approved False')
+        self.picker([(b'> Cancel', b'2\x1b[C'),
+                     (b'> Cancel', b'\x1b[B'),
+                     (b'> INSTALL 2', None)], b'Interrupted')
 
     def test_owner_arrows_only_select_a_review(self):
         self.picker([(b'> Cancel', b'\x1b[B'),
@@ -726,7 +768,7 @@ else:
 
 
 class ApprovalTests(unittest.TestCase):
-    def menu(self, choice, *, account=101, trust=True, existing=False, named=False, source_run=None):
+    def menu(self, choice, *, arrows=False, account=101, trust=True, existing=False, named=False, source_run=None):
         with ExitStack() as stack:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory())) / 'flatpak'
             stack.enter_context(patch.object(approval, 'SYSTEM', root))
@@ -744,7 +786,7 @@ class ApprovalTests(unittest.TestCase):
             stack.enter_context(patch.object(os, 'ttyname', return_value='/dev/tty2'))
             stack.enter_context(patch.object(os, 'chdir'))
             stack.enter_context(redirect_stdout(io.StringIO()))
-            self.ask = stack.enter_context(patch.object(approval, 'pick_number', return_value=choice))
+            self.ask = stack.enter_context(patch.object(approval, 'pick_number', return_value=(choice, arrows)))
             if source_run is not None:
                 stack.enter_context(patch.object(approval.subprocess, 'run', source_run))
             self.setup = stack.enter_context(patch.object(
@@ -754,11 +796,21 @@ class ApprovalTests(unittest.TestCase):
             self.install = stack.enter_context(patch.object(approval, 'install'))
             approval.main()
 
+    def test_remote_choice_stays_on_authenticated_menu(self):
+        for number, key in enumerate(('heroic', 'steam', 'retroarch', 'jellyfin'), 1):
+            self.menu(str(number), arrows=True)
+            self.setup.assert_called_once_with(key, arrows=True)
+            self.install.assert_called_once_with(key, numbered=True, arrows=True)
+        self.menu('4', arrows=True, named=True)
+        self.ask.assert_not_called()
+        self.setup.assert_called_once_with('jellyfin', arrows=False)
+        self.install.assert_called_once_with('jellyfin', numbered=False, arrows=False)
+
     def test_console_menu_fixed_choices_and_separate_approval(self):
         for number, key in enumerate(('heroic', 'steam', 'retroarch', 'jellyfin'), 1):
             self.menu(str(number))
-            self.setup.assert_called_once_with(key)
-            self.install.assert_called_once_with(key, numbered=True)
+            self.setup.assert_called_once_with(key, arrows=False)
+            self.install.assert_called_once_with(key, numbered=True, arrows=False)
             for answer in ('', str(number), f'INSTALL {number % 4 + 1}', 'INSTALL ' + key, f'INSTALL {number}'):
                 with patch('builtins.input', return_value=answer), redirect_stdout(io.StringIO()) as screen:
                     self.assertEqual(approval.review(key, ['synthetic'], numbered=True),
@@ -774,7 +826,8 @@ class ApprovalTests(unittest.TestCase):
                 self.install.assert_not_called()
 
     def test_deployment_appearing_during_source_setup_stops_before_remote_add(self):
-        def deploy():
+        def deploy(*, arrows=False):
+            self.assertFalse(arrows)
             app = approval.SYSTEM / 'app' / APP
             (app / 'x86_64' / 'stable').mkdir(parents=True)
             (app / 'current').symlink_to('x86_64/stable')
@@ -800,10 +853,10 @@ class ApprovalTests(unittest.TestCase):
         run = Mock(return_value=SimpleNamespace(stdout=b''))
         with patch.object(approval, 'confirm_source') as confirm:
             self.menu('2', existing=True, source_run=run)
-        confirm.assert_called_once_with()
+        confirm.assert_called_once_with(arrows=False)
         self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes', 'remote-add'])
-        self.setup.assert_called_once_with('steam')
-        self.install.assert_called_once_with('steam', numbered=True)
+        self.setup.assert_called_once_with('steam', arrows=False)
+        self.install.assert_called_once_with('steam', numbered=True, arrows=False)
 
     def test_console_menu_cannot_bypass_owner_or_source(self):
         for choice in ('', '0', '5', '01', ' 1', '1 x', 'heroic', '--setup', 'INSTALL 1'):
@@ -818,7 +871,7 @@ class ApprovalTests(unittest.TestCase):
         self.install.assert_not_called()
         with self.assertRaises(SystemExit):
             self.menu('1', trust=False)
-        self.setup.assert_called_once_with('heroic')
+        self.setup.assert_called_once_with('heroic', arrows=False)
         self.install.assert_not_called()
 
     def test_configured_source_is_never_replaced(self):
@@ -941,6 +994,19 @@ class ApprovalTests(unittest.TestCase):
             self.assertLessEqual(len(pages), 5)
             self.assertEqual([row[2:] for page in pages for row in page.splitlines()
                               if row.startswith('  ')], lines)
+
+    def test_remote_approval_needs_the_whole_warning_on_screen(self):
+        sizes = [os.terminal_size((40, 12)), os.terminal_size((39, 11))]
+        for source in (False, True):
+            with self.subTest(source=source), redirect_stdout(io.StringIO()), \
+                    patch.object(approval.shutil, 'get_terminal_size', side_effect=sizes), \
+                    patch.object(approval, 'arrow_answer', side_effect=lambda confirm: confirm) as answer:
+                with self.assertRaisesRegex(approval.Refused, 'console'):
+                    if source:
+                        approval.confirm_source(arrows=True)
+                    else:
+                        approval.review('steam', [], numbered=True, arrows=True)
+                answer.assert_called_once_with('ADD FLATHUB' if source else 'INSTALL 2')
 
     def test_shrinking_an_owner_review_cannot_confirm_hidden_content(self):
         sizes = [os.terminal_size((80, 24)), os.terminal_size((40, 12))]
