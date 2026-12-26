@@ -541,8 +541,11 @@ function tvGardens(
         'answer',
       ].includes(body.action),
     );
+    return retryOnce(at, until, () => transport(body));
+  }
+  async function retryOnce(at, until, send) {
     try {
-      return await transport(body);
+      return await send();
     } catch (e) {
       if (at !== revision || closed) return;
       if (e.status && ![408, 502, 503, 504].includes(e.status)) throw e;
@@ -550,7 +553,7 @@ function tvGardens(
       await new Promise((resolve) => setTimeout(resolve, 500));
       if (at !== revision || closed) return;
       if (now() >= until) throw e;
-      return transport(body);
+      return send();
     }
   }
   function pairingExpired() {
@@ -769,12 +772,14 @@ function tvGardens(
     wait(500, group ? trio : pair);
   }
   async function ring(at, item, relay, attempt) {
-    call = { item, host: true, relay, attempt };
+    call = { item, host: true, relay, attempt, until: now() + 60000 };
     publish('calling');
-    // A manual call may arrive before the first poll after a restart.
+    // An interrupted call may still own the room on restart. Repeat only
+    // the old room's idempotent hang-up if its response was lost. Waking
+    // during cleanup must not give a queued dial a fresh minute to ring.
     if (item.room) {
-      await endRoom(item, item.room);
-      if (at !== revision) return;
+      await retryOnce(at, call.until, () => endRoom(item, item.room));
+      if (at !== revision || callExpired()) return;
     }
     const body = {
       action: item.groupKeys ? 'ring-group' : 'ring',
@@ -790,7 +795,6 @@ function tvGardens(
         : ringText(item.key, item.peerKey, body),
       privateKey(item),
     ).toString('base64url');
-    call.until = now() + 60000;
     let result;
     try {
       result = await transport(body);

@@ -1571,9 +1571,11 @@ test('Smart Home checks the reviewed units, target and Evening set before report
     .getByLabel('Include climate.hall (light.den) in Evening')
     .check();
   await dialog.getByRole('button', { name: 'Run Evening (1)' }).click();
-  await hall.getByText(/Target 21°C/).waitFor();
   await dialog.getByText(/Change unconfirmed/).waitFor();
+  assert.equal(await hall.count(), 0);
+  assert.equal(await dialog.getByRole('switch').count(), 0);
   await dialog.getByRole('button', { name: 'Refresh' }).click();
+  await hall.getByText(/Target 21°C/).waitFor();
   await dialog
     .getByText(/Refresh Smart Home to check unavailable lights/)
     .waitFor();

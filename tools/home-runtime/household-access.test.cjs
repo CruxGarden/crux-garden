@@ -33,7 +33,7 @@ async function panel(t, prepare) {
       id: '1', kind: 'reminder', title: 'Private reminder', at, due: true,
       occurrence: at, revision: 1, repeat: 'none', condition: 'always', missed: 'latest',
     };
-    const lamp = { id: 'light.study', name: 'Private lamp', state: 'off' };
+    const lamp = { id: 'light.study', name: 'Private lamp', state: 'off', failed: false };
     window.ops = [];
     window.fetch = async (path, { body }) => {
       const { op } = JSON.parse(body);
@@ -47,7 +47,7 @@ async function panel(t, prepare) {
       }
       if (window.denied) return new Response(null, { status: window.denied });
       if (path === '/api/lights') return Response.json({
-        connected: true, revision: 1, lights: [lamp], thermostats: [], failedIds: [],
+        connected: true, revision: 1, lights: [lamp], thermostats: [], failedIds: [], applied: 0,
       });
       if (op === 'tick') return Response.json({ count: 1 });
       return Response.json({ items: [item], due: [item], history: [] });
@@ -327,6 +327,59 @@ test('a refused Calendar poll retires the visible reminder and edit draft', asyn
   assert.equal(await page.getByRole('alert').count(), 0);
   assert.equal(await title.inputValue(), '');
   assert.deepEqual(await page.evaluate(() => window.ops), ['tick', 'list', 'list', 'list']);
+});
+
+test('Smart Home discards inconsistent Evening, retry and manual switch results', async (t) => {
+  const page = await panel(t, () => {
+    const original = window.fetch;
+    const den = { id: 'light.den', name: 'Den', state: 'off', failed: false };
+    const study = { id: 'light.study', name: 'Study', state: 'off', failed: true };
+    const snapshot = {
+      connected: true, lights: [den, study], thermostats: [], failedIds: [], applied: 0,
+    };
+    const failed = { ...snapshot, failedIds: [study.id] };
+    const replies = [
+      snapshot, failed, // Only Den was selected.
+      failed, { ...snapshot, lights: [{ ...den, failed: true }, study], failedIds: [den.id] },
+      failed, failed, // A manual switch retires Study's retry even when unconfirmed.
+      failed, null, // A broken reply must not leave the old retry active.
+      failed, { ...failed, failedIds: null },
+      failed, 403,
+    ];
+    window.commands = [];
+    window.fetch = async (path, init) => {
+      if (path !== '/api/lights') return original(path, init);
+      window.commands.push(JSON.parse(init.body));
+      const reply = replies.shift();
+      if (reply === 403) return new Response(null, { status: reply });
+      if (!reply) return new Response('{');
+      return Response.json({ ...reply, revision: window.commands.length });
+    };
+  });
+  const button = (name) => page.getByRole('button', { name });
+  await button('Smart Home').click();
+  await page.getByLabel('Include Den in Evening').check();
+  await button('Run Evening (1)').click();
+  for (const action of ['retry', 'switch', 'retry', 'retry', 'deny']) {
+    await page.getByText(/Change unconfirmed/).waitFor();
+    assert.equal(await button('Retry failed lights').count(), 0);
+    assert.equal(await page.getByRole('switch').count(), 0);
+    await button('Refresh').click();
+    await page.getByText('Retry applies Evening to Study.').waitFor();
+    assert.equal(await page.getByLabel('Include Den in Evening').isChecked(), false);
+    if (action === 'switch') await page.getByRole('switch', { name: 'Study' }).click();
+    else await button('Retry failed lights').click();
+  }
+  await page.getByText(/Access ended/).waitFor();
+  assert.equal(await button('Retry failed lights').count(), 0);
+  assert.equal(await page.getByRole('switch').count(), 0);
+  const commands = await page.evaluate(() => window.commands);
+  assert.deepEqual(commands.map(({ op }) => op), [
+    'status', 'evening', 'refresh', 'retry', 'refresh', 'setLight',
+    'refresh', 'retry', 'refresh', 'retry', 'refresh', 'retry',
+  ]);
+  assert.deepEqual(commands[1].ids, ['light.den']);
+  assert.deepEqual(commands[3], { op: 'retry', revision: 3 });
 });
 
 test('a refused Smart Home refresh removes the light and Evening selection', async (t) => {

@@ -1307,7 +1307,12 @@ C.Popup {
                         Choice {
                             id:backup; objectName:"backupInstallers"
                             visible:panel.client==="gogLibrary"
-                            enabled:panel.opened && !gardenNav?.busy && !gardenNav?.error
+                            readonly property bool available:!!gardenNav && !gardenNav.busy && !gardenNav.error
+                            enabled:panel.opened && available
+                            // Keep the D-pad working if Files goes away. Reconnecting
+                            // must require a fresh Down before OK can start a backup.
+                            onAvailableChanged:if (!available && television && panel.opened && focus)
+                                clientStatus.focus=true
                             width:parent.width; centered:true; text:"Back up installers"
                             onClicked:{ panel.backupRequested=true; panel.close() }
                             KeyNavigation.left:options.selectedRow

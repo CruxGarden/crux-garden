@@ -1554,6 +1554,50 @@ test('saved group invitations pin the caller and route, prevent replay on restar
   assert.equal(back.launches.length, 0);
 });
 
+for (const scenario of ['sleep', 'cancel', 'denied', 'lost twice']) {
+  test(
+    'a redial cannot ring after interrupted cleanup · ' + scenario,
+    async (t) => {
+      const { a, b, pair, settle, send, client } = await fixture(t);
+      await pair();
+      await a.act('call', savedId(a));
+      await b.step();
+      await b.act('answer', { ...savedId(b), inviteId: b.view.inviteId });
+      await a.step();
+      for (const tv of [a, b]) {
+        tv.request = async () => {
+          throw Error('offline');
+        };
+        tv.close();
+      }
+      await settle();
+      const caller = client('a');
+      const seen = [];
+      caller.request = async (body) => {
+        seen.push(body);
+        if (body.action !== 'end') return send(body);
+        if (scenario === 'sleep') {
+          const reply = await send(body);
+          caller.sleep(60001);
+          return reply;
+        }
+        if (scenario === 'cancel') await caller.act('cancel');
+        if (scenario === 'denied')
+          throw Object.assign(Error(), { status: 403 });
+        throw Error('connection lost');
+      };
+      await caller.act('call', savedId(caller));
+      assert.deepEqual(
+        seen.map((r) => r.action),
+        scenario === 'lost twice' ? ['end', 'end'] : ['end'],
+      );
+      assert.deepEqual(seen.at(-1), seen[0]);
+      assert.equal(caller.view.state, scenario === 'cancel' ? 'idle' : 'error');
+      assert.equal(caller.launches.length, 0);
+    },
+  );
+}
+
 test('a saved group recovers after three interrupted owners and requires fresh answers', async (t) => {
   const { all, client, send, settle } = await savedTrio(t);
   const [a, b, c] = all;
@@ -1575,7 +1619,19 @@ test('a saved group recovers after three interrupted owners and requires fresh a
   }
   await settle();
   const [first, second, third] = ['a', 'b', 'c'].map(client);
+  const cleanup = [];
+  third.request = async (request) => {
+    cleanup.push(request);
+    const reply = await send(request);
+    if (cleanup.length === 1) throw Error('lost end receipt');
+    return reply;
+  };
   await third.act('call-group', savedId(third));
+  assert.deepEqual(
+    cleanup.map((r) => r.action),
+    ['end', 'end', 'ring-group'],
+  );
+  assert.deepEqual(cleanup[0], cleanup[1]);
   for (const tv of [first, second]) {
     await tv.step();
     assert.equal(tv.view.state, 'incoming');

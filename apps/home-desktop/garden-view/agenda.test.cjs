@@ -48,7 +48,7 @@ function fixture(afterRead, afterWrite) {
   };
 }
 
-test('real local API persists the schedule and a single due receipt across restarts', async (t) => {
+function storedAgenda(t) {
   const { LocalGraphRuntime } = require(
     resolve(process.env.FILES_API || '../api/build/local-runtime'),
   );
@@ -58,14 +58,19 @@ test('real local API persists the schedule and a single due receipt across resta
     await db?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-  async function open(time) {
+  return async (now) => {
     await db?.close();
     db = db
       ? await LocalGraphRuntime.open(join(dir, 'files.db'))
       : await LocalGraphRuntime.create(join(dir, 'files.db'));
     await db.enterLocalGarden();
-    return createAgenda({ db, profile: 'owner', now: () => time }).run;
-  }
+    return createAgenda({ db, profile: 'owner', now });
+  };
+}
+
+test('real local API persists the schedule and a single due receipt across restarts', async (t) => {
+  const reopen = storedAgenda(t);
+  const open = async (time) => (await reopen(() => time)).run;
   const initial = await open(friday - minute);
   const {
     items: [item],
@@ -850,6 +855,38 @@ test('a failed opening read retains the old OS cutoff without consuming the next
     assert.deepEqual(await claim(timer), { play: true });
     assert.deepEqual(await claim(fresh), { play: true });
   }
+});
+
+test('an interrupted reopen keeps the next weekday reminder due during shutdown', async (t) => {
+  const reopen = storedAgenda(t);
+  const monday = new Date(2026, 0, 5, 9).getTime();
+  const first = await reopen(() => friday - minute);
+  const { items: [{ id }] } = await first.run({
+    ...reminder, repeat: 'daily', condition: 'weekdays',
+  });
+  assert.deepEqual(await first.quitDeadlines(friday - minute), [friday / 1000]);
+
+  // A paired read loses permission during startup. The shutdown tick is
+  // the first successful read. Friday's slot cannot cover Monday's alert.
+  const closing = monday - 1000;
+  let now = closing;
+  const next = await reopen(() => now);
+  let checks = 0;
+  await assert.rejects(
+    next.run(list, () => ++checks === 1),
+    /Calendar access ended/,
+  );
+  now = monday + 1000;
+  assert.deepEqual(await next.quitDeadlines(closing), [monday / 1000]);
+
+  const again = await reopen(() => now);
+  const { due, history } = await again.run(tick);
+  assert.deepEqual(due.map((s) => [s.id, s.at]), [[id, monday]]);
+  assert.deepEqual(history.map((s) => s.occurrence), [monday]);
+  assert.deepEqual(
+    await again.run({ op: 'chime', deadlines: [{ id, at: monday }] }),
+    { play: false },
+  );
 });
 
 test('the old OS plan covers deadlines crossed while committing the first snapshot', async () => {

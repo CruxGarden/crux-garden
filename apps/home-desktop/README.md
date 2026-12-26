@@ -56,6 +56,8 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 #### Pair with the remote
 
+If the TVs lost power during a call, open the saved person or group and call again. Everyone needs to choose **Answer** again. If Home went to sleep for over a minute while starting a call, press **Call** again when you're ready.
+
 After Wi-Fi comes back, choose **Check connection**. Once Home reaches the service, it resumes checking for incoming calls within four seconds if you allow them. A call that is still ringing needs your answer. If the TV slept through the call or the pairing code expired, start again.
 
 If you call each other at the same time, the first call stays open. On the other TV, look for the incoming call and choose **Answer**. The remote starts on **Decline**. You still choose whether to answer even if you just pressed **Call** yourself. For a group, both guests must answer. After a call you started, the saved contact stays selected so you can call again when you choose.
@@ -1385,6 +1387,8 @@ This is branch work. The current team downloads predate these controls.
 - With Gyro configured, “Open GOG” and “Open games” bring up Games. Only you can open a site or launcher from there. When Home has focus on Crux Garden OS, navigate with the D-pad or left stick on a supported Linux gamepad. Return the stick to center between moves. The bottom face button confirms, the right face button goes back, and Start or Guide returns from Games to Home. Test these bindings on your controller. Only Guide also works when a supported TV client has focus.
 
 #### From the couch
+
+If Files becomes unavailable while **Back up installers** is selected in GOG, the remote moves to the status row. You can leave the panel or wait for Files to return and select **Back up installers** again.
 
 If Home loses access while you review an installation, the review closes. Once the connection returns, select the app again, check the download details and choose **Install** if you still want it.
 

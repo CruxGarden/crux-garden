@@ -356,7 +356,7 @@ function createAgenda({ db, profile, now = Date.now }) {
   // Remember the instant independently of item IDs and dismissal.
   const played = new Set();
   let expired = new Set();
-  let dueOnOpen;
+  let opened = false;
   let openingThrough = -1;
   let unsettledThrough = -1;
   async function execute(
@@ -389,7 +389,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     function sampleClock() {
       const current = now();
       if (time(current)) {
-        if (dueOnOpen) unsettledThrough = Math.max(unsettledThrough, current);
+        if (opened) unsettledThrough = Math.max(unsettledThrough, current);
         else if (!closing) openingThrough = Math.max(openingThrough, current);
       }
       return current;
@@ -439,11 +439,11 @@ function createAgenda({ db, profile, now = Date.now }) {
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
     // mutates them. A new timer or snooze cannot be in that plan.
-    const opening = dueOnOpen
+    const opening = opened
       ? null
       : state.items
           .filter((item) => item.kind === 'reminder')
-          .map(({ id, at, due }) => ({ id, at, due }));
+          .map(({ at, due }) => ({ at, due }));
     function observeDeliveries(current) {
       const through = Math.max(readThrough, current);
       check(time(through), 'Invalid clock.');
@@ -459,11 +459,12 @@ function createAgenda({ db, profile, now = Date.now }) {
       expired = stale;
       unsettledThrough = -1;
       if (!opening) return;
-      dueOnOpen = new Set();
-      for (const { id, at, due } of opening) {
+      opened = true;
+      // Suppress only the prior delivery instant. A recurring reminder
+      // can advance to a fresh deadline during this very read.
+      for (const { at, due } of opening) {
         // A shutdown-only read does not extend the old plan into the drain.
         if (!due && at > openingThrough) continue;
-        dueOnOpen.add(id);
         played.add(at);
       }
     }
@@ -571,8 +572,6 @@ function createAgenda({ db, profile, now = Date.now }) {
     // deadline. A failed write never produced a usable opening snapshot.
     observeDeliveries(completed);
     if (changed) {
-      // A snooze or reschedule keeps the ID but starts a new delivery.
-      for (const item of state.items) if (!item.due) dueOnOpen.delete(item.id);
       // Wake the local console after storage commits. Polls can advance
       // occurrences too, but must never set off a chain of refreshes.
       if (!poll) onCommit?.();
@@ -623,7 +622,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         item.kind !== 'reminder' ||
         item.at <= since ||
         current - item.at > alertWindowMs ||
-        (item.due && (item.at > current || dueOnOpen.has(item.id))) ||
+        (item.due && item.at > current) ||
         // After a rollback a later save for a played or expired instant
         // may still be pending. Check before rounding to UTC seconds.
         expired.has(item.at) ||

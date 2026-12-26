@@ -27,6 +27,8 @@ Item {
     property string played:""
     property string core:""
     property int screen:2
+    property int backupRequests:0
+    function backUpGog() { backupRequests++ }
     function showSection(index) { screen=index }
     property QtObject appHandoff:QtObject {
         property bool directRetro:true
@@ -207,6 +209,7 @@ Item {
         function init() {
             sourceTile.shelfOpen=false
             root.screen=2
+            root.backupRequests=0
             root.requests=0
             root.played=""
             root.launched=""
@@ -2986,6 +2989,51 @@ Item {
                 tryCompare(panel,"visible",false)
                 tryCompare(sourceTile,"activeFocus",true)
             } finally { root.gardenNav=nav; window.width=w; window.height=h }
+        }
+        function test_tvGogBackupInterrupted_data() {
+            return [{tag:"refresh while browsing",busy:true,retry:true},
+                    {tag:"offline when leaving",home:true},
+                    {tag:"refresh under a dialog",busy:true,covered:true},
+                    {tag:"offline while away",away:true}]
+        }
+        function test_tvGogBackupInterrupted(data) {
+            const nav=root.gardenNav
+            try {
+                tv()
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Right)
+                focused("backupInstallers")
+                const interrupt=()=>{
+                    root.gardenNav={busy:!!data.busy,error:data.busy ? "" : "offline",destinations:nav.destinations}
+                }
+                if (data.away) root.active=false
+                if (data.covered) replyUnderDialog(interrupt)
+                else interrupt()
+                root.active=true
+                wait(0)
+                verify(!control("backupInstallers").enabled)
+                if (data.home) {
+                    keyClick(Qt.Key_Left)
+                    focused("companion_gogLibrary")
+                    keyClick(Qt.Key_Up)
+                    keyClick(Qt.Key_Up)
+                    selectHome()
+                    keyClick(Qt.Key_Select)
+                    tryCompare(root,"screen",0)
+                } else {
+                    root.gardenNav=nav
+                    keyClick(Qt.Key_Select)
+                    verify(panel.opened && !panel.backupRequested)
+                    focused("companionStatus")
+                    keyClick(Qt.Key_Down)
+                    focused("backupInstallers")
+                    compare(root.backupRequests,0)
+                    keyClick(data.retry ? Qt.Key_Select : Qt.Key_Back)
+                }
+                tryCompare(panel,"visible",false)
+                tryCompare(root,"backupRequests",data.retry ? 1 : 0)
+                compare(root.appHandoff.launches,0)
+            } finally { root.gardenNav=nav }
         }
         function test_tvStoreAndLaunch() {
             tv()

@@ -233,7 +233,7 @@ test(
         },
       };
     }
-    const a = owner('a'),
+    let a = owner('a'),
       first = owner('b');
     for (const tv of [a, first]) {
       assert.equal((await tv.start()).enabled, false);
@@ -314,7 +314,7 @@ test(
       records.every((v) => v.contacts.length === 1 && v.contacts[0].group),
     );
     await third.close();
-    const returning = owner('c');
+    let returning = owner('c');
     assert.deepEqual((await returning.start()).contacts, records[2].contacts);
     returning.act('call-group-relay', { id: records[2].contacts[0].id });
     const invitations = await Promise.all([
@@ -337,7 +337,44 @@ test(
       ),
     );
     assert.equal(new Set(returnCalls.map((r) => r.profile.pass.user)).size, 3);
-    for (const [i, tv] of againGroup.entries()) {
+    // Power loss just as the OS is handing the saved group to its helper.
+    // No TV can post a completion. Drop the first cleanup response as well.
+    await Promise.all(againGroup.map((tv) => tv.powerLoss()));
+    assert.equal(fs.readdirSync(grants).length, 3);
+    drop.add('end');
+    returning = owner('c');
+    assert.deepEqual((await returning.start()).contacts, records[2].contacts);
+    returning.act('call-group', { id: records[2].contacts[0].id });
+    await returning.read('calling');
+    a = owner('a');
+    first = owner('b');
+    const restarted = [a, first, returning];
+    const replies = counts.get('answer');
+    for (const [i, tv] of [a, first].entries())
+      assert.deepEqual((await tv.start()).contacts, records[i].contacts);
+    const fresh = await Promise.all([
+      a.read('incoming'),
+      first.read('incoming'),
+    ]);
+    assert.equal(counts.get('answer'), replies);
+    assert.deepEqual(fs.readdirSync(grants), []);
+    for (const [i, tv] of [a, first].entries()) {
+      const { contactId, inviteId, groupRelay } = fresh[i];
+      assert.notEqual(inviteId, invitations[i].inviteId);
+      assert.equal(groupRelay, false);
+      tv.act('answer-group', { id: contactId, inviteId });
+    }
+    const nextCalls = await Promise.all(
+      restarted.map((tv) => tv.read('launch')),
+    );
+    for (const [i, tv] of restarted.entries()) {
+      const { attempt, profile, trio } = nextCalls[i];
+      assert.ok(trio && !profile.pass);
+      assert.equal(profile.token, nextCalls[0].profile.token);
+      assert.notEqual(profile.token, returnCalls[i].profile.token);
+      assert.notEqual(attempt, returnCalls[i].attempt);
+      // A delayed helper completion belongs to the previous owner.
+      tv.act('finished', { attempt: returnCalls[i].attempt, ok: false });
       tv.act('finished', { ok: true });
       await tv.read('idle');
       tv.act('forget', { id: records[i].contacts[0].id });
@@ -389,11 +426,11 @@ test(
     assert.equal(counts.get('create'), 1);
     assert.equal(counts.get('join'), 1);
     assert.equal(counts.get('confirm'), 3);
-    // Each dial used one signed invitation and one read-only receipt check.
-    assert.equal(counts.get('ring-group'), 1);
+    // Only the two dials with lost ring replies used a receipt lookup.
+    assert.equal(counts.get('ring-group'), 2);
     assert.equal(counts.get('ring'), 1);
     assert.equal(counts.get('find-ring'), 2);
-    assert.equal(counts.get('answer'), 4);
+    assert.equal(counts.get('answer'), 6);
     assert.equal(counts.get('save-trio'), 4);
     // Neither side can send a hang-up. A normal startup and an explicit
     // redial must recover without resetting the broker or pairing again.

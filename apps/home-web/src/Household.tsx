@@ -52,6 +52,29 @@ function available(light: Lamp) {
   return light.state === 'on' || light.state === 'off';
 }
 
+function validSnapshot(result: Lights) {
+  if (
+    typeof result?.connected !== 'boolean' ||
+    !Number.isSafeInteger(result.revision) ||
+    !Array.isArray(result.lights) ||
+    !Array.isArray(result.thermostats) ||
+    !Array.isArray(result.failedIds) ||
+    !result.failedIds.every((id) => typeof id === 'string')
+  )
+    return false;
+  const rows = [...result.lights, ...result.thermostats];
+  return (
+    rows.every(
+      (row) =>
+        typeof row?.id === 'string' &&
+        row.id.length > 0 &&
+        typeof row.name === 'string' &&
+        typeof row.state === 'string' &&
+        typeof row.failed === 'boolean',
+    ) && new Set(rows.map((row) => row.id)).size === rows.length
+  );
+}
+
 function sceneIds(ids: unknown): ids is string[] {
   return (
     Array.isArray(ids) &&
@@ -84,6 +107,8 @@ function receipt(
   const uncertain = 'Change unconfirmed. Refresh to check the device.';
   if (data.op === 'setLight' || data.op === 'temperature') {
     const id = String(data.id);
+    // Even an unconfirmed manual switch retires this lamp's Evening intent.
+    if (data.op === 'setLight' && result.failedIds.includes(id)) return;
     const lamp = uniqueDevice(result.lights, id);
     const thermostat = uniqueDevice(result.thermostats, id);
     if (
@@ -133,7 +158,7 @@ function receipt(
           : lamp?.failed === false && lamp.state === 'on';
       })
     )
-      return { text: uncertain };
+      return;
     return {
       text:
         result.applied +
@@ -352,7 +377,8 @@ export function Household({ token }: { token: string }) {
     () => (month && !editing ? suggestedTime(day) : undefined),
     [month, editing, day],
   );
-  const [lights, setLights] = useState<Lights>();
+  // null requires a fresh read before exposing any more controls.
+  const [lights, setLights] = useState<Lights | null>();
   const [ids, select] = useState<string[]>([]);
   const [notice, notify] = useState<Receipt>();
   const [pending, wait] = useState(false);
@@ -390,6 +416,9 @@ export function Household({ token }: { token: string }) {
       ? serial.current[target]
       : ++serial.current[target];
     const snapshot = target === 'agenda' ? ++snapshots.current.sent : 0;
+    const deviceChange =
+      target === 'lights' &&
+      ['setLight', 'temperature', 'evening', 'retry'].includes(String(data.op));
     const current = () =>
       stamp === serial.current[target] &&
       (!alongsideSave || pendingRequest.current === 'agenda');
@@ -493,8 +522,14 @@ export function Household({ token }: { token: string }) {
           }
         }
       } else {
+        // Check before publishing the snapshot. In particular, a failed
+        // row alone cannot authorize retrying an unselected light.
+        if (!validSnapshot(result)) throw new Error('Invalid device list');
+        const confirmation = receipt(data, result, lights ?? undefined);
+        if (deviceChange && (!result.connected || !confirmation))
+          throw new Error('Invalid device result');
         setLights(result);
-        notify(receipt(data, result, lights));
+        notify(confirmation);
         select((ids) =>
           ids.filter((id) =>
             result.lights.some((l: Lamp) => l.id === id && available(l)),
@@ -503,6 +538,21 @@ export function Household({ token }: { token: string }) {
       }
       return true;
     } catch (error) {
+      if (
+        target === 'lights' &&
+        current() &&
+        (deviceChange || lights?.connected)
+      ) {
+        setLights(null);
+        select([]);
+        notify(undefined);
+        report(
+          deviceChange
+            ? 'Change unconfirmed. Refresh to check the device.'
+            : 'Device states unavailable. Refresh to check again.',
+        );
+        return;
+      }
       // A failed transport can be retried for discovery. A refusal or a
       // superseded response must not trigger a new request.
       if (
@@ -1113,7 +1163,11 @@ export function Household({ token }: { token: string }) {
                   </section>
                 ))}
             </>
-          ) : refused.lights ? null : lights?.connected ? (
+          ) : refused.lights ? null : lights === null ? (
+            <button onClick={() => void run('lights', { op: 'refresh' })}>
+              Refresh
+            </button>
+          ) : lights?.connected ? (
             <>
               <div className="actions">
                 <button onClick={() => void run('lights', { op: 'refresh' })}>
