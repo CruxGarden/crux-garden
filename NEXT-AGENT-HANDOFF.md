@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Consent on return](#home).** Checked a second household ringing a group during a local visit. A changed caller or route needs a new choice. A silenced caller stays quiet. Fixed an expired TV installation approval, missed remote timers while losing focus, and phone Calendar retries. Verified in isolation.
+
 **December 26 · [Returning from a TV call](#home).** Home now shows one anonymous notice when a saved TV called during a local visit. A live invitation still needs an answer. Fixed a game selection race and made Month follow Home’s actual delivery date on all four clients. The phone editors distinguish repeated times when clocks go back. Tested with isolated fixtures. Physical TVs and independent networks still need a trial.
 
 **December 26 · [Local TV visits](#home).** The first Visit family screen and connection results expose **On this network**. Fixed interrupted room cleanup, short TV install checks, silent reminder takeover and stale appliance receipts. Isolated checks passed. No live hardware, operator activation or public deployment. Keep unattended checks silent, with fake media only, and leave host volume alone.
@@ -2158,6 +2160,14 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Consent on return.** [Install](os/poc/README.md#optional-game-and-media-clients-on-tv) keeps Up and Back usable when approval expires and never opens a newly discovered deployment on that press. [Visit family](os/poc/README.md#link-a-remote-for-a-family-visit) rechecks incoming access and retires stale notices. Changed group details discard held input and focus Decline without ringing twice. Fixed lost timer checks when the console goes inactive during a Calendar request. After an uncertain Month save, the two phone apps keep the original request for explicit retry and follow the confirmed delivery date.
+
+Reproduced the expiry race, stale answer, shifted group focus and lost timer check before fixing. A scratch Qt launcher replaced the installed helper path only in the test copy. With two muted synthetic browser clients in a local visit, injected a missed group call, a changed caller and a silenced group separately through VisitLinkSession. All three returns passed, including Back on the replacement. Four additional three-TV scenarios passed. The TV service and installed checks passed 84 tests. The native display check passed and the macOS Qt app linked. Qt Basic and Fusion passed 761 tests each. The device kit passed 901 tests and npm run verify passed.
+
+Published Parity 0.1.0-alpha.2 passed 19 web Visit UI checks with synthetic media, eight owner Calendar checks on desktop and web, seven desktop Calendar alert checks with simulated sound, five desktop household logic checks and four Calendar logic checks. The controller-only two-TV device check is still open. Android compiled against API 35 and Swift passed iOS typechecking. The isolated phone retry tests preserved the same creation ID and the April 1 delivery after a March 31 weekday adjustment. No physical device trial or public operator.
+
+On b299182 the OS passed both architectures and ARM disk. Both TV jobs, Windows, Apple silicon and both Linux packages passed while Intel Mac was running. On 797fbf7 OS validation, source and family-room passed with both architectures still building. Follow the next branch jobs. Next automate a controller-only round trip with two isolated TV owners and the installed call window path. Check a silent decline, answer, audio consent, mute and hang-up before a second call. Keep history private. Real TV remotes, internet between homes and on-device phone verification remain outstanding. Use only silent fixtures while unattended and leave audio settings alone.
 
 **December 26 · Returning to Home.** [Visit family](apps/home-desktop/README.md#two-tvs-on-the-same-network) now consumes an anonymous missed call once after the local call helper exits and Home regains focus, in either order. A live ring still focuses Decline. Fixed the race between a Steam or Heroic exit and pressing Home. [Calendar](apps/home-desktop/README.md#calendar) follows the saved date on desktop, web and paired phones. A retried add can identify its live row without exposing its creation receipt. Repeated minutes on both phones offer two UTC offsets and preserve the original instant.
 

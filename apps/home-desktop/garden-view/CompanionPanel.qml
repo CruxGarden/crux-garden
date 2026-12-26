@@ -101,7 +101,7 @@ C.Popup {
     }
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
     property bool showingSetup:false
-    // Distinguish Check approval and Check again from a game library scan.
+    // Distinguish owner approval and installation checks from a game library scan.
     property Item checkSource:null
     property bool setupMissed:false
     // A catalog refresh can hide a client or put a different app in its row.
@@ -253,7 +253,11 @@ C.Popup {
     property bool fromTitle:false
     function reviewInstall() {
         if (!opened || !activeFocus || !host.active || !approved) return
-        if (!appHandoff.approvedFor(role,client)) { appHandoff.select(role,client); return }
+        if (!appHandoff.approvedFor(role,client)) {
+            appHandoff.select(role,client)
+            focusInstallResult()
+            return
+        }
         appHandoff.checkHeldOffer(true,true)
         if (!approved) return
         reviewingInstall=true
@@ -267,6 +271,12 @@ C.Popup {
         if (appHandoff.approvedFor(role,client)) appHandoff.installApproved()
         else appHandoff.select(role,client)
         reviewingInstall=false
+        focusInstallResult()
+    }
+    function focusInstallResult() {
+        // Either Install button can race expiry. A new owner check may
+        // finish later, so keep Up available and OK inert while it runs.
+        if (status==="checking") checkSource=installConfirm
         // A last-moment deployment found by the native recheck bypasses
         // installation. Keep the next OK off Open or Check again.
         if (status==="ready" || status==="incomplete") {
@@ -428,7 +438,8 @@ C.Popup {
             (!leftLibrary && (lostLauncher || (listing && (retry || approved))))
         // A manual check can finish after the viewer returned to the launcher
         // list. Keep Down and OK on that list if they left the waiting view.
-        const foundDeployment=(showingSetup || (checkSource===setupCheck && view.focus)) && setupClient===client &&
+        const checkingApproval=view.focus && (checkSource===setupCheck || checkSource===installConfirm)
+        const foundDeployment=(showingSetup || checkingApproval) && setupClient===client &&
             (status==="ready" || status==="incomplete")
         // Games also waits here for library scans. Only an installation
         // check should interrupt returning to the list of titles.
@@ -447,8 +458,8 @@ C.Popup {
         // A repair can report ready before the retry binding clears.
         else if (status!=="checking" && status!=="ready" && (lostLauncher || retry || approved || installing))
             forgetGames(status==="unavailable" ? "" : retryGameId)
-        // OK meant Check approval, never Open. A deployment discovered by
-        // the owner guide uses the same read-only result as an installation.
+        // OK meant Check approval or Install. Discovered deployments
+        // require a fresh selection of Open or Check again.
         if (foundDeployment || interruptedCheck) {
             if (!exitFocused) clientStatus.focus=true
             return

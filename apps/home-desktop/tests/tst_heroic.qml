@@ -1330,6 +1330,64 @@ Item {
                 compare(session.launches,1)
             }
         }
+        function test_tvExpiryAtClick_data() {
+            return [{tag:"Steam checking",id:"steam",area:"games",waiting:true},
+                    {tag:"Jellyfin checking",id:"jellyfin",area:"films",waiting:true},
+                    {tag:"Steam late deployment",id:"steam",area:"games",late:true},
+                    {tag:"Jellyfin late deployment during confirmation",id:"jellyfin",area:"music",late:true,confirm:true},
+                    {tag:"Jellyfin damaged",id:"jellyfin",area:"films",damaged:true},
+                    {tag:"Steam installed behind a dialog",id:"steam",area:"games",late:true,covered:true},
+                    {tag:"Steam replacement offer",id:"steam",area:"games",confirm:true,replaced:true}]
+        }
+        function test_tvExpiryAtClick(data) {
+            const session=root.appHandoff
+            session.held=data.id
+            tv(data.area)
+            if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+            focused("companionOpen")
+            if (data.confirm) {
+                keyClick(Qt.Key_Select)
+                keyClick(Qt.Key_Down)
+                focused("companionInstallConfirm")
+            }
+            // Owner approval can expire between drawing Install and the native recheck.
+            session.offer.valid=false
+            session.offer.pending=true
+            if (data.damaged) session.incompleteClient=data.id
+            verify(panel.approved)
+            keyClick(Qt.Key_Select)
+            verify(!panel.reviewingInstall)
+            if (data.waiting) {
+                compare(session.status,"checking")
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                session.status="missing"
+                focused("companionBack")
+            } else if (data.replaced) {
+                compare(session.status,"checking")
+                session.offer.valid=true
+                session.status="approved"
+                focused("companionOpen")
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                compare(session.heldProbes,2)
+            } else {
+                if (data.late) {
+                    compare(session.status,"checking")
+                    if (data.covered) replyUnderDialog(()=>{ session.status="ready" })
+                    else session.status="ready"
+                }
+                wait(0)
+                compare(session.status,data.damaged ? "incomplete" : "ready")
+                keyClick(Qt.Key_Select)
+                compare(session.launches,0)
+                focused("companionStatus")
+                keyClick(Qt.Key_Down)
+                focused("companionOpen")
+            }
+            compare(session.installs,0)
+            compare(session.launches,0)
+        }
         function test_tvInstallRevalidate() {
             const session=root.appHandoff
             session.held="jellyfin"

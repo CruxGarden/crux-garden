@@ -1115,6 +1115,54 @@ Item {
                 "remote-timer-during-cancel":[pendingAtChime,root.changes.length,root.claims,bell.count]
             }))
         }
+        function test_phoneTimerBehindEarlierReply_data() {
+            return [{tag:"list"},{tag:"cancel",write:true},{tag:"cancel failed",write:true,error:true},
+                    {tag:"late retry",write:true,retry:true},
+                    {tag:"removed",removed:true},{tag:"lost access",disconnect:true}]
+        }
+        function test_phoneTimerBehindEarlierReply(row) {
+            panel.present("calendar")
+            ready()
+            root.holdList=true
+            root.holdCancel=true
+            root.holdPoll=true
+            const at=Date.now()-500
+            panel.alertCutoff=at-10000
+            panel.send(row.write ? {op:"cancel",id:"other",occurrence:at} : {op:"list"})
+            const original=panel.request
+            root.active=false
+            root.calendarChanged()
+            tryCompare(root,"polls",1)
+            if (row.retry) {
+                const first=panel.pollId
+                panel.lastPollAt=at-6000
+                panel.calendarPulse(at-1000)
+                compare(root.polls,2)
+                root.householdReply(first,{count:0})
+            }
+            const pending=panel.pollId
+            // The owner saw a pending timer, then its deadline crossed in
+            // transit. The older foreground request finishes first.
+            root.holdPoll=false
+            if (!row.removed && !row.disconnect) root.schedules=[timer("phone",at,true)]
+            root.householdReply(original,row.error ? {error:"Unavailable"} : {items:[],due:[],history:[]})
+            tryCompare(panel,"calendarDirty",false)
+            if (row.disconnect) root.linked=false
+            if (row.removed) root.calendarChanged()
+            root.householdReply(pending,{count:0,timers:[timer("phone",at)]})
+            compare(root.claims,0)
+            panel.calendarPulse()
+            tryCompare(panel,"pollId","")
+            tryCompare(panel,"calendarDirty",false)
+            const expected=row.removed || row.disconnect ? 0 : 1
+            compare(root.claims,expected)
+            compare(bell.count,expected)
+            compare(panel.dueCount,expected)
+            compare(root.changes.length,row.write?1:0)
+            root.householdReply(pending,{count:0,timers:[timer("phone",at)]})
+            compare(panel.armedTimers.phone,undefined)
+            compare(bell.count,expected)
+        }
         function test_minimizeDuringExternalTimerDiscovery_data() {
             return [{tag:"stalled"},{tag:"closed",close:true},{tag:"error",error:true},
                 {tag:"answered",answered:true},{tag:"muted",muted:true},

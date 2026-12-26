@@ -487,6 +487,10 @@ C.Popup {
             send({op:"list"},changed)
             return
         }
+        // A phone save may already have started this background read
+        // alongside an older list or write. Replacing it can lose the
+        // only snapshot that saw a short timer before its deadline.
+        if (changed && pollId) return
         readDeadlines(changed)
     }
     function readDeadlines(changed=false) {
@@ -557,9 +561,10 @@ C.Popup {
             }
             if (!id || id!==panel.request) return
             deadline.stop()
-            // The command succeeded or failed. Its follow-up read replaces
-            // any outstanding check made while waiting for this reply.
-            if (panel.calendar) panel.pollId=""
+            // A later change signal owns its pending read and retry,
+            // regardless of whether this earlier command succeeded.
+            const changedPoll=panel.calendarDirty && panel.pollId!==""
+            if (panel.calendar && !changedPoll) panel.pollId=""
             const op=panel.action
             const snoozed=panel.snoozing
             panel.snoozing=null
@@ -579,7 +584,7 @@ C.Popup {
                     panel.notice="Timer unconfirmed. Check Calendar."
                     return
                 }
-                panel.retryChangeRead=false
+                if (!changedPoll) panel.retryChangeRead=false
                 // A tick sent after this request may have armed another
                 // device's timer. Keep it through the queued refresh.
                 if (!panel.newerDeadlines) {

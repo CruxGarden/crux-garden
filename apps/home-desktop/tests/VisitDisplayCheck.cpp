@@ -56,6 +56,38 @@ int main(int argc,char **argv) {
     recent.reset();
     CHECK(recent.gardens().isEmpty());
     CHECK(!recent.listening() && !recent.invited());
+    // A saved ring can arrive while a local call covers Home. Neither a
+    // queued answer nor a missed-call hint can survive revoking that caller.
+    for (bool group:{false,true}) {
+        for (const QString change:{"silence","remove","pause","disable","rename","none"}) {
+            VisitLinkSession saved;
+            saved.permitTV=[] { return true; };
+            QList<QJsonObject> requests;
+            saved.postGardens=[&](QJsonObject cmd){ requests.append(cmd);return true; };
+            QJsonObject contact{{"id","saved"},{"name","Family"},{"group",group}};
+            QJsonObject view{{"state","incoming"},{"enabled",true},{"available",true},
+                {"contactId","saved"},{"inviteId","ring"},{"contacts",QJsonArray{contact}}};
+            saved.receiveGardens({{"view",view}});
+            if (change=="silence") contact.insert("silenced",true);
+            if (change=="rename") contact.insert("name","Another name");
+            if (change=="pause") view.insert("available",false);
+            if (change=="disable") view.insert("enabled",false);
+            view.insert("contacts",change=="remove" ? QJsonArray{} : QJsonArray{contact});
+            saved.receiveGardens({{"view",view}});
+            if (change!="none" && change!="rename") {
+                saved.gardenAction({{"action",group ? "answer-group" : "answer-direct"},
+                                    {"id","saved"},{"inviteId","ring"}});
+                CHECK(requests.isEmpty());
+            }
+            view.insert("state","idle");
+            view.insert("missed",true);
+            view.remove("contactId");
+            view.remove("inviteId");
+            saved.receiveGardens({{"view",view}});
+            CHECK(saved.takeMissedInvitation()==(change=="none" ? "saved" : ""));
+            CHECK(saved.takeMissedInvitation().isEmpty());
+        }
+    }
     // The owner can replace an outgoing call with the other household's
     // signed invitation. Exercise the actual remote-to-owner command gate.
     // Keep the helper closed. No device or media permission is involved.

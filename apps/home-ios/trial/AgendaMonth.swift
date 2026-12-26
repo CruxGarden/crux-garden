@@ -7,16 +7,21 @@ final class CalendarRetry {
   let timerSeconds: Int?
   let title: String
 
-  init?(_ packet: [String: Any]) {
+  // A lost reply clears the grid. Remember its origin outside Home's packet.
+  let fromMonth: Bool
+
+  init?(_ packet: [String: Any], fromMonth: Bool = false) {
     switch packet["op"] as? String {
     case "timer":
       guard let nonce = packet["nonce"] as? String, !nonce.isEmpty,
         let seconds = packet["seconds"] as? Int, (1...86_400).contains(seconds) else { return nil }
+      self.fromMonth = false
       timerSeconds = seconds
       title = ""
     case "add":
       guard let id = packet["creationId"] as? String, !id.isEmpty,
         let title = packet["title"] as? String, !title.isEmpty else { return nil }
+      self.fromMonth = fromMonth
       timerSeconds = nil
       self.title = title
     default: return nil

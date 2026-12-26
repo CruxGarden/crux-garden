@@ -151,7 +151,9 @@ internal class CalendarPanel(
         })
         recovery.addView(LinearLayout(host).apply {
             addView(control(if (seconds == null) "Retry save" else "Retry timer") {
-                retry.request(unconfirmed, active && agenda != null && !writing)?.let { request(it) }
+                retry.request(unconfirmed, active && agenda != null && !writing)?.let {
+                    request(it, resumeMonth = retry.fromMonth)
+                }
             }, weight())
             addView(control("Clear retry") {
                 if (unconfirmed === retry) {
@@ -243,7 +245,8 @@ internal class CalendarPanel(
         input: JSONObject = JSONObject().put("op", "list"),
         background: Boolean = false,
         scheduled: CalendarPoll? = null,
-        afterRejection: Boolean = false
+        afterRejection: Boolean = false,
+        resumeMonth: Boolean = false
     ) {
         if (!active || writing) return
         cancelPoll()
@@ -254,6 +257,7 @@ internal class CalendarPanel(
         val upload = grant.uploadFor(op) { gyro.beginReview() }
         val preview = op == "reviewTimer"
         val mutation = upload != null && !preview
+        val followMonth = timeline == Timeline.MONTH || resumeMonth
         writing = upload != null
         if (mutation) {
             unconfirmed = null
@@ -320,18 +324,21 @@ internal class CalendarPanel(
                     // Keep a due-only list focused through acknowledgement or snooze,
                     // even after the last item clears. New entries open in the full list.
                     val keepDue = dueOnly && op != "add" && op != "timer"
-                    if (mutation && !keepDue && (timeline != Timeline.MONTH || op == "timer")) {
-                        show(Timeline.UPCOMING)
-                    } else {
-                        if (mutation && timeline == Timeline.MONTH) {
-                            val items = it.getJSONArray("items")
-                            val delivery = deliveries(List(items.length()) { i -> items.getJSONObject(i) })
-                                .savedDelivery(op, input.optString("id"),
-                                    if (op == "snooze") input.getLong("occurrence") else null,
-                                    it.optString("savedId"))
-                            if (delivery != null) selectedDay = AgendaMonth(selectedDay).day(delivery)
+                    val delivery = if (mutation && followMonth) {
+                        val items = it.getJSONArray("items")
+                        deliveries(List(items.length()) { i -> items.getJSONObject(i) })
+                            .savedDelivery(op, input.optString("id"),
+                                if (op == "snooze") input.getLong("occurrence") else null,
+                                it.optString("savedId"))
+                    } else null
+                    when {
+                        delivery != null -> {
+                            selectedDay = AgendaMonth(selectedDay).day(delivery)
+                            if (timeline == Timeline.MONTH) render() else show(Timeline.MONTH)
                         }
-                        render()
+                        mutation && !keepDue && (timeline != Timeline.MONTH || op == "timer") ->
+                            show(Timeline.UPCOMING)
+                        else -> render()
                     }
                     if (afterRejection) notice.text = "Home didn’t apply that change. ${notice.text}".trimEnd()
                     schedulePoll(requestStartedAt)
@@ -340,7 +347,7 @@ internal class CalendarPanel(
                         val status = (error as? HomeLink.Failure)?.status
                         val retry = when {
                             status != null && status in 400..499 -> null
-                            mutation -> CalendarRetry.capture(input, input::opt)
+                            mutation -> CalendarRetry.capture(input, input::opt, fromMonth = followMonth)
                             else -> unconfirmed
                         }
                         // A task or reminder becoming due can invalidate the

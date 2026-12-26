@@ -179,6 +179,13 @@ C.Popup {
         readonly property var caller:contacts.find(person=>person.id===data.contactId)
         readonly property string invitation:data.state==="incoming" && available && caller && !caller.silenced && data.inviteId ?
             JSON.stringify([data.contactId,data.inviteId]) : ""
+        // A repeated owner snapshot should leave the remote alone. A changed
+        // audience or route requires the viewer to choose Answer again.
+        readonly property string reviewDetails:invitation && caller ? JSON.stringify([
+            caller.name,caller.avatar,caller.group,caller.seat,data.callerSeat,
+            data.groupRelay,data.relayOffered,data.relay
+        ]) : ""
+        onReviewDetailsChanged:if (incoming) focusDecline()
         readonly property bool canFallback:!caller?.group && data.relayOffered===true && !data.relay
         readonly property bool incoming:!!reviewing && reviewing===invitation && reviewing!==handled
         readonly property bool canRing:!!invitation && !reviewing && invitation!==handled &&
@@ -588,11 +595,15 @@ C.Popup {
             if (automatic) panel.open()
             else announce()
         }
-        function announce() {
+        function focusDecline() {
             if (!incoming || !panel.opened || !panel.host.active) return
             panel.reset()
             const decline=choicesList.itemAt(0)
-            if (decline && choices[0][0]==="Decline") decline.forceActiveFocus(Qt.TabFocusReason)
+            if (decline && choices[0]?.[0]==="Decline") decline.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function announce() {
+            if (!incoming || !panel.opened || !panel.host.active) return
+            focusDecline()
             panel.ring()
         }
         onCanRingChanged:if (canRing) Qt.callLater(present)

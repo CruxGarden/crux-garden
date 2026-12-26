@@ -863,6 +863,8 @@ On Mac and Fedora, a reminder due just as you quit may arrive a couple of second
 
 ## Calendar
 
+If you lose the connection while saving from Month, reconnect and check for the entry. **Retry save** sends the same request, so you can confirm a save without creating a second copy. On a paired phone the confirmed entry opens on the day Home scheduled it.
+
 If you schedule a daily task for Sunday and choose **Weekdays**, Month takes you to Monday, even when that starts a new month. When the clocks go back, the paired phone apps let you choose **First** or **Second** for a time that occurs twice. The UTC offset helps tell them apart.
 
 Choose **Snooze 10 min** on a due item. Home counts from the moment it processes your request, even if your phone’s clock is off. Calendar shows the new time and the original scheduled time. In **Month**, the selection follows the new date if it changes. Renaming keeps the snooze. Changing the time replaces it. Check the series warning before editing future occurrences or cancelling a repeat. History shows when you acted and which occurrence it affected.

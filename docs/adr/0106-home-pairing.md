@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Losing focus during a save.** A paired phone can start a timer while the console waits on a Calendar list or cancellation. Preserve the later title-free deadline read and its retry when the earlier foreground request completes. This may be the only read to see a short timer before it expires. [Signal tests](../../apps/home-desktop/tests/tst_household.qml) cover late replies, removal and loss of access. The owner still decides whether to play a sound.
+
 **December 26 · Silent reopen.** A previous Fedora schedule can remain locked beyond the first ten attempts. Keep trying to retire it once a second while the owner is verified. Stop on success or loss of the owner. A silent session has no Calendar callback to finish this handoff. [Linux regression](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) checks removal after a 6.5-second hold while the new session is still open.
 
 **December 25 · Recurrence across reopen.** [Calendar](../../apps/home-desktop/garden-view/agenda.cjs) remembers which deadlines the previous OS schedule could already have delivered. The same reminder can advance to a new weekday during the first successful read. Let that new occurrence enter the shutdown schedule once, including after a failed first read. A second reopen must never replay the earlier deadline.
@@ -53,6 +55,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 **December 19.** The [Home service](../../apps/home-desktop/garden-view/home.cjs) serializes device permission changes separately from SQLite operations. Waiting for a pending preview before processing a revocation would let the preview leave Home first. Check the grant at admission, before executing queued work and immediately before sending the response. A revoked device receives no response body or loses the connection if the listener closes. Revocation cannot recall delivered data or reverse an accepted mutation.
 
 ## Calendar on a personal phone
+
+**December 26 · Return to Month after a lost reply.** Store the origin of a pending add locally alongside its retry. Explicit retry uses the original request and creation ID. If the owner confirms a live row, restore Month on the returned delivery date. A stale or unauthorized request cannot restore a schedule. Timers keep their existing destination.
 
 **December 26 · Which day and which minute.** When a local minute occurs twice, the phone editors offer the two instants in chronological order with their UTC offsets. Preserve an existing delivery down to the millisecond when the same occurrence is chosen. Home still applies day conditions.
 

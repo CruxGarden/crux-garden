@@ -364,6 +364,80 @@ Item {
             }
             compare(service.launches,1)
         }
+        function test_groupRingOnReturn_data() {
+            return ["relay","direct","silenced","removed","new caller","paused"].map(tag=>({tag}))
+        }
+        function test_groupRingOnReturn(row) {
+            const group={id:"trio",group:true,seat:1,name:"Friends",avatar:4}
+            saved({contacts:[group,family]})
+            show()
+            pick("Local")
+            pick("OpenLocal")
+            root.active=false
+            garden("incoming",{contactId:group.id,inviteId:"first",groupRelay:row.tag==="relay",callerSeat:2})
+            if (row.tag==="silenced") garden("incoming",{contacts:[Object.assign({},group,{silenced:true}),family]})
+            if (row.tag==="removed") garden("incoming",{contacts:[family]})
+            if (row.tag==="paused") garden("incoming",{available:false})
+            if (row.tag==="new caller") garden("incoming",{inviteId:"second",callerSeat:3})
+            wait(10)
+            compare(service.rings,0)
+            service.finishCall(true)
+            root.active=true
+            if (["silenced","removed","paused"].includes(row.tag)) {
+                wait(20)
+                compare(service.rings,0)
+                verify(!item("GardenAnswer"))
+                compare(service.actions,[])
+                return
+            }
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            compare(service.rings,1)
+            const changed=row.tag==="new caller"
+            verify(item("Status").Accessible.name.includes(changed ? "TV 3 is calling" : "TV 2 is calling"))
+            const relay=row.tag==="relay"
+            compare(item("GardenAnswer").text,relay ? "Answer via relay" : "Answer group")
+            compare(service.actions,[])
+            pick("Answer")
+            compare(service.actions,[{action:relay?"answer-group-relay":"answer-group",id:group.id,
+                                      inviteId:changed?"second":"first"}])
+        }
+        function test_heldAnswerDuringGroupChange() {
+            const group={id:"trio",group:true,seat:1,name:"Friends",avatar:4}
+            saved({contacts:[group]})
+            show()
+            garden("incoming",{contactId:group.id,inviteId:"review",groupRelay:false,callerSeat:2})
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            const button=item("GardenAnswer")
+            const point=button.mapToItem(root,button.width/2,button.height/2)
+            mousePress(root,point.x,point.y)
+            verify(button.down)
+            garden("incoming",{callerSeat:3})
+            mouseRelease(root,point.x,point.y)
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            compare(service.actions,[])
+            compare(service.rings,1)
+            verify(item("Status").Accessible.name.includes("TV 3 is calling"))
+            pick("Answer")
+            compare(service.actions,[{action:"answer-group",id:group.id,inviteId:"review"}])
+        }
+        function test_reviewUpdatedGroup_data() {
+            return ["seat","route","label","unchanged"].map(tag=>({tag}))
+        }
+        function test_reviewUpdatedGroup(row) {
+            const group={id:"trio",group:true,seat:1,name:"Friends",avatar:4}
+            saved({contacts:[group]})
+            show()
+            garden("incoming",{contactId:group.id,inviteId:"review",groupRelay:false,callerSeat:2})
+            tryVerify(()=>!!item("GardenDecline")?.activeFocus)
+            focusMenu("GardenAnswer")
+            if (row.tag==="seat") garden("incoming",{callerSeat:3})
+            if (row.tag==="route") garden("incoming",{groupRelay:true})
+            if (row.tag==="label") garden("incoming",{contacts:[Object.assign({},group,{name:"New label"})]})
+            if (row.tag==="unchanged") garden("incoming",{online:true})
+            tryVerify(()=>!!item(row.tag==="unchanged"?"GardenAnswer":"GardenDecline")?.activeFocus)
+            compare(service.rings,1)
+            compare(service.actions,[])
+        }
         function test_localVisitPermissionLost() {
             saved({enabled:false,contacts:[]})
             show()

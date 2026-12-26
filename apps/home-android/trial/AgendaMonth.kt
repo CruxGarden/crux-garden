@@ -15,23 +15,25 @@ import java.util.Locale
 // Hold the original creation packet, including the nonce of a confirmed
 // timer. A second attempt with the same duration is a different review.
 internal class CalendarRetry<Packet : Any> private constructor(
-    private val packet: Packet, val timerSeconds: Int?, val title: String
+    private val packet: Packet, val timerSeconds: Int?, val title: String,
+    // A lost reply clears the grid. Remember its origin outside Home's packet.
+    val fromMonth: Boolean
 ) {
     fun request(current: CalendarRetry<Packet>?, authorized: Boolean): Packet? =
         packet.takeIf { authorized && current === this }
 
     companion object {
-        fun <T : Any> capture(packet: T, field: (String) -> Any?): CalendarRetry<T>? {
+        fun <T : Any> capture(packet: T, field: (String) -> Any?, fromMonth: Boolean = false): CalendarRetry<T>? {
             return when (field("op")) {
                 "timer" -> {
                     val seconds = field("seconds") as? Int ?: return null
                     if (seconds !in 1..86400 || (field("nonce") as? String).isNullOrEmpty()) return null
-                    CalendarRetry(packet, seconds, "")
+                    CalendarRetry(packet, seconds, "", false)
                 }
                 "add" -> {
                     val title = field("title") as? String ?: return null
                     if (title.isEmpty() || (field("creationId") as? String).isNullOrEmpty()) return null
-                    CalendarRetry(packet, null, title)
+                    CalendarRetry(packet, null, title, fromMonth)
                 }
                 else -> null
             }

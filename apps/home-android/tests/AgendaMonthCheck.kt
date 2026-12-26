@@ -18,6 +18,26 @@ private fun checkRetry() {
         check(retry.request(capture(packet), authorized = true) == null)
         check(retry.request(retry, authorized = true) === packet)
     }
+    // A Weekdays save on Sunday, March 31 lands on Monday, April 1.
+    // Two lost replies reset the UI to Agenda but must not lose Month
+    // or leak the navigation choice into the idempotent save packet.
+    val sunday = Instant.parse("2024-03-31T17:00:00Z").toEpochMilli()
+    val monday = Instant.parse("2024-04-01T17:00:00Z").toEpochMilli()
+    val draft = schedule + mapOf("at" to sunday, "repeat" to "daily", "condition" to "weekdays")
+    check(!checkNotNull(capture(draft)).fromMonth)
+    check(!checkNotNull(CalendarRetry.capture(timer, timer::get, fromMonth = true)).fromMonth)
+    val first = checkNotNull(CalendarRetry.capture(draft, draft::get, fromMonth = true))
+    val packet = checkNotNull(first.request(first, authorized = true))
+    val second = checkNotNull(CalendarRetry.capture(packet, packet::get, fromMonth = first.fromMonth))
+    check(second.fromMonth && second.request(second, authorized = true) === draft)
+    check(second.request(first, authorized = true) == null && second.request(second, authorized = false) == null)
+    val moved = AgendaDelivery("Tea", monday, monday)
+    val agenda = mapOf("other" to AgendaDelivery("Tea", sunday, sunday), "saved" to moved)
+    check(agenda.savedDelivery("add", "", null, "") == null)
+    val target = checkNotNull(agenda.savedDelivery("add", "", null, "saved"))
+    check(AgendaMonth(LocalDate.of(2024, 3, 31), ZoneId.of("America/Los_Angeles")).day(target) ==
+        LocalDate.of(2024, 4, 1))
+
     for (op in listOf("reviewTimer", "snooze", "cancel", "list", "edit"))
         check(capture(timer + ("op" to op)) == null)
     check(capture(timer - "nonce") == null)

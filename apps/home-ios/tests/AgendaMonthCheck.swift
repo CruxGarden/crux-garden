@@ -15,6 +15,31 @@ import Foundation
       let original = retry.request(current: retry, authorized: true)!
       precondition(NSDictionary(dictionary: original).isEqual(to: packet))
     }
+    // Two lost replies reset the UI to Agenda. Month is a local choice,
+    // never a new field in the idempotent save packet.
+    let sunday = Int64(ISO8601DateFormatter().date(from: "2024-03-31T17:00:00Z")!.timeIntervalSince1970 * 1000)
+    let monday = Int64(ISO8601DateFormatter().date(from: "2024-04-01T17:00:00Z")!.timeIntervalSince1970 * 1000)
+    let draft = schedule.merging(["at": sunday, "repeat": "daily", "condition": "weekdays"]) { _, new in new }
+    precondition(!CalendarRetry(draft)!.fromMonth)
+    precondition(!CalendarRetry(timer, fromMonth: true)!.fromMonth)
+    let first = CalendarRetry(draft, fromMonth: true)!
+    let packet = first.request(current: first, authorized: true)!
+    let second = CalendarRetry(packet, fromMonth: first.fromMonth)!
+    let retried = second.request(current: second, authorized: true)!
+    precondition(second.fromMonth && NSDictionary(dictionary: retried).isEqual(to: draft))
+    precondition(second.request(current: first, authorized: true) == nil)
+    precondition(second.request(current: second, authorized: false) == nil)
+    // Sunday, March 31 moves to Monday, April 1. A list without savedId
+    // must not jump to a different schedule with the same title.
+    let moved = HomeAgenda.Item(id: "saved", title: "Tea", kind: "reminder", condition: "weekdays",
+      missed: "latest", at: monday, occurrence: monday, revision: 0, timerSeconds: nil, due: false, repeat: "daily")
+    let other = HomeAgenda.Item(id: "other", title: "Tea", kind: "reminder", condition: "always",
+      missed: "latest", at: sunday, occurrence: sunday, revision: 0, timerSeconds: nil, due: false, repeat: "none")
+    var agenda = HomeAgenda(items: [other, moved], history: [])
+    precondition(agenda.savedDelivery(retried) == nil)
+    agenda.savedId = "saved"
+    precondition(agenda.savedDelivery(retried) == moved.at)
+
     for op in ["reviewTimer", "snooze", "cancel", "list", "edit"] {
       precondition(CalendarRetry(timer.merging(["op": op]) { _, new in new }) == nil)
     }

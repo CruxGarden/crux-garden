@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Recheck the caller on return.** A saved invitation can arrive while another call covers Home. The [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) checks the current incoming permission and the saved caller’s silence setting before forwarding Answer. Forgetting a caller or pausing calls also retires the missed notice. When a live review changes the caller, name or route, discard held input and focus Decline without an extra ring. An identical snapshot preserves focus. See the [remote](../../apps/home-desktop/tests/tst_visitlink.qml) and [native](../../apps/home-desktop/tests/VisitDisplayCheck.cpp) checks.
+
 **December 26 · Returning from a local call.** The chooser stays open while the local call runs. Read a pending anonymous missed invitation only when Home is active, the call has finished and the chooser can display it. Focus and helper exit can arrive in either order. Live invitations take priority and focus Decline. A missed call grants no right to dial or answer. [Remote checks](../../apps/home-desktop/tests/tst_visitlink.qml) exercise both orders and the live ring.
 
 **December 26 · Local visits and interrupted rooms.** Expose the existing [local Host and Join route](../../apps/home-desktop/README.md#two-tvs-on-the-same-network) on the first screen and after a service check. Require a separate press to open the private chooser. Never select a saved group, enable introductions, start a call or change relay permission on that person's behalf. Back returns to the originating screen. The seven digits locate the other TV. Both people still compare eight digits before allowing media.

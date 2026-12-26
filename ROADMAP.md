@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Home MVP](#home-mvp-completion-plan).** The TV checks the caller again when a local visit ends and requires a fresh selection if the audience or route changes. Expired installation approval no longer traps the remote. Fixed a background timer race and restored Month after a retried phone save. These are feature branch changes.
+
 **December 26 · [Home MVP](#home-mvp-completion-plan).** A local TV call can finish without losing a missed call notice. Returning to Home keeps the highlighted game through a simultaneous player exit. All four Calendar clients follow the saved day. Paired phones now offer both occurrences of a repeated time.
 
 **December 26 · [Local TV calls](apps/home-desktop/README.md#two-tvs-on-the-same-network).** The remote can open a same-network visit straight from Visit family, with pairing off. Tested both directions on simulated TVs. Forget now tries to retire an interrupted room. Fixed installation feedback on short TVs, a silent Calendar takeover and stale appliance results across web and both phones. Across-home introductions still need an operator and real network testing.
@@ -1301,7 +1303,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** During a local call, a second household can leave an anonymous missed call notice. Home shows it on return. If Steam or Heroic exits as someone presses Home, the next manual scan can restore the title by ID. Month follows weekday rules into the next month on all four clients, even on a retried save. Phone owners can choose the first or second occurrence of a repeated minute.
+**Latest fixes.** If a group call changes while you review it, the remote returns to Decline. Expired owner approval leads to an installation check with a way back. Home preserves the newer timer check while a Calendar action finishes in the background. Both phones return to the saved date after a manual retry from Month.
+
+**Earlier fixes.** During a local call, a second household can leave an anonymous missed call notice. Home shows it on return. If Steam or Heroic exits as someone presses Home, the next manual scan can restore the title by ID. Month follows weekday rules into the next month on all four clients, even on a retried save. Phone owners can choose the first or second occurrence of a repeated minute.
 
 **Earlier fixes.** Local TV visits are visible before enabling pairing. Short screens show the current installation check and how to leave. On silent reopen Home keeps trying to retire old reminder schedules. Web and both phone clients reject stale appliance confirmations.
 
@@ -2062,6 +2066,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · A saved group during a local visit.** Tested the [native chooser](apps/home-desktop/garden-view/VisitLink.qml) with a temporary launcher and two muted browser clients. A missed group call left one anonymous hint. A replacement rang once with Decline selected and Back declined only the latest invitation. A silenced group left neither alert nor hint. These checks simulate the incoming owner messages. A call between independent household networks still needs verification.
 
 **December 26 · Returning from a local call.** Exercised the [TV chooser](apps/home-desktop/garden-view/VisitLink.qml) with a simulated installed launcher and two muted browser clients. A saved TV ringing during the call leaves an anonymous hint when the viewer returns. Home discards an expired invitation and never dials back automatically. Physical remotes, actual media devices and calls between homes still need testing.
 

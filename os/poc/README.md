@@ -31,6 +31,8 @@ If the panel cannot find an adapter, check that Bluetooth is enabled in the mach
 
 ## Link a remote for a family visit
 
+While two TVs are in a local visit, have a saved group call one of them. End the local visit. If the group is still ringing, verify the calling TV and the route. **Decline** should have focus. If they already hung up, check for one anonymous notice. Repeat with the group silenced and verify that no ring or notice appears.
+
 Try [linking with the D-pad](../../apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network). If **Start with** matches the computer’s first three numbers, select it. Check the TV inserts only those numbers, then enter the rest and connect. Check that the timer on the computer keeps counting down when the digits appear. Let it expire. Check that the digits disappear and no new address opens until you restart on the computer. On a short display check the number stays visible while moving around the keypad. On the computer choose **Restart TV setup**. If the address before the colon still matches, enter only the new port on the TV. Try a wrong code. Check the TV has no controls. Start again and verify the new digits. Also try an expired address before reaching the digits. On the TV choose **Change port**. Confirm the address stays and the old port disappears. Back should clear both.
 
 On two private computers choose **Direct only** in **Connection health**. Link the TVs for a visit with saved contacts. Ring and accept privately. Confirm matching digits on just one computer, then choose **Cancel visit** there. Check that the digits clear and neither TV can request a call. Review the saved person on both computers. Check that Direct only is still on. Link both TVs again before ringing.
@@ -92,6 +94,8 @@ Then repeat on a fresh call with the TV speakers at a low volume. Ask the other 
 For a camera check, connect a webcam to the OS computer. An audio call must offer no TV camera. On a video call, request the camera. Verify that approval on the private computer pauses its picture and that the TV camera waits for local confirmation. Start the private preview. Check with the other person that they still cannot see the room. Press Back once to cancel. Link again and try sharing. Check the live indicator while scrolling, switch to audio and verify both cameras stop. Repeat with the camera unplugged during sharing. No other camera should start.
 
 ## Optional game and media clients on TV
+
+During an installation review, let owner approval expire before pressing **Install**. Check that **Up** still reaches **Back**. If the app was installed elsewhere, verify that pressing OK on the new status leaves it closed. Move to **Open** to start it. If a different approval is waiting, review it separately.
 
 Before installing another app, open a short test video with two embedded subtitle tracks in Files. Press **Up** from Play and move **Right** to **Subtitles**. Cycle through both tracks and Off with Select. Check each language on the TV, including after pausing and resuming. An extra Right at the last control should leave the playback position intact. Down returns to Play. Reopen the video and check that Resume still works and captions start off.
 

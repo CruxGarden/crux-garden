@@ -203,7 +203,7 @@ struct PairedCalendar: View {
   }
 
   private func send(
-    _ packet: [String: Any] = ["op": "list"], quiet: Bool = false
+    _ packet: [String: Any] = ["op": "list"], quiet: Bool = false, resumeMonth: Bool = false
   ) {
     guard phase == .active else { return }
     if polling && !quiet { pending?.cancel() }
@@ -211,6 +211,7 @@ struct PairedCalendar: View {
     accessCheck.cancel()
     polling = quiet
     let write = packet["op"] as? String != "list"
+    let followMonth = timelineView == .month || resumeMonth
     writing = write
     if write { unconfirmed = nil }
     if !quiet { notice = "" }
@@ -236,7 +237,8 @@ struct PairedCalendar: View {
         if let cancellation, !response.items.contains(cancellation) { self.cancellation = nil }
         if write {
           if let op = packet["op"] as? String, op == "add" || op == "timer" { dueOnly = false }
-          if timelineView == .month, let at = response.savedDelivery(packet) {
+          if followMonth, let at = response.savedDelivery(packet) {
+            timelineView = .month
             selectedDay = Date(timeIntervalSince1970: Double(at) / 1000)
           }
           closeEditor()
@@ -247,7 +249,7 @@ struct PairedCalendar: View {
           rejectedWrite = write
           notice = String(issue.error.prefix(200))
         } else {
-          let retry = write ? CalendarRetry(packet) : unconfirmed
+          let retry = write ? CalendarRetry(packet, fromMonth: followMonth) : unconfirmed
           clear()
           unconfirmed = retry
           notice = write
@@ -285,7 +287,7 @@ struct PairedCalendar: View {
         Button(retry.timerSeconds == nil ? "Retry save" : "Retry timer") {
           guard let packet = retry.request(current: unconfirmed,
             authorized: agenda != nil && phase == .active && screen == .agenda) else { return }
-          send(packet)
+          send(packet, resumeMonth: retry.fromMonth)
         }
         Button("Clear retry") { if unconfirmed === retry { unconfirmed = nil } }
       }.buttonStyle(PlasmaButton(style: style))

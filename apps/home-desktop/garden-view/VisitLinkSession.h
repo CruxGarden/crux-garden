@@ -119,7 +119,8 @@ public:
                     if (contact.value("id")==target && contact.value("group").toBool()==(groupHost || groupAnswer))
                         found=true;
                 }
-                if (!found) return;
+                if (!found || !gardenView.value("enabled").toBool()) return;
+                if (answer && !incomingAllowed) return;
                 if (host) {
                     if (gardenView.value("state")!="idle") return;
                 } else if (gardenView.value("state")!="incoming" || gardenView.value("contactId")!=target ||
@@ -155,8 +156,11 @@ public:
             const int callerSeat=view.value("callerSeat").toInt();
             if (callerSeat>=1 && callerSeat<=3) next.insert("callerSeat",callerSeat);
             QVariantList contacts;
+            bool canRing=false;
             for (const auto &row:view.value("contacts").toArray()) {
                 const auto item=row.toObject();
+                if (!item.value("id").toString().isEmpty() && item.value("id")==view.value("contactId") &&
+                    !item.value("silenced").toBool()) canRing=true;
                 contacts.append(QVariantMap{{"name",item.value("name").toString()},
                     {"id",item.value("id").toString()},{"avatar",item.value("avatar").toInt()},
                     {"group",item.value("group").toBool()},{"seat",item.value("seat").toInt()},{"silenced",item.value("silenced").toBool()}});
@@ -166,7 +170,7 @@ public:
                 next.value("state")=="incoming" || next.value("state")=="calling" ||
                 gardenView.value("contacts")!=contacts) {
                 audience.clearSavedMissed();
-            } else if (gardenView.value("state")=="incoming" && next.value("state")=="idle" &&
+            } else if (missedEligible && gardenView.value("state")=="incoming" && next.value("state")=="idle" &&
                        view.value("missed").toBool()) {
                 audience.savedMissed();
             }
@@ -177,6 +181,13 @@ public:
                 (gardenView.value("state")!="incoming" ||
                  gardenView.value("contactId")!=next.value("contactId") ||
                  gardenView.value("inviteId")!=next.value("inviteId"));
+            // Recheck the live grant even if the chooser was hidden behind a
+            // local call. A revoked ring cannot leave a hint on a later poll.
+            incomingAllowed=next.value("state")=="incoming" && canRing &&
+                view.value("enabled").toBool() && view.value("available").toBool() &&
+                !view.value("inviteId").toString().isEmpty();
+            missedEligible=incomingAllowed && (newRing ||
+                (missedEligible && gardenView.value("contacts")==contacts));
             // An idle poll or connection check may already be in the pipe
             // when Call is pressed. It cannot finish a dial it hasn't seen.
             const bool refresh=contactHost && gardenView.value("state")=="idle" &&
@@ -263,6 +274,7 @@ private:
     TvCall::SetupCheck setup{[this]{ emit ringChanged(); }};
     TvCall::Audience audience{[this]{ emit ringChanged(); }};
     QVariantMap gardenView;
+    bool incomingAllowed=false,missedEligible=false;
     QString expectedCall,expectedAttempt,activeAttempt;
     void clearDecision() {
         expectedCall.clear();
@@ -467,6 +479,7 @@ public:
         audience.stop();
         call.stop();
         gardenView.clear();
+        incomingAllowed=missedEligible=false;
         clearDecision();
         emit gardensChanged();
         // Child exit invalidates even an unused shortcut.
