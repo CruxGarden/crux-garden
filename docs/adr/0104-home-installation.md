@@ -24,6 +24,8 @@ Distribute Swift and Kotlin clients separately through their respective stores. 
 
 ### Calendar handoff validation
 
+**December 25 · A paired phone can retry a timer.** Keep the original confirmed duration and request ID only in the open Calendar. After an uncertain start, require a successful authorized refresh before offering **Retry timer**. No automatic send. A different write, leaving the screen, backgrounding the phone or losing Calendar access discards the request. Home’s duplicate protection lasts while it retains the timer or its receipt.
+
 **December 25 · iOS Calendar.** A refresh or Gyro review can finish before a pending permission check. Keep the check until it returns, the operation is superseded or Calendar loses focus. A late denial clears the displayed private data. See [isolated simulator checks](../../apps/home-ios/tests/PendingAccessTests.swift).
 
 **December 25 · [First wake during registration](../../apps/home-desktop/garden-view/LinuxCalendar.h).** After successful timer registration, release the schedule lock and compare the first wake to the current clock again. If registration crossed it, start the same helper with the same token. A competing system wake must win the same claim to notify. A failed registration removes the plan. The [isolated test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) uses a fake clock and launchers.
@@ -65,6 +67,8 @@ The [Windows setup check](../../apps/home-desktop/check-windows.ps1) runs baseli
 The [Mac adapter](../../apps/home-desktop/garden-view/MacAlerts.mm) explicitly binds its UTC date components to the Gregorian calendar. The user's preferred calendar can otherwise move the year or yield no delivery date. The [fake center](../../apps/home-desktop/tests/MacAlertsCheck.mm) checks the resulting trigger without posting notifications.
 
 ### Fedora Calendar handoff on quit
+
+**December 25 · [Clock correction between nearby deadlines](../../apps/home-desktop/garden-view/LinuxCalendar.h).** A later deadline can pass while the first is being claimed, then move back into the future before submission. The same helper may finish its unsent alert only while fresh and due. Recheck the schedule generation and exact remaining times under the lock. Another wake that advances the plan takes precedence.
 
 **December 24 · One alert for a slow save.** If another deadline passes while the [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) persists the first claim, check the generation again and claim it before sending one alert. A deadline reached during notification submission can still generate a follow-up. [Test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) with an isolated clock and simulated notifications.
 

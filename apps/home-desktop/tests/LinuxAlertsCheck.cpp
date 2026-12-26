@@ -333,6 +333,52 @@ int main(int argc,char **argv) {
         deliverDue(path,plan.token,clock,send);
         if (sent!=2 || !valid || QFile::exists(path)) return 64;
     }
+    // A second deadline appears due while the first is being saved or
+    // verified. A clock correction puts only the second back in the
+    // future. Keep the original alert only while it is still fresh.
+    for (const int pauseAt:{2,3}) {
+        for (const qint64 second:{101,115,116}) {
+            const bool sound=second==115;
+            const int fresh=second<=115;
+            Plan pair{plan.token,sound,{100,second}};
+            if (!pair.save(path)) return 87;
+            now=100;
+            sent=0;
+            int samples=0;
+            bool valid=true;
+            const auto correction=[&] { return ++samples==pauseAt ? second : now; };
+            const auto submit=[&](bool enabled) {
+                ++sent;
+                valid &= enabled==sound;
+            };
+            deliverDue(path,pair.token,correction,submit);
+            deliverDue(path,pair.token,clock,submit);
+            if (!valid || sent!=fresh || Plan::read(path).times!=QJsonArray{second}) {
+                qWarning("Expected %d alerts after a clock correction, got %d",fresh,sent);
+                return 88;
+            }
+            now=second;
+            deliverDue(path,pair.token,clock,submit);
+            deliverDue(path,pair.token,clock,submit);
+            if (!valid || sent!=fresh+1 || QFile::exists(path)) return 89;
+        }
+    }
+    // A competing wake already announced the pair. The first helper
+    // cannot finish its deferred alert against the advanced marker.
+    {
+        Plan pair{plan.token,true,{100,101,300}};
+        if (!pair.save(path)) return 90;
+        int samples=0;
+        sent=0;
+        const auto submit=[&](bool) { ++sent; };
+        const auto race=[&] {
+            if (++samples!=2) return qint64(100);
+            deliverDue(path,pair.token,[]{ return qint64(101); },submit);
+            return qint64(101);
+        };
+        deliverDue(path,pair.token,race,submit);
+        if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 91;
+    }
     // A reopened Home can take over between claims. Do not submit the
     // old alert or consume any deadline in the replacement plan.
     if (!adjacent.save(path)) return 65;

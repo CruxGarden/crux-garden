@@ -148,6 +148,8 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
     // systemd leaves a running helper alone when the next slot elapses.
     // Drain slots crossed during a claim or submission. Never wait for a
     // future slot or retry one the bus failed to acknowledge.
+    qint64 unsent=0;
+    QJsonArray expected;
     for (int i=0; i<maxSlots; ++i) {
         QLockFile lock(path+".lock");
         // A near deadline can wake this helper before systemd-run returns.
@@ -158,8 +160,17 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         const auto started=observe();
         // Persist expired slots even if they now appear upcoming. Leave
         // still-fresh future slots for their normal timer.
-        const auto at=plan.claim(path,qMax(started,latestObserved-maxAge-1));
-        if (!at) return;
+        const auto through=qMax(started,latestObserved-maxAge-1);
+        if (plan.times.first().toInteger()<=through) {
+            unsent=plan.claim(path,through);
+            if (!unsent) return;
+            expected=plan.times;
+        } else {
+            // A second slot crossed during the previous claim, then moved
+            // back into the future. Only this helper may finish its first
+            // unsent claim, and only if no other wake advanced the plan.
+            if (!unsent || unsent>started || expected!=plan.times) return;
+        }
         // Sleep during a file update can expire this slot or cross another.
         // Keep checking the same generation even after a silent claim.
         lock.unlock();
@@ -178,7 +189,8 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         if (!plan.times.isEmpty() && plan.times.first().toInteger()<=ready) continue;
         if (plan.times.isEmpty() && !QFile::remove(path)) return;
         lock.unlock();
-        if (at<=current && at<=ready && at>=latestObserved-maxAge) notify(plan.sound);
+        if (unsent<=current && unsent<=ready && unsent>=latestObserved-maxAge) notify(plan.sound);
+        unsent=0;
         if (plan.times.isEmpty() || plan.times.first().toInteger()>observe()) return;
     }
 }
