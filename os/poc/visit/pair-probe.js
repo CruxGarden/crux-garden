@@ -46,6 +46,12 @@
         if (candidate?.candidate) gathered++;
       });
     }
+    get localDescription() {
+      // Exercise a TV with no usable local address, before any offer exists.
+      const description = super.localDescription;
+      if (!window.noLocalRoute || !description) return description;
+      return {type: description.type, sdp: description.sdp.replace(/^a=candidate:.*\r\n/gm, '')};
+    }
     setRemoteDescription(description) {
       // Simulate an unreachable direct peer without dialing a public network.
       if (window.blockBoth || (window.blockDirect && this.getConfiguration().iceTransportPolicy !== 'relay')) {

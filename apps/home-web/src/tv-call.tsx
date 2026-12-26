@@ -128,6 +128,7 @@ function connect(
   let poll: number | undefined;
   let connected = false;
   let rang = false;
+  let noLocalRoute = false;
   let compared = false;
   let peer: GardenPeer;
   // WebRTC can open before the joining TV receives the native helper's
@@ -229,7 +230,9 @@ function connect(
               ? meeting.host
                 ? 'Couldn’t connect directly. No relay was used. Return Home and choose Try a relay, or Call if already allowed. Both TVs must agree.'
                 : 'Couldn’t connect directly. No relay was used. Return Home and wait for a new call. If offered, choose Allow relay once to try it for that call.'
-              : 'Couldn’t connect to the saved TV. Check both TVs are online, then return Home to call again.',
+              : noLocalRoute
+                ? 'Couldn’t connect. Check Wi-Fi or Ethernet on this TV, then return Home and call again. No relay was used.'
+                : 'Couldn’t connect to the saved TV. Check both TVs are online, then return Home to call again.',
       });
     }
     show({
@@ -322,6 +325,8 @@ function connect(
         show({ state: 'connected' });
         return;
       case 'error':
+        // Without a local candidate the TVs cannot exchange route consent.
+        noLocalRoute = event.noCandidates === true;
         if (event.review && fallback !== undefined && !compared)
           return tryRelay();
         return fail();

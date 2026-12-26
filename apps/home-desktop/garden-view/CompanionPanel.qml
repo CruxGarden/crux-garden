@@ -717,11 +717,12 @@ C.Popup {
             // A player can also finish between highlighting Home and pressing
             // OK. The running client is already gone, but the title is still here.
             const leavingTitle=fromTitle && (status==="starting" || (exitFocused && status==="returned"))
-            // Back cancels the rescan. Keep the original ID until a fresh
-            // result can restore it or require a new selection.
-            const scanId=status==="checking" && !checkSource ? retryGameId : ""
-            const launcher=leavingTitle || scanId ? client : runningClient
-            const gameId=leavingTitle ? titles[tvGames.currentIndex]?.id : scanId || runningGameId
+            // A crash clears the list before OK on Home or Back. Like a
+            // cancelled rescan, it leaves only the original game ID.
+            const cancelledScan=status==="checking" && !checkSource
+            const retryId=cancelledScan || (exitFocused && status==="failed") ? retryGameId : ""
+            const launcher=leavingTitle || retryId ? client : runningClient
+            const gameId=leavingTitle ? titles[tvGames.currentIndex]?.id : retryId || runningGameId
             if (launcher || pendingGameReturn?.client!==returnInstallClient)
                 pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
                     ? {client:launcher,id:gameId} : null

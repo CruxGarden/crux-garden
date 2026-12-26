@@ -74,7 +74,7 @@ If the name, picture or relay setting changes while you’re choosing, review th
 
 If the TVs lost power during a call, open the saved person or group and call again. Everyone needs to choose **Answer** again. If Home went to sleep for over a minute while starting a call, press **Call** again when you're ready.
 
-After Wi-Fi comes back, choose **Check connection**. Once Home reaches the service, it resumes checking for incoming calls within four seconds if you allow them. A call that is still ringing needs your answer. If the TV slept through the call or the pairing code expired, start again.
+After Wi-Fi comes back, Home automatically checks for incoming calls if you allow them. Choose **Check connection** to check right away. You still need to answer a ringing call. If Home asks you to check Wi-Fi or Ethernet on this TV, choose **Return Home**, reconnect and call again. If a pairing code expired, make a new one.
 
 If you call each other at the same time, the first call stays open. On the other TV, look for the incoming call and choose **Answer**. The remote starts on **Decline**. You still choose whether to answer even if you just pressed **Call** yourself. For a group, both guests must answer. After a call you started, the saved contact stays selected so you can call again when you choose.
 

@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Sleep while building a Mac notification.** Recheck each due time after constructing its trigger. Rebuild an unsent request at most once when the clock changes. If it changes again and the trigger is stale, skip it. Only a verified trigger can absorb nearby deadlines. [Mac checks](../../apps/home-desktop/tests/MacAlertsCheck.mm) simulate both suspend and rollback with a private notification center double.
+
 **December 26 · Final Fedora reminder.** Keep the schedule marker through the last dispatch. Check its token and remaining deadlines after releasing the lock, just before calling the notification service. A cancellation, replacement or another claim invalidates the old delivery. After dispatch, remove only the unchanged final marker under the lock. The [isolated helper tests](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) simulate these races without sending notifications.
 
 **December 26 · Windows handoff.** The tray checks that it still owns delivery after taking a due reminder and immediately before notifying. If Home reclaimed delivery during that gap, the old tray exits without asking the shell to notify. The [queue test](../../apps/home-desktop/tests/WindowsTrayCheck.cpp) simulates the handoff without sending a real alert.
@@ -139,6 +141,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 26 · Refresh during a household change.** Refresh can advance the device list revision. Compare its result with the parallel access check, including when the check returns last. If two different revisions follow the one the user reviewed, clear the controls and read status once. A stale Evening retry must not undo a later lamp change. Never replay a command. Expiry and denial take priority.
 
 **December 26 · Overlapping status checks.** A phone may see the reviewed revision while a write is pending. It can also see the new revision before the write response arrives. Both [iOS](../../apps/home-ios/trial/PairedSmartHome.swift) and [Android](../../apps/home-android/trial/ReviewUpload.kt) require any new revision observed during that command to match the receipt. If two different revisions arrive, show the change as unconfirmed and require a fresh device review. Never automatically issue the command again.
 

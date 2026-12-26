@@ -151,14 +151,18 @@ struct SharedDevices: Decodable {
   }
 }
 
-// A status read can see the reviewed snapshot or the result of this
-// write. Two different advances mean another change has intervened.
-// Keep the check with its request even when the receipt arrives first.
-@MainActor final class ApplianceWrite {
+// Both a refresh and a write advance Home's revision. A status read
+// can see the reviewed snapshot or that result, in either arrival order.
+// A different advance means another change intervened.
+@MainActor final class ApplianceUpdate {
   private let reviewed: String
   private var advanced: String?
+  let writing: Bool
 
-  init(_ reviewed: String) { self.reviewed = reviewed }
+  init(_ reviewed: String, writing: Bool) {
+    self.reviewed = reviewed
+    self.writing = writing
+  }
 
   func acceptsStatus(_ revision: String) -> Bool {
     revision == reviewed || acceptsAdvance(revision)
@@ -299,7 +303,7 @@ struct PairedSmartHome: View {
   @State private var notice = ""
   @State private var pending: Task<Void, Never>?
   @State private var polling = false
-  @State private var write: ApplianceWrite?
+  @State private var update: ApplianceUpdate?
   @State private var accessCheck = PendingAccessCheck()
   private var busy: Bool { pending != nil && !polling }
   private var ink: Color { style.color(\.ink) }
@@ -322,7 +326,7 @@ struct PairedSmartHome: View {
     pending?.cancel()
     pending = nil
     polling = false
-    write = nil
+    update = nil
     devices = nil
     targets = [:]
     entering = nil
@@ -331,11 +335,17 @@ struct PairedSmartHome: View {
     notice = message
   }
 
+  // Revision IDs cannot tell us which response is newer. Hide the
+  // conflicting controls and read status once without replaying a change.
+  private func recheckStatus() {
+    clear("Devices changed. Checking Smart Home…")
+    send(poll: true)
+  }
+
   private func send(_ change: ApplianceChange? = nil, revision: String? = nil, poll: Bool = false) {
     guard phase == .active, !busy, !(poll && polling) else { return }
     var packet: [String: Any] = ["op": poll ? "status" : "refresh"]
     var expiry: Date?
-    var attempt: ApplianceWrite?
     if let change {
       guard let devices, devices.revision == revision, devices.expiry > Date() else {
         clear("Access changed. Refresh Smart Home to review the devices.")
@@ -344,20 +354,19 @@ struct PairedSmartHome: View {
       packet = change.packet
       packet["revision"] = devices.revision
       expiry = devices.expiry
-      attempt = ApplianceWrite(devices.revision)
     }
     // A foreground request can supersede a status read, never another write.
     accessCheck.cancel()
     pending?.cancel()
     polling = poll
-    write = attempt
+    update = poll ? nil : devices.map { ApplianceUpdate($0.revision, writing: change != nil) }
     if !poll { closeRequest(); notice = "" }
     pending = Task { @MainActor in
       defer {
         if !Task.isCancelled {
           pending = nil
           polling = false
-          write = nil
+          update = nil
         }
       }
       do {
@@ -372,7 +381,12 @@ struct PairedSmartHome: View {
         }
         guard response.distinctDevices else { throw SmartHomeIssue.stale }
         // A replacement grant has its own permission checks.
-        if response.until != devices?.until { accessCheck.cancel() }
+        if response.until != devices?.until {
+          accessCheck.cancel()
+        } else if let update, !update.writing, !update.acceptsAdvance(response.revision) {
+          recheckStatus()
+          return
+        }
         if response.revision != devices?.revision || response.until != devices?.until || !poll {
           closeRequest()
           targets = [:]
@@ -381,7 +395,7 @@ struct PairedSmartHome: View {
           evening = []
           if let change {
             guard let reviewed = devices, response.followsWrite(from: reviewed),
-              write?.acceptsAdvance(response.revision) == true,
+              update?.acceptsAdvance(response.revision) == true,
               let receipt = change.receipt(response) else {
               clear("Change unconfirmed. Refresh to check the device.")
               return
@@ -628,7 +642,7 @@ struct PairedSmartHome: View {
       while !Task.isCancelled {
         let remaining = expiry.timeIntervalSinceNow
         if remaining <= 0 {
-          clear(write != nil ? "Change unconfirmed. " + denied : denied)
+          clear(update?.writing == true ? "Change unconfirmed. " + denied : denied)
           return
         }
         do { try await Task.sleep(for: .seconds(min(15, remaining))) } catch { return }
@@ -636,21 +650,27 @@ struct PairedSmartHome: View {
         guard expiry > Date() else { continue }
         // A manual refresh can stall with the last device names on screen.
         if let pending, !polling {
-          let attempt = write
+          let attempt = update
+          var recheck = false
           var message = denied
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             guard let status = try await request(["op": "status"], nil),
-              status.connected, status.expiry == expiry else { return false }
-            // A changed light invalidates the proposal, but the same grant
-            // still allows a fresh read. A manual refresh can finish normally.
+              status.connected, !status.revision.isEmpty, status.expiry == expiry,
+              expiry > Date() else { return false }
+            // A proposal cannot advance the revision. A conflicting refresh
+            // can recover with a status read under the same grant.
             let reviewing = gyroReview.pending != nil || gyroReview.offer != nil
             if attempt?.acceptsStatus(status.revision) == false
               || (reviewing && status.revision != devices?.revision) {
+              recheck = attempt?.writing == false
               message = "Devices changed. Refresh Smart Home to review the latest settings."
               return false
             }
             return true
-          }) { clear(attempt != nil ? "Change unconfirmed. " + message : message) }
+          }) {
+            if recheck { recheckStatus() }
+            else { clear(attempt?.writing == true ? "Change unconfirmed. " + message : message) }
+          }
         } else { send(poll: true) }
       }
     }

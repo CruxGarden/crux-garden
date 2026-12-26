@@ -95,10 +95,16 @@ internal class SmartHomePanel(
             else -> null
         }
         val grant = PendingGrant.Devices(until, revision, write)
+        fun interrupted() {
+            if (ticket != serial || grant.until != until) return
+            // A refresh can race another household change. The revisions
+            // are opaque, so ask Home for status once without replaying either.
+            val recheck = op == "refresh" && grant.changed && until > System.currentTimeMillis()
+            erase(grant.interruption ?: grant.denied)
+            if (recheck) send(JSONObject().put("op", "status"))
+        }
         if (needsAccessCheck(upload, background, revision.isNotEmpty())) {
-            watchAccess(grant, upload = upload) {
-                if (ticket == serial && grant.until == until) erase(grant.interruption ?: grant.denied)
-            }
+            watchAccess(grant, upload = upload, denied = ::interrupted)
         } else accessCheck.cancel()
         Thread {
             val result = runCatching {
@@ -107,9 +113,11 @@ internal class SmartHomePanel(
                     if (proposal == null) {
                         check(it.opt("connected") == true)
                         val expires = it.getLong("until")
+                        val next = it.getString("revision")
                         if (write) {
-                            val next = it.getString("revision")
                             check(followsWrite(grant.reviewed, grant.until, next, expires) && grant.acceptsAdvance(next))
+                        } else if (op == "refresh" && grant.until == expires && !grant.acceptsAdvance(next)) {
+                            grant.interrupt(changed = true)
                         }
                         val devices = it.devices("lights") + it.devices("thermostats")
                         val ids = devices.map { row ->
@@ -126,8 +134,11 @@ internal class SmartHomePanel(
             }
             host.runOnUiThread {
                 if (!active || ticket != serial || host.isFinishing || host.isDestroyed) return@runOnUiThread
-                // The permission worker may already have invalidated this response.
-                grant.interruption?.let { return@runOnUiThread erase(it) }
+                // An explicit denial takes precedence over a revision mismatch.
+                when ((result.exceptionOrNull() as? HomeLink.Failure)?.status) {
+                    401, 403 -> grant.interrupt(changed = false)
+                }
+                if (grant.interruption != null) return@runOnUiThread interrupted()
                 accessCheck.finish()
                 busy = false
                 refresh.isEnabled = true
@@ -142,7 +153,6 @@ internal class SmartHomePanel(
                         return@runOnUiThread
                     }
                     erase(when ((it as? HomeLink.Failure)?.status) {
-                        401, 403 -> grant.denied
                         400, 409 -> "Devices changed or unavailable. Refresh and review before trying again."
                         else -> if (write) "Change unconfirmed. Refresh to check the device."
                                 else "Home unavailable. Check your connection and refresh."

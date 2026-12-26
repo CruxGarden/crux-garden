@@ -4880,7 +4880,9 @@ Item {
             } finally { window.width=w; window.height=h }
         }
         function test_tvGameEndsOnWayHome_data() {
-            return [{tag:"Steam",index:3}, {tag:"Heroic removed",index:2,removed:true}]
+            return [{tag:"Steam",index:3}, {tag:"Heroic removed",index:2,removed:true},
+                    {tag:"Heroic crash at Home",index:2,crash:true},
+                    {tag:"Steam crash at Back, removed",index:3,crash:true,back:true,removed:true}]
         }
         function test_tvGameEndsOnWayHome(data) {
             const session=root.appHandoff
@@ -4901,11 +4903,13 @@ Item {
             root.active=true
             focused("companionResume")
             keyClick(Qt.Key_Up)
-            selectHome()
-            session.exitClient()
-            focused("companionHome")
+            if (!data.back) selectHome()
+            session.exitClient(!data.crash)
+            compare(session.status,data.crash ? "failed" : "returned")
+            focused(data.back ? "companionBack" : "companionHome")
             keyClick(Qt.Key_Select)
-            tryCompare(root,"screen",0)
+            tryCompare(panel,"visible",false)
+            tryCompare(root,"screen",data.back ? 2 : 0)
             root.installed=[{id:"1",title:"Fir",installed:true},{id:"8",title:"Oak",installed:!data.removed}]
             tv()
             compare(panel.client,id)

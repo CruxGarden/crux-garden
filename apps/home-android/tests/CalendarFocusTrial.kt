@@ -43,7 +43,7 @@ class HomeLink(private val host: GardenTrial) {
         } else check(body.getString("op") in listOf("status", "refresh") && upload == null)
         val hall = JSONObject().put("id", "climate.hall").put("name", "Hall").put("state", "heat")
             .put("unit", "°F").put("min", 60).put("max", 80).put("adjustable", true)
-            .put("step", 0.0005).put("target", target).put("current", 68)
+            .put("step", 0.0005).put("target", target).put("current", 68).put("failed", false)
         return JSONObject().put("until", deadline).put("revision", if (target == 69.5) "original" else "changed")
             .put("connected", true).put("lights", JSONArray()).put("failedIds", JSONArray())
             .put("thermostats", JSONArray().put(hall)).put("applied", if (change) 1 else 0)
@@ -74,10 +74,11 @@ class HomeLink(private val host: GardenTrial) {
             else -> error("Unexpected device request")
         }
         val light = JSONObject().put("name", "Study").put("id", "light.study")
-            .put("state", if (read == 3) "on" else "off")
-        return JSONObject().put("revision", if (read == 3) "new" else "old").put("until", deadline)
+            .put("state", if (read == 3) "on" else "off").put("failed", false)
+        // Home advances the revision on Refresh, even for an unchanged lamp.
+        return JSONObject().put("revision", if (read == 1) "old" else "new").put("until", deadline)
             .put("connected", true).put("lights", JSONArray().put(light))
-            .put("thermostats", JSONArray()).put("failedIds", JSONArray())
+            .put("thermostats", JSONArray()).put("failedIds", JSONArray()).put("applied", 0)
     }
 
     internal fun call(path: String, body: JSONObject, upload: ReviewUpload? = null): JSONObject {

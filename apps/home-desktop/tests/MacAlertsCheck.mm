@@ -22,7 +22,6 @@ signals:
 @property NSUInteger removals;
 @property qint64 now;
 @property qint64 resumeAt;
-@property qint64 correctedTo;
 @property (strong) NSMutableArray<UNNotificationRequest *> *requests;
 @property (strong) NSArray<NSString *> *cancelled;
 @end
@@ -44,12 +43,10 @@ signals:
 @end
 
 static CalendarCenter *fixture;
+static QList<qint64> clockChanges;
 qint64 registrationSecond() {
     const auto now=fixture.now ? fixture.now : QDateTime::currentSecsSinceEpoch();
-    if (fixture.correctedTo) {
-        fixture.now=fixture.correctedTo;
-        fixture.correctedTo=0;
-    }
+    if (!clockChanges.isEmpty()) fixture.now=clockChanges.takeFirst();
     return now;
 }
 UNUserNotificationCenter *alertCenter() {
@@ -179,13 +176,38 @@ int main(int argc,char **argv) {
                 // The one exactly 15 seconds old keeps its original date.
                 fixture.resumeAt=0;
                 fixture.now=stamp+20;
-                fixture.correctedTo=stamp-10;
+                clockChanges={stamp-10};
                 alerts.schedule({stamp,stamp+4,stamp+5,stamp+30},false);
                 auto first=(UNCalendarNotificationTrigger *)fixture.requests.firstObject.trigger;
                 auto last=(UNCalendarNotificationTrigger *)fixture.requests.lastObject.trigger;
                 if (fixture.requests.count!=2 || first.nextTriggerDate.timeIntervalSince1970!=stamp+5 ||
                     last.nextTriggerDate.timeIntervalSince1970!=stamp+30) return app.exit(24);
                 [fixture.requests removeAllObjects];
+                // Suspend or correct the clock while constructing the first
+                // request, before it leaves Home. Never submit an elapsed
+                // trigger or let its old time hide a distinct reminder.
+                struct Jump { QList<int> clock,expected; };
+                for (const Jump &jump : {
+                    Jump{{-10,13},{15,30}},     // The first wake is exactly 15 seconds late.
+                    Jump{{-10,14},{16,30}},     // Only a later reminder can still wake.
+                    Jump{{-10,44},{}},          // Every deadline has expired.
+                    Jump{{10,-10},{0,3,15,30}}, // A rollback separates two reminders.
+                    Jump{{-10,5,20},{22,30}},   // Suspend again during the rebuild.
+                }) {
+                    for (int offset : jump.clock) clockChanges.append(stamp+offset);
+                    fixture.now=clockChanges.takeFirst();
+                    alerts.schedule({stamp,stamp+3,stamp+15,stamp+30},false);
+                    if (!clockChanges.isEmpty() || fixture.requests.count!=NSUInteger(jump.expected.size()))
+                        return app.exit(25);
+                    for (int i=0;i<jump.expected.size();++i) {
+                        auto request=fixture.requests[i];
+                        auto trigger=(UNCalendarNotificationTrigger *)request.trigger;
+                        if (trigger.nextTriggerDate.timeIntervalSince1970!=stamp+jump.expected[i] ||
+                            ![request.identifier isEqual:fixture.cancelled[i]] ||
+                            trigger.repeats || request.content.sound) return app.exit(26);
+                    }
+                    [fixture.requests removeAllObjects];
+                }
                 fixture.now=0;
                 alerts.toggle();
             } else if (phase==2 && alerts.state()=="off") {

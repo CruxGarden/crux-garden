@@ -862,6 +862,92 @@ test('Back while recovering a lost answer stops the retry and launches nothing',
   assert.equal(a.launches.length + b.launches.length, 0);
 });
 
+test('network loss leaves time to ring after Wi-Fi returns without a manual check', async (t) => {
+  const { a, b, pair, send, requests } = await fixture(t);
+  await pair();
+  b.request = async () => {
+    throw Object.assign(Error('offline'), { code: 'ENETUNREACH' });
+  };
+  for (const delay of [8000, 16000, 16000, 16000]) {
+    await b.step();
+    assert.equal(b.delay, delay);
+  }
+  assert.equal(b.view.online, false);
+  await a.act('call', savedId(a));
+  b.request = send;
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.launches.length, 0);
+  assert.equal(
+    requests.some((r) => ['check', 'answer'].includes(r.action)),
+    false,
+  );
+});
+
+test('network sleep cannot surface a stale ring after the caller hung up', async (t) => {
+  const { a, b, pair, send, settle } = await fixture(t);
+  await pair();
+  await a.act('call', savedId(a));
+  b.request = async (body) => {
+    const result = await send(body);
+    if (body.action === 'poll') {
+      await a.act('cancel');
+      b.sleep(61000);
+    }
+    return result;
+  };
+  await b.step();
+  assert.equal(b.view.state, 'idle');
+  assert.equal(b.delay, 4000);
+  b.request = send;
+  await settle();
+  await a.act('call', savedId(a));
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.launches.length, 0);
+});
+
+test('a delayed poll leaves a live ring available for a fresh read', async (t) => {
+  const { a, b, pair, send } = await fixture(t);
+  await pair();
+  await a.act('call', savedId(a));
+  b.request = async (body) => {
+    const result = await send(body);
+    b.sleep(8001);
+    return result;
+  };
+  await b.step();
+  assert.equal(b.view.state, 'idle');
+  b.request = send;
+  await b.step();
+  assert.equal(b.view.state, 'incoming');
+  assert.equal(b.launches.length, 0);
+});
+
+for (const recovery of ['dial', 'pair'])
+  test('successful ' + recovery + ' resets the listener after an outage', async (t) => {
+    const { a, b, client, pair, send, settle } = await fixture(t);
+    await pair();
+    b.request = async () => {
+      throw Object.assign(Error('busy'), { status: 429 });
+    };
+    for (let i = 0; i < 4; i++) await b.step();
+    assert.equal(b.delay, 60000);
+    b.request = send;
+    if (recovery === 'dial') {
+      await b.act('call', savedId(b));
+      await b.act('cancel');
+    } else {
+      await pair(client('c'), b, 'Summer House');
+    }
+    await settle();
+    assert.equal(b.delay, 4000);
+    await a.act('call', savedId(a));
+    await b.step();
+    assert.equal(b.view.state, 'incoming');
+    assert.equal(b.launches.length, 0);
+  });
+
 test('a successful service check resumes polling promptly after a long outage', async (t) => {
   const { a, b, pair, requests, send } = await fixture(t);
   await pair();
@@ -1447,6 +1533,8 @@ for (const scenario of [
   'unavailable',
   'bad index',
   'changed offer',
+  'expired poll',
+  'sleep across call',
   'cancel',
   'offline',
 ]) {
@@ -1464,6 +1552,8 @@ for (const scenario of [
       if (body.action === 'poll') {
         if (scenario === 'bad index') reply.index = 1;
         if (scenario === 'changed offer') reply.relay = true;
+        if (scenario === 'expired poll') b.sleep(8001);
+        if (scenario === 'sleep across call') b.sleep(60001);
         if (scenario === 'cancel') await b.act('cancel');
         if (scenario === 'offline') throw Error('offline');
       }

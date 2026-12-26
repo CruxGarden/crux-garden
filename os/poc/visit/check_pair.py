@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|remote-group|remote-group-relay|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|remote-group|remote-group-relay|no-route|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -250,7 +250,7 @@ def run_contact(binary, assets, cleanup, mode):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
     grants.mkdir(mode=0o700)
-    args = ['node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode]
+    args = ['node', Path(__file__).with_name('contact-fixture.cjs'), folder, 'direct' if mode == 'no-route' else mode]
     group = mode in ('remote-group', 'remote-group-relay')
     remote = group or mode in ('remote', 'remote-relay')
     env = os.environ.copy()
@@ -313,13 +313,15 @@ def run_contact(binary, assets, cleanup, mode):
             raise RuntimeError('A relay pass survived the final hang-up')
         return
     launch = json.loads(broker.stdout.readline())
-    relay = start_relay(cleanup, grants) if mode not in ('direct', 'temporary', 'saved') else None
+    relay = start_relay(cleanup, grants) if mode not in ('direct', 'no-route', 'temporary', 'saved') else None
     check_contact(binary, assets, cleanup, mode, launch, relay)
 
 
 def check_contact(binary, assets, cleanup, mode, launch, relay):
     tvs = []
     for call in launch['calls']:
+        if mode == 'no-route' and not call['host']:
+            continue  # The caller cannot even send an offer.
         profile = call['profile']
         if mode in ('one-pass', 'blocked') and not call['host']:
             del profile['pass']
@@ -341,6 +343,18 @@ def check_contact(binary, assets, cleanup, mode, launch, relay):
 
 
 def exercise_contact(tvs, mode, remote=False):
+    if mode == 'no-route':
+        tv, = tvs
+        tv.wait(lambda d: 'Couldn’t connect' in d.get('text', '') and d['focus'] == 'Return Home',
+                'missing local connection')
+        state = tv.state
+        if ('Wi-Fi or Ethernet' not in state['text'] or 'No relay was used' not in state['text']
+                or state['buttons'] != ['Return Home'] or tv.intermediate or tv.approvals or tv.review
+                or state['offers'] or state['forwards'] or state['captures'] or state['live']):
+            raise RuntimeError(f'No safe local connection guidance ({progress(state)})')
+        tv.press('Return Home')
+        tv.expect_exit()
+        return
     if mode in ('saved', 'saved-relay', 'temporary', 'temporary-relay'):
         for i, tv in enumerate(tvs):
             tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'temporary group review')
@@ -772,8 +786,8 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
         if contact not in ('remote', 'remote-relay', 'remote-group', 'remote-group-relay', 'saved', 'saved-relay', 'temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
-                           'both-blocked', 'recovery'):
-            sys.exit('Expected remote, remote-relay, remote-group, remote-group-relay, saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
+                           'both-blocked', 'no-route', 'recovery'):
+            sys.exit('Expected remote, remote-relay, remote-group, remote-group-relay, saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, no-route, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -802,6 +816,8 @@ if __name__ == '__main__':
             probe = b'window.blockBoth = true;\n' + probe
         if group_test or contact in ('remote-group', 'remote-group-relay', 'temporary', 'temporary-relay', 'saved', 'saved-relay'):
             probe = b'window.testGroupRecovery = true;\n' + probe
+        if contact == 'no-route':
+            probe = b'window.noLocalRoute = true;\n' + probe
         if contact == 'recovery':
             probe = b'window.testRecovery = true;\n' + probe
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())

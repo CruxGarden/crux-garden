@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 26 · TV calls after a network change.** The owner backs off for up to 16 seconds between polls after a local network or DNS failure. Busy services and unexpected replies still allow a minute of backoff. A successful call request or pairing request restores the usual four seconds. Discard a poll reply outside its eight-second request window, including after a clock rollback. Keep the invitation eligible for a fresh check and require the usual explicit answer. The same rule covers two households dialing each other.
+
+If the caller has no local connection candidates, the TVs cannot complete the signed exchange that permits a relay retry. Explain how to check this TV’s network and return Home. The [no-route test](../../os/poc/visit/check_pair.py) checks that no offer, relay request or capture was attempted. Direct connection failure after the exchange still has its separate consent rules.
+
 **December 26 · Time to pair.** Show the original invitation deadline and purpose only while the host displays the code. Recheck time when the TV wakes and hide expired digits locally even if the owner is waiting on the network. The display clock cannot extend a session, approve a comparison or change a route. [Remote checks](../../os/poc/visit/RemoteCheck.cpp) require the expected digits to fit on each screen before continuing and keep them out of the logs.
 
 After an interrupted call, rotate hang-up retries among eligible saved contacts separately from the check for incoming calls. Skip silenced contacts. An unreachable room must not keep the next room from releasing its relay access.
@@ -38,7 +42,7 @@ When forgetting a saved contact or group after power loss, commit local removal 
 
 A saved three-TV group and a one-time group have the same temporary media profile. Keep group history out of the helper. On connection failure, show how to ring the saved group again or request a fresh code. Each household still approves the relay. A failed WebRTC constructor must leave no pending connection promise or request for devices.
 
-**December 25 · Return from an outage.** A failed listen can extend the wait to one minute, as long as a call rings. A successful manual check replaces a delayed listen with the normal four-second wait. Leave an in-flight request alone. The anonymous check carries no contact tickets. The regular poll retains availability and silence filters.
+**December 25 · Return from an outage.** A busy service can extend the wait to one minute, as long as a call rings. A successful manual check replaces a delayed listen with the normal four-second wait. Leave an in-flight request alone. The anonymous check carries no contact tickets. The regular poll retains availability and silence filters.
 
 A response in the TV queue can outlive the invitation during sleep. Count pairing time from the local request, reject a stale comparison before sending approval and recheck the deadline after the reply. Check the saved call deadline again before using any room credential. Close an expired room and require a new call. The [installed fixture](../../tools/home-runtime/tv-installed.test.cjs) uses three separate loopback HTTPS listeners with simulated household addresses and temporarily returns HTTP 503 to just one of them. This exercises admission, recovery and consent. NAT and media across independent networks still need separate tests.
 

@@ -73,16 +73,12 @@ void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
     auto group=dispatch_group_create();
     int index=0;
     qint64 latestObserved=0;
-    for (const auto value : plan.deadlines) {
-        const auto at=value.toInteger();
-        if (at<=coveredThrough) continue;
-        // Registration can pause across sleep. Recheck each unsent deadline
-        // using its original second and never retry an earlier submission.
+    const auto wakeFor=[&](qint64 at) {
         const auto now=registrationSecond();
         latestObserved=qMax(latestObserved,now);
-        const auto stamp=quitWakeup(at,now,latestObserved);
-        if (!stamp) continue;
-        coveredThrough=stamp;
+        return quitWakeup(at,now,latestObserved);
+    };
+    const auto makeRequest=[&](qint64 stamp) {
         auto date=[NSDate dateWithTimeIntervalSince1970:stamp];
         auto parts=[calendar components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay|
             NSCalendarUnitHour|NSCalendarUnitMinute|NSCalendarUnitSecond fromDate:date];
@@ -91,7 +87,25 @@ void QuitAlerts::submit(const QuitSchedule &plan,bool sound) {
         parts.calendar=calendar;
         parts.timeZone=calendar.timeZone;
         auto trigger=[UNCalendarNotificationTrigger triggerWithDateMatchingComponents:parts repeats:NO];
-        auto request=[UNNotificationRequest requestWithIdentifier:slotName(index++) content:content trigger:trigger];
+        return [UNNotificationRequest requestWithIdentifier:slotName(index) content:content trigger:trigger];
+    };
+    for (const auto value : plan.deadlines) {
+        const auto at=value.toInteger();
+        if (at<=coveredThrough) continue;
+        const auto stamp=wakeFor(at);
+        if (!stamp) continue;
+        auto request=makeRequest(stamp);
+        // Sleep may span trigger construction. Rebuild an unsent request
+        // once from the original deadline. Never submit a stale trigger
+        // or keep shutdown waiting for an unstable clock.
+        const auto verified=wakeFor(at);
+        if (!verified) continue;
+        if (verified!=stamp) {
+            request=makeRequest(verified);
+            if (wakeFor(at)!=verified) continue;
+        }
+        coveredThrough=verified;
+        ++index;
         dispatch_group_enter(group);
         [center addNotificationRequest:request withCompletionHandler:^(NSError *error) {
             if (error) qWarning("macOS could not schedule a Calendar alert");

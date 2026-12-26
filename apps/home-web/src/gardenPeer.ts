@@ -22,6 +22,8 @@ export const messageLimit = 2000;
 const confirmation = 'confirm';
 const contactError =
   'Could not verify the saved contact. Check that you both selected each other and exchange new codes.';
+const noCandidates =
+  'No direct route available. Try another network or browser.';
 const noRoute =
   'No working route. Check both Homes are online, then try a new visit on a shared network or with a family relay.';
 const candidate = /^a=candidate:/m;
@@ -152,7 +154,13 @@ export type VisitState =
   | 'connected';
 export type VisitEvent =
   | { state: VisitState; value?: string; relayUnavailable?: boolean }
-  | { state: 'error'; value: string; review?: boolean; transportLost?: true }
+  | {
+      state: 'error';
+      value: string;
+      review?: boolean;
+      transportLost?: true;
+      noCandidates?: true;
+    }
   | { state: 'message'; value: string }
   | { state: 'receipt'; sequence: number };
 
@@ -450,11 +458,7 @@ export class GardenPeer {
       await gather(this.pc);
       if (this.closed || this.comparing) return;
       const { type, sdp } = this.pc.localDescription!;
-      if (!candidate.test(sdp))
-        return this.fail(
-          'No direct route available. Try another network or browser.',
-          true,
-        );
+      if (!candidate.test(sdp)) return this.fail(noCandidates, true);
       const payload = btoa(
         JSON.stringify({
           type,
@@ -626,6 +630,7 @@ export class GardenPeer {
       value,
       review,
       ...(transportLost && { transportLost: true }),
+      ...(value === noCandidates && { noCandidates: true }),
     });
   }
   close() {

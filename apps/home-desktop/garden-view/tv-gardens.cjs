@@ -17,6 +17,18 @@ const {
 const { syncDirectory } = require('./object-store.cjs');
 const { check, hex } = require('./home-backup-profile.cjs');
 
+const pollInterval = 4000;
+const requestTimeout = 8000;
+const connectionErrors = new Set([
+  'ENETDOWN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ABORT_ERR',
+]);
 const origin = 'https://connect.crux.garden';
 const relayAddress = 'turns:connect.crux.garden:5349';
 const chars = (value, n) =>
@@ -203,7 +215,7 @@ function post(body) {
           'content-type': 'application/json',
           'content-length': data.length,
         },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(requestTimeout),
       },
       async (response) => {
         try {
@@ -245,7 +257,7 @@ function tvGardens(
     closed = false,
     online = true,
     serviceCheck = '',
-    backoff = 4000;
+    backoff = pollInterval;
   let state = 'idle',
     message = '',
     revision = 0;
@@ -426,9 +438,9 @@ function tvGardens(
     if (['clock', 'direct', 'relay'].includes(result)) {
       // A full minute of backoff can miss a whole call. Shorten only a
       // pending wait. An in-flight poll may already have an invitation.
-      const delayed = timer !== undefined && backoff > 4000;
+      const delayed = timer !== undefined && backoff > pollInterval;
       online = true;
-      backoff = 4000;
+      backoff = pollInterval;
       if (delayed) {
         advance();
         listen();
@@ -466,6 +478,7 @@ function tvGardens(
     // already seen ring, start with the next TV on the next scheduled poll.
     const offset = eligible.findIndex((c) => c.id === pollAfter) + 1;
     const listening = eligible.slice(offset).concat(eligible.slice(0, offset));
+    const started = now();
     let response;
     try {
       response = await transport({
@@ -473,9 +486,12 @@ function tvGardens(
         tickets: listening.map((c) => c.ticket),
       });
       check(response.state === 'waiting' || response.state === 'ringing');
-    } catch {
+    } catch (error) {
       if (at !== revision) return;
-      backoff = Math.min(backoff * 2, 60000);
+      // Keep room for another check during a one-minute ring when Wi-Fi
+      // recovers. A busy service or an unexpected reply keeps the long wait.
+      const disconnected = !error?.status && connectionErrors.has(error?.code);
+      backoff = Math.min(backoff * 2, disconnected ? 16000 : 60000);
       if (online) {
         online = false;
         publish(state, message);
@@ -483,7 +499,7 @@ function tvGardens(
       return listen();
     }
     if (at !== revision) return;
-    backoff = 4000;
+    backoff = pollInterval;
     if (!online) {
       online = true;
       publish(state, message);
@@ -491,13 +507,17 @@ function tvGardens(
     const item = Number.isInteger(response.index) && listening[response.index];
     pollAfter = undefined;
     if (response.state !== 'ringing' || !item) return listen();
-    if (!receiveRing(item, response)) {
+    if (!receiveRing(item, response, started)) {
       pollAfter = item.id;
       listen();
     }
   }
-  function receiveRing(item, response) {
-    if (!validRing(item, response, now())) return false;
+  function receiveRing(item, response, started) {
+    // A reply may have been queued across suspend. Leave the invitation
+    // unconsumed so the next poll can still ring if it is actually live.
+    const received = now();
+    if (received < started || received - started >= requestTimeout) return false;
+    if (!validRing(item, response, received)) return false;
     // Record before surfacing, including across restarts. Never ring twice.
     save({
       contacts: data.contacts.map((c) =>
@@ -529,7 +549,7 @@ function tvGardens(
     };
     serviceCheck = '';
     online = true;
-    backoff = 4000;
+    backoff = pollInterval;
     pollAfter = undefined;
     publish('incoming');
     wait(1500, status);
@@ -777,6 +797,7 @@ function tvGardens(
     };
     if (pairingExpired()) return;
     online = true;
+    backoff = pollInterval;
     publish(
       group
         ? code
@@ -826,15 +847,17 @@ function tvGardens(
         data.available &&
         !item.silenced
       ) {
+        if (callExpired()) return;
+        const started = now();
         const offer = await transport({
           action: 'poll',
           tickets: [item.ticket],
         }).catch(() => undefined);
-        if (closed || at !== revision) return;
+        if (closed || at !== revision || callExpired()) return;
         if (
           offer?.state === 'ringing' &&
           offer.index === 0 &&
-          receiveRing(item, offer)
+          receiveRing(item, offer, started)
         )
           return;
         throw error;
@@ -863,6 +886,7 @@ function tvGardens(
       ),
     });
     online = true;
+    backoff = pollInterval;
     wait(1200, status);
   }
   function callExpired() {

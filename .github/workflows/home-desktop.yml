@@ -173,17 +173,28 @@ jobs:
       - name: Check direct calls and relay consent on two and three TV remotes
         run: |
           (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/relay" ./cmd/family-relay)
-          # WebRTC needs a non-loopback interface for the direct call. Only
-          # this fixture joins the bridge. No host gateway or published ports.
-          network=$(docker network create --internal --driver bridge \
-            --opt com.docker.network.bridge.gateway_mode_ipv4=isolated \
-            "tv-fixture-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT")
-          trap 'docker network rm "$network" >/dev/null' EXIT
+          # Qt WebEngine gathered no host candidates on the internal bridge
+          # without a default route. Give the fixture a dummy NIC. The kernel
+          # routes its own address locally and drops all other packets.
+          holder=$(docker run -d --rm --network none --cap-drop ALL --entrypoint /usr/bin/sleep visit-fixture 1200)
+          trap 'docker stop -t 1 "$holder" >/dev/null' EXIT
+          pid=$(docker inspect --format '{{.State.Pid}}' "$holder")
+          [[ "$pid" =~ ^[1-9][0-9]*$ && "$pid" != 1 ]] || exit 1
+          # Only the runner's ip tool enters the disposable network namespace.
+          # Neither the fixture nor the call processes get extra capabilities.
+          fixture_ip() { sudo -n nsenter --target "$pid" --net -- /usr/sbin/ip "$@"; }
+          links=$(fixture_ip -o link show)
+          [[ "$links" == "1: lo:"* && "$links" != *$'\n'* ]] || exit 1
+          fixture_ip link add eth0 type dummy
+          fixture_ip addr add 192.168.77.2/24 dev eth0
+          fixture_ip link set eth0 up
+          fixture_ip route add default dev eth0
+          fixture_ip route get 192.0.2.1 | grep -q 'dev eth0.*src 192\.168\.77\.2' || exit 1
           status=0
-          for scenario in remote-relay remote-group remote-group-relay; do
+          for scenario in no-route remote-relay remote-group remote-group-relay; do
             echo "Checking $scenario"
-            docker run --rm --network "$network" --cap-drop ALL --shm-size=512m \
-              -e CG_TV_TEST_BRIDGE=1 -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
+            docker run --rm --network "container:$holder" --cap-drop ALL --shm-size=512m \
+              -e CG_TV_TEST_ISOLATED=1 -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
               --entrypoint python3 -v "$RUNNER_TEMP/visit-tv/tv-call:/assets:ro" \
               visit-fixture -IB os/poc/visit/check_pair.py --contact "$scenario" /src/build/check-tv-pair /assets || status=1
           done

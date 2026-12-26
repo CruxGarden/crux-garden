@@ -49,19 +49,32 @@ struct ApplianceCheck {
     precondition(turnOff.receipt(snapshot([west])) == nil)
     // A stalled write may explain one new revision, regardless of which
     // response arrives first. A late pre-write status is harmless.
-    let lateStatus = ApplianceWrite(stale.revision)
+    let lateStatus = ApplianceUpdate(stale.revision, writing: true)
     precondition(lateStatus.acceptsAdvance(unrelated.revision))
     precondition(lateStatus.acceptsStatus(stale.revision))
     precondition(lateStatus.acceptsStatus(unrelated.revision))
     precondition(!lateStatus.acceptsStatus("another-device"))
-    let lateReceipt = ApplianceWrite(stale.revision)
+    let lateReceipt = ApplianceUpdate(stale.revision, writing: true)
     precondition(lateReceipt.acceptsStatus("another-device"))
     precondition(!lateReceipt.acceptsAdvance(unrelated.revision))
-    let matching = ApplianceWrite(stale.revision)
+    let matching = ApplianceUpdate(stale.revision, writing: true)
     precondition(matching.acceptsStatus(unrelated.revision))
     precondition(matching.acceptsAdvance(unrelated.revision))
     precondition(!matching.acceptsAdvance(stale.revision))
     precondition(!matching.acceptsStatus(""))
+    // Refresh can return the old Evening retry after a newer switch
+    // retired it. Never restore that button from a conflicting result.
+    let refreshed = snapshot(all, failed: [west.id], revision: "refresh")
+    let switched = snapshot(all, revision: "switched-off")
+    precondition(refreshed.retryNames == [west.id] && switched.retryNames == nil)
+    let lateRefresh = ApplianceUpdate(stale.revision, writing: false)
+    precondition(lateRefresh.acceptsStatus(switched.revision))
+    precondition(!lateRefresh.acceptsAdvance(refreshed.revision))
+    let checkedRefresh = ApplianceUpdate(stale.revision, writing: false)
+    precondition(checkedRefresh.acceptsStatus(stale.revision))
+    precondition(checkedRefresh.acceptsAdvance(refreshed.revision))
+    precondition(checkedRefresh.acceptsStatus(refreshed.revision))
+    precondition(!checkedRefresh.acceptsStatus(switched.revision))
     // An otherwise retryable West row cannot become the next button after
     // an East-only request. The entire result must match the reviewed IDs.
     let wrongLamp = snapshot(all, failed: [west.id], applied: 0)

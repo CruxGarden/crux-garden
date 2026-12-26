@@ -136,7 +136,9 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
-The [Home workflow](../../../.github/workflows/home-desktop.yml) runs each group of two or three screens in its own container on a disposable internal Docker bridge with isolated gateway mode. This gives WebRTC a non-loopback interface without publishing a port. Only that offline test uses `CG_TV_TEST_BRIDGE=1` to gather numeric candidates without mDNS. Keep the flag unset on ordinary networks. The single-screen test still uses `--network none`.
+The [Home workflow](../../../.github/workflows/home-desktop.yml) starts a disposable network namespace with Docker networking disabled. The Linux runner adds one dummy interface with a private address and a default route that ends at that interface. All simulated TVs and their test relay run inside that namespace with no external link or published ports. Only the offline fixture sets `CG_TV_TEST_ISOLATED=1` to gather numeric candidates without mDNS. Keep it unset on ordinary networks.
+
+The `--contact no-route` trial removes local candidates before the caller can send an offer. It requires local network guidance, a focused **Return Home** and no relay or media requests. The separate blocked-path trial still requires a real signed exchange before the peer connection fails.
 
 The workflow runs the two-TV test and both saved-group tests even if one fails. Any failed scenario fails the job. A negotiation failure reports counts only. Use `offers` for attempts to start a saved connection or send its answer and `receipts` for successful responses. A refusal before negotiation completes needs a different investigation from a call that requested a device or tried an unapproved route.
 

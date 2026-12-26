@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · A game closes while leaving.** Steam or Heroic may fail after the user highlights Home or Back. If the list disappears before OK, preserve the original launcher and game ID for the next manual scan. A new scan must still find the game before launch.
+
 **December 26 · After a launcher repair.** If Steam or Heroic is ready but its library still needs a scan, preserve the original game and launcher through Back and the path to Home. A rescan must find that game before the user can launch it. If it is missing, ask for a new selection. [Remote tests](../../apps/home-desktop/tests/tst_heroic.qml) exercise both launchers.
 
 **December 26 · Compact playback controls.** Leave enough travel for the focused seek handle alongside Play and elapsed time. On a narrow panel use the same margins and gap as the header. [Check](../../apps/home-desktop/garden-view/tst_mediaresume.qml) that the D-pad can seek, return to Play and reach Back even at 202 pixels.

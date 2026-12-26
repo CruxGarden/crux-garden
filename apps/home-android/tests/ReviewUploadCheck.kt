@@ -57,6 +57,27 @@ private fun manualRefresh() {
     val until = 1_800_000_000_000L
     val changed = mapOf("connected" to true, "until" to until, "revision" to "new")
     val devices = PendingGrant.Devices(until, "shown", writing = false)
+    val another = changed + ("revision" to "switched-off")
+    val stale = PendingGrant.Devices(until, "shown", writing = false)
+    check(stale.observe(null, changed::get, null) == true)
+    check(stale.observe(null, another::get, null) == false) {
+        "One refresh cannot explain two device revisions"
+    }
+    check(stale.changed)
+    val original = changed + ("revision" to "shown")
+    // A slow Refresh may still include an Evening retry removed by a
+    // later switch. Check both orders, plus a harmless pre-refresh read.
+    val lateStatus = PendingGrant.Devices(until, "shown", writing = false)
+    check(lateStatus.acceptsAdvance("new"))
+    check(lateStatus.observe(null, original::get, null) == true)
+    check(lateStatus.observe(null, changed::get, null) == true)
+    check(lateStatus.observe(null, another::get, null) == false && lateStatus.changed)
+    val lateRefresh = PendingGrant.Devices(until, "shown", writing = false)
+    check(lateRefresh.observe(null, another::get, null) == true)
+    check(!lateRefresh.acceptsAdvance("new"))
+    check(lateRefresh.observe(403, null, null) == false)
+    lateRefresh.interrupt(changed = true)
+    check(!lateRefresh.changed && lateRefresh.interruption == lateRefresh.denied)
     check(!needsAccessCheck(null, background = true, hasSnapshot = true))
     check(!needsAccessCheck(null, background = false, hasSnapshot = false))
     for (grant in listOf(PendingGrant.Calendar(), devices)) {

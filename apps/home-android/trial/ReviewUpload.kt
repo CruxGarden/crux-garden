@@ -52,23 +52,29 @@ internal sealed class PendingGrant(val path: String, val op: String) {
         private val prefix = if (writing) "Change unconfirmed. " else ""
         val denied = prefix + "Share devices with this phone in Devices on Home."
 
-        // A write can explain one new opaque revision. The receipt and
+        // A refresh or a write can explain one new revision. The result and
         // permission worker can arrive in either order on different threads.
         private var advanced: String? = null
 
         @Synchronized fun acceptsAdvance(revision: String): Boolean {
-            if (!writing || revision.isEmpty() || revision == reviewed) return false
+            if (revision.isEmpty() || revision == reviewed) return false
             if (advanced == null) advanced = revision
             return advanced == revision
         }
 
         // One grant check belongs to one pending request. Publish the reason
         // before cancellation can deliver the original request's result.
-        @Volatile var interruption: String? = null
-            private set
+        private enum class Reason { CHANGED, REVOKED }
+        @Volatile private var reason: Reason? = null
+        val changed get() = reason == Reason.CHANGED
+        val interruption get() = when (reason) {
+            Reason.CHANGED -> prefix + "Devices changed. Refresh to review."
+            Reason.REVOKED -> denied
+            null -> null
+        }
 
-        fun interrupt(changed: Boolean) {
-            interruption = if (changed) prefix + "Devices changed. Refresh to review." else denied
+        @Synchronized fun interrupt(changed: Boolean) {
+            if (reason != Reason.REVOKED) reason = if (changed) Reason.CHANGED else Reason.REVOKED
         }
     }
 
@@ -86,8 +92,8 @@ internal sealed class PendingGrant(val path: String, val op: String) {
                 val refreshing = upload == null && !writing
                 val shared = field("connected") == true && field("until") == until &&
                     revision is String && revision.isNotEmpty()
-                changed = shared && !refreshing && revision != reviewed &&
-                    !(upload?.claimed == true && acceptsAdvance(revision))
+                val canAdvance = refreshing || (writing && upload?.claimed == true)
+                changed = shared && revision != reviewed && !(canAdvance && acceptsAdvance(revision))
                 shared && !changed
             }
             else -> true
