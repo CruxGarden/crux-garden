@@ -116,7 +116,56 @@ class TV:
             self.on_exit()
 
 
-def run(a, b, direct=False, blocked=False, networks=None):
+def direct_home(parent, slot):
+    home = (parent / slot).resolve()
+    home.mkdir(mode=0o700)
+    marker = home / '.crux-home-profile'
+    marker.write_text(os.urandom(32).hex())
+    marker.chmod(0o600)
+    return home
+
+
+def callback(a, b, refused=False):
+    for tv in (a, b):
+        tv.press('Direct visit')
+        tv.wait(lambda d: 'Connect to saved TV' in d['buttons'], 'reload direct contact')
+        if tv.state['captures'] or tv.review or tv.state['peerCount']:
+            raise RuntimeError('Unexpected automatic connection on restart')
+    # The original guest initiates the return call without re-entering a code.
+    a.press('Wait for saved TV')
+    a.wait(lambda d: 'Waiting for your saved TV' in d['text'], 'listening after restart')
+    b.press('Connect to saved TV')
+    if refused:
+        for tv in (a, b):
+            tv.wait(lambda d: 'No connection service or relay was used.' in d['text'],
+                    'unknown saved TV refused')
+            if tv.state['captures'] or tv.state['assisted'] or tv.review or tv.approvals:
+                raise RuntimeError('Unverified TV gained access')
+            tv.back()
+        return
+    b.press('Video call')
+    a.wait(lambda d: 'Answer with video' in d['buttons'], 'incoming return call')
+    for tv in (a, b):
+        if tv.state['captures'] or tv.review or tv.approvals or tv.state['assisted']:
+            raise RuntimeError('Callback bypassed consent or used assistance')
+    a.press('Answer with video')
+    for tv in (a, b):
+        tv.wait(lambda _: tv.review == 'Review', 'callback microphone')
+        tv.key('y')
+        tv.wait(lambda _: tv.review == 'Review camera', 'callback camera')
+        tv.approve()
+    for tv in (a, b):
+        tv.wait(lambda d: d['receiving'] and d['live'] == 2, 'received callback media')
+        if tv.state['assisted'] or tv.state['forwards'] or tv.state['peerCount'] != 1:
+            raise RuntimeError('Callback used another route')
+    a.press('End call')
+    for tv in (a, b):
+        tv.wait(lambda d: not d['live'], 'callback capture stopped')
+    for tv in (a, b):
+        tv.back()
+
+
+def run(a, b, direct=False, blocked=False, networks=None, homes=None):
     for tv in (a, b):
         tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
         if tv.state['captures'] or tv.review or tv.approvals:
@@ -174,6 +223,16 @@ def run(a, b, direct=False, blocked=False, networks=None):
         raise RuntimeError('Comparison failed')
     for tv in (a, b):
         tv.press('Numbers match')
+    if homes:
+        a.press('Save this TV')
+        a.wait(lambda d: 'Waiting for the other person' in d['text'], 'one-sided save')
+        if any((h / '.crux-tv-direct').exists() for h in homes):
+            raise RuntimeError('Saved without both choices')
+        b.press('Save this TV')
+        for tv, home in zip((a, b), homes):
+            tv.wait(lambda d: 'TV saved on this device.' in d['text'], 'mutual save')
+            if (home / '.crux-tv-direct').stat().st_mode & 0o077:
+                raise RuntimeError('Direct record is not private')
     a.press('Video call')
     b.press('Decline')
     for tv in (a, b):
@@ -935,10 +994,58 @@ if __name__ == '__main__':
             print('PASS: three TV windows,', 'incoming' if ring else 'planned', 'relay' if use_relay else 'direct',
                   'verification, separate approvals, playback, mute, camera and Back')
             sys.exit(0)
-        a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
-        a.wait(lambda d: bool(d.get('buttons')), 'first TV startup')
-        b = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
-        run(a, b, direct=direct, blocked=blocked)
+        homes = None
+        if direct and not blocked:
+            base = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            homes = [direct_home(base, slot) for slot in ('a', 'b')]
+
+        def start_client(index):
+            group = {'CG_TV_TEST_DIRECT_HOME': str(homes[index])} if homes else {}
+            guide = binary.with_name('check-tv-remote')
+            program = guide if direct and guide.is_file() else binary
+            tv = cleanup.enter_context(contextlib.closing(TV(program, assets, group=group)))
+            tv.wait(lambda d: bool(d.get('buttons')), 'TV startup')
+            return tv
+
+        run(start_client(0), start_client(1), direct=direct, blocked=blocked, homes=homes)
+        if homes:
+            callback(start_client(0), start_client(1))
+            print('PASS: mutual save, helper restart, direct return call with two-way media')
+            # The capability is scoped to the original private owner profile.
+            marker = homes[0] / '.crux-home-profile'
+            original_marker = marker.read_bytes()
+            marker.write_text(os.urandom(32).hex())
+            record = homes[1] / '.crux-tv-direct'
+            record.chmod(0o644)
+            for index in (0, 1):
+                tv = start_client(index)
+                tv.press('Direct visit')
+                tv.wait(lambda d: 'Host directly' in d['buttons'], 'unavailable direct record')
+                if 'Connect to saved TV' in tv.state['buttons'] or tv.state['peerCount']:
+                    raise RuntimeError('Used a contact from the wrong profile or an exposed file')
+                tv.back()
+            marker.write_bytes(original_marker)
+            record.chmod(0o600)
+            print('PASS: different profile and unsafe file permissions withheld the shortcut')
+            # Keep the same synthetic route but change the expected peer.
+            # An address alone must never stand in for the saved TV.
+            record = homes[0] / '.crux-tv-direct'
+            contact = json.loads(record.read_bytes())
+            contact['pin'] = os.urandom(32).hex()
+            record.write_text(json.dumps(contact))
+            callback(start_client(0), start_client(1), refused=True)
+            for index, home in enumerate(homes):
+                tv = start_client(index)
+                tv.press('Direct visit')
+                tv.press('Forget saved TV')
+                tv.wait(lambda d: d['focus'] == 'Cancel', 'forget defaults to cancel')
+                tv.press('Forget TV')
+                tv.wait(lambda d: 'Host directly' in d['buttons'] and
+                        'Wait for saved TV' not in d['buttons'], 'forgot direct contact')
+                if (home / '.crux-tv-direct').exists():
+                    raise RuntimeError('Forgotten direct contact still exists')
+                tv.back()
+            print('PASS: wrong saved identity refused and contacts removed')
         if blocked:
             print('PASS: direct visit failed closed without signaling service, relay or capture')
             sys.exit(0)

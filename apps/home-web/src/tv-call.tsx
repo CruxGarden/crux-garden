@@ -11,7 +11,7 @@ import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
 import './tv-call.css';
 
-type Direct = { invitation: string };
+type Direct = { invitation: string } | { saved: 'wait' | 'call' };
 type Place = { address: string; port: number };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
@@ -68,6 +68,8 @@ type Screen =
         | 'enter'
         | 'direct'
         | 'directEnter'
+        | 'directWait'
+        | 'forgetDirect'
         | 'family'
         | 'setup'
         | 'ringing'
@@ -126,7 +128,11 @@ function connect(
   show: (view: Screen) => void,
   status: (value: string) => void,
 ) {
-  const direct = target && 'invitation' in target ? target : undefined;
+  const direct =
+    target && ('invitation' in target || 'saved' in target)
+      ? target
+      : undefined;
+  const saved = direct && 'saved' in direct ? direct.saved : undefined;
   const meeting = target && 'server' in target ? target : undefined;
   const controller = new AbortController();
   const { signal } = controller;
@@ -258,9 +264,11 @@ function connect(
                 ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
                 : meeting
                   ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-                  : direct
-                    ? 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
-                    : failure,
+                  : saved
+                    ? 'Couldn’t reach or verify your saved TV. Check that the other TV is waiting. No connection service or relay was used.'
+                    : direct
+                      ? 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
+                      : failure,
     });
   }
   async function answer() {
@@ -288,6 +296,12 @@ function connect(
           await peer.finish(result.code);
           ready(result);
           return;
+        }
+        if (saved === 'wait') {
+          await exchange({ action: 'direct-wait', code: event.value }, signal);
+          if (signal.aborted) return;
+          show({ state: 'directWait' });
+          return answer();
         }
         if (direct) {
           const { invitation } = await exchange(
@@ -319,7 +333,7 @@ function connect(
         return receipt;
       case 'compare':
       case 'waiting':
-        if (meeting && !meeting.host) {
+        if ((meeting && !meeting.host) || saved === 'call') {
           if (!receipt) return fail();
           await receipt;
           if (signal.aborted) return;
@@ -327,7 +341,7 @@ function connect(
         compared = true;
         window.clearTimeout(fallback);
         window.clearTimeout(contactDeadline);
-        if (meeting?.contact) {
+        if (meeting?.contact || saved) {
           if (event.state === 'compare' && !document.hidden) peer.confirm();
           return;
         }
@@ -372,16 +386,23 @@ function connect(
       meeting?.server.discovery,
       !!relay,
     );
-    if (!target || meeting?.host || direct?.invitation === '')
+    if (
+      !target ||
+      meeting?.host ||
+      saved === 'wait' ||
+      (direct && 'invitation' in direct && direct.invitation === '')
+    )
       return peer.start();
     const result = await exchange(
       meeting?.contact
         ? { action: 'contact-start' }
         : meeting
           ? { action: 'family-join', ...meeting.server }
-          : direct
+          : direct && 'invitation' in direct
             ? { action: 'direct-join', invitation: direct.invitation }
-            : { action: 'join', ...target },
+            : saved === 'call'
+              ? { action: 'direct-call' }
+              : { action: 'join', ...target },
       signal,
     );
     if (signal.aborted) return;
@@ -391,6 +412,7 @@ function connect(
   }
   void start().catch(fail);
   return {
+    direct: !!direct && !saved,
     contact: !!meeting?.contact,
     // The initial peer is direct-only. The replacement is relay-only.
     // Permission to fall back alone never identifies the active route.
@@ -747,7 +769,98 @@ function ContactCall({
   );
 }
 
+// Only the two users who just checked the numbers may opt into saving.
+// The native helper compares this public pin with the actual TLS connection.
+// It never accepts an address or a private credential from either page.
+function SaveDirect({ peer }: { peer: GardenPeer }) {
+  const [state, setState] = useState('loading');
+  const card = useRef('');
+  const other = useRef('');
+  const consent = useRef(false);
+  const submitted = useRef(false);
+  function save() {
+    if (!other.current || !consent.current || submitted.current) return;
+    submitted.current = true;
+    void exchange({ action: 'direct-save', card: other.current }).then(
+      () => setState('done'),
+      () => setState('failed'),
+    );
+  }
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    function receive({ data }: MessageEvent) {
+      if (
+        other.current ||
+        typeof data !== 'string' ||
+        !/^tv-pin-v1:[0-9a-f]{64}$/.test(data)
+      )
+        return;
+      other.current = data.slice(10);
+      save();
+    }
+    peer.files.addEventListener('message', receive);
+    void exchange({ action: 'direct-card' }, signal).then(
+      (result) => {
+        if (!signal.aborted && /^[0-9a-f]{64}$/.test(result.card)) {
+          card.current = result.card;
+          setState('ready');
+        }
+      },
+      () => {},
+    );
+    return () => {
+      controller.abort();
+      peer.files.removeEventListener('message', receive);
+    };
+  }, [peer]);
+  if (state === 'loading') return null;
+  if (state === 'ready')
+    return (
+      <div>
+        <p>Save each other’s TV address for direct calls.</p>
+        <button
+          onClick={() => {
+            try {
+              peer.files.send('tv-pin-v1:' + card.current);
+              consent.current = true;
+              setState('waiting');
+              save();
+            } catch {
+              setState('failed');
+            }
+          }}
+        >
+          Save this TV
+        </button>
+      </div>
+    );
+  return (
+    <p role="status">
+      {state === 'done'
+        ? 'TV saved on this device.'
+        : state === 'waiting'
+          ? 'Waiting for the other person to choose Save this TV.'
+          : 'Couldn’t save this TV. You can still call now.'}
+    </p>
+  );
+}
+
 function TVCall() {
+  const [directSaved, setDirectSaved] = useState(false);
+  async function directMenu(forget = false) {
+    try {
+      if (forget) await exchange({ action: 'direct-forget' });
+      const result = await exchange({ action: 'direct-status' });
+      setDirectSaved(result.saved === true);
+      show({ state: 'direct' });
+    } catch {
+      show({
+        state: 'failed',
+        message: 'Couldn’t check this TV’s saved connection.',
+      });
+    }
+  }
   const [view, show] = useState<Screen>({ state: 'loading' });
   const [details, toggle] = useState(false);
   const [options, configure] = useState<FamilyProfile>();
@@ -1002,9 +1115,7 @@ function TVCall() {
               <button onClick={() => show({ state: 'enter' })}>
                 Join a visit
               </button>
-              <button onClick={() => show({ state: 'direct' })}>
-                Direct visit
-              </button>
+              <button onClick={() => void directMenu()}>Direct visit</button>
               <button
                 onClick={() =>
                   show({
@@ -1082,14 +1193,25 @@ function TVCall() {
           <>
             <h2>Visit another home directly</h2>
             <p>
-              Host for five minutes or enter the other TV’s code. The code
-              shares the host’s network address. Share it privately.
+              {directSaved
+                ? 'Choose Wait on one TV, then connect from the other. If either address changes, forget the saved TV on both screens and pair again.'
+                : 'Host for five minutes or enter the other TV’s code. The code shares the host’s network address. Share it privately.'}
             </p>
-            <p>
-              No service, saved contact or relay. Both networks must allow the
-              connection.
-            </p>
+            <p>No service or relay. Both networks must allow the connection.</p>
             <div className="visit-choices">
+              {directSaved && (
+                <>
+                  <button data-default onClick={() => start({ saved: 'wait' })}>
+                    Wait for saved TV
+                  </button>
+                  <button onClick={() => start({ saved: 'call' })}>
+                    Connect to saved TV
+                  </button>
+                  <button onClick={() => show({ state: 'forgetDirect' })}>
+                    Forget saved TV
+                  </button>
+                </>
+              )}
               <button onClick={() => start({ invitation: '' })}>
                 Host directly
               </button>
@@ -1100,6 +1222,22 @@ function TVCall() {
                 Back to calls
               </button>
             </div>
+          </>
+        )}
+        {view.state === 'forgetDirect' && (
+          <>
+            <h2>Forget this TV?</h2>
+            <p>Both TVs will need a new code and number check to reconnect.</p>
+            <button data-default onClick={() => show({ state: 'direct' })}>
+              Cancel
+            </button>
+            <button onClick={() => void directMenu(true)}>Forget TV</button>
+          </>
+        )}
+        {view.state === 'directWait' && (
+          <>
+            <h2>Waiting for your saved TV</h2>
+            <p>Choose Connect to saved TV there within five minutes.</p>
           </>
         )}
         {view.state === 'directEnter' && <Keypad direct join={start} />}
@@ -1200,6 +1338,7 @@ function TVCall() {
               channel={peer.calls}
               interruption={notice}
             />
+            {session.current?.direct && <SaveDirect peer={peer} />}
           </>
         )}
         {view.state === 'failed' && (

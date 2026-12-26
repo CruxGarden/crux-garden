@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct return call](#home).** Two isolated Qt menus and helpers saved a contact, restarted and completed a return video call without an operator, DNS lookup, STUN or TURN. This used loopback, muted synthetic devices and a disabled-service owner fixture. Both people still have to enter Direct visit. Check the new Linux router and installed-home jobs next. No real household trial, public release or AWS activation.
+
 **December 26 · [TV checks](#home).** Fixed the simulated camera refusal that blocked the Fedora TV job. All 73 related browser and probe checks passed locally. The x86 installer built on 3a370f6. Keep the boot check and actual calls separate.
 
 **December 26 · [TV device approvals](#home).** Fixed a stale camera prompt after the other party cancelled a direct visit. Both TVs now approve each device separately before capture. Muted Qt checks passed. Next remove the broker dependency from saving and calling a contact. Continue monitoring the installation and two-network jobs.
@@ -2208,6 +2210,10 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [Remote-only direct return](apps/home-desktop/README.md#return-call-without-a-service).** The [offscreen remote driver](os/poc/visit/RemoteCheck.cpp) opens the actual guide and Visit family pane, then the synthetic helper. Use the [TV checks](os/poc/visit/README.md#check-two-tvs) with VISIT_REMOTE_KIT and check-tv-remote built beside check-tv-pair. The direct pass injects a disabled owner view. The menu and helper restart with independent temporary Home profile markers. The first visit needs an invitation and matching digits. Each person chooses Save this TV. After restart the first TV waits, the second connects and calls back. Verified receipt of audio packets and decoded video on both screens, fresh approvals and hang-up. Blocked direct calls stopped without assistance. A different owner marker, loose record permissions and a changed peer pin each stopped reuse. Forget removed both test records independently.
+
+The separate packaged-owner fixture passed a refused relay, a mutually approved relay and a direct-media callback after restart. That fixture still uses a local operator. Local verification also passed the 11 TV browser cases, 44 desktop unit tests, router driver tests, npm verification and desktop Home visits. The [older installer](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350) built x86 but predates direct contact saving. Check this push’s installer and [routed driver](os/poc/visit/routed_pair.py) before reporting Fedora evidence. No real addresses, devices or AWS changes.
 
 **December 26 · [TV permission fixture](tools/home-runtime/peer-probe.test.cjs).** [CI](https://github.com/CruxGarden/crux-garden/actions/runs/52003388551) simulated just one denial after the native check began refusing both a microphone and a subsequent camera. Reproduced two failing assertions and corrected the fixture. It now also rejects a stream granted after the camera refusal. The same 73 checks, npm verification and desktop Home visits passed locally. The x86 installer build in [the earlier run](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350) succeeded. Check installed-home separately.
 

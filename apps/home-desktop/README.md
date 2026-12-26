@@ -23,7 +23,7 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Explore Home** leaves you in the workspace. The globe opens Atlas.
 - **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
 - **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
-- **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **Call directly** for [a one-time visit](#direct-visit-between-homes). [Connect TVs](#pair-with-the-remote) is a separate, optional service for saved contacts on approved networks.
+- **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **Call directly** for [a visit or return call](#direct-visit-between-homes). [Connect TVs](#pair-with-the-remote) is a separate, optional service for saved contacts on approved networks.
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
@@ -75,9 +75,19 @@ If the short code doesn't work across your network, try **Network details** and 
 4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens.
 5. Choose **Video call**. The other person chooses **Answer with video**. Each TV asks about the microphone first and the camera second. Press Right, then OK for each device you agree to share. Cancelling either prompt leaves both devices off. To talk without video, choose **Audio call** instead.
 
-This one-time visit uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
+6. To call again later, choose **Save this TV** on both screens during the visit. Check that both say the TV is saved. This shares a contact with anyone using this TV. End the call and leave the visit.
 
-The direct code is 18 digits for IPv4 or 48 for IPv6. It is a technical preview. Returning after leaving requires another invitation. Saved contacts still use the service below.
+#### Return call without a service
+
+1. After restarting, both people open **Visit family → Call directly → Open TV calls → Direct visit**.
+2. On the original host choose **Wait for saved TV**. Within five minutes choose **Connect to saved TV** on the second TV. No new code is needed.
+3. Choose **Video call** or **Audio call**. The other person answers or declines. Device permissions start fresh.
+
+This preview remembers one direct TV per Home profile. Both people need to be in the call screen. There is no background ringing for direct contacts. To remove the contact choose **Forget saved TV → Forget TV**. If a network address changes, forget the contact on both TVs and use a new invitation.
+
+This path uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
+
+The first code is 18 digits for IPv4 or 48 for IPv6. Without mutual saving, returning after leaving requires another invitation.
 
 #### Pair with the remote
 

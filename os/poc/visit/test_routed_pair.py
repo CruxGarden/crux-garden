@@ -21,6 +21,7 @@ class RouterTest(unittest.TestCase):
     def test_direct_route_has_no_operator_or_host_network(self):
         with patch.object(driver, 'Sandbox') as sandbox, \
                 patch.object(driver, 'TV') as tv, patch.object(driver, 'run') as run, \
+                patch.object(driver, 'callback') as callback, \
                 patch.object(driver.subprocess, 'Popen') as service, ExitStack() as cleanup:
             router, left, right = [Mock(ns=str(i), container=str(i)*64) for i in range(3)]
             sandbox.side_effect = [router, left, right]
@@ -34,14 +35,28 @@ class RouterTest(unittest.TestCase):
                 homes.visit('/fixture', blocked=False)
                 self.assertEqual(restore.call_args_list, [call(True), call(True)])
             service.assert_not_called()
-            self.assertEqual(tv.call_count, 4)
-            for request, endpoint in zip(tv.call_args_list, [left, right, left, right]):
+            callback.assert_called_once()
+            self.assertEqual(tv.call_count, 6)
+            for request, endpoint in zip(tv.call_args_list, [left, right] * 3):
                 args = request.kwargs['prefix']
                 self.assertEqual(args[args.index('--network') + 1], 'container:' + endpoint.container)
                 self.assertEqual(args[args.index('--cap-drop') + 1], 'ALL')
                 self.assertEqual([arg for arg in args if arg.endswith(':ro')], ['/fixture:/assets:ro'])
-                self.assertEqual(args[-1], '/src/build/check-tv-routed')
-                self.assertFalse(any('CG_TV_' in arg for arg in args))
+                self.assertEqual(args[-1], '/src/build/check-tv-remote')
+                self.assertIn('CG_TV_TEST_ROUTED=1', args)
+                if 'CG_TV_TEST_DIRECT_HOME=/contact' in args:
+                    profiles = [arg for arg in args if arg.endswith(':/contact:rw')]
+                    self.assertEqual(len(profiles), 1)
+                    self.assertEqual(Path(profiles[0].split(':')[0]).name,
+                                     'a' if endpoint is left else 'b')
+                self.assertFalse(any('CG_TV_' in arg and arg not in
+                                     ('CG_TV_TEST_DIRECT_HOME=/contact', 'CG_TV_TEST_ROUTED=1')
+                                     for arg in args))
+            mounts = [[arg for arg in req.kwargs['prefix'] if arg.endswith(':/contact:rw')]
+                      for req in tv.call_args_list]
+            self.assertEqual(mounts[:2], [[], []])
+            self.assertNotEqual(mounts[2], mounts[3])
+            self.assertEqual(mounts[2:4], mounts[4:])
             self.assertEqual([c.kwargs['blocked'] for c in run.call_args_list], [True, False])
             self.assertTrue(all(c.kwargs['direct'] for c in run.call_args_list))
 

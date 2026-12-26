@@ -12,7 +12,8 @@
 #include <unistd.h>
 
 int main(int argc, char **argv) {
-    if (argc != 1 || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
+    const bool direct = argc == 2 && argv[1][0] == '/';
+    if ((!direct && argc != 1) || qEnvironmentVariableIsSet("CRUX_OS_SESSION") ||
         qEnvironmentVariable("QT_QPA_PLATFORM") != "offscreen") return 2;
     QGuiApplication app(argc, argv);
     const auto helper = QCoreApplication::applicationDirPath() + "/check-tv-pair";
@@ -28,8 +29,16 @@ int main(int argc, char **argv) {
         environment.insert("QT_LOGGING_RULES", "*.info=true");
         child.setProcessEnvironment(environment);
     };
+    const auto launch = [&](QProcess &child, const QStringList &args) {
+        if (!direct || !args.isEmpty() || ++starts != 1) qFatal("Unexpected helper launch");
+        const auto binary = qEnvironmentVariableIsSet("CG_TV_TEST_ROUTED")
+            ? QCoreApplication::applicationDirPath() + "/check-tv-routed" : helper;
+        child.setInputChannelMode(QProcess::ForwardedInputChannel);
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+        child.start(binary, {QString::fromLocal8Bit(argv[1])});
+    };
     VisitLinkSession owner(std::make_unique<VisitMicrophone>(), std::make_unique<VisitCamera>(),
-                           nullptr, 30*60*1000, program);
+                           nullptr, 30*60*1000, program, launch);
     owner.permitTV = [] { return true; };
     QJsonObject action;
     owner.postGardens = [&](const QJsonObject &command) {
@@ -57,6 +66,25 @@ int main(int argc, char **argv) {
     if (!QTest::qWaitFor([&] {
         return view.rootObject()->property("ready").toBool();
     }, 5000) || !action.isEmpty() || starts != 0) return 2;
+
+    if (direct) {
+        // The service is disabled, with no saved assisted contacts. Use the
+        // actual guide and Visit family actions for each fresh helper.
+        owner.receiveGardens({{"view", QJsonObject{{"state","idle"}, {"enabled",false}}}});
+        QObject::connect(&owner, &VisitLinkSession::tvCallFinished, &app, [&](bool ok) {
+            app.exit(ok && action.isEmpty() && starts == 1 ? 0 : 4);
+        });
+        for (const auto *step : {"Local", "OpenLocal"}) {
+            if (!QTest::qWaitFor([&] { return focus() == "visitLinkStatus"; }, 3000)) return 3;
+            const auto target = "visitLinkGarden" + QString(step);
+            for (int i = 0; i < 12 && focus() != target; ++i)
+                QTest::keyClick(&view, Qt::Key_Right);
+            if (focus() != target || !action.isEmpty() || starts) return 3;
+            QTest::keyClick(&view, Qt::Key_Select);
+        }
+        if (!owner.tvCalling() || starts != 1 || !action.isEmpty()) return 4;
+        return app.exec();
+    }
 
     // Keep servicing QProcess while the driver operates the other TV.
     // A blocking getline can lose the next command to SIGCHLD on macOS.

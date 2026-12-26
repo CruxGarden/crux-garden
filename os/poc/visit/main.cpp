@@ -141,6 +141,10 @@ int main(int argc, char **argv) {
         }
     }
 #endif
+#ifdef VISIT_DEVICE
+    const auto directHome = entry.mode == TvEntry::Visit && !entry.trio
+        ? qEnvironmentVariable("HOME") : QString();
+#endif
     QTemporaryDir scratch;
     if (!scratch.isValid() || !isolate(QFile::encodeName(scratch.path())))
         return 2;
@@ -182,6 +186,7 @@ int main(int argc, char **argv) {
         return 2;
 #ifdef VISIT_DEVICE
     TvExchange exchange(entry.trio, entry.groupTag);
+    if (!directHome.isEmpty()) exchange.enableDirectContact(directHome);
     if (temporary && !exchange.useTemporaryGroup(contact)) return 2;
     if (entry.contact() && !exchange.useContact(contact, entry.mode == TvEntry::ContactHost)) return 2;
     if (!exchange.readyToShow()) return 2;
@@ -191,6 +196,8 @@ int main(int argc, char **argv) {
     const auto slot = QString::fromLatin1(qgetenv("CG_TV_TEST_TRIO_TAG"));
     const bool temporary = qEnvironmentVariableIsSet("CG_TV_TEST_TEMPORARY");
     TvExchange exchange(temporary || !slot.isEmpty(), slot);
+    if (qEnvironmentVariableIsSet("CG_TV_TEST_DIRECT_HOME"))
+        exchange.enableDirectContact(qEnvironmentVariable("CG_TV_TEST_DIRECT_HOME"));
     if (qEnvironmentVariableIsSet("CG_TV_TEST_CONTACT_FD")) {
         const int fd = qEnvironmentVariableIntValue("CG_TV_TEST_CONTACT_FD");
         if (fd < 3) return 2;

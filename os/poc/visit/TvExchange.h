@@ -1,7 +1,7 @@
 #pragma once
 
 #include "TvMeeting.h"
-#include "TvDirect.h"
+#include "TvDirectContact.h"
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QJsonDocument>
@@ -43,6 +43,18 @@ class TvExchange final : private QTcpServer {
     QJsonObject approvedRoute;
     QJsonObject authorizedAnswer;
     bool internet = false;
+    TvDirectContact contacts;
+    TvDirectContact::Route returning, candidate;
+    QByteArray ownPin;
+    void rememberRoute() {
+        if (!internet || returning.port || !contacts.vacant() || !wire) return;
+        const auto other = TvDirectContact::pin(wire->peerCertificate());
+        const auto own = TvDirectContact::pin(config.localCertificate());
+        const auto port = state == Offering ? wire->localPort() : wire->peerPort();
+        if (other.isEmpty() || own.isEmpty() || own == other || port < 49152) return;
+        candidate = {wire->peerAddress(), port, other, config.privateKey().toDer()};
+        ownPin = own;
+    }
     bool discovery = false;
     bool relayOnly = false;
     State state = Idle;
@@ -90,11 +102,13 @@ class TvExchange final : private QTcpServer {
 #endif
     }
 
-    // An ephemeral OpenSSL credential for this offer only. Never write keys
-    // to the TV profile or load a certificate from a household service.
-    static bool identity(QSslConfiguration &tls) {
+    // A fresh certificate for every exchange. Only an explicitly saved
+    // contact reuses a per-pair key, never a household-wide identity.
+    static bool identity(QSslConfiguration &tls, const QByteArray &secret = {}) {
+        auto *cursor = reinterpret_cast<const unsigned char *>(secret.constData());
         std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
-            EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "prime256v1"), EVP_PKEY_free);
+            secret.isEmpty() ? EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "prime256v1")
+                             : d2i_AutoPrivateKey(nullptr, &cursor, secret.size()), EVP_PKEY_free);
         std::unique_ptr<X509, decltype(&X509_free)> certificate(X509_new(), X509_free);
         auto *cert = certificate.get();
         if (!key || !cert || !X509_set_version(cert, 2) ||
@@ -144,6 +158,7 @@ class TvExchange final : private QTcpServer {
         meeting.cancel();
         authorizedAnswer = {};
         internet = false;
+        returning = {};
         discovery = false;
         relayOnly = false;
         timer.stop();
@@ -256,7 +271,7 @@ class TvExchange final : private QTcpServer {
     }
     void readPeer() {
         auto *s = wire;
-        if (!s || !s->isEncrypted()) return;
+        if (!s || !s->isEncrypted() || !s->property("visitAccepted").toBool()) return;
         if (expired() || s->bytesAvailable() > maxCode + 1 ||
             s->sslConfiguration().nextNegotiatedProtocol() != protocol)
             return reset();
@@ -269,6 +284,7 @@ class TvExchange final : private QTcpServer {
             finish(200, {{"code", QString::fromLatin1(line)}});
         } else if (state == Offering && validCode(line, "answer", s->peerAddress())) {
             code = line;
+            rememberRoute();
             state = Ready;
             arm();
             wire = nullptr;
@@ -278,6 +294,7 @@ class TvExchange final : private QTcpServer {
             s->write("ok\n");
             s->disconnectFromHost();
         } else if (state == Confirming && line == "ok") {
+            rememberRoute();
             finish(200);
             reset();
         } else reset();
@@ -292,6 +309,11 @@ class TvExchange final : private QTcpServer {
             if (s != wire) return;
             if (expired() || s->sslConfiguration().nextNegotiatedProtocol() != protocol)
                 return reset();
+            // QueryPeer requests a client certificate too. Require the exact
+            // key verified during enrollment before sending or parsing SDP.
+            if (returning.port && (s->peerAddress() != returning.peer ||
+                TvDirectContact::pin(s->peerCertificate()) != returning.pin)) return reset();
+            s->setProperty("visitAccepted", true);
             if (state == Offering) {
                 arm();
                 s->write(code + '\n');
@@ -309,6 +331,7 @@ class TvExchange final : private QTcpServer {
         state = Offering;
         auto *s = openWire();
         if (!s->setSocketDescriptor(fd) || expired() ||
+            (returning.port && s->peerAddress() != returning.peer) ||
             (internet ? TvDirect::local(s->peerAddress()) : localAddress(s->peerAddress())) != s->localAddress())
             return reset();
         s->startServerEncryption();
@@ -393,6 +416,8 @@ class TvExchange final : private QTcpServer {
         const auto action = data.value("action").toString();
         if (state != Idle && expired()) reset();
         if (action == "stop" && data.size() == 1) {
+            candidate = {};
+            ownPin.clear();
             reset();
             return respond(s, 200);
         }
@@ -436,6 +461,20 @@ class TvExchange final : private QTcpServer {
             return;
         }
         if (state != Idle) return respond(s, 409);
+        if (action == "direct-status" && data.size() == 1)
+            return respond(s, 200, {{"saved", bool(contacts.load().port)}});
+        if (action == "direct-forget" && data.size() == 1)
+            return respond(s, contacts.forget() ? 200 : 409);
+        if (action == "direct-card" && data.size() == 1)
+            return respond(s, 200, {{"card", QString::fromLatin1(ownPin)}});
+        if (action == "direct-save" && data.size() == 2) {
+            const auto pin = data.value("card").toString();
+            if (!candidate.port || pin != QString::fromLatin1(candidate.pin) ||
+                !contacts.save(candidate)) return respond(s, 409);
+            candidate = {};
+            ownPin.clear();
+            return respond(s, 200);
+        }
         if (action == "options" && data.size() == 1) {
             if (meeting.inGroup() && authorizedAnswer.isEmpty()) return respond(s, 409);
             const auto answer = std::exchange(authorizedAnswer, QJsonObject());
@@ -487,18 +526,28 @@ class TvExchange final : private QTcpServer {
         config.setPeerVerifyMode(QSslSocket::VerifyNone);
         config.setAllowedNextProtocols({protocol});
         internet = action == "direct-host" || action == "direct-join";
-        if ((action == "host" || action == "direct-host") && data.size() == 2) {
+        candidate = {};
+        ownPin.clear();
+        const bool saved = action == "direct-wait" || action == "direct-call";
+        if (saved) {
+            returning = contacts.load();
+            if (!returning.port) return respond(s, 409);
+            internet = true;
+        } else returning = {};
+        if (internet) config.setPeerVerifyMode(QSslSocket::QueryPeer);
+        if ((action == "host" || action == "direct-host" || action == "direct-wait") && data.size() == 2) {
             auto offer = data.value("code").toString().toLatin1();
-            const auto here = internet ? TvDirect::local() : localAddress();
+            const auto here = internet ? TvDirect::local(returning.peer) : localAddress();
             if (here.isNull()) return respond(s, 503);
             if (!validCode(offer, "offer", here)) return respond(s, 400);
-            if (!identity(config)) return respond(s, 503);
-            for (int i = 0; i < 12; ++i) {
-                const auto port = QRandomGenerator::system()->bounded(49152, 65536);
+            if (!identity(config, returning.secret)) return respond(s, 503);
+            for (int i = 0; i < (saved ? 1 : 12); ++i) {
+                const auto port = saved ? int(returning.port) : QRandomGenerator::system()->bounded(49152, 65536);
                 if (!listen(here, quint16(port))) continue;
                 state = Listening;
                 code = offer;
                 arm();
+                if (saved) return respond(s, 200);
                 if (internet) {
 #if defined(TV_EXCHANGE_LOOPBACK_TEST) && !defined(TV_DIRECT_ROUTED_TEST)
                     const QHostAddress advertised("2600::abcd");
@@ -511,10 +560,14 @@ class TvExchange final : private QTcpServer {
             }
             return respond(s, 503);
         }
-        if ((action == "join" && data.size() == 3) || (action == "direct-join" && data.size() == 2)) {
+        if ((action == "join" && data.size() == 3) || (action == "direct-join" && data.size() == 2) ||
+            (action == "direct-call" && data.size() == 1)) {
             QHostAddress peer;
             quint16 port = 0;
-            if (internet) {
+            if (saved) {
+                peer = returning.peer;
+                port = returning.port;
+            } else if (internet) {
                 peer = TvDirect::decode(data.value("invitation").toString(), port);
                 if (peer.isNull()) return respond(s, 400);
 #if defined(TV_EXCHANGE_LOOPBACK_TEST) && !defined(TV_DIRECT_ROUTED_TEST)
@@ -531,6 +584,7 @@ class TvExchange final : private QTcpServer {
             }
             const auto here = internet ? TvDirect::local(peer) : localAddress(peer);
             if (here.isNull()) return respond(s, 400);
+            if (internet && !identity(config, returning.secret)) return respond(s, 503);
             state = Joining;
             awaitReply(s);
             auto *socket = openWire();
@@ -548,6 +602,7 @@ public:
         timer.setTimerType(Qt::PreciseTimer);
         connect(&timer, &QTimer::timeout, this, [this] { reset(); });
     }
+    void enableDirectContact(const QString &home) { contacts.enable(home); }
     ~TvExchange() override { reset(); }
     // Only TV 1 can begin a group ring. A successful ring leaves the
     // GroupRinging state before reset, so a live call cannot request review.

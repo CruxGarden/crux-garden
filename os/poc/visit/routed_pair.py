@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_pair import TV, run, run_contact
+from check_pair import TV, callback, direct_home, run, run_contact
 
 
 def output(*args):
@@ -127,8 +127,13 @@ class DirectHomes(Households):
     def visit(self, assets, blocked):
         with contextlib.ExitStack() as stack:
             self.forward(True)
-            clients = []
-            for tv in self.tvs:
+            homes = None
+            if not blocked:
+                base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+                homes = [direct_home(base, slot) for slot in ('a', 'b')]
+
+            def start(index):
+                tv = self.tvs[index]
                 prefix = [
                     'docker', 'run', '--rm', '--init', '--log-driver', 'none', '-i',
                     '--network', 'container:' + tv.container, '--cap-drop', 'ALL',
@@ -137,13 +142,20 @@ class DirectHomes(Households):
                     '-e', 'QT_QPA_PLATFORM=offscreen', '-e', 'QT_QUICK_BACKEND=software',
                     '-e', 'QT_FORCE_STDERR_LOGGING=1', '-e', 'QT_LOGGING_RULES=*.info=true',
                     '-e', 'HOME=/tmp',
-                    '--entrypoint', '/src/build/check-tv-routed',
                 ]
+                if homes:
+                    prefix.extend(['-v', str(homes[index]) + ':/contact:rw',
+                                   '-e', 'CG_TV_TEST_DIRECT_HOME=/contact'])
+                prefix.extend(['-e', 'CG_TV_TEST_ROUTED=1',
+                               '--entrypoint', '/src/build/check-tv-remote'])
                 client = TV('visit-fixture', '/assets', prefix=prefix)
                 stack.enter_context(contextlib.closing(client))
                 client.wait(lambda d: bool(d.get('buttons')), 'direct TV startup')
-                clients.append(client)
-            run(*clients, direct=True, blocked=blocked, networks=self)
+                return client
+
+            run(start(0), start(1), direct=True, blocked=blocked, networks=self, homes=homes)
+            if homes:
+                callback(start(0), start(1))
 
 
 def configure_gateway(edge, inside, outside):
@@ -227,7 +239,7 @@ def main(source, topology):
             networks.visit(assets, blocked=True)
             print('PASS: isolated router blocked direct visit, no assistance or capture', flush=True)
             networks.visit(assets, blocked=False)
-            print('PASS: two routed TVs, no operator, verified inbound audio and video', flush=True)
+            print('PASS: two routed TVs without operator, mutual save, restart, audio and video callback', flush=True)
             return
         run_contact(None, assets, stack, 'remote-relay', networks)
         path = 'two stateful NAT gateways and pilot STUN' if networks.translated else 'separate subnets'
