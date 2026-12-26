@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct first from the remote](#peer-to-peer-garden-connections).** The two-home trial now starts on Direct visit and keeps assisted setup separate. Local checks passed. Two installed TVs on separate residential networks remain unverified.
+
 **December 26 · [Saved direct TV calls](#peer-to-peer-garden-connections).** A return video call after both Qt helpers restarted passed on loopback without a meeting service. Direct visits remember one TV and require someone to open the waiting screen. Two isolated networks, installed builds and two homes are separate checks.
 
 **December 26 · [Direct TV testing](#peer-to-peer-garden-connections).** The native camera refusal now has matching browser test coverage. Continue with direct saved calls, without activating hosted help.
@@ -2146,6 +2148,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Direct call entry](apps/home-web/src/tv-call.tsx).** Put Direct visit first, focus the hosting choice on a new TV and keep Wait first for a saved TV. Help with the last digit leaves the user in charge of dialing. [First-install instructions](docs/projects/os/first-install.md) cover the saved return path and optional assistance. Continue testing with the operator disabled before checking any approved fallback.
 
 **December 26 · [Direct contact decision](docs/adr/0114-garden-visits.md).** Keep one explicitly saved direct pair separate from assisted contacts. [Return calls](apps/home-desktop/README.md#return-call-without-a-service) require no fresh code while the original addresses and pinned identities still work. The direct preview listens for five minutes on demand. It cannot ring from the idle Home screen. Test a blocked route before enabling any assistance. Confirm the actual welcome route, verification digits, independent approvals, two-way media, restart and callback on two installed TVs with consent before declaring the trial complete.
 

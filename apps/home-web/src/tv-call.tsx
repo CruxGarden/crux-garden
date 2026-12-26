@@ -491,6 +491,13 @@ function Keypad({
     : step === 'address'
       ? privateAddress(text)
       : valid(target) && (step !== 'code' || text.length === 7);
+  const connectButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!direct || text.length !== length) return;
+    // A long code should take just one more OK. Never dial on the final digit.
+    (enabled ? connectButton : deleteButton).current?.focus();
+  }, [direct, text, length, enabled]);
   function reset(to: typeof step, value = '') {
     set(value);
     next(to);
@@ -516,7 +523,12 @@ function Keypad({
       onKeyDown={(event) => {
         if (event.repeat) return;
         if (/^[0-9.]$/.test(event.key)) press(event.key);
-        if (event.key === 'Backspace') press('Delete');
+        if (event.key === 'Backspace') {
+          event.preventDefault();
+          if (event.target === connectButton.current)
+            deleteButton.current?.focus();
+          press('Delete');
+        }
       }}
     >
       <div>
@@ -553,13 +565,19 @@ function Keypad({
         {pad.map((digit, i) => {
           const value = step !== 'address' && digit === '.' ? 'Clear' : digit;
           return (
-            <button key={i} autoFocus={!i} onClick={() => press(value)}>
+            <button
+              key={i}
+              ref={value === 'Delete' ? deleteButton : undefined}
+              autoFocus={!i}
+              onClick={() => press(value)}
+            >
               {value}
             </button>
           );
         })}
         <button
           className="primary"
+          ref={connectButton}
           disabled={!enabled}
           onClick={() => {
             if (!enabled) return;
@@ -1097,8 +1115,8 @@ function TVCall() {
           <>
             <h2>Call from TV</h2>
             <p>
-              On the same network, host a visit on one TV and join from the
-              other. For another home, try Direct visit.
+              For another home, try Direct visit first. On the same network,
+              host a visit on one TV and join from the other.
             </p>
             <p>
               {groupProfile
@@ -1109,13 +1127,17 @@ function TVCall() {
               Your microphone and camera stay off until you allow them.
             </p>
             <div className="visit-choices">
-              <button data-default className="primary" onClick={() => start()}>
-                Host a visit
+              <button
+                data-default
+                className="primary"
+                onClick={() => void directMenu()}
+              >
+                Direct visit
               </button>
+              <button onClick={() => start()}>Host a visit</button>
               <button onClick={() => show({ state: 'enter' })}>
                 Join a visit
               </button>
-              <button onClick={() => void directMenu()}>Direct visit</button>
               <button
                 onClick={() =>
                   show({
@@ -1131,7 +1153,7 @@ function TVCall() {
                   ? 'Family call'
                   : options
                     ? 'Another home'
-                    : 'Set up another home'}
+                    : 'Assisted setup'}
               </button>
             </div>
           </>
@@ -1141,17 +1163,19 @@ function TVCall() {
         )}
         {view.state === 'setup' && (
           <>
-            <h2>Call between homes</h2>
+            <h2>Assisted setup</h2>
             <p>
-              Choose <b>Return Home</b>. In Visit family on each TV, choose{' '}
-              <b>Connect TVs</b> or <b>Pair a TV</b> with the remote.
+              If Direct visit is blocked, both homes can opt in to an
+              introduction service. Choose <b>Return Home</b>. In Visit family
+              on each TV, choose <b>Connect TVs</b> or <b>Pair a TV</b> with the
+              remote.
             </p>
             <p>
               Create an invitation on one TV. Share its eight digits privately
               with the other home. Compare the numbers on both screens before
               saving.
             </p>
-            <p>Using your own server? See Advanced in Visit family.</p>
+            <p>Relaying a call requires separate approval.</p>
             <button onClick={() => show({ state: 'start' })}>
               Back to calls
             </button>{' '}
@@ -1212,7 +1236,10 @@ function TVCall() {
                   </button>
                 </>
               )}
-              <button onClick={() => start({ invitation: '' })}>
+              <button
+                data-default={!directSaved || undefined}
+                onClick={() => start({ invitation: '' })}
+              >
                 Host directly
               </button>
               <button onClick={() => show({ state: 'directEnter' })}>

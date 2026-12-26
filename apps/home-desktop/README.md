@@ -71,7 +71,7 @@ If the short code doesn't work across your network, try **Network details** and 
 
 1. On both TVs, choose **Visit family → Call directly → Open TV calls → Direct visit**.
 2. Choose **Host directly** on one TV. Privately read the code to the other person. It contains your network address. It expires within five minutes.
-3. On the second TV, choose **Enter direct code**, enter the digits and choose **Connect**. Only use a code from someone you trust.
+3. On the second TV, choose **Enter direct code**, enter the digits and press **OK** on **Connect**. A mistyped code can put the focus on **Delete** instead. Check the last digits and correct them. Only use a code from someone you trust.
 4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens.
 5. Choose **Video call**. The other person chooses **Answer with video**. Each TV asks about the microphone first and the camera second. Press Right, then OK for each device you agree to share. Cancelling either prompt leaves both devices off. To talk without video, choose **Audio call** instead.
 
@@ -142,7 +142,7 @@ On a Crux Garden OS build with **Call from TV**, use the arrows and OK on each T
 If your TV also has a [three-TV setup](#meet-on-three-tvs), Home starts on **Private call**. Stay here for a visit with one other TV. **Switch to three TVs** changes who you can call or wait for. You can switch back before you start. If you are already waiting, choose **Stop waiting** first. Anyone near either screen can still see and hear a private call.
 
 1. On both TVs open **Apps → Visit family → Advanced → Call from TV**. On the same network choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits within five minutes. If the short code cannot reach the other TV on a larger subnet, use **Network details** and **Use address instead**.
-2. For two different homes, use **Another home** instead. If you see **Set up another home**, open it for [owner setup from USB](../../os/poc/visit/README.md#set-up-a-tv-from-usb) first. Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
+2. For different homes, try [Direct visit](#direct-visit-between-homes) first. If it’s blocked, **Assisted setup** explains how both homes can opt in to introductions. If you already configured a family service, choose **Another home** to use it. Choose the same route on both TVs. Choose **Invite the other TV** on one and **Wait for invitation** on the other within 45 seconds.
 3. Check both screens before you continue.
    - **Paired TV verified** means the other TV has the matching [owner-installed setup file](../../os/poc/visit/README.md#pair-two-tvs). Anyone there can answer. If you expect this visit, choose **Continue visit** on both TVs. No phone call is needed.
    - **Compare both screens** means you must check all eight digits with someone you recognize, in person or by phone. Choose **Numbers match** on both TVs only if they agree. Leave if you expected a paired TV or anything looks wrong.

@@ -474,11 +474,14 @@ for (const routeName of routes)
         await press(a, 'Invite the other TV');
       } else if (!family) {
         await shot(a, 'start');
-        await press(b, 'Set up another home');
+        assert.equal(await a.locator(':focus').innerText(), 'Direct visit');
+        await press(b, 'Assisted setup');
         const help = await b.locator('dialog').innerText();
         assert.match(help, /Connect TVs/);
         assert.match(help, /Pair a TV/);
         assert.match(help, /eight digits/);
+        assert.match(help, /opt in/);
+        assert.match(help, /separate approval/);
         assert.doesNotMatch(help, /tvfamily|Ctrl\+Alt|family\.json|USB/i);
         assert.equal(await b.locator(':focus').innerText(), 'Return Home');
         assert.equal(

@@ -170,20 +170,24 @@ def run(a, b, direct=False, blocked=False, networks=None, homes=None):
         tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
         if tv.state['captures'] or tv.review or tv.approvals:
             raise RuntimeError('Unexpected capture during relay startup')
-    b.press('Set up another home')
-    b.wait(lambda d: all(word in d['text'] for word in ('Connect TVs', 'Pair a TV', 'eight digits')),
-           'remote pairing instructions')
-    if b.state['captures'] or b.review or b.approvals:
-        raise RuntimeError('Unexpected media request in owner setup')
-    b.press('Back to calls')
     if direct:
         for tv in (a, b):
-            tv.press('Direct visit')
-        a.press('Host directly')
+            tv.wait(lambda d: d.get('focus') == 'Direct visit', 'direct visit first')
+            tv.key('o')
+            tv.wait(lambda d: d.get('focus') == 'Host directly', 'direct hosting choice')
+            if tv.state['assisted'] or tv.state['peerCount'] or tv.state['captures']:
+                raise RuntimeError('Selecting direct visit contacted another party')
+        a.key('o')
         pattern = r'4[0-9]{17}' if networks else r'6[0-9]{47}'
         a.wait(lambda d: re.fullmatch(pattern, d.get('code', '')), 'direct code')
         b.press('Enter direct code')
     else:
+        b.press('Assisted setup')
+        b.wait(lambda d: all(word in d['text'] for word in ('Connect TVs', 'Pair a TV', 'eight digits')),
+               'remote pairing instructions')
+        if b.state['captures'] or b.review or b.approvals:
+            raise RuntimeError('Unexpected media request in owner setup')
+        b.press('Back to calls')
         a.press('Host a visit')
         a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
         b.press('Join a visit')
@@ -193,13 +197,20 @@ def run(a, b, direct=False, blocked=False, networks=None, homes=None):
         # Wait until the keypad has processed this digit, including repeats.
         b.wait(lambda d: d.get('entered') == code[:i + 1], 'processing keypad input')
     if direct:
+        b.wait(lambda d: d.get('focus') == 'Connect', 'ready for explicit Connect')
         # A transcription error must not dial any endpoint.
         b.press('Delete')
         b.press(str((int(code[-1]) + 1) % 10))
         b.wait(lambda d: 'Check the code.' in d['text'] and 'Connect' not in d['buttons'],
                'refused mistyped code')
-        b.press('Delete')
+        b.wait(lambda d: d.get('focus') == 'Delete', 'correction ready')
+        b.key('o')
+        b.wait(lambda d: d.get('entered') == code[:-1], 'remove wrong digit')
         b.press(code[-1])
+        b.wait(lambda d: d.get('focus') == 'Connect' and d.get('entered') == code,
+               'corrected code ready for confirmation')
+        if b.state['captures'] or b.state['peerCount'] or b.state['assisted'] or b.review:
+            raise RuntimeError('Code entry bypassed explicit Connect')
         if blocked:
             if networks:
                 # Keep the host listening while the router drops both directions.
