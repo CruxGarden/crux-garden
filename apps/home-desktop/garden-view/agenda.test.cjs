@@ -16,6 +16,13 @@ const reminder = {
 const list = { op: 'list' },
   tick = { op: 'tick' };
 
+function dailyFrom(start) {
+  return Array.from({ length: 32 }, (_, offset) => {
+    const date = new Date(start);
+    return date.setDate(date.getDate() + offset) / 1000;
+  });
+}
+
 function fixture(afterRead, afterWrite) {
   const rows = new Map();
   let stamp = friday - minute,
@@ -286,7 +293,7 @@ test('a delivered snooze cannot rearm a crossed repeat after the clock moves bac
   // A restart loses the running owner's playback claims. The persisted
   // schedule itself must point past the snooze, including on a clean quit.
   const next = reopen();
-  assert.deepEqual(await next.quitDeadlines(saturday - minute), [sunday / 1000]);
+  assert.deepEqual(await next.quitDeadlines(saturday - minute), dailyFrom(sunday));
   at(saturday);
   assert.equal((await next.run(tick)).due.length, 0);
   at(sunday);
@@ -323,7 +330,7 @@ for (const late of [false, true]) {
     assert.equal(again.at, pending.at);
     assert.equal(again.occurrence, friday);
     await next.run({ op: 'dismiss', id, occurrence, revision: again.revision });
-    assert.deepEqual(await next.quitDeadlines(pending.at), [sunday / 1000]);
+    assert.deepEqual(await next.quitDeadlines(pending.at), dailyFrom(sunday));
     at(saturday);
     assert.deepEqual((await next.run(tick)).due, []);
     assert.deepEqual(await next.run(chime), { play: false });
@@ -524,6 +531,34 @@ test('creation receipts are private, bounded, and checked only with Calendar acc
     await assert.rejects(run({ ...draft, at: friday + minute }), /already saved/);
   }
   assert.equal(writes(), 3);
+});
+
+test('quit follows a snooze across a repeat, then returns to the original local hour', async () => {
+  const { run, at, quitDeadlines } = fixture();
+  const start = new Date(2026, 2, 6, 9).getTime();
+  at(start);
+  const { due: [item] } = await run({ ...reminder, at: start, repeat: 'daily' });
+  const late = new Date(2026, 2, 7, 10).getTime();
+  await run({ op: 'snooze', id: item.id, at: late });
+  const expected = dailyFrom(new Date(2026, 2, 8, 9).getTime());
+  expected.pop();
+  assert.deepEqual(await quitDeadlines(start), [late / 1000, ...expected]);
+  at(late);
+  await run(tick);
+  assert.deepEqual(await quitDeadlines(late), []);
+});
+
+test('reopening on a later scheduled alert cannot ring a second time', async () => {
+  const { run, reopen, at, quitDeadlines } = fixture();
+  await run({ ...reminder, repeat: 'weekly' });
+  const plan = await quitDeadlines(friday - minute);
+  const next = reopen();
+  const second = new Date(2026, 0, 9, 9).getTime();
+  assert.equal(plan[1], second / 1000);
+  at(second);
+  const { due: [{ id }] } = await next.run(list);
+  const claim = { op: 'chime', deadlines: [{ id, at: second }] };
+  assert.deepEqual(await next.run(claim), { play: false });
 });
 
 test('quit deadlines respect final cancellations, time bounds and the 32 slot limit', async () => {
@@ -1108,10 +1143,12 @@ test('an interrupted reopen keeps the next weekday reminder due during shutdown'
   const { items: [{ id }] } = await first.run({
     ...reminder, repeat: 'daily', condition: 'weekdays',
   });
-  assert.deepEqual(await first.quitDeadlines(friday - minute), [friday / 1000]);
+  const plan = await first.quitDeadlines(friday - minute);
+  assert.equal(plan.length, 32);
+  assert.deepEqual(plan.slice(0, 2), [friday / 1000, monday / 1000]);
 
   // A paired read loses permission during startup. The shutdown tick is
-  // the first successful read. Friday's slot cannot cover Monday's alert.
+  // the first successful read. Monday only crosses during the final drain.
   const closing = monday - 1000;
   let now = closing;
   const next = await reopen(() => now);

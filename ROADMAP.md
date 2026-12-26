@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [MVP](#home-mvp-completion-plan).** Two installed TVs calling across real households remains the release test. Simulated calls passed on both architectures. Opted-in reminders now cover several days while desktop Home is closed. Actual desktop notification delivery still needs testing.
+
 **December 26 · [Home installation](#home-mvp-completion-plan).** x86-64 passed installation and two disk boots. The ARM installer opened on its serial console. The updated test follows that menu and still requires a graphical response on both boots. Both simulated household calls passed with the relay on the far side of each home router.
 
 **December 26 · [Family calls and TV setup](#home-mvp-completion-plan).** The direct callback now works behind two simulated home routers on both architectures. A private internet trial and real TVs are still outstanding. The owner can review app permissions and approve with a compatible remote after signing in with a keyboard.
@@ -1332,6 +1334,8 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 **Later.** Let people design, save and share their own Moods through deeper editing in the Mood Builder. Keep the shared Theme Tokens and Mood package model intact. A simpler launch surface should preserve the existing ability to edit, export and import those values. Keep legibility, focus and reduced motion available in every configuration.
 
 ## Home MVP completion plan
+
+**December 26 · [Notify after quit](apps/home-desktop/README.md#gyro-timers-and-voice).** The desktop owner now includes recurring reminders among the next 32 alert times on Mac, Windows and installed Fedora Home. Verified through the packaged service interface with a temporary profile. Test actual notification delivery on each platform before claiming it. This does not add a background service to TV or phones.
 
 **December 26 · Trial evidence.** [x86-64 installed and booted twice](https://github.com/CruxGarden/crux-garden/actions/runs/51977677544/job/160726417139). The ARM64 check stopped at the installer menu. Repeat with the [serial console test](os/release/test-installed-home). [Both Fedora call jobs](https://github.com/CruxGarden/crux-garden/actions/runs/51981566807) passed the revised routed relay and callback. The installed two-household internet trial remains open.
 

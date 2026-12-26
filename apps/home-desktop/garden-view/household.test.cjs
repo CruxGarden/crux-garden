@@ -1370,6 +1370,29 @@ test('Gyro light reviews are scoped, revocable, read-only and tied to the named 
   assert.equal(writes.length, 2);
 });
 
+test('a clean quit covers several weekdays without manufacturing Calendar history', async (t) => {
+  const { native, web, restart, quit } = await fixture(t);
+  const first = new Date(new Date().getFullYear() + 1, 2, 1, 9);
+  first.setDate(first.getDate() + (5 - first.getDay() + 7) % 7);
+  const onDay = (offset) => {
+    const date = new Date(first);
+    return date.setDate(first.getDate() + offset);
+  };
+  const row = { op: 'add', title: 'Private', kind: 'reminder', at: onDay(0) };
+  await web('agenda', { ...row, repeat: 'daily', condition: 'weekdays' });
+  await native('agenda', { ...row, repeat: 'weekly' });
+  await web('agenda', { ...row, at: onDay(1) });
+  const before = await web('agenda', list);
+  assert.equal(await quit(false), undefined);
+  await restart();
+  const expected = [onDay(0), onDay(1)];
+  for (let i = 3; expected.length < 32; i++)
+    if (i % 7 !== 1 && i % 7 !== 2) expected.push(onDay(i));
+  assert.deepEqual(await quit(true), expected.map((at) => at / 1000));
+  await restart();
+  assert.deepEqual(await web('agenda', list), before);
+});
+
 test('only opted-in shutdown exports coalesced upcoming deadlines after final edits', async t => {
   const {native,web,restart,quit} = await fixture(t);
   const future=Date.now()+120000;

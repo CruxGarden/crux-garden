@@ -206,6 +206,16 @@ function record(state, s, status, now) {
 
 const repeatAfter = (s) => Math.max(s.occurrence, s.deliveredThrough ?? 0);
 
+// Only the owner needs the local clock anchor and snooze boundary.
+// Do not include them in client snapshots or the OS handoff.
+function reminderTimes(items) {
+  return items
+    .filter((s) => s.kind === 'reminder')
+    .map(({ at, due, anchor, repeat, condition, occurrence, deliveredThrough }) => ({
+      at, due, anchor, repeat, condition, occurrence, deliveredThrough,
+    }));
+}
+
 function advance(s, now) {
   // A delivered snooze can span another repeat. A clock correction before
   // dismissal must not rearm it. Pending snoozes still allow early completion.
@@ -464,11 +474,7 @@ function createAgenda({ db, profile, now = Date.now }) {
     // The prior OS plan can remain armed until the first snapshot is
     // returned. Remember its original deadlines before evaluate or an edit
     // mutates them. A new timer or snooze cannot be in that plan.
-    const opening = opened
-      ? null
-      : state.items
-          .filter((item) => item.kind === 'reminder')
-          .map(({ at, due }) => ({ at, due }));
+    const opening = opened ? null : reminderTimes(state.items);
     // A failed read, rejected write or revoked grant may have seen a later
     // clock than this retry. Catch up repeats first so a missed Friday
     // cannot hide an already expired Monday. Never advance for a chime
@@ -510,12 +516,16 @@ function createAgenda({ db, profile, now = Date.now }) {
       if (!claiming) unsettledThrough = -1;
       if (!opening) return;
       opened = true;
-      // Suppress only the prior delivery instant. A recurring reminder
-      // can advance to a fresh deadline during this very read.
-      for (const { at, due } of opening) {
+      for (const s of opening) {
         // A shutdown-only read does not extend the old plan into the drain.
-        if (!due && at > openingThrough) continue;
-        played.add(at);
+        if (!s.due && s.at > openingThrough) continue;
+        played.add(s.at);
+        // After several days away, the old OS plan may already have rung
+        // for the occurrence that evaluate() just brought up to date.
+        if (!s.due && s.repeat !== 'none') {
+          const last = slot(s, openingThrough, false);
+          if (last !== null && last > Math.max(s.at, repeatAfter(s))) played.add(last);
+        }
       }
     }
     if (claiming) {
@@ -625,6 +635,7 @@ function createAgenda({ db, profile, now = Date.now }) {
       if (!poll) onCommit?.();
     }
     check(allowed(), 'Calendar access ended.');
+    if (closing) return reminderTimes(state.items);
     // A paired Files view only needs the number. Leave chimes to Home.
     if (input.op === 'dueCount')
       return { count: state.items.filter((item) => item.due).length };
@@ -669,26 +680,33 @@ function createAgenda({ db, profile, now = Date.now }) {
       time(requestedAt) &&
       requestedAt <= received &&
       received - requestedAt <= alertWindowMs;
-    const { items } = await enqueue({ op: 'tick' }, { closing: true });
+    const items = await enqueue({ op: 'tick' }, { closing: true });
     const current = now();
     const since = validRequest && requestedAt <= current ? requestedAt : current;
-    const seconds = new Set();
-    for (const item of items) {
-      if (
-        item.kind !== 'reminder' ||
-        item.at <= since ||
-        current - item.at > alertWindowMs ||
-        (item.due && item.at > current) ||
-        // After a rollback a later save for a played or expired instant
-        // may still be pending. Check before rounding to UTC seconds.
-        expired.has(item.at) ||
-        played.has(item.at)
-      )
-        continue;
-      seconds.add(Math.ceil(item.at / 1000));
-      if (seconds.size === 32) break;
+    let pending = items.filter(({ at, due }) =>
+      at > since && current - at <= alertWindowMs && !(due && at > current),
+    );
+    // Merge by UTC second before applying the platform limit. A series
+    // cannot crowd out an earlier timer. Only advance private cursors,
+    // never acknowledge an alert or modify the saved Calendar on quit.
+    const seconds = [];
+    while (pending.length && seconds.length < 32) {
+      const earliest = Math.min(...pending.map((s) => Math.ceil(s.at / 1000)));
+      let notify = false;
+      pending = pending.filter((s) => {
+        if (Math.ceil(s.at / 1000) !== earliest) return true;
+        // Claims use exact instants, even for alerts in the same second.
+        if (!expired.has(s.at) && !played.has(s.at)) notify = true;
+        // A delivery during the final drain still needs acknowledgement.
+        if (s.due) return false;
+        const next = slot(s, Math.max(s.at, repeatAfter(s)), true);
+        if (next === null) return false;
+        s.at = next;
+        return true;
+      });
+      if (notify) seconds.push(earliest);
     }
-    return [...seconds];
+    return seconds;
   }
   return { run, quitDeadlines };
 }

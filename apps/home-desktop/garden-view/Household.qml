@@ -770,7 +770,7 @@ C.Popup {
                             ? (fedora ? "Desktop notifications or the session timer service are unavailable. Keep Home open."
                                 : windows ? "The Windows notification area is unavailable. Keep Home open."
                                 : "Allow notifications for Home in macOS System Settings, then try again.")
-                            : "For this quit only, show up to 32 timer and reminder alerts without titles. "+
+                            : "For this quit only, show the next 32 alerts, including repeats. Titles stay private. "+
                                 (windows ? "A tray icon stays open until you return. Click it to stop reminders. "
                                     : fedora ? "Stay signed in to your desktop. " : "")+
                                 (panel.allowTimerSounds?"Sound is on.":"Alerts will be silent.")

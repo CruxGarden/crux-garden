@@ -748,6 +748,22 @@ test('a browser save wakes the Qt pipe with no schedule data or duplicate wake',
   assert.deepEqual(reply.navigation.result.timers, [
     { id: timer.id, at: timer.at, due: false },
   ]);
+  // The bundled owner must hand Qt only timestamps, including repeats
+  // after the first one. No client needs to run while Home is closed.
+  const start = new Date(Date.now() + 86400000);
+  start.setHours(12, 0, 0, 0);
+  navigation.id = 'household-2';
+  navigation.value = {
+    op: 'add', kind: 'reminder', title: 'Private', at: start.getTime(), repeat: 'weekly',
+  };
+  child.stdin.write(JSON.stringify({ navigation }) + '\n');
+  assert.equal((await next()).navigation?.id, navigation.id);
+  child.stdin.end('{"op":"quitAlerts"}\n');
+  const weekly = Array.from({ length: 31 }, (_, i) => {
+    const date = new Date(start);
+    return date.setDate(start.getDate() + 7 * i) / 1000;
+  });
+  assert.deepEqual(await next(), { quitAlerts: [Math.ceil(timer.at / 1000), ...weekly] });
 });
 
 test('the Qt pipe refuses a changed profile before reporting any browser URL or accepting a command', async (t) => {
