@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV setup and group recovery](#peer-to-peer-garden-connections).** An operator can prepare and check a private trial without hand-editing key files. The TV can pair straight from a successful check. In a direct browser group, guests can plan a replacement organizer and regroup after an outage. Still requires new approvals. Keep release status separate from local trial results.
+
 **December 26 · [TV calls after Wi-Fi loss](#peer-to-peer-garden-connections).** Home checks for ringing calls sooner and ignores stale replies after sleep. Fixed a stale Evening retry on both phones, a Mac reminder timing issue and game recovery after a launcher crash. Fedora’s group relay check passed on both architectures. Direct calls still need a new test on Fedora.
 
 **December 26 · [TV pairing](#peer-to-peer-garden-connections).** The TV shows the time left to enter a code and distinguishes a one-time call from saving a group. Tested direct and relayed calls with two and three simulated TVs on macOS. Fedora and real homes still need verification.
@@ -1319,7 +1321,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** Preserve the selected game if its launcher fails on the way Home. Recheck Mac notification deadlines before submission. On both phones, discard conflicting Smart Home results and read the current device list before showing the Evening retry.
+**Latest fixes.** Keep the TV setup guide open through an outage. Protect repeat alerts when a save spans a weekend and the clock moves back. On all four clients, open the current schedule from the original Activity entry after a due or snoozed item moves to a later occurrence.
+
+**Earlier fixes.** Preserve the selected game if its launcher fails on the way Home. Recheck Mac notification deadlines before submission. On both phones, discard conflicting Smart Home results and read the current device list before showing the Evening retry.
 
 **Earlier fixes.** Keep the intended game through a launcher repair until the next scan. Fedora checks for cancellation through the final reminder. Both phones refresh Calendar after conflicting responses during edits and snoozes.
 
@@ -2098,6 +2102,10 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · New installations.** The [trial service](os/poc/visit/README.md#tv-introductions) can prepare the approved network list, keys and relay folder in one step. The operator can check them offline. A fresh successful [TV check](apps/home-desktop/README.md#pair-with-the-remote) leads directly to creating or entering a code. The public introduction service remains undeployed. A household outside the trial still cannot pair over the internet by code.
+
+**Backup organizer.** In the [personal browser](apps/home-desktop/README.md#chat-as-a-group), three or more guests can each prepare a replacement organizer before a direct chat breaks. After an outage, recheck their saved contacts and request fresh approvals. A four-Home test rejected a changed contact and wrong roster and brought the other three back in a new room. Seamless handoff of the existing room and relay recovery remain open.
 
 **December 26 · Connection recovery.** A TV can resume checking without a manual network test. A sleeping TV checks the invitation again before showing a delayed ring. If it cannot find a local route before sending an offer, it explains how to reconnect. [Fedora tests](https://github.com/CruxGarden/crux-garden/actions/runs/51947611945) saw zero local candidates on the isolated bridge on both architectures. The [revised fixture](os/poc/visit/README.md#check-two-tvs) gives WebRTC a local default route with no external link. Repeat the direct calls on Linux before considering this verified.
 

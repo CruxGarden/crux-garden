@@ -275,18 +275,20 @@ function Countdown({ at }: { at: number }) {
     </span>
   );
 }
-// A snooze moves delivery without changing the occurrence. Finished
-// occurrences can only link to a later one from Home, even after a rename.
-function deliveryFor(event: Entry, item?: Entry) {
-  if (!item) return;
+// A reschedule leaves the old due or snoozed row in Activity. Link the
+// current schedule without calling it that delivery.
+function historyLabel(event: Entry, item: Entry) {
+  if (!Number.isFinite(item.occurrence) || !Number.isFinite(event.occurrence))
+    return;
   switch (event.state) {
     case 'completed':
     case 'dismissed':
     case 'skipped':
-      return item.occurrence > event.occurrence ? item : undefined;
+      return item.occurrence > event.occurrence ? 'Next' : undefined;
     case 'due':
     case 'snoozed':
-      return item.occurrence === event.occurrence ? item : undefined;
+      if (item.occurrence === event.occurrence) return 'Delivery';
+      if (item.occurrence > event.occurrence) return 'Current schedule';
   }
 }
 function ActivityDate({
@@ -298,17 +300,19 @@ function ActivityDate({
   delivery?: Entry;
   jump: (at: number) => void;
 }) {
+  const label = delivery && historyLabel(event, delivery);
   const destination =
     delivery && delivery.title + ' · ' + new Date(delivery.at).toLocaleString();
   return (
     <>
       <p>Scheduled for {new Date(event.occurrence).toLocaleString()}</p>
-      {delivery && (
+      {label && delivery && (
         <>
-          {(delivery.at !== event.occurrence || delivery.title !== event.title) && (
+          {(delivery.occurrence !== event.occurrence ||
+            delivery.at !== event.occurrence ||
+            delivery.title !== event.title) && (
             <p>
-              {delivery.occurrence === event.occurrence ? 'Delivery' : 'Next'} ·{' '}
-              {destination}
+              {label} · {destination}
             </p>
           )}
           <button
@@ -1124,7 +1128,7 @@ export function Household({ token }: { token: string }) {
                     {history && (
                       <ActivityDate
                         event={item}
-                        delivery={deliveryFor(item, upcoming.get(item.id))}
+                        delivery={upcoming.get(item.id)}
                         jump={(at) => {
                           focusMonth.current = true;
                           setDay(new Date(at));

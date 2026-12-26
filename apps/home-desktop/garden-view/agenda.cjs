@@ -372,6 +372,7 @@ function createAgenda({ db, profile, now = Date.now }) {
   // Remember the instant independently of item IDs and dismissal.
   const played = new Set();
   let expired = new Set();
+  let pendingRepeats = new Map();
   let opened = false;
   let openingThrough = -1;
   let unsettledThrough = -1;
@@ -474,9 +475,12 @@ function createAgenda({ db, profile, now = Date.now }) {
     // claim, or apply the old clock to a new timer, snooze or edit.
     const claiming = input.op === 'chime';
     let changed = !claiming && evaluate(state, stamp);
-    if (unsettledThrough > readThrough) {
-      for (const { kind, at } of state.items)
-        if (kind === 'reminder' && unsettledThrough - at > alertWindowMs)
+    const priorClock = unsettledThrough;
+    const observedThrough = (id) =>
+      Math.max(priorClock, pendingRepeats.get(id) ?? -1);
+    if (priorClock > readThrough || pendingRepeats.size) {
+      for (const { id, kind, at } of state.items)
+        if (kind === 'reminder' && observedThrough(id) - at > alertWindowMs)
           expired.add(at);
       if (!claiming) unsettledThrough = readThrough;
     }
@@ -488,11 +492,19 @@ function createAgenda({ db, profile, now = Date.now }) {
       // another receipt is being saved. Retain only active deadlines,
       // so a snooze of the same item gets its own window.
       const stale = new Set();
-      for (const { kind, at } of state.items) {
+      const pending = new Map();
+      for (const { id, kind, at, due, repeat } of state.items) {
         if (kind !== 'reminder') continue;
-        if (expired.has(at) || through - at > alertWindowMs) stale.add(at);
+        if (!expired.has(at) && through - at <= alertWindowMs) continue;
+        stale.add(at);
+        // A save can span the weekend while the stored occurrence still
+        // points at Friday. Carry that clock only until this pending
+        // series catches up, before a fresh snooze or edit can replace it.
+        if (!due && repeat !== 'none')
+          pending.set(id, Math.max(through, observedThrough(id)));
       }
       expired = stale;
+      pendingRepeats = pending;
       // Read-only claims can arrive before a retry. Keep the cutoff until
       // the first request that actually evaluates the saved occurrences.
       if (!claiming) unsettledThrough = -1;

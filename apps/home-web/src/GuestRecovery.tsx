@@ -16,11 +16,13 @@ function RegroupForm({
   seat,
   contacts,
   review,
+  planning,
 }: {
   names: string[];
   seat: number;
   contacts: Contact[];
   review: Regroup;
+  planning: boolean;
 }) {
   const pending = useRef<AbortController | undefined>(undefined);
   useLayoutEffect(() => () => pending.current?.abort(), []);
@@ -42,11 +44,19 @@ function RegroupForm({
     new Set(selected.map((c) => c.id)).size === required.length;
   return (
     <>
-      <p>
-        Agree on a new organizer outside Home. They need everyone else saved as
-        contacts. This starts a new direct group without {names[0]}. Unsaved
-        messages will be cleared.
-      </p>
+      {planning ? (
+        <p>
+          Agree in chat who can host if {names[0]} disconnects. They need
+          everyone else saved as contacts. Only this window remembers your
+          choice. Everyone will still need to approve a new group.
+        </p>
+      ) : (
+        <p>
+          Agree on a new organizer outside Home. They need everyone else saved
+          as contacts. This starts a new direct group without {names[0]}.
+          Unsaved messages will be cleared.
+        </p>
+      )}
       <label>
         New organizer
         <select
@@ -115,7 +125,7 @@ function RegroupForm({
           }
         }}
       >
-        Review new group
+        {planning ? 'Keep backup for this visit' : 'Review new group'}
       </button>
       {state === 'failed' && (
         <p role="alert">
@@ -131,12 +141,14 @@ export function GuestRecovery({
   token,
   plan,
   regroup,
+  planning = false,
   cancel,
   choose,
 }: {
   token: string;
   plan: RoomPlan & { id: string };
   regroup?: Regroup;
+  planning?: boolean;
   cancel: () => void;
   choose: (person: Contact) => void;
 }) {
@@ -162,7 +174,9 @@ export function GuestRecovery({
   return (
     <section
       className="visit-picker"
-      aria-label={regroup ? 'New group' : 'Private visit'}
+      aria-label={
+        planning ? 'Backup organizer' : regroup ? 'New group' : 'Private visit'
+      }
     >
       <button
         type="button"
@@ -170,7 +184,11 @@ export function GuestRecovery({
         autoFocus
         onClick={cancel}
       >
-        {regroup ? 'Cancel new group' : 'Cancel private visit'}
+        {planning
+          ? 'Cancel backup'
+          : regroup
+            ? 'Cancel new group'
+            : 'Cancel private visit'}
       </button>
       {selected ? (
         <>
@@ -192,6 +210,7 @@ export function GuestRecovery({
           seat={plan.seat}
           contacts={contacts}
           review={regroup}
+          planning={planning}
         />
       ) : (
         <>

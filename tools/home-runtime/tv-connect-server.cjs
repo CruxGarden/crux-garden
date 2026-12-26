@@ -681,8 +681,66 @@ function readPrivate(file, max) {
   }
 }
 
+// Keep the household addresses out of command arguments. Verify the whole
+// list before creating anything. A new directory protects existing pairings
+// even when two operators attempt the same setup at once.
+function preparePilot(dir) {
+  check(typeof dir === 'string' && path.resolve(dir) === dir);
+  privateDir(path.dirname(dir));
+  const input = Buffer.alloc(4097);
+  let size = 0;
+  for (;;) {
+    const read = fs.readSync(0, input, size, input.length - size);
+    if (!read) break;
+    size += read;
+    check(size <= 4096);
+  }
+  const addresses = input
+    .subarray(0, size)
+    .toString('utf8')
+    .trim()
+    .split(/\r?\n/);
+  const pilot = { proxyKey: random(), addresses };
+  const key = randomBytes(32);
+  pilotAdmission(pilot, key);
+  fs.mkdirSync(dir, { mode: 0o700 });
+  privateDir(dir);
+  fs.mkdirSync(path.join(dir, 'grants'), { mode: 0o700 });
+  const options = { flag: 'wx', mode: 0o600, flush: true };
+  fs.writeFileSync(path.join(dir, 'tv.key'), key, options);
+  fs.writeFileSync(
+    path.join(dir, 'pilot.json'),
+    JSON.stringify(pilot, null, 2) + '\n',
+    options,
+  );
+}
+
 function configureTvConnect(args) {
   const [action, file, flag, config, port = '8776', address, grants] = args;
+  if (action === '--prepare-pilot' && args.length === 2)
+    return preparePilot(file);
+  if (action === '--check-pilot' || action === '--serve-pilot') {
+    check(args.length === 2 || (args.length === 3 && flag === '--relay'));
+    privateDir(file);
+    const relay =
+      flag === '--relay'
+        ? {
+            address: 'turns:connect.crux.garden:5349',
+            grants: path.join(file, 'grants'),
+          }
+        : undefined;
+    const settings = readPilot(
+      path.join(file, 'tv.key'),
+      path.join(file, 'pilot.json'),
+    );
+    if (action === '--check-pilot') {
+      ticketCodec(settings.key);
+      pilotAdmission(settings.pilot, settings.key);
+      if (relay) relayWriter(relay);
+      return;
+    }
+    return tvConnectServer({ ...settings, relay }).listen(8776, '127.0.0.1');
+  }
   if (['--create', '--create-pilot'].includes(action) && args.length === 2) {
     check(typeof file === 'string' && path.resolve(file) === file);
     privateDir(path.dirname(file));
@@ -699,6 +757,14 @@ function configureTvConnect(args) {
       [4, 5, 7].includes(args.length),
   );
   check(/^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535);
+  const relay = args.length === 7 ? { address, grants } : undefined;
+  return tvConnectServer({ ...readPilot(file, config), relay }).listen(
+    Number(port),
+    '127.0.0.1',
+  );
+}
+
+function readPilot(file, config) {
   const key = readPrivate(file, 32);
   const raw = readPrivate(config, 4096).toString('utf8');
   let pilot;
@@ -709,17 +775,13 @@ function configureTvConnect(args) {
   }
   // No duplicate policy keys or escaped credentials with ambiguous spelling.
   check(JSON.stringify(pilot) === raw.replace(/[ \r\n\t]/g, ''));
-  const relay = args.length === 7 ? { address, grants } : undefined;
-  return tvConnectServer({ key, relay, pilot }).listen(
-    Number(port),
-    '127.0.0.1',
-  );
+  return { key, pilot };
 }
 module.exports = { tvConnectServer, configureTvConnect };
 if (require.main === module) {
   function failed() {
     console.error(
-      'TV broker unavailable. Use --create /private/tv.key, --create-pilot /private/pilot.json or --serve /private/tv.key --pilot /private/pilot.json [port [turns:relay.example:5349 /private/grants]] with existing private folders.',
+      'TV broker unavailable. Use --prepare-pilot NEW_DIRECTORY with one approved address per line on stdin, then --check-pilot DIRECTORY or --serve-pilot DIRECTORY with optional --relay. See the TV introductions guide.',
     );
     process.exitCode = 1;
   }

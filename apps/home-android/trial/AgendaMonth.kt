@@ -82,6 +82,19 @@ internal fun Map<String, AgendaDelivery>.deliveryFor(id: String, state: String, 
     }
 }
 
+internal data class HistoryLink(val item: AgendaDelivery, val label: String)
+
+// Rescheduling keeps the old due or snoozed row in History. Its delivery
+// is over, but the same schedule can still be found by ID.
+internal fun Map<String, AgendaDelivery>.historyLink(id: String, state: String, occurrence: Long): HistoryLink? {
+    deliveryFor(id, state, occurrence)?.let {
+        return HistoryLink(it, if (it.occurrence == occurrence) "Delivery" else "Next")
+    }
+    if (state != "due" && state != "snoozed") return null
+    val item = this[id] ?: return null
+    return if (item.occurrence > occurrence) HistoryLink(item, "Current schedule") else null
+}
+
 /** Only group the actual deliveries returned by Home. A snooze can change the
  * day of delivery without changing the recurrence identity. */
 internal class AgendaMonth(

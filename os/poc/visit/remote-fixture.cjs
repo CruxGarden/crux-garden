@@ -138,7 +138,15 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
             assert.notEqual(action.attempt, client.attempt);
             client.attempt = action.attempt;
           }
-          await client.owner.action(action);
+          const result = client.owner.action(action);
+          // Unlike the installed signal stream the driver normally sends
+          // just the final view. Deliver the in-progress check as well so
+          // the menu can distinguish a fresh reply from an old poll.
+          if (expected === 'check') {
+            assert.equal(client.state.view.serviceCheck, 'checking');
+            await client.press();
+          }
+          await result;
         }
         return { focus, rings };
       };
@@ -154,6 +162,16 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       return;
     }
     const [a, b] = clients;
+    // The owner check describes this fixture's relay capability. It must
+    // leave both remotes ready to pair without granting access or dialing.
+    for (const tv of clients) {
+      await tv.press('Check', 'check');
+      assert.equal(tv.state.view.serviceCheck, 'relay');
+      assert.equal(tv.state.view.relay, false);
+      assert.equal(tv.state.view.code, '');
+      assert.equal(tv.state.launch, undefined);
+      await tv.press();
+    }
     await a.press('Create', 'create');
     await until(() => a.state.view.code?.length === 8);
     await a.press();

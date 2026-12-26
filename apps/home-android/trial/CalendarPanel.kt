@@ -516,7 +516,7 @@ internal class CalendarPanel(
         timelineFilter.stateDescription = if (dueOnly) "Showing due items" else null
         skippedHint.visibility = if (skippedOnly) VISIBLE else GONE
         val deliveries = if (!inHistory) emptyMap() else deliveries(current)
-        fun delivery(row: JSONObject) = if (deliveries.isEmpty()) null else deliveries.deliveryFor(
+        fun historyLink(row: JSONObject) = if (deliveries.isEmpty()) null else deliveries.historyLink(
             row.getString("id"), row.getString("state"), row.getLong("occurrence")
         )
         monthHeader.removeAllViews()
@@ -548,7 +548,7 @@ internal class CalendarPanel(
             override fun getCount() = rows.size
             override fun getItem(i: Int) = rows[i]
             override fun getItemId(i: Int) = i.toLong()
-            override fun isEnabled(i: Int) = !inHistory || delivery(getItem(i)) != null
+            override fun isEnabled(i: Int) = !inHistory || historyLink(getItem(i)) != null
             override fun areAllItemsEnabled() = !inHistory
             override fun getView(i: Int, recycled: View?, parent: ViewGroup): View {
                 val row = getItem(i)
@@ -608,14 +608,15 @@ internal class CalendarPanel(
                     }
                     visibility = if (text.isEmpty()) GONE else VISIBLE
                 }
-                val target = delivery(row)
+                val link = historyLink(row)
+                val target = link?.item
                 val destination = target?.let { timestamp(it.at) }
                 (line.getChildAt(5) as TextView).apply {
                     text = when {
-                        target != null && (target.at != occurrence || target.title != row.getString("title")) -> {
-                            val label = if (target.occurrence == occurrence) "Delivery" else "Next"
+                        target != null && (target.occurrence != occurrence || target.at != occurrence ||
+                            target.title != row.getString("title")) -> {
                             val renamed = if (target.title == row.getString("title")) "" else target.title + " · "
-                            "$label · $renamed$destination"
+                            "${link.label} · $renamed$destination"
                         }
                         row.optString("missed") == "skip" -> "Skip if more than a minute late"
                         else -> ""

@@ -711,6 +711,65 @@ Item {
             panel.close()
             compare(service.actions[1],{action:"cancel"})
         }
+        function test_pairChecked_data() {
+            return [{tag:"direct",action:"Create"},{tag:"relay",action:"Enter"}]
+        }
+        function test_pairChecked(row) {
+            saved({contacts:[]})
+            show()
+            pick("Pair")
+            pick("Check")
+            saved({contacts:[],serviceCheck:"checking"})
+            saved({contacts:[],serviceCheck:row.tag,online:true})
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            keyClick(Qt.Key_Down)
+            focused("GardenBack")
+            compare(service.actions,[{action:"check"}])
+            pick(row.action)
+            focused("Status")
+            keyClick(Qt.Key_Select)
+            if (row.action==="Create") {
+                compare(service.actions,[{action:"check"},{action:"create"}])
+                garden("invite",{codeUntil:Date.now()+300000,code:"91872340"})
+                compare(item("Code").text,"9187 2340")
+            } else {
+                keyClick(Qt.Key_Down)
+                focused("GardenKey1")
+                keyClick(Qt.Key_Back)
+                verify(!!item("GardenTrio"))
+                compare(service.actions,[{action:"check"}])
+            }
+        }
+        function test_pairStale() {
+            saved({serviceCheck:"direct",online:true})
+            show()
+            pick("Pair")
+            pick("Check")
+            saved({serviceCheck:"direct"})
+            verify(!item("GardenCreate") && !item("GardenEnter"))
+            pick("Check")
+            saved({serviceCheck:"checking"})
+            saved({serviceCheck:"clock"})
+            verify(!item("GardenCreate") && !item("GardenEnter"))
+            pick("Check")
+            saved({serviceCheck:"checking"})
+            saved({serviceCheck:"relay"})
+            verify(!!item("GardenCreate"))
+            focusMenu("GardenCreate")
+            saved({online:false})
+            focused("Status")
+            saved({online:true})
+            verify(!item("GardenCreate") && !item("GardenEnter"))
+            pick("Check")
+            saved({serviceCheck:"checking"})
+            saved({serviceCheck:"direct"})
+            focusMenu("GardenEnter")
+            garden("incoming",{contactId:family.id,inviteId:"interrupt"})
+            verify(!item("GardenCreate") && !item("GardenEnter"))
+            keyClick(Qt.Key_Select)
+            compare(service.actions.map(a=>a.action),["check","check","check","check"])
+        }
         function test_checkBeforeCalling_data() {
             return [{tag:"new TV",start:"Pair",back:"Create"},
                     {tag:"saved TV",start:"Saved0",back:"Call"},
@@ -728,7 +787,10 @@ Item {
             saved({contacts:people,serviceCheck:"offline"})
             verify(item("Status").Accessible.name.includes("Wi-Fi"))
             pick("Check")
+            saved({contacts:people,serviceCheck:"checking"})
             saved({contacts:people,serviceCheck:"direct"})
+            compare(!!item("GardenCreate"),row.start==="Pair")
+            compare(!!item("GardenEnter"),row.start==="Pair")
             verify(item("Status").Accessible.name.includes("direct calls only"))
             keyClick(Qt.Key_Back)
             focused("Status")
@@ -760,6 +822,7 @@ Item {
             saved({contacts:[],serviceCheck:"relay"})
             verify(item("Status").Accessible.name.includes("relay"))
             verify(item("Status").Accessible.name.includes("untested"))
+            verify(!item("GardenCreate") && !item("GardenEnter"))
             pick("Check")
             saved({contacts:[],serviceCheck:"restricted"})
             verify(item("Status").Accessible.name.includes("network"))

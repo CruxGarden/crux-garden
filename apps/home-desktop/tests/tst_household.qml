@@ -386,6 +386,8 @@ Item {
             return [
                 {tag:"snooze across midnight",state:"snoozed",offset:0},
                 {tag:"due again after snooze",state:"due",offset:0},
+                {tag:"rescheduled after snooze",state:"snoozed",offset:1},
+                {tag:"rescheduled after due",state:"due",offset:1},
                 {tag:"completed task",state:"completed",offset:1},
                 {tag:"dismissed reminder",state:"dismissed",offset:7}
             ]
@@ -408,6 +410,10 @@ Item {
             const link=control("viewNext_fern")
             verify(link.visible)
             verify(link.Accessible.name.indexOf("New title")>=0)
+            const caption=control("destination_fern")
+            verify(caption.visible)
+            const label=data.offset===0?"Delivery":["due","snoozed"].includes(data.state)?"Current schedule":"Next"
+            verify(caption.text.startsWith(label+" · New title · "))
             verify(!control("viewNext_gone").visible)
             link.forceActiveFocus(Qt.TabFocusReason)
             keyClick(Qt.Key_Return)
@@ -427,8 +433,10 @@ Item {
             const at=new Date(2032,2,1,9).getTime()
             const states=["cancelled","completed","dismissed","snoozed","due"]
             root.activity=states.map(state=>({id:state,state,kind:"task",title:"Fern",at,occurrence:at}))
+            // Even a later snooze cannot turn an older occurrence into a match.
             root.schedules=states.map(id=>({id,kind:"task",title:"Fern",at:at+600000,
-                occurrence:["completed","dismissed"].includes(id)?at:at+600000,due:false,repeat:"daily"}))
+                occurrence:id==="cancelled"?at+600000:["due","snoozed"].includes(id)?at-600000:at,
+                due:false,repeat:"daily"}))
             panel.present("calendar")
             ready()
             panel.showCalendar("activity")

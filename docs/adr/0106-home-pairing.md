@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Delayed repeat saves.** Track the latest observed clock for a pending repeating reminder when a save can span a weekend and the clock then rolls back. Discard that observation once the series catches up. Preserve a fresh neighboring reminder, edit or snooze.
+
 **December 26 · Sleep while building a Mac notification.** Recheck each due time after constructing its trigger. Rebuild an unsent request at most once when the clock changes. If it changes again and the trigger is stale, skip it. Only a verified trigger can absorb nearby deadlines. [Mac checks](../../apps/home-desktop/tests/MacAlertsCheck.mm) simulate both suspend and rollback with a private notification center double.
 
 **December 26 · Final Fedora reminder.** Keep the schedule marker through the last dispatch. Check its token and remaining deadlines after releasing the lock, just before calling the notification service. A cancellation, replacement or another claim invalidates the old delivery. After dispatch, remove only the unchanged final marker under the lock. The [isolated helper tests](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) simulate these races without sending notifications.
@@ -69,6 +71,8 @@ The phone can read the paged shelf and Atlas. The compact Atlas projection inclu
 **December 19.** The [Home service](../../apps/home-desktop/garden-view/home.cjs) serializes device permission changes separately from SQLite operations. Waiting for a pending preview before processing a revocation would let the preview leave Home first. Check the grant at admission, before executing queued work and immediately before sending the response. A revoked device receives no response body or loses the connection if the listener closes. Revocation cannot recall delivered data or reverse an accepted mutation.
 
 ## Calendar on a personal phone
+
+**December 26 · Current schedule.** On all four clients a historical due or snoozed entry can open a later active occurrence of the same schedule in Month. Show the current name and delivery time separately from the preserved event. Keep same-occurrence deliveries distinct. Do not infer a match from the title or jump to an older or cancelled item.
 
 **December 26 · Changes during a save.** An iOS or Android permission check can see a different schedule while an edit or snooze is pending. Compare the reviewed occurrence and revision with the result and the overlapping read for that item. If the replies disagree about a change or removal, refresh the list without repeating the write. Access denial still takes priority.
 

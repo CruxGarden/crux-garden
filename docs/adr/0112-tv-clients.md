@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Pair after checking.** On Pair a TV, a connection check that just succeeded may offer Create invitation and Enter code alongside Back. Keep Back first. A stale poll, a different page or a failed check cannot create an invitation or choose a relay. Keep a provider setup guide open through a temporary outage. Refresh its state when access returns before accepting installation approval.
+
 **December 26 · A game closes while leaving.** Steam or Heroic may fail after the user highlights Home or Back. If the list disappears before OK, preserve the original launcher and game ID for the next manual scan. A new scan must still find the game before launch.
 
 **December 26 · After a launcher repair.** If Steam or Heroic is ready but its library still needs a scan, preserve the original game and launcher through Back and the path to Home. A rescan must find that game before the user can launch it. If it is missing, ask for a new selection. [Remote tests](../../apps/home-desktop/tests/tst_heroic.qml) exercise both launchers.

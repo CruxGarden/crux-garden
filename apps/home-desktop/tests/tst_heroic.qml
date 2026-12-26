@@ -99,6 +99,7 @@ Item {
         function select(role,id) {
             area=role
             client=id
+            if (!root.gardenNav || root.gardenNav.busy || root.gardenNav.error) { status="unavailable"; return }
             if (runningClient) status="running"
             else if (installingClient===id) status="installing"
             else if (incompleteClient===id) {
@@ -323,6 +324,54 @@ Item {
             focused("companionInstallCancel")
             keyClick(Qt.Key_Back)
             compare(session.installs,0)
+        }
+        function test_tvSetupCatalog_data() {
+            return [{tag:"Films offline",area:"films",id:"jellyfin"},
+                    {tag:"Music refreshing",area:"music",id:"jellyfin",busy:true,compact:true},
+                    {tag:"Steam offline",area:"games",id:"steam",compact:true}]
+        }
+        function test_tvSetupCatalog(data) {
+            const session=root.appHandoff,nav=root.gardenNav,window=root.Window.window
+            const w=window.width,h=window.height
+            try {
+                if (data.compact) { window.width=202; window.height=140 }
+                session.offer.missing=true
+                tv(data.area)
+                if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Select)
+                const check=control("companionCheckApproval")
+                for (let i=0;i<24 && !check.activeFocus;i++) keyClick(Qt.Key_Down)
+                focused("companionCheckApproval")
+                tryCompare(session,"waiting",true,500)
+                const count=panel.setupChecks
+                root.gardenNav={busy:!!data.busy,error:data.busy ? "" : "offline",destinations:nav.destinations}
+                keyClick(Qt.Key_Select)
+                verify(panel.showingSetup)
+                verify(!session.waiting)
+                compare(check.text,"Checks paused")
+                switchWindows()
+                focused("companionCheckApproval")
+                fullyVisible("companionCheckApproval")
+                fullyVisible("companionSetupFeedback")
+                verify(check.Accessible.description.includes(data.busy ? "Waiting" : "Reconnect"))
+                compare(panel.setupChecks,count)
+                session.offer.missing=false
+                session.held=data.id
+                session.replyToSetup()
+                compare(session.status,"missing")
+                // Reconnecting starts a fresh check, never an installation.
+                root.gardenNav=nav
+                tryCompare(session,"waiting",true,500)
+                compare(panel.setupChecks,count+1)
+                session.replyToSetup()
+                focused("companionOpen")
+                verify(panel.approved && !panel.reviewingInstall)
+                keyClick(Qt.Key_Select)
+                focused("companionInstallCancel")
+                compare(session.installs,0)
+                compare(session.launches,0)
+            } finally { root.gardenNav=nav; window.width=w; window.height=h }
         }
         function test_tvSetupStopsChecking() {
             const session=root.appHandoff

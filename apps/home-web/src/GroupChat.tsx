@@ -122,8 +122,19 @@ export function GroupChat({
   const [notice, report] = useState('');
   const [problem, fail] = useState('');
   const [recovery, offerRecovery] = useState<ReviewedRoute>();
-  const [retry, setRetry] = useState<'idle' | 'checking' | 'failed'>('idle');
+  const [retry, setRetry] = useState<'idle' | 'checking' | 'backup' | 'failed'>(
+    'idle',
+  );
   const [instead, chooseInstead] = useState<'person' | 'group'>();
+  const [planning, planBackup] = useState(false);
+  const [backup, keepBackup] = useState<{
+    names: string[];
+    seat: number;
+    peers: Contact[];
+  }>();
+  const [backupFailed, failBackup] = useState(false);
+  const checkingBackup = useRef<AbortController | undefined>(undefined);
+  useLayoutEffect(() => () => checkingBackup.current?.abort(), []);
   const [draft, edit] = useState('');
   const [lines, record] = useState<Line[]>([]);
   const room = useRef<GroupRoom | null>(null);
@@ -143,6 +154,11 @@ export function GroupChat({
     const clear = () => {
       edit('');
       record([]);
+      checkingBackup.current?.abort();
+      keepBackup(undefined);
+      planBackup(false);
+      chooseInstead(undefined);
+      setRetry('idle');
     };
     window.addEventListener('pagehide', clear);
     return () => {
@@ -172,6 +188,7 @@ export function GroupChat({
         code: (seat, value) => setCodes((prev) => ({ ...prev, [seat]: value })),
         joined: (seat) => join((prev) => [...prev, seat]),
         call: (view, reason) => {
+          if (view) planBackup(false);
           showCall(view);
           report(reason);
         },
@@ -189,7 +206,9 @@ export function GroupChat({
           record((prev) => [...prev.slice(-99), line]);
         },
         ended: (reason, interrupted) => {
+          planBackup(false);
           if (interrupted) offerRecovery(route);
+          else keepBackup(undefined);
           // Keep received lines for the owner's last chance to save.
           edit('');
           setCodes({});
@@ -414,7 +433,62 @@ export function GroupChat({
         </p>
       )}
       <SaveVisit token={token} lines={lines} />
+      {ready &&
+        !problem &&
+        !call &&
+        !family.useRelay &&
+        regroup &&
+        privateVisit &&
+        'contacts' in plan &&
+        plan.names.length >= 4 &&
+        plan.contacts.some((p) => p.id !== plan.id) &&
+        (planning ? (
+          <GuestRecovery
+            token={token}
+            plan={plan}
+            planning
+            regroup={async (names, seat, peers) => {
+              // Remember only what the next review compares. Do not retain
+              // an optional relay grant or transfer it to the new room.
+              const pinned = peers.map(({ id, name, meeting, setup }) => ({
+                id,
+                name,
+                meeting,
+                setup,
+              }));
+              keepBackup({ names, seat, peers: pinned });
+              planBackup(false);
+            }}
+            cancel={() => planBackup(false)}
+            choose={privateVisit}
+          />
+        ) : backup ? (
+          <>
+            <p>
+              Backup organizer · <bdi>{backup.names[0]}</bdi>
+            </p>
+            <button type="button" onClick={() => keepBackup(undefined)}>
+              Forget backup
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => planBackup(true)}>
+            Plan a backup organizer
+          </button>
+        ))}
+      {retry === 'backup' && (
+        <button
+          type="button"
+          onClick={() => {
+            checkingBackup.current?.abort();
+            setRetry('idle');
+          }}
+        >
+          Cancel backup review
+        </button>
+      )}
       {recovery?.kind === 'direct' &&
+        retry !== 'backup' &&
         privateVisit &&
         'contacts' in plan &&
         plan.contacts.some((p) => p.id !== plan.id) &&
@@ -429,6 +503,46 @@ export function GroupChat({
           />
         ) : (
           <>
+            {backup && regroup && (
+              <>
+                <p>
+                  Review a new direct group without {plan.names[0]}. Save any
+                  messages first. Everyone must approve again.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const request = new AbortController();
+                    checkingBackup.current = request;
+                    setRetry('backup');
+                    try {
+                      await regroup(
+                        backup.names,
+                        backup.seat,
+                        backup.peers,
+                        request.signal,
+                      );
+                    } catch {
+                      if (request.signal.aborted) return;
+                      keepBackup(undefined);
+                      failBackup(true);
+                      setRetry('idle');
+                    }
+                  }}
+                >
+                  Review backup with {backup.names[0]}
+                </button>
+                <button type="button" onClick={() => keepBackup(undefined)}>
+                  Forget backup
+                </button>
+              </>
+            )}
+            {backupFailed && (
+              <p role="alert">
+                Couldn’t confirm the backup. Check your contacts and choose
+                again.
+              </p>
+            )}
             {regroup && plan.names.length >= 4 && (
               <button type="button" onClick={() => chooseInstead('group')}>
                 Choose a new organizer
@@ -439,7 +553,7 @@ export function GroupChat({
             </button>
           </>
         ))}
-      {recovery && !instead && (
+      {recovery && !instead && retry !== 'backup' && (
         <>
           <p>
             {host

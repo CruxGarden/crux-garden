@@ -769,6 +769,57 @@ for (const closing of [true, false]) {
   });
 }
 
+test('a weekend pause during a successful save cannot revive expired weekday repeats', async () => {
+  // This weekend also crosses the spring clock change in North America.
+  const start = new Date(2026, 2, 6, 9).getTime();
+  const monday = new Date(2026, 2, 9, 9).getTime();
+  let pause = false;
+  const { run, at, quitDeadlines } = fixture(undefined, () => {
+    if (pause) at(monday + 15001);
+  });
+  at(start - minute);
+  await run({ ...reminder, kind: 'task', at: start - 500 });
+  for (const offset of [0, 1])
+    await run({
+      ...reminder,
+      repeat: 'daily',
+      missed: 'skip',
+      condition: 'weekdays',
+      at: start + offset,
+    });
+  at(start - 500);
+  pause = true;
+  await run(tick);
+  pause = false;
+  // The clock corrects just before Monday's reminders. An intervening
+  // background count still sees Friday as the latest eligible day.
+  at(monday - 1000);
+  assert.deepEqual(await run({ op: 'dueCount' }), { count: 1 });
+  at(monday + 1);
+  assert.deepEqual(await quitDeadlines(monday - 1), [monday / 1000 + 1]);
+  const { due } = await run(tick);
+  const deadlines = due
+    .filter((s) => s.kind === 'reminder')
+    .map(({ id, at }) => ({ id, at }));
+  assert.deepEqual(deadlines.map((d) => d.at), [monday, monday + 1]);
+  assert.deepEqual(await run({ op: 'chime', deadlines }), {
+    play: true,
+    approvedAt: [monday + 1],
+  });
+  assert.deepEqual(await run({ op: 'chime', deadlines }), { play: false });
+
+  // A further correction puts the new snooze inside the previously
+  // expired interval. It is an independent delivery.
+  const id = deadlines[0].id;
+  at(monday - 2000);
+  await run({ op: 'snooze', id, at: monday - 500 });
+  at(monday - 500);
+  await run(tick);
+  const claim = { op: 'chime', deadlines: [{ id, at: monday - 500 }] };
+  assert.deepEqual(await run(claim), { play: true });
+  assert.deepEqual(await run(claim), { play: false });
+});
+
 test('reminders can expire while an earlier due receipt is being saved', async () => {
   let pause = false;
   const { run, at, quitDeadlines } = fixture(undefined, () => {

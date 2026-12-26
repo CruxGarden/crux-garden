@@ -41,8 +41,8 @@ C.Popup {
     readonly property string status: appHandoff?.status || ""
     // The native authorization check is a method. Observe navigation directly
     // so a stale catalog cannot keep a confirmation open through a reconnect.
-    readonly property bool approved:television && status==="approved" && !!gardenNav &&
-        !gardenNav.busy && !gardenNav.error && appHandoff.approvedFor(role,client)
+    readonly property bool catalogReady:!!gardenNav && !gardenNav.busy && !gardenNav.error
+    readonly property bool approved:television && status==="approved" && catalogReady && appHandoff.approvedFor(role,client)
     readonly property bool installing:television && status==="installing"
     // Only hand off to Open or Check again while the viewer is still
     // waiting on the original installation row.
@@ -125,7 +125,9 @@ C.Popup {
     readonly property int pendingRow:games && otherInstall ? choices.indexOf(otherInstall) : -1
     property int setupChecks:0
     readonly property int setupCheckLimit:60
-    readonly property bool waitingForApproval:showingSetup && canSetup && opened && host.active && setupCheck.activeFocus
+    // The native owner check needs a current catalog. Pause its budget and
+    // cancel outstanding probes while reconnecting, keeping the guide open.
+    readonly property bool waitingForApproval:showingSetup && canSetup && catalogReady && opened && host.active && setupCheck.activeFocus
     onWaitingForApprovalChanged:if (!waitingForApproval) {
         setupMissed=false
         appHandoff?.checkSetupOffer(false)
@@ -947,7 +949,7 @@ C.Popup {
                     quiet:true
                     KeyNavigation.up:setupChoice
                     KeyNavigation.down:setupCheck
-                    text:(panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "")+
+                    text:(panel.catalogReady && panel.setupChecks<panel.setupCheckLimit ? "Focus Check approval for automatic checks. " : "")+
                          "If tvsetup is unavailable, run sudo crux-approve-client and sign out on Ctrl+Alt+F2 when finished."
                 }
                 // Leaving Check approval stops polling and clears a miss. Show
@@ -957,16 +959,18 @@ C.Popup {
                     width:parent.width; visible:!!text
                     horizontalAlignment:Text.AlignHCenter
                     readonly property bool ended:panel.setupChecks>=panel.setupCheckLimit
-                    text:panel.setupMissed ? (ended ? "No approval yet. Check manually." : "No approval yet.") :
+                    text:!panel.catalogReady ? (gardenNav?.busy ? "Waiting for Home…" : "Reconnect to Home.") :
+                        panel.setupMissed ? (ended ? "No approval yet. Check manually." : "No approval yet.") :
                         ended ? "Automatic checks ended." : ""
                 }
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"
                     Accessible.description:setupFeedback.text
-                    width:parent.width; centered:true; chosen:true; wrapLabel:true; text:"Check approval"
+                    width:parent.width; centered:true; chosen:panel.catalogReady; wrapLabel:true
+                    text:panel.catalogReady ? "Check approval" : "Checks paused"
                     KeyNavigation.up:!setupGuide.stepped ? closeButton : setupFinish.separate ? setupFinish : setupChoice
                     onClicked:{
-                        if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
+                        if (!panel.showingSetup || !panel.canSetup || !panel.catalogReady || !panel.host.active || !panel.opened) return
                         panel.showingSetup=false
                         view.forceActiveFocus(Qt.TabFocusReason)
                         panel.checkSource=setupCheck
@@ -1335,7 +1339,7 @@ C.Popup {
                         Choice {
                             id:backup; objectName:"backupInstallers"
                             visible:panel.client==="gogLibrary"
-                            readonly property bool available:!!gardenNav && !gardenNav.busy && !gardenNav.error
+                            readonly property bool available:panel.catalogReady
                             enabled:panel.opened && available
                             // Keep the D-pad working if Files goes away. Reconnecting
                             // must require a fresh Down before OK can start a backup.

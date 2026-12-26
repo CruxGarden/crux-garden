@@ -163,6 +163,7 @@ C.Popup {
         property bool advanced:false
         property string page:"home"
         property string checkOrigin:"settings"
+        property string pairCheck:""
         property string localOrigin:"home"
         property string localNotice:""
         property string selected:""
@@ -234,9 +235,9 @@ C.Popup {
         // Hold focus while typing or when the service repeats an unchanged view.
         readonly property string rows:JSON.stringify(cardView?.choices || [])
         readonly property var choices:JSON.parse(rows || '[]')
-        // An updated suggestion or a newly conflicting label can remove the
-        // focused Save button. Keep the remote on the explanation instead.
-        onRowsChanged:if (panel.visible && primary && (screen==="label" || screen==="names")) panel.reset()
+        // A conflicting label or connection change can remove a focused
+        // action. Keep the remote on the explanation instead.
+        onRowsChanged:if (panel.visible && primary && ["label","names","connection"].includes(screen)) panel.reset()
         function digits(s) { return s.slice(0,4)+" "+s.slice(4) }
         function labelKey(name) { return name.trim().replace(/\s+/g," ").toLowerCase() }
         function taken(name) {
@@ -262,6 +263,7 @@ C.Popup {
             const cancel=["Cancel","Cancel"]
             const check=["Check","Check connection"]
             const local=["Local","On this network"]
+            const pairing=[["Create","Create invitation"],["Enter","Enter code"]]
             const pair=["Pair",enabled ? "Pair a TV" : "Connect TVs"]
             const current=who(contact)
             switch (screen) {
@@ -291,7 +293,7 @@ C.Popup {
                 [["Enable","Enable and continue"],back])
             case "pair":return card("Pair a TV",
                 "Create an invitation on one TV. Enter its eight digits on the other.",
-                [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],check,back])
+                [...pairing,["Trio","Meet on three TVs"],check,back])
             case "trio":return card("Meet on three TVs",
                 "Create or enter a code for one call. Choose Set up repeat calls to save a group.",
                 [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],["SaveGroup","Set up repeat calls"],back])
@@ -401,8 +403,14 @@ C.Popup {
                     ["busy","Service busy","Wait a minute before checking again."]
                 ]
                 const row=results.find(r=>r[0]===data.serviceCheck)
+                const again=["Check","Check again"]
+                if (checkOrigin==="pair" && ["direct","relay"].includes(data.serviceCheck)) {
+                    if (enabled && data.state==="idle" && data.online!==false && pairCheck===data.serviceCheck)
+                        return card(row[1],row[2],[back,...pairing,again,local])
+                    return card("Check again","Check the TV service again before pairing.",[back,again,local])
+                }
                 return card(row ? row[1] : "Service unavailable",row ? row[2] :
-                    "Check Wi-Fi or Ethernet and try again. The TV service may be offline.",[back,["Check","Check again"],local])
+                    "Check Wi-Fi or Ethernet and try again. The TV service may be offline.",[back,again,local])
             }
             case "availability":return card("Allow incoming calls?",
                 "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
@@ -515,7 +523,10 @@ C.Popup {
             else if (key==="JoinTrio" && /^[0-9]{8}$/.test(typed)) send("join-trio",{code:typed})
             else if (key==="ApproveTrio" && safety && row[4]===safety && row[3]===data.contactId)
                 send("approve-trio",{id:data.contactId,safety})
-            else if (key==="Create") send("create")
+            else if (key==="Create") {
+                if (screen==="connection") navigate("pair")
+                send("create")
+            }
             else if (key==="Enter") { typed=""; navigate("enter") }
             else if (key==="Join" && /^[0-9]{8}$/.test(typed)) send("join",{code:typed})
             else if (key==="Match" && safety) {
@@ -552,6 +563,7 @@ C.Popup {
             else if (key==="Remove" && contact) send("forget",{id:selected})
             else if (key==="Settings") navigate("settings")
             else if (key==="Check") {
+                pairCheck=""
                 if (page!=="connection") checkOrigin=page
                 navigate("connection")
                 send("check")
@@ -670,6 +682,16 @@ C.Popup {
             if (panel.visible && primary) panel.reset()
         }
         onDataChanged: {
+            // An ordinary poll may repeat an old result. Only use a check
+            // started here and never revive it after going offline.
+            if (page!=="connection" || checkOrigin!=="pair" || !data.enabled || data.state!=="idle")
+                pairCheck=""
+            else if (data.serviceCheck==="checking" && pendingAction==="check")
+                pairCheck="checking"
+            else if (pairCheck==="checking" && data.online!==false && ["direct","relay"].includes(data.serviceCheck))
+                pairCheck=data.serviceCheck
+            else if (data.serviceCheck!==pairCheck || (data.online===false && pairCheck!=="checking"))
+                pairCheck=""
             pendingAction=""
             if (!data.state) handled=""
             if (panel.visible && primary && selected) {

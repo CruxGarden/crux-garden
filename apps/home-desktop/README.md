@@ -94,7 +94,7 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 
 To keep allowing a relay when direct calls fail, each home can choose **Call settings → Allow relay**. For a private call that must stay direct, choose **Call direct only** or **Answer direct**. Either household can require a direct connection.
 
-**To check before calling**, choose **Check connection** on **Pair a TV**, a saved TV, a saved group or **Call settings**. Press Back to return to the same screen. You must enable TV connections first. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
+**To check before calling**, choose **Check connection** on **Pair a TV**, a saved TV, a saved group or **Call settings**. After a successful check from **Pair a TV**, choose **Create invitation** on one TV and **Enter code** on the other. Back returns to the previous screen. You must enable TV connections first. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
 
 On a private call, both TVs show **Direct** when the TVs connect to each other. If a direct connection fails and both sides allowed a relay, the TVs show when they try it. **Via relay** means the media is going through the relay.
 
@@ -396,6 +396,12 @@ Check the route and upload estimate on your private screen. For example, with tw
 5. Anyone can choose **End group call** to return everyone to text. **Leave group chat** ends both. Save any messages you want before leaving.
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
+
+**Plan ahead in a direct chat**
+
+With four or more people, choose someone who has each other guest saved as a contact. On each guest’s private computer, choose **Plan a backup organizer**. Match the nickname to a saved contact. If you’ll be hosting, match each remaining guest. Choose **Keep backup for this visit**. Only your window remembers the choice. You can **Forget backup** at any time outside a call.
+
+If the organizer drops, save any messages you want first. Choose **Review backup** with that person. Home checks your contacts again and opens a fresh review. Everyone compares new digits and chooses their devices again. If the contacts changed, choose the organizer again. Calls still pause during recovery.
 
 **If the organizer goes offline**
 

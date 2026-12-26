@@ -137,6 +137,21 @@ fun main() {
     check(deliveries.deliveryFor("fern", "cancelled", start) == null)
     check(deliveries.deliveryFor("fern", "cancelled", task.occurrence) == null)
 
+    // A moved schedule retains its historical title and occurrence. The
+    // active task now has a different name and its own overnight snooze.
+    for (state in listOf("due", "snoozed")) {
+        val moved = checkNotNull(deliveries.historyLink("fern", state, start))
+        check(moved == HistoryLink(task, "Current schedule"))
+        check(march.day(moved.item.at) == LocalDate.of(2024, 3, 11))
+        check(deliveries.historyLink("fern", state, task.occurrence) == HistoryLink(task, "Delivery"))
+        check(deliveries.historyLink("fern", state, end) == null)
+        check((deliveries - "fern").historyLink("fern", state, start) == null)
+    }
+    for (state in listOf("skipped", "completed", "dismissed"))
+        check(deliveries.historyLink("fern", state, start) == HistoryLink(task, "Next"))
+    for (state in listOf("cancelled", "unknown"))
+        check(deliveries.historyLink("fern", state, start) == null)
+
     val defaultTime = LocalDate.of(2024, 1, 10).atTime(17, 0).atZone(zone).toInstant().toEpochMilli()
     check(march.scheduleDate(defaultTime - 3_600_000) ==
         march.selected.atTime(17, 0).atZone(zone).toInstant().toEpochMilli())

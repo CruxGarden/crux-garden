@@ -6903,30 +6903,9 @@ test(
       await click(pages[i], 'I have an invitation');
       await click(pages[i], local(0));
     }
-    const prior = await review(a, [1, 2, 3]);
-    await field(b, 'Message everyone').fill('Only in first room');
-    await click(b, 'Send to group');
-    for (const p of pages)
-      await log(p).getByText('Only in first room').waitFor();
-    await click(a, 'Invite everyone · Microphone');
-    for (const p of rest) await click(p, 'Join with microphone');
-    const connected = (p) =>
-      p
-        .getByText('Group call connected', { exact: true })
-        .waitFor({ timeout: 25000 });
-    await Promise.all(pages.map(connected));
-    await field(d, 'Message everyone').fill('Do not send this');
-    // Closing the organizer window and owner service sends no Leave message.
-    await closeVisitPage(a);
-    await homes[0].close();
-    for (const p of rest) {
-      await button(p, 'Choose a new organizer').waitFor({ timeout: 15000 });
-      await p.waitForFunction(
-        () =>
-          window.devices.length === 1 &&
-          window.devices[0].getTracks().every((t) => t.readyState === 'ended'),
-      );
-      await click(p, 'Choose a new organizer');
+    async function matchOrganizer(p, planning) {
+      const open = planning ? 'Plan a backup organizer' : 'Choose a new organizer';
+      await click(p, open);
       const leader = p.getByRole('combobox', {
         name: 'New organizer',
         exact: true,
@@ -6934,7 +6913,8 @@ test(
       await leader.waitFor();
       assert.equal(await leader.locator('option[value="Willow"]').count(), 0);
       await leader.selectOption('Rose');
-      assert.equal(await button(p, 'Review new group').isDisabled(), true);
+      const submit = planning ? 'Keep backup for this visit' : 'Review new group';
+      assert.equal(await button(p, submit).isDisabled(), true);
       for (const i of p === c ? [1, 3] : [2]) {
         const contact = p.getByRole('combobox', {
           name: 'Contact for ' + aliases[i],
@@ -6958,7 +6938,65 @@ test(
             .evaluate((option) => option.disabled),
         );
       }
-      if (p === b) {
+      return leader;
+    }
+    const prior = await review(a, [1, 2, 3]);
+    assert.equal(await button(a, 'Plan a backup organizer').count(), 0);
+    for (const p of rest) {
+      await matchOrganizer(p, true);
+      await click(p, 'Keep backup for this visit');
+      if (p === d) {
+        await click(p, 'Forget backup');
+        await matchOrganizer(p, true);
+        await click(p, 'Keep backup for this visit');
+      }
+      await p.getByText('Backup organizer · Rose', { exact: true }).waitFor();
+      assert.equal(await button(p, 'Review backup with Rose').count(), 0);
+      assert.equal(await p.evaluate(() => window.devices.length), 0);
+    }
+    assert.equal(exchanges, 0);
+    await field(b, 'Message everyone').fill('Only in first room');
+    await click(b, 'Send to group');
+    for (const p of pages)
+      await log(p).getByText('Only in first room').waitFor();
+    await click(a, 'Invite everyone · Microphone');
+    for (const p of rest) await click(p, 'Join with microphone');
+    const connected = (p) =>
+      p
+        .getByText('Group call connected', { exact: true })
+        .waitFor({ timeout: 25000 });
+    await Promise.all(pages.map(connected));
+    await field(d, 'Message everyone').fill('Do not send this');
+    // Closing the organizer window and owner service sends no Leave message.
+    await closeVisitPage(a);
+    await homes[0].close();
+    for (const p of rest) {
+      await button(p, 'Choose a new organizer').waitFor({ timeout: 15000 });
+      await p.waitForFunction(
+        () =>
+          window.devices.length === 1 &&
+          window.devices[0].getTracks().every((t) => t.readyState === 'ended'),
+      );
+      if (p !== b) {
+        await click(p, 'Review backup with Rose');
+        continue;
+      }
+      // A changed saved label must invalidate the plan before any invitation.
+      const changed = async (route) => {
+        if (route.request().postDataJSON()?.op !== 'list')
+          return route.fallback();
+        const response = await route.fetch();
+        const json = await response.json();
+        json.items.find((item) => item.name === local(2)).name = 'Changed';
+        await route.fulfill({ response, json });
+      };
+      await p.route('**/api/visit-contacts', changed);
+      await click(p, 'Review backup with Rose');
+      await p.getByText(/Couldn’t confirm the backup/).waitFor();
+      await p.unroute('**/api/visit-contacts', changed);
+      assert.equal(await field(p, 'Group invitation').count(), 0);
+      const leader = await matchOrganizer(p, false);
+      {
         // Cancel while the address book is being rechecked. A late result
         // must never clear the unsaved conversation or begin another review.
         const endpoint = '**/api/visit-contacts';

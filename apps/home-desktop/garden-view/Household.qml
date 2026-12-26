@@ -919,19 +919,21 @@ C.Popup {
                         id:row
                         required property var modelData
                         width:body.width; spacing:5*panel.u
-                        // Snoozing moves delivery without changing the occurrence.
-                        // A finished occurrence only links to a later one from Home.
-                        readonly property var delivery: {
+                        // A reschedule leaves the old due or snoozed row in Activity.
+                        // Link the current schedule without calling it that delivery.
+                        readonly property var historyLink: {
                             const item=panel.deliveryById[modelData.id]
-                            if (!item) return null
+                            if (!item || !Number.isFinite(item.occurrence) || !Number.isFinite(modelData.occurrence)) return null
                             switch (modelData.state) {
                             case "completed": case "dismissed": case "skipped":
-                                return item.occurrence>modelData.occurrence ? item : null
+                                return item.occurrence>modelData.occurrence ? {item,label:"Next"} : null
                             case "due": case "snoozed":
-                                return item.occurrence===modelData.occurrence ? item : null
+                                if (item.occurrence===modelData.occurrence) return {item,label:"Delivery"}
+                                return item.occurrence>modelData.occurrence ? {item,label:"Current schedule"} : null
                             default: return null
                             }
                         }
+                        readonly property var delivery: historyLink?.item
                         readonly property string destination: delivery ?
                             delivery.title+" · "+Qt.formatDateTime(new Date(delivery.at),"ddd d MMM yyyy, h:mm AP") : ""
                         Copy { width:parent.width; text:row.modelData.title }
@@ -951,9 +953,11 @@ C.Popup {
                         }
                         Hint {
                             width:parent.width
-                            visible:!!row.delivery && (row.delivery.at!==row.modelData.occurrence ||
+                            objectName:"destination_"+row.modelData.id
+                            visible:!!row.delivery && (row.delivery.occurrence!==row.modelData.occurrence ||
+                                row.delivery.at!==row.modelData.occurrence ||
                                 row.delivery.title!==row.modelData.title)
-                            text:row.delivery ? (row.delivery.occurrence===row.modelData.occurrence ? "Delivery · " : "Next · ")+row.destination : ""
+                            text:row.historyLink ? row.historyLink.label+" · "+row.destination : ""
                         }
                         Action {
                             objectName:"viewNext_"+row.modelData.id

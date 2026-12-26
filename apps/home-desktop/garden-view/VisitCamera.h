@@ -41,11 +41,12 @@ public:
     void discardPreview() { if (active()) input->take(); }
     bool start(std::function<void(QByteArray)> frame,std::function<void()> failure) {
         if (active() || !input || !frame || !failure) return false;
-        // Cold Qt converter and JPEG plugin initialization can stall the
-        // first capture. Do that work on blank pixels before opening a camera.
+        // A small image skips the smooth resize that HD captures need.
+        // Prime conversion, scaling and JPEG with blank pixels before open.
         // Keep the same 300 ms stale-frame limit from the first real frame.
         static const bool codecReady=[] {
-            QImage blank(16,16,QImage::Format_RGB32);
+            QImage blank(1280,720,QImage::Format_RGB32);
+            if (blank.isNull()) return false;
             blank.fill(Qt::black);
             return !encode(QVideoFrame(blank)).isEmpty();
         }();

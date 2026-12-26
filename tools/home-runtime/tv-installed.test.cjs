@@ -12,7 +12,7 @@ const { once } = require('node:events');
 const https = require('node:https');
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { tvConnectServer } = require('./tv-connect-server.cjs');
+const { configureTvConnect } = require('./tv-connect-server.cjs');
 
 test(
   'packaged TV owners survive lost approvals over TLS and can redial after both exit mid-call',
@@ -21,20 +21,21 @@ test(
     const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'tv-owners-')));
     const key = join(root, 'tls.key'),
       cert = join(root, 'tls.pem');
-    const proxyKey = randomBytes(32).toString('base64url');
     const households = {
       a: '192.0.2.10',
       b: '198.51.100.20',
       c: '2001:db8::30',
     };
-    const pilot = { proxyKey, addresses: Object.values(households) };
-    const grants = join(root, 'grants');
-    fs.mkdirSync(grants, { mode: 0o700 });
-    const broker = tvConnectServer({
-      key: randomBytes(32),
-      pilot,
-      relay: { grants, address: 'turns:connect.crux.garden:5349' },
-    });
+    const dir = join(root, 'pilot');
+    execFileSync(
+      process.execPath,
+      [require.resolve('./tv-connect-server.cjs'), '--prepare-pilot', dir],
+      { input: Object.values(households).join('\n') },
+    );
+    const { proxyKey } = JSON.parse(fs.readFileSync(join(dir, 'pilot.json')));
+    const grants = join(dir, 'grants');
+    configureTvConnect(['--check-pilot', dir, '--relay']);
+    let broker;
     const owners = new Set();
     const proxies = new Map();
     let interruptPoll = false;
@@ -68,7 +69,19 @@ test(
       ],
       { stdio: 'ignore' },
     );
-    broker.listen(0, '127.0.0.1');
+    // Exercise the operator's actual startup path on a disposable port.
+    const listen = http.Server.prototype.listen;
+    const mock = t.mock.method(
+      http.Server.prototype,
+      'listen',
+      function (port, host) {
+        assert.equal(port, 8776);
+        assert.equal(host, '127.0.0.1');
+        return listen.call(this, 0, host);
+      },
+    );
+    broker = configureTvConnect(['--serve-pilot', dir, '--relay']);
+    mock.mock.restore();
     await once(broker, 'listening');
     let requests = 0;
     // Simulate Wi-Fi dropping a successful response after the broker commits.

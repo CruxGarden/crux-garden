@@ -115,6 +115,23 @@ struct HomeAgenda: Decodable {
       return nil
     }
   }
+
+  struct HistoryLink: Equatable {
+    let item: Item
+    let label: String
+  }
+
+  // Rescheduling keeps the old due or snoozed row in Activity. Its
+  // delivery is over, but the same schedule can still be found by ID.
+  func historyLink(for event: Record) -> HistoryLink? {
+    if let item = delivery(for: event) {
+      return HistoryLink(item: item, label: item.occurrence == event.occurrence ? "Delivery" : "Next")
+    }
+    guard event.state == "due" || event.state == "snoozed",
+      let item = items.first(where: { $0.id == event.id }), item.occurrence > event.occurrence
+    else { return nil }
+    return HistoryLink(item: item, label: "Current schedule")
+  }
 }
 
 // The permission list can show the reviewed row or the write's result.

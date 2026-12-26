@@ -545,6 +545,90 @@ test('replacing the grants folder cannot redirect writes or upgrade an approved 
   assert.deepEqual(fs.readdirSync(relay.grants), []);
 });
 
+test('prepare a private TV pilot without opening a listener or replacing existing identities', (t) => {
+  const dir = join(privateDir(t), 'setup');
+  const args = ['--prepare-pilot', dir];
+  const invoke = (input) =>
+    spawnSync(
+      process.execPath,
+      [require.resolve('./tv-connect-server.cjs'), ...args],
+      {
+        input,
+        encoding: 'utf8',
+        timeout: 5000,
+      },
+    );
+  for (const input of [
+    '',
+    '192.0.2.3/24',
+    '2001:db8::1\n2001:0db8::1',
+    '0.0.0.0',
+    '*',
+    'x'.repeat(4097),
+  ]) {
+    const failed = invoke(input);
+    assert.equal(failed.status, 1);
+    assert.equal(fs.existsSync(dir), false);
+    assert.ok(!failed.stderr.includes(dir));
+  }
+  const addresses = ['192.0.2.3', '2001:db8::2'];
+  const result = invoke(addresses.join('\r\n') + '\r\n');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
+  const key = join(dir, 'tv.key');
+  const policy = join(dir, 'pilot.json');
+  const grants = join(dir, 'grants');
+  for (const path of [dir, grants])
+    assert.equal(fs.statSync(path).mode & 0o777, 0o700);
+  for (const path of [key, policy])
+    assert.equal(fs.statSync(path).mode & 0o777, 0o600);
+  const original = fs.readFileSync(key);
+  const pilot = JSON.parse(fs.readFileSync(policy));
+  assert.deepEqual(pilot.addresses, addresses);
+  assert.match(pilot.proxyKey, idPattern);
+  assert.equal(original.length, 32);
+  assert.notEqual(pilot.proxyKey, original.toString('base64url'));
+  assert.equal(invoke('192.0.2.9').status, 1);
+  assert.deepEqual(fs.readFileSync(key), original);
+  assert.deepEqual(JSON.parse(fs.readFileSync(policy)), pilot);
+  assert.deepEqual(fs.readdirSync(grants), []);
+  const check = ['--check-pilot', dir];
+  t.mock.method(Server.prototype, 'listen', () =>
+    assert.fail('preflight attempted to listen'),
+  );
+  assert.equal(configureTvConnect(check), undefined);
+  assert.equal(configureTvConnect([...check, '--relay']), undefined);
+  assert.throws(() => configureTvConnect([...check, '--other']));
+  fs.chmodSync(grants, 0o755);
+  assert.throws(() => configureTvConnect([...check, '--relay']));
+  assert.equal(configureTvConnect(check), undefined);
+  fs.chmodSync(policy, 0o644);
+  assert.throws(() => configureTvConnect(check));
+});
+
+test('starting the preconfigured pilot keeps relay use off unless requested', async (t) => {
+  const { dir, policy, pilot } = operatorFiles(t);
+  const address = '192.0.2.7';
+  fs.writeFileSync(policy, JSON.stringify({ ...pilot, addresses: [address] }));
+  const operator = ['--serve-pilot', dir];
+  assert.throws(() => configureTvConnect([...operator, '--relay']));
+  assert.throws(() => configureTvConnect([...operator, '--unknown']));
+  const listen = Server.prototype.listen;
+  const mock = t.mock.method(Server.prototype, 'listen', function (port, host) {
+    assert.equal(host, '127.0.0.1');
+    assert.equal(port, 8776);
+    return listen.call(this, 0, host);
+  });
+  const proxy = { 'X-Crux-TV-Proxy': pilot.proxyKey, 'X-Crux-TV-IP': address };
+  const { post } = await fixture(t, { operator, proxy });
+  mock.mock.restore();
+  assert.equal((await post({ action: 'check' })).relay, false);
+  await post({ action: 'check' }, 403, '/v1/tv', {
+    'X-Crux-TV-IP': '192.0.2.8',
+  });
+});
+
 function operatorFiles(t) {
   const dir = privateDir(t);
   const key = join(dir, 'tv.key');

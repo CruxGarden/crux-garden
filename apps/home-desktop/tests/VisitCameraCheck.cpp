@@ -14,11 +14,13 @@ struct FakeCamera final : VisitCamera::Capture {
     int opens=0,closes=0,takes=0;
     QByteArray selected="first",current="first";
     QVideoFrame frame;
+    QElapsedTimer lastTake;
     bool replace=false,blocked=false;
     QByteArray open() override { ++opens; return selected; }
     QByteArray currentId() const override { return current; }
     QVideoFrame take() override {
         ++takes;
+        lastTake.start();
         if (replace) current="second";
         if (blocked) QThread::msleep(330);
         return std::exchange(frame,{});
@@ -50,6 +52,7 @@ int main(int argc,char **argv) {
     auto *input=capture.get();
     VisitCamera camera(std::move(capture));
     int failures=0;
+    qint64 failureAfterTakeMs=-1;
     bool stoppedBeforeFailure=true;
     QList<QByteArray> frames;
     QList<qint64> arrivals;
@@ -61,6 +64,7 @@ int main(int argc,char **argv) {
     };
     const auto failure=[&] {
         ++failures;
+        if (input->lastTake.isValid()) failureAfterTakeMs=input->lastTake.elapsed();
         stoppedBeforeFailure &= !camera.active() && input->opens==input->closes;
     };
     const auto start=[&]{ return camera.start(receive,failure); };
@@ -74,17 +78,23 @@ int main(int argc,char **argv) {
     input->current="second";
     CHECK(!start() && stopped() && failures==0 && input->closes==2);
     input->current="first";
+    // A real camera prepares frames on another thread. Do the synthetic
+    // allocation before starting the live timer, with conversion still timed.
+    auto preview=picture(64,48,Qt::red);
+    auto firstFrame=picture(1280,720);
+    CHECK(preview.isValid() && firstFrame.isValid());
     CHECK(start() && camera.active());
     CHECK(!start() && input->opens==3 && frames.isEmpty());
 
-    input->frame=picture(64,48,Qt::red);
+    input->frame=std::move(preview);
     camera.discardPreview();
     CHECK(!input->frame.isValid() && frames.isEmpty());
-    input->frame=picture(1280,720);
+    input->frame=std::move(firstFrame);
     if (!waitFor([&]{return frames.size()==1;})) {
         std::cerr << "First synthetic frame missing. Active=" << camera.active()
                   << " failures=" << failures << " takes=" << input->takes
-                  << " frames=" << frames.size() << std::endl;
+                  << " frames=" << frames.size()
+                  << " failureAfterTakeMs=" << failureAfterTakeMs << std::endl;
         return 1;
     }
     auto result=QImage::fromData(frames.last(),"JPEG");

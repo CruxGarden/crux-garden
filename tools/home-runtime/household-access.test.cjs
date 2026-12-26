@@ -59,6 +59,57 @@ async function panel(t, prepare) {
   return page;
 }
 
+test('Activity follows the current schedule after moving a due or snoozed item', async (t) => {
+  const { createAgenda } = require('../../apps/home-desktop/garden-view/agenda.cjs');
+  const now = new Date(2024, 2, 29, 12).getTime();
+  const sunday = new Date(2024, 2, 31, 12).getTime();
+  let stored;
+  const db = {
+    async get() { return stored; },
+    async putSetting(key, value) { stored = { value }; },
+  };
+  const { run } = createAgenda({ db, profile: 'fixture', now: () => now });
+  const ref = ({ id, occurrence, revision }) => ({ id, occurrence, revision });
+  for (const kind of ['task', 'event']) {
+    const added = await run({ op: 'add', kind, title: 'Old ' + kind, at: now, repeat: 'daily' });
+    let item = added.items.find((entry) => entry.kind === kind);
+    if (kind === 'task') {
+      const saved = await run({ op: 'snooze', ...ref(item), seconds: 600 });
+      item = saved.items.find((entry) => entry.id === item.id);
+    }
+    await run({ op: 'edit', ...ref(item), title: 'New ' + kind, at: sunday, condition: 'weekdays' });
+    await run({ op: 'add', kind, title: 'Old ' + kind, at: sunday });
+  }
+  const snapshot = await run({ op: 'list' });
+  assert.deepEqual(snapshot.history.map((row) => row.state).sort(), ['due', 'snoozed']);
+  const page = await panel(t);
+  await page.evaluate((snapshot) => {
+    window.ops = [];
+    window.fetch = async (path, { body }) => {
+      window.ops.push(JSON.parse(body).op);
+      return Response.json(snapshot);
+    };
+  }, snapshot);
+  await page.getByRole('button', { name: /^Calendar/ }).click();
+  const dialog = page.getByRole('dialog');
+  for (const event of snapshot.history) {
+    await dialog.getByRole('button', { name: 'Activity', exact: true }).click();
+    const row = dialog.locator('section').filter({ has: page.getByText(event.title, { exact: true }) });
+    const current = snapshot.items.find((item) => item.id === event.id);
+    const stamp = await page.evaluate((at) => new Date(at).toLocaleString(), current.at);
+    const destination = current.title + ' · ' + stamp;
+    const link = row.getByRole('button', { name: 'View in Month' });
+    assert.equal(await link.count(), 1);
+    assert.equal(await link.getAttribute('aria-description'), destination);
+    await row.getByText('Current schedule · ' + destination, { exact: true }).waitFor();
+    await link.press('Enter');
+    await dialog.locator('.calendar-month button[aria-pressed="true"]:focus').waitFor();
+    await dialog.getByText(current.title, { exact: true }).waitFor();
+    assert.equal(await dialog.getByText(event.title, { exact: true }).count(), 0);
+  }
+  assert.deepEqual(await page.evaluate(() => window.ops), ['list']);
+});
+
 async function calendarWithAudio(t) {
   const page = await panel(t, () => {
     Object.defineProperty(navigator, 'locks', {

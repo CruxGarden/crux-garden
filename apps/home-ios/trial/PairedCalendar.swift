@@ -594,15 +594,15 @@ struct PairedCalendar: View {
         Text(event.state.capitalized + " · " + timestamp(event.at)).font(.subheadline).foregroundStyle(style.color(\.quiet))
         Text(event.kind.capitalized + " · Scheduled for " + timestamp(event.occurrence))
           .font(.footnote).foregroundStyle(style.color(\.quiet))
-        if let delivery = snapshot.delivery(for: event) {
-          if delivery.at != event.occurrence || delivery.title != event.title {
-            let label = delivery.occurrence == event.occurrence ? "Delivery" : "Next"
+        if let link = snapshot.historyLink(for: event) {
+          let delivery = link.item
+          if delivery.occurrence != event.occurrence || delivery.at != event.occurrence || delivery.title != event.title {
             let renamed = delivery.title == event.title ? "" : delivery.title + " · "
-            Text(label + " · " + renamed + timestamp(delivery.at)).font(.subheadline)
+            Text(link.label + " · " + renamed + timestamp(delivery.at)).font(.subheadline)
           }
           Button("View in Month") {
             guard phase == .active, timelineView == .activity,
-              agenda?.delivery(for: event) == delivery else { return }
+              agenda?.historyLink(for: event) == link else { return }
             selectedDay = Date(timeIntervalSince1970: Double(delivery.at) / 1000)
             timelineView = .month
           }.buttonStyle(PlasmaButton(style: style))

@@ -141,6 +141,28 @@ import Foundation
     precondition(link("cancelled", start) == nil)
     precondition(link("cancelled", task.occurrence) == nil)
 
+    // The historical title has been reused. Follow the moved task's ID
+    // and its present snooze, never the title or the old delivery date.
+    func history(_ state: String, _ occurrence: Int64, in current: HomeAgenda) -> HomeAgenda.HistoryLink? {
+      let event = HomeAgenda.Record(id: "fern", title: "Water plants", state: state,
+        kind: "task", at: start, occurrence: occurrence)
+      return current.historyLink(for: event)
+    }
+    for state in ["due", "snoozed"] {
+      let moved = history(state, start, in: agenda)!
+      precondition(moved == .init(item: task, label: "Current schedule"))
+      precondition(march.day(moved.item.at) == date(3, 11))
+      precondition(history(state, task.occurrence, in: agenda) == .init(item: task, label: "Delivery"))
+      precondition(history(state, end, in: agenda) == nil)
+      precondition(history(state, start, in: HomeAgenda(items: [other], history: [])) == nil)
+    }
+    for state in ["skipped", "completed", "dismissed"] {
+      precondition(history(state, start, in: agenda) == .init(item: task, label: "Next"))
+    }
+    for state in ["cancelled", "unknown"] {
+      precondition(history(state, start, in: agenda) == nil)
+    }
+
     // Only the owner's due flag is authoritative. A phone clock ahead of
     // Home must not keep polling the same item or mask a later deadline.
     func snapshot(_ offsets: [Int64], due: Bool = false) -> HomeAgenda {
