@@ -1,6 +1,7 @@
 #pragma once
 
 #include "TvMeeting.h"
+#include "TvDirect.h"
 #include <QDateTime>
 #include <QDeadlineTimer>
 #include <QJsonDocument>
@@ -41,6 +42,7 @@ class TvExchange final : private QTcpServer {
     bool caller = false;
     QJsonObject approvedRoute;
     QJsonObject authorizedAnswer;
+    bool internet = false;
     bool discovery = false;
     bool relayOnly = false;
     State state = Idle;
@@ -141,6 +143,7 @@ class TvExchange final : private QTcpServer {
         if (contact != Contact::Off) contact = Contact::Closed;
         meeting.cancel();
         authorizedAnswer = {};
+        internet = false;
         discovery = false;
         relayOnly = false;
         timer.stop();
@@ -196,7 +199,23 @@ class TvExchange final : private QTcpServer {
                         (mapped || !mdns.match(ip).hasMatch())) {
                         continue;
                     }
-                } else if (ip != address.toString() && !mdns.match(ip).hasMatch()) {
+                }
+#ifndef TV_EXCHANGE_LOOPBACK_TEST
+                else if (internet) {
+                    // A masked .local name cannot resolve across homes. Advertise
+                    // only the address of this specific signaling socket. Never
+                    // forward another interface or resolve peer-supplied names.
+                    if (mdns.match(ip).hasMatch()) {
+                        auto unmasked = line;
+                        unmasked.replace(match.capturedStart(1), match.capturedLength(1), address.toString());
+                        kept.append(unmasked);
+                        found = true;
+                        continue;
+                    }
+                    if (QHostAddress(ip) != address) continue;
+                }
+#endif
+                else if (ip != address.toString() && !mdns.match(ip).hasMatch()) {
 #ifdef TV_EXCHANGE_LOOPBACK_TEST
                     // Two browser fixtures on one machine can also gather
                     // its ordinary private addresses during the local test.
@@ -289,7 +308,8 @@ class TvExchange final : private QTcpServer {
         close();
         state = Offering;
         auto *s = openWire();
-        if (!s->setSocketDescriptor(fd) || expired() || localAddress(s->peerAddress()) != s->localAddress())
+        if (!s->setSocketDescriptor(fd) || expired() ||
+            (internet ? TvDirect::local(s->peerAddress()) : localAddress(s->peerAddress())) != s->localAddress())
             return reset();
         s->startServerEncryption();
     }
@@ -466,9 +486,10 @@ class TvExchange final : private QTcpServer {
         config.setProtocol(QSsl::TlsV1_3);
         config.setPeerVerifyMode(QSslSocket::VerifyNone);
         config.setAllowedNextProtocols({protocol});
-        if (action == "host" && data.size() == 2) {
+        internet = action == "direct-host" || action == "direct-join";
+        if ((action == "host" || action == "direct-host") && data.size() == 2) {
             auto offer = data.value("code").toString().toLatin1();
-            const auto here = localAddress();
+            const auto here = internet ? TvDirect::local() : localAddress();
             if (here.isNull()) return respond(s, 503);
             if (!validCode(offer, "offer", here)) return respond(s, 400);
             if (!identity(config)) return respond(s, 503);
@@ -478,24 +499,43 @@ class TvExchange final : private QTcpServer {
                 state = Listening;
                 code = offer;
                 arm();
+                if (internet) {
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+                    const QHostAddress advertised("2600::abcd");
+#else
+                    const auto advertised = here;
+#endif
+                    return respond(s, 200, {{"invitation", TvDirect::encode(advertised, quint16(port))}});
+                }
                 return respond(s, 200, {{"address", here.toString()}, {"port", port}});
             }
             return respond(s, 503);
         }
-        if (action == "join" && data.size() == 3) {
-            const auto target = data.value("address").toString();
-            const auto port = data.value("port").toInt();
+        if ((action == "join" && data.size() == 3) || (action == "direct-join" && data.size() == 2)) {
             QHostAddress peer;
-            if (!peer.setAddress(target) || peer.protocol() != QAbstractSocket::IPv4Protocol ||
-                peer.toString() != target || port < 49152 || port > 65535)
-                return respond(s, 400);
-            const auto here = localAddress(peer);
+            quint16 port = 0;
+            if (internet) {
+                peer = TvDirect::decode(data.value("invitation").toString(), port);
+                if (peer.isNull()) return respond(s, 400);
+#ifdef TV_EXCHANGE_LOOPBACK_TEST
+                if (peer != QHostAddress("2600::abcd")) return respond(s, 400);
+                peer = QHostAddress::LocalHost;
+#endif
+            } else {
+                const auto target = data.value("address").toString();
+                const auto value = data.value("port").toInt();
+                if (!peer.setAddress(target) || peer.protocol() != QAbstractSocket::IPv4Protocol ||
+                    peer.toString() != target || value < 49152 || value > 65535)
+                    return respond(s, 400);
+                port = quint16(value);
+            }
+            const auto here = internet ? TvDirect::local(peer) : localAddress(peer);
             if (here.isNull()) return respond(s, 400);
             state = Joining;
             awaitReply(s);
             auto *socket = openWire();
             if (!socket->bind(here)) return reset();
-            socket->connectToHostEncrypted(target, quint16(port));
+            socket->connectToHostEncrypted(peer.toString(), port);
             return;
         }
         respond(s, 400);

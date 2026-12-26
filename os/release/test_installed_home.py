@@ -32,9 +32,12 @@ class InstalledHome(unittest.TestCase):
                     raise RuntimeError("first-desktop")
                 if phase == "family":
                     self.assertNotRegex("Visit family\nPair TVs or call someone on your network.", pattern)
-                    self.assertRegex("Visit family\nConnect TVs\nOn this network", pattern)
+                    self.assertRegex("Visit family\nCall directly\nConnect TVs", pattern)
+                if phase == "direct":
+                    self.assertNotRegex("Visit family\nCall directly\nConnect TVs", pattern)
+                    self.assertRegex("Call directly\nOpen TV calls", pattern)
                 if phase == "family-consent":
-                    self.assertNotRegex("Visit family\nConnect TVs\nOn this network", pattern)
+                    self.assertNotRegex("Visit family\nCall directly\nConnect TVs", pattern)
                     self.assertRegex("Connect TVs\nEnable and continue", pattern)
                 if serial and phase in ("installer", "selection", "partition", "install"):
                     raise AssertionError("ARM installer menu is on the serial console")
@@ -58,7 +61,7 @@ class InstalledHome(unittest.TestCase):
             disk_keys = [key for event in keys.call_args_list for key in event.args]
             start = disk_keys.index("down")
             self.assertEqual(disk_keys[start:], [
-                "down", "down", "down", "ret", "down", "ret", "esc", "esc",
+                "down", "down", "down", "ret", "down", "ret", "esc", "down", "down", "ret", "esc", "esc",
                 "f12", "esc", "f12", "esc",
             ])
 
@@ -165,7 +168,7 @@ class InstalledHome(unittest.TestCase):
     def test_first_run_requires_the_guide_and_family_consent_before_system_menu(self):
         with self.assertRaisesRegex(RuntimeError, "first-desktop"):
             self.exercise(welcome=False)
-        for screen in ("family", "family-consent"):
+        for screen in ("family", "direct", "family-consent"):
             with self.subTest(screen=screen), self.assertRaisesRegex(RuntimeError, screen):
                 self.exercise(screen)
 

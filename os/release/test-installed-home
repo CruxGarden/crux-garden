@@ -185,8 +185,10 @@ def check():
                 # service configuration, acceptance, camera or microphone.
                 wait_for_screen("first-desktop", process, r"Welcome to Crux Garden[\s\S]*Explore Home", 180)
                 press("down", "down", "down", "ret")
-                wait_for_screen("family", process, r"Connect TVs|For another home, pair", 45)
+                wait_for_screen("family", process, r"Call directly|Try a direct visit", 45)
                 press("down", "ret")
+                wait_for_screen("direct", process, r"Open TV calls|No service or relay", 45)
+                press("esc", "down", "down", "ret")
                 wait_for_screen("family-consent", process, r"Enable and continue|Calls are direct unless", 45)
                 press("esc", "esc")
                 time.sleep(2)

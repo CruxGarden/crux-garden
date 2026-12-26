@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|remote-group|remote-group-relay|no-route|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --direct or --direct-blocked or --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|remote-group|remote-group-relay|no-route|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -116,7 +116,7 @@ class TV:
             self.on_exit()
 
 
-def run(a, b):
+def run(a, b, direct=False, blocked=False):
     for tv in (a, b):
         tv.wait(lambda d: d.get('ticket'), 'single-use synthetic relay ticket before any remote input')
         if tv.state['captures'] or tv.review or tv.approvals:
@@ -127,15 +127,39 @@ def run(a, b):
     if b.state['captures'] or b.review or b.approvals:
         raise RuntimeError('Unexpected media request in owner setup')
     b.press('Back to calls')
-    a.press('Host a visit')
-    a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
-    b.press('Join a visit')
+    if direct:
+        for tv in (a, b):
+            tv.press('Direct visit')
+        a.press('Host directly')
+        a.wait(lambda d: re.fullmatch(r'6[0-9]{47}', d.get('code', '')), 'direct code')
+        b.press('Enter direct code')
+    else:
+        a.press('Host a visit')
+        a.wait(lambda d: re.fullmatch(r'[0-9]{7}', d.get('code', '')), 'join code')
+        b.press('Join a visit')
     code = a.state['code']
     for i, digit in enumerate(code):
         b.press(digit)
         # Wait until the keypad has processed this digit, including repeats.
         b.wait(lambda d: d.get('entered') == code[:i + 1], 'processing keypad input')
+    if direct:
+        # A transcription error must not dial any endpoint.
+        b.press('Delete')
+        b.press(str((int(code[-1]) + 1) % 10))
+        b.wait(lambda d: 'Check the code.' in d['text'] and 'Connect' not in d['buttons'],
+               'refused mistyped code')
+        b.press('Delete')
+        b.press(code[-1])
+        if blocked:
+            # Close the temporary listener before attempting the connection.
+            a.back()
     b.press('Connect')
+    if blocked:
+        b.wait(lambda d: 'No connection service or relay was used.' in d['text'], 'direct failure')
+        if b.state['captures'] or b.approvals or b.review or b.state['forwards'] or b.state['assisted']:
+            raise RuntimeError('Unexpected fallback or capture')
+        b.back()
+        return
     for tv in (a, b):
         tv.wait(lambda d: re.fullmatch(r'[0-9]{4} [0-9]{4}', d.get('numbers', '')), 'comparison')
     if a.state['numbers'] != b.state['numbers']:
@@ -155,6 +179,8 @@ def run(a, b):
     for tv in (a, b):
         tv.wait(lambda d: 'Video call connected' in d['text'] and d['live'] == 2 and d['video'],
                 'two-way video')
+    if direct and any(tv.state['forwards'] or tv.state['assisted'] for tv in (a, b)):
+        raise RuntimeError('Unexpected service during direct visit')
     a.press('Mute')
     a.wait(lambda d: 'Muted' in d['text'], 'mute')
     b.press('End call')
@@ -833,6 +859,10 @@ if __name__ == '__main__':
     retry = ring and trio and sys.argv[1:2] == ['--retry']
     if retry:
         sys.argv.pop(1)
+    blocked = sys.argv[1:2] == ['--direct-blocked']
+    direct = not (group_test or contact) and (blocked or sys.argv[1:2] == ['--direct'])
+    if direct:
+        sys.argv.pop(1)
     binary, original = [Path(arg).resolve() for arg in sys.argv[1:]]
     if binary.name != 'check-tv-pair' or 'CRUX_OS_SESSION' in os.environ:
         sys.exit('Requires the synthetic pair driver outside the Home session')
@@ -879,5 +909,8 @@ if __name__ == '__main__':
         a = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
         a.wait(lambda d: bool(d.get('buttons')), 'first TV startup')
         b = cleanup.enter_context(contextlib.closing(TV(binary, assets)))
-        run(a, b)
+        run(a, b, direct=direct, blocked=blocked)
+        if blocked:
+            print('PASS: direct visit failed closed without signaling service, relay or capture')
+            sys.exit(0)
     print('PASS: two TV windows, code, comparison, decline, video, mute, audio, fresh approvals and Back')

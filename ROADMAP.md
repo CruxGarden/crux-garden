@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Peer-to-peer calls](#peer-to-peer-garden-connections).** A direct visit is first in the TV menu. Simulated one-time invitations worked without a service. Saved calls still use assistance. The AWS fallback remains off.
+
 **December 26 · [First TV visit](#home-mvp-completion-plan).** Visit family is on the TV welcome screen. Two and three simulated TVs reached calls from the guide. Check the new offline installation jobs for the consent screen. A live two-home trial is still outstanding.
 
 **December 26 · [MVP](#home-mvp-completion-plan).** Two installed TVs calling across real households remains the release test. Simulated calls passed on both architectures. Opted-in reminders now cover several days while desktop Home is closed. Actual desktop notification delivery still needs testing.
@@ -2136,6 +2138,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [One-time direct visits](apps/home-desktop/README.md#direct-visit-between-homes).** The first route must work without a mandatory directory, even for introductions. The routed address code needs compatible reachable networks. Simulated success and failure are covered. The next gate is a verified contact calling back after restart without broker access. Then test on two authorized installed TVs. Existing short-code service, ringing and TURN remain separate. A managed relay is a potential subscription benefit. Keep direct use and family-operated infrastructure independent of payment.
 
 **December 26 · [Start at Welcome](os/poc/visit/README.md#check-two-tvs).** Two packaged Home services reached their private relay call and direct callback from simulated TV remotes. The same guide also led to direct and relayed three-TV group trials. Public introductions remain disabled. A live internet call on installed hardware is unverified.
 

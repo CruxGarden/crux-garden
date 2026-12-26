@@ -196,12 +196,14 @@ jobs:
           fixture_ip route add default dev eth0
           fixture_ip route get 192.0.2.1 | grep -q 'dev eth0.*src 192\.168\.77\.2' || exit 1
           status=0
-          for scenario in no-route remote-relay remote-group remote-group-relay; do
+          for scenario in --direct --direct-blocked no-route remote-relay remote-group remote-group-relay; do
             echo "Checking $scenario"
+            args=(--contact "$scenario")
+            if [[ "$scenario" == --direct* ]]; then args=("$scenario"); fi
             docker run --rm --network "container:$holder" --cap-drop ALL --shm-size=512m \
               -e CG_TV_TEST_ISOLATED=1 -e CG_TV_RELAY_BIN=/tmp/family-relay -v "$RUNNER_TEMP/relay:/tmp/family-relay:ro" \
               --entrypoint python3 -v "$RUNNER_TEMP/visit-tv/tv-call:/assets:ro" \
-              visit-fixture -IB os/poc/visit/check_pair.py --contact "$scenario" /src/build/check-tv-pair /assets || status=1
+              visit-fixture -IB os/poc/visit/check_pair.py "${args[@]}" /src/build/check-tv-pair /assets || status=1
           done
           exit "$status"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

@@ -11,6 +11,7 @@ import { Plasma, lightingAt, surfaceStyle } from './Plasma';
 import './home.css';
 import './tv-call.css';
 
+type Direct = { invitation: string };
 type Place = { address: string; port: number };
 type FamilyProfile = Family & { paired: boolean };
 type FamilyOptions = Family & {
@@ -65,6 +66,8 @@ type Screen =
         | 'start'
         | 'group'
         | 'enter'
+        | 'direct'
+        | 'directEnter'
         | 'family'
         | 'setup'
         | 'ringing'
@@ -75,6 +78,7 @@ type Screen =
         | 'connected';
     }
   | { state: 'hosting'; place: Place }
+  | { state: 'directHost'; invitation: string }
   | { state: 'compare' | 'waiting'; message: string; verified: boolean }
   | { state: 'failed'; message: string };
 
@@ -118,10 +122,11 @@ const failure =
 // Each attempt belongs to this one helper process. Closing the helper
 // tears down both the LAN listener and the WebRTC session.
 function connect(
-  target: Place | Meeting | undefined,
+  target: Place | Meeting | Direct | undefined,
   show: (view: Screen) => void,
   status: (value: string) => void,
 ) {
+  const direct = target && 'invitation' in target ? target : undefined;
   const meeting = target && 'server' in target ? target : undefined;
   const controller = new AbortController();
   const { signal } = controller;
@@ -253,7 +258,9 @@ function connect(
                 ? 'The other TV didn’t join. If a direct connection fails, you can both choose another route.'
                 : meeting
                   ? 'Couldn’t meet. Check the server and start within 45 seconds of each other. Some networks block direct calls.'
-                  : failure,
+                  : direct
+                    ? 'The TVs couldn’t connect directly. Try hosting on the other TV. No connection service or relay was used.'
+                    : failure,
     });
   }
   async function answer() {
@@ -281,6 +288,16 @@ function connect(
           await peer.finish(result.code);
           ready(result);
           return;
+        }
+        if (direct) {
+          const { invitation } = await exchange(
+            { action: 'direct-host', code: event.value },
+            signal,
+          );
+          if (signal.aborted) return;
+          if (!validInvitation(invitation)) return fail();
+          show({ state: 'directHost', invitation });
+          return answer();
         }
         const target: Place = await exchange(
           { action: 'host', code: event.value },
@@ -355,13 +372,16 @@ function connect(
       meeting?.server.discovery,
       !!relay,
     );
-    if (!target || meeting?.host) return peer.start();
+    if (!target || meeting?.host || direct?.invitation === '')
+      return peer.start();
     const result = await exchange(
       meeting?.contact
         ? { action: 'contact-start' }
         : meeting
           ? { action: 'family-join', ...meeting.server }
-          : { action: 'join', ...target },
+          : direct
+            ? { action: 'direct-join', invitation: direct.invitation }
+            : { action: 'join', ...target },
       signal,
     );
     if (signal.aborted) return;
@@ -397,12 +417,33 @@ function group(code: string) {
   return [code.slice(0, 3), code.slice(3)].join(' ').trim();
 }
 
-function Keypad({ join }: { join: (place: Place) => void }) {
+function directDigits(value: string) {
+  return value.match(/.{1,6}/g)?.join(' ') ?? '';
+}
+
+function validInvitation(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^(4[0-9]{17}|6[0-9]{47})$/.test(value))
+    return false;
+  let check = 0;
+  for (const digit of value.slice(0, -2))
+    check = (check * 10 + Number(digit)) % 97;
+  return check === Number(value.slice(-2));
+}
+
+function Keypad({
+  join,
+  direct = false,
+}: {
+  join: (place: Place | Direct) => void;
+  direct?: boolean;
+}) {
   const [text, set] = useState('');
   const [address, save] = useState('');
   const [step, next] = useState<'code' | 'address' | 'port'>('code');
   const [local, setLocal] = useState('');
+  const length = direct ? (text.startsWith('6') ? 48 : 18) : 7;
   useLayoutEffect(() => {
+    if (direct) return;
     const controller = new AbortController();
     void exchange({ action: 'local' }, controller.signal)
       .then(({ address }) => {
@@ -412,7 +453,7 @@ function Keypad({ join }: { join: (place: Place) => void }) {
         if (!controller.signal.aborted) next('address');
       });
     return () => controller.abort();
-  }, []);
+  }, [direct]);
   const number = Number(text);
   const target =
     step === 'code'
@@ -423,8 +464,9 @@ function Keypad({ join }: { join: (place: Place) => void }) {
           port: 49152 + (number % ports),
         }
       : { address, port: number };
-  const enabled =
-    step === 'address'
+  const enabled = direct
+    ? validInvitation(text)
+    : step === 'address'
       ? privateAddress(text)
       : valid(target) && (step !== 'code' || text.length === 7);
   function reset(to: typeof step, value = '') {
@@ -441,7 +483,7 @@ function Keypad({ join }: { join: (place: Place) => void }) {
     } else if (
       step === 'address'
         ? text.split('.').at(-1)!.length < 3
-        : text.length < (step === 'port' ? 5 : 7)
+        : text.length < (step === 'port' ? 5 : length)
     )
       set(text + value);
   }
@@ -457,27 +499,33 @@ function Keypad({ join }: { join: (place: Place) => void }) {
     >
       <div>
         <h2>
-          {code
-            ? 'Enter the join code'
-            : step === 'port'
-              ? 'Enter the port'
-              : 'Enter the address'}
+          {direct
+            ? 'Enter direct code'
+            : code
+              ? 'Enter the join code'
+              : step === 'port'
+                ? 'Enter the port'
+                : 'Enter the address'}
         </h2>
         <p>
-          {code
-            ? 'On the other TV, choose Host a visit. Enter its seven digits here.'
-            : step === 'port'
-              ? 'Connecting to ' + address
-              : 'Open Network details on the hosting TV. Include the dots.'}
+          {direct
+            ? 'Only enter a code from someone you trust. It contains their network address.'
+            : code
+              ? 'On the other TV, choose Host a visit. Enter its seven digits here.'
+              : step === 'port'
+                ? 'Connecting to ' + address
+                : 'Open Network details on the hosting TV. Include the dots.'}
         </p>
         <output
           aria-label={code ? 'Join code' : step === 'port' ? 'Port' : 'Address'}
         >
-          {(code ? group(text) : text) || '—'}
+          {(direct ? directDigits(text) : code ? group(text) : text) || '—'}
         </output>
-        {code && text.length === 7 && local && !enabled && (
-          <p role="alert">Check the code.</p>
-        )}
+        {code &&
+          (direct
+            ? text.length === length || (text && !/^[46]/.test(text))
+            : text.length === 7 && local) &&
+          !enabled && <p role="alert">Check the code.</p>}
       </div>
       <div className="tv-pad">
         {pad.map((digit, i) => {
@@ -493,6 +541,7 @@ function Keypad({ join }: { join: (place: Place) => void }) {
           disabled={!enabled}
           onClick={() => {
             if (!enabled) return;
+            if (direct) return join({ invitation: text });
             if (step !== 'address') return join(target);
             save(text);
             reset('port');
@@ -500,7 +549,7 @@ function Keypad({ join }: { join: (place: Place) => void }) {
         >
           {step === 'address' ? 'Next' : 'Connect'}
         </button>
-        {code ? (
+        {direct ? null : code ? (
           <button onClick={() => reset('address')}>Use address instead</button>
         ) : step === 'port' ? (
           <button onClick={() => reset('address', address)}>
@@ -853,7 +902,7 @@ function TVCall() {
         },
       });
   }
-  function start(target?: Place | Meeting) {
+  function start(target?: Place | Meeting | Direct) {
     if (session.current) return;
     show({
       state:
@@ -930,7 +979,7 @@ function TVCall() {
             <h2>Call from TV</h2>
             <p>
               On the same network, host a visit on one TV and join from the
-              other.
+              other. For another home, try Direct visit.
             </p>
             <p>
               {groupProfile
@@ -946,6 +995,9 @@ function TVCall() {
               </button>
               <button onClick={() => show({ state: 'enter' })}>
                 Join a visit
+              </button>
+              <button onClick={() => show({ state: 'direct' })}>
+                Direct visit
               </button>
               <button
                 onClick={() =>
@@ -1020,6 +1072,44 @@ function TVCall() {
           </>
         )}
         {view.state === 'enter' && <Keypad join={start} />}
+        {view.state === 'direct' && (
+          <>
+            <h2>Visit another home directly</h2>
+            <p>
+              Host for five minutes or enter the other TV’s code. The code
+              shares the host’s network address. Share it privately.
+            </p>
+            <p>
+              No service, saved contact or relay. Both networks must allow the
+              connection.
+            </p>
+            <div className="visit-choices">
+              <button onClick={() => start({ invitation: '' })}>
+                Host directly
+              </button>
+              <button onClick={() => show({ state: 'directEnter' })}>
+                Enter direct code
+              </button>
+              <button onClick={() => show({ state: 'start' })}>
+                Back to calls
+              </button>
+            </div>
+          </>
+        )}
+        {view.state === 'directEnter' && <Keypad direct join={start} />}
+        {view.state === 'directHost' && (
+          <>
+            <h2>Direct visit</h2>
+            <p>
+              On the other TV choose Enter direct code. Share these digits
+              privately within five minutes.
+            </p>
+            <output className="visit-number" aria-label="Direct code">
+              {directDigits(view.invitation)}
+            </output>
+            <p>Compare the next numbers together before calling.</p>
+          </>
+        )}
         {view.state === 'hosting' && (
           <>
             <h2>Waiting for the other TV</h2>
@@ -1116,6 +1206,7 @@ function TVCall() {
           data-default={
             view.state !== 'start' &&
             view.state !== 'enter' &&
+            view.state !== 'directEnter' &&
             view.state !== 'loading'
               ? true
               : undefined

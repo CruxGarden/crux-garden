@@ -262,7 +262,7 @@ C.Popup {
             const back=["Back","Back"]
             const cancel=["Cancel","Cancel"]
             const check=["Check","Check connection"]
-            const local=["Local","On this network"]
+            const local=["Local","Call directly"]
             const pairing=[["Create","Create invitation"],["Enter","Enter code"]]
             const pair=["Pair",enabled ? "Pair a TV" : "Connect TVs"]
             const current=who(contact)
@@ -270,11 +270,11 @@ C.Popup {
             case "home": {
                 const list=contacts.map((person,i)=>["Saved"+i,
                     who(person)+(person.group ? " (3 TVs)" : "")+(person.silenced ? " (silenced)" : ""),person.avatar,person.id])
-                list.push(pair)
+                list.push(local,pair)
                 if (enabled) list.push(["Trio","Meet on three TVs"],["Settings","Call settings"])
-                list.push(local,["Advanced","Advanced"],["Close","Close"])
+                list.push(["Advanced","Advanced"],["Close","Close"])
                 return card("Visit family",!enabled ?
-                    "For another home, pair the TVs using your remotes. For two TVs on the same Wi-Fi or Ethernet, choose On this network." :
+                    "Try a direct visit first. If the networks block it, Connect TVs offers an optional introduction service." :
                     data.online===false ? "Offline. Check the connection before calling." :
                     !available ? "Incoming calls are off." :
                     contacts.length && contacts.every(person=>person.silenced) ? "All saved TVs are silenced. Choose a TV to allow calls." :
@@ -282,11 +282,11 @@ C.Popup {
             }
             case "local":
                 if (panel.calling) return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
-                return card("On this network",localNotice ||
-                    "On one TV, choose Host a visit. On the other, choose Join a visit and enter the seven digits. No pairing service needed. Mic and camera start off.",
+                return card("Call directly",localNotice ||
+                    "For another home, choose Direct visit on both TVs. On the same network, host a visit and join with seven digits. No service or relay needed.",
                     [["OpenLocal","Open TV calls"],pair,back])
             case "enable":return card("Connect TVs",
-                "connect.crux.garden introduces your TVs and sees connection details. "+
+                "Optional service. connect.crux.garden helps saved TVs ring and sees connection details. "+
                 (data.available===false ? "Incoming calls are off. " : "Saved TVs can ring while Home runs. You choose whether to answer. ")+
                 (data.relay ? "Your saved relay setting allows connect.crux.garden to forward encrypted calls." :
                               "Calls are direct unless you allow a relay."),

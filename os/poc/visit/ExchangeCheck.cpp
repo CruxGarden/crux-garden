@@ -403,6 +403,26 @@ int main(int argc, char **argv) {
         fflush(stdout);
         return app.exec();
     }
+    for (auto raw : {"0.0.0.0", "127.0.0.1", "169.254.169.254", "100.64.0.2", "10.2.1.1",
+                     "192.168.1.2", "198.18.1.1", "224.0.0.2", "255.255.255.255", "::1", "fc00::5",
+                     "fe80::1", "::ffff:127.0.0.1", "2001:db8::1", "ff02::1", "2002::1"}) {
+        quint16 port;
+        CHECK(TvDirect::decode(TvDirect::encode(QHostAddress(raw), 50000), port).isNull());
+    }
+    for (auto raw : {"11.12.13.14", "2600:1234:1111::abcd", "2fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"}) {
+        // Pure codec tests only, no network requests.
+        quint16 port;
+        const QHostAddress ip(raw);
+        auto digits = TvDirect::encode(ip, 65535);
+        CHECK(TvDirect::decode(digits, port) == ip && port == 65535);
+        CHECK(TvDirect::decode(TvDirect::encode(ip, 49151), port).isNull());
+        CHECK(TvDirect::decode(digits + "0", port).isNull());
+        for (qsizetype i = 0; i < digits.size(); ++i) {
+            auto wrong = digits;
+            wrong[i] = wrong[i] == '0' ? '1' : '0';
+            CHECK(TvDirect::decode(wrong, port).isNull());
+        }
+    }
     checkContact();
     checkTrioSlot();
     QJsonObject config{{"origin", "https://family.example:8443"}, {"token", QString(64, 'a')}};

@@ -80,9 +80,11 @@ Include the PC model, CPU, GPU, RAM, disk size, firmware and Secure Boot state, 
 
 On a new TV, start at **Explore Home** in the welcome guide. Press **Down** three times and **OK** on **Visit family**. Opening the menu keeps the microphone and camera off. Press **Back** to leave. You can return through **Apps → Visit family**.
 
-For two TVs on the same network, open **Apps → Visit family → On this network → Open TV calls**. Choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits, then compare the eight digits on both screens before confirming. [Local calls](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network) need no server setup.
+For two TVs on the same network, open **Apps → Visit family → Call directly → Open TV calls**. Choose **Host a visit** on one TV and **Join a visit** on the other. Enter the seven digits, then compare the eight digits on both screens before confirming. [Local calls](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network) need no server setup.
 
-For calls between homes on a supported preview build, use **Connect TVs** if your operator has enabled [TV introductions](../../../os/poc/visit/README.md#tv-introductions) for each network. [Pair two TVs](../../../apps/home-desktop/README.md#pair-with-the-remote) or [meet on three TVs](../../../apps/home-desktop/README.md#meet-on-three-tvs) using the remotes. If you see the local call window, choose **Set up another home → Return Home**, then **Connect TVs** or **Pair a TV**. Compare the digits privately. A relay needs separate approval.
+For another home, try [Direct visit](../../../apps/home-desktop/README.md#direct-visit-between-homes) from the same call window. Both networks need a reachable route. Keep the longer code private because it includes your network address. You need a new code each visit.
+
+If direct visits are blocked or you want saved contacts, you can choose **Connect TVs** if your operator has enabled [TV introductions](../../../os/poc/visit/README.md#tv-introductions) for each network. [Pair two TVs](../../../apps/home-desktop/README.md#pair-with-the-remote) or [meet on three TVs](../../../apps/home-desktop/README.md#meet-on-three-tvs) using the remotes. If you see the local call window, choose **Set up another home → Return Home**, then **Connect TVs** or **Pair a TV**. Compare the digits privately. A relay needs separate approval.
 
 If the TV sleeps before a call opens, return to **Visit family** and choose the saved person or group to call again. Each household still decides whether to answer and when to enable its microphone or camera.
 

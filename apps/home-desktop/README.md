@@ -23,7 +23,7 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Explore Home** leaves you in the workspace. The globe opens Atlas.
 - **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
 - **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
-- **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **On this network** for a local visit or [Connect TVs](#pair-with-the-remote) for another home on an approved network.
+- **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **Call directly** for [a one-time visit](#direct-visit-between-homes). [Connect TVs](#pair-with-the-remote) is a separate, optional service for saved contacts on approved networks.
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 
@@ -59,13 +59,24 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 If a saved TV calls during your visit, finish the current call first. When you return, Home shows a missed call without naming the caller. If the other TV is still ringing, choose **Answer** or **Decline**. Home never calls back automatically.
 
-On both TVs, choose **Apps → Visit family → On this network → Open TV calls**. This works even with saved TV connections turned off. You can also choose **On this network** after checking the connection. You don't need an introduction service, setup files or a phone.
+On both TVs, choose **Apps → Visit family → Call directly → Open TV calls**. This works even with saved TV connections turned off. You can also choose **Call directly** after checking the connection. You don't need an introduction service, setup files or a phone.
 
 1. Choose **Host a visit** on one TV. On the other choose **Join a visit** and enter the seven digits within five minutes.
 2. Compare the next eight digits on both TVs. If they match, confirm on each screen. If they differ, cancel.
 3. Choose audio or video. Each person approves their own microphone and camera. Use **End call** to return.
 
-If the short code doesn't work across your network, try **Network details** and **Use address instead**. For TVs in different homes, choose **Set up another home → Return Home** in the call window. Choose **Connect TVs** or **Pair a TV** on the menu that reappears. You can review the choices and go back without connecting.
+If the short code doesn't work across your network, try **Network details** and **Use address instead**. For TVs in different homes, try a direct visit.
+
+#### Direct visit between homes
+
+1. On both TVs, choose **Visit family → Call directly → Open TV calls → Direct visit**.
+2. Choose **Host directly** on one TV. Privately read the code to the other person. It contains your network address. It expires within five minutes.
+3. On the second TV, choose **Enter direct code**, enter the digits and choose **Connect**. Only use a code from someone you trust.
+4. Compare the new eight digits together. If they differ, exit. If they match, confirm on both screens, then choose whether to call, answer and share audio or video.
+
+This one-time visit uses neither a directory nor a relay. Both TVs need compatible public addresses and a working route between them. Many home networks block this. Try hosting from the other TV. No automatic switch to a service occurs. To try the optional assisted route, return Home and review **Connect TVs** together. That service must already be available.
+
+The direct code is 18 digits for IPv4 or 48 for IPv6. It is a technical preview. Returning after leaving requires another invitation. Saved contacts still use the service below.
 
 #### Pair with the remote
 

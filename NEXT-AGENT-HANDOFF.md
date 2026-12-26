@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct TV visits](#home).** Call directly is first. The one-time path passed offscreen with no broker. An unavailable host stopped without contacting a service. Recalling a saved contact still depends on the broker. AWS standby is isolated and idle. Check this commit’s x86 installer and TV jobs. No real home networks tested.
+
 **December 26 · [Welcome to a family call](#home).** New TV users can press Down three times and OK to reach Visit family. The two-TV simulation passed a refused relay, an approved audio and video call, hang-up, restart and direct callback. Direct and relayed three-TV tests also passed. Check the new branch push for the installed welcome and consent screens. The [earlier run](https://github.com/CruxGarden/crux-garden/actions/runs/51988096582) checks disk boots alone. Neither run proves internet calls between installed TVs.
 
 **December 26 · [Two TVs remain the release test](#home).** Check [ARM and x86 installation](https://github.com/CruxGarden/crux-garden/actions/runs/51988096582) before starting another installer run. Both architectures passed simulated family calls. A real two-household trial still needs Daniel’s approval. While that is pending, Home now hands off recurring reminders for multiple days on a normal quit. No real notifications were sent.
@@ -2200,6 +2202,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [Direct first](docs/adr/0114-garden-visits.md#decision).** Daniel approved private AWS infrastructure as fallback only. A single [standby stack](os/poc/visit/aws-fallback.yaml) exists in US East (N. Virginia). Read back the isolated subnet, local routes only, closed security group, encrypted launch settings, zero instances and zero interfaces. No endpoint, DNS change or household admission. Do not duplicate it. Keep the direct trial independent of this stack.
+
+The [previous x86 installer](https://github.com/CruxGarden/crux-garden/actions/runs/51995991990) predates the new menu. For this change, root verify, desktop home-visits Parity, 189 Basic VisitLink cases, 11 browser call tests, 8 installer harness tests, 2 Fedora checks and native exchange checks passed. Compiled the non-fixture exchange header. [Offscreen trials](os/poc/visit/check_pair.py) with synthetic media and muted audio passed LAN, --direct, --direct-blocked and packaged --contact remote-relay including refusal, restart and callback. The direct fixture maps a synthetic destination to loopback. The assisted callback used a broker with direct media.
+
+Next run the production address selection and candidate handling across isolated routed interfaces, without any operator. Work on saved peer identity, local route expiry, ringing and a restart callback with the service unreachable. Shorten the 18 or 48 digit entry if possible. Existing service-backed contacts stay separate. No claim of NAT traversal or installed internet success. Keep household addresses out of all evidence.
 
 **December 26 · Start at the TV.** [Welcome](apps/home-desktop/garden-view/QuickStart.qml) opens the same menu as Apps when the linked TV session is available. [Remote checks](os/poc/visit/RemoteCheck.cpp) require focus on the welcome screen and three Down presses followed by Select. They reject automatic requests and helper launches. On this Mac the two bundled owners completed the [muted call trial](os/poc/visit/README.md#check-two-tvs) twice after the build. Three synthetic TV menus also saved a group, restarted, declined, redialed, approved media and returned on each route. Use native arm64 and OpenSSL 3 with the universal Qt 6.9.3 WebEngine SDK. The default OpenSSL 4 headers failed to compile the test. One premature trial during the rebuild timed out before the blocked call check. Do not launch until both helpers finish linking.
 

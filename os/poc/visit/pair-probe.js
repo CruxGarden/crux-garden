@@ -5,11 +5,13 @@
   let ticket = false;
   let groupRings = 0;
   let forwards = 0;
+  let assisted = false;
   let offers = 0;
   let receipts = 0;
   window.fetch = async (url, options) => {
     if (url !== '/exchange') throw Error('Unexpected request');
     const request = JSON.parse(options.body);
+    if (/^(family|group|contact)-/.test(request.action)) assisted = true;
     if (request.action === 'group-ring') groupRings++;
     if (request.action === 'contact-relay') forwards++;
     if (request.action === 'join') {
@@ -42,6 +44,7 @@
   window.RTCPeerConnection = class extends Peer {
     constructor(options) {
       super(options);
+      if (this.getConfiguration().iceServers?.length) assisted = true;
       peers.push(this);
       this.addEventListener('icecandidate', ({candidate}) => {
         if (candidate?.candidate) gathered++;
@@ -132,7 +135,7 @@
       buttons: [...document.querySelectorAll('button:enabled')].map(b => b.innerText),
       text: document.body.innerText,
       focus: document.activeElement?.innerText?.slice(0, 32),
-      code: document.querySelector('output.visit-number')?.innerText.replace(' ', ''),
+      code: document.querySelector('output.visit-number')?.innerText.replace(/\D/g, ''),
       numbers: document.querySelector('strong.visit-number')?.innerText,
       live: tracks.filter(t => t.readyState === 'live').length,
       speakingTo: peers.filter(pc => pc.getSenders().some(({track}) =>
@@ -140,7 +143,7 @@
       relayOnly: peers.length === 2 && peers.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay'),
       captures,
       groupRings,
-      forwards,
+      forwards, assisted,
       offers,
       receipts,
       peerCount: peers.length,

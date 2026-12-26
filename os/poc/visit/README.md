@@ -2,7 +2,19 @@
 
 ## Installed device
 
-For [two TVs on the same network](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network), choose **Visit family → On this network → Open TV calls**. The Host and Join path needs no operator or setup files. Leave introductions disabled for this test.
+For [two TVs on the same network](../../../apps/home-desktop/README.md#two-tvs-on-the-same-network), choose **Visit family → Call directly → Open TV calls**. The Host and Join path needs no operator or setup files. Leave introductions disabled for this test.
+
+### Direct visit
+
+For a [one-time visit between homes](../../../apps/home-desktop/README.md#direct-visit-between-homes), keep the operator service off. The host needs a reachable public address on Ethernet or Wi-Fi. The helper prefers native IPv6. The guest needs an address of the same family. Only the host listens for a single TLS exchange on a random high TCP port for up to five minutes. Media still needs a direct UDP path. Home makes no router or firewall changes. Leave the Home API private.
+
+The numeric code contains a public address, port and error check. Do not log or publish it. It is neither a secret nor proof of identity. Compare the independent verification number. The connection ends when the helper closes. The offscreen tests below use a synthetic address mapped to loopback and cannot prove residential reachability.
+
+### Optional AWS standby
+
+The [standby template](aws-fallback.yaml) prepares an isolated network, subnet, closed security group and launch template only. There is no instance, gateway, public IP, household allowlist, identity role, DNS record, certificate or traffic. The template alone cannot serve calls. Do not deploy a duplicate or start a server to run a direct test.
+
+Activation needs a separately reviewed change for a bounded private trial with the approved households, budget and end time. Confirm access restrictions, HTTPS and consent before use. Plan cleanup and verify no remaining compute, disks or public addresses. Keep the service optional. Never substitute the service when a direct visit fails.
 
 ### TV introductions
 
@@ -258,6 +270,8 @@ export CG_TV_VISIT="$work/assets" CG_TV_RELAY_BIN="$work/relay"
 export CG_TV_CALL_EXCHANGE=/tmp/visit-build/check-exchange
 node --test --test-concurrency=1 tools/home-runtime/peer-tv-call.test.cjs tools/home-runtime/peer-tv-group.test.cjs os/poc/visit/ExchangeMeeting.test.cjs
 python3 -IB os/poc/visit/check_pair.py /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --direct /tmp/visit-build/check-tv-pair "$work/assets"
+python3 -IB os/poc/visit/check_pair.py --direct-blocked /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --contact saved /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --contact saved-relay /tmp/visit-build/check-tv-pair "$work/assets"
 python3 -IB os/poc/visit/check_pair.py --contact temporary /tmp/visit-build/check-tv-pair "$work/assets"
