@@ -2,7 +2,29 @@ import Foundation
 
 // Compile with trial/AgendaMonth.swift. No simulator or paired owner needed.
 @main struct AgendaMonthCheck {
+  static func checkRetry() {
+    let timer: [String: Any] = ["op": "timer", "seconds": 3601, "nonce": "1234567890123-45"]
+    let schedule: [String: Any] = ["op": "add", "title": "Tea", "at": 1234567890123,
+                                   "kind": "reminder", "creationId": "1234567890123-46"]
+    for packet in [timer, schedule] {
+      let retry = CalendarRetry(packet)!
+      precondition(retry.timerSeconds == packet["seconds"] as? Int)
+      precondition(retry.request(current: retry, authorized: false) == nil)
+      precondition(retry.request(current: nil, authorized: true) == nil)
+      precondition(retry.request(current: CalendarRetry(packet), authorized: true) == nil)
+      let original = retry.request(current: retry, authorized: true)!
+      precondition(NSDictionary(dictionary: original).isEqual(to: packet))
+    }
+    for op in ["reviewTimer", "snooze", "cancel", "list", "edit"] {
+      precondition(CalendarRetry(timer.merging(["op": op]) { _, new in new }) == nil)
+    }
+    precondition(CalendarRetry(["op": "timer", "seconds": 1]) == nil)
+    precondition(CalendarRetry(["op": "timer", "seconds": 86401, "nonce": "123-1"]) == nil)
+    precondition(CalendarRetry(["op": "add", "title": "Tea"]) == nil)
+  }
+
   static func main() {
+    checkRetry()
     var calendar = Calendar(identifier: .gregorian)
     calendar.locale = Locale(identifier: "en_US")
     calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!

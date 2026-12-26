@@ -1,5 +1,34 @@
 import Foundation
 
+// Keep the exact confirmed creation until the user retries or leaves.
+// A new confirmation with the same duration must have its own identity.
+final class CalendarRetry {
+  private let packet: [String: Any]
+  let timerSeconds: Int?
+  let title: String
+
+  init?(_ packet: [String: Any]) {
+    switch packet["op"] as? String {
+    case "timer":
+      guard let nonce = packet["nonce"] as? String, !nonce.isEmpty,
+        let seconds = packet["seconds"] as? Int, (1...86_400).contains(seconds) else { return nil }
+      timerSeconds = seconds
+      title = ""
+    case "add":
+      guard let id = packet["creationId"] as? String, !id.isEmpty,
+        let title = packet["title"] as? String, !title.isEmpty else { return nil }
+      timerSeconds = nil
+      self.title = title
+    default: return nil
+    }
+    self.packet = packet
+  }
+
+  func request(current: CalendarRetry?, authorized: Bool) -> [String: Any]? {
+    authorized && current === self ? packet : nil
+  }
+}
+
 struct HomeAgenda: Decodable {
   struct Item: Decodable, Identifiable, Equatable {
     let id, title, kind, condition, missed: String

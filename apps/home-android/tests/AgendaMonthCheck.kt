@@ -5,6 +5,26 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
+private fun checkRetry() {
+    val timer = mapOf<String, Any>("op" to "timer", "seconds" to 3601, "nonce" to "1234567890123-45")
+    val schedule = mapOf<String, Any>("op" to "add", "title" to "Tea", "at" to 1234567890123,
+        "kind" to "reminder", "creationId" to "1234567890123-46")
+    fun capture(packet: Map<String, Any>) = CalendarRetry.capture(packet, packet::get)
+    for (packet in listOf(timer, schedule)) {
+        val retry = checkNotNull(capture(packet))
+        check(retry.timerSeconds == packet["seconds"])
+        check(retry.request(retry, authorized = false) == null)
+        check(retry.request(null, authorized = true) == null)
+        check(retry.request(capture(packet), authorized = true) == null)
+        check(retry.request(retry, authorized = true) === packet)
+    }
+    for (op in listOf("reviewTimer", "snooze", "cancel", "list", "edit"))
+        check(capture(timer + ("op" to op)) == null)
+    check(capture(timer - "nonce") == null)
+    check(capture(timer + ("seconds" to 86401)) == null)
+    check(capture(schedule - "creationId") == null)
+}
+
 private fun checkRejectedChange(now: Long) {
     // A task and timer fall due together. Home can reject Complete
     // because the task is now due. Both still need a fresh list.
@@ -26,6 +46,7 @@ private fun checkRejectedChange(now: Long) {
 
 // Compile with trial/AgendaMonth.kt. No emulator or paired owner needed.
 fun main() {
+    checkRetry()
     val zone = ZoneId.of("America/Los_Angeles")
     fun grid(month: Int, day: Int, locale: Locale = Locale.US) =
         AgendaMonth(LocalDate.of(2024, month, day), zone, locale)

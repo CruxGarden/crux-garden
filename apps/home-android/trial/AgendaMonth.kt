@@ -12,6 +12,33 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
 
+// Hold the original creation packet, including the nonce of a confirmed
+// timer. A second attempt with the same duration is a different review.
+internal class CalendarRetry<Packet : Any> private constructor(
+    private val packet: Packet, val timerSeconds: Int?, val title: String
+) {
+    fun request(current: CalendarRetry<Packet>?, authorized: Boolean): Packet? =
+        packet.takeIf { authorized && current === this }
+
+    companion object {
+        fun <T : Any> capture(packet: T, field: (String) -> Any?): CalendarRetry<T>? {
+            return when (field("op")) {
+                "timer" -> {
+                    val seconds = field("seconds") as? Int ?: return null
+                    if (seconds !in 1..86400 || (field("nonce") as? String).isNullOrEmpty()) return null
+                    CalendarRetry(packet, seconds, "")
+                }
+                "add" -> {
+                    val title = field("title") as? String ?: return null
+                    if (title.isEmpty() || (field("creationId") as? String).isNullOrEmpty()) return null
+                    CalendarRetry(packet, null, title)
+                }
+                else -> null
+            }
+        }
+    }
+}
+
 internal data class AgendaDelivery(val title: String, val occurrence: Long, val at: Long)
 
 // A snooze keeps its original occurrence, even if the delivery crosses

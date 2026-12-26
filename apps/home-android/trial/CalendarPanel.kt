@@ -82,9 +82,9 @@ internal class CalendarPanel(
     }
     private val timerFace = Typeface.create(Typeface.DEFAULT, 500, false)
     private var agenda: JSONObject? = null
-    // Keep the exact add packet only for this visit. Require a fresh,
+    // Keep the exact add or timer packet only for this visit. Require a fresh,
     // authorized snapshot before offering a manual retry.
-    private var unconfirmed: JSONObject? = null
+    private var unconfirmed: CalendarRetry<JSONObject>? = null
     private val recovery = LinearLayout(host).apply { orientation = VERTICAL; visibility = GONE }
     private val inHistory get() = timeline == Timeline.HISTORY
     private var writing = false
@@ -137,19 +137,27 @@ internal class CalendarPanel(
     private fun showRecovery() {
         recovery.removeAllViews()
         recovery.visibility = GONE
-        val packet = unconfirmed ?: return
+        val retry = unconfirmed ?: return
         if (agenda == null || writing) return
-        recovery.addView(label("Check Calendar for “" + packet.getString("title") + "” before retrying.").apply {
-            maxLines = 3
-            ellipsize = android.text.TextUtils.TruncateAt.END
+        val seconds = retry.timerSeconds
+        val message = if (seconds != null)
+            "Check Calendar for a timer of ${timerDuration(seconds)}. If it wasn’t saved, retrying starts it now."
+        else "Check Calendar for “${retry.title}” before retrying."
+        recovery.addView(label(message).apply {
+            if (seconds == null) {
+                maxLines = 3
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
         })
         recovery.addView(LinearLayout(host).apply {
-            addView(control("Retry save") {
-                if (agenda != null && unconfirmed === packet) request(packet)
+            addView(control(if (seconds == null) "Retry save" else "Retry timer") {
+                retry.request(unconfirmed, active && agenda != null && !writing)?.let { request(it) }
             }, weight())
             addView(control("Clear retry") {
-                unconfirmed = null
-                showRecovery()
+                if (unconfirmed === retry) {
+                    unconfirmed = null
+                    showRecovery()
+                }
             }, weight())
         }, full, wrap)
         recovery.visibility = VISIBLE
@@ -332,7 +340,7 @@ internal class CalendarPanel(
                         val status = (error as? HomeLink.Failure)?.status
                         val retry = when {
                             status != null && status in 400..499 -> null
-                            op == "add" && input.has("creationId") -> input
+                            mutation -> CalendarRetry.capture(input, input::opt)
                             else -> unconfirmed
                         }
                         // A task or reminder becoming due can invalidate the

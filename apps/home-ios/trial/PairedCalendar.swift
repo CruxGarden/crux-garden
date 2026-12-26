@@ -100,9 +100,9 @@ struct PairedCalendar: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var agenda: HomeAgenda?
-  // An add may have committed before the reply was lost. Keep its exact
-  // receipt only for this visit. Never resend on Refresh.
-  @State private var unconfirmed: [String: Any]?
+  // A new schedule or timer may have committed before the reply was lost.
+  // Refresh only reads Calendar. The person decides whether to retry.
+  @State private var unconfirmed: CalendarRetry?
   @State private var draft = ScheduleDraft()
   private enum Screen { case agenda, schedule, timer, gyro }
   @State private var screen = Screen.agenda
@@ -250,8 +250,7 @@ struct PairedCalendar: View {
           rejectedWrite = write
           notice = String(issue.error.prefix(200))
         } else {
-          let creation = packet["op"] as? String == "add" && packet["creationId"] is String
-          let retry = creation ? packet : unconfirmed
+          let retry = write ? CalendarRetry(packet) : unconfirmed
           clear()
           unconfirmed = retry
           notice = write
@@ -277,15 +276,20 @@ struct PairedCalendar: View {
   }
 
   @ViewBuilder private var recovery: some View {
-    if let packet = unconfirmed, let title = packet["title"] as? String {
-      Text("Check Calendar for “" + title + "” before retrying.")
+    if let retry = unconfirmed {
+      if let seconds = retry.timerSeconds {
+        Text("Check Calendar for a timer of " + TimerReview(seconds: seconds).duration +
+          ". If it wasn’t saved, retrying starts it now.")
+      } else {
+        Text("Check Calendar for “" + retry.title + "” before retrying.")
+      }
       HStack {
-        Button("Retry save") {
-          guard agenda != nil, let current = unconfirmed,
-            current["creationId"] as? String == packet["creationId"] as? String else { return }
-          send(current)
+        Button(retry.timerSeconds == nil ? "Retry save" : "Retry timer") {
+          guard let packet = retry.request(current: unconfirmed,
+            authorized: agenda != nil && phase == .active && screen == .agenda) else { return }
+          send(packet)
         }
-        Button("Clear retry") { unconfirmed = nil }
+        Button("Clear retry") { if unconfirmed === retry { unconfirmed = nil } }
       }.buttonStyle(PlasmaButton(style: style))
     }
   }
