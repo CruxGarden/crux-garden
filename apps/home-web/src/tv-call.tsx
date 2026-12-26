@@ -729,7 +729,7 @@ function TVCall() {
           options.temporary !== undefined &&
           (options.temporary !== true ||
             groupOnly !== true ||
-            relay !== undefined)
+            (relay !== undefined && discovery !== undefined))
         )
           return unavailable();
         // A deliberate group launch skips private shortcuts. It never

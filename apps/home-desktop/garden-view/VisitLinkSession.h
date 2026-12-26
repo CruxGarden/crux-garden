@@ -90,16 +90,17 @@ public:
     Q_INVOKABLE void gardenAction(const QVariantMap &request) {
         const auto op=request.value("action").toString();
         static const QStringList allowed={"enable","disable","check","availability","relay","rename","silence","forget",
-            "create-trio","join-trio","approve-trio","create","join","confirm","cancel","call","answer","decline"};
+            "create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio","create","join","confirm","cancel","call","answer","decline"};
         if (!allowed.contains(op) || !postGardens || !canCallFromTV()) return;
         const bool host=op=="call";
-        const bool trio=op=="approve-trio";
+        const bool viaRelay=op=="approve-relay-trio";
+        const bool trio=viaRelay || op=="approve-trio";
         if (host || op=="answer" || trio) {
             if (setup.active() || listening() || invited() || !expectedCall.isEmpty()) return;
             const auto target=request.value("id").toString();
             if (target.isEmpty()) return;
             if (trio) {
-                if (gardenView.value("state")!="trioVerify" || gardenView.value("contactId")!=target ||
+                if (gardenView.value("state")!=(viaRelay ? "relayVerify" : "trioVerify") || gardenView.value("contactId")!=target ||
                     gardenView.value("safety")!=request.value("safety")) return;
             } else if (host) {
                 if (gardenView.value("state")!="idle") return;
@@ -112,6 +113,7 @@ public:
             expectedCall=target;
             contactHost=host;
             temporaryGroup=trio;
+            temporaryRelay=viaRelay;
         }
         if (op=="cancel" || op=="disable" || op=="decline") expectedCall.clear();
         if (!postGardens(QJsonObject::fromVariantMap(request))) expectedCall.clear();
@@ -151,11 +153,11 @@ public:
         if (canCallFromTV() && !setup.active() && !listening() && !invited() &&
             gardenView.value("state")=="active" && !target.isEmpty() && gardenView.value("contactId")==target &&
             (temporaryGroup ? (launch.value("trio").toBool() && !launch.contains("host") &&
-                               profile.contains("groupKeys") && !profile.contains("pass")) :
+                               profile.contains("groupKeys") && profile.contains("pass")==temporaryRelay) :
                               (!launch.contains("trio") && !profile.contains("groupKeys") &&
                                launch.value("host").isBool() && launch.value("host").toBool()==contactHost)) &&
             gardenView.value("enabled").toBool() && !profile.isEmpty() &&
-            (!profile.contains("pass") || gardenView.value("relay").toBool())) {
+            (temporaryGroup || !profile.contains("pass") || gardenView.value("relay").toBool())) {
             contactInput=QJsonDocument(profile).toJson(QJsonDocument::Compact)+'\n';
             if (contactInput.size()<=4096) {
                 audience.stop();
@@ -218,7 +220,7 @@ private:
     QVariantMap gardenView;
     QString expectedCall;
     QByteArray contactInput;
-    bool contactActive=false,contactHost=false,temporaryGroup=false;
+    bool contactActive=false,contactHost=false,temporaryGroup=false,temporaryRelay=false;
     TvCall::Window call{[this]{ return canCallFromTV() && !setup.active(); },[this](bool ok) {
         if (std::exchange(contactActive,false) && postGardens)
             postGardens({{"action","finished"},{"ok",ok}});

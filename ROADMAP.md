@@ -2,7 +2,9 @@
 
 ## TL;DR
 
-**December 25 · [Three TVs with remotes](apps/home-desktop/README.md#meet-on-three-tvs).** A one-time group can start from a shared code and three separate confirmations. Tested on simulated TVs with a private local operator. A group microphone can reconnect muted. Fixed game Resume during window loss and stale macOS alerts after a clock correction. Repeat groups with ringing or relay access still need advance setup. No public service or hardware test.
+**December 25 · [Optional relay from the remote](apps/home-desktop/README.md#meet-on-three-tvs).** If a direct group visit fails, three households can explicitly approve a new relay code. No USB profile or persistent relay permission is needed. Synthetic TVs passed. Still need a restricted operator, real household testing and easier repeat group calls. Also tightened TV launch cancellation, expired reminders after sleep and web Smart Home confirmations.
+
+**December 25 · [Three TVs with remotes](apps/home-desktop/README.md#meet-on-three-tvs).** A one-time group can start from a shared code and three separate confirmations. Tested on simulated TVs with a private local operator. A group microphone can reconnect muted. Fixed game Resume during window loss and stale macOS alerts after a clock correction. Repeat groups with ringing still need advance setup. No public service or hardware test.
 
 **December 25 · [Calling from the couch](apps/home-desktop/README.md#pair-with-the-remote).** Check access to the TV service and time settings with the remote. Recover interrupted pairing, lost answer replies and disconnected microphones or cameras. A missed call leaves a temporary anonymous notice. The shutdown path keeps fresh reminders through slow writes. Duplicate Steam and GOG titles show their store IDs. Isolated tests passed. Real household networks, physical controllers, notification delivery and public service rollout remain open.
 
@@ -1276,7 +1278,7 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **What to finish first**
 
-1. Verify remote pairing on two fresh TV installations with the private introduction service. Try three TVs by code, then support return visits and separately approved group relay access.
+1. Verify remote pairing on two fresh TV installations with the private introduction service. Test direct and opt-in relay codes on three TVs, then support return visits without USB profiles.
 2. Carry organizer recovery from the separate room tests into the installed experience. If a participant has ruled out a route, keep it off.
 3. Check folder recall with real browser dialogs after a fresh visit. Keep explicit acceptance and the saved byte check.
 
@@ -1993,7 +1995,9 @@ Test first use, account mismatch, denial, quota exhaustion, profile changes, sig
 
 ## Peer-to-peer Garden connections
 
-**December 25 · [Temporary group on three TVs](docs/adr/0114-garden-visits.md).** A restricted operator can introduce three households using a five-minute code. Each TV checks the same group and chooses its own devices. [Isolated checks](os/poc/visit/check_pair.py) exercised the one-time call, media loss and fresh microphone permission. Keep the group relay, repeat visits, installed OS trial and external network trial open.
+**December 25 · [Opt-in relay codes for three TVs](docs/adr/0114-garden-visits.md).** The remote can request a fresh relay code. Three approvals unlock separate passes without changing saved settings. Simulated calls passed on direct and relay-only paths. Repeat group ringing still needs a provisioned roster. The pilot operator, physical devices and two separate household networks remain untested in combination.
+
+**December 25 · [Temporary group on three TVs](docs/adr/0114-garden-visits.md).** A restricted operator can introduce three households using a five-minute code. Each TV checks the same group and chooses its own devices. [Isolated checks](os/poc/visit/check_pair.py) exercised the one-time call, media loss and fresh microphone permission. At this checkpoint the one-time code covered direct connections only.
 
 **December 25 · Saved TV recovery.** Reproduced an orphaned room blocking a return call after both owners lost connectivity. An eligible poll or a deliberate redial retires the old room by ID. Verified [new rooms and relay cleanup](tools/home-runtime/tv-gardens.test.cjs), including cancellation while waiting for cleanup. The [paired owner test](tools/home-runtime/tv-installed.test.cjs) uses two processes behind local TLS. The paired TV service still needs a private operator. This does not provision groups, a relay or a public service.
 

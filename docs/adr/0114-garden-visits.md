@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · [Optional relay for a single group visit](../../apps/home-desktop/README.md#meet-on-three-tvs).** When a direct call fails, a household can start a new relay-only code. Keep it independent of the saved pair setting. Include the route in the comparison digits and require an explicit relay approval on all three TVs. The owner and native launcher check the approved route independently. The helper rejects a mismatched pass, discovery on the relay route or a switch to direct. Starting media still needs separate approvals.
+
+The restricted broker issues three different short-lived passes after all approvals. A dropped reply may repeat the same approval without allocating a second set. Revoke all passes if pickup times out or any TV ends the visit. After the five-minute setup window retain cancellation handles until hangup or expiry. The fixed mesh uses six peer allocations. Keep repeat group ringing and custom relay selection separate.
+
 **December 25 · [One-time groups on three TVs](../../apps/home-desktop/README.md#meet-on-three-tvs).** Use a separate temporary roster for the operator-assisted path. Reusing two saved relationships would give no proof that the other two households recognize each other. Each TV generates a fresh key, checks that its public key appears exactly once and compares digits derived from the ordered three-key roster with both other households. The [broker](../../tools/home-runtime/tv-connect-server.cjs) requires separate approvals for the same roster before issuing an ephemeral meeting token. Cancel retires the invitation. The private native pipe binds the launch to that local approval, with no saved relationship, USB profile, relay pass or device access. Each TV explicitly selects the same direct route or address lookup. Each signed exchange uses the existing group protocol. Keep persistent groups, ringing and relay setup separate until all three can review and revoke those choices.
 
 A group microphone replacement requires fresh permission and starts muted. Losing a camera ends video for that participant for the rest of the visit. Other participants keep their own device choices.

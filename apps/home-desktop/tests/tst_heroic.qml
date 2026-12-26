@@ -3682,11 +3682,12 @@ Item {
             return [
                 {tag:"Jellyfin",id:"jellyfin",index:0},
                 {tag:"Steam",id:"steam",index:3},
+                {tag:"RetroArch",id:"retroarch",index:4},
                 {tag:"Steam title",id:"steam",index:3,title:true},
                 {tag:"Heroic title",id:"heroic",index:2,title:true}
             ]
         }
-        function test_tvCancelLaunch(data) {
+        function beginTvLaunch(data) {
             const session=root.appHandoff
             session.installingClient=data.id
             session.deferLaunch=true
@@ -3702,6 +3703,11 @@ Item {
             }
             keyClick(Qt.Key_Select)
             compare(session.status,"starting")
+            focused("companionLaunchStatus")
+        }
+        function test_tvCancelLaunch(data) {
+            const session=root.appHandoff
+            beginTvLaunch(data)
             verify(panel.helper.includes("Back"))
             keyClick(Qt.Key_Back)
             // The observer or library check finishes after the viewer left.
@@ -3710,6 +3716,88 @@ Item {
             tryCompare(panel,"visible",false)
             tryCompare(sourceTile,"activeFocus",true)
             compare(session.installs,0)
+        }
+        function test_tvCoveredLaunch_data() { return test_tvCancelLaunch_data() }
+        function test_tvCoveredLaunch(data) {
+            const session=root.appHandoff
+            beginTvLaunch(data)
+            root.systemStill=!data.title
+            notice.open()
+            try {
+                tryCompare(notice,"activeFocus",true)
+                // A late launcher reply must not open over a newer dialog,
+                // even while the Games panel is still fading away.
+                session.finishLaunch()
+                compare(session.launches,0)
+                tryCompare(panel,"visible",false,1000)
+                verify(notice.activeFocus)
+                if (data.title) compare(panel.pendingGameReturn.id,"1")
+            } finally {
+                root.systemStill=true
+                notice.close()
+            }
+        }
+        function test_tvCancelledGameReturn_data() {
+            return [{tag:"Steam controller Back",index:3,key:Qt.Key_Escape},
+                    {tag:"Heroic Back button",index:2,button:true},
+                    {tag:"Heroic game removed",index:2,key:Qt.Key_Back,removed:true},
+                    {tag:"Steam launcher removed",index:3,key:Qt.Key_Back,dropLauncher:true},
+                    {tag:"Heroic still installing",index:3,key:Qt.Key_Back,installing:true}]
+        }
+        function test_tvCancelledGameReturn(data) {
+            const session=root.appHandoff
+            root.installed=[{id:"1",title:"Fir",installed:true},{id:"8",title:"Oak",installed:true}]
+            session.deferLaunch=true
+            if (data.installing) session.installingClient="heroic"
+            tv()
+            for (let i=0;i<data.index;i++) keyClick(Qt.Key_Down)
+            const launcher=panel.client
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("tvGames")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused("companionLaunchStatus")
+            compare(root.played,"8")
+            if (data.button) {
+                keyClick(Qt.Key_Up)
+                focused("companionBack")
+                keyClick(Qt.Key_Select)
+            } else keyClick(data.key)
+            session.finishLaunch()
+            tryCompare(panel,"visible",false)
+            compare(session.launches,0)
+            if (data.dropLauncher) {
+                const catalog=root.gardenNavPartners
+                try { root.gardenNavPartners={games:catalog.games.filter(id=>id!==launcher)} }
+                finally { root.gardenNavPartners=catalog }
+            }
+            root.installed=[{id:"3",title:"Oak",installed:true},{id:"1",title:"Fir",installed:true},
+                            {id:"8",title:"Oak",installed:!data.removed}]
+            tv()
+            if (data.installing) {
+                focused("companion_heroic")
+                verify(panel.installing)
+                keyClick(Qt.Key_Down)
+            }
+            compare(panel.client,data.dropLauncher ? "gog" : launcher)
+            compare(root.requests,1)
+            if (data.dropLauncher) return
+            focused("companion_"+launcher)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Select)
+            focused(data.removed ? "companionStatus" : "tvGames")
+            compare(control("tvGames").currentIndex,data.removed ? -1 : 2)
+            if (data.removed) keyClick(Qt.Key_Select)
+            compare(session.launches,0)
+            compare(root.requests,2)
+            if (data.installing) {
+                session.finishInstall(true)
+                focused("tvGames")
+                compare(control("tvGames").currentIndex,2)
+            }
         }
         function test_tvShortLaunch_data() { return test_tvCancelLaunch_data() }
         function test_tvShortLaunch(data) {

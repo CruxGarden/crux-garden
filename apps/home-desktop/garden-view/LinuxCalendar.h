@@ -136,6 +136,15 @@ bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
 
 template<class Clock,class Notify>
 void deliverDue(const QString &path,const QString &token,Clock now,Notify notify) {
+    // A clock correction between wakeups must not revive reminders that
+    // expired while a prior claim or notification was in flight.
+    constexpr qint64 maxAge=15;
+    qint64 latestObserved=0;
+    const auto observe=[&] {
+        const qint64 sampled=now();
+        latestObserved=qMax(latestObserved,sampled);
+        return sampled;
+    };
     // systemd leaves a running helper alone when the next slot elapses.
     // Drain slots crossed during a claim or submission. Never wait for a
     // future slot or retry one the bus failed to acknowledge.
@@ -146,13 +155,15 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         if (!lock.tryLock(registrationLockWaitMs)) return;
         auto plan=Plan::read(path);
         if (token!=plan.token || plan.times.isEmpty()) return;
-        const auto started=now();
-        const auto at=plan.claim(path,started);
+        const auto started=observe();
+        // Persist expired slots even if they now appear upcoming. Leave
+        // still-fresh future slots for their normal timer.
+        const auto at=plan.claim(path,qMax(started,latestObserved-maxAge-1));
         if (!at) return;
         // Sleep during a file update can expire this slot or cross another.
         // Keep checking the same generation even after a silent claim.
         lock.unlock();
-        const auto current=now();
+        const auto current=observe();
         // Nothing has been sent yet. If the save crossed another deadline,
         // recheck the generation and claim it before sending one alert for
         // the whole group. Slots reached during notify still get a follow-up.
@@ -163,12 +174,12 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         if (!lock.tryLock(registrationLockWaitMs)) return;
         const auto remaining=Plan::read(path);
         if (remaining.token!=token || remaining.times!=plan.times) return;
-        const auto ready=now();
+        const auto ready=observe();
         if (!plan.times.isEmpty() && plan.times.first().toInteger()<=ready) continue;
         if (plan.times.isEmpty() && !QFile::remove(path)) return;
         lock.unlock();
-        if (at<=current && at<=ready && at>=qMax(started,qMax(current,ready))-15) notify(plan.sound);
-        if (plan.times.isEmpty() || plan.times.first().toInteger()>now()) return;
+        if (at<=current && at<=ready && at>=latestObserved-maxAge) notify(plan.sound);
+        if (plan.times.isEmpty() || plan.times.first().toInteger()>observe()) return;
     }
 }
 }

@@ -107,7 +107,11 @@ This mode has no access to your private conversations or files. Closing the visi
 3. Compare the **second** eight digits with both households using a trusted channel. Choose **All three match** only if every screen agrees. Otherwise cancel.
 4. On each TV choose the same connection and select **Start together**. Try **Direct** first. If needed, create a new code and all choose **Address lookup** to help the TVs find each other. Calls still travel directly. Anyone leaving ends the visit. Make a fresh code for another visit.
 
-**For repeat calls with ringing or a family relay**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
+**If direct calls still fail**, return to **Meet on three TVs**. One household chooses **Try a relay → Create relay code**. The others use **Enter group code** as before. Compare the new verification digits with both households. Choose **All match · use relay** only if the numbers agree and you want to use this relay. Then each TV selects **Start together** and chooses audio or video separately. Cancel if anything looks wrong.
+
+The operator must provide a relay. It forwards encrypted traffic and sees addresses and timing. Your choice applies only to this visit. It leaves your saved two-TV settings alone. A relay code never switches to a direct call. If the service is busy or the code expires, return Home and create a new code later.
+
+**For repeat calls with ringing or a separately managed family relay**, use the advanced setup below. This path requires [one setup file per TV](../../os/poc/visit/README.md#prepare-three-tvs). All three households take part. Agree on a connection first. Direct is selected each time.
 
 On each TV, open **Apps → Visit family → Switch to three TVs**. Check the TV number. This only chooses who to call. It leaves the microphone and camera off.
 

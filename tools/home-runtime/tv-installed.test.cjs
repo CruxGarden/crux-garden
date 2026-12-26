@@ -23,7 +23,13 @@ test(
       cert = join(root, 'tls.pem');
     const proxyKey = randomBytes(32).toString('base64url');
     const pilot = { proxyKey, addresses: ['127.0.0.1'] };
-    const broker = tvConnectServer({ key: randomBytes(32), pilot });
+    const grants = join(root, 'grants');
+    fs.mkdirSync(grants, { mode: 0o700 });
+    const broker = tvConnectServer({
+      key: randomBytes(32),
+      pilot,
+      relay: { grants, address: 'turns:connect.crux.garden:5349' },
+    });
     const owners = new Set();
     let proxy;
     t.after(async () => {
@@ -60,7 +66,7 @@ test(
     await once(broker, 'listening');
     let requests = 0;
     // Simulate Wi-Fi dropping a successful response after the broker commits.
-    const drop = new Set(['confirm', 'answer']);
+    const drop = new Set(['confirm', 'answer', 'approve-relay-trio']);
     const counts = new Map();
     proxy = https.createServer(
       { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
@@ -205,7 +211,7 @@ test(
     assert.equal(requests, 0);
     a.act('check');
     assert.equal((await a.read('idle')).serviceCheck, 'checking');
-    assert.equal((await a.read('idle')).serviceCheck, 'direct');
+    assert.equal((await a.read('idle')).serviceCheck, 'relay');
     assert.equal(requests, 1);
     // Temporary group setup on three fresh OS owners must not create
     // private contacts, require a USB profile or grant a relay.
@@ -233,6 +239,29 @@ test(
     for (const tv of group) {
       tv.act('finished', { ok: true });
       assert.deepEqual((await tv.read('idle')).contacts, []);
+    }
+    assert.deepEqual(fs.readdirSync(grants), []);
+    a.act('create-relay-trio');
+    const next = await a.read('trioInvite');
+    for (const guest of group.slice(1))
+      guest.act('join-trio', { code: next.code });
+    const reviews = await Promise.all(
+      group.map((tv) => tv.read('relayVerify')),
+    );
+    for (const [i, tv] of group.entries()) {
+      const { contactId, safety, relay } = reviews[i];
+      assert.equal(relay, false);
+      assert.equal(safety, reviews[0].safety);
+      tv.act('approve-relay-trio', { id: contactId, safety });
+    }
+    const rooms = await Promise.all(group.map((tv) => tv.read('launch')));
+    assert.equal(new Set(rooms.map((room) => room.profile.pass.user)).size, 3);
+    assert.equal(fs.readdirSync(grants).length, 3);
+    for (const tv of group) {
+      tv.act('finished', { ok: true });
+      const view = await tv.read('idle');
+      assert.equal(view.relay, false);
+      assert.deepEqual(view.contacts, []);
     }
     await third.close();
     a.act('create');
@@ -264,6 +293,7 @@ test(
     assert.ok(left.profile.token && left.profile.token === right.profile.token);
     assert.ok(!left.profile.pass && !right.profile.pass);
     assert.equal(drop.size, 0);
+    assert.deepEqual(fs.readdirSync(grants), []);
     assert.equal(counts.get('create'), 1);
     assert.equal(counts.get('join'), 1);
     assert.equal(counts.get('confirm'), 3);

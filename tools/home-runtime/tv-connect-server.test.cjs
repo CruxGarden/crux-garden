@@ -124,6 +124,7 @@ test('temporary trio isolates the roster, approvals, meeting and expiry from sav
   const guests = [];
   for (const key of roster.slice(1))
     guests.push(await send('join-trio', { key, code }));
+  await send('approve-relay-trio', { secret, roster }, 409);
   await send('pair', { secret }, 409);
   await send('confirm', { secret, peerKey: roster[1] }, 409);
   await send('approve-trio', { secret, roster: roster.slice().reverse() }, 409);
@@ -282,6 +283,59 @@ const relayConfig = (t) => ({
   grants: privateDir(t),
   address: 'turns:family.invalid:5349',
 });
+test('relay group codes need all three approvals and expire on missed pickup, hangup or timeout', async (t) => {
+  const roster = [publicKey(), publicKey(), publicKey()];
+  const plain = await fixture(t);
+  await plain.send('create-relay-trio', { key: roster[0] }, 503);
+  const relay = relayConfig(t);
+  const { send, advance } = await fixture(t, { relay });
+  const count = () => fs.readdirSync(relay.grants).length;
+  for (const end of ['missed', 'hangup', 'timeout']) {
+    const collect = end !== 'missed';
+    const { code, secret } = await send('create-relay-trio', {
+      key: roster[0],
+    });
+    const seats = [{ secret }];
+    for (const key of roster.slice(1))
+      seats.push(await send('join-trio', { code, key }));
+    for (const seat of seats) {
+      assert.deepEqual(await send('trio', seat), {
+        state: 'verify',
+        roster,
+        relay: true,
+      });
+      await send('approve-trio', { ...seat, roster }, 409);
+      assert.equal(count(), 0);
+      await send('approve-relay-trio', { ...seat, roster });
+    }
+    const rooms = [];
+    for (const seat of seats.slice(0, collect ? 3 : 2)) {
+      const room = await send('trio', seat);
+      assert.equal(room.relay, true);
+      assert.equal(room.pass.address, relay.address);
+      await send('approve-relay-trio', { ...seat, roster });
+      assert.deepEqual(await send('trio', seat), room);
+      rooms.push(room);
+    }
+    assert.equal(count(), 3);
+    assert.equal(new Set(rooms.map((r) => r.pass.user)).size, rooms.length);
+    assert.equal(new Set(rooms.map((r) => r.token)).size, 1);
+    advance(5 * minute);
+    await send('trio', { secret }, 410);
+    assert.equal(count(), collect ? 3 : 0);
+    if (end === 'hangup') {
+      await send('cancel', seats[1]);
+      assert.equal(count(), 0);
+      await send('cancel', seats[2], 410);
+    }
+    if (end === 'timeout') {
+      advance(4 * 60 * minute);
+      await send('check', {});
+      assert.equal(count(), 0);
+    }
+  }
+});
+
 test('only mutual consent issues independent, limited Pion passes, retries keep the same grants and ending revokes both', async (t) => {
   const relay = relayConfig(t);
   const { pair, ring, send, advance } = await fixture(t, { relay });
@@ -343,6 +397,35 @@ test('uncollected answers expire after 90 seconds even if the guest keeps pollin
     );
     assert.equal(fs.readdirSync(relay.grants).length, pickup ? 2 : 0);
   }
+});
+
+test('a relay trio leaves room for one pair and refuses excess groups without a route change', async (t) => {
+  const relay = relayConfig(t);
+  const { send, pair, ring } = await fixture(t, { relay });
+  async function group(expected) {
+    const roster = [publicKey(), publicKey(), publicKey()];
+    const { code, secret } = await send('create-relay-trio', {
+      key: roster[0],
+    });
+    const b = await send('join-trio', { code, key: roster[1] });
+    const c = await send('join-trio', { code, key: roster[2] });
+    for (const seat of [{ secret }, b])
+      await send('approve-relay-trio', { ...seat, roster });
+    await send('approve-relay-trio', { ...c, roster }, expected);
+    return { secret };
+  }
+  const first = await group(200);
+  const [a, b] = await pair();
+  const { id } = await ring(a, true);
+  assert.ok((await send('answer', { ticket: b, id, relay: true })).pass);
+  const busy = await group(429);
+  await send('trio', busy, 410);
+  assert.equal(fs.readdirSync(relay.grants).length, 5);
+  await send('cancel', first);
+  assert.equal(fs.readdirSync(relay.grants).length, 2);
+  await send('cancel', await group(200));
+  await send('end', { ticket: a, id });
+  assert.deepEqual(fs.readdirSync(relay.grants), []);
 });
 
 test('relay grants are bounded per service even across independent pairings', async (t) => {

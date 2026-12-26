@@ -19,6 +19,10 @@ struct Queue {
         return times.front()<earliest ? earliest : times.front();
     }
 
+    void discardExpired(Second observed) {
+        times.erase(times.begin(),std::lower_bound(times.begin(),times.end(),observed-maxAge));
+    }
+
     bool take(Second now) {
         if (now<next() || times.empty()) return false;
         auto first=times.begin();
@@ -44,13 +48,17 @@ struct Queue {
             const auto current=now();
             // A rollback may defer a still-fresh slot but cannot revive one
             // that already expired before the check.
-            if (current<observed)
-                times.erase(times.begin(),std::lower_bound(times.begin(),times.end(),observed-maxAge));
+            if (current<observed) discardExpired(observed);
             if (take(current)) notify(sound);
         }
+        if (times.empty()) return 0;
+        // A clock correction can precede the next dispatch. Retire every
+        // slot already expired when the shell returned, before waiting.
+        const auto resumed=now();
+        discardExpired(resumed);
         const auto target=next();
         if (!target) return 0;
-        const Second delay=target-now();
+        const Second delay=target-resumed;
         if (delay<=0) return 0;
         // MsgWaitForMultipleObjectsEx excludes sleep on Windows 8+.
         // Keep the fallback recheck inside the 15-second freshness window.

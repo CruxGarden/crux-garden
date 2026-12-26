@@ -43,20 +43,54 @@ function temperature(value: number | null, unit: string) {
   return value === null ? 'Unavailable' : value + unit;
 }
 
+function uniqueDevice<T extends Lamp>(rows: T[] | undefined, id: string) {
+  const matches = rows?.filter((device) => device.id === id);
+  return matches?.length === 1 ? matches[0] : undefined;
+}
+
+function available(light: Lamp) {
+  return light.state === 'on' || light.state === 'off';
+}
+
+function sceneIds(ids: unknown): ids is string[] {
+  return (
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 16 &&
+    ids.every((id) => typeof id === 'string') &&
+    new Set(ids).size === ids.length
+  );
+}
+
+// The owner retries the whole Evening failure set. A failed manual switch
+// can mark a row too, but must never be included in this preview.
+function retryLights(snapshot: Lights): Lamp[] | undefined {
+  if (!sceneIds(snapshot.failedIds)) return;
+  const lamps: Lamp[] = [];
+  for (const id of snapshot.failedIds) {
+    const lamp = uniqueDevice(snapshot.lights, id);
+    if (lamp?.failed !== true || !available(lamp)) return;
+    lamps.push(lamp);
+  }
+  return lamps;
+}
+
 // A successful HTTP response can still report partial or unverified changes.
 function receipt(
   data: Record<string, unknown>,
   result: Lights,
+  reviewed: Lights | undefined,
 ): Receipt | undefined {
+  const uncertain = 'Change unconfirmed. Refresh to check the device.';
   if (data.op === 'setLight' || data.op === 'temperature') {
     const id = String(data.id);
-    const lamp = result.lights.find((device) => device.id === id);
-    const thermostat = result.thermostats?.find((device) => device.id === id);
+    const lamp = uniqueDevice(result.lights, id);
+    const thermostat = uniqueDevice(result.thermostats, id);
     if (
       data.op === 'setLight' &&
       result.applied === 1 &&
       lamp &&
-      !lamp.failed &&
+      lamp.failed === false &&
       lamp.state === (data.on ? 'on' : 'off')
     )
       return { id, text: 'Light verified ' + lamp.state + '.' };
@@ -64,8 +98,12 @@ function receipt(
       data.op === 'temperature' &&
       result.applied === 1 &&
       thermostat &&
-      !thermostat.failed &&
-      thermostat.target !== null
+      thermostat.failed === false &&
+      (thermostat.unit === '°F' || thermostat.unit === '°C') &&
+      thermostat.unit === uniqueDevice(reviewed?.thermostats, id)?.unit &&
+      typeof data.target === 'number' &&
+      typeof thermostat.target === 'number' &&
+      Math.abs(thermostat.target - data.target) < 1e-7
     )
       return {
         id,
@@ -76,11 +114,26 @@ function receipt(
       };
     return {
       id: lamp || thermostat ? id : undefined,
-      text: 'Change unconfirmed. Refresh to check the device.',
+      text: uncertain,
     };
   }
   if (data.op === 'refresh') return { text: 'Device states refreshed.' };
-  if (data.op === 'evening' || data.op === 'retry')
+  if (data.op === 'evening' || data.op === 'retry') {
+    const ids = data.op === 'retry' ? reviewed?.failedIds : data.ids;
+    const failed = new Set(result.failedIds);
+    if (
+      !sceneIds(ids) ||
+      failed.size !== result.failedIds.length ||
+      result.failedIds.some((id) => !ids.includes(id)) ||
+      result.applied !== ids.length - failed.size ||
+      !ids.every((id) => {
+        const lamp = uniqueDevice(result.lights, id);
+        return failed.has(id)
+          ? lamp?.failed === true
+          : lamp?.failed === false && lamp.state === 'on';
+      })
+    )
+      return { text: uncertain };
     return {
       text:
         result.applied +
@@ -89,6 +142,7 @@ function receipt(
           ? ' ' + result.failedIds.length + ' unconfirmed.'
           : ''),
     };
+  }
 }
 
 function ThermostatControl({
@@ -401,12 +455,10 @@ export function Household({ token }: { token: string }) {
         }
       } else {
         setLights(result);
-        notify(receipt(data, result));
+        notify(receipt(data, result, lights));
         select((ids) =>
           ids.filter((id) =>
-            result.lights.some(
-              (l: Lamp) => l.id === id && l.state !== 'unavailable',
-            ),
+            result.lights.some((l: Lamp) => l.id === id && available(l)),
           ),
         );
       }
@@ -561,16 +613,22 @@ export function Household({ token }: { token: string }) {
         : localValue(suggestedTime(date));
   }
   const thermostats = lights?.thermostats ?? [];
+  const retry = lights && retryLights(lights);
   const names = new Map<string, number>();
-  for (const device of [...(lights?.lights ?? []), ...thermostats])
+  const devices = [...(lights?.lights ?? []), ...thermostats];
+  const identifiers = new Set(devices.map((device) => device.id));
+  for (const device of devices)
     names.set(
       device.name.toLowerCase(),
       (names.get(device.name.toLowerCase()) ?? 0) + 1,
     );
-  const label = (device: Lamp) =>
-    (names.get(device.name.toLowerCase()) ?? 0) > 1
+  const label = (device: Lamp) => {
+    const key = device.name.toLowerCase();
+    return (names.get(key) ?? 0) > 1 ||
+      (identifiers.has(key) && key !== device.id)
       ? device.name + ' (' + device.id + ')'
       : device.name;
+  };
   return (
     <>
       <button
@@ -981,6 +1039,11 @@ export function Household({ token }: { token: string }) {
                 </button>
               </div>
               {notice && !notice.id && <p role="status">{notice.text}</p>}
+              {lights.failedIds.length > 0 && !retry && (
+                <p>
+                  Refresh Smart Home to check unavailable lights before retrying.
+                </p>
+              )}
               {visible &&
                 !pending &&
                 (thermostats.length > 0 || lights.lights.length > 0) && (
@@ -1025,10 +1088,19 @@ export function Household({ token }: { token: string }) {
                     Evening turns on selected lights. Compatible lamps use 35%
                     brightness and warm white.
                   </p>
-                  {lights.failedIds.length > 0 && (
-                    <button onClick={() => void run('lights', { op: 'retry' })}>
-                      Retry failed lights
-                    </button>
+                  {retry && (
+                    <>
+                      <p id="evening-retry">
+                        Retry applies Evening to{' '}
+                        {new Intl.ListFormat('en').format(retry.map(label))}.
+                      </p>
+                      <button
+                        aria-describedby="evening-retry"
+                        onClick={() => void run('lights', { op: 'retry' })}
+                      >
+                        Retry failed lights
+                      </button>
+                    </>
                   )}
                   {lights.lights.map((light) => {
                     const name = label(light);
@@ -1067,7 +1139,7 @@ export function Household({ token }: { token: string }) {
                             aria-label={'Include ' + name + ' in Evening'}
                             checked={selected}
                             disabled={
-                              light.state === 'unavailable' ||
+                              !available(light) ||
                               (!selected && ids.length >= 16)
                             }
                             onChange={(e) =>

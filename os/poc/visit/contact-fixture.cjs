@@ -1,4 +1,4 @@
-// Test-only broker and two new Home profiles. Keep all private material in
+// Test-only broker and new Home profiles. Keep all private material in
 // the temporary fixture and its anonymous child pipes.
 const { randomBytes } = require('node:crypto');
 const { join } = require('node:path');
@@ -30,7 +30,9 @@ async function run() {
     if (!res.ok) throw Error();
     return res.json();
   }
-  const names = mode === 'temporary' ? ['one', 'two', 'three'] : ['one', 'two'];
+  const relayed = mode === 'temporary-relay';
+  const temporary = mode === 'temporary' || relayed;
+  const names = temporary ? ['one', 'two', 'three'] : ['one', 'two'];
   const clients = names.map((name) => {
     const path = join(folder, name);
     mkdirSync(path, { mode: 0o700 });
@@ -58,20 +60,27 @@ async function run() {
   for (const [i, c] of clients.entries()) {
     await c.run('init');
     await c.run('enable');
-    await c.run('relay', { value: i === 0 || mode !== 'direct' });
+    await c.run('relay', {
+      value: !temporary && (i === 0 || mode !== 'direct'),
+    });
   }
   const [a, b] = clients;
-  if (mode === 'temporary') {
-    await a.run('create-trio');
+  if (temporary) {
+    await a.run(relayed ? 'create-relay-trio' : 'create-trio');
     for (const guest of clients.slice(1))
       await guest.run('join-trio', { code: a.state.view.code });
     await until(() =>
-      clients.every((c) => c.state.view.state === 'trioVerify'),
+      clients.every(
+        (c) => c.state.view.state === (relayed ? 'relayVerify' : 'trioVerify'),
+      ),
     );
     for (const c of clients) {
       const { safety, contactId } = c.state.view;
       if (!safety || safety !== a.state.view.safety) throw Error();
-      await c.run('approve-trio', { id: contactId, safety });
+      await c.run(relayed ? 'approve-relay-trio' : 'approve-trio', {
+        id: contactId,
+        safety,
+      });
     }
     await until(() => clients.every((c) => c.state.launch?.trio));
     const calls = clients.map((c) => c.state.launch);

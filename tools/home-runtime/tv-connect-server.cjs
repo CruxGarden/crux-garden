@@ -151,8 +151,10 @@ function relayWriter({ grants, address }) {
   };
   const issue = limit(16, hour, 4);
   let live = 0;
-  return (now, until, pair) => {
-    check(live < 4, 429); // Four concurrent calls, two Pion grants each.
+  return (now, until, pair, seats = 2) => {
+    // A mesh needs one outbound allocation per peer, per seat.
+    const cost = seats * (seats - 1);
+    check(live + cost <= 8, 429);
     issue(now, pair);
     const files = [];
     const revoke = () => {
@@ -168,7 +170,7 @@ function relayWriter({ grants, address }) {
       }
     };
     try {
-      const passes = [0, 1].map(() => {
+      const passes = Array.from({ length: seats }, () => {
         sameFolder();
         const grant = {
           user: randomBytes(16).toString('hex'),
@@ -187,11 +189,11 @@ function relayWriter({ grants, address }) {
         }
         return { format: 'crux-family-relay-1', address, ...grant };
       });
-      live++;
+      live += cost;
       return {
         passes,
         close() {
-          live--;
+          live -= cost;
           revoke();
         },
       };
@@ -212,6 +214,19 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
   const secrets = new Map();
   const calls = new Map();
   const channels = new Map();
+  // After pickup, retain only revocation handles beyond the meeting window.
+  // The fixed three-TV visit ends for everyone when any one TV leaves.
+  const leases = new Map();
+  function lease(handles, close, until) {
+    const item = {
+      until,
+      leave() {
+        for (const secret of handles) leases.delete(secret);
+        close();
+      },
+    };
+    for (const secret of handles) leases.set(secret, item);
+  }
   const seen = new Map();
   const request = limit(2400);
   const create = limit(12);
@@ -223,6 +238,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       channels.get(pair.token)?.close();
       channels.delete(pair.token);
     }
+    pair.grant?.close();
     codes.delete(pair.code);
     for (const secret of pair.secrets) secrets.delete(secret);
   }
@@ -236,6 +252,7 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
   }
   function sweep(time) {
     for (const pair of codes.values()) if (time >= pair.until) forget(pair);
+    for (const item of leases.values()) if (time >= item.until) item.leave();
     for (const [id, call] of calls) if (time >= call.until) end(id, call);
     for (const [nonce, until] of seen) if (time > until) seen.delete(nonce);
   }
@@ -254,8 +271,14 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       exact();
       return { time, relay: !!grants };
     }
-    if (action === 'create' || action === 'create-trio') {
+    if (
+      action === 'create' ||
+      action === 'create-trio' ||
+      action === 'create-relay-trio'
+    ) {
       exact('key');
+      const relayTrio = action === 'create-relay-trio';
+      if (relayTrio) check(grants, 503);
       create(time);
       check(validKey(key));
       check(codes.size < 64, 429);
@@ -268,7 +291,8 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         code,
         keys: [key],
         secrets: [secret],
-        confirmed: Array(action === 'create-trio' ? 3 : 2).fill(false),
+        relayTrio,
+        confirmed: Array(action === 'create' ? 2 : 3).fill(false),
         until: time + 5 * minute,
       };
       codes.set(code, pair);
@@ -297,6 +321,12 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       if (action === 'confirm') exact('secret', 'peerKey');
       else exact('secret');
       check(validId(secret));
+      if (action === 'cancel' && leases.has(secret)) {
+        leases.get(secret).leave();
+        const group = secrets.get(secret);
+        if (group) forget(group);
+        return {};
+      }
       const pair = secrets.get(secret);
       check(pair, 410);
       if (action === 'cancel') {
@@ -317,22 +347,43 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       if (!pair.tickets) return { state: 'verify', peerKey };
       return { state: 'paired', peerKey, ticket: pair.tickets[side] };
     }
-    // A short-lived room for exactly three TVs. Never issue contact
-    // tickets or relay passes. All seats must approve the same ordered list.
-    if (action === 'trio' || action === 'approve-trio') {
+    // No contact tickets. Every seat approves both the roster and route.
+    if (
+      action === 'trio' ||
+      action === 'approve-trio' ||
+      action === 'approve-relay-trio'
+    ) {
       if (action === 'trio') exact('secret');
       else exact('secret', 'roster');
       check(validId(secret));
       const group = secrets.get(secret);
       check(group?.confirmed.length === 3, 410);
-      if (action === 'approve-trio') {
+      const side = group.secrets.indexOf(secret);
+      if (action !== 'trio') {
+        check(group.relayTrio === (action === 'approve-relay-trio'), 409);
         check(
           group.keys.length === 3 &&
             JSON.stringify(body.roster) === JSON.stringify(group.keys),
           409,
         );
-        group.confirmed[group.secrets.indexOf(secret)] = true;
+        group.confirmed[side] = true;
         if (!group.token && group.confirmed.every(Boolean)) {
+          if (group.relayTrio) {
+            group.relayUntil = time + 4 * hour;
+            try {
+              group.grant = grants(
+                time,
+                group.relayUntil,
+                'temporary-trios',
+                3,
+              );
+              group.passes = group.grant.passes;
+              group.collected = new Set();
+            } catch (error) {
+              forget(group);
+              throw error;
+            }
+          }
           group.token = random();
           channels.set(group.token, meetingChannel(group.token, 45000, 6));
           group.until = time + 5 * minute;
@@ -340,8 +391,24 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
         return {};
       }
       if (group.keys.length < 3) return { state: 'waiting' };
-      if (!group.token) return { state: 'verify', roster: group.keys };
-      return { state: 'ready', roster: group.keys, token: group.token };
+      const shared = {
+        roster: group.keys,
+        ...(group.relayTrio ? { relay: true } : {}),
+      };
+      if (!group.token) return { state: 'verify', ...shared };
+      if (group.grant) {
+        group.collected.add(side);
+        if (group.collected.size === 3) {
+          lease(group.secrets, group.grant.close, group.relayUntil);
+          group.grant = undefined;
+        }
+      }
+      return {
+        state: 'ready',
+        ...shared,
+        token: group.token,
+        ...(group.relayTrio ? { pass: group.passes[side] } : {}),
+      };
     }
     if (action === 'poll') {
       exact('tickets');

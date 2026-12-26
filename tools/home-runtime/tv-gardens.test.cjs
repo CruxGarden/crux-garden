@@ -790,6 +790,50 @@ test('a one-time trio needs three matching approvals and leaves no saved relatio
   );
 });
 
+test('each TV pins its temporary relay decision independently of saved preferences', async (t) => {
+  const { a, b, client, send, settle } = await fixture(t);
+  const c = client('c');
+  for (const tv of [a, b, c]) await tv.act('enable');
+  for (const change of ['upgrade', 'downgrade', 'missing', 'other']) {
+    const relay = change !== 'upgrade';
+    await a.act(relay ? 'create-relay-trio' : 'create-trio');
+    for (const tv of [b, c]) await tv.act('join-trio', { code: a.view.code });
+    for (const tv of [a, b, c]) {
+      await tv.step();
+      const { state, contactId, safety } = tv.view;
+      assert.equal(state, relay ? 'relayVerify' : 'trioVerify');
+      await tv.act(relay ? 'approve-trio' : 'approve-relay-trio', {
+        id: contactId,
+        safety,
+      });
+      assert.equal(tv.view.state, state);
+      await tv.act(relay ? 'approve-relay-trio' : 'approve-trio', {
+        id: contactId,
+        safety,
+      });
+    }
+    a.request = async (body) => {
+      const result = await send(body);
+      if (body.action === 'trio') {
+        assert.equal(result.state, 'ready');
+        if (change === 'upgrade') result.relay = true;
+        if (change === 'downgrade') delete result.relay;
+        if (change === 'missing' || change === 'downgrade') delete result.pass;
+        if (change === 'other')
+          result.pass.address = 'turns:elsewhere.example:5349';
+      }
+      return result;
+    };
+    await a.step();
+    await settle();
+    assert.equal(a.view.state, 'error');
+    assert.equal(a.launches.length, 0);
+    a.request = send;
+    for (const tv of [a, b, c]) await tv.act('cancel');
+    await settle();
+  }
+});
+
 test('Back at trio review revokes the invitation for everyone', async (t) => {
   const { a, b, client, settle } = await fixture(t);
   const c = client('c');

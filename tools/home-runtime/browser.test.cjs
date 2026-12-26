@@ -1497,6 +1497,96 @@ function householdRows() {
   ];
 }
 
+test('Smart Home checks the reviewed units, target and Evening set before reporting success', async (t) => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'home-appliance-receipts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = await startHome(process.env.HOME_RUNTIME, dir);
+  t.after(() => home.close());
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({
+    ...interactive,
+    reducedMotion: 'reduce',
+  });
+  page.setDefaultTimeout(5000);
+  // The lamp's friendly name happens to be the thermostat's entity ID.
+  const lamp = {
+    id: 'light.den',
+    name: 'climate.hall',
+    state: 'off',
+    failed: false,
+  };
+  const zone = {
+    id: 'climate.hall',
+    name: 'Hall',
+    state: 'heat',
+    failed: false,
+    min: 16,
+    max: 28,
+    current: 20,
+    target: 21,
+    step: 1,
+    adjustable: true,
+    unit: '°C',
+  };
+  const snapshot = {
+    connected: true,
+    revision: 1,
+    applied: 0,
+    failedIds: [],
+    lights: [lamp],
+    thermostats: [zone],
+  };
+  const requests = [];
+  const replies = [
+    snapshot,
+    { ...snapshot, applied: 1 }, // Same target as before the request.
+    {
+      ...snapshot,
+      applied: 1,
+      thermostats: [{ ...zone, target: 22, unit: '°F' }],
+    },
+    { ...snapshot, applied: 1 }, // Lamp stayed off despite the success count.
+    {
+      ...snapshot,
+      failedIds: ['light.den', 'light.den'],
+      lights: [{ ...lamp, failed: true }],
+    },
+  ];
+  await page.route('**/api/lights', (route) => {
+    requests.push(route.request().postDataJSON().op);
+    return route.fulfill({ json: replies.shift() });
+  });
+  await page.goto(home.url);
+  await page.getByRole('button', { name: 'Smart Home' }).click();
+  const dialog = page.getByRole('dialog');
+  const hall = dialog.getByRole('region', { name: 'Hall' });
+  for (const reading of ['Target 21°C', 'Target 22°F']) {
+    await hall.getByRole('spinbutton').fill('22');
+    await hall.getByRole('button', { name: 'Set' }).click();
+    await hall.getByText(reading, { exact: false }).waitFor();
+    await hall.getByText(/Change unconfirmed/).waitFor();
+  }
+  await dialog
+    .getByLabel('Include climate.hall (light.den) in Evening')
+    .check();
+  await dialog.getByRole('button', { name: 'Run Evening (1)' }).click();
+  await hall.getByText(/Target 21°C/).waitFor();
+  await dialog.getByText(/Change unconfirmed/).waitFor();
+  await dialog.getByRole('button', { name: 'Refresh' }).click();
+  await dialog
+    .getByText(/Refresh Smart Home to check unavailable lights/)
+    .waitFor();
+  assert.equal(await dialog.getByText('Retry failed lights').count(), 0);
+  assert.deepEqual(requests, [
+    'status',
+    'temperature',
+    'temperature',
+    'evening',
+    'refresh',
+  ]);
+});
+
 test('Calendar and Smart Home keep reminders and verify device changes in served Home', async (t) => {
   const dir = fs.mkdtempSync(join(tmpdir(), 'home-household-ui-'));
   const rows = householdRows();
@@ -1722,7 +1812,24 @@ test('Calendar and Smart Home keep reminders and verify device changes in served
       .check();
   await click('Run Evening (2)');
   await dialog.getByText('1 verified. 1 unconfirmed.').waitFor();
+  const retrySummary = dialog.getByText(
+    'Retry applies Evening to Lamp (light.den).',
+  );
+  await retrySummary.waitFor();
   const retried = writes.length;
+  // Refresh can leave a missing lamp in the failure set. Do not offer
+  // another write until the owner observes that lamp again.
+  const [missing] = rows.splice(1, 1);
+  await click('Refresh');
+  await dialog
+    .getByText(/Refresh Smart Home to check unavailable lights/)
+    .waitFor();
+  assert.equal(await dialog.getByText('Retry failed lights').count(), 0);
+  assert.equal(await retrySummary.count(), 0);
+  rows.splice(1, 0, missing);
+  await click('Refresh');
+  await retrySummary.waitFor();
+  assert.equal(writes.length, retried);
   ignoreDen = false;
   await click('Retry failed lights');
   await dialog.getByText('1 verified.', { exact: true }).waitFor();

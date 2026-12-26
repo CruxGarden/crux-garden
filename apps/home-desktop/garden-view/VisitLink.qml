@@ -259,8 +259,15 @@ C.Popup {
                 "Create an invitation on one TV. Enter its eight digits on the other.",
                 [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],back])
             case "trio":return card("Meet on three TVs",
-                "One person creates a code. The other two enter it within five minutes. This visit won’t save contacts or use a relay.",
-                [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],back])
+                "Create a direct code or enter one from the other TV. Codes last five minutes. No contacts are saved.",
+                [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],back])
+            case "relayTrio":return card("Can’t connect directly?",
+                "A new code lets connect.crux.garden forward this encrypted call. It sees addresses and timing. All three TVs must agree.",
+                [["CreateRelayTrio","Create relay code"],back])
+            case "relayVerify":return card("Compare all three TVs",
+                "Only agree if the digits match. For this call, connect.crux.garden forwards encrypted media and sees addresses and timing. Mic and camera stay off.",
+                safety && data.contactId ? [cancel,["ApproveRelayTrio","All match · use relay",null,data.contactId,safety]] : [cancel],
+                safety ? digits(safety) : "")
             case "trioEnter":return card("Enter group code","Enter the eight digits shared by the host.",
                 typed.length===8 ? [["JoinTrio","Continue"],back] : [back])
             case "trioInvite":return card("Group code","Share these digits privately with both households. Wait for both TVs.",
@@ -340,7 +347,7 @@ C.Popup {
                 "Saved TVs can ring through connect.crux.garden while Home runs. TVs you silenced stay silenced.",
                 [["Allow","Allow incoming calls"],back])
             case "relay":return card("Allow a relay?",
-                "connect.crux.garden can forward encrypted calls and see connection details. Leave this off for direct calls only.",
+                "For saved TVs, connect.crux.garden can forward encrypted calls and see connection details. Group codes ask separately.",
                 [["AllowRelay","Allow relay"],back])
             case "disable":return card("Turn off TV connections?",
                 "Incoming calls stop and saved TVs stay hidden until you enable connections again.",
@@ -353,7 +360,7 @@ C.Popup {
             case "active":return card("TV call","Use the call window to manage your visit.",[["Close","Close"]])
             default: {
                 // Only local messages from the TV service can be displayed here.
-                const known=["That code expired. Get a new one.","That TV is busy. Try again shortly.",
+                const known=["This service is unavailable. Check your connection or try a direct code.","That code expired. Get a new one.","That TV is busy. Try again shortly.",
                     "Please wait a minute and try again.","TV connections are unavailable on this network.",
                     "No answer. Try calling again.","The other TV didn’t answer.",
                     "Remove a saved TV before pairing another.","Could not open saved TVs. Check the owner profile.",
@@ -410,6 +417,10 @@ C.Popup {
             } else if (key==="Pair") navigate(enabled ? "pair" : "enable")
             else if (key==="Enable") { navigate("pair"); send("enable") }
             else if (key==="Trio") navigate("trio")
+            else if (key==="RelayTrio") navigate("relayTrio")
+            else if (key==="CreateRelayTrio") send("create-relay-trio")
+            else if (key==="ApproveRelayTrio" && screen==="relayVerify" && safety && row[4]===safety && row[3]===data.contactId)
+                send("approve-relay-trio",{id:data.contactId,safety})
             else if (key==="CreateTrio") send("create-trio")
             else if (key==="EnterTrio") { typed=""; navigate("trioEnter") }
             else if (key==="JoinTrio" && /^[0-9]{8}$/.test(typed)) send("join-trio",{code:typed})
@@ -486,6 +497,7 @@ C.Popup {
             if (screen==="home") return panel.close()
             if (screen==="name") return navigate("names")
             if (screen==="names" || screen==="portraits") return navigate("label")
+            if (screen==="relayTrio") return navigate("trio")
             if (screen==="trioEnter") { typed=""; return navigate("trio") }
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
@@ -661,8 +673,8 @@ C.Popup {
         // Global Home or Back can close the popup without going through
         // the selected button. Revoke a pending launch on explicit exit.
         else if (garden.primary && host.active && !calling && garden.phase!=="active" &&
-                 (["call","answer","create","join","confirm","create-trio","join-trio","approve-trio"].includes(garden.pendingAction) ||
-                  ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","trioWaiting"].includes(garden.phase)))
+                 (["call","answer","create","join","confirm","create-trio","create-relay-trio","join-trio","approve-trio","approve-relay-trio"].includes(garden.pendingAction) ||
+                  ["creating","invite","joining","verify","confirming","calling","starting","trioInvite","trioJoining","trioVerify","relayVerify","trioWaiting"].includes(garden.phase)))
             link?.gardenAction({action:"cancel"})
         garden.clear()
         if (!handedOff && !garden.primary) link?.cancel()

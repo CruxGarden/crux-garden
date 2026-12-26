@@ -52,6 +52,7 @@ function room(
   play: (tiles: Display[]) => void,
   microphone: (state: Mic) => void,
   cameraLost: () => void,
+  temporary: boolean,
 ) {
   const control = new AbortController();
   const { signal } = control;
@@ -93,6 +94,12 @@ function room(
     if (state === 'ringing')
       return leave(
         'We couldn’t reach both TVs. Ask TVs 2 and 3 to stop waiting, then wait again on the same connection before you ring.',
+      );
+    if (state === 'connecting' && temporary)
+      return leave(
+        selected.relay
+          ? 'Couldn’t reach all three TVs through the relay. Return Home and try a new relay code on all three TVs.'
+          : 'Couldn’t reach all three TVs. Return Home and choose Meet on three TVs, then Try a relay. Everyone must agree to the new code.',
       );
     if (state === 'connecting' && selected.relay)
       return leave(
@@ -242,7 +249,9 @@ function room(
       relay = takeRelay(selected.relay);
     } catch {
       return leave(
-        'The family relay pass is missing or expired. Ask the owner for a new pass.',
+        temporary
+          ? 'The relay code expired. Return Home and create a new relay code.'
+          : 'The family relay pass is missing or expired. Ask the owner for a new pass.',
       );
     }
     for (const other of [0, 1, 2]) {
@@ -436,7 +445,10 @@ export function TvGroup({
   post: Post;
 }) {
   const { family, relay, discovery } = options;
-  const [route, choose] = useState<Route>(incoming ?? 'direct');
+  const fixedRelay = !!(temporary && relay);
+  const [route, choose] = useState<Route>(
+    fixedRelay ? 'relay' : (incoming ?? 'direct'),
+  );
   const [inviting, markInviting] = useState(false);
   const [phase, setPhase] = useState<View>('review');
   const [reason, setReason] = useState('');
@@ -473,6 +485,7 @@ export function TvGroup({
         play,
         microphone,
         () => video('lost'),
+        !!temporary,
       );
     } catch {
       setPhase('ended');
@@ -531,7 +544,7 @@ export function TvGroup({
           <p>
             <bdi>{family}</bdi> introduces the three TVs and sees your address.
           </p>
-          {!incoming && (discovery || relay) && (
+          {!incoming && !fixedRelay && (discovery || relay) && (
             <RoutePicker options={options} route={route} choose={choose} />
           )}
           <p role="status">
@@ -550,13 +563,15 @@ export function TvGroup({
             )}
           </p>
           <p>
-            {temporary
-              ? 'Choose the same connection on all three TVs, then select Start together. Your camera and microphone are off.'
-              : incoming
-                ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
-                : seat === 0
-                  ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
-                  : 'Choose the same connection on all three TVs.'}{' '}
+            {fixedRelay
+              ? 'Select Start together on all three TVs. Your camera and microphone are off.'
+              : temporary
+                ? 'Choose the same connection on all three TVs, then select Start together. Your camera and microphone are off.'
+                : incoming
+                  ? 'TV 1 invited TVs 2 and 3. Your microphone and camera are off.'
+                  : seat === 0
+                    ? 'Ring TVs 2 and 3 if both are waiting on this connection. Otherwise start together.'
+                    : 'Choose the same connection on all three TVs.'}{' '}
             Leaving ends the call for everyone.
           </p>
           <div className="visit-choices">

@@ -69,6 +69,17 @@ C.Popup {
     property bool reviewingInstall:false
     readonly property bool canConfirm:reviewingInstall && activeFocus && approved && appHandoff.reviewReady
     onActiveFocusChanged:{
+        // A newer Home dialog owns the remote. Retire a pending launch
+        // before a late game scan or Guide reply can cover that dialog.
+        // A live player or confirmed installation continues independently.
+        if (!activeFocus && television && opened && host.active && status==="starting") {
+            // Back parks focus on the window root during our own exit.
+            const window=parent.Window.window
+            if (window?.activeFocusItem && window.activeFocusItem!==window.contentItem) {
+                close()
+                return
+            }
+        }
         if (!activeFocus) interruptOpen()
         if (activeFocus && deferredOpen) {
             deferredOpen=false
@@ -628,10 +639,16 @@ C.Popup {
         if (games && installing) returnInstallClient=client
         if (running && fromTitle && client===runningClient && choices.includes(client))
             runningGameId=titles[tvGames.currentIndex]?.id || ""
-        // The player can exit during the closing animation or after Resume
-        // directly from Home. Remember the launcher and game before either.
-        if (games) pendingGameReturn=runningGameId && host.gardenNavPartners.games?.includes(runningClient)
-            ? {client:runningClient,id:runningGameId} : null
+        // Back can cancel a game before its player starts. Save only the
+        // selection for the next manual scan, never the launch request.
+        // An already running player can exit during the closing animation.
+        if (games) {
+            const cancelling=status==="starting" && fromTitle
+            const launcher=cancelling ? client : runningClient
+            const gameId=cancelling ? titles[tvGames.currentIndex]?.id : runningGameId
+            pendingGameReturn=gameId && host.gardenNavPartners.games?.includes(launcher)
+                ? {client:launcher,id:gameId} : null
+        }
         resumeFocus=null
         setupClient=""
         showingSetup=false

@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact temporary|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -234,20 +234,23 @@ def run_contact(binary, assets, cleanup, mode):
             stream.write(json.dumps(profile).encode() + b'\n')
             stream.close()
             group = dict(CG_TV_TEST_CONTACT_FD=str(reader), CG_TV_TEST_GROUP_PORT=str(launch['port']))
-            if mode == 'temporary':
+            if mode in ('temporary', 'temporary-relay'):
                 group['CG_TV_TEST_TEMPORARY'] = '1'
             elif call['host']:
                 group['CG_TV_TEST_CALLER'] = '1'
             if relay:
                 group['CG_TV_TEST_RELAY_ADDRESS'] = relay
             tvs.append(cleanup.enter_context(contextlib.closing(TV(binary, assets, group=group, pipe=reader))))
-    if mode == 'temporary':
+    if mode in ('temporary', 'temporary-relay'):
         for i, tv in enumerate(tvs):
             tv.wait(lambda d: 'Start together' in d.get('buttons', []), 'temporary group review')
             if (f'Family call · TV {i + 1}' not in tv.state['text'] or tv.review or
                     tv.state['captures'] or 'Ring both TVs' in tv.state['buttons']):
                 raise RuntimeError('Temporary group opened other controls')
-        return play_group(tvs, False, False, True)
+            if mode == 'temporary-relay' and ('Encrypted calls go through' not in tv.state['text']
+                    or tv.state['buttons'] != ['Start together', 'Return Home']):
+                raise RuntimeError('Relay consent did not lock the route')
+        return play_group(tvs, mode == 'temporary-relay', False, True)
     if mode in ('wrong-key', 'blocked', 'both-blocked'):
         expected = {'wrong-key': 'saved TV', 'blocked': 'No relay was used',
                     'both-blocked': 'or through the relay'}[mode]
@@ -529,9 +532,9 @@ if __name__ == '__main__':
     contact = None
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
-        if contact not in ('temporary', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
+        if contact not in ('temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
                            'both-blocked', 'recovery'):
-            sys.exit('Expected temporary, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
+            sys.exit('Expected temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -563,7 +566,9 @@ if __name__ == '__main__':
         (assets / 'visit.js').write_bytes(probe + b'\n' + (original / 'visit.js').read_bytes())
         if contact:
             run_contact(binary, assets, cleanup, contact)
-            if contact == 'temporary':
+            if contact == 'temporary-relay':
+                print('PASS: three temporary TVs, opt-in relay, separate approvals, relay-only call and device recovery')
+            elif contact == 'temporary':
                 print('PASS: three temporary TVs, code, separate approvals, direct call and device recovery')
             else:
                 print('PASS: paired TV contact', contact)

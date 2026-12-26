@@ -267,6 +267,35 @@ int main(int argc,char **argv) {
     now=100;
     deliverDue(path,plan.token,clock,[&](bool) { ++sent; now=118; });
     if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 40;
+    // Sleep during a claim, verification or submission. At second 117
+    // the slot at 101 has expired and the slot at 102 is exactly 15s old.
+    // Correct the clock before the next claim. A new helper cannot replay
+    // the stale slot, and the following reminder still fires exactly once.
+    for (const int pauseAt : {2,3,4}) {
+        for (const qint64 corrected : {100,101}) {
+            if (!adjacent.save(path)) return 83;
+            sent=0;
+            now=100;
+            int samples=0;
+            const auto resumeClock=[&] {
+                if (++samples!=pauseAt) return now;
+                now=corrected;
+                return qint64(117);
+            };
+            const auto submit=[&](bool) { ++sent; };
+            deliverDue(path,plan.token,resumeClock,submit);
+            const int initial=pauseAt==4 ? 1 : 0;
+            if (sent!=initial || Plan::read(path).times!=QJsonArray{102,300}) return 84;
+            now=101;
+            deliverDue(path,plan.token,clock,submit);
+            if (sent!=initial) return 85;
+            now=102;
+            deliverDue(path,plan.token,clock,submit);
+            deliverDue(path,plan.token,clock,submit);
+            if (sent!=initial+1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path))
+                return 86;
+        }
+    }
     // The machine may sleep after the helper observes a due second,
     // while it is replacing the schedule file. Recheck before notifying.
     // A backward clock adjustment cannot revive an expired claim either.

@@ -169,6 +169,40 @@ static void checkTrioSlot() {
     const QJsonObject pass{{"format", "crux-family-relay-1"}, {"address", address},
                            {"user", QString(32, 'a')}, {"credential", QString(64, 'd')},
                            {"expires", QDateTime::currentSecsSinceEpoch() + 3600}};
+    // The temporary relay choice binds both links. Exercise the real pipe
+    // parser and a loopback address, without connecting to any server.
+    const auto relayFrame = [&] { return QJsonDocument(once).toJson(QJsonDocument::Compact) + '\n'; };
+    auto relayPass = pass;
+    once["pass"] = relayPass;
+    CHECK(tvContactProfile(relayFrame(), true).isEmpty());
+    relayPass["address"] = "turns:connect.crux.garden:5349";
+    once["pass"] = relayPass;
+    CHECK(tvContactProfile(relayFrame(), true) == once);
+    CHECK(tvContactProfile(relayFrame()).isEmpty());
+    qputenv("CG_TV_TEST_GROUP_PORT", "49153");
+    qputenv("CG_TV_TEST_RELAY_ADDRESS", "turn:127.0.0.1:49154?transport=tcp");
+    {
+        TvMeeting meeting(true);
+        CHECK(meeting.useTemporaryGroup(once));
+        const auto review = meeting.options();
+        CHECK(review.contains("relay") && !review.contains("discovery"));
+        QJsonObject peer{{"family", review.value("family")}, {"other", 1}};
+        CHECK(!meeting.selectGroupPeer(peer, true));
+        peer["discovery"] = "stun:127.0.0.1:49153";
+        CHECK(!meeting.selectGroupPeer(peer, true));
+        peer.remove("discovery");
+        peer["relay"] = review.value("relay");
+        CHECK(meeting.selectGroupPeer(peer, true));
+        meeting.completeGroupPeer();
+        peer["other"] = 2;
+        peer.remove("relay");
+        CHECK(!meeting.selectGroupPeer(peer, true));
+        peer["relay"] = review.value("relay");
+        qunsetenv("CG_TV_TEST_RELAY_ADDRESS");
+        CHECK(!meeting.selectGroupPeer(peer, true));
+        CHECK(!meeting.readyToShow());
+    }
+    qunsetenv("CG_TV_TEST_GROUP_PORT");
     auto groupPass = pass;
     groupPass["user"] = QString(32, 'b');
     groupPass["credential"] = QString(64, 'f');

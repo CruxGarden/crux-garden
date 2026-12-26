@@ -71,6 +71,24 @@ int main() {
             if (deliveries!=1 || rang || interrupted.next()!=pause.other) return 16;
         }
     }
+    // The shell returns after sleep with one expired slot and one exactly
+    // 15 seconds old. The clock is corrected before the next dispatch.
+    // Never revive the expired slot, even if it appears upcoming again.
+    for (const Second corrected : {100,101}) {
+        Queue resumed{{100,101,102,300},100,false};
+        wall=100;
+        int delivered=0;
+        const auto submit=[&](bool) { if (++delivered==1) wall=117; };
+        resumed.dispatch(clock,active,submit);
+        wall=corrected;
+        resumed.dispatch(clock,active,submit);
+        if (delivered!=1 || resumed.next()!=102) return 18;
+        wall=102;
+        resumed.dispatch(clock,active,submit);
+        resumed.dispatch(clock,active,submit);
+        if (delivered!=2 || resumed.next()!=300) return 19;
+    }
+
     // A verified reopen during the check retires this tray.
     Queue cancelled{{100,102},100,true};
     wall=100;

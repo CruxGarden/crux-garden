@@ -88,7 +88,7 @@ inline QJsonObject tvContactProfile(const QByteArray &line, bool temporary = fal
     // Only these ASCII fields and string values are permitted. Count the
     // member names before Qt can collapse a duplicate in either object.
     static const QRegularExpression member(R"("\s*:)");
-    if (temporary && (relay || !config.contains("groupKeys"))) return {};
+    if (temporary && !config.contains("groupKeys")) return {};
     if (QString::fromLatin1(line).count(member) != (relay ? 11 : 5) ||
         config.size() != 5 || config.value("origin") != "https://connect.crux.garden" ||
         config.value("discovery") != "stun:connect.crux.garden:3478" ||
@@ -267,6 +267,10 @@ class TvMeeting final : public QObject {
             p.discovery = "stun:127.0.0.1:" + QString::number(port);
         }
 #endif
+        if (temporaryGroup() && contact.contains("pass")) {
+            if (p.relay.isEmpty()) return {};
+            p.discovery.clear();
+        }
         // This digest stays local. Each TV has a separate grant, and replacing
         // it at the same address must also cancel a pending relay invitation.
         p.relayRevision = revision(pass);
@@ -274,6 +278,7 @@ class TvMeeting final : public QObject {
     }
     Route selectedRoute(const QJsonObject &data) const {
         if (data.value("family").toString() != profile.family) return Invalid;
+        if (temporaryGroup() && contact.contains("pass") != data.contains("relay")) return Invalid;
         if (data.contains("relay")) {
             if (data.contains("discovery") || profile.relay.isEmpty() ||
                 data.value("relay").toString() != profile.relay) return Invalid;
@@ -501,8 +506,10 @@ public:
     void listenForRing(std::function<void(bool)> done) { beginRing(true, std::move(done)); }
     void ring(std::function<void(bool)> done) { beginRing(false, std::move(done)); }
     bool useTemporaryGroup(const QJsonObject &config) {
+        auto group = config;
+        group.remove("pass");
         if (!trio || !expectedTag.isEmpty() || !profile.token.isEmpty() || !contact.isEmpty() ||
-            config.contains("pass") || tvGroupTag(config, true).isEmpty()) return false;
+            tvGroupTag(group, true).isEmpty()) return false;
         contact = config;
         return load().pair.groupSeat() >= 0;
     }

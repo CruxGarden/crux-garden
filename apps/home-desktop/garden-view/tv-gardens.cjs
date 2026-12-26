@@ -244,9 +244,13 @@ function tvGardens(
           state === 'invite' || state === 'trioInvite'
             ? pending.code || ''
             : '',
-        safety: ['verify', 'confirming', 'trioVerify', 'trioWaiting'].includes(
-          state,
-        )
+        safety: [
+          'verify',
+          'confirming',
+          'trioVerify',
+          'relayVerify',
+          'trioWaiting',
+        ].includes(state)
           ? pending.safety
           : '',
         contactId: pending?.handle || call?.item.id || '',
@@ -321,6 +325,10 @@ function tvGardens(
         return finish();
       }
       if (failure) return finish(failure);
+      if (e.status === 503 && state === 'creating')
+        return finish(
+          'This service is unavailable. Check your connection or try a direct code.',
+        );
       finish(
         {
           410: 'That code expired. Get a new one.',
@@ -444,9 +452,15 @@ function tvGardens(
   // Creating an invitation, joining and ringing must never be retried here.
   async function recoverReply(at, body, until) {
     check(
-      ['pair', 'confirm', 'trio', 'approve-trio', 'status', 'answer'].includes(
-        body.action,
-      ),
+      [
+        'pair',
+        'confirm',
+        'trio',
+        'approve-trio',
+        'approve-relay-trio',
+        'status',
+        'answer',
+      ].includes(body.action),
     );
     try {
       return await transport(body);
@@ -531,9 +545,15 @@ function tvGardens(
           keys.includes(p.key) &&
           keys.every((k) => hex(k) && k !== '0'.repeat(64)),
       );
-      if (p.roster) check(p.roster.every((k, i) => k === keys[i]));
+      check(result.relay === undefined || result.relay === true);
+      const relay = result.relay === true;
+      if (p.requestedRelay !== undefined) check(p.requestedRelay === relay);
+      if (p.roster)
+        check(p.trioRelay === relay && p.roster.every((k, i) => k === keys[i]));
+      check(result.pass === undefined || (result.state === 'ready' && relay));
       if (result.state === 'ready') {
         check(state === 'trioWaiting' && p.roster && chars(result.token, 43));
+        if (relay) check(result.pass?.address === relayAddress);
         advance();
         publish('active');
         send({
@@ -545,6 +565,7 @@ function tvGardens(
               token: result.token,
               signingKey: p.signingKey,
               groupKeys: p.roster,
+              ...(relay ? { pass: result.pass } : {}),
             },
           },
         });
@@ -553,18 +574,22 @@ function tvGardens(
       check(result.state === 'verify');
       if (!p.roster) {
         p.roster = keys.slice();
+        p.trioRelay = relay;
         p.safety = String(
           createHash('sha256')
-            .update('Crux TV trio v1\n' + keys.join('\n'))
+            .update(
+              (relay ? 'Crux TV relay trio v1\n' : 'Crux TV trio v1\n') +
+                keys.join('\n'),
+            )
             .digest()
             .readUIntBE(0, 6) % 100000000,
         ).padStart(8, '0');
-        publish('trioVerify');
+        publish(relay ? 'relayVerify' : 'trioVerify');
       }
     }
     wait(1500, trio);
   }
-  async function startPair(at, code, group = false) {
+  async function startPair(at, code, group = false, relay = false) {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     const key = publicHex(publicKey);
     const signingKey = Buffer.from(
@@ -575,7 +600,14 @@ function tvGardens(
     const result = await transport(
       code
         ? { action: group ? 'join-trio' : 'join', code, key }
-        : { action: group ? 'create-trio' : 'create', key },
+        : {
+            action: relay
+              ? 'create-relay-trio'
+              : group
+                ? 'create-trio'
+                : 'create',
+            key,
+          },
     );
     check(chars(result.secret, 43));
     if (at !== revision)
@@ -586,7 +618,9 @@ function tvGardens(
       signingKey,
       code: code ? '' : result.code,
       secret: result.secret,
-      ...(group ? { handle: nonce() } : {}),
+      ...(group
+        ? { handle: nonce(), requestedRelay: code ? undefined : relay }
+        : {}),
       until: now() + 300000,
     };
     online = true;
@@ -771,9 +805,19 @@ function tvGardens(
           publish();
           listen();
         }, advance());
-      if (op === 'create-trio' || (op === 'join-trio' && codeOk(req.code)))
+      if (
+        op === 'create-relay-trio' ||
+        op === 'create-trio' ||
+        (op === 'join-trio' && codeOk(req.code))
+      )
         return run(
-          (at) => startPair(at, op === 'join-trio' ? req.code : '', true),
+          (at) =>
+            startPair(
+              at,
+              op === 'join-trio' ? req.code : '',
+              true,
+              op === 'create-relay-trio',
+            ),
           advance(),
         );
       if (op === 'create' || (op === 'join' && codeOk(req.code))) {
@@ -787,8 +831,8 @@ function tvGardens(
       if (op === 'call' && item) return run((at) => ring(at, item), advance());
     }
     if (
-      op === 'approve-trio' &&
-      state === 'trioVerify' &&
+      ((op === 'approve-trio' && state === 'trioVerify') ||
+        (op === 'approve-relay-trio' && state === 'relayVerify')) &&
       req.id === pending.handle &&
       req.safety === pending.safety
     ) {
@@ -798,7 +842,7 @@ function tvGardens(
         await recoverReply(
           at,
           {
-            action: 'approve-trio',
+            action: op,
             secret: pending.secret,
             roster: pending.roster,
           },
