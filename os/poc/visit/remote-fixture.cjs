@@ -108,20 +108,23 @@ async function remoteGroup(clients, until, completions, relayed) {
 async function remoteMenus(binary, clients, until, port, exerciseRelay) {
   const completions = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const children = [];
+  const routed = process.env.CG_TV_LAN_0 && require('./routed-menu.cjs');
+  const closeSockets = routed && await routed.prepare(
+    process.env.CG_TV_TEST_SOCKET_DIR, port, process.env.CG_TV_TEST_TURN_PORT,
+  );
   try {
-    for (const [index, client] of clients.entries()) {
-      const child = spawn(binary, [], {
-        env: {
-          ...process.env,
-          CG_TV_TEST_CONTROL: process.env.CG_TV_TEST_SOCKET_DIR + '/' + index,
-          CG_TV_TEST_GROUP_PORT: String(port),
-          QT_FORCE_STDERR_LOGGING: '1',
-          QT_QPA_PLATFORM: 'offscreen',
-          QT_QUICK_BACKEND: 'software',
-          QT_QUICK_CONTROLS_STYLE: 'Basic',
-        },
-        stdio: ['pipe', 'pipe', 'inherit'],
-      });
+    async function startMenu(client, index) {
+      const env = {
+        ...process.env,
+        CG_TV_TEST_CONTROL: process.env.CG_TV_TEST_SOCKET_DIR + '/' + index,
+        CG_TV_TEST_GROUP_PORT: String(port),
+        QT_FORCE_STDERR_LOGGING: '1',
+        QT_QPA_PLATFORM: 'offscreen',
+        QT_QUICK_BACKEND: 'software',
+        QT_QUICK_CONTROLS_STYLE: 'Basic',
+      };
+      const child = routed ? routed.menu(index, env)
+        : spawn(binary, [], { env, stdio: ['pipe', 'pipe', 'inherit'] });
       await once(child, 'spawn');
       children.push(child);
       const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -151,6 +154,9 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
         return { focus, rings };
       };
       await client.restart();
+    }
+    for (const [index, client] of clients.entries()) {
+      await startMenu(client, index);
       await client.press('Local');
       await client.press('Pair');
       await client.press('Enable', 'enable');
@@ -161,7 +167,7 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       await remoteGroup(clients, until, completions, exerciseRelay);
       return;
     }
-    const [a, b] = clients;
+    let [a, b] = clients;
     // The owner check describes this fixture's relay capability. It must
     // leave both remotes ready to pair without granting access or dialing.
     for (const tv of clients) {
@@ -200,6 +206,27 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       ? ['decline', 'unexpected-pass', 'refuse', 'once', 'direct']
       : ['decline', 'unexpected-pass', 'direct', 'direct'];
     for (const [index, choice] of attempts.entries()) {
+      const callback = index === attempts.length - 1;
+      if (callback) {
+        // End both menu processes and owners. Only the stored contacts
+        // survive. This time the original recipient places the call.
+        for (const client of clients) client.owner.close();
+        await Promise.all(children.splice(0).map(async (child) => {
+          const done = once(child, 'exit');
+          child.stdin.end();
+          const [status] = await done;
+          assert.equal(status, 0);
+        }));
+        [a, b] = [b, a];
+        for (const [i, client] of clients.entries()) {
+          await startMenu(client, i);
+          assert.equal(client.state.view.contacts.length, 1);
+          assert.equal(client.state.view.relay, false);
+          assert.equal(client.state.launch, undefined);
+          await client.press();
+        }
+        await a.press('Saved0');
+      }
       const offer = choice === 'refuse' || choice === 'once';
       if (offer) {
         await a.press('Fallback');
@@ -210,7 +237,7 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       await a.press();
       await until(() => b.state.view.state === 'incoming');
       assert.equal(b.state.view.relayOffered, offer);
-      assert.deepEqual(await b.press(), { focus: 'visitLinkGardenDecline', rings: index + 1 });
+      assert.deepEqual(await b.press(), { focus: 'visitLinkGardenDecline', rings: callback ? 1 : index + 1 });
       if (choice === 'decline') {
         await b.press('Select', 'decline');
         await until(() => a.state.view.state === 'error');
@@ -250,6 +277,7 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
       await openHelpers(clients, completions);
     }
   } finally {
+    closeSockets?.();
     for (const child of children) child.stdin.end();
     for (const client of clients) client.owner?.close();
   }

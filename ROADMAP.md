@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Calling back](#peer-to-peer-garden-connections).** Both Fedora targets passed direct and approved relay simulations. The recipient now places the return call in the two-TV test after both menus restart. Keep the release gate on two installed TVs across independent networks.
+
 **December 26 · [TV setup and group recovery](#peer-to-peer-garden-connections).** An operator can prepare and check a private trial without hand-editing key files. The TV can pair straight from a successful check. In a direct browser group, guests can plan a replacement organizer and regroup after an outage. Still requires new approvals. Keep release status separate from local trial results.
 
 **December 26 · [TV calls after Wi-Fi loss](#peer-to-peer-garden-connections).** Home checks for ringing calls sooner and ignores stale replies after sleep. Fixed a stale Evening retry on both phones, a Mac reminder timing issue and game recovery after a launcher crash. Fedora’s group relay check passed on both architectures. Direct calls still need a new test on Fedora.
@@ -2102,6 +2104,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Return calls.** [Two remotes](os/poc/visit/remote-fixture.cjs) check that the saved contact survives a restart, the relay approval expires and the original recipient can ring the original caller directly. The [separate networks test](os/poc/visit/routed_pair.py) drops traffic in a router for the refusal and relay cases. Linux verification is pending. A public service and a two-household hardware trial are still outstanding.
 
 **December 26 · New installations.** The [trial service](os/poc/visit/README.md#tv-introductions) can prepare the approved network list, keys and relay folder in one step. The operator can check them offline. A fresh successful [TV check](apps/home-desktop/README.md#pair-with-the-remote) leads directly to creating or entering a code. The public introduction service remains undeployed. A household outside the trial still cannot pair over the internet by code.
 

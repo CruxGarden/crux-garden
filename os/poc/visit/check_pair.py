@@ -246,7 +246,7 @@ def check_devices(a, b):
         b.wait(lambda d: d['video'] and 'Their microphone is on' in d['text'], 'peer has both devices again')
 
 
-def run_contact(binary, assets, cleanup, mode):
+def run_contact(binary, assets, cleanup, mode, networks=None):
     folder = Path(cleanup.enter_context(tempfile.TemporaryDirectory())).resolve()
     grants = folder / 'grants'
     grants.mkdir(mode=0o700)
@@ -255,7 +255,15 @@ def run_contact(binary, assets, cleanup, mode):
     remote = group or mode in ('remote', 'remote-relay')
     env = os.environ.copy()
     if remote:
-        args.append(binary.with_name('check-tv-remote').resolve(strict=True))
+        if networks:
+            if mode != 'remote-relay':
+                raise RuntimeError('Only the two-TV relay trial supports separate networks')
+            routed_relay = start_relay(cleanup, grants)
+            env.update(networks.environment())
+            env['CG_TV_TEST_TURN_PORT'] = routed_relay.split(':')[-1].split('?')[0]
+            args.append('/src/build/check-tv-remote')
+        else:
+            args.append(binary.with_name('check-tv-remote').resolve(strict=True))
         # Keep AF_UNIX paths short even when the checkout path is long.
         controls = cleanup.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))
         listeners = []
@@ -294,8 +302,14 @@ def run_contact(binary, assets, cleanup, mode):
                 if len(list(grants.iterdir())) != expected:
                     raise RuntimeError('Unexpected number of relay grants')
                 forced = outcome in ('blocked', 'fallback')
-                (assets / 'visit.js').write_bytes((b'window.blockDirect = true;\n' if forced else b'') + normal)
-                relay = start_relay(helpers, grants) if forced or outcome == 'saved-relay' else None
+                if networks:
+                    # Block the actual path between subnets. Keep the signed
+                    # offers and every ICE candidate intact in this trial.
+                    networks.forward(not forced)
+                    relay = routed_relay if forced else None
+                else:
+                    (assets / 'visit.js').write_bytes((b'window.blockDirect = true;\n' if forced else b'') + normal)
+                    relay = start_relay(helpers, grants) if forced or outcome == 'saved-relay' else None
                 broker.stdin.write((relay or 'direct') + '\n')
                 broker.stdin.flush()
                 tvs = [helpers.enter_context(contextlib.closing(
@@ -303,8 +317,10 @@ def run_contact(binary, assets, cleanup, mode):
                 if outcome == 'saved':
                     tvs[1].on_exit = confirm_return
                 if not group and turn == len(outcomes) - 1:
-                    tvs.reverse()  # Swap who grants audio first and who hangs up.
+                    tvs.reverse()  # The recipient restarted and is now the caller.
                 exercise_contact(tvs, outcome, remote=True)
+                if networks:
+                    print('PASS: two offline subnets,', outcome, flush=True)
             broker.stdin.write('finished\n')
             broker.stdin.flush()
         if broker.stdout.readline() != 'complete\n':
@@ -824,9 +840,9 @@ if __name__ == '__main__':
         if contact:
             run_contact(binary, assets, cleanup, contact)
             if contact == 'remote-relay':
-                print('PASS: two TV remotes, one-sided refusal, one-call relay and fresh direct redial')
+                print('PASS: two TV remotes, one-sided refusal, one-call relay, restart and direct callback')
             elif contact == 'remote':
-                print('PASS: offscreen TV pairing, decline, two calls, native permissions, hang-up and return')
+                print('PASS: offscreen TV pairing, decline, native permissions, hang-up, restart and callback')
             elif contact in ('remote-group', 'remote-group-relay'):
                 print('PASS: three TV remotes, save, restart, decline, redial, media consent and return', contact)
             elif contact in ('saved', 'saved-relay'):

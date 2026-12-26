@@ -145,6 +145,15 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
+The separate [routed trial](routed_pair.py) gives each offscreen Fedora TV its own network and links them through an offline Linux router. Only the test driver uses the runner's network administration tools inside the new namespaces. No router uplink, port publishing or host network access is required by either TV. Both use the same loopback port numbers for the [meeting and relay bridges](routed-menu.cjs). The fixture runs the local contact owners and service on the runner. It forwards only test signaling and TURN over TCP through private sockets. Direct WebRTC traffic must traverse the router.
+
+1. Pair with the two remote menus and compare codes. Decline a call.
+2. Drop traffic between the two networks without editing the call offers. Withhold one participant's relay approval and require a safe return with no media capture or relay attempt.
+3. Keep the block. Approve a relay for one call on both TVs. Verify the route, microphone and camera prompts, two-way video and hang-up.
+4. Restore routing, restart both menus and reload the saved contacts. Call back from the original recipient. Require one new ring, a direct connection and fresh media decisions.
+
+This runs on disposable Linux CI machines only. The portable remote tests below simulate blocking in WebRTC instead. Neither test covers real NAT, consumer internet service, booting two installed images or physical hardware.
+
 The [Home workflow](../../../.github/workflows/home-desktop.yml) starts a disposable network namespace with Docker networking disabled. The Linux runner adds one dummy interface with a private address and a default route that ends at that interface. All simulated TVs and their test relay run inside that namespace with no external link or published ports. Only the offline fixture sets `CG_TV_TEST_ISOLATED=1` to gather numeric candidates without mDNS. Keep it unset on ordinary networks.
 
 The `--contact no-route` trial removes local candidates before the caller can send an offer. It requires local network guidance, a focused **Return Home** and no relay or media requests. The separate blocked-path trial still requires a real signed exchange before the peer connection fails.

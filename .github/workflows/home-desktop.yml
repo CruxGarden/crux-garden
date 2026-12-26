@@ -144,11 +144,14 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: simulated-visit
@@ -199,6 +202,12 @@ jobs:
               visit-fixture -IB os/poc/visit/check_pair.py --contact "$scenario" /src/build/check-tv-pair /assets || status=1
           done
           exit "$status"
+      - name: Call between two offline household networks and call back after restart
+        timeout-minutes: 7
+        run: |
+          node --test os/poc/visit/routed-menu.test.cjs
+          python3 -IB os/poc/visit/test_routed_pair.py
+          CG_TV_RELAY_BIN="$RUNNER_TEMP/relay" python3 -IB os/poc/visit/routed_pair.py "$RUNNER_TEMP/visit-tv/tv-call"
   package:
     needs: source
     outputs:
