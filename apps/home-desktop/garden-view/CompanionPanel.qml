@@ -93,7 +93,7 @@ C.Popup {
         // this review and leave the entry action selected beneath the dialog.
         if (!activeFocus && reviewingInstall) {
             reviewingInstall=false
-            if (!closeButton.focus) action.focus=true
+            if (!exitFocused) action.focus=true
         }
     }
     onReviewingInstallChanged:if (!reviewingInstall && approved) appHandoff.checkHeldOffer(false)
@@ -233,6 +233,9 @@ C.Popup {
     readonly property var selectedGame:library[gameIndex] || null
     readonly property var cores:retro && selectedGame ? selectedGame.cores : []
     property int coreIndex:0
+    // An exit chosen on the remote must survive late installer and player
+    // replies. In particular, OK on Home must never launch another client.
+    readonly property bool exitFocused:closeButton.focus || homeButton.focus
     property bool returnHome:false
     // Keep the selected row across the launcher handoff. The process can
     // finish before Home is active again, or after focus has already returned.
@@ -316,7 +319,7 @@ C.Popup {
         if (!running) resumeFocus=null
         if (onResume && !running) {
             // Keep an OK press intended for Resume from launching the client again.
-            if (!closeButton.focus && !readingResume && (status==="returned" || status==="failed")) {
+            if (!exitFocused && !readingResume && (status==="returned" || status==="failed")) {
                 clientStatus.forceActiveFocus(Qt.TabFocusReason)
                 return
             }
@@ -325,14 +328,14 @@ C.Popup {
             // Keep the row through a late deployment or focus change until
             // the viewer navigates again. Media has only Back and the action.
             if (!games) resumeVisit=false
-            if (!closeButton.focus) {
+            if (!exitFocused) {
                 const target=games ? options.itemAt(current) : closeButton
                 target?.forceActiveFocus(Qt.TabFocusReason)
             }
         } else if (readingResume) {
             // A late window switch can clear the warning under the cursor.
             if (resumeNotice.focus && !resumeNotice.visible) runningStatus.forceActiveFocus(Qt.TabFocusReason)
-        } else if (!closeButton.focus && !clientStatus.focus && !clientInstructions.focus &&
+        } else if (!exitFocused && !clientStatus.focus && !clientInstructions.focus &&
                    !(empty.visible && empty.focus)) focusTV()
     }
     // Even a brief interruption before the next layout must leave OK on
@@ -425,7 +428,7 @@ C.Popup {
         // OK meant Check approval, never Open. A deployment discovered by
         // the owner guide uses the same read-only result as an installation.
         if (foundDeployment) {
-            if (!closeButton.focus) clientStatus.focus=true
+            if (!exitFocused) clientStatus.focus=true
             return
         }
         // Read status directly here and in focusTV. The starting binding can
@@ -468,7 +471,7 @@ C.Popup {
         if (television && status==="checking") view.forceActiveFocus(Qt.TabFocusReason)
     }
     function focusGames() {
-        if (!opened || !host.active || closeButton.focus || !listing || !tvReady) return
+        if (!opened || !host.active || exitFocused || !listing || !tvReady) return
         const target=tvGames.needsChoice ? clientStatus :
             tvGames.visible ? tvGames : empty.separate ? empty : scan
         target.focus=true
@@ -740,6 +743,23 @@ C.Popup {
             horizontalAlignment:button.centered ? Text.AlignHCenter : Text.AlignLeft
         }
     }
+    component ExitChoice: Choice {
+        centered:true
+        horizontalPadding:header.compact ? 6 : 16
+        width:header.compact ? (header.width-8)/2 : implicitWidth
+        Keys.onDownPressed:e=>{
+            // Down from either exit returns to the instructions even
+            // before Resume is available. Keep OK off a late action.
+            if (panel.running && view.waitingStep) panel.resumeFocus=view.waitingStep
+            e.accepted=false
+        }
+        KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
+            panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
+            panel.starting ? launchStatus :
+            view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
+            panel.games ? options.selectedRow :
+            clientStatus.checkingMedia ? view : panel.installing ? null : action)
+    }
     contentItem:Flickable {
         id:view
         // Accept Back during entry while keeping the actions disabled.
@@ -779,40 +799,32 @@ C.Popup {
             enabled:!television || panel.opened
             width:view.width; spacing:16
             Item {
+                id:header
+                readonly property bool compact:television && panel.games && width<260
                 width:body.width; height:44
                 ServiceLabel {
                     anchors.verticalCenter:parent.verticalCenter
-                    width:parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0)
+                    visible:!header.compact
+                    width:Math.max(0,parent.width-closeButton.width-6-(homeButton.visible ? homeButton.width+8 : 0))
                     font.family:outfitFamily; font.pixelSize:panel.host.sky.eventSize
                     color:panel.host.ink; service:panel.running ? panel.runningClient : panel.games ? "" : panel.client
                     text:panel.running ? panel.runningName : panel.games ? "Games" : panel.labels[panel.client] || ""
                 }
-                Choice {
+                ExitChoice {
                     id:homeButton; objectName:"companionHome"
-                    visible:panel.games && panel.status==="opened"
+                    // A TV remote may have no Guide or Start key.
+                    visible:panel.games && (television || panel.status==="opened")
                     anchors.right:closeButton.left; anchors.rightMargin:8
-                    text:"Home"; centered:true
+                    text:"Home"
                     onClicked:{panel.returnHome=true;panel.close()}
                     KeyNavigation.right:closeButton
-                    KeyNavigation.down:options.selectedRow
                 }
-                Choice {
+                ExitChoice {
                     id:closeButton; objectName:"companionBack"
                     anchors.right:parent.right
-                    text:"Back"; centered:true
+                    KeyNavigation.left:homeButton.visible ? homeButton : null
+                    text:"Back"
                     onClicked:panel.back()
-                    Keys.onDownPressed:e=>{
-                        // Down deliberately returns to the instructions even
-                        // before Resume is available. Keep OK off a late action.
-                        if (panel.running && view.waitingStep) panel.resumeFocus=view.waitingStep
-                        e.accepted=false
-                    }
-                    KeyNavigation.down:panel.showingSetup ? (setupGuide.stepped ? setupIntro : setupCheck) :
-                        panel.reviewingInstall ? (reviewGuide.stepped ? installDetails : installCancel) :
-                        panel.starting ? launchStatus :
-                        view.waitingStep || (panel.running ? (runningStatus.separate ? runningStatus : resumeButton) :
-                        panel.games ? options.selectedRow :
-                        clientStatus.checkingMedia ? view : panel.installing ? null : action)
                 }
             }
             Column {

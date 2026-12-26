@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Leave Games with a remote](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Offer Home beside Back while the TV Games panel has focus. A late installer, library or launcher response must leave either exit selected. Returning Home drops unconfirmed work. Keep an approved installation or a running game alive. An external client that owns focus still needs Guide or an exit through the client.
+
 **December 25 · [Return after launcher reinstall](../../apps/home-desktop/garden-view/CompanionPanel.qml).** Retain the selected game ID for the same launcher if the installation goes missing during Play. Keep that selection across failed or declined installation attempts and leaving the shelf during an approved installation. Never launch on return. A successful rescan must match the exact ID or ask for another choice.
 
 **December 25 · [Embedded subtitles](../../apps/home-desktop/garden-view/HomeMedia.qml).** The built-in player can use subtitle tracks decoded from the same verified video. Show the selection and language when available. Start each open with captions off. Keep the top row separate from seeking so an extra directional press cannot discard a bookmark. This requires no additional file access. External tracks and Jellyfin library exports have separate permissions.

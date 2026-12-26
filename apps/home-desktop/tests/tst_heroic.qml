@@ -201,6 +201,7 @@ Item {
         name:"Heroic"
         when:windowShown
         function init() {
+            root.screen=2
             root.requests=0
             root.played=""
             root.launched=""
@@ -1973,6 +1974,8 @@ Item {
                     {tag:"Resume appears after scrolling",scroll:true,resume:true},
                     {tag:"Jellyfin exits while away",warning:true,away:true},
                     {tag:"Steam exits",game:true},
+                    {tag:"Steam exits after Down from Home",game:true,home:true},
+                    {tag:"Resume appears after Down from Home",game:true,home:true,resume:true},
                     {tag:"Resume appears",resume:true},
                     {tag:"Steam warning clears",game:true,warning:true,resume:true}]
         }
@@ -2003,6 +2006,7 @@ Item {
                 } else {
                     keyClick(Qt.Key_Up)
                     focused("companionBack")
+                    if (data.home) selectHome()
                     keyClick(Qt.Key_Down)
                     focused(data.warning ? "resumeProblem" : "companionRunningStatus")
                 }
@@ -4305,8 +4309,84 @@ Item {
             compare(control("tvGames").currentIndex,1)
             verify(!resume.visible)
         }
+        function selectHome() {
+            const home=control("companionHome"),back=control("companionBack")
+            verify(home.visible,"Home is available without Guide or a Start key")
+            focused("companionBack")
+            keyClick(Qt.Key_Left)
+            focused("companionHome")
+            fullyVisible("companionHome")
+            verify(home.x>=0 && home.x+home.width<=back.x)
+            verify(!home.contentItem.truncated && !back.contentItem.truncated)
+        }
+        function test_tvHome_data() {
+            return [{tag:"Compact remote",small:true},
+                    {tag:"Cancel launch",starting:true},
+                    {tag:"Cancel review",review:true},
+                    {tag:"Pending owner check",review:true,pending:true},
+                    {tag:"Approval withdrawn",review:true,lost:true},
+                    {tag:"Install continues",installing:true},
+                    {tag:"Client exits",running:true}]
+        }
+        function test_tvHome(data) {
+            const session=root.appHandoff,window=root.Window.window,w=window.width,h=window.height
+            try {
+                if (data.small) { window.width=202; window.height=160 }
+                if (data.review || data.installing) session.held="steam"
+                if (data.pending) session.deferReview=true
+                if (data.starting) session.deferLaunch=true
+                tv()
+                if (!data.small) {
+                    panel.choose(3)
+                    keyClick(Qt.Key_Right)
+                    keyClick(Qt.Key_Select)
+                    if (data.review || data.installing) focused("companionInstallCancel")
+                    if (data.installing) {
+                        keyClick(Qt.Key_Down)
+                        keyClick(Qt.Key_Select)
+                        focused("companion_steam")
+                        for (let i=0;i<3;i++) keyClick(Qt.Key_Up)
+                    } else if (data.running) {
+                        session.canResume=true
+                        focused("companionResume")
+                    } else if (data.starting) focused("companionLaunchStatus")
+                }
+                keyClick(Qt.Key_Up)
+                selectHome()
+                if (data.lost) session.status="approvalLost"
+                if (data.running) session.exitClient()
+                if (data.small) {
+                    keyClick(Qt.Key_Right)
+                    focused("companionBack")
+                    keyClick(Qt.Key_Left)
+                    keyClick(Qt.Key_Down)
+                    focused("companion_gog")
+                    keyClick(Qt.Key_Up)
+                    selectHome()
+                }
+                if (data.pending) verify(session.checkingHeld)
+                else switchWindows()
+                focused("companionHome")
+                keyClick(Qt.Key_Select)
+                tryCompare(panel,"visible",false)
+                tryCompare(root,"screen",0)
+                if (data.starting) session.finishLaunch()
+                if (data.pending) session.replyToHeld(true)
+                compare(session.launches,data.running ? 1 : 0)
+                compare(session.resumptions,0)
+                compare(session.installs,data.installing ? 1 : 0)
+                verify(!session.reviewReady && !session.checkingHeld)
+                if (data.installing) {
+                    compare(session.installingClient,"steam")
+                    session.finishInstall(true)
+                    tv()
+                    focused("companion_steam")
+                }
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvReopenGame_data() {
             return [{tag:"Steam",index:3},
+                    {tag:"Steam via Home button",index:3,home:true,homeButton:true},
                     {tag:"Steam after browsing Heroic",index:3,browse:true},
                     {tag:"Game removed while browsing Heroic",index:3,browse:true,removed:true},
                     {tag:"Steam after revisiting setup",index:3,browse:true,pending:true,backToGame:true,installing:true},
@@ -4355,7 +4435,14 @@ Item {
             session.canResume=true
             root.active=true
             focused("companionResume")
-            keyClick(Qt.Key_Back)
+            if (data.homeButton) {
+                keyClick(Qt.Key_Up)
+                selectHome()
+                keyClick(Qt.Key_Select)
+                tryCompare(root,"screen",0)
+                compare(session.runningClient,client)
+                compare(session.resumptions,0)
+            } else keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
             compare(panel.titles.length,0)
             if (data.detour) {

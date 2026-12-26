@@ -1349,6 +1349,8 @@ This is branch work. The current team downloads predate these controls.
 
 #### From the couch
 
+To leave the Games panel with a TV remote, move to **Back**, press Left to select **Home**, then press OK. This drops an unconfirmed request. An installation already underway or a running game can continue. Once the game itself has focus, use the **Guide** button or exit the game and launcher.
+
 If the app finishes installing while you are reviewing the request, Home shows the result. Press Down to choose **Open** or **Check again**, then OK. Pressing OK again on the result alone does nothing.
 
 If Steam or Heroic needs repair or reinstallation, check again afterward and scan for games. Home looks for the game you selected by ID, even if two titles have the same name. If it’s gone, select another game before pressing OK. Each install still needs owner approval and confirmation.
