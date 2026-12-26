@@ -146,6 +146,17 @@ Item {
         }
         function cancel() { ++cancels; state="idle"; code="" }
     }
+    property bool visitOnTV:true
+    property bool frozen:false
+    property int activeTab:0
+    property int arrangement:0
+    QuickStart {
+        id:guide
+        host:root
+        device:true
+        aiEnabled:false
+        onChosen:route=>{ if (route==="visit" && root.visitOnTV) panel.open() }
+    }
     VisitLink {
         id:panel
         host:root
@@ -200,6 +211,9 @@ Item {
             source.forceActiveFocus()
         }
         function cleanup() {
+            guide.close()
+            root.visitOnTV=true
+            guide.device=true
             controls.close()
             panel.close()
             tryCompare(panel,"visible",false,1500)
@@ -516,6 +530,42 @@ Item {
             garden("verify",{code:"",safety:"90817263"})
             compare(item("Code").text,"9081 7263")
             verify(!status.Accessible.name.includes("expired"))
+        }
+        function test_welcomeVisit_data() {
+            return [
+                {tag:"remote",select:Qt.Key_Select,back:Qt.Key_Back,still:true},
+                {tag:"installer",select:Qt.Key_Return,back:Qt.Key_Escape,still:false},
+            ]
+        }
+        function test_welcomeVisit(row) {
+            root.systemStill=row.still
+            saved({enabled:false,contacts:[]})
+            guide.open()
+            tryCompare(guide,"opened",true)
+            for (const route of ["home","migrate","files","visit"]) {
+                if (route!=="home") keyClick(Qt.Key_Down)
+                tryVerify(()=>!!findChild(guide.contentItem,"quickStart_"+route)?.activeFocus,500,route)
+            }
+            keyClick(row.select)
+            tryCompare(panel,"opened",true)
+            verify(!guide.visible)
+            focused("Status")
+            keyClick(Qt.Key_Down)
+            focused("GardenPair")
+            keyClick(row.select)
+            verify(item("Status").Accessible.name.includes("connect.crux.garden"))
+            keyClick(row.back)
+            keyClick(row.back)
+            tryCompare(panel,"visible",false)
+            compare(service.actions,[])
+            compare(service.launches,0)
+        }
+        function test_welcomeVisitUnavailable() {
+            root.visitOnTV=false
+            verify(!guide.steps.some(step=>step.route==="visit"))
+            guide.device=false
+            root.visitOnTV=true
+            verify(!guide.steps.some(step=>step.route==="visit"))
         }
         function test_gardenPair() {
             saved({enabled:false})

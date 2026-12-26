@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 
 
 class InstalledHome(unittest.TestCase):
-    def exercise(self, failure=None, welcome=False, serial=None):
+    def exercise(self, failure=None, welcome=True, serial=None):
         here = Path(__file__).resolve().parent
         check = runpy.run_path(str(here / "test-installed-home"))["check"]
         stock = (here.parent / "poc/home.ks").read_bytes()
@@ -27,19 +27,24 @@ class InstalledHome(unittest.TestCase):
                 proc.wait.return_value = 0
                 yield proc, serial if phase == "interactive" else None
 
-            def verify(phase, *_):
+            def verify(phase, process, pattern, timeout):
+                if phase == "first-desktop" and not welcome:
+                    raise RuntimeError("first-desktop")
+                if phase == "family":
+                    self.assertNotRegex("Visit family\nPair TVs or call someone on your network.", pattern)
+                    self.assertRegex("Visit family\nConnect TVs\nOn this network", pattern)
+                if phase == "family-consent":
+                    self.assertNotRegex("Visit family\nConnect TVs\nOn this network", pattern)
+                    self.assertRegex("Connect TVs\nEnable and continue", pattern)
                 if serial and phase in ("installer", "selection", "partition", "install"):
                     raise AssertionError("ARM installer menu is on the serial console")
                 if phase == failure:
                     raise RuntimeError(phase)
 
-            def text(name):
-                return "Welcome to Crux Garden\nExplore Home" if welcome and name == "first-desktop" else "Home"
-
             keys = Mock()
             with patch.dict(check.__globals__, dict(
                 vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
-                time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys, screen_text=text
+                time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
                 check()
             self.assertEqual([phase for phase, _ in calls], ["interactive", "first", "second"])
@@ -48,8 +53,14 @@ class InstalledHome(unittest.TestCase):
             self.assertEqual(calls[2][1], [])
             self.assertEqual(sum(call.args == ("f12",) for call in keys.call_args_list), 2)
 
-            disk_keys = [event.args[0] for event in keys.call_args_list if event.args[0] in ("esc", "f12")]
-            self.assertEqual(disk_keys, (["esc"] if welcome else []) + ["f12", "esc"] * 2)
+            # Only directional keys, OK and Back before the system checks.
+            # In particular, never accept pairing in a boot test.
+            disk_keys = [key for event in keys.call_args_list for key in event.args]
+            start = disk_keys.index("down")
+            self.assertEqual(disk_keys[start:], [
+                "down", "down", "down", "ret", "down", "ret", "esc", "esc",
+                "f12", "esc", "f12", "esc",
+            ])
 
     def test_arm_serial_install_still_requires_both_graphical_boot_checks(self):
         prompts = [
@@ -151,10 +162,12 @@ class InstalledHome(unittest.TestCase):
         self.assertEqual(cpu("x86_64", False), "max")
         self.assertEqual(cpu("aarch64", False), "cortex-a72")
 
-    def test_first_run_guide_requires_dismissal_before_system_menu(self):
-        self.exercise(welcome=True)
-        with self.assertRaises(RuntimeError):
-            self.exercise("first", welcome=True)
+    def test_first_run_requires_the_guide_and_family_consent_before_system_menu(self):
+        with self.assertRaisesRegex(RuntimeError, "first-desktop"):
+            self.exercise(welcome=False)
+        for screen in ("family", "family-consent"):
+            with self.subTest(screen=screen), self.assertRaisesRegex(RuntimeError, screen):
+                self.exercise(screen)
 
     def test_interactive_install_then_two_disk_boots(self):
         self.exercise()

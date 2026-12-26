@@ -21,5 +21,16 @@ Item {
         link: testLink
         onRing: ++root.rings
     }
-    Component.onCompleted: panel.open()
+    readonly property bool visitOnTV: true
+    readonly property bool frozen: false
+    readonly property int activeTab: 0
+    readonly property int arrangement: 0
+    QuickStart {
+        id: guide
+        host: root
+        device: true
+        aiEnabled: false
+        onChosen: route => { if (route === "visit") panel.open() }
+    }
+    Component.onCompleted: guide.open()
 }

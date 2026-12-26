@@ -143,7 +143,7 @@
 +    readonly property var shelfCatalog: linked && gardenNav.destinations.apps ? gardenNav.destinations.apps : [
          {role:"files",title:"Files"}, {role:"photos",title:"Photos"},
          {role:"music",title:"Music"}, {role:"films",title:"Films"},
-@@ -286,4 +337,51 @@
+@@ -286,4 +337,57 @@
          {role:"books",title:"Books"}, {role:"smartHome",title:"Smart Home"}
      ]
 +    // The private browser can authorise one request without exposing its owner session.
@@ -154,6 +154,12 @@
 +    }
 +    readonly property bool visitOnTV: linked && television && !!fileSession?.visitTV
 +    readonly property bool canVisit: visitOnTV || (linked && !television && !!fileSession?.visitAvailable)
++    function openFamily() {
++        if (!canVisit) return
++        if (visitRemote.session?.available) visitRemote.open()
++        else if (visitOnTV) visitSetup.open()
++        else if (!fileSession.openVisit()) visitError.open()
++    }
 +    VisitLink {
 +        id: visitSetup
 +        host: win
@@ -195,7 +201,7 @@
 +    }
      property int appIndex: appTour ? 1 : -1
      readonly property bool browsing: headerEnabled && activeTab===2
-@@ -305,5 +388,16 @@
+@@ -305,5 +388,14 @@
      ]
      function openExample(index) {
 -        if(!headerEnabled || activeTab===0 || index<0 || index>=examples.length) return
@@ -204,9 +210,7 @@
 +            const role=apps[index-4].role
 +            if(role==="visit") {
 +                appIndex=index-4
-+                if(visitRemote.session?.available) visitRemote.open()
-+                else if(win.visitOnTV) visitSetup.open()
-+                else if(!fileSession.openVisit()) visitError.open()
++                win.openFamily()
 +            } else visitView(role)
 +            return
 +        }
@@ -283,7 +287,7 @@
 -        if (fieldTime >= nextShower+24) nextShower=fieldTime+280+260*Math.random()
          if (!showingDemo && idleSeconds > 0 && !tour && !weatherTour) idleTick(dt)
          if (weatherTour && !startHome && !noGyro) {
-@@ -519,10 +576,89 @@
+@@ -519,10 +576,90 @@
          quiet = !quiet
      }
 -    Shortcut { enabled: !win.menuOpen && !win.engaged; sequence: "H"; onActivated: win.toggleHome() }
@@ -319,7 +323,8 @@
 +        onChosen:route=>{
 +            win.inactive=0
 +            if (!win.linked || gardenNav.busy || gardenNav.error) return
-+            if (route==="tour") win.playDemo()
++            if (route==="visit") { if (win.visitOnTV) win.openFamily() }
++            else if (route==="tour") win.playDemo()
 +            else if (route==="wifi") deviceOverlay.item?.openWifi()
 +            else if (route==="home") { if (win.activeTab!==0) win.showSection(0) }
 +            else win.visitView(route)

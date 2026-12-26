@@ -186,7 +186,7 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 The separate [routed trial](routed_pair.py) gives each offscreen Fedora TV its own network and links them through an offline Linux router. Only the test driver uses the runner's network administration tools inside the new namespaces. No router uplink, port publishing or host network access is required by either TV. Both use the same loopback port numbers for the [meeting and relay bridges](routed-menu.cjs). The [two Home services](packaged-pair.cjs) run on the runner with separate temporary profiles. Both use the runtime archived for the desktop builds. A temporary TLS listener on loopback carries their contact requests to the local broker. In the first pass the call helpers reach the meeting and TURN services through private sockets. Direct WebRTC traffic must traverse the router.
 
-1. Pair with the two remote menus and compare codes. Decline a call.
+1. On each offscreen TV, use Down and Select to reach **Visit family** from the welcome guide. Check that opening the menu sent no request and started no call. Pair with the remotes, compare codes and decline a call.
 2. Drop traffic between the two networks without editing the call offers. Withhold one participant's relay approval and require a safe return with no media capture or relay attempt.
 3. Keep the block. Approve a relay for one call on both TVs. Verify the route, microphone and camera prompts, incoming audio packets and decoded video frames on both sides, then hang up.
 4. Restore routing, restart both Home processes and menus and reload the saved contacts. Call back from the original recipient. Require one new ring, a direct connection and fresh media decisions.

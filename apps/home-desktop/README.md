@@ -23,6 +23,7 @@ A fresh Home offers a short guide after its first local page loads. Press **F1**
 - **Explore Home** leaves you in the workspace. The globe opens Atlas.
 - **Import files** opens Migrate for review. Keep the originals backed up. For Google Takeout, extract all parts and choose the Drive or Google Photos folder that matches the source. Home warns about archives that would be imported as files and rejects an obvious whole package for a single service.
 - **Open Files** lets you create a note or folder offline. Anyone using this profile can see its files and saved chats.
+- **Visit family** on Crux Garden OS opens the TV call menu. Opening the menu leaves connections off on a new TV. Choose **On this network** for a local visit or [Connect TVs](#pair-with-the-remote) for another home on an approved network.
 - **Meet Gyro** opens the conversation when AI is available. Choose a provider in Connect AI. Ask “Can you only navigate?” to check the local Files permissions. Try “Gyro, open my note Iris” with a note of your own. Review proposed changes before accepting.
 - On the device, **Wi-Fi** opens network setup. **Bluetooth** opens [gamepad pairing](../../os/poc/README.md#pair-a-controller). **Play demo** uses sample content and is hidden when motion is paused or reduced.
 

@@ -165,7 +165,7 @@ jobs:
           mkdir "$context"
           git archive HEAD os/poc/visit apps/home-desktop/ControlFrost.qml \
             apps/home-desktop/navigation/{LinuxGamepad.h,RouteMotion.qml,RouteTransition.qml} \
-            apps/home-desktop/garden-view/{VisitLink.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
+            apps/home-desktop/garden-view/{QuickStart.qml,VisitLink.qml,VisitLinkSession.h,VisitCamera.h,VisitMicrophone.h,VisitPlayback.h,VisitEcho.h,TvCall.h,TvSession.h} \
             apps/home-desktop/garden-view/{tv-gardens,object-store,atlas-text,atlas-image,home-backup-profile}.cjs \
             tools/home-runtime/{tv-connect-server,visit-meeting}.cjs | tar xf - -C "$context"
           cp -R "$RUNNER_TEMP/visit-tv/tv" "$context/"
@@ -286,7 +286,7 @@ jobs:
           cp apps/home-desktop/garden-view/HomeDocument.qml apps/home-desktop/tests/tst_homedocument.qml "$RUNNER_TEMP/frost-test/"
           cp os/poc/{OsPanel.qml,WifiPanel.qml,BluetoothPanel.qml,tst_wifipanel.qml,tst_bluetoothpanel.qml} "$RUNNER_TEMP/frost-test/"
           cp build/scene/{RouteMotion.qml,RouteTransition.qml} "$RUNNER_TEMP/frost-test/"
-          cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,VisitDisplay.qml,VisitLink.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
+          cp apps/home-desktop/garden-view/{GyroRequests.js,GyroChat.qml,HomeMedia.qml,Household.qml,CompanionPanel.qml,QuickStart.qml,VisitDisplay.qml,VisitLink.qml,MediaLibrary.qml,JellyfinExport.qml,LocalCode.qml,ServiceLabel.qml,ServiceMarks.js} "$RUNNER_TEMP/frost-test/"
           cp apps/home-desktop/tests/{tst_gyrotemperature.qml,tst_household.qml,tst_heroic.qml,tst_visitdisplay.qml,tst_visitlink.qml,tst_jellyfinexport.qml} "$RUNNER_TEMP/frost-test/"
           QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
             build/home-alerts-check "$RUNNER_TEMP/frost-test"

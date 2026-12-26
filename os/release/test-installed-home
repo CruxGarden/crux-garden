@@ -180,16 +180,19 @@ def check():
     for phase in ("first", "second"):
         with vm(phase, []) as (process, _):
             time.sleep(65)
+            if phase == "first":
+                # Take the same path as a new household. No network adapter,
+                # service configuration, acceptance, camera or microphone.
+                wait_for_screen("first-desktop", process, r"Welcome to Crux Garden[\s\S]*Explore Home", 180)
+                press("down", "down", "down", "ret")
+                wait_for_screen("family", process, r"Connect TVs|For another home, pair", 45)
+                press("down", "ret")
+                wait_for_screen("family-consent", process, r"Enable and continue|Calls are direct unless", 45)
+                press("esc", "esc")
+                time.sleep(2)
+                print("Remote reached family pairing consent and backed out", flush=True)
             for attempt in range(8):
-                screen(phase + "-desktop")
-                # The first-run guide is modal. Dismiss only that guide,
-                # and still require the system menu on both independent boots.
-                content = screen_text(phase + "-desktop")
-                if re.search(r"Welcome to Crux Garden", content, re.I) and re.search(r"Explore Home", content, re.I):
-                    print(phase, "closing first-run guide", flush=True)
-                    press("esc")
-                    time.sleep(1)
-                    screen(phase + "-after-guide")
+                screen(phase + "-before-menu")
                 press("f12")
                 try:
                     wait_for_screen(phase, process, r"Show stats|Shut down|F8\s+Performance|F12\s+System|Crux Garden OS.{0,60}\n.*Performance", 13)

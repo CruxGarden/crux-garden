@@ -50,7 +50,7 @@ if(VISIT_CHECK)
             "${garden}/VisitLinkSession.h" "${garden}/VisitMicrophone.h" "${garden}/VisitPlayback.h")
         target_include_directories(check-tv-remote PRIVATE "${garden}")
         target_link_libraries(check-tv-remote PRIVATE Qt6::Quick Qt6::Multimedia Qt6::Network Qt6::Test)
-        set(remote_ui Remote.qml "${home}/ControlFrost.qml" "${garden}/VisitLink.qml"
+        set(remote_ui Remote.qml "${garden}/QuickStart.qml" "${home}/ControlFrost.qml" "${garden}/VisitLink.qml"
             "${home}/navigation/RouteMotion.qml" "${home}/navigation/RouteTransition.qml"
             "${VISIT_REMOTE_KIT}/tv/Palettes.js")
         foreach(file IN LISTS remote_ui)

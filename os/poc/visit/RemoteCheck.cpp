@@ -46,9 +46,17 @@ int main(int argc, char **argv) {
     const auto focus = [&] {
         return view.activeFocusItem() ? view.activeFocusItem()->objectName() : QString();
     };
+    // Start with the same remote path offered on a new TV. Reaching
+    // Visit family must not grant network access or open a media helper.
     if (!QTest::qWaitFor([&] {
-        return view.isExposed() && view.rootObject()->property("ready").toBool();
+        return view.isExposed() && focus() == "quickStart_home";
     }, 5000)) return 2;
+    for (int step = 0; step < 3; ++step) QTest::keyClick(&view, Qt::Key_Down);
+    if (focus() != "quickStart_visit") return 2;
+    QTest::keyClick(&view, Qt::Key_Select);
+    if (!QTest::qWaitFor([&] {
+        return view.rootObject()->property("ready").toBool();
+    }, 5000) || !action.isEmpty() || starts != 0) return 2;
 
     // Keep servicing QProcess while the driver operates the other TV.
     // A blocking getline can lose the next command to SIGCHLD on macOS.
