@@ -540,6 +540,45 @@ class TransactionTests(unittest.TestCase):
         self.review.assert_not_called()
         self.offer.assert_not_called()
 
+    def test_installed_ref_without_current_link_blocks_source_change(self):
+        ref = Mock(get_name=lambda: APP)
+        for stage in ('listing', 'approval'):
+            with self.subTest(stage=stage), patch.object(approval.subprocess, 'run') as run, \
+                    patch.object(approval, 'confirm_source') as confirm:
+                run.return_value.stdout = b'other\n'
+                # No current symlink. An existing record, even one appearing
+                # during the owner's prompt, still prevents adding a source.
+                self.local.list_installed_refs_by_kind.side_effect = (
+                    [[ref]] if stage == 'listing' else [[], [ref]])
+                with self.assertRaisesRegex(approval.Refused, 'Jellyfin Desktop.*Restore.*Check again'):
+                    approval.setup_source('jellyfin')
+                self.assertEqual(confirm.call_count, int(stage == 'approval'))
+                self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes'])
+        self.offer.assert_not_called()
+
+    def test_unknown_local_apps_stop_source_change(self):
+        for stage in ('listing', 'approval'):
+            with self.subTest(stage=stage), patch.object(approval.subprocess, 'run') as run, \
+                    patch.object(approval, 'confirm_source') as confirm:
+                run.return_value.stdout = b'other\n'
+                error = RuntimeError('database unavailable')
+                self.local.list_installed_refs_by_kind.side_effect = (
+                    [error] if stage == 'listing' else [[], error])
+                with self.assertRaisesRegex(approval.Refused, 'flatpak list --system --app'):
+                    approval.setup_source('jellyfin')
+                self.assertEqual(confirm.call_count, int(stage == 'approval'))
+                run.assert_called_once()
+
+    def test_other_installed_ref_preserves_separate_source_consent(self):
+        with patch.object(approval.subprocess, 'run') as run, patch.object(approval, 'confirm_source') as confirm:
+            run.return_value.stdout = b'other\n'
+            self.local.list_installed_refs_by_kind.return_value = [Mock(get_name=lambda: approval.CLIENTS['steam'])]
+            approval.setup_source('jellyfin')
+            confirm.assert_called_once_with()
+            self.assertEqual([call.args[0][1] for call in run.call_args_list], ['remotes', 'remote-add'])
+            self.assertEqual(self.flatpak.Installation.new_system.call_count, 2)
+            self.offer.assert_not_called()
+
     def test_existing_app_recovery_precedes_remote_resolution(self):
         # The TV may have lost its completion reply while the app was installed.
         self.local.list_installed_refs_by_kind.return_value = [Mock(get_name=lambda: APP)]

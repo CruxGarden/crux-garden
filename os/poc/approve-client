@@ -419,13 +419,28 @@ def require_fresh_client(key, installation=None):
     for folder in (SYSTEM, SYSTEM / 'app', SYSTEM / 'app' / app):
         if os.path.lexists(folder):
             trusted(folder, True)
-    exists = os.path.lexists(SYSTEM / 'app' / app / 'current')
-    if not exists and installation is not None:
-        from gi.repository import Flatpak
-        refs = installation.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)
-        exists = any(item.get_name() == app for item in refs)
+    current = os.path.lexists(SYSTEM / 'app' / app / 'current')
+    exists = current
+    # A non-current branch can still be installed. Check an existing
+    # repository before offering a permanent source change and again after
+    # the owner responds. Never create a repository just to look for refs.
+    if not current and (installation is not None or os.path.lexists(SYSTEM / 'repo')):
+        try:
+            import gi
+            gi.require_version('Flatpak', '1.0')
+            from gi.repository import Flatpak
+            if installation is None:
+                trusted(SYSTEM / 'repo', True)
+                trusted(SYSTEM / 'repo' / 'config')
+                installation = Flatpak.Installation.new_system(None)
+            require(not installation.get_is_user() and installation.get_path().get_path() == str(SYSTEM))
+            refs = installation.list_installed_refs_by_kind(Flatpak.RefKind.APP, None)
+            exists = any(item.get_name() == app for item in refs)
+        except Exception:
+            raise Refused('Cannot verify installed apps. Check flatpak list --system --app before retrying.') from None
+    recovery = '' if current else 'Restore the current installation before retrying in Home. '
     require(not exists, f'Found a system installation record for {MENU[key][1]}. '
-            'Check it with flatpak list --system --app. Sign out if a shell remains. '
+            f'Check it with flatpak list --system --app. {recovery}Sign out if a shell remains. '
             'Press Ctrl+Alt+F1 and choose Check again in Home.')
 
 
