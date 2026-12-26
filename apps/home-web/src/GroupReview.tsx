@@ -9,7 +9,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type Contact, contactRequest as request } from './VisitContacts';
+import {
+  type Contact,
+  loadContacts,
+  contactRequest as request,
+} from './VisitContacts';
 
 type Person = Pick<Contact, 'id' | 'name'>;
 type List = { id: string; members: Person[] };
@@ -22,25 +26,53 @@ type Result = {
   state: 'waiting' | 'ready' | 'declined';
 };
 
-// Each code goes to a specific saved contact. Local labels are only for the
-// owner choosing a recipient. Start every shareable alias blank.
-export function GroupReview({
-  token,
-  group,
-  contacts,
-  back,
-}: {
+type Props = {
   token: string;
   group?: List;
   contacts: Contact[];
   back: () => void;
-}) {
+};
+
+type Repeat = {
+  generation: number;
+  route: ReviewedRoute;
+  names: string[];
+  seat: number;
+  previousDigits: string;
+  organizer?: Contact;
+  contacts: Contact[];
+};
+
+// Remount the entire review. Never bring a review capability, accepted
+// invitation, file offer, device choice or TV delegation into another visit.
+export function GroupReview(props: Props) {
+  const [repeat, startOver] = useState<Repeat>();
+  return (
+    <ReviewStep
+      key={repeat?.generation ?? 0}
+      {...props}
+      contacts={repeat?.contacts ?? props.contacts}
+      repeat={repeat}
+      startOver={startOver}
+    />
+  );
+}
+
+function ReviewStep({
+  token,
+  group,
+  contacts,
+  back,
+  repeat,
+  startOver,
+}: Props & { repeat?: Repeat; startOver: (next: Repeat) => void }) {
   // loadContacts copies this Home's capability onto the local address book.
   const nativeDisplay = contacts.some((contact) => contact.nativeDisplay);
-  const [aliases, edit] = useState(() =>
-    Array<string>((group?.members.length ?? 0) + 1).fill(''),
+  const [aliases, edit] = useState(
+    () =>
+      repeat?.names ?? Array<string>((group?.members.length ?? 0) + 1).fill(''),
   );
-  const [organizer, choose] = useState<Contact>();
+  const [organizer, choose] = useState<Contact | undefined>(repeat?.organizer);
   const [text, change] = useState('');
   const [issued, issue] = useState<Issued>();
   const [checked, inspect] = useState<Checked>();
@@ -62,7 +94,7 @@ export function GroupReview({
   const heading = useRef<HTMLButtonElement>(null);
   const active = useRef(true);
   const pending = useRef<string | undefined>(undefined);
-  const family = useFamilyRelay(true);
+  const family = useFamilyRelay(true, repeat?.route);
   const [route, setRoute] = useState<ReviewedRoute>();
   const peers = group
     ? group.members.map((m) => contacts.find((c) => c.id === m.id))
@@ -94,6 +126,61 @@ export function GroupReview({
     button.closest('section')?.scrollTo(0, 0);
     button.closest('dialog')?.scrollTo(0, 0);
   }, [organizer, current, result, reply, expired]);
+
+  async function restart(selected: ReviewedRoute) {
+    if (!current || !chat || !active.current) return;
+    const saved = await loadContacts(token);
+    const fresh = peers.map((before) => {
+      const after = saved.find((c) => c.id === before?.id);
+      if (
+        !before ||
+        !after ||
+        before.name !== after.name ||
+        before.meeting !== after.meeting
+      )
+        throw Error();
+      return after;
+    });
+    if (group) {
+      const { items } = await request<{ items: List[] }>(token, {
+        op: 'listGroups',
+      });
+      const latest = items.find((g) => g.id === group.id);
+      if (
+        !latest ||
+        latest.members.length !== fresh.length ||
+        latest.members.some(
+          (m, i) => m.id !== fresh[i]?.id || m.name !== fresh[i]?.name,
+        )
+      )
+        throw Error();
+    }
+    if (!active.current) return;
+    waiting?.stop();
+    startOver({
+      generation: (repeat?.generation ?? 0) + 1,
+      route: selected,
+      contacts: saved,
+      previousDigits: current.digits,
+      names: checked?.names ?? names,
+      seat: checked?.seat ?? 0,
+      organizer: group ? undefined : fresh[0],
+    });
+  }
+
+  function verifyInvitation(next: Checked) {
+    // Only the organizer can check every local contact. Guests still
+    // compare the new number and all aliases on a separate channel.
+    if (
+      repeat &&
+      (next.digits === repeat.previousDigits ||
+        next.seat !== repeat.seat ||
+        next.names.length !== repeat.names.length ||
+        next.names.some((name, i) => name !== repeat.names[i]))
+    )
+      throw Error('changed');
+    inspect(next);
+  }
 
   function closeLinks() {
     for (const link of links.current) link.close();
@@ -146,15 +233,17 @@ export function GroupReview({
         cancel();
       } else
         report(
-          status === '409'
-            ? 'Home already recorded a response for this person.'
-            : status === '404'
-              ? 'The group or contact changed. Reopen Groups.'
-              : status === '429'
-                ? 'Too many pending reviews. Please wait five minutes.'
-                : status === '400' || status === '403'
-                  ? 'This code doesn’t match. Check the contact and the complete code.'
-                  : 'Home couldn’t confirm this step. Start a fresh review.',
+          status === 'changed'
+            ? 'This invitation does not match the previous group. Reopen Groups to review a different list.'
+            : status === '409'
+              ? 'Home already recorded a response for this person.'
+              : status === '404'
+                ? 'The group or contact changed. Reopen Groups.'
+                : status === '429'
+                  ? 'Too many pending reviews. Please wait five minutes.'
+                  : status === '400' || status === '403'
+                    ? 'This code doesn’t match. Check the contact and the complete code.'
+                    : 'Home couldn’t confirm this step. Start a fresh review.',
         );
     } finally {
       wait(false);
@@ -224,7 +313,7 @@ export function GroupReview({
       });
       link.expireAt(review.expires);
       change(code);
-      inspect(review);
+      verifyInvitation(review);
       const outcome = await link.read();
       if (outcome === 'declined') finish('declined');
       else if (outcome === 'ready' && approved.current)
@@ -245,7 +334,7 @@ export function GroupReview({
       return report('A contact changed. Reopen Groups.');
     const relay = automatic ? family.read() : undefined;
     if (relay === null) return;
-    const selectedRoute = automatic ? family.reviewedRoute() : undefined;
+    const selectedRoute = automatic ? family.reviewedRoute() : repeat?.route;
     const offer = await request<Issued>(token, {
       op: 'beginReview',
       id: group.id,
@@ -253,6 +342,12 @@ export function GroupReview({
     });
     pending.current = offer.review;
     if (!active.current) return cancel();
+    if (repeat && offer.digits === repeat.previousDigits) {
+      cancel();
+      return report(
+        'The comparison number repeated. Try again for a fresh number.',
+      );
+    }
     // Store the route that actually opened. A failed attempt may be
     // followed by a manual retry while the form is still available.
     setRoute(selectedRoute);
@@ -375,6 +470,18 @@ export function GroupReview({
           </button>
         </>
       )}
+      {repeat && !current && !failed && (
+        <p>
+          Compare the new number with everyone. The previous visit used{' '}
+          {repeat.route.kind === 'relay'
+            ? 'your family relay'
+            : 'a direct connection'}
+          . To change the people or connection, go back to Groups.
+          {organizer && (
+            <> Your previous group was {repeat.names.join(' · ')}.</>
+          )}
+        </p>
+      )}
       {!current && !failed && (
         <p>
           Check the group together. This won’t start a call or give anyone
@@ -400,7 +507,7 @@ export function GroupReview({
           {issued && group && result === 'ready' && (
             <GroupChat
               nativeDisplay={nativeDisplay}
-              reviewed={route}
+              reviewed={route ?? repeat?.route}
               token={token}
               plan={{
                 seat: 0,
@@ -412,6 +519,7 @@ export function GroupReview({
                 expires: issued.expires,
               }}
               onEnter={joined}
+              restart={restart}
             />
           )}
         </>
@@ -429,7 +537,7 @@ export function GroupReview({
           {checked && confirmed && organizer && (
             <GroupChat
               nativeDisplay={nativeDisplay}
-              reviewed={route}
+              reviewed={route ?? repeat?.route}
               token={token}
               plan={{
                 seat: checked.seat,
@@ -441,6 +549,7 @@ export function GroupReview({
                 expires: checked.expires,
               }}
               onEnter={joined}
+              restart={restart}
             />
           )}
         </>
@@ -551,6 +660,7 @@ export function GroupReview({
                 autoComplete="off"
                 spellCheck={false}
                 value={value}
+                readOnly={!!repeat}
                 maxLength={24}
                 disabled={busy}
                 onChange={(e) => {
@@ -596,7 +706,7 @@ export function GroupReview({
             </button>
           ) : (
             paste('Group invitation', 'Check invitation', async () =>
-              inspect(
+              verifyInvitation(
                 await request<Checked>(token, {
                   op: 'inspectReview',
                   id: organizer.id,

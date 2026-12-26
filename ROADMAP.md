@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [Family visit recovery](apps/home-desktop/README.md#call-the-group) and [TV playback](apps/home-desktop/tests/check-playback).** In Home’s personal browser, three Homes can review the same group after an outage. Each person approves again. Closing a disk chooser leaves a live file offer open. Home can cycle through embedded subtitles with the remote. Calendar reconnects faster in an open browser and limits repeated failures on Qt. Development branch only. Household networks and physical TV playback still need testing.
+
 **December 25 · [Paired phone checks](tools/parity/README.md#connected-native-checks).** iPhone and Android each passed all six household checks against separate disposable Homes. Each phone reviewed a one-hour timer, a light and a 70°F request before confirmation. Both retried only the failed light and kept Files after Calendar and Smart Home access ended. These checks used simulated devices. Physical testing and broader platform coverage remain open.
 
 **December 25 · [Save a three-TV group](apps/home-desktop/README.md#meet-on-three-tvs).** All three households can save the group with their remotes. Any of them can ring the other two again after restarting. Direct and explicitly approved relay calls passed on simulated TVs. An operator still needs to admit the households. Field testing and larger rooms remain open. Also improved mobile checks for Smart Home, TV app installation checks and download retries for Home and OS builds.
@@ -1267,7 +1269,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **The desktop preview is ready for a supervised family trial. The MVP still needs work before a family can set it up from the couch.** Three separate Homes have exchanged messages and made calls on one test machine. We still need to prove the same experience on two household networks. Two TVs can pair and call with just the remotes once an operator runs the introduction service. The public service is not deployed. Three TVs can meet once or save a group by code, ring each other and approve a relay per call with the remotes. Personal chat and shared files stay on the private computer. These results apply to the development branch. Existing downloads can be older.
 
-**Latest fixes.** Three isolated Homes tested [restarting TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) after expiry and a wrong code. Neither attempt gave the TV control. The owner approved the third attempt. The desktop now checks the clock again before sounding a reminder. Compact TV screens show the reason a Steam or Jellyfin install failed. Android shows the exact temperature and unit before sending a change.
+**Latest fixes.** The personal browser offers a new review for the same group after an outage. It also keeps the file offer open after a cancelled picker. A dropped Calendar stream gets one quick reconnect and Qt limits failed reads. In Files, the remote can select embedded subtitles without seeking past the end of a video. Check the new [TV walkthrough](os/poc/README.md#optional-game-and-media-clients-on-tv) on real hardware.
+
+**Earlier checks.** Three isolated Homes tested [restarting TV setup](apps/home-desktop/README.md#link-a-crux-garden-tv-on-your-network) after expiry and a wrong code. Neither attempt gave the TV control. The owner approved the third attempt. The desktop now checks the clock again before sounding a reminder. Compact TV screens show the reason a Steam or Jellyfin install failed. Android shows the exact temperature and unit before sending a change.
 
 | Area | What works in the preview | What still matters for release |
 | --- | --- | --- |
@@ -1998,6 +2002,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Return after a group interruption](docs/adr/0114-garden-visits.md).** If the chat link breaks, save the conversation locally and choose **Review this group again**. Home checks contacts before clearing chat, preserves the proposed roster and route and requires a new comparison. A guest checks the organizer and the list of aliases. Each person must still approve chat, sharing and calls. Keep automatic organizer replacement separate until each participant can authenticate the handoff independently. For [disk recovery](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file), dismissing a picker lets the recipient choose again while the sender keeps the offer open.
 
 **December 25 · [Repeat visits from any of three TVs](docs/adr/0114-garden-visits.md).** Save a fixed group with three remote confirmations. Ring from any seat, silence the group, forget it locally or call again after a restart. Separate tests covered direct and relay calls, cancellation, lost replies, interrupted owners and simulated microphone or camera loss. The restricted introduction service remains required. Larger rooms, live network validation and organizer recovery in the installed product remain open.
 

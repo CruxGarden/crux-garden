@@ -306,6 +306,8 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 
 ### Continue an interrupted video or other large file
 
+Closing the file chooser for **Save with recovery** or **Continue from disk** leaves the offer open while the sender is still offering it. Choose a file again or select **Decline file**.
+
 To finish later, choose **Save with recovery** when you accept the file. Once some data is on disk, choose **Save progress and stop**. Wait for Home to show how many bytes it saved before closing the window. You can stay in the group chat. When you’re ready, follow steps 2 and 3 below. If the last part is already on its way, let the transfer finish.
 
 For files over 16 MiB, both people need the updated Home. The receiving browser must support opening and writing a chosen disk file. Keep the unfinished file private and outside any synced folder. Avoid opening it until Home confirms completion.
@@ -351,7 +353,9 @@ Check the route and upload estimate on your private screen. For example, with tw
 
 The organizer introduces the participants and can see the connection details. Direct calls share network addresses with everyone in the group. If you chose your family relay for chat, the call also uses that relay. Home won't switch to a different route. Only join a group whose organizer and members you trust.
 
-If Home cannot verify the call route, the call stops. You can still chat if the group is connected. If the organizer loses their connection, start a fresh group review. Save any received messages you want to keep before leaving the interrupted chat.
+If Home cannot verify the call route, the call stops. You can still chat if the group is connected. If the group chat breaks, save any messages you want to keep. On the private computer, choose **Review this group again**. Home checks your saved contacts before clearing the chat. The organizer can invite the same people under the same aliases. If their app closed, they can reopen the saved group and enter those aliases again.
+
+Everyone should check the new nine digits and all aliases together before accepting. The previous connection choice stays fixed. Supply fresh credentials if using a relay. Chat, TV controls, microphone, camera and file transfers all require new approval. For a different organizer, group or connection, return to **Groups**. Choosing to leave ends the visit.
 
 ### Check possible hosts
 
@@ -1319,9 +1323,13 @@ In Files, choose **Open** on an imported original. Use **Play**, pause or jump t
 
 These limits apply to preview. An imported video over 128 MiB can still be stored and exported. If the player finds sound without a picture, Home tells you that only audio is available. Use **Export copy** for an external player when the source is too large or unsupported.
 
-The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movie playback and subtitles remain open.
+The Qt FFmpeg backend on Mac decoded both generated VP9 WebM and H.264 MP4 after source removal. The native Mac backend rejected the test MKV and WebM files. Check the actual device and codec separately. Large movies still need a separate playback check.
+
+If a video contains subtitles, press **Up** from Play and move **Right** to **Subtitles** (or **CC** on a small screen). Press **Select** to cycle through tracks and Off. Press **Down** to return to Play. Each video starts with subtitles off. Home uses the tracks inside the video. The player does not fetch subtitles or open separate subtitle files.
 
 Reopening a seekable audio or video file restores the saved position and waits for **Resume**. **Start over**, Stop and reaching the end clear the position. Home keeps up to 128 positions locally per profile, keyed to the item and verified version. During playback it saves about every 15 seconds and flushes on pause or close. Private Atlas skips playback history.
+
+For an isolated playback check on a development Mac, set `QT_HOST` to the Qt installation, install FFmpeg with x264, VP9, MP3, Opus and Vorbis encoders and run [check-playback](tests/check-playback) with the output directory of `apps/home-desktop/source-kit`. It creates short silent videos and two subtitle tracks in a temporary directory and runs the Qt tests under Basic and Fusion.
 
 ### Games and local libraries
 

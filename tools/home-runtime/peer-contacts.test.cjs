@@ -3215,7 +3215,7 @@ test(
       await other.api({ op: 'save', id: b.id, card: a.card });
       members.push(a.id);
     }
-    await host.api({ op: 'createGroup', name: 'Private family', members });
+    const familyGroup = await host.api({ op: 'createGroup', name: 'Private family', members });
     const split = process.env.CG_SPLIT_VISIT;
     if (split) assert.match(split, /^cg-visit-[a-f0-9]{16}$/);
     // Register cleanup before starting the next container. If one launch
@@ -6011,7 +6011,18 @@ test(
       await p
         .getByText(/The group connection was lost/)
         .waitFor({ timeout: 8000 });
-      await click(p, 'Leave group chat');
+      await click(p, 'Review this group again');
+      const automatic = p.getByLabel('Review without copying codes');
+      await automatic.waitFor({timeout:5000});
+      assert.equal(await automatic.isChecked(), false);
+      await automatic.check();
+      assert.equal(await p.getByLabel('Use only our family relay').count(), 0);
+      if (relay) {
+        assert.ok(!(await p.getByLabel('Relay address').isEditable()));
+        for (const label of ['Relay user', 'Relay password'])
+          assert.equal(await p.getByLabel(label).inputValue(), '');
+      }
+      await click(p, 'Back to Groups');
     }
     await click(c, 'Leave group chat');
     t.diagnostic(
@@ -6258,6 +6269,7 @@ test(
       // Re-admit everyone from scratch. The organizer can now explicitly
       // leave, and no approval from the interrupted call may carry over.
       const invitations = await open();
+      const priorDigits = (await digits(a)).replace(/ /g, '');
       for (const [i, p] of [b, c].entries()) {
         await click(p, 'I have an invitation');
         await click(p, 'My host');
@@ -6267,12 +6279,97 @@ test(
       await joinChat(b, 'Tall Tree');
       await joinChat(c, 'Blue Sky');
       for (const p of pages) await chatLog(p).waitFor({ timeout: 10000 });
+
+      // A break is different from Leave. Return to the approved contacts,
+      // never to the old authorization, private messages or capture devices.
+      await a.evaluate(() => {
+        for (const pc of window.links) pc.close();
+      });
+      const retry = 'Review this group again';
+      for (const p of pages) await button(p, retry).waitFor({ timeout: 8000 });
+      const beforeRetry = await attemptCount();
+      const changed = async (route) => {
+        if (route.request().postDataJSON().op !== 'listGroups')
+          return route.continue();
+        const prior = await route.fetch();
+        const data = await prior.json();
+        data.items[0].members.reverse();
+        await route.fulfill({ response: prior, json: data });
+      };
+      await a.route('**/api/visit-contacts', changed);
+      await click(a, retry);
+      await a
+        .getByText(/Couldn’t verify the saved contacts/)
+        .waitFor({ timeout: 5000 });
+      await a.unroute('**/api/visit-contacts', changed);
+      for (const p of pages) {
+        await click(p, retry);
+        await p.getByText(/Compare the new number/).waitFor({ timeout: 5000 });
+        assert.equal(
+          await p.getByLabel('Review without copying codes').isChecked(),
+          false,
+        );
+        assert.equal(await p.getByLabel('Group comparison').count(), 0);
+        assert.equal(await panel(p).count(), 0);
+      }
+      const alias = a.getByLabel('Alias for Private Oak');
+      assert.equal(await alias.inputValue(), 'Tall Tree');
+      assert.ok(!(await alias.isEditable()));
+      assert.ok(await button(a, 'Create invitations').isDisabled());
+      const mismatch = await host.api({
+        op: 'beginReview',
+        id: familyGroup.id,
+        names: ['Red River', 'Tall Tree', 'Someone Else'],
+      });
+      await inspect(b, mismatch.invitations[0]);
+      await b
+        .getByText(/does not match the previous group/)
+        .waitFor({ timeout: 5000 });
+      assert.equal(await button(b, 'Approve group').count(), 0);
+      await host.api({ op: 'cancelReview', review: mismatch.review });
+      await a.getByLabel('I approve sharing these aliases').check();
+      // A repeated comparison number must never look like renewed consent.
+      const collision = async (route) => {
+        if (route.request().postDataJSON().op !== 'beginReview')
+          return route.continue();
+        const response = await route.fetch();
+        const json = { ...(await response.json()), digits: priorDigits };
+        await route.fulfill({ response, json });
+      };
+      await a.route('**/api/visit-contacts', collision);
+      await click(a, 'Create invitations');
+      await a.getByText(/comparison number repeated/).waitFor({ timeout: 5000 });
+      await a.unroute('**/api/visit-contacts', collision);
+      assert.equal(await a.getByLabel('Group comparison').count(), 0);
+      await click(a, 'Create invitations');
+      for (const [i, p] of [b, c].entries()) {
+        const label = ['Private Oak · Tall Tree', 'Private Elm · Blue Sky'][i];
+        const next = await field(a, 'Invitation for ' + label).inputValue();
+        assert.ok(next && next !== invitations[i]);
+        await collect(await answer(p, next, true));
+      }
+      assert.equal(await attemptCount(), beforeRetry);
+      await click(a, 'Host direct chat');
+      await joinChat(b, 'Tall Tree');
+      await joinChat(c, 'Blue Sky');
+      for (const p of pages) {
+        await chatLog(p).waitFor({ timeout: 10000 });
+        assert.equal(await chatLog(p).innerText(), '');
+        assert.equal(await button(p, 'Accept file').count(), 0);
+        assert.equal(await button(p, 'End group call').count(), 0);
+      }
+      assert.equal(await attemptCount(), beforeRetry + 4);
+      await field(c, 'Message everyone').fill('After a new review');
+      await click(c, 'Send to group');
+      for (const p of pages)
+        await chatLog(p).getByText('After a new review').waitFor({ timeout: 5000 });
       await click(a, 'Leave group chat');
       for (const p of [b, c]) {
         await p.getByText(/Red River left the group/).waitFor({ timeout: 8000 });
+        assert.equal(await button(p, retry).count(), 0);
         await click(p, 'Leave group chat');
       }
-      exits.push('organizer outage during video and file offer');
+      exits.push('organizer outage during video and file offer', 'same group reviewed again');
     }
     t.diagnostic(
       'VISIT_EARLY_PACKETS ' +
@@ -6342,8 +6439,8 @@ test(
       .waitFor({ timeout: 7000 });
     const codesAfterExpiry = await a.locator('dialog.visit textarea').count();
     assert.equal(codesAfterExpiry, 0);
-    // Two new peer connections for each of the two guest-only sessions.
-    assert.equal(await attemptCount(), relay ? 30 : 34);
+    // The second, fresh admission adds four peer endpoints on direct.
+    assert.equal(await attemptCount(), relay ? 30 : 38);
     assert.equal(requests.length, 64);
     t.diagnostic('VISIT_GUEST_FILES ' + JSON.stringify({
       bytes: guestBytes.length, closed: true,

@@ -33,7 +33,7 @@ type Update = {
   ready: () => void;
   call: (view: CallView | undefined, notice: string) => void;
   line: (line: RoomLine) => void;
-  ended: (reason: string) => void;
+  ended: (reason: string, interrupted: boolean) => void;
 };
 
 export async function digest(value: string) {
@@ -138,6 +138,7 @@ export class GroupRoom {
     this.update.ended(
       this.plan.names[seat] +
         ' left the group. Start a new review to chat again.',
+      false,
     );
   }
   private end(
@@ -145,7 +146,7 @@ export class GroupRoom {
   ) {
     if (this.stopped.signal.aborted) return;
     this.close();
-    this.update.ended(reason);
+    this.update.ended(reason, this.live);
   }
   private pending() {
     if (

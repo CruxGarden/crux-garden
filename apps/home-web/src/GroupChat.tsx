@@ -98,12 +98,14 @@ export function GroupChat({
   plan,
   reviewed,
   onEnter,
+  restart,
 }: {
   token: string;
   nativeDisplay: boolean;
   plan: RoomPlan;
   reviewed?: ReviewedRoute;
   onEnter: (leave: () => void) => void;
+  restart: (route: ReviewedRoute) => Promise<void>;
 }) {
   const waiting = useContext(GroupTVLink);
   const [started, begin] = useState(false);
@@ -113,6 +115,8 @@ export function GroupChat({
   const [call, showCall] = useState<CallView>();
   const [notice, report] = useState('');
   const [problem, fail] = useState('');
+  const [recovery, offerRecovery] = useState<ReviewedRoute>();
+  const [retry, setRetry] = useState<'idle' | 'checking' | 'failed'>('idle');
   const [draft, edit] = useState('');
   const [lines, record] = useState<Line[]>([]);
   const room = useRef<GroupRoom | null>(null);
@@ -150,6 +154,9 @@ export function GroupChat({
     if (room.current) return;
     const relay = family.read();
     if (relay === null) return false as const;
+    // The pass and manual inputs disappear after connecting. Retain only
+    // the chosen route for a possible new review after a live interruption.
+    const route = family.reviewedRoute();
     begin(true);
     room.current = new GroupRoom(
       token,
@@ -174,7 +181,8 @@ export function GroupChat({
           };
           record((prev) => [...prev.slice(-99), line]);
         },
-        ended: (reason) => {
+        ended: (reason, interrupted) => {
+          if (interrupted) offerRecovery(route);
           // Keep received lines for the owner's last chance to save.
           edit('');
           setCodes({});
@@ -399,6 +407,38 @@ export function GroupChat({
         </p>
       )}
       <SaveVisit token={token} lines={lines} />
+      {recovery && (
+        <>
+          <p>
+            {host
+              ? 'Invite the same group again with a new comparison number.'
+              : 'Ask the same organizer for a new invitation.'}{' '}
+            Everyone must approve again.{' '}
+            {lines.length > 0 && 'Unsaved messages will be cleared.'}
+          </p>
+          <button
+            type="button"
+            disabled={retry === 'checking'}
+            onClick={async () => {
+              setRetry('checking');
+              try {
+                await restart(recovery);
+              } catch {
+                setRetry('failed');
+              }
+            }}
+          >
+            {retry === 'checking'
+              ? 'Checking contacts…'
+              : 'Review this group again'}
+          </button>
+          {retry === 'failed' && (
+            <p role="alert">
+              Couldn’t verify the saved contacts. Check Home or reopen Groups.
+            </p>
+          )}
+        </>
+      )}
     </>
   );
 }
