@@ -18,7 +18,7 @@ class RouterTest(unittest.TestCase):
                 driver.Sandbox(cleanup)
             self.assertEqual(command.call_count, 3)
 
-    def test_two_gateways_only_translate_udp_from_their_own_tv(self):
+    def test_each_gateway_allows_media_and_only_operator_tcp_from_its_tv(self):
         with patch.object(driver, 'Sandbox') as sandbox, \
                 patch.object(driver.subprocess, 'Popen') as service, \
                 patch.dict(driver.os.environ, CG_TV_STUN_BIN=__file__), ExitStack() as cleanup:
@@ -33,6 +33,11 @@ class RouterTest(unittest.TestCase):
             child.stdout.readline.return_value = 'ready\n'
             pair = driver.TranslatedHomes(cleanup)
             self.assertEqual(pair.environment()['CG_TV_TEST_NAT'], '1')
+            self.assertEqual(service.call_count, 2)
+            operator = service.call_args.args[0]
+            self.assertIn(pair.environment()['CG_TV_SERVICES'] + ':/services:ro', operator)
+            self.assertEqual(operator[-1], 'operator')
+            self.assertIn('container:' + router.container, operator)
             child.stdin.write.assert_called_once_with('["198.18.0.2", "198.18.1.2"]\n')
             for gateway, address in ((left, '198.18.0.2'), (right, '198.18.1.2')):
                 rules = gateway.firewall.call_args_list
@@ -43,8 +48,12 @@ class RouterTest(unittest.TestCase):
                          '-p', 'udp', '-j', 'ACCEPT'),
                     call('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-d', '192.168.1.2',
                          '-p', 'udp', '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT'),
+                    call('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', '192.168.1.2', '-d', '198.18.2.1',
+                         '-p', 'tcp', '-m', 'multiport', '--dports', '8443,5349', '-j', 'ACCEPT'),
+                    call('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-s', '198.18.2.1', '-d', '192.168.1.2',
+                         '-p', 'tcp', '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT'),
                     call('-t', 'nat', '-A', 'POSTROUTING', '-s', '192.168.1.2', '-o', 'eth0',
-                         '-p', 'udp', '-j', 'SNAT', '--to-source', address),
+                         '-j', 'SNAT', '--to-source', address),
                 ])
             for enabled, policy in ((False, 'DROP'), (True, 'ACCEPT')):
                 router.firewall.return_value = '-P FORWARD ' + policy

@@ -119,7 +119,7 @@ class Households:
 
 
 def configure_gateway(edge, inside, outside):
-    # Only outbound UDP and stateful replies. No port forwards or static
+    # Outbound UDP, operator TCP and stateful replies. No port forwards or static
     # inbound mapping. The outer router has no route to the private LAN.
     edge.firewall('-P', 'FORWARD', 'DROP')
     # A peer can send its first ICE check before this TV sends one back.
@@ -131,8 +131,12 @@ def configure_gateway(edge, inside, outside):
     edge.firewall('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', inside, '-p', 'udp', '-j', 'ACCEPT')
     edge.firewall('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-d', inside, '-p', 'udp',
                   '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT')
+    edge.firewall('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', inside, '-d', '198.18.2.1',
+                  '-p', 'tcp', '-m', 'multiport', '--dports', '8443,5349', '-j', 'ACCEPT')
+    edge.firewall('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-s', '198.18.2.1', '-d', inside,
+                  '-p', 'tcp', '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT')
     edge.firewall('-t', 'nat', '-A', 'POSTROUTING', '-s', inside, '-o', 'eth0',
-                  '-p', 'udp', '-j', 'SNAT', '--to-source', outside)
+                  '-j', 'SNAT', '--to-source', outside)
 
 
 class TranslatedHomes(Households):
@@ -156,11 +160,24 @@ class TranslatedHomes(Households):
         if server.stdout.readline() != 'ready\n':
             raise RuntimeError('Private TV address lookup did not start')
 
+        # Never mount either service socket in the TVs. Keep the test driver
+        # on its own channel so remote keys are still usable during an outage.
+        self.services = stack.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))
+        proxy = stack.enter_context(subprocess.Popen([
+            'docker', 'run', '--rm', '-i', '--network', 'container:' + self.router.container,
+            '--user', f'{os.getuid()}:{os.getgid()}', '--cap-drop', 'ALL', '--read-only',
+            '-v', self.services + ':/services:ro', '--entrypoint', 'node',
+            'visit-fixture', 'os/poc/visit/routed-menu.cjs', 'operator',
+        ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        stack.callback(proxy.stdin.close)
+        if proxy.stdout.readline() != 'ready\n':
+            raise RuntimeError('Private TV meeting and relay bridge did not start')
+
     def environment(self):
-        return dict(super().environment(), CG_TV_TEST_NAT='1')
+        return dict(super().environment(), CG_TV_TEST_NAT='1', CG_TV_SERVICES=self.services)
 
     def forward(self, enabled):
-        # Leave the router's local STUN listener up throughout. Only
+        # Keep STUN, meeting and relay services reachable throughout. Only
         # traffic from one gateway to the other is dropped.
         policy = 'ACCEPT' if enabled else 'DROP'
         self.router.firewall('-P', 'FORWARD', policy)

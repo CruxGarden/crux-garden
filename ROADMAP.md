@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV calling](#peer-to-peer-garden-connections).** The family milestone stays open until two installed TVs can pair, call each other and call back after restart over independent internet connections. The relay and direct callback passed locally with simulated devices. The next decision is whether to authorize a private two-home trial.
+
 **December 26 · [Family calls](#peer-to-peer-garden-connections).** Both ISO builds and ARM disk creation passed. The two-router trial worked through the relay and failed on a direct callback. The corrected test routers passed a separate two-way transport check. Verify the complete call and both offline installations in the next candidate jobs.
 
 **December 26 · [Two-way TV calls](#peer-to-peer-garden-connections).** Two bundled Home services passed a local relay call and direct callback using Qt remotes and simulated devices. Next verify both installer builds, then use two installed TVs on separate internet connections with approval. No public service is running from this work.
@@ -2118,6 +2120,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · Relay test.** The [two-router check](os/poc/visit/README.md#check-two-tvs) now requires the approved relay to work through each household gateway while traffic between homes is blocked. The operator bridge passed a local call. Track Fedora results separately from the real family trial.
 
 **December 26 · Direct callback behind home routers.** The [first Fedora trial](https://github.com/CruxGarden/crux-garden/actions/runs/51970436342) identified a problem in the simulated gateways. The fix restored direct packet delivery with either caller in a separate offline Linux VM. Approval is still required for relay use. Check both [packaged TV journeys](os/poc/visit/README.md#check-two-tvs) and the [fresh installer runs](os/release/README.md#test-installed-home-in-disposable-vms). A real two-home trial needs an approved private service and installed devices.
 

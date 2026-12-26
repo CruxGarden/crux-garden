@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const net = require('node:net');
 const fs = require('node:fs');
-const { prepare, forward } = require('./routed-menu.cjs');
+const { prepare, forward, serveOperator } = require('./routed-menu.cjs');
 
 test('the two TV bridges keep meeting and relay traffic separate on reconnection', { timeout: 6000 }, async t => {
   const dir = fs.mkdtempSync('/tmp/tv-');
@@ -23,8 +23,13 @@ test('the two TV bridges keep meeting and relay traffic separate on reconnection
   }
   t.after(await prepare(dir, ...services));
   const payload = Buffer.alloc(131072, 0xbe);
-  async function request(name) {
-    const inside = await forward(local, dir + '/' + name);
+  const ports = { meeting: 0, turn: 0 };
+  const operator = await serveOperator(dir, local.host, ports, new Set([local.host]));
+  t.after(operator.close);
+  const destinations = Object.fromEntries(Object.keys(ports).map((name, i) =>
+    [name, { host: local.host, port: operator.listeners[i].address().port }]));
+  async function request(name, routed) {
+    const inside = await forward(local, routed ? destinations[name] : dir + '/' + name);
     const socket = net.connect(inside.address().port, local.host);
     try {
       socket.write(payload);
@@ -41,7 +46,18 @@ test('the two TV bridges keep meeting and relay traffic separate on reconnection
       inside.close();
     }
   }
-  for (let round = 0; round < 2; round++) {
-    await Promise.all(['meeting', 'turn', 'meeting', 'turn'].map(request));
+  for (const routed of [false, true]) {
+    for (let round = 0; round < 2; round++) {
+      await Promise.all(['meeting', 'turn', 'meeting', 'turn'].map(name => request(name, routed)));
+    }
+  }
+  const denied = await serveOperator(dir, local.host, ports, new Set(['198.18.0.2', '198.18.1.2']));
+  t.after(denied.close);
+  for (const listener of denied.listeners) {
+    const socket = net.connect(listener.address().port, local.host);
+    let bytes = 0;
+    socket.on('data', chunk => { bytes += chunk.length; });
+    await once(socket, 'close');
+    assert.equal(bytes, 0);
   }
 });

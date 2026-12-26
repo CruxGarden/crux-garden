@@ -1,6 +1,6 @@
-// Offline Linux test only. Forward the fixture's two existing loopback TCP
-// listeners through private Unix sockets. No UDP, host networking, or app
-// secrets go through Docker arguments. Direct media must traverse the router.
+// Offline Linux test only. In the NAT trial, only the operator namespace
+// can see the meeting and TURN sockets. Both TVs must reach those services
+// over their simulated WAN even when the route between homes is down.
 'use strict';
 const assert = require('node:assert/strict');
 const net = require('node:net');
@@ -8,8 +8,12 @@ const { once } = require('node:events');
 const { spawn } = require('node:child_process');
 const { dirname } = require('node:path');
 
-async function forward(source, destination) {
+const operator = '198.18.2.1';
+const services = { meeting: 8443, turn: 5349 };
+
+async function forward(source, destination, admitted) {
   const server = net.createServer((a) => {
+    if (admitted && !admitted.has(a.remoteAddress)) return a.destroy();
     const b = net.connect(destination);
     const close = () => { a.destroy(); b.destroy(); };
     for (const stream of [a, b]) {
@@ -31,6 +35,26 @@ async function prepare(dir, meeting, relay) {
     sockets.push(await forward(dir + '/' + name, loopback(port)));
   }
   return () => sockets.forEach(server => server.close());
+}
+
+async function serveOperator(dir, host, ports, admitted) {
+  const listeners = [];
+  const close = () => listeners.forEach(listener => listener.close());
+  try {
+    for (const [name, port] of Object.entries(ports)) {
+      listeners.push(await forward({ host, port }, dir + '/' + name, admitted));
+    }
+    return { listeners, close };
+  } catch (err) {
+    close();
+    throw err;
+  }
+}
+
+async function gateway() {
+  const { close } = await serveOperator('/services', operator, services, new Set(['198.18.0.2', '198.18.1.2']));
+  process.stdin.once('end', close).resume();
+  process.stdout.write('ready\n');
 }
 
 function menu(side, env) {
@@ -57,8 +81,11 @@ async function inside() {
   // Bound the life of the test TV even if its driver is interrupted.
   setTimeout(() => process.exit(1), 300000).unref();
   const { CG_TV_TEST_GROUP_PORT, CG_TV_TEST_TURN_PORT } = process.env;
-  const meeting = await forward(loopback(CG_TV_TEST_GROUP_PORT), '/control/meeting');
-  const turn = await forward(loopback(CG_TV_TEST_TURN_PORT), '/control/turn');
+  const target = name => process.env.CG_TV_TEST_NAT === '1'
+    ? { host: operator, port: services[name] }
+    : '/control/' + name;
+  const meeting = await forward(loopback(CG_TV_TEST_GROUP_PORT), target('meeting'));
+  const turn = await forward(loopback(CG_TV_TEST_TURN_PORT), target('turn'));
   const child = spawn('/src/build/check-tv-remote', [], { stdio: 'inherit' });
   const [code] = await once(child, 'exit');
   meeting.close();
@@ -66,5 +93,8 @@ async function inside() {
   process.exit(code ?? 1);
 }
 
-if (require.main === module) inside().catch(() => process.exit(1));
-module.exports = { prepare, menu, forward };
+if (require.main === module) {
+  const start = process.argv[2] === 'operator' ? gateway : inside;
+  start().catch(() => process.exit(1));
+}
+module.exports = { prepare, menu, forward, serveOperator };

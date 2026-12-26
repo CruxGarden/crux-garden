@@ -110,7 +110,8 @@ async function remoteMenus(binary, clients, until, port, exerciseRelay) {
   const children = [];
   const routed = process.env.CG_TV_LAN_0 && require('./routed-menu.cjs');
   const closeSockets = routed && await routed.prepare(
-    process.env.CG_TV_TEST_SOCKET_DIR, port, process.env.CG_TV_TEST_TURN_PORT,
+    process.env.CG_TV_TEST_NAT === '1' ? process.env.CG_TV_SERVICES : process.env.CG_TV_TEST_SOCKET_DIR,
+    port, process.env.CG_TV_TEST_TURN_PORT,
   );
   try {
     async function startMenu(client, index) {
