@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV checks](#home).** Fixed the simulated camera refusal that blocked the Fedora TV job. All 73 related browser and probe checks passed locally. The x86 installer built on 3a370f6. Keep the boot check and actual calls separate.
+
 **December 26 · [TV device approvals](#home).** Fixed a stale camera prompt after the other party cancelled a direct visit. Both TVs now approve each device separately before capture. Muted Qt checks passed. Next remove the broker dependency from saving and calling a contact. Continue monitoring the installation and two-network jobs.
 
 **December 26 · [Isolated TV routes](#home).** A direct visit now has a separate Linux lab check with no operator. Loopback passed with incoming sound and picture measured on both sides. Check the routed job before claiming a pass. The next product gap is saving and ringing a direct contact after restart without a broker.
@@ -2206,6 +2208,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [TV permission fixture](tools/home-runtime/peer-probe.test.cjs).** [CI](https://github.com/CruxGarden/crux-garden/actions/runs/52003388551) simulated just one denial after the native check began refusing both a microphone and a subsequent camera. Reproduced two failing assertions and corrected the fixture. It now also rejects a stream granted after the camera refusal. The same 73 checks, npm verification and desktop Home visits passed locally. The x86 installer build in [the earlier run](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350) succeeded. Check installed-home separately.
 
 **December 26 · [Direct visit permissions](apps/home-desktop/README.md#direct-visit-between-homes).** Reproduced a pending camera prompt after the peer refused. The TV page now signals cancellation to the native helper. A combined WebEngine request waits for separate microphone and camera decisions with Cancel selected at both steps. The original timeout covers both. Local offscreen Release checks covered seven choices including two refusals, direct cancellation on both screens followed by a fresh video call with received media and a subsequent voice call. Also checked the saved-contact call separately. Watch the [isolated Linux route job](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211) and [earlier OS install](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350). Neither earlier commit includes this permission fix. No release or AWS changes.
 

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct TV testing](#peer-to-peer-garden-connections).** The native camera refusal now has matching browser test coverage. Continue with direct saved calls, without activating hosted help.
+
 **December 26 · [TV consent](#peer-to-peer-garden-connections).** Each device gets a separate decision in a direct video visit. Refusing either stops both pending reviews. The direct return call after restart remains open.
 
 **December 26 · [Direct calling](#peer-to-peer-garden-connections).** Test an offline router before any optional service. A one-time visit on loopback passed. Direct saved contacts, restart and ringing still need to work without a broker.
@@ -2142,6 +2144,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Permission regression](tools/home-runtime/peer-probe.test.cjs).** Check both cancellations and reject a stream granted after the microphone was accepted and the camera refused. The corrected fixture passed locally. Confirm the Linux job before treating the routed call as verified.
 
 **December 26 · [Individual permissions](os/poc/visit/Visit.qml).** The offscreen direct trial verifies that a camera refusal leaves both devices off and clears the peer’s pending permission before redial. Keep the installed TV and two-household trials separate from this proof.
 

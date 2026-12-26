@@ -18,7 +18,10 @@ async function simulate(cancel, fault) {
     assert.equal(audio, true);
     requests.push(video);
     if (requests.length === 1 && cancel) throw cancel;
-    if (requests.length === 2 && fault === 'later') throw cancel;
+    // The second request is a combined stream. Declining the camera
+    // after confirming the microphone must still refuse the entire stream.
+    if (requests.length === 2 && fault !== 'open-camera') throw cancel;
+    if (requests.length === 3 && fault === 'later') throw cancel;
     const kinds = video && fault !== 'missing' ? ['audio', 'video'] : ['audio'];
     const tracks = kinds.map((kind) => ({
       kind,
@@ -49,7 +52,7 @@ async function simulate(cancel, fault) {
       }),
     },
   });
-  assert.deepEqual(requests, [false, false, false, true]);
+  assert.deepEqual(requests, [false, true, false, false, true]);
   assert.equal(closed, true);
 }
 
@@ -62,6 +65,10 @@ test('TV Cancel accepts Chromium and Qt 6.11 denial results', async () => {
 
 test('TV Cancel rejects accidental access, unrelated failures and lookalikes', async () => {
   await assert.rejects(simulate(null), /Cancel granted access/);
+  await assert.rejects(
+    simulate(qtDenial, 'open-camera'),
+    /Cancel granted access/,
+  );
   for (const error of [
     new DOMException('Device failure', 'AbortError'),
     new DOMException('Invalid state', 'NotFoundError'),
