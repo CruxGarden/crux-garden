@@ -1,5 +1,4 @@
-// Run in the same isolated directory with the synthetic media generated
-// for ../tests/tst_homemedia.qml.
+// Run ../tests/check-playback with a source kit to generate the synthetic media.
 import QtQuick
 import QtTest
 import QtMultimedia
@@ -78,6 +77,49 @@ Item {
             compare(root.saved, 0)
             compare(root.flushed, true)
             compare(play.activeFocus, true)
+        }
+        function test_subtitlesFromSavedPosition() {
+            root.width = 320
+            try {
+                const player = open("captioned.mp4", 5000)
+                tryCompare(player, "position", 5000)
+                const restart = findChild(loader.item, "mediaRestart")
+                const captions = findChild(loader.item, "mediaSubtitles")
+                const back = findChild(loader.item, "mediaBack")
+                tryCompare(captions, "visible", true)
+                verify(back.x + back.width < restart.x)
+                verify(restart.x + restart.width < captions.x)
+                verify(captions.width > 0 && captions.x + captions.width <= root.width)
+                keyClick(Qt.Key_Up)
+                keyClick(Qt.Key_Right)
+                tryCompare(restart, "activeFocus", true)
+                keyClick(Qt.Key_Right)
+                tryCompare(captions, "activeFocus", true)
+                // A repeated Right at the edge must not skip ten seconds.
+                keyClick(Qt.Key_Right)
+                compare(player.position, 5000)
+                keyClick(Qt.Key_Select)
+                tryCompare(player, "activeSubtitleTrack", 0)
+                verify(captions.text.includes("1/2"))
+                compare(player.playbackState, MediaPlayer.StoppedState)
+                compare(player.position, 5000)
+                compare(root.saved, -1)
+                keyClick(Qt.Key_Left)
+                tryCompare(restart, "activeFocus", true)
+                keyClick(Qt.Key_Right)
+                keyClick(Qt.Key_Down)
+                tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true)
+                keyClick(Qt.Key_Return)
+                tryCompare(player.videoOutput.videoSink, "subtitleText", "First garden")
+                tryVerify(() => player.position > 5000)
+                keyClick(Qt.Key_Escape)
+                compare(root.original, null)
+                const next = open("captioned.mkv", 0)
+                tryCompare(next, "hasVideo", true)
+                compare(next.activeSubtitleTrack, -1)
+            } finally {
+                root.width = 800
+            }
         }
         function test_remoteFromStartOver_data() {
             return [{ tag: "play", key: Qt.Key_MediaPlay },

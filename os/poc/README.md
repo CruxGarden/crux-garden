@@ -93,6 +93,8 @@ For a camera check, connect a webcam to the OS computer. An audio call must offe
 
 ## Optional game and media clients on TV
 
+Before installing another app, open a short test video with two embedded subtitle tracks in Files. Press **Up** from Play and move **Right** to **Subtitles**. Cycle through both tracks and Off with Select. Check each language on the TV, including after pausing and resuming. An extra Right at the last control should leave the playback position intact. Down returns to Play. Reopen the video and check that Resume still works and captions start off.
+
 Install one client at a time. If another installation is in progress in this Home session, use **View installation** in Games or follow the message to the other shelf. You can still open installed apps. When the installation finishes or fails, **Owner setup** returns for the next app.
 
 The [image recipe](Containerfile.deps) includes Flatpak and checks the host tools and user services. It adds no Flatpak remotes, games, storefronts or media clients. The owner chooses trusted system installations and reviews their permissions from VT2. Use `flatpak list --system --app` to check them. An installation private to the owner's account is invisible to Home. Check client availability for the CPU separately, especially on ARM.

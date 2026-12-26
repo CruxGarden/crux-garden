@@ -81,6 +81,13 @@ FocusScope {
             return
         }
         if (photo || failed) return
+        // On the header row, D-pad arrows only navigate. Consume overflow
+        // at the edges so a held direction cannot seek or clear a bookmark.
+        if ((event.key===Qt.Key_Left || event.key===Qt.Key_Right) &&
+            (back.activeFocus || restart.activeFocus || captions.activeFocus)) {
+            event.accepted=true
+            return
+        }
         if (event.key===Qt.Key_Left || event.key===Qt.Key_AudioRewind) seek(-10000)
         else if (event.key===Qt.Key_Right || event.key===Qt.Key_AudioForward) seek(10000)
         else if (event.key===Qt.Key_PageUp || event.key===Qt.Key_PageDown) {
@@ -120,13 +127,15 @@ FocusScope {
     Action {
         id:back; objectName:"mediaBack"; text:"‹  Back"
         x:viewer.pad; y:viewer.pad
+        width:captions.compact ? 76 : 104
         onClicked:viewer.backRequested()
         KeyNavigation.down:play.visible ? play : null
-        KeyNavigation.right:restart.visible ? restart : null
+        KeyNavigation.right:restart.visible ? restart : captions.visible ? captions : null
     }
     Action {
         id:restart; objectName:"mediaRestart"; text:"Start over"
-        x:viewer.width-viewer.pad-width; y:viewer.pad; width:120
+        x:(captions.visible ? captions.x-8 : viewer.width-viewer.pad)-width; y:viewer.pad
+        width:captions.compact ? 100 : 120
         visible:!!viewer.bookmark && controls.visible && position.enabled && !viewer.playing &&
             player.position>0 && !viewer.atEnd
         // Remote transport keys can hide Start over while it still owns
@@ -135,15 +144,47 @@ FocusScope {
             play.forceActiveFocus(Qt.TabFocusReason)
         KeyNavigation.down:play
         KeyNavigation.left:back
+        KeyNavigation.right:captions.visible ? captions : null
         onClicked:{
             play.forceActiveFocus(Qt.TabFocusReason)
             viewer.seekTo(0)
             viewer.remember(0,true)
         }
     }
+    Action {
+        id:captions; objectName:"mediaSubtitles"
+        // Keep selection local to the open video. Qt decodes the tracks
+        // already in the verified file and renders them on its VideoOutput.
+        readonly property int count:player.subtitleTracks.length
+        property int track:-1
+        readonly property bool compact:visible && viewer.width<480
+        readonly property string language:track>=0 && track<count ?
+            player.subtitleTracks[track].stringValue(MediaMetaData.Language) : ""
+        readonly property string selection:track<0 ? "Off" : (track+1)+"/"+count
+        visible:controls.visible && player.hasVideo && count>0
+        x:viewer.width-viewer.pad-width; y:viewer.pad
+        width:compact ? Math.max(0,Math.min(132,viewer.width-2*viewer.pad-back.width-restart.width-16)) : 196
+        text:compact ? "CC  "+selection : track<0 ? "Subtitles  ·  Off" :
+            "CC  "+selection+(language ? "  ·  "+language : "")
+        Accessible.name:"Subtitles, "+selection+(language ? ", "+language : "")
+        Accessible.description:"Select to cycle through embedded tracks and Off."
+        KeyNavigation.left:restart.visible ? restart : back
+        KeyNavigation.down:play
+        onClicked:if (visible) {
+            player.activeSubtitleTrack=track+1<count ? track+1 : -1
+            // Switching a buffered video before its first position tick can
+            // send Qt FFmpeg straight to the end of the stream. Re-cue it.
+            if (viewer.playing && player.position===0 && player.seekable) player.setPosition(0)
+            // Qt FFmpeg can omit activeTracksChanged when changing subtitles.
+            track=player.activeSubtitleTrack
+        }
+        onVisibleChanged:if (!visible && activeFocus && play.visible && !viewer.failed)
+            play.forceActiveFocus(Qt.TabFocusReason)
+    }
     Ink {
         x:back.x+back.width+16; y:back.y
-        height:back.height; width:Math.max(0,(restart.visible ? restart.x-12 : parent.width-viewer.pad)-x)
+        readonly property real edge:restart.visible ? restart.x-12 : captions.visible ? captions.x-12 : parent.width-viewer.pad
+        height:back.height; width:Math.max(0,edge-x)
         text:viewer.media?.kind==="audio" && !viewer.failed ? "Audio" : viewer.title
         font.pixelSize:viewer.mood.type.topicTitle
     }
@@ -183,6 +224,8 @@ FocusScope {
         source:viewer.media && !viewer.photo ? viewer.media.source : ""
         videoOutput:video
         audioOutput:AudioOutput {}
+        onTracksChanged:captions.track=activeSubtitleTrack
+        onActiveTracksChanged:captions.track=activeSubtitleTrack
         onPositionChanged:if (playbackState===MediaPlayer.PlayingState && player.position>0 && player.position<duration)
             viewer.remember(player.position)
         onPlaybackStateChanged:if (playbackState===MediaPlayer.PausedState && player.position>0 && player.position<duration)

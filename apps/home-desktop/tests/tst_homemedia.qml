@@ -1,13 +1,4 @@
-// In a private temp directory beside HomeMedia.qml, ControlFrost.qml and
-// the built scene's Palettes.js, generate synthetic originals with
-// ffmpeg -f lavfi -i anullsrc=r=22050:cl=mono:d=16 -f wav original.wav -f adts original.aac -f mp3 original.mp3 -f flac original.flac -f opus original.opus -f ipod original.m4a
-// ffmpeg -f lavfi -i anullsrc=r=8000:cl=mono:d=135 -f wav long.wav
-// ffmpeg -i original.wav -c:a libvorbis original.ogg -c:a libopus -f ogg original.oga
-// ffmpeg -i original.wav -c:a aac -vn -f mp4 sound-only.mp4
-// ffmpeg -f lavfi -i color=s=128x64:rate=10:color=green:d=15 -c:v libx264 -pix_fmt yuv420p -f mp4 original.mp4
-// head -c 32 original.mp4 > truncated.mp4
-// ffmpeg -i original.mp4 -c:v copy -f mov original.mov -c:v copy -f matroska original.mkv -c:v libvpx-vp9 -f webm original.webm -frames:v 1 -c:v png -f image2 original.png -frames:v 1 -c:v mjpeg -f image2 original.jpeg
-// QT_QUICK_CONTROLS_STYLE=Basic QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qmltestrunner -input .
+// Run tests/check-playback with a source kit to generate the synthetic media.
 import QtQuick
 import QtTest
 import QtMultimedia
@@ -180,6 +171,49 @@ Item {
             keyClick(Qt.Key_Escape);
             compare(root.kind, "");
         }
+        function test_embeddedSubtitles_data() {
+            return [{tag:"mp4"}, {tag:"mkv"}]
+        }
+        function test_embeddedSubtitles(data) {
+            root.file = "captioned." + data.tag;
+            root.kind = "video";
+            const player = findChild(loader.item, "mediaPlayer");
+            player.audioOutput.muted = true;
+            tryCompare(player, "hasVideo", true);
+            const captions = findChild(loader.item, "mediaSubtitles");
+            verify(captions !== null);
+            tryCompare(captions, "visible", true);
+            compare(player.activeSubtitleTrack, -1);
+            verify(captions.text.includes("Off"));
+            keyClick(Qt.Key_Up);
+            keyClick(Qt.Key_Right);
+            tryCompare(captions, "activeFocus", true);
+            keyClick(Qt.Key_Select);
+            tryCompare(player, "activeSubtitleTrack", 0);
+            verify(captions.text.includes(player.subtitleTracks[0].stringValue(MediaMetaData.Language)));
+            compare(player.playbackState, MediaPlayer.StoppedState);
+            keyClick(Qt.Key_Down);
+            tryCompare(findChild(loader.item, "mediaPlay"), "activeFocus", true);
+            keyClick(Qt.Key_Return);
+            const sink = player.videoOutput.videoSink;
+            tryCompare(sink, "subtitleText", "First garden");
+            keyClick(Qt.Key_Up);
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Return);
+            tryCompare(sink, "subtitleText", "Premier jardin");
+            compare(player.activeSubtitleTrack, 1);
+            verify(captions.text.includes(player.subtitleTracks[1].stringValue(MediaMetaData.Language)));
+            keyClick(Qt.Key_Select);
+            tryCompare(sink, "subtitleText", "");
+            compare(player.activeSubtitleTrack, -1);
+            compare(player.playbackState, MediaPlayer.PlayingState);
+            tryVerify(() => player.position > 200 && player.position < 5000);
+            verify(captions.activeFocus);
+            keyClick(Qt.Key_Left);
+            tryCompare(findChild(loader.item, "mediaBack"), "activeFocus", true);
+            keyClick(Qt.Key_Select);
+            compare(root.kind, "");
+        }
         function test_badMovieThenReopen() {
             root.file = "truncated.mp4";
             root.kind = "video";
@@ -207,6 +241,7 @@ Item {
             const player = findChild(loader.item, "mediaPlayer");
             player.audioOutput.muted = true;
             tryCompare(player, data.kind === "video" ? "hasVideo" : "hasAudio", true);
+            verify(!findChild(loader.item, "mediaSubtitles").visible);
             const play = findChild(loader.item, "mediaPlay");
             tryCompare(play, "activeFocus", true);
             keyClick(Qt.Key_Return);
