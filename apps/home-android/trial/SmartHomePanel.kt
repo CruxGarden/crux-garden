@@ -13,7 +13,6 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.abs
 
 /** Home chooses which devices to share. The phone never connects to Home Assistant. */
 internal class SmartHomePanel(
@@ -108,9 +107,16 @@ internal class SmartHomePanel(
                     if (proposal == null) {
                         check(it.opt("connected") == true)
                         it.getLong("until")
-                        it.getJSONArray("lights")
-                        it.getJSONArray("thermostats")
-                        it.getJSONArray("failedIds")
+                        val devices = it.devices("lights") + it.devices("thermostats")
+                        val ids = devices.map { row ->
+                            check(row.opt("failed") is Boolean)
+                            val id = row.opt("id")
+                            check(id is String && id.isNotBlank())
+                            id
+                        }
+                        check(ids.distinct().size == ids.size)
+                        val failed = it.getJSONArray("failedIds")
+                        check((0 until failed.length()).all { i -> failed.opt(i) is String })
                     }
                 }
             }
@@ -232,7 +238,8 @@ internal class SmartHomePanel(
         val lights = data.devices("lights")
         val thermostats = data.devices("thermostats")
         val failedIds = data.getJSONArray("failedIds").let { ids -> List(ids.length()) { ids.getString(it) } }
-        val applied = data.optInt("applied", -1)
+        // optInt/optDouble silently coerce strings or truncate fractional counts.
+        val applied = data.opt("applied") as? Int ?: -1
         val names = applianceTitles((lights + thermostats).map { it.getString("id") to it.optString("name") })
         fun name(row: JSONObject) = names.getValue(row.getString("id"))
         val lamps = lights.map {
@@ -240,16 +247,15 @@ internal class SmartHomePanel(
         }
         val id = input.optString("id")
         val op = input.getString("op")
-        val requested = if (input.optBoolean("on")) "on" else "off"
-        val verified = applied == 1 && when (op) {
-            "setLight" -> lights.any {
-                it.optString("id") == id && !it.optBoolean("failed") && it.optString("state") == requested
-            }
-            "temperature" -> thermostats.any {
-                it.optString("id") == id && !it.optBoolean("failed") &&
-                    expectedUnit != null && it.optString("unit") == expectedUnit &&
-                    abs(it.optDouble("target") - input.getDouble("target")) < 1e-7
-            }
+        val shown = thermostats.map {
+            SharedThermostat(it.getString("id"), name(it), it.optString("unit"), it.optString("state"),
+                it.optDouble("min"), it.optDouble("max"), it.optDouble("step"),
+                (it.opt("target") as? Number)?.toDouble() ?: Double.NaN,
+                it.optBoolean("adjustable"), it.getBoolean("failed"))
+        }
+        val verified = when (op) {
+            "setLight" -> verifiedSwitch(id, input.getBoolean("on"), lamps, applied)
+            "temperature" -> verifiedTemperature(id, input.getDouble("target"), expectedUnit, shown, applied)
             else -> false
         }
         notice.text = when (op) {
@@ -270,11 +276,6 @@ internal class SmartHomePanel(
             background = Plasma.fill(style.field, dp(22).toFloat())
             setPadding(dp(16), dp(14), dp(16), dp(14))
             rows.addView(this, LayoutParams(full, wrap).apply { bottomMargin = dp(12) })
-        }
-        val shown = thermostats.map {
-            SharedThermostat(it.getString("id"), name(it), it.optString("unit"), it.optString("state"),
-                it.optDouble("min"), it.optDouble("max"), it.optDouble("step"), it.optDouble("target"),
-                it.optBoolean("adjustable"))
         }
         if (shown.any { it.editable } || lamps.any { it.reviewable(lamps) }) {
             rows.addView(control("Ask Gyro") { askGyro(lamps, shown, reviewed) },

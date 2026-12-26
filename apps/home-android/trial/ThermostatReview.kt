@@ -7,7 +7,7 @@ import kotlin.math.round
 internal data class SharedThermostat(
     val id: String, val title: String, val unit: String, val mode: String,
     val min: Double, val max: Double, val step: Double, val target: Double,
-    val adjustable: Boolean
+    val adjustable: Boolean, val failed: Boolean = false
 ) {
     val editable get() = adjustable && unit in listOf("°C", "°F") && mode in listOf("heat", "cool") &&
         min.isFinite() && max.isFinite() && min < max && target in min..max &&

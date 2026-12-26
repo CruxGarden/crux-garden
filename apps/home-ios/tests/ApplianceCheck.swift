@@ -24,6 +24,8 @@ struct ApplianceCheck {
     let unavailable = Lamp(id: den.id, name: den.name, state: "unavailable", failed: true)
     precondition(snapshot([unavailable], failed: failed).retryNames == nil)
     precondition(snapshot(both, failed: failed + failed).retryNames == nil)
+    precondition(evening.receipt(snapshot(both, failed: failed + failed)).hasPrefix("Change unconfirmed"))
+    precondition(retry.receipt(snapshot(both, failed: [study.id], applied: 0)).hasPrefix("Change unconfirmed"))
     // Both lamps failed Evening. A later manual switch failed on East, so
     // both rows remain unconfirmed but only West will be retried.
     let east = Lamp(id: "light.east", name: "Desk", state: "off", failed: true)
@@ -118,7 +120,18 @@ struct ApplianceCheck {
     }
 
     let heat = ApplianceChange.temperature("climate.hall", 21, "°C")
+    let set70 = ApplianceChange.temperature("climate.hall", 70, "°F")
+    precondition(set70.receipt(hall("°F", target: 70, min: 60, max: 80)) == "Target verified at 70°F.")
+    precondition(set70.receipt(hall("°F", target: 68, min: 60, max: 80)).hasPrefix("Change unconfirmed"))
     precondition(heat.receipt(hall("°C")).hasPrefix("Target verified"))
+    precondition(heat.receipt(hall("°C", target: 20.5)).hasPrefix("Change unconfirmed"))
+    let repeated = SharedDevices(revision: "seen", until: .max, connected: true,
+      lights: [study, study], thermostats: hall("°C").thermostats + hall("°C", target: 20.5).thermostats,
+      failedIds: [], applied: 1)
+    precondition(heat.receipt(repeated).hasPrefix("Change unconfirmed"))
+    precondition(ApplianceChange.light(study.id, true).receipt(repeated).hasPrefix("Change unconfirmed"))
+    let unsupported = ApplianceChange.temperature("climate.hall", 21, "°K")
+    precondition(unsupported.receipt(hall("°K")).hasPrefix("Change unconfirmed"))
     precondition(heat.receipt(hall("°F")).hasPrefix("Change unconfirmed"))
     precondition(heat.receipt(partial).hasPrefix("Change unconfirmed"))
   }

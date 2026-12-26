@@ -84,6 +84,13 @@ struct SharedDevices: Decodable {
   let applied: Int
   var expiry: Date { Date(timeIntervalSince1970: Double(until) / 1000) }
 
+  // A repeated ID cannot identify a single control or an observed result.
+  var distinctDevices: Bool {
+    let ids = lights.map(\.id) + thermostats.map(\.id)
+    return !ids.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+      && Set(ids).count == ids.count
+  }
+
   // Friendly names can repeat. Use the shared entity ID whenever the
   // label could also identify another control in this snapshot.
   func displayName(id: String, name: String) -> String {
@@ -100,7 +107,8 @@ struct SharedDevices: Decodable {
   // A failed manual switch can also mark a row unconfirmed. Only the
   // grant's Evening failure set is retried, and only as a whole.
   var retryNames: [String]? {
-    guard (1...16).contains(failedIds.count), Set(failedIds).count == failedIds.count else { return nil }
+    guard distinctDevices, (1...16).contains(failedIds.count),
+      Set(failedIds).count == failedIds.count else { return nil }
     var names: [String] = []
     for id in failedIds {
       let matches = lights.filter { $0.id == id }
@@ -145,6 +153,7 @@ enum ApplianceChange {
 
   func receipt(_ result: SharedDevices) -> String {
     let uncertain = "Change unconfirmed. Refresh to check the device."
+    guard result.distinctDevices else { return uncertain }
     switch self {
     case let .light(id, on):
       guard result.applied == 1, let lamp = result.lights.first(where: { $0.id == id }),
@@ -152,7 +161,8 @@ enum ApplianceChange {
       else { return uncertain }
       return "Light verified \(lamp.state)."
     case let .temperature(id, target, unit):
-      guard result.applied == 1, let zone = result.thermostats.first(where: { $0.id == id }),
+      guard result.applied == 1, unit == "°F" || unit == "°C",
+        let zone = result.thermostats.first(where: { $0.id == id }),
         !zone.failed, zone.unit == unit, let observed = zone.target, abs(observed - target) < 1e-7
       else { return uncertain }
       return "Target verified at \(zone.reading(observed))."
@@ -315,6 +325,7 @@ struct PairedSmartHome: View {
           clear(change == nil ? denied : "Change unconfirmed. " + denied)
           return
         }
+        guard response.distinctDevices else { throw SmartHomeIssue.stale }
         // A replacement grant has its own permission checks.
         if response.until != devices?.until { accessCheck.cancel() }
         if response.revision != devices?.revision || response.until != devices?.until || !poll {

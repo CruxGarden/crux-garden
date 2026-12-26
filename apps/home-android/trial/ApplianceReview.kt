@@ -1,5 +1,7 @@
 package garden.crux.home
 
+import kotlin.math.abs
+
 internal data class SharedLight(val id: String, val title: String, val state: String, val failed: Boolean = false) {
     val available get() = state == "on" || state == "off"
 
@@ -39,6 +41,18 @@ internal fun verifiedEvening(ids: List<String>, lamps: List<SharedLight>, failed
         val lamp = lamps.singleOrNull { it.id == id } ?: return false
         if (id in failed) lamp.failed else !lamp.failed && lamp.state == "on"
     }
+}
+
+internal fun verifiedSwitch(id: String, on: Boolean, lamps: List<SharedLight>, applied: Int): Boolean {
+    val lamp = lamps.singleOrNull { it.id == id } ?: return false
+    return applied == 1 && !lamp.failed && lamp.state == (if (on) "on" else "off")
+}
+
+internal fun verifiedTemperature(id: String, target: Double, unit: String?,
+                                 zones: List<SharedThermostat>, applied: Int): Boolean {
+    val zone = zones.singleOrNull { it.id == id } ?: return false
+    return applied == 1 && !zone.failed && (unit == "°C" || unit == "°F") && zone.unit == unit &&
+        abs(zone.target - target) < 1e-7
 }
 
 internal sealed interface ApplianceChange {
