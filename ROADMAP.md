@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV callback checks](.github/workflows/home-desktop.yml).** An outdated simulated remote stopped at the camera prompt and prevented the separate network test from running. The updated driver passed locally. Both tests remain mandatory and the network test can now run even if the other test fails. Check CI for a saved return call across isolated networks and the [installed keypad run](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) separately.
+
 **December 26 · [First x86-64 TV boot check](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350/job/160803302362).** Candidate 3a370f6 installed offline, booted twice and reached the direct launcher and optional service prompt. It predates saved contacts. The [extended VM test](os/release/test-installed-home) now requires the packaged call window, direct keypad, invalid input and return to Home on x86-64. That installed result is pending.
 
 **December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
@@ -2152,6 +2154,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Independent network test](os/poc/visit/README.md#check-two-tvs).** The direct two-TV loopback test passed in CI, but a later permission simulation prevented the offline router trial from starting. Fixed the simulation and kept the router trial independent of that result. No consent or fallback behavior changed.
 
 **December 26 · [Offline x86-64 installation](os/release/README.md).** Verify the installed call helper launches and accepts remote input before arranging a household trial. A networkless VM can test an invalid code and exiting the keypad. It cannot establish connectivity, save a real contact or verify return video.
 

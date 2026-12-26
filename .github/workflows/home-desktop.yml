@@ -175,9 +175,16 @@ jobs:
             visit-fixture --test os/poc/visit/ExchangeMeeting.test.cjs
           docker run --rm --network none --cap-drop ALL --shm-size=256m \
             -v "$RUNNER_TEMP/visit-tv:/assets:ro" visit-fixture
-      - name: Check direct calls and relay consent on two and three TV remotes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: source-kit
+          path: ${{ runner.temp }}/tv-owners
+      - name: Build the isolated TV test relay
+        id: tv_inputs
         run: |
           (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/relay" ./cmd/family-relay)
+      - name: Check direct calls and relay consent on two and three TV remotes
+        run: |
           # Qt WebEngine gathered no host candidates on the internal bridge
           # without a default route. Give the fixture a dummy NIC. The kernel
           # routes its own address locally and drops all other packets.
@@ -206,11 +213,10 @@ jobs:
               visit-fixture -IB os/poc/visit/check_pair.py "${args[@]}" /src/build/check-tv-pair /assets || status=1
           done
           exit "$status"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: source-kit
-          path: ${{ runner.temp }}/tv-owners
       - name: Call between two offline household networks and call back after restart
+        # Keep the remote tests mandatory. A failure there must not hide
+        # the result of the independent two-network trial.
+        if: ${{ !cancelled() && steps.tv_inputs.outcome == 'success' }}
         timeout-minutes: 10
         run: |
           tar -xzf "$RUNNER_TEMP/tv-owners/Home-sources.tar.gz" -C "$RUNNER_TEMP/tv-owners" runtime

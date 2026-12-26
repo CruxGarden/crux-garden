@@ -103,6 +103,16 @@ class TV:
             self.wait(lambda d: d.get('focus') != focused, 'remote navigation')
         raise RuntimeError('Could not focus a TV control')
 
+    def review_video(self):
+        # WebEngine grants the combined request only after both decisions.
+        # Stop on the camera prompt so callers can also exercise refusal.
+        approvals = self.approvals
+        self.wait(lambda _: self.review == 'Review', 'microphone review')
+        self.key('y')
+        self.wait(lambda _: self.review == 'Review camera', 'independent camera review')
+        if self.approvals != approvals or self.state['live']:
+            raise RuntimeError('Devices opened before both decisions')
+
     def approve(self):
         self.wait(lambda d: self.review, 'native permission prompt')
         approvals = self.approvals
@@ -150,9 +160,7 @@ def callback(a, b, refused=False):
             raise RuntimeError('Callback bypassed consent or used assistance')
     a.press('Answer with video')
     for tv in (a, b):
-        tv.wait(lambda _: tv.review == 'Review', 'callback microphone')
-        tv.key('y')
-        tv.wait(lambda _: tv.review == 'Review camera', 'callback camera')
+        tv.review_video()
         tv.approve()
     for tv in (a, b):
         tv.wait(lambda d: d['receiving'] and d['live'] == 2, 'received callback media')
@@ -255,11 +263,7 @@ def run(a, b, direct=False, blocked=False, networks=None, homes=None):
         b.press('Video call')
         a.press('Answer with video')
         for tv in (a, b):
-            tv.wait(lambda _: tv.review == 'Review', 'microphone review')
-            tv.key('y')
-            tv.wait(lambda _: tv.review == 'Review camera', 'independent camera review')
-            if tv.approvals or tv.state['live']:
-                raise RuntimeError('Devices opened before both decisions')
+            tv.review_video()
 
     if direct:
         review_video()
@@ -830,6 +834,8 @@ def check_group_recovery(tvs, use_relay):
             raise RuntimeError('An old decision survived group interruption')
     c.press('Audio only')
     for tv in tvs:
+        if tv is b:
+            tv.review_video()
         tv.approve()
     for tv, (captures, approvals) in zip(tvs, before):
         tv.wait(lambda d: 'Unmute' in d['buttons'] and d['playing'] == 2
@@ -869,6 +875,7 @@ def check_two_remaining(tvs, use_relay, abrupt):
     if b.review or c.review:
         raise RuntimeError('One choice must not enable either device')
     c.press('Audio only')
+    b.review_video()
     b.approve()
     c.approve()
     for tv, (captures, approvals) in zip((b, c), before):
@@ -903,13 +910,15 @@ def play_group(tvs, use_relay, ring, trio, mode=None):
         raise RuntimeError('Requested devices before final choice')
     c.press('Share video')
     for tv in tvs:
+        if tv is a or tv is c:
+            tv.review_video()
         tv.approve()
     for tv in tvs:
         tv.wait(lambda d: 'End for everyone' in d['buttons'] and d['playing'] == 2
                 and d['videos'] == (2 if tv is b else 1)
                 and d['live'] == (1 if tv is b else 2), 'three TVs playing')
         if tv.approvals != 1:
-            raise RuntimeError('Expected one fresh approval per TV')
+            raise RuntimeError('Expected one fresh WebEngine grant per TV')
     b.press('Mute')
     b.wait(lambda d: 'Muted' in d['text'], 'group mute')
     a.press('Stop video')

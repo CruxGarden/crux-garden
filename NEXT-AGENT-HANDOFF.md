@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [TV callback checks](.github/workflows/home-desktop.yml).** An outdated simulated remote stopped at the camera prompt and prevented the separate network test from running. The updated driver passed locally. Both tests remain mandatory and the network test can now run even if the other test fails. Check CI for a saved return call across isolated networks and the [installed keypad run](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) separately.
+
 **December 26 · [First x86-64 TV boot check](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350/job/160803302362).** Candidate 3a370f6 installed offline, booted twice and reached the direct launcher and optional service prompt. It predates saved contacts. The [extended VM test](os/release/test-installed-home) now requires the packaged call window, direct keypad, invalid input and return to Home on x86-64. That installed result is pending.
 
 **December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
@@ -2216,6 +2218,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [Remote test driver](os/poc/visit/check_pair.py).** Reproduced the [Fedora timeout](https://github.com/CruxGarden/crux-garden/actions/runs/52007566006/job/160819033778) in the three-TV step that prevented the two-network trial. The driver now reviews the microphone, checks for zero live tracks and no new grant, then chooses the camera separately on each video TV, including after recovery. The application is unchanged. Muted Qt passed both previously blocked scenarios, direct refusal, saved loopback callback, LAN and separate assisted refusal, one-call relay and direct return. Root verification, Parity home-visits desktop UI, container and routing tests, bridge test and boot harness passed. Checked workflow YAML, unchanged command order and shell syntax locally. Require the specific routed mutual save and callback result before claiming that milestone. Real households remain untested.
 
 **December 26 · [Installed TV keypad](os/release/README.md).** Eight [harness tests](os/release/test_installed_home.py) passed including failures at every new screen. A separate muted offscreen Qt run used the actual Welcome guide with a disabled-service fixture and remote keys. It opened Direct visit, focused Enter direct code, rejected a leading 1 and exited via Back without a peer, capture or assistance. Root verification and Parity home-visits desktop UI passed. Inspect the new x86-64 boot screenshots before crediting the installed helper. For 1696c3b check the [routed job](https://github.com/CruxGarden/crux-garden/actions/runs/52007566006/job/160819033778) separately for a saved callback. No household networks or hosted services used.
 
