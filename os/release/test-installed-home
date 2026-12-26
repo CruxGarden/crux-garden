@@ -188,6 +188,21 @@ def check():
                 wait_for_screen("family", process, r"Call directly|Try a direct visit", 45)
                 press("down", "ret")
                 wait_for_screen("direct", process, r"Open TV calls|No service or relay", 45)
+                if cpu == "x86_64":
+                    # Enter the actual installed helper, not just its launcher.
+                    # No network adapter or media devices. A leading 1 cannot
+                    # form an invitation, even if OK is pressed again.
+                    press("down", "ret")
+                    wait_for_screen("tv-chooser", process, r"Host a visit|Join a visit", 90)
+                    press("ret")
+                    wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)
+                    press("right", "ret")
+                    wait_for_screen("tv-keypad", process, r"someone you trust|Clear\s+0\s+Delete", 45)
+                    press("ret")
+                    wait_for_screen("tv-invalid", process, r"Check the code", 45)
+                    press("esc")
+                    wait_for_screen("tv-closed", process, r"Open TV calls", 45)
+                    print("Installed TV helper rejected an invalid prefix and returned to Home", flush=True)
                 press("esc", "down", "down", "ret")
                 wait_for_screen("family-consent", process, r"Enable and continue|Calls are direct unless", 45)
                 press("esc", "esc")

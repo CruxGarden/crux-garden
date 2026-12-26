@@ -36,6 +36,21 @@ class InstalledHome(unittest.TestCase):
                 if phase == "direct":
                     self.assertNotRegex("Visit family\nCall directly\nConnect TVs", pattern)
                     self.assertRegex("Call directly\nOpen TV calls", pattern)
+                if phase == "tv-chooser":
+                    self.assertNotRegex("Call directly\nOpen TV calls", pattern)
+                    self.assertRegex("Call from TV\nDirect visit\nHost a visit", pattern)
+                if phase == "tv-direct":
+                    self.assertNotRegex("Call from TV\nDirect visit\nHost a visit", pattern)
+                    self.assertRegex("Host directly\nEnter direct code", pattern)
+                if phase == "tv-keypad":
+                    self.assertNotRegex("Host directly\nEnter direct code", pattern)
+                    self.assertRegex("Enter direct code\nOnly enter a code from someone you trust.", pattern)
+                if phase == "tv-invalid":
+                    self.assertNotRegex("Enter direct code\nClear 0 Delete", pattern)
+                    self.assertRegex("Enter direct code\n1\nCheck the code.", pattern)
+                if phase == "tv-closed":
+                    self.assertNotRegex("TV call\nUse the call window to manage your visit.", pattern)
+                    self.assertRegex("Call directly\nOpen TV calls", pattern)
                 if phase == "family-consent":
                     self.assertNotRegex("Visit family\nCall directly\nConnect TVs", pattern)
                     self.assertRegex("Connect TVs\nEnable and continue", pattern)
@@ -46,7 +61,7 @@ class InstalledHome(unittest.TestCase):
 
             keys = Mock()
             with patch.dict(check.__globals__, dict(
-                vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
+                cpu="aarch64" if serial else "x86_64", vm=vm, run=Mock(), wait_for_screen=verify, screen=Mock(), monitor=Mock(),
                 time=Mock(monotonic=time.monotonic), iso="test.iso", stock=stock, press=keys
             )):
                 check()
@@ -60,8 +75,10 @@ class InstalledHome(unittest.TestCase):
             # In particular, never accept pairing in a boot test.
             disk_keys = [key for event in keys.call_args_list for key in event.args]
             start = disk_keys.index("down")
+            helper_keys = [] if serial else ["down", "ret", "ret", "right", "ret", "ret", "esc"]
             self.assertEqual(disk_keys[start:], [
-                "down", "down", "down", "ret", "down", "ret", "esc", "down", "down", "ret", "esc", "esc",
+                "down", "down", "down", "ret", "down", "ret", *helper_keys,
+                "esc", "down", "down", "ret", "esc", "esc",
                 "f12", "esc", "f12", "esc",
             ])
 
@@ -168,7 +185,8 @@ class InstalledHome(unittest.TestCase):
     def test_first_run_requires_the_guide_and_family_consent_before_system_menu(self):
         with self.assertRaisesRegex(RuntimeError, "first-desktop"):
             self.exercise(welcome=False)
-        for screen in ("family", "direct", "family-consent"):
+        for screen in ("family", "direct", "tv-chooser", "tv-direct", "tv-keypad",
+                       "tv-invalid", "tv-closed", "family-consent"):
             with self.subTest(screen=screen), self.assertRaisesRegex(RuntimeError, screen):
                 self.exercise(screen)
 

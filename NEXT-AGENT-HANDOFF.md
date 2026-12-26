@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [First x86-64 TV boot check](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350/job/160803302362).** Candidate 3a370f6 installed offline, booted twice and reached the direct launcher and optional service prompt. It predates saved contacts. The [extended VM test](os/release/test-installed-home) now requires the packaged call window, direct keypad, invalid input and return to Home on x86-64. That installed result is pending.
+
 **December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
 
 **December 26 · [TV remote shortcuts](#home).** Direct visit now has initial focus. A complete invitation focuses Connect or Delete and waits for OK. Muted loopback passed the blocked and saved return paths. Check the Linux router and x86 installation jobs for 1696c3b separately from the latest TV client. No household test or cloud activation.
@@ -2214,6 +2216,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · [Installed TV keypad](os/release/README.md).** Eight [harness tests](os/release/test_installed_home.py) passed including failures at every new screen. A separate muted offscreen Qt run used the actual Welcome guide with a disabled-service fixture and remote keys. It opened Direct visit, focused Enter direct code, rejected a leading 1 and exited via Back without a peer, capture or assistance. Root verification and Parity home-visits desktop UI passed. Inspect the new x86-64 boot screenshots before crediting the installed helper. For 1696c3b check the [routed job](https://github.com/CruxGarden/crux-garden/actions/runs/52007566006/job/160819033778) separately for a saved callback. No household networks or hosted services used.
 
 **December 26 · Two isolated networks.** The [x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211/job/160806600655) and [ARM64](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211/job/160806600688) TV jobs passed at 5a91060. Their direct trial predates saving contacts. Their separate callback trials used a test operator. An [intervening build](https://github.com/CruxGarden/crux-garden/actions/runs/52005914130/job/160796735609) timed out checking the three-TV pause screen, before TV jobs ran. Watch the saved-contact and [remote shortcut](https://github.com/CruxGarden/crux-garden/actions/runs/52009891084) jobs for recurrence.
 

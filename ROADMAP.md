@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [First x86-64 TV boot check](https://github.com/CruxGarden/crux-garden/actions/runs/52001019350/job/160803302362).** Candidate 3a370f6 installed offline, booted twice and reached the direct launcher and optional service prompt. It predates saved contacts. The [extended VM test](os/release/test-installed-home) now requires the packaged call window, direct keypad, invalid input and return to Home on x86-64. That installed result is pending.
+
 **December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
 
 **December 26 · [Direct first from the remote](#peer-to-peer-garden-connections).** The two-home trial now starts on Direct visit and keeps assisted setup separate. Local checks passed. Two installed TVs on separate residential networks remain unverified.
@@ -2150,6 +2152,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Offline x86-64 installation](os/release/README.md).** Verify the installed call helper launches and accepts remote input before arranging a household trial. A networkless VM can test an invalid code and exiting the keypad. It cannot establish connectivity, save a real contact or verify return video.
 
 **December 26 · [Direct call entry](apps/home-web/src/tv-call.tsx).** Put Direct visit first, focus the hosting choice on a new TV and keep Wait first for a saved TV. Help with the last digit leaves the user in charge of dialing. [First-install instructions](docs/projects/os/first-install.md) cover the saved return path and optional assistance. Continue testing with the operator disabled before checking any approved fallback.
 
