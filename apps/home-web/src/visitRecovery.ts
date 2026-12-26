@@ -1,6 +1,7 @@
 import {
   batch,
   block,
+  openDiskWriter,
   savedFile,
   sourceBlocks,
   type Sink,
@@ -115,30 +116,7 @@ export async function recoveryFile(
       'Choose another unfinished file. The selected file has no usable progress.',
     );
   if (!resume && original.size !== 0) throw Error();
-  signal.throwIfAborted();
-  const options = { keepExistingData: resume, mode: 'exclusive' };
-  const writer = await handle.createWritable(options);
-  try {
-    signal.throwIfAborted();
-    const sameVersion = (file: File) =>
-      file.size === original.size &&
-      file.lastModified === original.lastModified;
-    const snapshot = await handle.getFile();
-    if (!sameVersion(snapshot)) throw Error();
-    if (resume) await writer.seek(snapshot.size);
-    const sink: Sink = {
-      handle,
-      writer,
-      // A long pause gives other writers time to replace the destination.
-      // Keep requesting exclusive access, but also recheck before close().
-      unchanged: () => handle.getFile().then(sameVersion, () => false),
-      discard: () => {},
-    };
-    return { sink, snapshot };
-  } catch (error) {
-    await writer.abort().catch(() => {});
-    throw error;
-  }
+  return openDiskWriter(handle, original, resume, signal);
 }
 
 // A dropped visit may commit a prefix, never an unconfirmed full file.

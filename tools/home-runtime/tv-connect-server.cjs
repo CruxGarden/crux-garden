@@ -465,6 +465,18 @@ function tvConnectServer({ key, relay, pilot, now = Date.now }) {
       }
       return { state: 'waiting' };
     }
+    if (action === 'find-ring') {
+      // A missing HTTP reply must never cause a second ring. Locate only
+      // this side's live invitation, without answering, picking up a pass
+      // or extending the room, even if the other side already answered.
+      exact('ticket', 'nonce');
+      check(validId(nonce));
+      const { pair, side } = tickets.read(ticket);
+      const call = calls.get(pair);
+      if (call?.caller !== side || call.invitation.nonce !== nonce)
+        return { state: 'ended' };
+      return { state: 'ringing', id: call.id };
+    }
     if (action === 'ring' || action === 'ring-group') {
       exact('ticket', 'relay', 'proof', 'stamp', 'nonce');
       ring(time);

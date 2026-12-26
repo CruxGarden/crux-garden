@@ -176,6 +176,41 @@ test('one-time code freezes two keys and needs both explicit, peer-bound confirm
   await send('pair', { secret: pending.secret }, 410);
 });
 
+test('ring lookup returns only the original caller receipt without renewing or answering', async (t) => {
+  const { send, proof, pair, advance } = await fixture(t);
+  const [a, b] = await pair();
+  const [other] = await pair();
+  const invite = proof();
+  const lookup = { ticket: a, nonce: invite.nonce };
+  const ended = { state: 'ended' };
+  assert.deepEqual(await send('find-ring', lookup), ended);
+  const receipt = await send('ring', { ticket: a, ...invite });
+  for (const ticket of [b, other])
+    assert.deepEqual(await send('find-ring', { ...lookup, ticket }), ended);
+  assert.deepEqual(
+    await send('find-ring', { ticket: a, nonce: random() }),
+    ended,
+  );
+  await send('find-ring', { ...lookup, relay: true }, 400);
+  advance(minute - 1);
+  assert.deepEqual(await send('find-ring', lookup), receipt);
+  advance(1);
+  assert.deepEqual(await send('find-ring', lookup), ended);
+  const next = proof();
+  const second = await send('ring', { ticket: a, ...next });
+  await send('answer', { ticket: b, id: second.id, relay: false });
+  assert.deepEqual(await send('find-ring', lookup), ended);
+  assert.deepEqual(
+    await send('find-ring', { ticket: a, nonce: next.nonce }),
+    second,
+  );
+  await send('end', { ticket: a, id: second.id });
+  assert.deepEqual(
+    await send('find-ring', { ticket: a, nonce: next.nonce }),
+    ended,
+  );
+});
+
 test('tickets persist across restarts with the same key and never authorize the other side', async (t) => {
   const key = randomBytes(32);
   const [a, b] = await (await fixture(t, { key })).pair();

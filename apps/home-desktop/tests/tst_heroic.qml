@@ -18,7 +18,11 @@ Item {
     property var gardenNav:({busy:false,error:"",destinations:{gameCodes:{gog:["0"],gogLibrary:["1"]}}})
     property string launched:""
     property var installed:[]
-    Item { id:sourceTile; width:1; height:1 }
+    Item {
+        id:sourceTile; width:1; height:1
+        property bool shelfOpen:false
+        function dismissShelf() { shelfOpen=false }
+    }
     property int requests:0
     property string played:""
     property string core:""
@@ -201,6 +205,7 @@ Item {
         name:"Heroic"
         when:windowShown
         function init() {
+            sourceTile.shelfOpen=false
             root.screen=2
             root.requests=0
             root.played=""
@@ -4658,7 +4663,65 @@ Item {
                 window.height=h
             }
         }
+        function test_tvMediaHome_data() {
+            return [{tag:"Films from a short screen",area:"films",short:true},
+                    {tag:"Music leaves owner review",area:"music",review:true},
+                    {tag:"Films while installing",area:"films",install:true},
+                    {tag:"Music during playback",area:"music",running:true},
+                    {tag:"Films client exits on Home",area:"films",running:true,exit:true},
+                    {tag:"Start from Music",area:"music",running:true,key:Qt.Key_HomePage},
+                    {tag:"Home leaves Films review",area:"films",review:true,key:Qt.Key_Home},
+                    {tag:"F10 during installation",area:"music",install:true,key:Qt.Key_F10}]
+        }
+        function test_tvMediaHome(data) {
+            const session=root.appHandoff,window=root.Window.window,w=window.width,h=window.height
+            try {
+                if (data.short) { window.width=224; window.height=160 }
+                if (data.review || data.install) session.held="jellyfin"
+                sourceTile.shelfOpen=true
+                tv(data.area)
+                focused("companionOpen")
+                if (data.review || data.install) {
+                    keyClick(Qt.Key_Select)
+                    focused("companionInstallCancel")
+                    if (data.install) {
+                        keyClick(Qt.Key_Down)
+                        keyClick(Qt.Key_Select)
+                        compare(session.installingClient,"jellyfin")
+                    }
+                } else if (data.running) {
+                    keyClick(Qt.Key_Select)
+                    session.guideAvailable=true
+                    session.canResume=true
+                    focused("companionResume")
+                }
+                if (data.key) {
+                    keyClick(data.key,Qt.ControlModifier)
+                    verify(panel.visible && sourceTile.shelfOpen)
+                    keyClick(data.key)
+                } else {
+                    if (data.short) keyClick(Qt.Key_Left)
+                    else keyClick(Qt.Key_Up)
+                    selectHome()
+                    if (data.exit) session.exitClient()
+                    focused("companionHome")
+                    keyClick(Qt.Key_Select)
+                }
+                tryCompare(panel,"visible",false,500)
+                tryCompare(root,"screen",0)
+                verify(!sourceTile.shelfOpen)
+                compare(session.resumptions,0)
+                compare(session.launches,data.running ? 1 : 0)
+                compare(session.runningClient,data.running && !data.exit ? "jellyfin" : "")
+                compare(session.installs,data.install ? 1 : 0)
+                if (data.install) {
+                    compare(session.installingClient,"jellyfin")
+                    session.finishInstall(true)
+                }
+            } finally { window.width=w; window.height=h }
+        }
         function test_tvMedia() {
+            sourceTile.shelfOpen=true
             tv("films")
             focused("companionOpen")
             root.appHandoff.status="missing"
@@ -4675,6 +4738,8 @@ Item {
             keyClick(Qt.Key_Back)
             tryCompare(panel,"visible",false)
             tryCompare(sourceTile,"activeFocus",true)
+            verify(sourceTile.shelfOpen)
+            compare(root.screen,2)
         }
         function test_tvEmptyAfterInstall_data() { return test_tvInstalledGames_data() }
         function test_tvEmptyAfterInstall(data) {

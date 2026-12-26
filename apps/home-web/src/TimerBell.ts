@@ -149,6 +149,7 @@ export function useTimerBell(token: string) {
   // running owner to arbitrate between profiles and the native Home window.
   async function claim(context: AudioContext, deadlines: Deadline[]) {
     if (context.state !== 'running') return;
+    let approved: number[];
     try {
       const reply = await fetch('/api/agenda', {
         method: 'POST',
@@ -159,7 +160,14 @@ export function useTimerBell(token: string) {
         body: JSON.stringify({ op: 'chime', deadlines }),
         signal: AbortSignal.timeout(5000),
       });
-      if (!reply.ok || (await reply.json()).play !== true) return;
+      if (!reply.ok) return;
+      const result = await reply.json();
+      if (result.play !== true) return;
+      // The desktop may have claimed some of these deadlines already.
+      // Keep the owner's exact subset through any later cancellation.
+      approved =
+        deadlines.length > 1 ? result.approvedAt : deadlines.map((d) => d.at);
+      if (!Array.isArray(approved)) return;
     } catch {
       // A lost acknowledgement may already have consumed the chime.
       return;
@@ -170,7 +178,10 @@ export function useTimerBell(token: string) {
       audio.current === context &&
       deadlines.some(
         (d) =>
-          eligible.current.get(d.id) === d && now >= d.at && now - d.at <= 15000,
+          eligible.current.get(d.id) === d &&
+          approved.includes(d.at) &&
+          now >= d.at &&
+          now - d.at <= 15000,
       )
     ) {
       try {

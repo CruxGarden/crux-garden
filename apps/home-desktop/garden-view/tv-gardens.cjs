@@ -757,7 +757,23 @@ function tvGardens(
       privateKey(item),
     ).toString('base64url');
     call.until = now() + 60000;
-    const result = await transport(body);
+    let result;
+    try {
+      result = await transport(body);
+    } catch (error) {
+      // The broker may have started ringing before the response was lost.
+      // Look up this exact receipt once. Never repeat a ring, switch routes
+      // or retry a denial. Back may precede the error itself. Look up
+      // the receipt even then so late cleanup can stop the other TV.
+      if (closed) return;
+      if (error.status && ![408, 502, 503, 504].includes(error.status))
+        throw error;
+      result = await transport({
+        action: 'find-ring',
+        ticket: item.ticket,
+        nonce: body.nonce,
+      });
+    }
     check(chars(result.id, 43) && result.state === 'ringing');
     if (at !== revision)
       return transport({ action: 'end', ticket: item.ticket, id: result.id });

@@ -4096,20 +4096,41 @@ test(
             );
         if (otherRoom) {
           await click(c, 'Mute microphone');
-          await a.getByText('Check another family host', {exact:true}).click({timeout:6000});
-          await click(a, transferVideo ? 'Check for video' : 'Check for audio');
           const nextHost = guestHost ? c : a;
           const name = guestHost ? 'Blue Sky' : 'Red River';
-          await volunteer(nextHost,transferVideo ? '20' : '1');
-          for (const p of pages) {
-            assert.equal(await hosts(p).getByText('Allow Tall Tree to host').count(),0);
-            if (p !== nextHost) await allow(p, 'Allow '+name+' to host');
+          // A busy host may explicitly fail the timed upload probe. Only
+          // that result allows one fresh review, including every vote.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            await a.getByText('Check another family host', {exact:true}).click({timeout:6000});
+            await click(a, transferVideo ? 'Check for video' : 'Check for audio');
+            await volunteer(nextHost,transferVideo ? '20' : '1');
+            for (const p of pages) {
+              assert.equal(await hosts(p).getByText('Allow Tall Tree to host').count(),0);
+              if (p !== nextHost) await allow(p, 'Allow '+name+' to host');
+            }
+            for (const p of pages) await click(p,'Share choices');
+            await click(a, 'Test connection to '+name);
+            for (const p of pages) await click(p, consent);
+            await click(a, 'Check upload');
+            for (const p of pages) await click(p, allowUpload);
+            const passed = hosts(nextHost).getByText('Upload check passed', { exact: true });
+            const failed = (p) => hosts(p).getByText('Could not verify upload', { exact: true });
+            await passed.or(failed(nextHost)).waitFor({ timeout: 30000 });
+            if (await passed.isVisible()) break;
+            for (const p of pages) {
+              await failed(p).waitFor({ timeout: 6000 });
+              assert.equal(await button(p, 'Check room').count(), 0);
+              assert.ok(await p.getByText(live, { exact: true }).isVisible());
+              assert.equal(await p.locator('.group-tile video').count(), 2);
+              assert.equal(await p.evaluate(() => window.deviceRequests), 1);
+            }
+            await otherRoom.checkEmpty();
+            assert.equal(attempt, 0, 'Second host upload check failed during the call');
+            t.diagnostic('Host upload check failed. Original call held. Starting a new review.');
+            await click(a, 'Cancel host check');
+            for (const p of pages)
+              await hosts(p).waitFor({ state: 'hidden', timeout: 6000 });
           }
-          for (const p of pages) await click(p,'Share choices');
-          await click(a, 'Test connection to '+name);
-          for (const p of pages) await click(p, consent);
-          await click(a, 'Check upload');
-          for (const p of pages) await click(p, allowUpload);
           await button(nextHost,'Check room').waitFor({timeout:18000});
           await click(nextHost,'Check room');
           for (const p of pages) await click(p,'Allow room check');

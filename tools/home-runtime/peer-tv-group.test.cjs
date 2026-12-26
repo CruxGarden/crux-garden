@@ -158,6 +158,9 @@ for (const scenario of [
   'planned departure declined',
   'conflicting departure',
   'abrupt organizer loss',
+  'silent organizer loss',
+  'staggered organizer loss',
+  'one-sided organizer loss',
   'unverified departure',
   'brief interruption',
   'interruption during camera approval',
@@ -562,7 +565,10 @@ for (const scenario of [
       );
     });
     if (/departure|organizer loss/.test(scenario)) {
-      const abrupt = scenario === 'abrupt organizer loss';
+      const recovered = scenario === 'one-sided organizer loss';
+      const staggered = recovered || scenario === 'staggered organizer loss';
+      const silent = staggered || scenario === 'silent organizer loss';
+      const abrupt = silent || scenario === 'abrupt organizer loss';
       if (scenario === 'unverified departure') {
         // One guest cannot announce the organizer's departure on its own.
         await c.evaluate(() =>
@@ -582,7 +588,65 @@ for (const scenario of [
         await b.keyboard.press('Escape');
         return;
       }
-      if (abrupt) {
+      if (silent) {
+        // The pause or departure from TV 2 arrives before TV 3's ICE
+        // event. Accelerate the timeouts but keep their relative order and
+        // the real authenticated data channel between guests.
+        for (const p of [b, c])
+          await p.evaluate(() => {
+            const schedule = window.setTimeout;
+            window.setTimeout = (fn, ms, ...args) =>
+              schedule(fn, ms >= 10000 ? ms / 10 : ms, ...args);
+            channels[0].send = () => {};
+            window.loseHost = () => {
+              const pc = peers[0];
+              Object.defineProperty(pc, 'connectionState', {
+                configurable: true,
+                get: () =>
+                  pc.signalingState === 'closed' ? 'closed' : 'disconnected',
+              });
+              pc.dispatchEvent(new Event('connectionstatechange'));
+            };
+          });
+        await a.evaluate(() => {
+          // Neither guest receives a response from the isolated organizer.
+          for (const ch of channels) ch.send = () => {};
+          for (const track of tracks) track.stop();
+        });
+        if (staggered) {
+          // TV 2 sees a hard close. TV 3 only sees a sustained outage.
+          await a.evaluate(() => peers[0].close());
+          await c.getByText(/Checking who is still here/).waitFor();
+        } else {
+          await b.evaluate(() => loseHost());
+          await c.getByText(/Call paused/).waitFor();
+        }
+        for (const p of [b, c]) {
+          assert.ok(
+            await p.evaluate(() =>
+              tracks.every((t) => t.readyState === 'ended'),
+            ),
+          );
+          assert.equal(await p.locator('figure').count(), 0);
+          assert.equal(await p.getByText(/Continue with TV/).count(), 0);
+        }
+        // Keep the clocks apart even on fast hosts. A single group-wide
+        // pause deadline must not preempt the later local disconnect.
+        if (!staggered) await c.waitForTimeout(300);
+        await c.evaluate(() => loseHost());
+        if (recovered) {
+          // TV 3's original link recovers before ICE declares a loss. No
+          // common membership exists. Neither guest can become a pair.
+          await c.evaluate(() => {
+            delete peers[0].connectionState;
+            peers[0].dispatchEvent(new Event('connectionstatechange'));
+          });
+          await Promise.all([ended(b), ended(c)]);
+          for (const p of [b, c])
+            assert.equal(await p.evaluate(() => requests.length), 1);
+          return;
+        }
+      } else if (abrupt) {
         // Take away the organizer's connections with no departure message.
         await a.evaluate(() => peers.forEach((pc) => pc.close()));
       } else {

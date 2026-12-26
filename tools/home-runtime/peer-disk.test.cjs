@@ -88,20 +88,50 @@ test(
           );
         return pc.localDescription.toJSON();
       }, sdp);
-    const answer = await setup(b, await setup(a));
-    await a.evaluate((answer) => pc.setRemoteDescription(answer), answer);
-    await b.evaluate(async () => {
-      const root = await navigator.storage.getDirectory();
-      window.target = await root.getFileHandle('receiver.bin', {
-        create: true,
+    // CG_VISIT_LARGE_RESUME=1 closes the real channel beyond signed
+    // 32-bit offsets. Both pages and peer connections start over.
+    const recover = process.env.CG_VISIT_LARGE_RESUME === '1';
+    async function offer(drop) {
+      const answer = await setup(b, await setup(a));
+      await a.evaluate((answer) => pc.setRemoteDescription(answer), answer);
+      await b.evaluate(async (drop) => {
+        const root = await navigator.storage.getDirectory();
+        window.target = await root.getFileHandle('receiver.bin', {
+          create: true,
+        });
+        window.showSaveFilePicker = async () => target;
+        window.showOpenFilePicker = async () => [target];
+        window.received = 0;
+        channel.addEventListener('message', ({ data }) => {
+          if (typeof data === 'string') return;
+          window.received += data.byteLength;
+          if (drop && window.received >= 2064 * 1024 ** 2) channel.close();
+        });
+      }, drop);
+      for (const p of [a, b])
+        await p.waitForFunction(() => channel.readyState === 'open');
+      await a.getByLabel('Send file').setInputFiles(file);
+      if (!recover) return b.getByText('Save directly to disk').click();
+      await b.getByText('Keep progress if disconnected').click();
+      await b.getByText(drop ? 'Save with recovery' : 'Continue from disk', {
+        exact: true,
+      }).click();
+    }
+    let saved = 0;
+    if (recover) {
+      await offer(true);
+      await b.waitForFunction(() => channel.readyState === 'closed', null, {
+        timeout: 490000,
       });
-      window.showSaveFilePicker = async () => target;
-    });
-    for (const p of [a, b])
-      await p.waitForFunction(() => channel.readyState === 'open');
-    await a.getByLabel('Send file').setInputFiles(file);
-    await b.getByText('Save directly to disk').click();
-
+      await b.getByText(/Ask for the same file again/).waitFor();
+      saved = await b.evaluate(async () => (await target.getFile()).size);
+      assert.ok(saved > 2 ** 31 && saved < size && saved % (256 * 1024) === 0);
+      for (const p of [a, b]) {
+        await p.reload();
+        await p.addScriptTag({ content: script });
+      }
+    }
+    await offer(false);
     await a.waitForFunction(
       () =>
         /File delivered|cancelled|timed out|Couldn’t/.test(
@@ -111,6 +141,9 @@ test(
       { timeout: 990000 },
     );
     assert.match(await a.locator('body').innerText(), /File delivered/);
+    const received = await b.evaluate(() => window.received);
+    assert.equal(received, size - saved);
+    t.diagnostic('Saved ' + saved + ' bytes. Received ' + received + ' in the final visit.');
     const got = await b.evaluate(async (spots) => {
       const f = await target.getFile();
       const result = [

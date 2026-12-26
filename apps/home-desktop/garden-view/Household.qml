@@ -153,8 +153,9 @@ C.Popup {
     // ones superseded while waiting for the owner to reply.
     function retainChimes(matches) {
         for (const id in chimeRequests) {
-            const active=chimeRequests[id].filter(matches)
-            if (active.length) chimeRequests[id]=active
+            const claim=chimeRequests[id]
+            const active=claim.deadlines.filter(matches)
+            if (active.length) claim.deadlines=active
             else delete chimeRequests[id]
         }
     }
@@ -206,7 +207,9 @@ C.Popup {
             // The browser can observe the same delivery. Only play if the
             // owner grants this request, even when Calendar isn't visible.
             const id="household-"+(++serial)
-            chimeRequests[id]=deadlines
+            // Remember the original size even if later reads retire all
+            // but one item before the owner replies.
+            chimeRequests[id]={deadlines,batch:deadlines.length>1}
             if (!session.household(id,"agenda",{op:"chime",deadlines})) delete chimeRequests[id]
         }
     }
@@ -524,13 +527,18 @@ C.Popup {
         }
         function onHouseholdReply(id,result) {
             if (id && panel.chimeRequests[id]!==undefined) {
-                const deadlines=panel.chimeRequests[id]
+                const claim=panel.chimeRequests[id]
                 delete panel.chimeRequests[id]
                 // A clock correction can move a claimed deadline back into
                 // the future before the owner's approval arrives.
                 const now=Date.now()
+                const approved=claim.batch ? result.approvedAt : [claim.deadlines[0].at]
+                // The native reply exposes a QVariantList sequence. Check
+                // its numeric entries against the surviving deliveries.
                 if (result.play===true && panel.linked && panel.allowTimerSounds &&
-                    deadlines.some(d=>panel.inAlertWindow(now,d.at)))
+                    typeof approved?.some==="function" &&
+                    claim.deadlines.some(d=>panel.inAlertWindow(now,d.at) &&
+                        approved.some(at=>at===d.at)))
                     panel.timerCompleted()
                 return
             }

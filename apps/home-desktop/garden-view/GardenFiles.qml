@@ -2351,6 +2351,7 @@ Item {
         }
         Btn {
             id:playerLink; objectName:"collectionPlayer"
+            function dismissShelf() { ui.selected(); host.dismissed() }
             readonly property string role:ui.collection?.role || ""
             readonly property string partner:!host.embedded ? "" : television && role==="books" && gardenNav?.destinations.offlineWikipedia ?
                 "kiwix" : host.homeScene.gardenNavPartners?.[role]?.[0] || ""

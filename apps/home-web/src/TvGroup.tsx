@@ -172,17 +172,30 @@ function room(
   }
   // Only the two remaining TVs can still have a common authenticated
   // link. Neither can remove a third TV by sending a roster claim alone.
-  function beginHandoff() {
+  function beginHandoff(proof: string) {
     // A shared relay lease revokes all three grants on exit.
-    if (document.hidden || pair || (temporary && selected.relay)) throw Error();
+    if (
+      document.hidden ||
+      pair ||
+      (selected.relay && (temporary || proof === 'lost'))
+    )
+      throw Error();
     if (state === 'handoff') return;
     if (!published && state !== 'paused') throw Error();
     stopMedia();
     phase('handoff');
-    timer = window.setTimeout(
-      () => leave('The TVs couldn’t confirm who stayed.'),
-      15000,
-    );
+    const timeout = () => leave('The TVs couldn’t confirm who stayed.');
+    timer = window.setTimeout(() => {
+      // One edge can close immediately while the other waits for ICE's
+      // 30-second deadline. Give that deadline time to report a real loss.
+      // A peer's claim alone never extends the wait or removes a member.
+      if (
+        proof === 'lost' &&
+        (departure || (proposal && interrupted.has(proposal.gone)))
+      ) {
+        timer = window.setTimeout(timeout, 30000);
+      } else timeout();
+    }, 15000);
   }
   function matchPair() {
     if (!departure || !proposal) return;
@@ -204,7 +217,7 @@ function room(
     advance();
   }
   function removeMember(m: Member, proof: string) {
-    beginHandoff();
+    beginHandoff(proof);
     if (departure || members.length !== 2 || !members.includes(m))
       throw Error();
     departure = { seat: m.seat, proof };
@@ -241,10 +254,21 @@ function room(
     if (!published || document.hidden) throw Error();
     stopMedia();
     phase('paused');
-    timer = window.setTimeout(
-      () => leave('The TVs couldn’t reconnect. Start a new visit.'),
-      30000,
-    );
+    const timeout = () =>
+      leave('The TVs couldn’t reconnect. Start a new visit.');
+    timer = window.setTimeout(() => {
+      // A pause from the healthy guest may have started this clock before
+      // our own ICE disconnect. Let the silent leg's independent timeout
+      // fire first. A pause alone never proves a departure.
+      if (
+        !selected.relay &&
+        !pair &&
+        interrupted.size === 1 &&
+        members.some((m) => interrupted.has(m.seat) && !m.nonce)
+      ) {
+        timer = window.setTimeout(timeout, 15000);
+      } else timeout();
+    }, 30000);
     send('pause:' + nonce);
   }
 
@@ -253,7 +277,12 @@ function room(
       return;
     try {
       if (state === 'handoff') {
-        if (down && departure) throw Error();
+        // A connection to the proposed survivor must stay healthy. A
+        // temporary interruption to the missing TV isn't proof of loss.
+        if (down) {
+          if (departure || other !== proposal?.gone) throw Error();
+          interrupted.add(other);
+        } else if (interrupted.delete(other)) throw Error();
         return;
       }
       if (down) {
@@ -330,7 +359,7 @@ function room(
       if (claim) {
         const gone = Number(claim[1]);
         if (proposal || gone === seat || gone === m.seat) throw Error();
-        beginHandoff();
+        beginHandoff(claim[2]!);
         proposal = { sender: m, gone, proof: claim[2]!, nonce: claim[3]! };
         return matchPair();
       }

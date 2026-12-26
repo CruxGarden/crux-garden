@@ -237,6 +237,10 @@ C.Popup {
     // replies. In particular, OK on Home must never launch another client.
     readonly property bool exitFocused:closeButton.focus || homeButton.focus
     property bool returnHome:false
+    function goHome() {
+        returnHome=true
+        close()
+    }
     // Keep the selected row across the launcher handoff. The process can
     // finish before Home is active again, or after focus has already returned.
     property bool fromTitle:false
@@ -685,6 +689,9 @@ C.Popup {
         forgetGames()
         if (returnHome) {
             returnHome=false
+            // Films and Music live above the shell. Dismiss that shelf only
+            // for Home. Back still restores focus to its Jellyfin button.
+            if (!games && returnTo) returnTo.dismissShelf()
             returnTo=null
             Qt.callLater(()=>panel.host.showSection(0))
         }
@@ -805,6 +812,14 @@ C.Popup {
         C.ScrollBar.vertical:C.ScrollBar {}
         // Leave OK inert while waiting. A D-pad can still reach Back.
         KeyNavigation.up:television && view.activeFocus ? closeButton : null
+        // The global Home shortcut stays off while Files owns a shelf.
+        // Match it here only while this TV player panel has the remote.
+        Keys.onPressed:e=>{
+            if (!television || panel.games || !panel.opened || !panel.activeFocus || e.modifiers) return
+            if (e.key!==Qt.Key_HomePage && e.key!==Qt.Key_Home && e.key!==Qt.Key_F10) return
+            e.accepted=true
+            if (!e.isAutoRepeat) panel.goHome()
+        }
         Keys.onBackPressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Keys.onEscapePressed:e=>{if (!e.isAutoRepeat) panel.back()}
         Column {
@@ -813,7 +828,7 @@ C.Popup {
             width:view.width; spacing:16
             Item {
                 id:header
-                readonly property bool compact:television && panel.games && width<260
+                readonly property bool compact:television && width<260
                 width:body.width; height:44
                 ServiceLabel {
                     anchors.verticalCenter:parent.verticalCenter
@@ -826,10 +841,10 @@ C.Popup {
                 ExitChoice {
                     id:homeButton; objectName:"companionHome"
                     // A TV remote may have no Guide or Start key.
-                    visible:panel.games && (television || panel.status==="opened")
+                    visible:television || (panel.games && panel.status==="opened")
                     anchors.right:closeButton.left; anchors.rightMargin:8
                     text:"Home"
-                    onClicked:{panel.returnHome=true;panel.close()}
+                    onClicked:panel.goHome()
                     KeyNavigation.right:closeButton
                 }
                 ExitChoice {

@@ -66,7 +66,13 @@ test(
     await once(broker, 'listening');
     let requests = 0;
     // Simulate Wi-Fi dropping a successful response after the broker commits.
-    const drop = new Set(['confirm', 'answer', 'approve-relay-trio']);
+    const drop = new Set([
+      'confirm',
+      'answer',
+      'approve-relay-trio',
+      'ring-group',
+      'ring',
+    ]);
     const counts = new Map();
     proxy = https.createServer(
       { key: fs.readFileSync(key), cert: fs.readFileSync(cert) },
@@ -345,7 +351,10 @@ test(
     assert.equal(counts.get('create'), 1);
     assert.equal(counts.get('join'), 1);
     assert.equal(counts.get('confirm'), 3);
+    // Each dial used one signed invitation and one read-only receipt check.
+    assert.equal(counts.get('ring-group'), 1);
     assert.equal(counts.get('ring'), 1);
+    assert.equal(counts.get('find-ring'), 2);
     assert.equal(counts.get('answer'), 4);
     assert.equal(counts.get('save-trio'), 4);
     // Neither side can send a hang-up. A normal startup and an explicit

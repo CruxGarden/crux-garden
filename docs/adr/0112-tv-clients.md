@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · [Return from a media shelf](../../apps/home-desktop/garden-view/CompanionPanel.qml).** The Jellyfin panel in Films and Music offers the same Home action as Games. Back returns to the shelf. Home also closes the shelf, clears pending approval and preserves a previously approved installation or running session. Handle remote shortcuts only while this panel has focus. The external player still owns its own input.
+
 **December 25 · [Leaving Games during installation](../../apps/home-desktop/garden-view/CompanionPanel.qml).** A remote can cross another launcher while moving to Home. Preserve the selected game's ID against the original launcher. Require a manual scan before restoring selection and leave it empty when the original disappears. Never restore a Play action.
 
 **December 25 · [Subtitle controls during pause](../../apps/home-desktop/garden-view/HomeMedia.qml).** Keep the order Back, Subtitles, Start over across playback state changes. Pausing while navigating to captions must preserve focus and the saved position. Check both orders of the pause and navigation events in the [remote test](../../apps/home-desktop/garden-view/tst_mediaresume.qml).

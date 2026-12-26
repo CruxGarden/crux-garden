@@ -620,6 +620,40 @@ test('a delayed local read cannot offer a file after cancellation, disconnect or
   }
 });
 
+test('a cancelled direct picker cannot touch a destination or accept a replacement offer', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.offer = {
+      type: 'offer', id: crypto.randomUUID(), name: 'First.mov',
+      size: 17 * 1024 ** 2, stream: 1,
+    };
+    window.touched = [];
+    window.showSaveFilePicker = () => new Promise(resolve => {
+      window.release = () => resolve({
+        getFile: async () => {
+          touched.push('read');
+          return new File([], 'private.mov', { lastModified: 100 });
+        },
+        createWritable: async () => {
+          touched.push('write');
+          return { abort: async () => touched.push('abort') };
+        },
+      });
+    });
+    channel.receive(offer);
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.waitForFunction(() => !!window.release);
+  await page.evaluate(() => {
+    channel.receive({ type: 'cancel', id: offer.id });
+    channel.receive({ ...offer, id: crypto.randomUUID(), name: 'Next.mov' });
+    release();
+  });
+  await page.getByText(/Next\.mov/).waitFor();
+  assert.deepEqual(await page.evaluate(() => touched), []);
+  assert.deepEqual(await page.evaluate(() => channel.packets), []);
+});
+
 test('a multi-terabyte offer waits for a disk choice and cancellation aborts a delayed writer', async (t) => {
   const page = await client(t);
   await page.evaluate(() => {
@@ -631,6 +665,7 @@ test('a multi-terabyte offer waits for a disk choice and cancellation aborts a d
       stream: 1,
     };
     window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'Trip.mov', { lastModified: 100 }),
       createWritable: async () =>
         new Promise((resolve) => {
           window.release = () =>
@@ -668,6 +703,7 @@ test('large file approval limits queued writes, rolls back on overflow and repor
     };
     window.attempts = 0;
     window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'film.mov', { lastModified: 100 }),
       createWritable: async () => ({
         write: async () => {
           window.attempts++;
@@ -724,6 +760,62 @@ async function finishLargeFile(page) {
   });
 }
 
+for (const change of ['while opening', 'after acceptance', 'none']) {
+  test('direct save checks for a competing local edit: ' + change, async (t) => {
+    const page = await client(t);
+    await page.evaluate(async (change) => {
+      const root = await navigator.storage.getDirectory();
+      window.target = await root.getFileHandle('local.mov', { create: true });
+      window.replace = async (text) => {
+        const other = await target.createWritable();
+        await other.write(text);
+        await other.close();
+      };
+      await replace('original');
+      window.showSaveFilePicker = async () => ({
+        getFile: () => target.getFile(),
+        createWritable: async (options) => {
+          window.requested = options;
+          // Simulate a browser ignoring exclusive mode. A different tab
+          // can now replace the file while our first writer is pending.
+          const writer = await target.createWritable();
+          if (change === 'while opening') await replace('new local edit');
+          return writer;
+        },
+      });
+      window.id = crypto.randomUUID();
+      channel.receive({
+        type: 'offer', id, name: 'Trip.mov', size: 16 * 1024 ** 2 + 1, stream: 1,
+      });
+    }, change);
+    await page.getByText('Save directly to disk').click();
+    await page.waitForFunction(() => channel.packets.length > 0);
+    if (change === 'while opening') {
+      assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['decline']);
+    } else {
+      if (change === 'after acceptance')
+        await page.evaluate(() => replace('new local edit'));
+      await finishLargeFile(page);
+      await page.waitForFunction(() => ['received', 'stop'].includes(channel.packets.at(-1)?.type));
+      if (change === 'after acceptance')
+        await page.getByText(/file changed on disk|Saved to disk/).waitFor();
+    }
+    if (change === 'none') {
+      assert.equal(await page.evaluate(async () => (await target.getFile()).size), 16 * 1024 ** 2 + 1);
+      assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'received');
+      await page.getByText(/Saved to disk/).waitFor();
+    } else {
+      assert.equal(await page.evaluate(async () => (await target.getFile()).slice(0, 32).text()),
+        'new local edit');
+      if (change === 'after acceptance')
+        assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'stop');
+      assert.equal(await page.getByText(/Saved to disk|local\.mov/).count(), 0);
+      await page.getByText(/file changed on disk/).waitFor();
+    }
+    assert.equal(await page.evaluate(() => window.requested?.mode), 'exclusive');
+  });
+}
+
 test('a lost destination after close cannot confirm disk delivery', async (t) => {
   const page = await client(t);
   await page.evaluate(() => {
@@ -732,7 +824,7 @@ test('a lost destination after close cannot confirm disk delivery', async (t) =>
     window.showSaveFilePicker = async () => ({
       getFile: async () => {
         if (window.offline) throw Error('Drive disconnected');
-        return new File([], 'Trip.mov');
+        return new File([], 'Trip.mov', { lastModified: 100 });
       },
       createWritable: async () => ({
         write: async (bytes) => { window.bytesWritten += bytes.size; },
@@ -911,6 +1003,7 @@ test('a paused receipt drains at most one window and cancellation never commits 
     window.id = 'ad'.repeat(18);
     window.writes = 0;
     window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'film.mov', { lastModified: 100 }),
       createWritable: async () => ({
         write: async () => {
           window.writes++;
@@ -954,6 +1047,7 @@ test('a second pause cannot extend the deadline or revive an expired receipt', a
   await page.evaluate(() => {
     window.id = 'ae'.repeat(18);
     window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'Trip.mov', { lastModified: 100 }),
       createWritable: async () => ({
         abort: async () => {
           window.aborted = true;

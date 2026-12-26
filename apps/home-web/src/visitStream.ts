@@ -72,6 +72,42 @@ export type Sink = {
   discard: () => void;
 };
 
+export class DestinationChangedError extends Error {}
+
+// Keep the chosen destination stable across both direct saves and resumes.
+// Browsers can ignore exclusive mode. Check the version again after opening
+// the writer and immediately before committing a full file or checkpoint.
+export async function openDiskWriter(
+  handle: FileSystemFileHandle,
+  original: File,
+  resume: boolean,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const { size, lastModified } = original;
+  const options = { keepExistingData: resume, mode: 'exclusive' };
+  const writer = await handle.createWritable(options);
+  try {
+    signal.throwIfAborted();
+    const sameVersion = (file: File) =>
+      file.size === size && file.lastModified === lastModified;
+    const snapshot = await handle.getFile();
+    signal.throwIfAborted();
+    if (!sameVersion(snapshot)) throw new DestinationChangedError();
+    if (resume) await writer.seek(snapshot.size);
+    const sink: Sink = {
+      handle,
+      writer,
+      unchanged: () => handle.getFile().then(sameVersion, () => false),
+      discard: () => {},
+    };
+    return { sink, snapshot };
+  } catch (error) {
+    await writer.abort().catch(() => {});
+    throw error;
+  }
+}
+
 // A close can succeed just as the drive disappears or a second writer
 // replaces the file. Check its size without loading the contents into memory.
 export async function savedFile(sink: Sink, size: number) {
@@ -112,10 +148,13 @@ export async function openSink(
   name: string,
   direct: boolean,
   size: number,
+  signal: AbortSignal,
 ): Promise<Sink> {
   if (direct) {
     const handle = await picker()!.call(window, { suggestedName: name });
-    return { handle, writer: await handle.createWritable(), discard: () => {} };
+    signal.throwIfAborted();
+    const original = await handle.getFile();
+    return (await openDiskWriter(handle, original, false, signal)).sink;
   }
   const estimate = await navigator.storage.estimate?.().catch(() => undefined);
   if (
@@ -124,12 +163,14 @@ export async function openSink(
   )
     throw Error('Insufficient browser storage');
   const root = await navigator.storage.getDirectory();
+  signal.throwIfAborted();
   const dir = await root.getDirectoryHandle(folder, { create: true });
   const id = 'part-' + crypto.randomUUID();
   return new Promise<Sink>((resolve, reject) => {
     navigator.locks
       .request(lockKey(id), async () => {
         try {
+          signal.throwIfAborted();
           const handle = await dir.getFileHandle(id, { create: true });
           const writer = await handle.createWritable();
           await new Promise<void>((discard) =>

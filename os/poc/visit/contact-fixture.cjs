@@ -21,6 +21,10 @@ const service = tvConnectServer({
 });
 async function run() {
   const port = service.address().port;
+  // Exercise the missing-receipt path through both kinds of native call.
+  const dropReceipt = mode === 'direct' || mode === 'saved-relay';
+  let rings = 0;
+  let lookups = 0;
   async function post(body) {
     const res = await fetch('http://127.0.0.1:' + port + '/v1/tv', {
       method: 'POST',
@@ -28,7 +32,16 @@ async function run() {
       body: JSON.stringify(body),
     });
     if (!res.ok) throw Error();
-    return res.json();
+    const reply = await res.json();
+    if (body.action === 'ring' || body.action === 'ring-group') {
+      rings++;
+      if (dropReceipt) throw Error('Lost ring receipt');
+    }
+    if (body.action === 'find-ring') lookups++;
+    return reply;
+  }
+  function checkRing() {
+    if (rings !== 1 || lookups !== Number(dropReceipt)) throw Error();
   }
   const saved = mode === 'saved' || mode === 'saved-relay';
   const relayed = mode === 'temporary-relay' || mode === 'saved-relay';
@@ -37,19 +50,24 @@ async function run() {
   const clients = names.map((name) => {
     const path = join(folder, name);
     mkdirSync(path, { mode: 0o700 });
-    const state = {};
-    const { action } = tvGardens(
-      path,
-      random(),
-      (data) => Object.assign(state, data),
-      post,
-      Date.now,
-      (fn) => setTimeout(fn, 200),
-    );
-    return {
-      state,
-      run: (op, fields = {}) => action({ action: op, ...fields }),
+    const profile = random();
+    const client = {
+      restart() {
+        client.owner?.close();
+        client.state = {};
+        client.owner = tvGardens(
+          path,
+          profile,
+          (data) => Object.assign(client.state, data),
+          post,
+          Date.now,
+          (fn) => setTimeout(fn, 200),
+        );
+        return client.owner.action({ action: 'init' });
+      },
+      run: (op, fields = {}) => client.owner.action({ action: op, ...fields }),
     };
+    return client;
   });
   async function until(check) {
     for (let i = 0; i < 120; ++i) {
@@ -59,7 +77,7 @@ async function run() {
     throw Error();
   }
   for (const [i, c] of clients.entries()) {
-    await c.run('init');
+    await c.restart();
     await c.run('enable');
     await c.run('relay', {
       value: !temporary && (i === 0 || mode !== 'direct'),
@@ -97,6 +115,7 @@ async function run() {
     if (saved) {
       await until(() => clients.every((c) => c.state.view.contacts[0]?.group));
       if (clients.some((c) => c.state.launch)) throw Error();
+      for (const c of clients) await c.restart();
       // A guest initiates the return visit, independent of USB seat order.
       await b.run(relayed ? 'call-group-relay' : 'call-group', {
         id: b.state.view.contacts[0].id,
@@ -112,6 +131,7 @@ async function run() {
       }
     }
     await until(() => clients.every((c) => c.state.launch?.trio));
+    if (saved) checkRing();
     const calls = clients.map((c) => c.state.launch);
     process.stdout.write(JSON.stringify({ port, calls }) + '\n');
     return;
@@ -128,6 +148,7 @@ async function run() {
       avatar: 1,
     });
   await until(() => clients.every((c) => c.state.view.contacts.length === 1));
+  for (const c of clients) await c.restart();
   await a.run('call', { id: a.state.view.contacts[0].id });
   await until(() => b.state.view.state === 'incoming');
   await b.run('answer', {
@@ -135,6 +156,7 @@ async function run() {
     inviteId: b.state.view.inviteId,
   });
   await until(() => clients.every((c) => c.state.launch));
+  checkRing();
   const calls = clients.map((c) => c.state.launch);
   if (
     !calls[0].host ||

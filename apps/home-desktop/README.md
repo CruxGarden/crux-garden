@@ -54,6 +54,8 @@ Check the file name and size each time you accept a file. If someone cancels an 
 
 #### Pair with the remote
 
+If a saved call takes a moment to start, leave the call screen open. Home checks once whether the person or group is already ringing. Press **Back** to cancel.
+
 Give each household a different local name so you know who is calling. If a name is already taken, choose a numbered suggestion or type another name. You can keep the invitation open while correcting it.
 
 If both TVs lose power during a call, open the saved contact and choose **Call** again. Home clears the interrupted call. The other TV must answer the new invitation. You can still cancel before the call goes out.
@@ -104,7 +106,7 @@ All three TVs need the matching OS build and access to the same [operator servic
 
 **If the call pauses**
 
-During a brief interruption, the TVs turn off their microphones and cameras as they detect the break. Give them up to 30 seconds to reconnect on the same route. When **All three TVs verified** returns, choose **Audio only** or **Share video** again. Everyone needs to approve their own devices. Select **Unmute** when you’re ready to speak.
+During a brief interruption, the TVs turn off their microphones and cameras as they detect the break. Give them up to 30 seconds to reconnect on the same route. If one TV goes offline, the other two may take up to 45 seconds to confirm who stayed. When **All three TVs verified** returns, choose **Audio only** or **Share video** again. Everyone needs to approve their own devices. Select **Unmute** when you’re ready to speak.
 
 **If one person leaves**
 
@@ -305,6 +307,8 @@ In a personal Home browser, open a visit. In a group chat, [choose the person fi
 A decline, cancellation or lost connection stops the rest. To continue, select the remaining files again. If the Library changes during selection or delivery, Home may ask you to select the files again. Folder paths stay on your Home.
 
 ### Send a large file
+
+Choose a separate destination and leave it alone until the transfer finishes. If Home detects another edit while saving, check the file on disk and choose a fresh name before trying again.
 
 Use the updated Home on both computers. Choose **Send file** for a file on this computer or **Choose from Files** for an original in Home. Home verifies a large original before offering it. The other person sees the name and size. Declining sends no file data.
 
@@ -1390,7 +1394,7 @@ Games, accounts and server libraries are separate from the OS. The TV account is
 
 - **GOG.** Choose **Apps → Games → Heroic → Open Heroic**. Sign in to GOG in Heroic and install a compatible game there. Quit Heroic completely. Choose **Show installed games**, highlight the title and press **OK**. Buying a game or backing up its installer does not install it. The GOG QR codes are optional shortcuts for shopping on a phone.
 - **Steam and RetroArch.** Choose a launcher in Games. Steam opens in controller mode. **Show installed games** checks its default library. For RetroArch, choose a core and load a game already available to that app. Use games you have permission to play.
-- **Films and Music.** Open an imported item to play it directly. For a Jellyfin library, press **Up** from the first row, choose **Jellyfin** and connect to your server inside that app. This does not share any Home files.
+- **Films and Music.** In the Jellyfin panel, **Back** returns to the shelf and **Home** leaves the shelf. Open an imported item to play it directly. For a Jellyfin library, press **Up** from the first row, choose **Jellyfin** and connect to your server inside that app. This does not share any Home files.
 - **Books.** Press **Up** from the first row, then choose **Kiwix**. With an [offline Wikipedia server](#offline-wikipedia) already running, press **OK** in the empty field for letters, use the D-pad and OK to type, then **Back** and **OK** to search. Back returns from the article to results, then to Books.
 
 Inside Home, use the D-pad to navigate, OK to select and Back to return. In the installed games list, use the left or right shoulder button to move up or down three games at a time. Press **OK** to play the highlighted game. In Home’s audio and video player, the same buttons jump back or forward one minute. [Test the buttons](../../os/poc/README.md#pair-a-controller) in Settings. Inside an external app, use that app’s controls.

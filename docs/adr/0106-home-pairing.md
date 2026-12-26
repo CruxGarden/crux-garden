@@ -2,6 +2,10 @@
 
 **December 18, 2026 · Local preview.** Extends [one Home installation](0104-home-installation.md). The Qt app still owns the process lifetime. The installed service serves the built React client on loopback and uses one SQLite owner for Qt, web and paired edits. Sharing is initially off.
 
+## Shared reminder sound
+
+**December 25.** When several alerts arrive together, the [owner](../../apps/home-desktop/garden-view/agenda.cjs) returns the exact deadline times it approved for that batch. The browser and Qt clients only ring if a granted deadline is still eligible when the reply arrives. A deadline another window already claimed cannot substitute for a canceled alert. Coincident deadlines share one chime. A lost reply can leave a silent alert. Do not replay the claim automatically.
+
 ## Undo in the local browser
 
 **December 23.** The local Files tab can reverse its own uninterrupted sequence of saves. The [owner](../../apps/home-desktop/garden-view/file-owner.cjs) retains up to 50 undo entries across clients. An opaque, rotating ticket marks the tab holding the latest save. A private weak map ties action names to the exact inverse entries issued to that tab. Reversal requires the current revision, matching ticket, and a matching top entry. An unrelated change ends the sequence. A new save clears Redo. Text fields keep their native shortcuts.

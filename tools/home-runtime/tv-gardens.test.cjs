@@ -933,6 +933,104 @@ const answerGroup = (tv, relay = false) =>
     inviteId: tv.view.inviteId,
   });
 
+for (const group of [false, true])
+  test(
+    'a missing ring receipt recovers one invitation for a saved ' +
+      (group ? 'group' : 'pair'),
+    async (t) => {
+      const env = group ? await savedTrio(t) : await fixture(t);
+      const { a, b, send, requests, grants } = env;
+      if (!group) await env.pair();
+      const host = group ? env.all[2] : a;
+      const ring = group ? 'ring-group' : 'ring';
+      host.request = async (body) => {
+        const result = await send(body);
+        if (body.action === ring) throw Error('Wi-Fi dropped after sending');
+        return result;
+      };
+      await host.act(group ? 'call-group-relay' : 'call', savedId(host));
+      assert.equal(host.view.state, 'calling');
+      assert.equal(requests.filter((r) => r.action === ring).length, 1);
+      assert.equal(requests.filter((r) => r.action === 'find-ring').length, 1);
+      await b.step();
+      assert.equal(b.view.state, 'incoming');
+      if (group) {
+        await a.step();
+        await answerGroup(b, true);
+        await host.step();
+        assert.equal(host.view.state, 'calling');
+        assert.equal(fs.readdirSync(grants).length, 0);
+        await answerGroup(a, true);
+        await b.step();
+      } else
+        await b.act('answer', { ...savedId(b), inviteId: b.view.inviteId });
+      await host.step();
+      for (const tv of group ? env.all : [a, b]) {
+        assert.equal(tv.launches.length, 1);
+        assert.equal(
+          tv.launches[0].profile.token,
+          host.launches[0].profile.token,
+        );
+      }
+      assert.equal(fs.readdirSync(grants).length, group ? 3 : 0);
+    },
+  );
+
+for (const delay of ['ring', 'find-ring'])
+  test(
+    'Back during ' + delay + ' withdraws that invitation and starts no call',
+    async (t) => {
+      const { a, b, pair, send, settle, requests } = await fixture(t);
+      await pair();
+      const delayed = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      a.request = async (body) => {
+        const result = await send(body);
+        if (body.action === delay) {
+          delayed.resolve();
+          await release.promise;
+        }
+        if (body.action === 'ring') throw Error('dropped response');
+        return result;
+      };
+      const pending = a.act('call', savedId(a));
+      await Promise.race([delayed.promise, pending]);
+      assert.equal(a.view.state, 'calling');
+      await b.step();
+      assert.equal(b.view.state, 'incoming');
+      await a.act('cancel');
+      release.resolve();
+      await pending;
+      await settle();
+      // The caller withdraws first. The receiver also acknowledges cleanup
+      // after noticing the withdrawn invitation on its next status check.
+      assert.equal(requests.filter((r) => r.action === 'end').length, 1);
+      await b.step();
+      for (const tv of [a, b]) {
+        assert.equal(tv.launches.length, 0);
+        assert.equal(tv.view.state, 'idle');
+      }
+    },
+  );
+
+test('ring lookup cannot create a missed invitation or retry a denial', async (t) => {
+  const { a, b, pair, requests, send } = await fixture(t);
+  await pair();
+  for (const status of [504, 403]) {
+    a.request = async (body) => {
+      if (body.action === 'ring')
+        throw Object.assign(Error('lost'), { status });
+      return send(body);
+    };
+    await a.act('call', savedId(a));
+    assert.equal(a.view.state, 'error');
+    assert.equal(requests.filter((r) => r.action === 'find-ring').length, 1);
+    await b.step();
+    assert.equal(b.view.state, 'idle');
+    await a.act('cancel');
+  }
+});
+
 test('a saved group survives restarts and can ring from any seat, only with two explicit answers', async (t) => {
   const { all, client, settle } = await savedTrio(t);
   all.forEach((tv) => tv.close());

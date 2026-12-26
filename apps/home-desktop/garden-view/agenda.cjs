@@ -472,7 +472,7 @@ function createAgenda({ db, profile, now = Date.now }) {
         if (older-- <= 0) break;
         if (!active.has(at) && current - at > alertWindowMs) played.delete(at);
       }
-      let play = false;
+      const approvedAt = [];
       for (const { id, at } of deadlines) {
         if (
           due.get(id) === at &&
@@ -481,10 +481,13 @@ function createAgenda({ db, profile, now = Date.now }) {
           !played.has(at)
         ) {
           played.add(at);
-          play = true;
+          approvedAt.push(at);
         }
       }
-      return { play };
+      // Another client may already own part of a batch. A delayed reply
+      // must not ring for those times if our own deliveries disappear.
+      const play = approvedAt.length > 0;
+      return play && deadlines.length > 1 ? { play, approvedAt } : { play };
     }
     let changed = evaluate(state, stamp);
     if (input.op === 'timer') {

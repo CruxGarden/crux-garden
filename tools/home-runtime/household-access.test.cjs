@@ -139,7 +139,7 @@ test('late sound approvals respect newer hidden Calendar decisions', async (t) =
     Object.defineProperty(document, 'hidden', { value: true });
     let now = Date.now();
     Date.now = () => now;
-    let reminders, denied, approve, finishCancel;
+    let reminders, denied, approve, finishCancel, approvedAt;
     const drain = () => new Promise((resolve) => setTimeout(resolve, 0));
     const played = {};
     const refresh = async () => {
@@ -154,24 +154,38 @@ test('late sound approvals respect newer hidden Calendar decisions', async (t) =
       }
       if (op === 'chime') {
         await new Promise((resolve) => { approve = resolve; });
-        return { ok: true, json: async () => ({ play: true }) };
+        return { ok: true, json: async () => ({ play: true, approvedAt }) };
       }
       if (denied) return new Response(null, { status: 403 });
       const count = reminders.filter(item => item.due).length;
       return { ok: true, json: async () => ({ count, reminders }) };
     };
-    for (const scenario of ['local', 'denied', 'cancelled', 'snoozed', 'moved', 'rollback', 'unchanged', 'other']) {
+    for (const scenario of [
+      'local', 'denied', 'cancelled', 'snoozed', 'moved', 'rollback',
+      'unchanged', 'other', 'approvedCancelled', 'approvedStillDue', 'missingTimes',
+    ]) {
       const at = now + 60000;
       reminders = [{ id: '1', at, due: false }];
-      if (scenario === 'other') reminders.push({ id: 'second', at, due: false });
+      approvedAt = undefined;
+      if (scenario === 'other') {
+        reminders.push({ id: 'second', at, due: false });
+        approvedAt = [at];
+      }
+      // On wake the desktop has already claimed the second deadline.
+      const mixed = ['approvedCancelled', 'approvedStillDue', 'missingTimes'].includes(scenario);
+      if (mixed) {
+        reminders.push({ id: 'second', at: at + 1, due: false });
+        if (scenario !== 'missingTimes') approvedAt = [at];
+      }
       await refresh();
-      now = at;
+      now = mixed ? at + 1 : at;
       reminders = reminders.map(item => ({ ...item, due: true }));
       await refresh();
       if (scenario === 'cancelled') reminders = [];
       if (scenario === 'snoozed') reminders = [{ id: '1', at: at + 600000, due: false }];
       if (scenario === 'moved') reminders = [{ id: '1', at: at - 1, due: true }];
       if (scenario === 'other') reminders = reminders.slice(1);
+      if (mixed) reminders = [reminders[scenario === 'approvedStillDue' ? 0 : 1]];
       denied = scenario === 'denied';
       if (scenario === 'local') {
         // Stop the sound even while the owner's cancellation reply is pending.
@@ -196,6 +210,7 @@ test('late sound approvals respect newer hidden Calendar decisions', async (t) =
   });
   assert.deepEqual(played, {
     local: 0, denied: 0, cancelled: 0, snoozed: 0, moved: 0, rollback: 0, unchanged: 1, other: 1,
+    approvedCancelled: 0, approvedStillDue: 1, missingTimes: 0,
   });
 });
 

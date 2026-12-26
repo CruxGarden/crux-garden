@@ -16,6 +16,7 @@ import {
   batch as highWater,
   windowBytes,
   canSaveDirect,
+  DestinationChangedError,
   openSink,
   savedFile,
   sourceBlocks,
@@ -57,13 +58,13 @@ const unconfirmedDelivery =
 const destinationChanged =
   'Save stopped. The file changed on disk or is no longer available. Check it before trying again.';
 type Incoming = Offer & {
-  recovery?: AbortController;
+  recovery?: boolean;
   initial?: number;
   verification?: (value: string) => void;
   pause?: Pause;
   credited: number;
   chunks?: ArrayBuffer[];
-  preparing?: boolean;
+  controller?: AbortController;
   finishing?: 'draining' | Promise<File | undefined>;
   sink?: Sink;
   writing?: Promise<void>;
@@ -409,7 +410,7 @@ export function PeerFiles({
           .finally(sink.discard);
     }
     function endReceipt(text: string) {
-      incoming?.recovery?.abort();
+      incoming?.controller?.abort();
       abortSink(incoming?.sink);
       clearTimeout(receiveTimer);
       incoming = undefined;
@@ -453,7 +454,7 @@ export function PeerFiles({
       // Keep confirmed batches until close() takes ownership of the commit.
       if (!item.recovery || !item.sink || !item.chunks)
         return endReceipt('File transfer interrupted.');
-      item.recovery.abort();
+      item.controller?.abort();
       clearTimeout(receiveTimer);
       incoming = undefined;
       // Freeze credit immediately. Queued writes now stop, and only fully
@@ -842,10 +843,12 @@ export function PeerFiles({
       direct: boolean,
       recover?: Recovery,
     ) {
-      if (completed || incoming !== offer || offer.chunks || offer.preparing)
+      if (completed || incoming !== offer || offer.chunks || offer.controller)
         return;
       if (offer.size > memoryThreshold) {
-        offer.preparing = true;
+        offer.controller = new AbortController();
+        const signal = offer.controller.signal;
+        offer.recovery = !!recover;
         showIn({
           text: direct
             ? 'Choose where to save…'
@@ -854,8 +857,6 @@ export function PeerFiles({
         });
         try {
           if (recover) {
-            offer.recovery = new AbortController();
-            const signal = offer.recovery.signal;
             const { snapshot, sink } = await recoveryFile(
               offer.name,
               offer.size,
@@ -895,7 +896,7 @@ export function PeerFiles({
               offer.offset = offer.written = offer.credited = snapshot.size;
             }
           } else {
-            const sink = await openSink(offer.name, direct, offer.size);
+            const sink = await openSink(offer.name, direct, offer.size, signal);
             if (incoming !== offer) return abortSink(sink);
             offer.sink = sink;
           }
@@ -904,10 +905,12 @@ export function PeerFiles({
           // A dismissed picker or unusable local size leaves the decision
           // open. Writer failures and mismatched saved bytes end the offer.
           if (incoming !== offer) return;
+          if (error instanceof DestinationChangedError)
+            return cancelReceipt(offer, destinationChanged);
           if (recover && error instanceof RecoveryChoiceError) {
-            offer.recovery?.abort();
-            offer.recovery = undefined;
-            offer.preparing = false;
+            offer.controller.abort();
+            offer.controller = undefined;
+            offer.recovery = false;
             presentOffer(offer, true, error.message);
             return;
           }

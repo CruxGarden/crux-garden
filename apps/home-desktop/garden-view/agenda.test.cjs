@@ -608,6 +608,21 @@ test('a late save cannot repeat a chime after the original reminder is dismissed
   assert.deepEqual(await quitDeadlines(friday - 1), []);
 });
 
+test('after wake, a claim excludes instants already granted to another client', async () => {
+  const { run, at } = fixture();
+  for (const offset of [0, 1, 1, 2]) await run({ ...reminder, at: friday + offset });
+  at(friday + 2);
+  const { due } = await run(tick);
+  const deadlines = due.map(({ id, at }) => ({ id, at }));
+  const claim = (rows) => run({ op: 'chime', deadlines: rows });
+  assert.deepEqual(await claim([deadlines[0]]), { play: true });
+  assert.deepEqual(await claim(deadlines), {
+    play: true,
+    approvedAt: [friday + 1, friday + 2],
+  });
+  assert.deepEqual(await claim(deadlines), { play: false });
+});
+
 test('a due reminder keeps its chime claim when the clock moves back', async () => {
   const { run, at, quitDeadlines } = fixture();
   await run(reminder);

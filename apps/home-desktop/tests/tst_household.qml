@@ -35,13 +35,16 @@ Item {
     property string editError:""
     signal calendarChanged()
     signal householdReply(string serial,var result)
+    function approveAll() {
+        return claimed.length>1 ? {play:true,approvedAt:[...new Set(claimed.map(d=>d.at))]} : {play:true}
+    }
     function household(serial,area,data) {
         if (area==="lights" && holdLights) return true
         if (data.op==="chime") {
             ++claims
             claimed=data.deadlines
             chimeRequest=serial
-            if (!holdChime) householdReply(serial,{play:true})
+            if (!holdChime) householdReply(serial,approveAll())
             return true
         }
         if (!["tick","status","list"].includes(data.op)) changes.push(data)
@@ -639,8 +642,8 @@ Item {
             const id=root.chimeRequest
             if (row.tag==="muted") { root.muted=true; root.muted=false }
             if (row.tag==="reconnected") { root.linked=false; root.linked=true }
-            root.householdReply(id,{play:true})
-            root.householdReply(id,{play:true})
+            root.householdReply(id,root.approveAll())
+            root.householdReply(id,root.approveAll())
             panel.updateTimers(due,later+1)
             compare(root.claims,1)
             compare(bell.count,row.play?1:0)
@@ -669,9 +672,32 @@ Item {
             root.calendarChanged()
             tryCompare(root,"polls",2)
             tryCompare(panel,"pollId","")
-            root.householdReply(claim,{play:true})
-            root.householdReply(claim,{play:true})
+            root.householdReply(claim,root.approveAll())
+            root.householdReply(claim,root.approveAll())
             compare(bell.count,row.play?1:0)
+            compare(root.claims,1)
+        }
+        function test_partialChimeAfterWake_data() {
+            return [{tag:"approvedCancelled"}, {tag:"approvedStillDue",play:true}, {tag:"missingTimes"}]
+        }
+        function test_partialChimeAfterWake(row) {
+            root.visible=false
+            root.holdChime=true
+            const at=Date.now()-500
+            const pending=[timer("browser",at),timer("desktop",at+1)]
+            panel.updateTimers(pending,at-1000)
+            const due=pending.map(item=>timer(item.id,item.at,true))
+            panel.updateTimers(due,Date.now())
+            compare(root.claims,1)
+            compare(root.claimed.length,2)
+            const request=root.chimeRequest
+            // The browser claimed the first deadline. One delivery disappears
+            // before the owner's approval for the second reaches this window.
+            panel.updateTimers([due[row.play ? 1 : 0]],Date.now())
+            const reply=row.tag==="missingTimes" ? {play:true} : {play:true,approvedAt:[at+1]}
+            root.householdReply(request,reply)
+            root.householdReply(request,reply)
+            compare(bell.count,row.play ? 1 : 0)
             compare(root.claims,1)
         }
         function test_chimeDuringCancellation() {
