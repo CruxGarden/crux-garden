@@ -136,7 +136,9 @@ For a [missed group invitation](../../../apps/home-desktop/README.md#meet-on-thr
 
 ## Check two TVs
 
-The [Home workflow](../../../.github/workflows/home-desktop.yml) runs the two screens in one container on a disposable internal Docker bridge with isolated gateway mode. This gives WebRTC a non-loopback interface without publishing a port. Only that offline test uses `CG_TV_TEST_BRIDGE=1` to gather numeric candidates without mDNS. Keep the flag unset on ordinary networks. The single-screen test still uses `--network none`.
+The [Home workflow](../../../.github/workflows/home-desktop.yml) runs each group of two or three screens in its own container on a disposable internal Docker bridge with isolated gateway mode. This gives WebRTC a non-loopback interface without publishing a port. Only that offline test uses `CG_TV_TEST_BRIDGE=1` to gather numeric candidates without mDNS. Keep the flag unset on ordinary networks. The single-screen test still uses `--network none`.
+
+The workflow runs the two-TV test and both saved-group tests even if one fails. Any failed scenario fails the job. A negotiation failure reports counts only. Use `offers` for attempts to start a saved connection or send its answer and `receipts` for successful responses. A refusal before negotiation completes needs a different investigation from a call that requested a device or tried an unapproved route.
 
 On timeout, check `peerCount` and `gathered` first. Zero candidates after a peer starts can indicate missing interfaces. The `connected` field reports whether any peer is currently connected. Avoid logging addresses, codes, offers or screen text.
 
@@ -159,6 +161,13 @@ To check one-call relay permission, continue in the same shell with Go installed
 ```sh
 (cd tools/home-runtime/visit-relay && go build -mod=readonly -o "$work/family-relay" ./cmd/family-relay)
 CG_TV_RELAY_BIN="$work/family-relay" python3 -IB os/poc/visit/check_pair.py --contact remote-relay "$work/build/check-tv-pair" "$work/assets"
+```
+
+To test a [saved family group](../../../apps/home-desktop/README.md#meet-on-three-tvs) in the same build, run both checks. A guest rings after all three owners restart. One household answers and one declines. No helper should start. The guest rings again and both answer. The direct caller returns Home before the remaining pair chooses devices again. The relay case checks one grant per TV, the shared hangup and removal of all grants.
+
+```sh
+python3 -IB os/poc/visit/check_pair.py --contact remote-group "$work/build/check-tv-pair" "$work/assets"
+CG_TV_RELAY_BIN="$work/family-relay" python3 -IB os/poc/visit/check_pair.py --contact remote-group-relay "$work/build/check-tv-pair" "$work/assets"
 ```
 
 Keep synthetic calls silent. The test executable mutes Chromium output and the simulated call page. The key driver checks the page mute. Fake microphones still send media to the other test TV. Leave the host volume alone and use isolated fixtures. The fallback scenarios exercise one-call approvals on the remote. Check direct refusal as well as successful relay use. These tests do not check speaker output.

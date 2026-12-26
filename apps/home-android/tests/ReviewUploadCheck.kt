@@ -208,6 +208,31 @@ private fun pendingAccess() {
         } else check(grant.interruption == "Devices changed. Refresh to review.")
     }
 
+    // A stalled command may explain one changed revision. A second
+    // change cannot belong to it, even when the grant stays the same.
+    val commandGrant = PendingGrant.Devices(until, "shown", writing = true)
+    val sent = ReviewUpload(until) { until - 1 }
+    sent.send(byteArrayOf(1)) { ByteArrayOutputStream() }
+    val newer = status + ("revision" to "another-device")
+    check(commandGrant.observe(null, updated::get, sent) == true)
+    check(commandGrant.observe(null, newer::get, sent) == false) { "Accepted two advances for one write" }
+    check(commandGrant.interruption?.contains("Change unconfirmed") == true)
+
+    // Match the actual receipt against an overlapping status in either
+    // order. A late pre-write read is harmless. A new request starts clean.
+    val lateStatus = PendingGrant.Devices(until, "shown", writing = true)
+    check(lateStatus.acceptsAdvance("updated"))
+    check(lateStatus.observe(null, status::get, sent) == true)
+    check(lateStatus.observe(null, updated::get, sent) == true)
+    check(lateStatus.observe(null, newer::get, sent) == false)
+    val lateReceipt = PendingGrant.Devices(until, "shown", writing = true)
+    check(lateReceipt.observe(null, newer::get, sent) == true)
+    check(!lateReceipt.acceptsAdvance("updated"))
+    val matching = PendingGrant.Devices(until, "shown", writing = true)
+    check(matching.observe(null, updated::get, sent) == true)
+    check(matching.acceptsAdvance("updated"))
+    check(!matching.acceptsAdvance("shown"))
+
     // Hold the original request and drive the panel timer without sleeping.
     // A lost poll or a valid status must not complete or replay the request.
     val timers = mutableListOf<Runnable>()

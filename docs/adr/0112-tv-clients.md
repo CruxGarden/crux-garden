@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Compact playback controls.** Leave enough travel for the focused seek handle alongside Play and elapsed time. On a narrow panel use the same margins and gap as the header. [Check](../../apps/home-desktop/garden-view/tst_mediaresume.qml) that the D-pad can seek, return to Play and reach Back even at 202 pixels.
+
 **December 26 · Interrupted rescans.** Back during a game rescan keeps the originating launcher and game ID. The next manual scan can restore that game if it still exists. If it was removed, wait for a new choice. Neither path starts a game automatically.
 
 **December 26 · Returning from play.** Once a launcher leaves the catalog it loses its pending return focus. Restoring that launcher during play cannot redirect the remote back to its installation screen. An already approved installation can finish in the background.

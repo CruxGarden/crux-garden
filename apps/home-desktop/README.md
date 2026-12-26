@@ -80,6 +80,8 @@ If a saved call takes a moment to start, leave the call screen open. Home checks
 
 Give each household a different local name so you know who is calling. If a name is already taken, choose a numbered suggestion or type another name. You can keep the invitation open while correcting it.
 
+For a group call, follow [Meet on three TVs](#meet-on-three-tvs).
+
 This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv-introductions) running. The operator sets it up once. Nobody at home needs a server address, a USB file or a keyboard. You still need a private way to share a short code and check that you are talking to the right person.
 
 1. On each TV, open **Apps → Visit family → Connect TVs**. Review the service and choose **Enable and continue**. If already enabled, choose **Pair a TV**.
@@ -147,7 +149,7 @@ During a brief interruption, the TVs turn off their microphones and cameras as t
 5. The other two households each choose **Answer group** within a minute. Decline is selected first. On all three TVs choose the same connection and **Start together**. Each person chooses **Audio only** or **Share video** and approves device access separately.
 6. If a direct call fails, choose the group again and select **Try a relay → Ring both via relay**. Both other TVs must choose **Answer via relay**. The relay sees addresses and timing and carries encrypted traffic. This choice applies to one call.
 
-All three TVs must be present to start. To call again after a restart, open the saved group and ring again. **Silence group calls** stops incoming rings from this group. **Forget group** removes it from this TV. To rejoin, all three households set up a new group. Private two-TV contacts stay separate.
+All three TVs must be present to start. If someone declines after another person answers, the call ends before any microphone or camera starts. When everyone is ready, open the saved group and ring again. This also works after a restart. **Silence group calls** stops incoming rings from this group. **Forget group** removes it from this TV. To rejoin, all three households set up a new group. Private two-TV contacts stay separate.
 
 **For one call without saving contacts**
 

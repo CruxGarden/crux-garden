@@ -1,5 +1,5 @@
 """Offscreen simulated TVs. Run check_pair.py [mode] /path/to/check-tv-pair /path/to/tv-call.
-Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
+Modes: --group|--group-relay [--ring] [--trio] [--retry] or --contact remote|remote-relay|remote-group|remote-group-relay|saved|saved-relay|temporary|temporary-relay|direct|preferred|fallback|one-pass|blocked|both-blocked|wrong-key|recovery.
 """
 import contextlib
 import hashlib
@@ -16,6 +16,13 @@ import threading
 import time
 
 
+def progress(state):
+    # Never log UI text, addresses, keys, session data or raw candidates.
+    return {key: state[key] for key in ('peerCount', 'gathered', 'connected', 'forwards',
+                                         'captures', 'offers', 'receipts')
+            if type(state.get(key)) in (int, bool)}
+
+
 class TV:
     def __init__(self, binary, assets, *, group=None, pipe=None, channel=None):
         self.intermediate = False
@@ -23,6 +30,7 @@ class TV:
         self.review = False
         self.approvals = 0
         self.channel = channel
+        self.on_exit = None
         self.proc = None if channel else subprocess.Popen(
             [binary, assets], stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             pass_fds=(pipe,) if pipe is not None else (),
@@ -79,10 +87,7 @@ class TV:
         deadline = time.monotonic() + timeout
         while not condition(self.state):
             if not self.reader.is_alive() or time.monotonic() >= deadline:
-                # Never print UI text, session details, candidates or codes.
-                counts = {key: value for key, value in self.state.items()
-                          if key in ('peerCount', 'gathered', 'connected', 'forwards', 'captures')
-                          and type(value) in (int, bool)}
+                counts = progress(self.state)
                 raise RuntimeError(f'TV stopped or timed out during {operation} '
                                    f'(exit={self.proc.poll() if self.proc else None}, counts={counts})')
             time.sleep(0.035)
@@ -107,6 +112,8 @@ class TV:
     def back(self):
         self.key('x')
         self.expect_exit()
+        if self.on_exit:
+            self.on_exit()
 
 
 def run(a, b):
@@ -244,14 +251,15 @@ def run_contact(binary, assets, cleanup, mode):
     grants = folder / 'grants'
     grants.mkdir(mode=0o700)
     args = ['node', Path(__file__).with_name('contact-fixture.cjs'), folder, mode]
-    remote = mode in ('remote', 'remote-relay')
+    group = mode in ('remote-group', 'remote-group-relay')
+    remote = group or mode in ('remote', 'remote-relay')
     env = os.environ.copy()
     if remote:
         args.append(binary.with_name('check-tv-remote').resolve(strict=True))
         # Keep AF_UNIX paths short even when the checkout path is long.
         controls = cleanup.enter_context(tempfile.TemporaryDirectory(dir='/tmp'))
         listeners = []
-        for index in range(2):
+        for index in range(3 if group else 2):
             listener = cleanup.enter_context(socket.socket(socket.AF_UNIX))
             listener.bind(f'{controls}/{index}')
             listener.listen(1)
@@ -262,26 +270,39 @@ def run_contact(binary, assets, cleanup, mode):
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env))
     cleanup.callback(broker.terminate)
     if remote:
+        def confirm_return():
+            broker.stdin.write('left\n')
+            broker.stdin.flush()
+            if broker.stdout.readline() != 'home\n':
+                raise RuntimeError('Caller did not return Home after leaving the group')
+
         # Keep the initial refusal and relay retry on the same two menus.
         # Restore the direct path for the last call without changing permissions.
-        outcomes = ['blocked', 'fallback', 'direct'] if mode == 'remote-relay' else ['direct', 'direct']
+        outcomes = {
+            'remote': ['direct', 'direct'],
+            'remote-relay': ['blocked', 'fallback', 'direct'],
+            'remote-group': ['saved'],
+            'remote-group-relay': ['saved-relay'],
+        }[mode]
         normal = (assets / 'visit.js').read_bytes()
         for turn, outcome in enumerate(outcomes):
             with contextlib.ExitStack() as helpers:
                 line = broker.stdout.readline()
                 if line != 'ready\n':
                     raise RuntimeError(f'TV chooser stopped before the {outcome} call')
-                expected = 2 if outcome == 'fallback' else 0
+                expected = {'fallback': 2, 'saved-relay': 3}.get(outcome, 0)
                 if len(list(grants.iterdir())) != expected:
                     raise RuntimeError('Unexpected number of relay grants')
-                forced = outcome != 'direct'
+                forced = outcome in ('blocked', 'fallback')
                 (assets / 'visit.js').write_bytes((b'window.blockDirect = true;\n' if forced else b'') + normal)
-                relay = start_relay(helpers, grants) if forced else None
+                relay = start_relay(helpers, grants) if forced or outcome == 'saved-relay' else None
                 broker.stdin.write((relay or 'direct') + '\n')
                 broker.stdin.flush()
                 tvs = [helpers.enter_context(contextlib.closing(
                     TV(binary, assets, channel=listener.accept()[0]))) for listener in listeners]
-                if turn == len(outcomes) - 1:
+                if outcome == 'saved':
+                    tvs[1].on_exit = confirm_return
+                if not group and turn == len(outcomes) - 1:
                     tvs.reverse()  # Swap who grants audio first and who hangs up.
                 exercise_contact(tvs, outcome, remote=True)
             broker.stdin.write('finished\n')
@@ -333,17 +354,28 @@ def exercise_contact(tvs, mode, remote=False):
     if mode in ('wrong-key', 'blocked', 'both-blocked'):
         expected = {'wrong-key': 'saved TV', 'blocked': 'No relay was used',
                     'both-blocked': 'or through the relay'}[mode]
-        for tv in tvs:
+        # Leave both windows up until each has reported its own failure.
+        # Returning Home on the first must not interrupt the other's check.
+        for index, tv in enumerate(tvs, 1):
             tv.wait(lambda d: 'Couldn’t connect' in d.get('text', '') and d['focus'] == 'Return Home',
                     'failed saved connection', timeout=50)
-            if (tv.intermediate or tv.approvals or tv.state['captures']
-                    or tv.state['forwards'] != int(mode == 'both-blocked')
-                    or expected not in tv.state['text'] or tv.state['buttons'] != ['Return Home']):
-                raise RuntimeError('Rejected saved call reached an alternate route or media')
+            state = tv.state
+            context = f'TV {index}, {mode}, {progress(state)}'
+            if tv.intermediate:
+                raise RuntimeError(f'Unexpected setup screen ({context})')
+            if tv.approvals or tv.review or state['captures'] or state['live']:
+                raise RuntimeError(f'Rejected call requested media ({context})')
+            if state['forwards'] != int(mode == 'both-blocked'):
+                raise RuntimeError(f'Unexpected relay count ({context})')
+            if expected not in state['text']:
+                raise RuntimeError(f'Unexpected connection failure stage ({context})')
+            if state['buttons'] != ['Return Home']:
+                raise RuntimeError(f'Unexpected actions after rejection ({context})')
             if remote:
                 hint = 'Try a relay' if tv is tvs[0] else 'Allow relay once'
                 if hint not in tv.state['text']:
                     raise RuntimeError('Missing recovery steps for this household')
+        for tv in tvs:
             tv.press('Return Home')
             tv.expect_exit()
         return
@@ -739,9 +771,9 @@ if __name__ == '__main__':
     contact = None
     if sys.argv[1:2] == ['--contact']:
         contact = sys.argv[2]
-        if contact not in ('remote', 'remote-relay', 'saved', 'saved-relay', 'temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
+        if contact not in ('remote', 'remote-relay', 'remote-group', 'remote-group-relay', 'saved', 'saved-relay', 'temporary', 'temporary-relay', 'direct', 'preferred', 'fallback', 'wrong-key', 'one-pass', 'blocked',
                            'both-blocked', 'recovery'):
-            sys.exit('Expected remote, remote-relay, saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
+            sys.exit('Expected remote, remote-relay, remote-group, remote-group-relay, saved, saved-relay, temporary, temporary-relay, direct, preferred, fallback, wrong-key, blocked, both-blocked, recovery or one-pass')
         del sys.argv[1:3]
     use_relay = sys.argv[1:2] == ['--group-relay']
     group_test = use_relay or sys.argv[1:2] == ['--group']
@@ -768,7 +800,7 @@ if __name__ == '__main__':
             probe = b'window.blockDirect = true;\n' + probe
         if contact == 'both-blocked':
             probe = b'window.blockBoth = true;\n' + probe
-        if group_test or contact in ('temporary', 'temporary-relay', 'saved', 'saved-relay'):
+        if group_test or contact in ('remote-group', 'remote-group-relay', 'temporary', 'temporary-relay', 'saved', 'saved-relay'):
             probe = b'window.testGroupRecovery = true;\n' + probe
         if contact == 'recovery':
             probe = b'window.testRecovery = true;\n' + probe
@@ -779,6 +811,8 @@ if __name__ == '__main__':
                 print('PASS: two TV remotes, one-sided refusal, one-call relay and fresh direct redial')
             elif contact == 'remote':
                 print('PASS: offscreen TV pairing, decline, two calls, native permissions, hang-up and return')
+            elif contact in ('remote-group', 'remote-group-relay'):
+                print('PASS: three TV remotes, save, restart, decline, redial, media consent and return', contact)
             elif contact in ('saved', 'saved-relay'):
                 print('PASS: saved group, guest rings, two answers, separate media approvals and device recovery', contact)
             elif contact == 'temporary-relay':

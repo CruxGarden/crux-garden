@@ -49,7 +49,12 @@ struct Queue {
             // A rollback may defer a still-fresh slot but cannot revive one
             // that already expired before the check.
             if (current<observed) discardExpired(observed);
-            if (take(current)) notify(sound);
+            if (take(current)) {
+                // Home may have reclaimed the reminders while this tray
+                // was paused after the first lease check.
+                if (!active()) return 0;
+                notify(sound);
+            }
         }
         if (times.empty()) return 0;
         // A clock correction can precede the next dispatch. Retire every

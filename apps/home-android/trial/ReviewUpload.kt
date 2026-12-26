@@ -52,6 +52,16 @@ internal sealed class PendingGrant(val path: String, val op: String) {
         private val prefix = if (writing) "Change unconfirmed. " else ""
         val denied = prefix + "Share devices with this phone in Devices on Home."
 
+        // A write can explain one new opaque revision. The receipt and
+        // permission worker can arrive in either order on different threads.
+        private var advanced: String? = null
+
+        @Synchronized fun acceptsAdvance(revision: String): Boolean {
+            if (!writing || revision.isEmpty() || revision == reviewed) return false
+            if (advanced == null) advanced = revision
+            return advanced == revision
+        }
+
         // One grant check belongs to one pending request. Publish the reason
         // before cancellation can deliver the original request's result.
         @Volatile var interruption: String? = null
@@ -76,7 +86,8 @@ internal sealed class PendingGrant(val path: String, val op: String) {
                 val refreshing = upload == null && !writing
                 val shared = field("connected") == true && field("until") == until &&
                     revision is String && revision.isNotEmpty()
-                changed = shared && !refreshing && revision != reviewed && !(writing && upload?.claimed == true)
+                changed = shared && !refreshing && revision != reviewed &&
+                    !(upload?.claimed == true && acceptsAdvance(revision))
                 shared && !changed
             }
             else -> true

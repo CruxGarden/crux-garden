@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Three TV remotes](#home).** Saved groups passed direct and relay trials through three Qt menus on this Mac. Both Fedora two-TV jobs on 73fb976 failed during the blocked call check. Inspect the newer jobs before counting Linux as verified. Fixed narrow playback controls, a Windows reminder handoff and overlapping Smart Home changes on both phones. Keep checks silent and offscreen.
+
 **December 26 · [TV launch and return](#home).** Two muted Qt menus opened and watched their own native helpers. Refused an unapproved relay before launch. Direct and relay calls passed in isolated trials on macOS. Changed contact details now reset risky TV actions. Fixed game rescans and repeated snooze alerts. Check both Fedora TV jobs before claiming Linux readiness. Keep all tests silent and offscreen.
 
 **December 26 · [TV checks and appliance changes](#home).** The latest two-TV relay and direct calls passed on this Mac with speakers muted. Both Fedora jobs timed out in an earlier build. Check the new private bridge run on x86 and ARM before counting Linux as verified. Fixed stale Smart Home choices on desktop and web and stale game focus on TV. Keep all trials silent, isolated and offscreen.
@@ -2170,6 +2172,12 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Saved groups from the couch.** Follow the [remote checks](os/poc/visit/README.md#check-two-tvs). Three offscreen Qt menus created and saved a group, restarted separate owners and recovered the lost replies to two invitations. A guest called, received one answer and one decline, then tried again. All three reviewed devices, exchanged synthetic media, muted and recovered from interruptions. On the direct route the caller returned Home before the other two chose to continue and approved devices again. The shared relay trial ended for everyone and retired all three grants. Both two-TV checks also passed on this Mac.
+
+[Earlier Fedora runs](https://github.com/CruxGarden/crux-garden/actions/runs/51940288461) on x86 and ARM passed source checks and the single TV test. Both two-TV runs failed a combined assertion for a refused connection. That check included the recovery copy, so this result alone cannot establish that a relay or a device started. The new test waits for both decisions before closing either screen. It reports the failure stage and numeric counts only. All three scenarios now run independently and any failure fails the job. The local Docker VM still lacks space to create even a disposable container. Leave unrelated images and volumes alone. Check the hosted jobs for the exact stage. No public service, hardware or second network was used.
+
+Verified the ARM Mac Home build, display and Calendar checks, 913 device-kit checks, 84 TV service checks, 1,010 offscreen cases per Qt style and npm run verify. Published Parity 0.1.0-alpha.2 passed the desktop visit and 19 web visit cases, the desktop household and alert checks, Calendar logic on four platforms and both phones’ device checks. The compact seek regression and Windows reminder queue regression passed in isolation. Phone checks included the iOS SDK and Android API 35. Verify Windows takeover on Windows and use real remotes and two networks for the next family trial.
 
 **December 26 · Native child processes.** Follow [Check two TVs](os/poc/visit/README.md#check-two-tvs). Both remote modes use real owner actions and the Qt session’s launch and completion path. Each Qt process starts its own test WebEngine helper, passes the private profile on stdin and sends the result back for the correct attempt. Tested fresh attempts after a decline and an unauthorized relay pass, refusal on one side, a single approved relay and a direct redial. The original direct helper check also passed. On macOS a blocking read in the remote driver lost the next command to SIGCHLD. The Qt event loop now watches stdin and child exits together. Keep the control socket private and never log its contents.
 

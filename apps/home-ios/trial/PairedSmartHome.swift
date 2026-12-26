@@ -151,6 +151,26 @@ struct SharedDevices: Decodable {
   }
 }
 
+// A status read can see the reviewed snapshot or the result of this
+// write. Two different advances mean another change has intervened.
+// Keep the check with its request even when the receipt arrives first.
+@MainActor final class ApplianceWrite {
+  private let reviewed: String
+  private var advanced: String?
+
+  init(_ reviewed: String) { self.reviewed = reviewed }
+
+  func acceptsStatus(_ revision: String) -> Bool {
+    revision == reviewed || acceptsAdvance(revision)
+  }
+
+  func acceptsAdvance(_ revision: String) -> Bool {
+    guard !revision.isEmpty, revision != reviewed else { return false }
+    if advanced == nil { advanced = revision }
+    return revision == advanced
+  }
+}
+
 // Only Home connects to Home Assistant. Every change carries the exact
 // revision that the user saw when they pressed the action.
 enum ApplianceChange {
@@ -279,7 +299,7 @@ struct PairedSmartHome: View {
   @State private var notice = ""
   @State private var pending: Task<Void, Never>?
   @State private var polling = false
-  @State private var writing = false
+  @State private var write: ApplianceWrite?
   @State private var accessCheck = PendingAccessCheck()
   private var busy: Bool { pending != nil && !polling }
   private var ink: Color { style.color(\.ink) }
@@ -302,7 +322,7 @@ struct PairedSmartHome: View {
     pending?.cancel()
     pending = nil
     polling = false
-    writing = false
+    write = nil
     devices = nil
     targets = [:]
     entering = nil
@@ -315,6 +335,7 @@ struct PairedSmartHome: View {
     guard phase == .active, !busy, !(poll && polling) else { return }
     var packet: [String: Any] = ["op": poll ? "status" : "refresh"]
     var expiry: Date?
+    var attempt: ApplianceWrite?
     if let change {
       guard let devices, devices.revision == revision, devices.expiry > Date() else {
         clear("Access changed. Refresh Smart Home to review the devices.")
@@ -323,19 +344,20 @@ struct PairedSmartHome: View {
       packet = change.packet
       packet["revision"] = devices.revision
       expiry = devices.expiry
+      attempt = ApplianceWrite(devices.revision)
     }
     // A foreground request can supersede a status read, never another write.
     accessCheck.cancel()
     pending?.cancel()
     polling = poll
-    writing = change != nil
+    write = attempt
     if !poll { closeRequest(); notice = "" }
     pending = Task { @MainActor in
       defer {
         if !Task.isCancelled {
           pending = nil
           polling = false
-          writing = false
+          write = nil
         }
       }
       do {
@@ -359,6 +381,7 @@ struct PairedSmartHome: View {
           evening = []
           if let change {
             guard let reviewed = devices, response.followsWrite(from: reviewed),
+              write?.acceptsAdvance(response.revision) == true,
               let receipt = change.receipt(response) else {
               clear("Change unconfirmed. Refresh to check the device.")
               return
@@ -605,7 +628,7 @@ struct PairedSmartHome: View {
       while !Task.isCancelled {
         let remaining = expiry.timeIntervalSinceNow
         if remaining <= 0 {
-          clear(writing ? "Change unconfirmed. " + denied : denied)
+          clear(write != nil ? "Change unconfirmed. " + denied : denied)
           return
         }
         do { try await Task.sleep(for: .seconds(min(15, remaining))) } catch { return }
@@ -613,18 +636,21 @@ struct PairedSmartHome: View {
         guard expiry > Date() else { continue }
         // A manual refresh can stall with the last device names on screen.
         if let pending, !polling {
+          let attempt = write
           var message = denied
           accessCheck.check(during: pending, current: { self.pending }, allowed: {
             guard let status = try await request(["op": "status"], nil),
               status.connected, status.expiry == expiry else { return false }
             // A changed light invalidates the proposal, but the same grant
             // still allows a fresh read. A manual refresh can finish normally.
-            if gyroReview.pending != nil || gyroReview.offer != nil, status.revision != devices?.revision {
+            let reviewing = gyroReview.pending != nil || gyroReview.offer != nil
+            if attempt?.acceptsStatus(status.revision) == false
+              || (reviewing && status.revision != devices?.revision) {
               message = "Devices changed. Refresh Smart Home to review the latest settings."
               return false
             }
             return true
-          }) { clear(writing ? "Change unconfirmed. " + message : message) }
+          }) { clear(attempt != nil ? "Change unconfirmed. " + message : message) }
         } else { send(poll: true) }
       }
     }

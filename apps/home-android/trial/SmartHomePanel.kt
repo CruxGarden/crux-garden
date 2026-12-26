@@ -107,7 +107,10 @@ internal class SmartHomePanel(
                     if (proposal == null) {
                         check(it.opt("connected") == true)
                         val expires = it.getLong("until")
-                        if (write) check(followsWrite(grant.reviewed, grant.until, it.getString("revision"), expires))
+                        if (write) {
+                            val next = it.getString("revision")
+                            check(followsWrite(grant.reviewed, grant.until, next, expires) && grant.acceptsAdvance(next))
+                        }
                         val devices = it.devices("lights") + it.devices("thermostats")
                         val ids = devices.map { row ->
                             check(row.opt("failed") is Boolean)

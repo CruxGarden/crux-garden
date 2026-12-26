@@ -47,6 +47,21 @@ struct ApplianceCheck {
     precondition(!snapshot(all, revision: "next", until: .max - 1).followsWrite(from: stale))
     precondition(!snapshot(all, revision: "").followsWrite(from: stale))
     precondition(turnOff.receipt(snapshot([west])) == nil)
+    // A stalled write may explain one new revision, regardless of which
+    // response arrives first. A late pre-write status is harmless.
+    let lateStatus = ApplianceWrite(stale.revision)
+    precondition(lateStatus.acceptsAdvance(unrelated.revision))
+    precondition(lateStatus.acceptsStatus(stale.revision))
+    precondition(lateStatus.acceptsStatus(unrelated.revision))
+    precondition(!lateStatus.acceptsStatus("another-device"))
+    let lateReceipt = ApplianceWrite(stale.revision)
+    precondition(lateReceipt.acceptsStatus("another-device"))
+    precondition(!lateReceipt.acceptsAdvance(unrelated.revision))
+    let matching = ApplianceWrite(stale.revision)
+    precondition(matching.acceptsStatus(unrelated.revision))
+    precondition(matching.acceptsAdvance(unrelated.revision))
+    precondition(!matching.acceptsAdvance(stale.revision))
+    precondition(!matching.acceptsStatus(""))
     // An otherwise retryable West row cannot become the next button after
     // an East-only request. The entire result must match the reviewed IDs.
     let wrongLamp = snapshot(all, failed: [west.id], applied: 0)

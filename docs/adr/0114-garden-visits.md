@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 26 · Saved groups.** Exercise the [three remotes](../../os/poc/visit/README.md#check-two-tvs) through separate Qt menus, owners and helper processes. All three must compare and save the group. One guest can then ring the other two. A decline after the first answer stops the attempt for everyone. On a direct call, the person leaving must be able to return Home while the remaining pair decide whether to continue. All three must agree to a relay on each relayed call, and ending the shared relay ends that call for everyone.
+
 **December 26 · Confirm the person on screen.** When a saved contact's displayed identity or the reviewed route changes, discard the old press. Incoming invitations return to Decline. Outgoing choices return to the status row. Changes unrelated to that choice leave focus alone. Name the selected group again before relay confirmation.
 
 The [remote test](../../os/poc/visit/README.md#check-two-tvs) now uses the [native session](../../apps/home-desktop/garden-view/VisitLinkSession.h) to open, watch and finish each helper process. The fixture supplies a sibling test executable in its C++ constructor. Installed Home retains the fixed executable, ownership checks and restricted environment. No path or program selection comes from the caller, QML or a service response.

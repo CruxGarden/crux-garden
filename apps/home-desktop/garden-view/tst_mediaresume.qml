@@ -239,6 +239,33 @@ Item {
             keyClick(Qt.Key_Select)
             compare(root.original, null)
         }
+        function test_compactTimeline() {
+            root.width = 202
+            try {
+                const player = open("original.mp4", 5000)
+                tryCompare(player, "position", 5000)
+                const play = findChild(loader.item, "mediaPlay")
+                const seek = findChild(loader.item, "mediaSeek")
+                keyClick(Qt.Key_Down)
+                tryCompare(seek, "activeFocus", true)
+                verify(!play.contentItem.truncated)
+                verify(seek.availableWidth > seek.handle.width)
+                const start = seek.handle.x
+                keyClick(Qt.Key_Right)
+                tryCompare(player, "position", player.duration)
+                verify(seek.handle.x > start)
+                verify(seek.handle.x + seek.handle.width <= seek.width)
+                keyClick(Qt.Key_Left)
+                tryCompare(player, "position", 5000)
+                compare(player.playbackState, MediaPlayer.StoppedState)
+                keyClick(Qt.Key_Up)
+                verify(play.activeFocus)
+                keyClick(Qt.Key_Up)
+                verify(findChild(loader.item, "mediaBack").activeFocus)
+                keyClick(Qt.Key_Select)
+                compare(root.original, null)
+            } finally { root.width = 800 }
+        }
         function test_seekToEnd_data() {
             return [{ tag: "stopped movie", file: "original.mp4" },
                     { tag: "paused movie timeline", file: "original.mp4", paused: true },

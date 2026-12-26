@@ -1,4 +1,4 @@
-// Test-only controller for two offscreen Home choosers. Keep profiles on the
+// Test-only controller for two or three offscreen Home choosers. Keep profiles on the
 // private pipe to check_pair.py. Never log a code, contact, track or token.
 'use strict';
 const assert = require('node:assert/strict');
@@ -6,7 +6,106 @@ const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 const { once } = require('node:events');
 
-async function remotePair(binary, clients, until, port, exerciseRelay) {
+async function openHelpers(clients, completions) {
+  // Each menu owns its helper. The driver handles synthetic keys
+  // and screen observations only, never a launch profile or receipt.
+  process.stdout.write('ready\n');
+  const relay = (await completions.next()).value;
+  assert.ok(relay === 'direct' || /^turn:127\.0\.0\.1:\d+\?transport=tcp$/.test(relay));
+  for (const c of clients) {
+    await c.press(undefined, undefined, {
+      launch: c.state.launch,
+      relay: relay === 'direct' ? '' : relay,
+    });
+  }
+  async function returned(c) {
+    await c.press(undefined, 'finished', { finish: true });
+    delete c.state.launch;
+    assert.equal(c.state.view.state, 'idle');
+    assert.equal(c.state.view.relay, false);
+    assert.equal((await c.press()).focus, 'visitLinkStatus');
+  }
+  // The caller can return Home before the remaining two give fresh consent.
+  const departing = clients.length === 3 && relay === 'direct' ? clients[1] : null;
+  if (departing) {
+    assert.equal((await completions.next()).value, 'left');
+    await returned(departing);
+    process.stdout.write('home\n');
+  }
+  assert.equal((await completions.next()).value, 'finished');
+  for (const c of clients) {
+    if (c !== departing) await returned(c);
+  }
+}
+
+async function remoteGroup(clients, until, completions, relayed) {
+  const [a, b, c] = clients;
+  for (const tv of clients) await tv.press('Trio');
+  await a.press('SaveGroup');
+  await a.press('CreateSavedTrio', 'create-saved-trio');
+  await until(() => a.state.view.code?.length === 8);
+  const code = a.state.view.code;
+  await a.press();
+  for (const guest of [b, c]) {
+    await guest.press('EnterTrio');
+    for (const digit of code) await guest.press('Key' + digit);
+    await guest.press('JoinTrio', 'join-trio');
+  }
+  await until(() => clients.every((tv) => tv.state.view.state === 'saveTrioVerify'));
+  const safety = a.state.view.safety;
+  assert.ok(safety && clients.every((tv) => tv.state.view.safety === safety));
+  for (const tv of clients) await tv.press('SaveTrio', 'save-trio');
+  await until(() => clients.every((tv) => tv.state.view.contacts[0]?.group));
+  for (const tv of clients) {
+    assert.ok(!tv.state.launch);
+    await tv.press();
+    await tv.restart();
+    await tv.press();
+  }
+
+  // A guest rings the group after restart. One answer never starts a call.
+  await b.press('Saved0');
+  for (const attempt of [1, 2]) {
+    const useRelay = relayed && attempt === 2;
+    if (useRelay) {
+      await b.press('GroupRelay');
+      await b.press('RingRelay', 'call-group-relay');
+    } else {
+      await b.press('RingGroup', 'call-group');
+    }
+    await b.press();
+    for (const guest of [a, c]) {
+      await until(() => guest.state.view.state === 'incoming');
+      assert.equal(guest.state.view.callerSeat, 2);
+      assert.equal(guest.state.view.groupRelay, useRelay);
+      assert.deepEqual(await guest.press(), { focus: 'visitLinkGardenDecline', rings: attempt });
+    }
+    const answer = useRelay ? 'answer-group-relay' : 'answer-group';
+    await a.press('Answer', answer);
+    assert.ok(clients.every((tv) => !tv.state.launch));
+    if (attempt === 1) {
+      await c.press('Select', 'decline');
+      await until(() => [a, b].every((tv) => tv.state.view.state === 'error'));
+      assert.ok(clients.every((tv) => !tv.state.launch));
+      await a.press('Cancel', 'cancel');
+      await b.press('Return', 'cancel');
+      for (const tv of clients) await tv.press();
+      continue;
+    }
+    await c.press('Answer', answer);
+    await until(() => clients.every((tv) => tv.state.launch?.trio));
+    for (const tv of clients) {
+      const { launch } = tv.state;
+      assert.ok(tv.attempt && tv.attempt === launch.attempt && !Object.hasOwn(launch, 'host'));
+      assert.equal(!!launch.profile.pass, useRelay);
+      await tv.press();
+    }
+    await openHelpers(clients, completions);
+    assert.ok(clients.every((tv) => tv.state.view.contacts[0]?.group));
+  }
+}
+
+async function remoteMenus(binary, clients, until, port, exerciseRelay) {
   const completions = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const children = [];
   try {
@@ -50,6 +149,10 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
       await client.press();
     }
 
+    if (clients.length === 3) {
+      await remoteGroup(clients, until, completions, exerciseRelay);
+      return;
+    }
     const [a, b] = clients;
     await a.press('Create', 'create');
     await until(() => a.state.view.code?.length === 8);
@@ -126,29 +229,11 @@ async function remotePair(binary, clients, until, port, exerciseRelay) {
         }
         continue;
       }
-      // Each menu owns its helper. The driver handles synthetic keys
-      // and screen observations only, never a launch profile or receipt.
-      process.stdout.write('ready\n');
-      const relay = (await completions.next()).value;
-      assert.ok(relay === 'direct' || /^turn:127\.0\.0\.1:\d+\?transport=tcp$/.test(relay));
-      for (const c of clients) {
-        await c.press(undefined, undefined, {
-          launch: c.state.launch,
-          relay: relay === 'direct' ? '' : relay,
-        });
-      }
-      assert.equal((await completions.next()).value, 'finished');
-      for (const c of clients) {
-        await c.press(undefined, 'finished', { finish: true });
-        delete c.state.launch;
-        assert.equal(c.state.view.state, 'idle');
-        assert.equal(c.state.view.relay, false);
-        assert.equal((await c.press()).focus, 'visitLinkStatus');
-      }
+      await openHelpers(clients, completions);
     }
   } finally {
     for (const child of children) child.stdin.end();
     for (const client of clients) client.owner?.close();
   }
 }
-module.exports = { remotePair };
+module.exports = { remoteMenus };

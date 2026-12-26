@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 26 · Windows handoff.** The tray checks that it still owns delivery after taking a due reminder and immediately before notifying. If Home reclaimed delivery during that gap, the old tray exits without asking the shell to notify. The [queue test](../../apps/home-desktop/tests/WindowsTrayCheck.cpp) simulates the handoff without sending a real alert.
+
 **December 26 · Repeated snoozes.** A later snooze can replace a previous delivery in Activity. If the clock then moves back across a restart, the older instant can ring again. Keep up to 200 displaced delivery times across the household in the same private Calendar write. These receipts contain no titles or identifiers. Load them before checking reminders and preparing the OS shutdown plan. A fresh deadline even one millisecond later remains eligible.
 
 Restore the original and latest due instant from each new reminder receipt on the first read, including a shutdown read. A subsequent dismissal or cancellation must preserve an earlier delivery without marking a future snooze as delivered. Store this privately on the existing 200 Activity entries. Older records without this information and intermediate snoozes have no reconstructed timestamp.
@@ -133,6 +135,8 @@ A cancelled Gyro review cannot authorize a later action. [Android](../../apps/ho
 On Android the notification shade can cover a resumed activity. The [household panel](../../apps/home-android/trial/HouseholdPanel.kt) tracks focus on its own window and on the Gyro request and confirmation dialogs. Leaving a request cancels dictation, drops its draft and invalidates the pending response. Returning requires a fresh read. Opening a Calendar editor or date picker inside the app keeps that editor active.
 
 ## Selected appliances on a personal phone
+
+**December 26 · Overlapping status checks.** A phone may see the reviewed revision while a write is pending. It can also see the new revision before the write response arrives. Both [iOS](../../apps/home-ios/trial/PairedSmartHome.swift) and [Android](../../apps/home-android/trial/ReviewUpload.kt) require any new revision observed during that command to match the receipt. If two different revisions arrive, show the change as unconfirmed and require a fresh device review. Never automatically issue the command again.
 
 **December 26 · Refreshed devices.** Reusing an entity ID can transfer an unsent temperature or Evening selection to a different room. Web resets the temperature editor with each inventory revision and clears unsent lamp choices on a new snapshot. Qt discards proposals and selections on explicit refresh, disconnect or inspection. It can keep a checked lamp through a manual switch if the ID and name still match and the lamp remains available. Home owns the list of failed lights for retry.
 

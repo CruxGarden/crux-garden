@@ -5,6 +5,8 @@
   let ticket = false;
   let groupRings = 0;
   let forwards = 0;
+  let offers = 0;
+  let receipts = 0;
   window.fetch = async (url, options) => {
     if (url !== '/exchange') throw Error('Unexpected request');
     const request = JSON.parse(options.body);
@@ -14,9 +16,12 @@
       if (request.address !== '192.168.1.20') throw Error('Wrong destination');
       request.address = '127.0.0.1';
     }
+    const negotiation = request.action === 'contact-start' || request.action === 'family-reply';
+    if (negotiation) offers++;
     const response = await exchange(url, { ...options, body: JSON.stringify(request) });
     if (!response.ok) return response;
     const data = await response.json();
+    if (negotiation) receipts++;
     if ('token' in data || 'signingKey' in data || 'peerKey' in data ||
         'credential' in data || 'pass' in data) throw Error('Native secret in page response');
     if (request.action === 'options' && data.groupSeat === undefined && !data.contact) {
@@ -111,6 +116,8 @@
       captures,
       groupRings,
       forwards,
+      offers,
+      receipts,
       peerCount: peers.length,
       gathered,
       connected: peers.some(peer => peer.connectionState === 'connected'),

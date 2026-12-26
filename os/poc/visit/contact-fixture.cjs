@@ -22,7 +22,8 @@ const service = tvConnectServer({
 async function run() {
   const port = service.address().port;
   // Exercise the missing-receipt path through both kinds of native call.
-  const remote = mode === 'remote' || mode === 'remote-relay';
+  const remoteGroup = mode === 'remote-group' || mode === 'remote-group-relay';
+  const remote = remoteGroup || mode === 'remote' || mode === 'remote-relay';
   const dropReceipt = remote || ['direct', 'saved-relay'].includes(mode);
   let rings = 0;
   let lookups = 0;
@@ -46,7 +47,7 @@ async function run() {
   }
   const once =
     mode === 'fallback' || mode === 'preferred' || mode === 'both-blocked';
-  const saved = mode === 'saved' || mode === 'saved-relay';
+  const saved = remoteGroup || mode === 'saved' || mode === 'saved-relay';
   const relayed = mode === 'temporary-relay' || mode === 'saved-relay';
   const temporary = mode === 'temporary' || relayed || saved;
   const names = temporary ? ['one', 'two', 'three'] : ['one', 'two'];
@@ -85,10 +86,10 @@ async function run() {
     throw Error();
   }
   if (remote) {
-    const { remotePair } = require('./remote-fixture.cjs');
-    const exerciseRelay = mode === 'remote-relay';
-    await remotePair(process.argv[4], clients, until, port, exerciseRelay);
-    if (rings !== (exerciseRelay ? 5 : 4) || lookups !== rings) throw Error();
+    const { remoteMenus } = require('./remote-fixture.cjs');
+    const exerciseRelay = mode === 'remote-relay' || mode === 'remote-group-relay';
+    await remoteMenus(process.argv[4], clients, until, port, exerciseRelay);
+    if (rings !== (remoteGroup ? 2 : exerciseRelay ? 5 : 4) || lookups !== rings) throw Error();
     process.stdout.write('complete\n');
     return;
   }
@@ -192,4 +193,4 @@ service.listen(0, '127.0.0.1', () =>
     process.exit(1);
   }),
 );
-setTimeout(() => process.exit(1), mode === 'remote-relay' ? 240000 : mode === 'remote' ? 180000 : 95000).unref();
+setTimeout(() => process.exit(1), mode === 'remote-relay' ? 240000 : mode.startsWith('remote') ? 180000 : 95000).unref();

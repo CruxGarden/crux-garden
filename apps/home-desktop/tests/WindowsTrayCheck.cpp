@@ -94,6 +94,23 @@ int main() {
     wall=100;
     const auto reopened=[&] { wall=102; return false; };
     if (cancelled.dispatch(clock,reopened,send)!=0 || sent!=3) return 17;
+
+    // The old tray was paused after checking its lease. Home reopened
+    // before the tray resumed to claim a still-fresh reminder.
+    for (const Second resumed : {100,102}) {
+        Queue prior{{100,102,300},100,true};
+        bool owner=true;
+        int samples=0;
+        const auto resume=[&] {
+            if (++samples==1) return Second{100};
+            owner=false;
+            return resumed;
+        };
+        const auto ownsTray=[&] { return owner; };
+        const auto remaining=prior.dispatch(resume,ownsTray,send);
+        if (sent!=3) return 20;
+        if (remaining!=0) return 21;
+    }
 #ifdef _WIN32
     // A separate event per check. Never use the installed app's signal or shell.
     const auto name=L"Local\\CruxGarden.Test."+std::to_wstring(GetCurrentProcessId());

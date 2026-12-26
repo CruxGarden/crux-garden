@@ -252,10 +252,13 @@ FocusScope {
     Item {
         id:controls
         visible:!viewer.photo && !viewer.failed
-        x:viewer.pad; width:parent.width-2*x
+        // Reserve travel for the focused seek handle on a narrow viewer.
+        readonly property int gap:viewer.tightHeader ? viewer.headerGap : 14
+        x:viewer.headerPad; width:parent.width-2*x
         height:44; y:parent.height-height-viewer.pad
         Action {
             id:play; objectName:"mediaPlay"
+            width:viewer.tightHeader ? 78 : 104
             text:viewer.playing ? "Pause" : viewer.atEnd ? "Replay" :
                 player.position>0 ? "Resume" : "Play"
             onClicked:viewer.toggle()
@@ -270,7 +273,7 @@ FocusScope {
         C.Slider {
             id:position; objectName:"mediaSeek"
             Accessible.name:"Playback position"
-            x:play.width+14; width:Math.max(0,elapsed.x-x-14); height:parent.height
+            x:play.width+controls.gap; width:Math.max(0,elapsed.x-x-controls.gap); height:parent.height
             enabled:player.seekable && player.duration>0
             from:0; to:Math.max(1,player.duration); value:player.position
             Keys.onLeftPressed:viewer.seek(-10000)
