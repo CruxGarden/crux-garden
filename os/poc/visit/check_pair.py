@@ -320,7 +320,10 @@ def run_contact(binary, assets, cleanup, mode, networks=None):
                     tvs.reverse()  # The recipient restarted and is now the caller.
                 exercise_contact(tvs, outcome, remote=True)
                 if networks:
-                    print('PASS: two offline subnets,', outcome, flush=True)
+                    if networks.translated and not all(tv.state.get('mapped') for tv in tvs):
+                        raise RuntimeError('Both TVs must learn their translated address via pilot STUN')
+                    print('PASS:', 'two NATs' if networks.translated else 'two offline subnets,',
+                          outcome, flush=True)
             broker.stdin.write('finished\n')
             broker.stdin.flush()
         if broker.stdout.readline() != 'complete\n':

@@ -205,8 +205,10 @@ jobs:
           done
           exit "$status"
       - name: Call between two offline household networks and call back after restart
-        timeout-minutes: 7
+        timeout-minutes: 9
         run: |
+          (cd tools/home-runtime/visit-relay && CGO_ENABLED=0 go build -mod=readonly -o "$RUNNER_TEMP/tv-stun" ./cmd/tv-stun)
+          export CG_TV_STUN_BIN="$RUNNER_TEMP/tv-stun"
           node --test os/poc/visit/routed-menu.test.cjs
           python3 -IB os/poc/visit/test_routed_pair.py
           CG_TV_RELAY_BIN="$RUNNER_TEMP/relay" python3 -IB os/poc/visit/routed_pair.py "$RUNNER_TEMP/visit-tv/tv-call"

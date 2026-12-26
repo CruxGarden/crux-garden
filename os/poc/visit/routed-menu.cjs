@@ -45,6 +45,7 @@ function menu(side, env) {
     '-v', folder + ':/control:ro', '-v', assets + ':/assets:ro',
     '-e', 'CG_TV_TEST_ISOLATED=1', '-e', 'QT_QPA_PLATFORM=offscreen',
     '-e', 'CG_TV_TEST_CONTROL=/control/' + side, '-e', 'CG_TV_TEST_ASSETS=/assets',
+    '-e', 'CG_TV_TEST_NAT=' + (env.CG_TV_TEST_NAT === '1' ? '1' : '0'),
     '-e', 'CG_TV_TEST_GROUP_PORT', '-e', 'CG_TV_TEST_TURN_PORT',
     '-e', 'QT_QUICK_BACKEND=software', '-e', 'QT_QUICK_CONTROLS_STYLE=Basic',
     '-e', 'QT_FORCE_STDERR_LOGGING=1', '-e', 'HOME=/tmp', '--entrypoint', 'node', 'visit-fixture',

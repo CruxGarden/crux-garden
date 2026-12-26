@@ -1,5 +1,6 @@
 """Linux CI only. Two homes and a router with no uplink or published ports."""
 import contextlib
+import json
 import os
 from pathlib import Path
 import re
@@ -47,34 +48,55 @@ class Sandbox:
         return ns
 
     def ip(self, *args):
+        return self._inside('/usr/sbin/ip', *args)
+
+    def firewall(self, *args):
+        return self._inside('/usr/sbin/iptables', '-w', '5', *args)
+
+    def _inside(self, program, *args):
         if self.network_id() != self.ns:
             raise RuntimeError('Lost the fixture network')
         return output('sudo', '-n', 'nsenter', '--target', self.pid, '--net',
-                      '--', '/usr/sbin/ip', *args)
+                      '--', program, *args)
+
+
+def attach(router, link, endpoint, prefix):
+    gateway, client = prefix + '1', prefix + '2'
+    router.ip('link', 'add', link, 'type', 'veth', 'peer', 'name', 'eth0', 'netns', endpoint.pid)
+    router.ip('addr', 'add', gateway + '/24', 'dev', link)
+    router.ip('link', 'set', link, 'up')
+    endpoint.ip('addr', 'add', client + '/24', 'dev', 'eth0')
+    endpoint.ip('link', 'set', 'eth0', 'up')
+    endpoint.ip('route', 'add', 'default', 'via', gateway, 'dev', 'eth0')
+    if 'src ' + client not in endpoint.ip('route', 'get', '192.0.2.1'):
+        raise RuntimeError('Missing route through the fixture gateway')
+    return client
 
 
 class Households:
+    translated = False
+
     def __init__(self, stack):
         self.router = Sandbox(stack, router=True)
         self.tvs = [Sandbox(stack), Sandbox(stack)]
-        if len({self.router.ns, *(tv.ns for tv in self.tvs)}) != 3:
+        edges = [Sandbox(stack, router=True) for _ in self.tvs] if self.translated else []
+        nodes = [self.router, *self.tvs, *edges]
+        if len({node.ns for node in nodes}) != len(nodes):
             raise RuntimeError('Each household needs its own network')
         self.blocked = False
         self.addresses = []
         for index, tv in enumerate(self.tvs):
-            subnet = f'192.168.{76 + index}.'
-            gateway, client = subnet + '1', subnet + '2'
-            self.addresses.append(client)
             link = f'home{index}'
-            self.router.ip('link', 'add', link, 'type', 'veth', 'peer',
-                           'name', 'eth0', 'netns', tv.pid)
-            self.router.ip('addr', 'add', gateway + '/24', 'dev', link)
-            self.router.ip('link', 'set', link, 'up')
-            tv.ip('addr', 'add', client + '/24', 'dev', 'eth0')
-            tv.ip('link', 'set', 'eth0', 'up')
-            tv.ip('route', 'add', 'default', 'via', gateway, 'dev', 'eth0')
-            if 'src ' + client not in tv.ip('route', 'get', '192.0.2.1'):
-                raise RuntimeError('TV has no route through its gateway')
+            if self.translated:
+                edge = edges[index]
+                outside = attach(self.router, link, edge, f'198.18.{index}.')
+                # Both homes have the same private numbering. A host
+                # candidate can only reach the sending TV, never its peer.
+                inside = attach(edge, 'lan', tv, '192.168.1.')
+                configure_gateway(edge, inside, outside)
+                self.addresses.append(outside)
+            else:
+                self.addresses.append(attach(self.router, link, tv, f'192.168.{76 + index}.'))
         if self.router.ip('route', 'show', 'default'):
             raise RuntimeError('Test router must have no uplink')
 
@@ -96,19 +118,65 @@ class Households:
                 raise RuntimeError('Direct route was not blocked')
 
 
-def main(source):
+def configure_gateway(edge, inside, outside):
+    # Only outbound UDP and stateful replies. No port forwards or static
+    # inbound mapping. The outer router has no route to the private LAN.
+    edge.firewall('-P', 'FORWARD', 'DROP')
+    edge.firewall('-A', 'FORWARD', '-i', 'lan', '-o', 'eth0', '-s', inside, '-p', 'udp', '-j', 'ACCEPT')
+    edge.firewall('-A', 'FORWARD', '-i', 'eth0', '-o', 'lan', '-d', inside, '-p', 'udp',
+                  '-m', 'conntrack', '--ctstate', 'ESTABLISHED', '-j', 'ACCEPT')
+    edge.firewall('-t', 'nat', '-A', 'POSTROUTING', '-s', inside, '-o', 'eth0',
+                  '-p', 'udp', '-j', 'SNAT', '--to-source', outside)
+
+
+class TranslatedHomes(Households):
+    translated = True
+
+    def __init__(self, stack):
+        super().__init__(stack)
+        self.router.ip('addr', 'add', '198.18.2.1/32', 'dev', 'lo')
+        # Use the same supervised lookup service as the private pilot. Only
+        # the two outside addresses are permitted to request their mappings.
+        helper = Path(os.environ['CG_TV_STUN_BIN']).resolve(strict=True)
+        server = stack.enter_context(subprocess.Popen([
+            'docker', 'run', '--rm', '-i', '--network', 'container:' + self.router.container,
+            '--user', f'{os.getuid()}:{os.getgid()}', '--cap-drop', 'ALL', '--read-only',
+            '-v', str(helper) + ':/tmp/tv-stun:ro', '--entrypoint', '/tmp/tv-stun',
+            'visit-fixture', '-listen', '198.18.2.1:3478', '-pilot',
+        ], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        stack.callback(server.stdin.close)
+        server.stdin.write(json.dumps(self.addresses) + '\n')
+        server.stdin.flush()
+        if server.stdout.readline() != 'ready\n':
+            raise RuntimeError('Private TV address lookup did not start')
+
+    def environment(self):
+        return dict(super().environment(), CG_TV_TEST_NAT='1')
+
+    def forward(self, enabled):
+        # Leave the router's local STUN listener up throughout. Only
+        # traffic from one gateway to the other is dropped.
+        policy = 'ACCEPT' if enabled else 'DROP'
+        self.router.firewall('-P', 'FORWARD', policy)
+        if self.router.firewall('-S', 'FORWARD') != '-P FORWARD ' + policy:
+            raise RuntimeError('Unexpected forwarding rules in the test router')
+
+
+def main(source, topology):
     if sys.platform != 'linux' or 'CRUX_OS_SESSION' in os.environ or os.getuid() == 0:
         raise RuntimeError('Requires an unprivileged Linux fixture runner')
     with contextlib.ExitStack() as stack:
-        networks = Households(stack)
+        networks = topology(stack)
         assets = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         for name in ('visit.html', 'visit.css', 'face.ttf'):
             shutil.copyfile(source / name, assets / name)
         probe = Path(__file__).with_name('pair-probe.js').read_bytes()
         (assets / 'visit.js').write_bytes(probe + b'\n' + (source / 'visit.js').read_bytes())
         run_contact(None, assets, stack, 'remote-relay', networks)
-        print('PASS: separate subnets, restart and direct callback, relay grants retired')
+        path = 'two stateful NAT gateways and pilot STUN' if networks.translated else 'separate subnets'
+        print('PASS:', path, 'restart and direct callback, relay grants retired', flush=True)
 
 
 if __name__ == '__main__':
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), Households)
+    main(Path(sys.argv[1]), TranslatedHomes)

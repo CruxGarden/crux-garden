@@ -191,7 +191,9 @@ The separate [routed trial](routed_pair.py) gives each offscreen Fedora TV its o
 3. Keep the block. Approve a relay for one call on both TVs. Verify the route, microphone and camera prompts, two-way video and hang-up.
 4. Restore routing, restart both menus and reload the saved contacts. Call back from the original recipient. Require one new ring, a direct connection and fresh media decisions.
 
-This runs on disposable Linux CI machines only. The portable remote tests below simulate blocking in WebRTC instead. Neither test covers real NAT, consumer internet service, booting two installed images or physical hardware.
+A second pass repeats the same four steps behind **two independent NAT gateways**. Both TVs use the same private address on separate networks. Each gateway translates outbound UDP and admits replies to an existing flow. The offline router runs the pilot’s [address lookup helper](../../../tools/home-runtime/visit-relay/cmd/tv-stun) for the two translated addresses only. Both TVs must discover their translated address on each attempt. Disabling forwarding between gateways leaves lookup available. Restoring it must allow a direct callback without a relay or port forwarding.
+
+Both passes require a disposable Linux runner. The [workflow](../../../.github/workflows/home-desktop.yml) supplies the compiled helpers in `CG_TV_STUN_BIN` and `CG_TV_RELAY_BIN`. The portable remote tests below simulate blocking in WebRTC. The lab does not establish compatibility with a particular ISP, carrier-grade NAT, a real internet relay, two booted OS images or physical hardware.
 
 The [Home workflow](../../../.github/workflows/home-desktop.yml) starts a disposable network namespace with Docker networking disabled. The Linux runner adds one dummy interface with a private address and a default route that ends at that interface. All simulated TVs and their test relay run inside that namespace with no external link or published ports. Only the offline fixture sets `CG_TV_TEST_ISOLATED=1` to gather numeric candidates without mDNS. Keep it unset on ordinary networks.
 

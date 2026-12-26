@@ -264,7 +264,10 @@ class TvMeeting final : public QObject {
             const auto port = qgetenv("CG_TV_TEST_GROUP_PORT").toUShort();
             if (!port) return {};
             p.origin = "http://127.0.0.1:" + QString::number(port);
-            p.discovery = "stun:127.0.0.1:" + QString::number(port);
+            // A fixed benchmark address exists only in the isolated NAT lab.
+            p.discovery = qgetenv("CG_TV_TEST_ISOLATED") == "1" && qgetenv("CG_TV_TEST_NAT") == "1"
+                ? QStringLiteral("stun:198.18.2.1:3478")
+                : "stun:127.0.0.1:" + QString::number(port);
         }
 #endif
         if (temporaryGroup() && contact.contains("pass")) {

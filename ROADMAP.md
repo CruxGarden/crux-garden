@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Family calls](#peer-to-peer-garden-connections).** The next test puts each TV behind its own router with identical private addresses. Internet use still needs an approved trial. The latest ARM installer stopped at Qt configuration. Both OS build steps now point to Fedora’s installed Qt modules. Check the replacement builds before sharing.
+
 **December 26 · [Home MVP](#home-mvp-completion-plan).** Both Fedora architectures passed a remote-controlled video call and callback between isolated networks. Two installed TVs over the internet remain untested. The TV can now [start offline Wikipedia](os/poc/README.md#offline-wikipedia-on-the-tv) with a remote after one-time owner setup. Check the packaged OS next.
 
 **December 26 · [Private TV service](#peer-to-peer-garden-connections).** One operator command now runs introductions, address lookup and optional relay. Two local Home services paired and called back over TLS after restart. Two installed TVs on different household networks still need an approved trial.
@@ -2112,6 +2114,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Two simulated home routers](os/poc/visit/README.md#check-two-tvs).** Require both TVs to discover their own translated address, respect a refusal when direct traffic is blocked, use a one-call relay with both approvals and call back directly after restart. The address helper runs inside the isolated network. The tests use local bridges for signaling and relay. Linux results pending. Keep two installed TVs on different internet connections as the release test.
 
 **December 26 · [Routed Fedora tests](https://github.com/CruxGarden/crux-garden/actions/runs/51960569915).** x86-64 and ARM64 passed. Two Qt remotes paired, a router dropped direct traffic, one person's approval could not activate a relay, and two approvals enabled a video call. Both menus restarted with the contacts still saved. The recipient called back directly once routing returned. No temporary grant remained. The tests used private fixtures for signaling and relay, with no public internet, household NAT or physical devices.
 

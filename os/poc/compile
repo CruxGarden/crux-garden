@@ -4,10 +4,15 @@ set -euo pipefail
 cd "$1"
 source os/poc/migrate-clients
 load_migrate_clients os/migrate-clients.txt || { echo 'Invalid Migrate client configuration' >&2; exit 1; }
-# In the emulated aarch64 SDK CMake can miss this installed module during
-# prefix discovery. Use Fedora's config directory and retain Qt's checks.
+# The emulated ARM SDK has intermittently missed installed Qt modules
+# during prefix discovery. Point both configure steps at Fedora's package
+# configs. CMake still checks versions, imported targets and dependencies.
+qt_dirs=()
+for module in Qt6 Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6Network Qt6OpenGL; do
+  qt_dirs+=("-D${module}_DIR=/usr/lib64/cmake/$module")
+done
 cmake -S apps/home-desktop -B out -G Ninja -DKIT="$PWD" -DHOME_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
-  -DQt6ShaderTools_DIR=/usr/lib64/cmake/Qt6ShaderTools \
+  "${qt_dirs[@]}" -DQt6ShaderTools_DIR=/usr/lib64/cmake/Qt6ShaderTools \
   -DHOME_SERVICE=ON -DHOME_TV_ECHO=ON \
   -DHOME_DROPBOX_APP_KEY="${HOME_DROPBOX_APP_KEY:-}" \
   -DHOME_ONEDRIVE_CLIENT_ID="${HOME_ONEDRIVE_CLIENT_ID:-}"
@@ -30,7 +35,8 @@ if grep -E 'TypeError:|ReferenceError:' out/navigation.log; then
   exit 1
 fi
 # Build the restricted TV client separately. Home itself has no browser SDK dependency.
-cmake -S os/poc/visit -B out/tv-call -G Ninja -DVISIT_DEVICE=ON -DCMAKE_BUILD_TYPE=Release
+cmake -S os/poc/visit -B out/tv-call -G Ninja -DVISIT_DEVICE=ON -DCMAKE_BUILD_TYPE=Release \
+  "${qt_dirs[@]}" -DQt6WebEngineQuick_DIR=/usr/lib64/cmake/Qt6WebEngineQuick
 cmake --build out/tv-call --target crux-tv-call -j 2
 cmake --install out/tv-call --prefix "$PWD/payload/usr"
 install -Dm644 os/poc/usb.py "$PWD/payload/usr/libexec/crux-home/usb.py"

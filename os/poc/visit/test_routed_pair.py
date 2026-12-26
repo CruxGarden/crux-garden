@@ -3,7 +3,7 @@ from contextlib import ExitStack
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import routed_pair as driver
@@ -17,6 +17,46 @@ class RouterTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'isolated'):
                 driver.Sandbox(cleanup)
             self.assertEqual(command.call_count, 3)
+
+    def test_two_gateways_only_translate_udp_from_their_own_tv(self):
+        with patch.object(driver, 'Sandbox') as sandbox, \
+                patch.object(driver.subprocess, 'Popen') as service, \
+                patch.dict(driver.os.environ, CG_TV_STUN_BIN=__file__), ExitStack() as cleanup:
+            router, first, second, left, right = [Mock(ns=str(index), container='0'*64)
+                                                  for index in range(5)]
+            sandbox.side_effect = [router, first, second, left, right]
+            router.ip.return_value = ''
+            for node, ip in ((first, '192.168.1.2'), (second, '192.168.1.2'),
+                             (left, '198.18.0.2'), (right, '198.18.1.2')):
+                node.ip.return_value = 'src ' + ip
+            child = service.return_value.__enter__.return_value
+            child.stdout.readline.return_value = 'ready\n'
+            pair = driver.TranslatedHomes(cleanup)
+            self.assertEqual(pair.environment()['CG_TV_TEST_NAT'], '1')
+            child.stdin.write.assert_called_once_with('["198.18.0.2", "198.18.1.2"]\n')
+            for gateway, address in ((left, '198.18.0.2'), (right, '198.18.1.2')):
+                rules = gateway.firewall.call_args_list
+                self.assertEqual(rules[0], call('-P', 'FORWARD', 'DROP'))
+                self.assertEqual(len(rules), 4)
+                self.assertIn('ESTABLISHED', rules[2].args)
+                self.assertEqual(rules[3].args[-3:], ('SNAT', '--to-source', address))
+                self.assertTrue(all('udp' in step.args for step in rules[1:]))
+            for enabled, policy in ((False, 'DROP'), (True, 'ACCEPT')):
+                router.firewall.return_value = '-P FORWARD ' + policy
+                pair.forward(enabled)
+                router.firewall.assert_any_call('-P', 'FORWARD', policy)
+            router.firewall.return_value = '-P FORWARD ACCEPT'
+            with self.assertRaisesRegex(RuntimeError, 'forwarding rules'):
+                pair.forward(False)
+
+    def test_lost_namespace_rejects_firewall_changes(self):
+        box = driver.Sandbox.__new__(driver.Sandbox)
+        box.ns = 'net:[123]'
+        box.pid = '123'
+        with patch.object(driver, 'output', return_value='net:[456]') as command:
+            with self.assertRaisesRegex(RuntimeError, 'Lost the fixture'):
+                box.firewall('-P', 'FORWARD', 'DROP')
+            command.assert_called_once_with('sudo', '-n', '/usr/bin/readlink', '/proc/123/ns/net')
 
     def test_block_both_directions_until_callback(self):
         with patch.object(driver, 'Sandbox') as sandbox:

@@ -37,6 +37,7 @@
   };
   const peers = [];
   let gathered = 0;
+  let mapped = false;
   const Peer = window.RTCPeerConnection;
   window.RTCPeerConnection = class extends Peer {
     constructor(options) {
@@ -44,6 +45,7 @@
       peers.push(this);
       this.addEventListener('icecandidate', ({candidate}) => {
         if (candidate?.candidate) gathered++;
+        if (candidate?.type === 'srflx' && /^198\.18\.[01]\.2$/.test(candidate.address)) mapped = true;
       });
     }
     get localDescription() {
@@ -125,7 +127,7 @@
       offers,
       receipts,
       peerCount: peers.length,
-      gathered,
+      gathered, mapped,
       connected: peers.some(peer => peer.connectionState === 'connected'),
       ticket,
       entered: document.querySelector('output[aria-label="Join code"]')?.innerText.replace(/\D/g, ''),

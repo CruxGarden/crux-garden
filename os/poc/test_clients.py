@@ -256,6 +256,28 @@ printf 'silent-frames' > "${!#}"
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b'')
 
+    def test_fedora_qt_gui_is_explicit_for_home_and_tv_call(self):
+        (self.kit / 'cmake').write_text(r"""#!/bin/bash
+case "$1" in
+    -S)
+        printf '%s\n' "$@" > "$(basename "$2").args"
+        if [[ "$2" == os/poc/visit ]]; then exit 37; fi
+        mkdir out
+        printf '#!/bin/bash\nexit 0\n' > out/home-visit-echo-check
+        chmod 700 out/home-visit-echo-check ;;
+    --install)
+        mkdir -p payload/usr/libexec/crux-home
+        cp out/home-visit-echo-check payload/usr/libexec/crux-home/gyro ;;
+esac
+""")
+        result = self.configure()
+        self.assertEqual(result.returncode, 37, result.stderr)
+        for name in ('home-desktop', 'visit'):
+            args = (self.kit / (name + '.args')).read_text().splitlines()
+            for module in ('Qt6Gui', 'Qt6Quick', 'Qt6Network'):
+                self.assertIn(f'-D{module}_DIR=/usr/lib64/cmake/{module}', args)
+            self.assertNotIn('-DQt6Gui_FOUND=TRUE', args)
+
     def test_tv_echo_check_is_required_before_install(self):
         (self.kit / 'cmake').write_text(r'''#!/bin/bash
 set -e
