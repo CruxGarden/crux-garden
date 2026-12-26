@@ -1,0 +1,114 @@
+"""Run the kit's real npm ci against a single locked, loopback-only dependency."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import threading
+import unittest
+
+
+KIT = Path(__file__).resolve().with_name("source-kit")
+REACHED_BUILD = 81
+
+
+def tarball(version):
+    data = json.dumps({
+        "name": "@cruxgarden/local-api", "version": version,
+        "scripts": {"install": "exit 1"},  # The kit must keep --ignore-scripts.
+    }).encode()
+    result = io.BytesIO()
+    with tarfile.open(fileobj=result, mode="w:gz") as archive:
+        entry = tarfile.TarInfo("package/package.json")
+        entry.size = len(data)
+        archive.addfile(entry, io.BytesIO(data))
+    return result.getvalue()
+
+
+class SourceKitTest(unittest.TestCase):
+    def install(self, mode, statuses, corrupt=False):
+        expected = tarball("1.0.0")
+        served = tarball("1.0.1") if corrupt else expected
+        requests = []
+
+        class Server(BaseHTTPRequestHandler):
+            def do_GET(self):
+                index = min(len(requests), len(statuses) - 1)
+                requests.append(self.path)
+                status = statuses[index]
+                body = served if status == 200 else b"Backend.max_conn reached"
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), Server) as server:
+            root = Path(tmp)
+            runtime = root / "tools/home-runtime"
+            runtime.mkdir(parents=True)
+            origin = f"http://127.0.0.1:{server.server_port}"
+            url = origin + "/pinned.tgz"
+            package = {"name": "home-fixture", "version": "1.0.0",
+                       "dependencies": {"@cruxgarden/local-api": url}}
+            integrity = "sha512-" + base64.b64encode(hashlib.sha512(expected).digest()).decode()
+            lock = json.dumps({"lockfileVersion": 3, "packages": {
+                "": package,
+                "node_modules/@cruxgarden/local-api": {
+                    "version": "1.0.0", "resolved": url, "integrity": integrity, "hasInstallScript": True,
+                },
+            }})
+            (runtime / "package.json").write_text(json.dumps(package))
+            (runtime / "package-lock.json").write_text(lock)
+            # Stub the unrelated scene fetch and stop at the first bundler call.
+            for name, script in {
+                "bin/git": 'if [ "$1" = init ]; then mkdir -p "$3"; fi',
+                "bin/python3": 'mkdir -p "$4"',
+                "os/poc/prepare": "exit 0",
+                "os/poc/migrate-clients": "write_migrate_clients() { :; }",
+                "os/release/build-guest": "exit 0",
+            }.items():
+                path = root / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_text("#!/bin/sh\n" + script + "\n")
+                path.chmod(0o755)
+            (runtime / "build.mjs").write_text(f"process.exit({REACHED_BUILD})\n")
+            # Keep npm's real retry count, with millisecond waits and no user cache.
+            env = dict(PATH=f"{root}/bin:{os.environ['PATH']}", HOME=tmp,
+                       npm_config_registry=origin, npm_config_audit="false", npm_config_update_notifier="false",
+                       npm_config_fetch_retry_mintimeout="1", npm_config_fetch_retry_maxtimeout="5")
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+            thread.start()
+            try:
+                result = subprocess.run([KIT, "kit", mode], env=env, cwd=root,
+                                        capture_output=True, text=True, timeout=30)
+            finally:
+                server.shutdown()
+                thread.join()
+            self.assertEqual((runtime / "package-lock.json").read_text(), lock)
+            self.assertEqual(set(requests), {"/pinned.tgz"})
+            return result, len(requests)
+
+    def test_retry_transient_tarball_outage(self):
+        for mode in ("--device", "--home-service"):
+            with self.subTest(mode=mode):
+                result, attempts = self.install(mode, [503, 503, 503, 200])
+                self.assertEqual(result.returncode, REACHED_BUILD, result.stderr)
+                self.assertEqual(attempts, 4)
+
+    def test_permanent_or_corrupt_responses_stop_before_build(self):
+        for status, reason in [(503, "E503"), (404, "E404"), (200, "EINTEGRITY")]:
+            with self.subTest(status=status):
+                result, attempts = self.install("--device", [status], corrupt=status == 200)
+                self.assertNotIn(result.returncode, [0, REACHED_BUILD])
+                self.assertIn(reason, result.stderr)
+                if status != 200:
+                    self.assertEqual(attempts, 6 if status == 503 else 1)
