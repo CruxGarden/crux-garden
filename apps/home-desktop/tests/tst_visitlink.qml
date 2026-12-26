@@ -483,6 +483,42 @@ Item {
             panel.close()
             compare(service.actions[1],{action:"cancel"})
         }
+        function test_checkBeforeCalling_data() {
+            return [{tag:"new TV",start:"Pair",back:"Create"},
+                    {tag:"saved TV",start:"Saved0",back:"Call"},
+                    {tag:"saved group",start:"Saved0",back:"RingGroup",group:true}]
+        }
+        function test_checkBeforeCalling(row) {
+            const people=row.group ? [Object.assign({},family,{group:true})] : [family]
+            saved({contacts:people})
+            show()
+            pick(row.start)
+            compare(service.actions,[])
+            pick("Check")
+            saved({contacts:people,serviceCheck:"checking"})
+            verify(item("Status").Accessible.name.includes("Checking"))
+            saved({contacts:people,serviceCheck:"offline"})
+            verify(item("Status").Accessible.name.includes("Wi-Fi"))
+            pick("Check")
+            saved({contacts:people,serviceCheck:"direct"})
+            verify(item("Status").Accessible.name.includes("direct calls only"))
+            keyClick(Qt.Key_Back)
+            focused("Status")
+            verify(!!item("Garden"+row.back))
+            keyClick(Qt.Key_Select)
+            compare(service.actions,[{action:"check"},{action:"check"}])
+        }
+        function test_checkContactRemoved() {
+            saved()
+            show()
+            pick("Saved0")
+            pick("Check")
+            saved({contacts:[],serviceCheck:"direct"})
+            focused("Status")
+            verify(!!item("GardenPair"))
+            verify(!item("GardenCall"))
+            compare(service.actions,[{action:"check"}])
+        }
         function test_gardenServiceCheck() {
             saved({contacts:[]})
             show()

@@ -1041,6 +1041,191 @@ test('a paused receipt drains at most one window and cancellation never commits 
   assert.equal(await page.evaluate(() => !!window.committed), false);
 });
 
+for (const stage of ['reading', 'waiting for acceptance']) {
+  test('a recovery check that expires while ' + stage + ' cannot resume after sleep', async (t) => {
+    const page = await client(t);
+    const id = await page.evaluate((stage) => {
+      const picker = document.querySelector('input[type=file]');
+      const source = new File([new Uint8Array(17000000)], 'Trip.mov');
+      Object.defineProperty(picker, 'files', { value: [source] });
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      const { id } = channel.packets[0];
+      channel.receive({ type: 'check', id, written: 262144 });
+      if (stage === 'reading') {
+        const wall = Date.now;
+        Date.now = () => wall() + 15 * 60000 + 1;
+      }
+      return id;
+    }, stage);
+    await page.waitForFunction(() => channel.packets.length > 1);
+    if (stage === 'waiting for acceptance') {
+      assert.equal(await page.evaluate(() => channel.packets[1].type), 'prefix');
+      await page.evaluate((id) => {
+        const wall = Date.now;
+        Date.now = () => wall() + 15 * 60000 + 1;
+        channel.receive({ type: 'accept', id, written: 262144 });
+      }, id);
+      await page.waitForFunction(() => channel.bytes || channel.packets.length > 2);
+    }
+    assert.equal(await page.evaluate(() => channel.bytes), 0);
+    assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'cancel');
+    await page.getByText('Progress check timed out.').waitFor();
+  });
+}
+
+test('a recovery check that expires before local verification keeps the saved part', async (t) => {
+  const page = await client(t);
+  await page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    window.part = await dir.getFileHandle('Trip.mov', { create: true });
+    const writer = await part.createWritable();
+    await writer.write(new Uint8Array(262144));
+    await writer.close();
+    window.showOpenFilePicker = async () => [part];
+    window.showSaveFilePicker = async () => part;
+    channel.receive({ type: 'offer', id: crypto.randomUUID(), name: 'Trip.mov',
+      size: 17000000, stream: 1, recovery: 1 });
+  });
+  await page.getByText('Keep progress if disconnected').click();
+  await page.getByText('Continue from disk').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'check');
+  await page.evaluate(async () => {
+    const { id, written } = channel.packets[0];
+    const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(32 + written));
+    const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+    const wall = Date.now;
+    Date.now = () => wall() + 15 * 60000 + 1;
+    channel.receive({ type: 'prefix', id, written, digest });
+  });
+  await page.waitForFunction(() => channel.packets.length > 1);
+  assert.deepEqual(await page.evaluate(() => channel.packets.map(p => p.type)), ['check', 'decline']);
+  await page.getByText('Progress check timed out.').waitFor();
+  assert.equal(await page.evaluate(async () => (await part.getFile()).size), 262144);
+});
+
+test('after sleep a stalled source read cannot send before its overdue timer runs', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    const picker = document.querySelector('input[type=file]');
+    const files = [new File(['private'], 'Letter.txt')];
+    Object.defineProperty(picker, 'files', { value: files });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    channel.receive({ type: 'accept', id: channel.packets[0].id });
+    const wall = Date.now;
+    Date.now = () => wall() + 60001;
+  });
+  await page.waitForFunction(() => channel.bytes || channel.packets.length > 1);
+  assert.equal(await page.evaluate(() => channel.bytes), 0);
+  assert.equal(await page.evaluate(() => channel.packets.at(-1).type), 'cancel');
+});
+
+test('after sleep a late block cannot restart a stalled receipt', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    channel.receive({ type: 'offer', id: 'af'.repeat(18), name: 'Letter.txt', size: 1 });
+  });
+  await page.getByText('Accept file').click();
+  const last = await page.evaluate(() => {
+    const wall = Date.now;
+    Date.now = () => wall() + 60001;
+    channel.receive(new ArrayBuffer(1));
+    return channel.packets.at(-1);
+  });
+  assert.equal(last.type, 'stop');
+  await page.getByText('Receipt timed out.').waitFor();
+});
+
+test('a disk write delayed by sleep cannot grant more credit after expiry', async (t) => {
+  const page = await client(t);
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      getFile: async () => new File([], 'Trip.mov', { lastModified: 100 }),
+      createWritable: async () => ({
+        write: () => new Promise((resolve) => { window.finishWrite = resolve; }),
+        abort: async () => { window.aborted = true; },
+      }),
+    });
+    channel.receive({
+      type: 'offer', id: 'ac'.repeat(18), name: 'Trip.mov', size: 2 ** 34, stream: 1,
+    });
+  });
+  await page.getByText('Save directly to disk').click();
+  await page.waitForFunction(() => channel.packets[0]?.type === 'accept');
+  await page.evaluate(() => {
+    for (let i = 0; i < 16; i++) channel.receive(new ArrayBuffer(16384));
+  });
+  await page.waitForFunction(() => !!window.finishWrite);
+  await page.evaluate(() => {
+    const wall = Date.now;
+    Date.now = () => wall() + 60001;
+    finishWrite();
+  });
+  assert.deepEqual(await page.evaluate(() => channel.packets.map((p) => p.type)), ['accept', 'stop']);
+  await page.waitForFunction(() => window.aborted);
+});
+
+test('a remote resume after sleep cannot release a pending send before its overdue timer runs', async (t) => {
+  const page = await client(t);
+  const last = await page.evaluate(() => {
+    const picker = document.querySelector('input[type=file]');
+    const source = {
+      name: 'Trip.mov',
+      size: 5 * 1024 ** 3,
+      stream: () => new ReadableStream({ start(c) { c.enqueue(new Uint8Array(16384)); } }),
+    };
+    Object.defineProperty(picker, 'files', { value: [source] });
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+    const { id } = channel.packets[0];
+    channel.receive({ type: 'accept', id, pause: 1 });
+    channel.receive({ type: 'pause-receipt', id });
+    // A clock correction must not let a queued resume extend the hold.
+    const elapsed = performance.now() + 15 * 60000 + 1;
+    Object.defineProperty(performance, 'now', { configurable: true, value: () => elapsed });
+    channel.receive({ type: 'resume-receipt', id });
+    delete performance.now;
+    return channel.packets.at(-1);
+  });
+  assert.equal(last.type, 'cancel');
+  assert.equal(last.interrupted, true);
+  await page.getByText('Send timed out.').waitFor();
+  assert.equal(await page.evaluate(() => channel.bytes), 0);
+});
+
+test('resuming an expired receipt after sleep keeps confirmed bytes for a fresh offer', async (t) => {
+  const page = await client(t);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    window.part = await root.getFileHandle('private.part', { create: true });
+    window.showOpenFilePicker = async () => [part];
+    window.showSaveFilePicker = async () => part;
+    channel.receive({
+      type: 'offer', id: 'ab'.repeat(18), name: 'Trip.mov', size: 2 ** 34,
+      stream: 1, pause: 1, recovery: 1,
+    });
+  });
+  await page.getByText('Keep progress if disconnected').click();
+  await page.getByText('Save with recovery').click();
+  await page.getByText('Pause receipt').click();
+  await page.evaluate(() => {
+    for (let n = 0; n < 17; n++) channel.receive(new Uint8Array(16384).fill(31).buffer);
+  });
+  await page.getByText('Save progress and stop').waitFor();
+  // Wall time advances during system sleep even on platforms that freeze performance.now().
+  await page.evaluate(() => {
+    const wall = Date.now;
+    Date.now = () => wall() + 15 * 60000 + 1;
+  });
+  await page.getByText('Resume receipt').click();
+  const last = await page.evaluate(() => channel.packets.at(-1));
+  assert.equal(last.type, 'stop');
+  assert.equal(last.interrupted, true);
+  await page.getByText(/Ask for the same file again/).waitFor();
+  assert.equal(await page.evaluate(async () => {
+    const saved = new Uint8Array(await (await part.getFile()).arrayBuffer());
+    return saved.length === 262144 && saved.every((v) => v === 31);
+  }), true);
+});
+
 test('a second pause cannot extend the deadline or revive an expired receipt', async (t) => {
   const page = await client(t);
   await page.clock.install();

@@ -156,6 +156,7 @@ C.Popup {
             !panel.waiting && !panel.invited && !panel.showingSetup
         property bool advanced:false
         property string page:"home"
+        property string checkOrigin:"settings"
         property string selected:""
         property string editSource:""
         property string callTarget:""
@@ -235,6 +236,7 @@ C.Popup {
             function card(title,hint,choices=[],code="") { return {title,hint,choices,code} }
             const back=["Back","Back"]
             const cancel=["Cancel","Cancel"]
+            const check=["Check","Check connection"]
             const current=who(contact)
             switch (screen) {
             case "home": {
@@ -258,7 +260,7 @@ C.Popup {
                 [["Enable","Enable and continue"],back])
             case "pair":return card("Pair a TV",
                 "Create an invitation on one TV. Enter its eight digits on the other.",
-                [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],back])
+                [["Create","Create invitation"],["Enter","Enter code"],["Trio","Meet on three TVs"],check,back])
             case "trio":return card("Meet on three TVs",
                 "Create a direct code or enter one from the other TV. Codes last five minutes. No contacts are saved.",
                 [["CreateTrio","Create group code"],["EnterTrio","Enter group code"],["RelayTrio","Try a relay"],["SaveGroup","Set up repeat calls"],back])
@@ -332,12 +334,12 @@ C.Popup {
                 const incomingHint=!available ? "Incoming calls are off in Call settings. " :
                     quiet ? "Calls from this TV are silenced. " : ""
                 if (contact?.group) return card(current+(contact.seat ? " · You’re TV "+contact.seat : ""),incomingHint+"Both other TVs must answer. Your mic and camera start off.",
-                    [["RingGroup","Ring both TVs",contact.avatar,selected],["GroupRelay","Try a relay"],["Edit","Edit name or portrait"],
+                    [["RingGroup","Ring both TVs",contact.avatar,selected],["GroupRelay","Try a relay"],check,["Edit","Edit name or portrait"],
                      [quiet ? "AllowTV" : "Silence",quiet ? "Allow group calls" : "Silence group calls",null,selected],["Forget","Forget group"],back])
                 return card(current,incomingHint+(data.relay ? "Relay permitted. " : "Direct call. ")+
                     "Your microphone and camera start off.",
                     [["Call","Call",contact?.avatar]].concat(data.relay ? [["CallDirect","Call direct only",null,selected]] : [["Fallback","Try a relay",null,selected]],[
-                     ["Edit","Edit name or portrait"],
+                     check,["Edit","Edit name or portrait"],
                      [quiet ? "AllowTV" : "Silence",quiet ? "Allow calls from this TV" : "Silence calls from this TV",null,selected],
                      ["Forget","Forget TV"],back]))
             }
@@ -348,7 +350,7 @@ C.Popup {
             case "settings":return card("Call settings",
                 "connect.crux.garden introduces saved TVs. Turning calls off keeps your saved TVs here.",
                 [["Availability",available ? "Stop incoming calls" : "Allow incoming calls"],
-                 ["Relay",data.relay ? "Turn off relay" : "Allow relay"],["Check","Check connection"],["Disable","Turn off TV connections"],back])
+                 ["Relay",data.relay ? "Turn off relay" : "Allow relay"],check,["Disable","Turn off TV connections"],back])
             case "connection": {
                 if (sending || data.serviceCheck==="checking")
                     return card("Checking connection","Contacting the TV service. No call will be placed.",[back])
@@ -497,7 +499,11 @@ C.Popup {
             else if (key==="Keep" && contact) navigate("contact")
             else if (key==="Remove" && contact) send("forget",{id:selected})
             else if (key==="Settings") navigate("settings")
-            else if (key==="Check") { navigate("connection"); send("check") }
+            else if (key==="Check") {
+                if (page!=="connection") checkOrigin=page
+                navigate("connection")
+                send("check")
+            }
             else if (key==="Availability") available ? send("availability",{value:false}) : navigate("availability")
             else if (key==="Relay") data.relay ? send("relay",{value:false}) : navigate("relay")
             else if (key==="Allow" || key==="AllowRelay") {
@@ -545,7 +551,8 @@ C.Popup {
             if (screen==="enter") { typed=""; return navigate("pair") }
             if (screen==="label" && editSource) return endEdit()
             if (screen==="forget") return navigate("contact")
-            if (["availability","relay","disable","connection"].includes(screen)) return navigate("settings")
+            if (screen==="connection") return navigate(checkOrigin==="contact" && !contact ? "home" : checkOrigin)
+            if (["availability","relay","disable"].includes(screen)) return navigate("settings")
             // Back reviews the saved TV. Redial always takes a fresh press.
             if (screen==="error" && lastTV) returnToSaved=true
             if (phase!=="idle") return send("cancel")

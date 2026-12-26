@@ -57,9 +57,11 @@ int main(int argc,char **argv) {
     if (perms & (QFile::ReadGroup|QFile::ReadOther|QFile::WriteGroup|QFile::WriteOther)) return 4;
     auto next=Plan::read(path);
     if (next.token!=plan.token || !next.sound || next.times!=plan.times) return 5;
-    if (next.claim(path,99) || next.claim(path,116)!=100 || next.times.size()!=3) return 6;
-    if (next.claim(path,202)!=201 || Plan::read(path).claim(path,202)) return 7;
-    if (!Plan::read(path).claim(path,300)) return 8;
+    if (!next.claim(path,99).isEmpty() || next.claim(path,116)!=QList<qint64>{100} ||
+        next.times.size()!=3) return 6;
+    if (next.claim(path,202)!=QList<qint64>{200,201} ||
+        !Plan::read(path).claim(path,202).isEmpty()) return 7;
+    if (Plan::read(path).claim(path,300)!=QList<qint64>{300}) return 8;
     // Simulate a crash after consuming the final deadline. The token
     // survives for cancellation but authorizes no second delivery.
     const auto crashed=Plan::read(path);
@@ -393,6 +395,44 @@ int main(int argc,char **argv) {
         deliverDue(path,plan.token,clock,send);
         if (sent!=2 || !valid || QFile::exists(path)) return 64;
     }
+    // After sleep several slots may have been claimed before a clock
+    // correction. At 115 the slot at 95 has expired, but 100 is exactly
+    // 15 seconds old. Moving 115 into the future must not silence 100.
+    struct GroupCheck { QList<qint64> samples; int expected; };
+    for (const GroupCheck &group : {
+        GroupCheck{{115,100},1},         // Correction during the save.
+        GroupCheck{{115,115,100},1},     // Correction at final verification.
+        GroupCheck{{100,115,115,100},1}, // Second claim before submission.
+        GroupCheck{{116,100},0},         // 100 also expired before correction.
+        GroupCheck{{115,99},0},          // Only the expired 95 is due.
+        GroupCheck{{115,99,115},0},      // No revival during verification.
+        GroupCheck{{100,99,115,115,100},0}, // Nor across a second claim.
+    }) {
+        for (const bool last : {false,true}) {
+            Plan batch{plan.token,!last,{95,100,115}};
+            if (!last) batch.times.append(300);
+            if (!batch.save(path)) return 100;
+            qsizetype index=0;
+            const auto corrected=[&] {
+                return group.samples.at(qMin(index++,group.samples.size()-1));
+            };
+            sent=0;
+            bool valid=true;
+            const auto submit=[&](bool sound) { ++sent; valid &= sound==batch.sound; };
+            deliverDue(path,batch.token,corrected,submit);
+            now=115;
+            deliverDue(path,batch.token,clock,submit);
+            if (!valid || sent!=group.expected || (last ? QFile::exists(path) :
+                    Plan::read(path).times!=QJsonArray{300})) {
+                qWarning("Expected %d grouped alerts after clock correction, got %d",group.expected,sent);
+                return 101;
+            }
+            now=300;
+            deliverDue(path,batch.token,clock,submit);
+            deliverDue(path,batch.token,clock,submit);
+            if (!valid || sent!=group.expected+int(!last) || QFile::exists(path)) return 102;
+        }
+    }
     // A second deadline appears due while the first is being saved or
     // verified. A clock correction puts only the second back in the
     // future. Keep the original alert only while it is still fresh.
@@ -424,17 +464,20 @@ int main(int argc,char **argv) {
         }
     }
     // A competing wake already announced the pair. The first helper
-    // cannot finish its deferred alert against the advanced marker.
-    {
-        Plan pair{plan.token,true,{100,101,300}};
+    // cannot finish its deferred alert against the advanced marker,
+    // even if it claims 102 just before a correction back to 100.
+    for (bool another : {false,true}) {
+        Plan pair{plan.token,true,another ? QJsonArray{100,101,102,300} : QJsonArray{100,101,300}};
         if (!pair.save(path)) return 90;
         int samples=0;
         sent=0;
         const auto submit=[&](bool) { ++sent; };
         const auto race=[&] {
-            if (++samples!=2) return qint64(100);
-            deliverDue(path,pair.token,[]{ return qint64(101); },submit);
-            return qint64(101);
+            if (++samples==2) {
+                deliverDue(path,pair.token,[]{ return qint64(101); },submit);
+                return another ? qint64(102) : qint64(101);
+            }
+            return another && samples==3 ? qint64(102) : qint64(100);
         };
         deliverDue(path,pair.token,race,submit);
         if (sent!=1 || Plan::read(path).times!=QJsonArray{300} || !QFile::remove(path)) return 91;
@@ -560,8 +603,9 @@ int main(int argc,char **argv) {
     if (close.wakeups!=QList<qint64>{103,200} ||
         close.deadlines!=QJsonArray{101,102,103,200}) return 21;
     plan.times=close.deadlines;
-    if (!plan.save(path) || !plan.claim(path,103) || Plan::read(path).claim(path,103) ||
-        Plan::read(path).times!=QJsonArray{200}) return 22;
+    if (!plan.save(path) || plan.claim(path,103)!=QList<qint64>{101,102,103} ||
+        !Plan::read(path).claim(path,103).isEmpty() || Plan::read(path).times!=QJsonArray{200})
+        return 22;
     // A delayed wake after sleep must not get a fresh 15-second lifetime.
     const auto imminent=prepareQuitSchedule({101},100,100);
     if (imminent.wakeups!=QList<qint64>{102}) return 23;

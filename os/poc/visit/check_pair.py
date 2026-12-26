@@ -146,7 +146,7 @@ def check_recovery(a, b):
     def recovered(tv):
         captures = tv.state['captures']
         tv.key('c')
-        tv.wait(lambda d: 'Call connected' in d['text'] and 'Unmute' in d['buttons']
+        tv.wait(lambda d: 'Call connected · Direct' in d['text'] and 'Unmute' in d['buttons']
                 and 'Start video' in d['buttons'], 'resuming muted')
         if (tv.review or tv.state['captures'] != captures or tv.state['live']
                 or tv.state['forwards'] or tv.state['peerCount'] != 1):
@@ -267,6 +267,9 @@ def run_contact(binary, assets, cleanup, mode):
         return
     for tv in tvs:
         tv.wait(lambda d: 'Call connected' in d.get('text', ''), 'verified contact connection')
+        expected_route = 'Via relay' if mode == 'fallback' else 'Direct'
+        if f'Call connected · {expected_route}' not in tv.state['text']:
+            raise RuntimeError('TV did not identify the active call route')
         if (tv.intermediate or tv.approvals or tv.review or tv.state['captures'] or tv.state['live']
                 or tv.state['forwards'] != int(mode == 'fallback')
                 or tv.state['peerCount'] != 1 + int(mode == 'fallback')

@@ -46,10 +46,9 @@ jobs:
       - name: Check direct and forwarded calls with synthetic media
         run: |
           npm ci
-          npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
-          node tools/home-runtime/node_modules/playwright/cli.js install --only-shell chromium
           cd tools/home-runtime/family-room
           npm ci --ignore-scripts
+          node node_modules/playwright/cli.js install --only-shell chromium
           bash ci-server
           LIVEKIT_SERVER="$RUNNER_TEMP/livekit-server" npm test
   source:

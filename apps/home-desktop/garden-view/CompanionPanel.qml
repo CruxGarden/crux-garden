@@ -559,7 +559,8 @@ C.Popup {
         // When Up skips a separate reading stop, bring the approval or
         // retry explanation back into view with its button.
         let top=pos
-        if (item===installCancel && !approvalTimeLabel.separate) top=approvalTimeLabel.mapToItem(body,0,0).y
+        if (item===setupCheck && setupFeedback.visible) top=setupFeedback.mapToItem(body,0,0).y
+        else if (item===installCancel && !approvalTimeLabel.separate) top=approvalTimeLabel.mapToItem(body,0,0).y
         else if (item===action && clientStatus.actionNotice && !clientStatus.separate)
             top=clientStatus.mapToItem(body,0,0).y
         if (top<view.contentY) view.contentY=top
@@ -592,11 +593,13 @@ C.Popup {
     readonly property real viewportLimit:sheetLimit-topPadding-bottomPadding
     height:Math.min(viewportLimit,body.implicitHeight)+topPadding+bottomPadding
     padding:width<450 ? 16 : 24
-    // Keep the two-line approval and Cancel together even when a wider
-    // window increases the normal padding. Reserve the space throughout
-    // review so moving Down to Install never changes the viewport.
-    topPadding:reviewingInstall ? Math.max(4,Math.min(padding,
-        Math.floor((sheetLimit-reviewGuide.cancelHeight)/2))) : padding
+    // Keep the result beside Check approval and the countdown beside
+    // Cancel. Moving Down to Install must not resize the review.
+    topPadding:{
+        if (!showingSetup && !reviewingInstall) return padding
+        const needed=reviewingInstall ? reviewGuide.cancelHeight : setupGuide.checkHeight
+        return Math.max(4,Math.min(padding,Math.floor((sheetLimit-needed)/2)))
+    }
     bottomPadding:topPadding
     modal:true; focus:true; clip:true
     onAboutToShow:if (television) {
@@ -858,6 +861,7 @@ C.Popup {
             }
             Column {
                 id:setupGuide
+                readonly property real checkHeight:setupCheck.height+(setupFeedback.visible ? setupFeedback.height+spacing : 0)
                 readonly property bool stepped:implicitHeight>view.height
                 visible:panel.showingSetup
                 enabled:visible
@@ -893,8 +897,7 @@ C.Popup {
                 }
                 GuideStep {
                     id:setupFinish; objectName:"companionSetupFinish"
-                    readonly property bool separate:height+setupGuide.spacing+setupCheck.height+
-                        (setupFeedback.visible ? setupFeedback.height+setupGuide.spacing : 0)>view.height
+                    readonly property bool separate:height+setupGuide.spacing+setupGuide.checkHeight>view.height
                     quiet:true
                     KeyNavigation.up:setupChoice
                     KeyNavigation.down:setupCheck
@@ -914,7 +917,7 @@ C.Popup {
                 Choice {
                     id:setupCheck; objectName:"companionCheckApproval"
                     Accessible.description:setupFeedback.text
-                    width:parent.width; centered:true; chosen:true; text:"Check approval"
+                    width:parent.width; centered:true; chosen:true; wrapLabel:true; text:"Check approval"
                     KeyNavigation.up:!setupGuide.stepped ? closeButton : setupFinish.separate ? setupFinish : setupChoice
                     onClicked:{
                         if (!panel.showingSetup || !panel.canSetup || !panel.host.active || !panel.opened) return
@@ -1254,7 +1257,7 @@ C.Popup {
                             onVisibleChanged:if (!visible && focus && panel.otherInstall && panel.pendingRow<0)
                                 clientStatus.focus=true
                             width:parent.width; centered:true
-                            wrapLabel:panel.pendingRow>=0
+                            wrapLabel:true
                             text:panel.pendingRow>=0 ? "View "+panel.labels[panel.otherInstall]+" installation" : "Owner setup"
                             KeyNavigation.up:action
                             KeyNavigation.left:panel.games ? options.selectedRow : closeButton

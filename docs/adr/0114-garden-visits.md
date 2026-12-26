@@ -4,6 +4,10 @@
 
 ## Decision
 
+**December 25 · Visible TV routes.** Offer the same explicit service check from pairing, a saved TV or a saved group. Keep the starting page across retries. If a contact disappears, return to the list. The check has no contact ticket and cannot request a call. In a private call show Direct for the direct-only peer. Show Via relay only once its relay-only replacement connects. The [two-TV check](../../os/poc/visit/check_pair.py) compares the displayed route with the forced path, including a direct connection when both TVs permit fallback.
+
+**December 25 · Expiry across sleep.** Check both wall and elapsed time before applying queued file actions. A delayed browser timer cannot renew a one-minute stall or a 15-minute pause. Keep the same 15-minute budget for verifying saved progress through acceptance. A late verification must leave the existing part intact. [Fresh offers](../../apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) require another choice and a new comparison. [Tests](../../tools/home-runtime/peer-files.test.cjs) cover queued reads, writes, blocks, resume requests and both ends of progress checks.
+
 **December 25 · Relay permission for a single private call.** Allow each TV to override its saved setting for the current attempt. Keep the caller’s signed offer separate from the receiving household’s decision. Bind the actions to the selected contact and incoming invitation respectively. The native launcher captures the local decision before the async response. A direct-only choice on either side rules out relay use. Start on Decline and require separate mic and camera choices. Group invitations retain their own rules. See [remote steps](../../apps/home-desktop/README.md#pair-with-the-remote) and [two-owner checks](../../tools/home-runtime/tv-installed.test.cjs).
 
 Synthetic WebEngine calls mute the test browser and its page to keep generated tones off speakers. The native key driver checks the mute. Production calls retain normal speaker output.

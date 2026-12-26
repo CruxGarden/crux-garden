@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 25 · [TV connection status](apps/home-desktop/README.md#pair-with-the-remote).** Check the service while pairing or from a saved TV. Private calls show whether media travels directly or via relay. An expired [file transfer](apps/home-desktop/README.md#continue-an-interrupted-video-or-other-large-file) now needs a fresh offer after sleep. Also improved compact owner approval and calendar alerts. Hardware and independent network checks remain.
+
 **December 25 · [One call at a time](apps/home-desktop/README.md#pair-with-the-remote).** Two saved TVs can each approve relay fallback for one call or insist on a direct call without changing defaults. Also improved interrupted backup checks, reminder retries after clock changes and return to games on smaller TVs. Physical and separate-network testing remains open.
 
 **December 25 · [TV call recovery](docs/adr/0114-garden-visits.md).** A saved ring can survive a dropped reply. The two remaining TVs in a direct call can verify a loss even when one notices much later. Both choose their devices again. Also tested competing file saves, delayed alert replies and Home from the Jellyfin panel. These are branch tests. Independent internet connections and physical remotes remain open.
@@ -1285,7 +1287,9 @@ Use [Understory](experiments/plasma-garden/README.md) for the environment, mater
 
 **Large files.** A [4 GiB plus seven byte transfer](tools/home-runtime/peer-disk.test.cjs) recovered after a forced connection loss past 2 GiB. The two local browsers reopened the visit and sent only the missing bytes. The sender offers the original again and the recipient chooses **Continue from disk**. A transfer across two real households is still pending.
 
-**Latest fixes.** For two saved TVs the remote now offers one-call relay approval on each side. The call still tries direct first. Simulated calls run silently. External backup rechecks stored parts before adding a recovery date. A startup retry after a clock change avoids repeating old reminder sounds. Guide keeps the running app visible when switching back fails.
+**Latest fixes.** Both TVs can see which route a private call actually used. A queued file action after sleep cannot extend an expired pause, stall or recovery check. A Fedora wake can still alert for a deadline that remained due when the clock moved back. The compact install screen keeps the owner's response visible alongside Check approval. The family call test job runs without downloading the unrelated API archive.
+
+**Earlier fixes.** For two saved TVs the remote now offers one-call relay approval on each side. The call still tries direct first. Simulated calls run silently. External backup rechecks stored parts before adding a recovery date. A startup retry after a clock change avoids repeating old reminder sounds. Guide keeps the running app visible when switching back fails.
 
 **Earlier fixes.** [Visit family](apps/home-desktop/README.md#meet-on-three-tvs) checks a missing ring receipt once. Back can stop that invitation even if the receipt arrives late. Direct three-TV loss checks now allow for different connection timeouts. The personal browser checks for competing edits during direct saves. A delayed reminder cannot reuse another client’s chime. Home leaves a Jellyfin setup panel without approving an installation.
 
@@ -2030,6 +2034,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 25 · [Check before calling](docs/adr/0114-garden-visits.md).** Use the remote to check the introduction service from pairing or a saved person or group. Retry and return without ringing anyone. A private call distinguishes trying a relay from actually being connected through it. Eight synthetic TV scenarios passed. The isolated multi-party trial also tested eight participants and a host outage. Bringing that automatic handoff into installed TVs and testing across households remain open.
 
 **December 25 · Private TV calls.** [Try a relay](docs/adr/0114-garden-visits.md) can request a single fallback without changing either TV’s preferences. The recipient can answer direct, agree to fallback or decline. Both households control media separately. Verified the owner exchange with isolated credentials. The introduction service must already be configured. A real cross-household trial and production availability are still open.
 

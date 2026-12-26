@@ -4,6 +4,8 @@
 
 ## Shared reminder sound
 
+**December 25 · Fedora wake after a clock change.** The [helper](../../apps/home-desktop/garden-view/LinuxCalendar.h) tracks each deadline in a pending group while claiming and checking its schedule. Discard any that become future or stale before submission. Send at most one alert for those that stayed due. A new schedule or a competing wake invalidates the pending group. The [isolated test](../../apps/home-desktop/tests/LinuxAlertsCheck.cpp) uses a temporary marker and a counting callback.
+
 **December 25 · Startup retries.** Keep the latest observed startup cutoff across failed reads and writes during one opening. If the clock goes back before retry, avoid chiming again for deadlines already covered at startup. Use the current clock for new timers. This assumes the system could have delivered the original notification. No delivery receipt is implied. See [agenda tests](../../apps/home-desktop/garden-view/agenda.test.cjs).
 
 **December 25.** When several alerts arrive together, the [owner](../../apps/home-desktop/garden-view/agenda.cjs) returns the exact deadline times it approved for that batch. The browser and Qt clients only ring if a granted deadline is still eligible when the reply arrives. A deadline another window already claimed cannot substitute for a canceled alert. Coincident deadlines share one chime. A lost reply can leave a silent alert. Do not replay the claim automatically.

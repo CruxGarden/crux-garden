@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QLockFile>
 #include <QTemporaryFile>
 #include <QUuid>
@@ -96,15 +97,16 @@ struct Plan {
         return true;
     }
 
-    // Coalesce elapsed slots and persist the claim before delivery. Return
-    // the latest original deadline, or zero if no claim was committed.
-    qint64 claim(const QString &path,qint64 now) {
-        qint64 latest=0;
+    // Store the claim before delivery. Keep the exact elapsed deadlines
+    // only in this helper, so a clock change can be checked per slot.
+    QList<qint64> claim(const QString &path,qint64 now) {
+        QList<qint64> claimed;
         while (!times.isEmpty() && times.first().toInteger()<=now) {
-            latest=times.first().toInteger();
+            claimed.append(times.first().toInteger());
             times.removeFirst();
         }
-        return latest && save(path) ? latest : 0;
+        if (!claimed.isEmpty() && !save(path)) return {};
+        return claimed;
     }
 };
 
@@ -134,7 +136,7 @@ bool registerTimer(const QString &path,const QJsonArray &deadlines,bool sound,
     // wake starts cannot revive them. A save may itself span another sleep.
     auto latest=qMax(published,now());
     while (plan.times.first().toInteger()<latest-maxAge) {
-        if (!plan.claim(path,latest-maxAge-1)) {
+        if (plan.claim(path,latest-maxAge-1).isEmpty()) {
             QFile::remove(path);
             return false;
         }
@@ -154,15 +156,20 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
     // A clock correction between wakeups must not revive reminders that
     // expired while a prior claim or notification was in flight.
     qint64 latestObserved=0;
+    QList<qint64> unsent;
     const auto observe=[&] {
         const qint64 sampled=now();
         latestObserved=qMax(latestObserved,sampled);
+        // A clock correction may move just the latest claim into the
+        // future. Keep earlier slots only while continuously due and fresh.
+        unsent.removeIf([&](qint64 at) {
+            return at>sampled || at<latestObserved-maxAge;
+        });
         return sampled;
     };
     // systemd leaves a running helper alone when the next slot elapses.
     // Drain slots crossed during a claim or submission. Never wait for a
     // future slot or retry one the bus failed to acknowledge.
-    qint64 unsent=0;
     QJsonArray expected;
     for (int i=0; i<maxSlots; ++i) {
         QLockFile lock(path+".lock");
@@ -171,19 +178,23 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         if (!lock.tryLock(registrationLockWaitMs)) return;
         auto plan=Plan::read(path);
         if (token!=plan.token || plan.times.isEmpty()) return;
+        // A competing wake already advanced the same generation. It owns
+        // the previous group, even if another slot has since come due.
+        if (!unsent.isEmpty() && expected!=plan.times) unsent.clear();
         const auto started=observe();
         // Persist expired slots even if they now appear upcoming. Leave
         // still-fresh future slots for their normal timer.
         const auto through=qMax(started,latestObserved-maxAge-1);
         if (plan.times.first().toInteger()<=through) {
-            unsent=plan.claim(path,through);
-            if (!unsent) return;
+            const auto claimed=plan.claim(path,through);
+            if (claimed.isEmpty()) return;
+            unsent.append(claimed);
             expected=plan.times;
         } else {
             // A second slot crossed during the previous claim, then moved
             // back into the future. Only this helper may finish its first
             // unsent claim, and only if no other wake advanced the plan.
-            if (!unsent || unsent>started || expected!=plan.times) return;
+            if (unsent.isEmpty()) return;
         }
         // Sleep during a file update can expire this slot or cross another.
         // Keep checking the same generation even after a silent claim.
@@ -203,8 +214,8 @@ void deliverDue(const QString &path,const QString &token,Clock now,Notify notify
         if (!plan.times.isEmpty() && plan.times.first().toInteger()<=ready) continue;
         if (plan.times.isEmpty() && !QFile::remove(path)) return;
         lock.unlock();
-        if (unsent<=current && unsent<=ready && unsent>=latestObserved-maxAge) notify(plan.sound);
-        unsent=0;
+        if (!unsent.isEmpty()) notify(plan.sound);
+        unsent.clear();
         if (plan.times.isEmpty() || plan.times.first().toInteger()>observe()) return;
     }
 }

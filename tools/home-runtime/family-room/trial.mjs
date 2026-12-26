@@ -44,6 +44,7 @@ export async function openTrial(
     browser = await chromium.launch({
       headless,
       args: [
+        '--mute-audio',
         '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding',
         '--disable-features=WebRtcHideLocalIpsWithMdns',

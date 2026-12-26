@@ -401,34 +401,48 @@ Item {
         function test_tvShortApprovalFeedback_data() {
             return [{tag:"miss",area:"games",id:"steam"},
                     {tag:"late miss",area:"films",id:"jellyfin",late:true},
-                    {tag:"automatic checks ended",area:"music",id:"jellyfin",ended:true}]
+                    {tag:"automatic checks ended",area:"music",id:"jellyfin",ended:true},
+                    {tag:"compact owner setup",area:"films",id:"jellyfin",compact:true},
+                    {tag:"compact manual retry",area:"games",id:"steam",compact:true,ended:true},
+                    {tag:"large text after final check",area:"music",id:"jellyfin",compact:true,ended:true,late:true,large:true}]
         }
         function test_tvShortApprovalFeedback(data) {
             const session=root.appHandoff,window=root.Window.window
             const w=window.width,h=window.height
+            const feedback=control("companionSetupFeedback"),size=feedback.font.pixelSize
+            const button=control("companionCheckApproval")
             function result(text) {
                 focused("companionCheckApproval")
                 fullyVisible("companionCheckApproval")
                 fullyVisible("companionSetupFeedback")
-                compare(control("companionSetupFeedback").text,text)
-                compare(control("companionCheckApproval").Accessible.description,text)
+                compare(feedback.text,text)
+                compare(button.Accessible.description,text)
+                verify(!button.contentItem.truncated,button.text)
             }
             try {
-                window.width=260
-                window.height=data.ended ? 160 : 182
+                window.width=data.compact ? 202 : 260
+                window.height=data.compact ? 140 : data.ended ? 160 : 182
+                tryCompare(panel.parent,"width",window.width)
+                tryCompare(panel.parent,"height",window.height)
+                if (data.large) feedback.font.pixelSize=18
                 tv(data.area)
                 if (panel.games) { panel.choose(3); keyClick(Qt.Key_Right) }
                 session.status="missing"
                 keyClick(Qt.Key_Down)
+                focused("companionSetup")
+                fullyVisible("companionSetup")
+                const setup=control("companionSetup")
+                verify(!setup.contentItem.truncated,setup.text)
                 keyClick(Qt.Key_Select)
                 focused("companionSetupIntro")
-                const button=control("companionCheckApproval")
-                for (let i=0;i<12 && !button.activeFocus;i++) keyClick(Qt.Key_Down)
+                for (let i=0;i<24 && !button.activeFocus;i++) keyClick(Qt.Key_Down)
                 focused("companionCheckApproval")
                 tryCompare(session,"waiting",true,500)
                 session.replyToSetup()
                 if (data.ended) {
                     panel.setupChecks=panel.setupCheckLimit
+                    result("Automatic checks ended.")
+                    switchWindows()
                     result("Automatic checks ended.")
                 }
                 session.held=data.id
@@ -446,7 +460,7 @@ Item {
                 verify(panel.approved && !panel.reviewingInstall)
                 compare(session.installs,0)
                 compare(session.launches,0)
-            } finally { window.width=w; window.height=h }
+            } finally { feedback.font.pixelSize=size; window.width=w; window.height=h }
         }
         function test_tvSetupReplyCovered_data() {
             return [{tag:"missing",target:"companionCheckApproval"},

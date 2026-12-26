@@ -8,16 +8,15 @@ Use Node 22.23.4 for this trial. A transitive client dependency requires 22.22 o
 
 ```sh
 npm ci
-npm ci --prefix tools/home-runtime --ignore-scripts --no-bin-links
-node tools/home-runtime/node_modules/playwright/cli.js install chromium
 cd tools/home-runtime/family-room
 npm ci --ignore-scripts
+node node_modules/playwright/cli.js install chromium
 export LIVEKIT_SERVER="$(command -v livekit-server)"
 npm test
 npm start -- 4
 ```
 
-The full Chromium download is for the visible trial. CI needs only the headless shell. Use an absolute path for LIVEKIT_SERVER. Run the demo on a Mac or Linux desktop with a display.
+The trial pins its own browser driver and certificate tools. It requires no Home API package. Browser output stays muted even in the visible trial. The full Chromium download is for the visible trial. CI needs only the headless shell. Use an absolute path for LIVEKIT_SERVER. Run the demo on a Mac or Linux desktop with a display.
 
 1. Open the Rowan and Birch windows. Turn **Test mic** on in Rowan only. Choose **Join with video** in each. Birch starts muted. Each starts on **Decline**. Arrows follow the visible rows and stop at the edges. Enter or Select activates a button once per press. Back or Escape leaves. If a selected guest leaves, focus returns to **Manage people**.
 2. Choose **Audio only** in Willow. Join Fern with video. In Auto the two-person direct path gives way to an eligible forwarding Garden. Colored lights are synthetic live video. Test audio goes through the actual media stack with local speaker output muted.

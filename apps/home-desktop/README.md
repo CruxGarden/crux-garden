@@ -70,7 +70,9 @@ This two-TV preview needs the [operator service](../../os/poc/visit/README.md#tv
 
 To keep allowing a relay when direct calls fail, each home can choose **Call settings → Allow relay**. For a private call that must stay direct, choose **Call direct only** or **Answer direct**. Either household can require a direct connection.
 
-**Before pairing or troubleshooting a call**, open **Visit family → Call settings → Check connection** after enabling TV connections. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
+**To check before calling**, choose **Check connection** on **Pair a TV**, a saved TV, a saved group or **Call settings**. Press Back to return to the same screen. You must enable TV connections first. The TV contacts the introduction service once. It checks the network restriction and clock, and reports whether the service has a relay configured. It sends no saved TV details, starts no call and grants no relay access. Only a call with another home can test the route between you.
+
+On a private call, both TVs show **Direct** when the TVs connect to each other. If a direct connection fails and both sides allowed a relay, the TVs show when they try it. **Via relay** means the media is going through the relay.
 
 If a call interrupts typing a name or invitation code, declining or missing it returns to the draft. A missed call leaves a single notice in **Visit family** for up to 15 minutes. It contains no name or callback link. Open a saved TV yourself to call back.
 
@@ -321,6 +323,8 @@ Use the updated Home on both computers. Choose **Send file** for a file on this 
 - Keep both visits open until delivery finishes. If you see **Delivery unconfirmed**, check with the recipient before offering the file again. The default choices restart at the beginning. For a completed temporary download, save it before leaving. A delivery receipt confirms the transfer. It does not mean the other person saved it to their Library.
 
 ### Continue an interrupted video or other large file
+
+If either computer sleeps, a transfer can time out after a minute without progress. A deliberate pause or a check of the saved part has a 15-minute limit. After a timeout, keep the unfinished file and ask for a fresh offer. Use **Continue from disk** if you saved with recovery.
 
 Closing the file chooser for **Save with recovery** or **Continue from disk** leaves the offer open while the sender is still offering it. Choose a file again or select **Decline file**.
 

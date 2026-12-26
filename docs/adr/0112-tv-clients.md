@@ -4,6 +4,8 @@
 
 ## Decision
 
+**December 25 · Owner approval on a small TV.** The [companion panel](../../apps/home-desktop/garden-view/CompanionPanel.qml) reserves space for the result alongside Check approval, even after automatic checks stop. Compact windows can show it again after another dialog. Manual retry only checks the owner's decision.
+
 **December 25 · Compact screens.** Keep the name and focus of the running app when a Guide shortcut fails after another dialog. Wrap Resume on narrow screens. See the [remote tests](../../apps/home-desktop/tests/tst_heroic.qml).
 
 **December 25 · [Return from a media shelf](../../apps/home-desktop/garden-view/CompanionPanel.qml).** The Jellyfin panel in Films and Music offers the same Home action as Games. Back returns to the shelf. Home also closes the shelf, clears pending approval and preserves a previously approved installation or running session. Handle remote shortcuts only while this panel has focus. The external player still owns its own input.

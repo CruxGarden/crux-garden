@@ -44,6 +44,7 @@ function valid(name: unknown, size: number): name is string {
 type Offer = { id: string; name: string; size: number };
 const pauseTimeout = 15 * 60_000;
 type Pause = { local: boolean; remote: boolean };
+type Deadline = { wall: number; elapsed: number; checking: boolean };
 function held(pause?: Pause) {
   return !!(pause?.local || pause?.remote);
 }
@@ -58,6 +59,7 @@ const unconfirmedDelivery =
 const destinationChanged =
   'Save stopped. The file changed on disk or is no longer available. Check it before trying again.';
 type Incoming = Offer & {
+  deadline?: Deadline;
   recovery?: boolean;
   initial?: number;
   verification?: (value: string) => void;
@@ -79,6 +81,7 @@ type Download = {
   discard?: () => void;
 };
 type Outgoing = {
+  deadline?: Deadline;
   pause?: Pause;
   pending?: ArrayBuffer;
   id: string;
@@ -431,7 +434,9 @@ export function PeerFiles({
         }
       }
       void result.then(settled, () =>
-        settled('Couldn’t confirm the save. Check the file on disk before trying again.'),
+        settled(
+          'Couldn’t confirm the save. Check the file on disk before trying again.',
+        ),
       );
     }
     function interruptReceipt() {
@@ -440,12 +445,18 @@ export function PeerFiles({
       // Once close() starts, the browser may already have committed the
       // entire file. Finish verifying it locally without replying to a
       // disconnected peer or showing a private filename after the visit.
-      if (item.finishing && item.finishing !== 'draining' && !item.sink?.temporary) {
+      if (
+        item.finishing &&
+        item.finishing !== 'draining' &&
+        !item.sink?.temporary
+      ) {
         incoming = undefined;
         pendingSave(
           'Finishing save… Keep this window open.',
           item.finishing.then((file) =>
-            file ? 'Saved to disk. The sender may not know.' : destinationChanged,
+            file
+              ? 'Saved to disk. The sender may not know.'
+              : destinationChanged,
           ),
         );
         return;
@@ -542,6 +553,44 @@ export function PeerFiles({
       endReceipt(text);
       control(item.chunks ? 'stop' : 'decline', item.id);
     }
+    function timeoutTransfer(item: Incoming | Outgoing) {
+      if (item.deadline?.checking) {
+        const reason = 'Progress check timed out.';
+        return 'file' in item
+          ? cancelSend(item, reason)
+          : cancelReceipt(item, reason);
+      }
+      if ('file' in item) return cancelSend(item, 'Send timed out.', true);
+      if (incoming !== item) return;
+      if (!item.recovery) return cancelReceipt(item, 'Receipt timed out.');
+      interruptReceipt();
+      control('stop', item.id, { interrupted: true });
+    }
+    // On wake, queued controls or data may run before an overdue timer.
+    // Wall time covers sleep and elapsed time covers a clock set back.
+    function expireTransfer(item: Incoming | Outgoing) {
+      const limit = item.deadline;
+      if (
+        !limit ||
+        (Date.now() < limit.wall && performance.now() < limit.elapsed)
+      )
+        return false;
+      timeoutTransfer(item);
+      return true;
+    }
+    function armTransfer(item: Incoming | Outgoing, checking = false) {
+      const delay = checking || held(item.pause) ? pauseTimeout : 60_000;
+      item.deadline = {
+        checking,
+        wall: Date.now() + delay,
+        elapsed: performance.now() + delay,
+      };
+      const sendingFile = 'file' in item;
+      clearTimeout(sendingFile ? sendTimer : receiveTimer);
+      const timer = window.setTimeout(() => timeoutTransfer(item), delay);
+      if (sendingFile) sendTimer = timer;
+      else receiveTimer = timer;
+    }
     // Both peers must resume their own hold. A pause is scoped to this
     // direction of this live channel. It never grants a new transfer.
     function changePause(
@@ -568,6 +617,7 @@ export function PeerFiles({
         (local && value && item.size - item.credited <= windowBytes)
       )
         return;
+      if (expireTransfer(item)) return;
       pause[key] = value;
       if (local)
         control(
@@ -576,24 +626,15 @@ export function PeerFiles({
         );
       // Start a single bounded pause interval. Duplicate or crossed
       // requests must not extend the lifetime of a partial download.
+      if (item !== (sendingFile ? outgoing : incoming)) return;
+      if (!wasHeld || !held(pause)) armTransfer(item);
       if (sendingFile) {
-        if (item !== outgoing) return;
-        if (!wasHeld || !held(pause)) armSend(item);
         sending(item);
         if (!held(pause)) void pump();
       } else {
-        if (item !== incoming) return;
-        if (!wasHeld || !held(pause)) armReceipt(item);
         if (!held(pause)) credit(item);
         if (item === incoming) showReceipt(item);
       }
-    }
-    function armSend(item: Outgoing) {
-      clearTimeout(sendTimer);
-      sendTimer = window.setTimeout(
-        () => cancelSend(item, 'Send timed out.', true),
-        held(item.pause) ? pauseTimeout : 60_000,
-      );
     }
     function sending(item: Outgoing, text?: string) {
       const { pause } = item;
@@ -689,7 +730,13 @@ export function PeerFiles({
 
     async function pump() {
       const item = outgoing;
-      if (!item || item.phase !== 'sending' || item.reading || held(item.pause))
+      if (
+        !item ||
+        item.phase !== 'sending' ||
+        item.reading ||
+        held(item.pause) ||
+        expireTransfer(item)
+      )
         return;
       item.reading = true;
       const { file } = item;
@@ -703,7 +750,7 @@ export function PeerFiles({
             return;
           const end = Math.min(file.size, item.offset + chunk);
           const bytes = item.pending ?? (await item.blocks.next()).value;
-          if (item !== outgoing) return;
+          if (item !== outgoing || expireTransfer(item)) return;
           if (!bytes || bytes.byteLength !== end - item.offset) throw Error();
           // A pause may have arrived during the asynchronous read.
           if (held(item.pause)) {
@@ -714,12 +761,12 @@ export function PeerFiles({
           channel.send(bytes);
           item.offset = end;
           if (end % highWater === 0 || end === file.size) sending(item);
-          armSend(item);
+          armTransfer(item);
         }
         // Check EOF too. A failed final local verification must never
         // become a completed download even for an exact block multiple.
         if (!(await item.blocks.next()).done) throw Error();
-        if (item !== outgoing) return;
+        if (item !== outgoing || expireTransfer(item)) return;
         item.phase = 'sent';
         sending(item, 'Confirming delivery · ' + file.name);
         control('finish', item.id);
@@ -730,18 +777,6 @@ export function PeerFiles({
       }
     }
 
-    function armReceipt(item: Incoming) {
-      clearTimeout(receiveTimer);
-      receiveTimer = window.setTimeout(
-        () => {
-          if (incoming !== item) return;
-          if (!item.recovery) return cancelReceipt(item, 'Receipt timed out.');
-          interruptReceipt();
-          control('stop', item.id);
-        },
-        held(item.pause) ? pauseTimeout : 60_000,
-      );
-    }
     function showReceipt(item: Incoming) {
       const { pause } = item;
       const local = !!pause?.local;
@@ -791,17 +826,15 @@ export function PeerFiles({
     async function checkSaved(item: Outgoing, count: number) {
       item.phase = 'checking';
       sending(item, 'Checking saved progress…');
-      sendTimer = window.setTimeout(
-        () => cancelSend(item, 'Progress check timed out.'),
-        pauseTimeout,
-      );
+      // Keep the same deadline until the other side accepts this prefix.
+      armTransfer(item, true);
       try {
         const digest = await prefixDigest(
           item.blocks,
           count,
           item.controller.signal,
         );
-        if (item !== outgoing) return;
+        if (item !== outgoing || expireTransfer(item)) return;
         item.offset = item.acknowledged = count;
         item.phase = 'checked';
         control('prefix', item.id, { written: count, digest });
@@ -871,10 +904,7 @@ export function PeerFiles({
                 text: 'Checking saved progress…',
                 cancel: () => cancelReceipt(offer),
               });
-              receiveTimer = window.setTimeout(
-                () => cancelReceipt(offer, 'Progress check timed out.'),
-                pauseTimeout,
-              );
+              armTransfer(offer, true);
               const proof = new Promise<string>((resolve, reject) => {
                 signal.addEventListener('abort', () => reject(Error()), {
                   once: true,
@@ -887,7 +917,7 @@ export function PeerFiles({
               );
               control('check', offer.id, { written: snapshot.size });
               const [expected, actual] = await Promise.all([proof, local]);
-              if (incoming !== offer) return;
+              if (incoming !== offer || expireTransfer(offer)) return;
               if (actual !== expected)
                 return cancelReceipt(
                   offer,
@@ -928,7 +958,7 @@ export function PeerFiles({
         }
       }
       offer.chunks = [];
-      armReceipt(offer);
+      armTransfer(offer);
       showReceipt(offer);
       control('accept', offer.id, {
         written: offer.initial,
@@ -942,9 +972,9 @@ export function PeerFiles({
       item.chunks = [];
       item.writing = item
         .writing!.then(async () => {
-          if (incoming !== item) return;
+          if (incoming !== item || expireTransfer(item)) return;
           await sink.writer.write(bytes);
-          if (incoming !== item) return;
+          if (incoming !== item || expireTransfer(item)) return;
           const firstProgress =
             item.recovery && item.written === (item.initial ?? 0);
           item.written += bytes.size;
@@ -998,16 +1028,19 @@ export function PeerFiles({
           );
         flush(item);
         await item.writing;
-        if (incoming !== item) return;
+        if (incoming !== item || expireTransfer(item)) return;
         if (item.written !== item.size) throw Error();
         if (sink.unchanged) {
           const current = await sink.unchanged();
           if (incoming !== item) return;
           if (!current) return cancelReceipt(item, destinationChanged);
+          if (expireTransfer(item)) return;
         }
         clearTimeout(receiveTimer);
         showIn({ text: 'Finishing save…', keepLocal: !sink.temporary });
-        item.finishing = sink.writer.close().then(() => savedFile(sink, item.size));
+        item.finishing = sink.writer
+          .close()
+          .then(() => savedFile(sink, item.size));
         const stored = await item.finishing;
         if (incoming !== item) return;
         if (!sink.temporary) {
@@ -1030,7 +1063,7 @@ export function PeerFiles({
       if (!live) return;
       const item = incoming;
       if (data instanceof ArrayBuffer) {
-        if (!item?.chunks || item.finishing) return;
+        if (!item?.chunks || item.finishing || expireTransfer(item)) return;
         if (
           item.sink &&
           (item.pause?.remote ||
@@ -1047,7 +1080,7 @@ export function PeerFiles({
         item.chunks.push(data);
         item.offset += data.byteLength;
         if (item.offset % highWater === 0) flush(item);
-        if (!held(item.pause)) armReceipt(item);
+        if (!held(item.pause)) armTransfer(item);
         if (item.offset % highWater === 0) showReceipt(item);
         return;
       }
@@ -1115,7 +1148,7 @@ export function PeerFiles({
         if (packet.interrupted === true && item.recovery) interruptReceipt();
         else endReceipt('Sender cancelled.');
       } else if (type === 'finish' && item?.id === id && item.chunks) {
-        if (!item.finishing) void finish(item);
+        if (!item.finishing && !expireTransfer(item)) void finish(item);
       } else if (outgoing?.id === id) {
         const send = outgoing;
         if (
@@ -1146,11 +1179,12 @@ export function PeerFiles({
           ((send.phase === 'waiting' && packet.written === undefined) ||
             (send.phase === 'checked' && packet.written === send.offset))
         ) {
+          if (expireTransfer(send)) return;
           send.phase = 'sending';
           if (send.file.size > memoryThreshold && packet.pause === 1)
             send.pause = { local: false, remote: false };
           sending(send, 'Sending · ' + send.file.name);
-          armSend(send);
+          armTransfer(send);
           void pump();
         } else if (
           type === 'decline' &&
@@ -1203,7 +1237,10 @@ export function PeerFiles({
   }, [channel, token, ended]);
 
   // Unmount even an open native chooser before switching to another peer.
-  if (channel !== owner || (ended && !download && !checkpoint && !out?.unconfirmed))
+  if (
+    channel !== owner ||
+    (ended && !download && !checkpoint && !out?.unconfirmed)
+  )
     return null;
   return (
     <div className="peer-files">

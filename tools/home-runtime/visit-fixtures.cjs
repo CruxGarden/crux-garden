@@ -1,11 +1,12 @@
-const { chromium } = require('playwright');
 const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 
 // Always isolate camera and microphone grants from physical devices.
 async function visitBrowser(t, split, which) {
+  const { chromium } = require('playwright');
   const args = [
+    '--mute-audio',
     '--use-fake-device-for-media-stream',
     '--use-fake-ui-for-media-stream',
   ];

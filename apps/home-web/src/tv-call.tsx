@@ -70,6 +70,7 @@ type Screen =
         | 'ringing'
         | 'invited'
         | 'connecting'
+        | 'relaying'
         | 'interrupted'
         | 'connected';
     }
@@ -183,6 +184,7 @@ function connect(
     window.clearTimeout(contactDeadline);
     fallback = undefined;
     tryingRelay = true;
+    show({ state: 'relaying' });
     peer.close();
     receipt = undefined;
     const next = await exchange({ action: 'contact-relay' }, signal);
@@ -225,7 +227,7 @@ function connect(
             ? 'Couldn’t connect directly or through the relay. Check both TVs are online, then return Home to call again.'
             : directVerified
               ? meeting.host
-                ? 'Couldn’t connect directly. No relay was used. Return Home and choose Try a relay on the saved TV, or Check connection in Call settings.'
+                ? 'Couldn’t connect directly. No relay was used. Check connection in Call settings. Both TVs must allow a relay to use one.'
                 : 'Couldn’t connect directly. No relay was used. If the caller tries a relay, you can allow it just for that call.'
               : 'Couldn’t connect to the saved TV. Check both TVs are online, then return Home to call again.',
       });
@@ -365,6 +367,11 @@ function connect(
   void start().catch(fail);
   return {
     contact: !!meeting?.contact,
+    // The initial peer is direct-only. The replacement is relay-only.
+    // Permission to fall back alone never identifies the active route.
+    get viaRelay() {
+      return tryingRelay;
+    },
     get peer() {
       return peer;
     },
@@ -541,7 +548,13 @@ function reviewGroupAgain() {
 
 // The remote already accepted in Home. Each screen joins with its own mic
 // and camera off. Remote status can only change which tracks we play.
-function ContactCall({ peer }: { peer: GardenPeer }) {
+function ContactCall({
+  peer,
+  viaRelay,
+}: {
+  peer: GardenPeer;
+  viaRelay: boolean;
+}) {
   const local = useRef<{ audio?: MediaStreamTrack; video?: MediaStreamTrack }>(
     {},
   );
@@ -644,7 +657,7 @@ function ContactCall({ peer }: { peer: GardenPeer }) {
   }
   return (
     <div className="tv-group">
-      <h2>Call connected</h2>
+      <h2>Call connected · {viaRelay ? 'Via relay' : 'Direct'}</h2>
       {remote !== '00' && (
         <figure>
           <Playback stream={stream} />
@@ -1034,7 +1047,16 @@ function TVCall() {
           </>
         )}
         {view.state === 'connecting' && (
-          <p role="status">Connecting the two TVs…</p>
+          <p role="status">
+            {session.current?.contact
+              ? 'Trying a direct connection…'
+              : 'Connecting the two TVs…'}
+          </p>
+        )}
+        {view.state === 'relaying' && (
+          <p role="status">
+            Direct connection unavailable. Trying the approved relay…
+          </p>
         )}
         {(view.state === 'compare' || view.state === 'waiting') && (
           <>
@@ -1063,7 +1085,7 @@ function TVCall() {
           </p>
         )}
         {view.state === 'connected' && peer && session.current?.contact && (
-          <ContactCall peer={peer} />
+          <ContactCall peer={peer} viaRelay={session.current.viaRelay} />
         )}
         {view.state === 'connected' && peer && !session.current?.contact && (
           <>
