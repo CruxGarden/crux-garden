@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
+
 **December 26 · [Direct first from the remote](#peer-to-peer-garden-connections).** The two-home trial now starts on Direct visit and keeps assisted setup separate. Local checks passed. Two installed TVs on separate residential networks remain unverified.
 
 **December 26 · [Saved direct TV calls](#peer-to-peer-garden-connections).** A return video call after both Qt helpers restarted passed on loopback without a meeting service. Direct visits remember one TV and require someone to open the waiting screen. Two isolated networks, installed builds and two homes are separate checks.

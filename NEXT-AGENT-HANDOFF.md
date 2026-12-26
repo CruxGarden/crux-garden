@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Routed TV trial](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211).** Two simulated TVs on separate isolated networks received audio and video in both directions with the introduction service, DNS, STUN and TURN absent. Blocking the route started neither capture nor fallback. This proves a first direct visit on reachable routes. The saved direct callback across those networks and a real two-home call are still open.
+
 **December 26 · [TV remote shortcuts](#home).** Direct visit now has initial focus. A complete invitation focuses Connect or Delete and waits for OK. Muted loopback passed the blocked and saved return paths. Check the Linux router and x86 installation jobs for 1696c3b separately from the latest TV client. No household test or cloud activation.
 
 **December 26 · [Direct return call](#home).** Two isolated Qt menus and helpers saved a contact, restarted and completed a return video call without an operator, DNS lookup, STUN or TURN. This used loopback, muted synthetic devices and a disabled-service owner fixture. Both people still have to enter Direct visit. Check the new Linux router and installed-home jobs next. No real household trial, public release or AWS activation.
@@ -2212,6 +2214,8 @@ The December 12 squash includes the native prototype, the WebGL reference, share
 On macOS with Node 22.19.0 and Qt 6.9.3, the scoped workspace passed a fresh npm install, `npm run verify`, the native release build and `ctest --test-dir build --output-on-failure`. The Gyro sources match `eb65099`. Linux and hardware performance were outside this merge check.
 
 ## Home
+
+**December 26 · Two isolated networks.** The [x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211/job/160806600655) and [ARM64](https://github.com/CruxGarden/crux-garden/actions/runs/52002780211/job/160806600688) TV jobs passed at 5a91060. Their direct trial predates saving contacts. Their separate callback trials used a test operator. An [intervening build](https://github.com/CruxGarden/crux-garden/actions/runs/52005914130/job/160796735609) timed out checking the three-TV pause screen, before TV jobs ran. Watch the saved-contact and [remote shortcut](https://github.com/CruxGarden/crux-garden/actions/runs/52009891084) jobs for recurrence.
 
 **December 26 · [Direct visit by remote](apps/home-desktop/README.md#direct-visit-between-homes).** The [Qt test](os/poc/visit/check_pair.py) enters from Welcome without opening assistance, checks the initial choice, corrects a bad final digit and requires another OK before dialing. The [browser test](tools/home-runtime/peer-tv-call.test.cjs) covers assisted instructions with no network requests. Offscreen Qt Release with synthetic devices and muted playback passed blocked direct, mutual save, restart, direct callback with audio packets and decoded video, wrong peer, forget and same-network calls. The separate packaged assisted test passed refusal, one-call relay consent and direct callback. Also passed root verification, Parity home-visits desktop UI, 44 desktop tests, 5 routed driver tests, check-exchange and 11 TV browser tests. The Linux router needs CI. Follow [desktop](https://github.com/CruxGarden/crux-garden/actions/runs/52007566006) and [offline installation](https://github.com/CruxGarden/crux-garden/actions/runs/52007566070) for the preceding saved-contact build. Its install check stops at the call menu and exits service consent. Do not infer a full installed call from that check.
 
