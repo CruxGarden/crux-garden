@@ -792,9 +792,22 @@ C.Popup {
     }
     Connections {
         target:panel.link
-        function onTvCallFinished(ok) {
+        function onTvCallFinished(ok, failure) {
             if (!panel.visible || !panel.choosing) return
-            panel.warning=ok ? "" : "Home couldn’t start or keep the call open. Try again."
+            // Fixed messages for the installed helper's startup stages.
+            const reason = {
+                20: "Home couldn’t create temporary storage for this call.",
+                21: "The call screen files are missing or unreadable.",
+                22: "Secure connections are unavailable on this TV.",
+                23: "Home couldn’t start the local call service.",
+                24: "Home couldn’t create the call window.",
+                25: "The call window didn’t get focus. Try again.",
+                26: "The call display stopped unexpectedly.",
+                27: "Home couldn’t load the local call screen.",
+                28: "The call app stopped unexpectedly.",
+                29: "Home couldn’t open the installed call app."
+            }
+            panel.warning=ok ? "" : reason[failure] || "Home couldn’t start or keep the call open. Try again."
             if (garden.primary && garden.screen==="local") garden.localNotice=panel.warning
             panel.reset()
             panel.showMissed()

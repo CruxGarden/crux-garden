@@ -17,7 +17,7 @@ Window {
     Timer {
         running: !window.seenFocus
         interval: 10000
-        onTriggered: Qt.exit(2)
+        onTriggered: Qt.exit(25)
     }
 
     WebEngineProfile {
@@ -49,10 +49,10 @@ Window {
             // opening a new review. No route, invitation or permission carries over.
             Qt.exit(window.active && !review.visible && page.url.toString() === visitOrigin + "/" ? 42 : 2)
         }
-        onRenderProcessTerminated: Qt.exit(2)
+        onRenderProcessTerminated: Qt.exit(26)
         onLoadingChanged: request => {
             if (request.status === WebEngineLoadingInfo.LoadFailedStatus)
-                Qt.exit(2)
+                Qt.exit(27)
         }
         onContextMenuRequested: request => request.accepted = true
         // The user already chose this relay and started this visit.

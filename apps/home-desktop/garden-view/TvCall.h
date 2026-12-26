@@ -133,7 +133,9 @@ class Window final : public QObject {
     Launch launch;
     QProcess *task=nullptr;
     bool stopped=false;
+    int failure=0;
 public:
+    int startupFailure() const { return failure; }
     Window(std::function<bool()> permit,std::function<void(bool)> done,Launch start=launchHelper)
         : permitted(std::move(permit)),finished(std::move(done)),launch(std::move(start)) {}
     ~Window() override {
@@ -151,6 +153,7 @@ public:
     bool open(const QStringList &args) {
         if (task) return false;
         stopped=false;
+        failure=0;
         auto *child=new QProcess(this);
         task=child;
         TvSession::watch(child,this,[this,child,args](bool ok) {
@@ -161,6 +164,13 @@ public:
                 args.size()==2 && args[0]=="--trio" && host.match(args[1]).hasMatch() && permitted()) {
                 open(args);
                 return;
+            }
+            // Only fixed failure categories cross into Home. Never collect
+            // the visitor's output, which may include private call details.
+            if (!ok && !stopped) {
+                if (child->error()==QProcess::FailedToStart) failure=29;
+                else if (child->exitStatus()==QProcess::CrashExit) failure=28;
+                else if (child->exitCode()>=20 && child->exitCode()<=27) failure=child->exitCode();
             }
             finished(ok);
         });

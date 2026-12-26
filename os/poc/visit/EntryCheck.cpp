@@ -1,5 +1,7 @@
 // Command-line policy with a fake meeting and no graphics, devices or network.
 #include <QJsonObject>
+#include <QTemporaryDir>
+#include <QFile>
 #include <functional>
 #include "TvEntry.h"
 
@@ -47,6 +49,12 @@ static TvEntry parse(QList<QByteArray> args) {
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    QTemporaryDir graphics;
+    if (!graphics.isValid()) return 90;
+    const QDir dri(graphics.path());
+    QFile display(dri.filePath("card0")), renderer(dri.filePath("renderD128"));
+    if (!display.open(QIODevice::ReadWrite) || !TvEntry::needsSoftware(dri) ||
+        !renderer.open(QIODevice::ReadWrite) || TvEntry::needsSoftware(dri)) return 91;
     Meeting meeting;
     const auto temporary = parse({"tv","--invited-trio"});
     if (temporary.mode != TvEntry::InvitedTrio || !temporary.trio || temporary.contact() ||

@@ -2,6 +2,8 @@
 
 ## TL;DR
 
+**December 26 · [Direct callback passed in simulation](https://github.com/CruxGarden/crux-garden/actions/runs/52016748538/job/160847173871).** Two remote-driven TVs on separate isolated networks saved each other, restarted the call helpers and made a direct return call with two-way audio and video. No operator, DNS, STUN or TURN. Blocking the route started neither assistance nor capture. The [installed x86-64 test](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573/job/160844864528) reached Welcome and Call directly, then the call window failed to open. Retest the installed window before a household trial.
+
 **December 26 · [First direct call](apps/home-web/src/tv-call.tsx).** Fixed a race where the joining TV could offer to confirm the numbers before its own native helper acknowledged the reply. The delayed response test passed with a simulated exchange and native loopback TLS. [1696c3b installed and booted twice on x86-64](https://github.com/CruxGarden/crux-garden/actions/runs/52007566070/job/160828702093). That VM stopped at the launcher and consent screens. Track the [installed keypad](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) and [routed callback](https://github.com/CruxGarden/crux-garden/actions/runs/52016748538) separately.
 
 **December 26 · [TV callback checks](.github/workflows/home-desktop.yml).** An outdated simulated remote stopped at the camera prompt and prevented the separate network test from running. The updated driver passed locally. Both tests remain mandatory and the network test can now run even if the other test fails. Check CI for a saved return call across isolated networks and the [installed keypad run](https://github.com/CruxGarden/crux-garden/actions/runs/52013038573) separately.
@@ -2156,6 +2158,8 @@ Inventory from the separate Crux Garden app and API working trees on December 19
 Test first use, account mismatch, denial, quota exhaustion, profile changes, sign-out and revocation with fake providers. Verify that unselected files, other users’ activity and local-only requests never reach the provider. Confirm eligible live access with Daniel before offering it.
 
 ## Peer-to-peer Garden connections
+
+**December 26 · [Installed call window](os/poc/visit/main.cpp).** The 131a929 VM showed Home’s generic failure when entering the call screen. The underlying failure is unknown. Use the tested software rendering path on displays with no usable render node. Keep the sandbox and hardware rendering on capable TVs. [Home](apps/home-desktop/garden-view/VisitLink.qml) now distinguishes window focus, rendering, load and other startup failures from fixed process results without reading private helper logs. The [offline boot check](os/release/test-installed-home) also rejects the launcher's own “host a visit” text. Check the next x86-64 test-install run for the actual chooser, direct keypad, rejected prefix, Back and second boot. This VM has no network adapter or devices for a media call.
 
 **December 26 · [Direct invitation confirmation](tools/home-runtime/peer-tv-call.test.cjs).** Delay the joining TV’s final local response until WebRTC is connected. Require the digits and confirmation action to remain hidden there until the response succeeds. This adds no remote steps.
 

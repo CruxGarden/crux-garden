@@ -296,7 +296,7 @@ private:
         if (!attempt.isEmpty() && postGardens)
             postGardens({{"action","finished"},{"attempt",attempt},{"ok",ok}});
         emit changed();
-        emit tvCallFinished(ok);
+        emit tvCallFinished(ok,call.startupFailure());
     },[this](QProcess &child,const QStringList &args) {
         if (!activeAttempt.isEmpty()) TvCall::launchContact(contactProgram,child,contactHost,contactInput,temporaryGroup);
         else launchHelper(child,args);
@@ -629,7 +629,7 @@ public:
 signals:
     void gardensChanged();
     void ringChanged();
-    void tvCallFinished(bool ok);
+    void tvCallFinished(bool ok,int failure);
     void changed();
 private:
     enum Controls { Pending, Waiting, WaitingGroup, Audio, Video, Group };

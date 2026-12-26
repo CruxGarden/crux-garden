@@ -147,8 +147,14 @@ int main(int argc, char **argv) {
 #endif
     QTemporaryDir scratch;
     if (!scratch.isValid() || !isolate(QFile::encodeName(scratch.path())))
-        return 2;
+        return 20;
 
+#ifdef VISIT_DEVICE
+    // Use the same Qt Quick backend as the headless Wayland call checks
+    // when the system only has a software display. Keep Chromium sandboxed.
+    if (TvEntry::needsSoftware(QDir("/dev/dri")))
+        qputenv("QT_QUICK_BACKEND", "software");
+#endif
     QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
 #ifdef VISIT_DEVICE
@@ -168,7 +174,7 @@ int main(int argc, char **argv) {
         if (!info.isFile() || info.isSymLink() || info.size() <= 0 || info.size() > 8 * 1024 * 1024 ||
             !file.open(QIODevice::ReadOnly)) {
             qCritical("Missing or invalid asset: %s", it.key().constData());
-            return 2;
+            return 21;
         }
         replies["/" + it.key()] =
             "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n"
@@ -183,7 +189,7 @@ int main(int argc, char **argv) {
     replies["/"] = replies["/visit.html"];
 #if defined(VISIT_DEVICE) || defined(TV_EXCHANGE_LOOPBACK_TEST)
     if (!QSslSocket::setActiveBackend("openssl") && QSslSocket::activeBackend() != "openssl")
-        return 2;
+        return 22;
 #ifdef VISIT_DEVICE
     TvExchange exchange(entry.trio, entry.groupTag);
     if (!directHome.isEmpty()) exchange.enableDirectContact(directHome);
@@ -221,7 +227,7 @@ int main(int argc, char **argv) {
 #endif
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost))
-        return 2;
+        return 23;
     const QByteArray host = "127.0.0.1:" + QByteArray::number(server.serverPort());
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
         auto socket = server.nextPendingConnection();
@@ -270,10 +276,10 @@ int main(int argc, char **argv) {
 #endif
     engine.load(QUrl("qrc:/Visit.qml"));
     if (engine.rootObjects().isEmpty())
-        return 2;
+        return 24;
     auto window = qobject_cast<QWindow *>(engine.rootObjects().first());
     if (!window)
-        return 2;
+        return 24;
     RemoteKeys remote;
     window->installEventFilter(&remote);
 #ifdef Q_OS_LINUX

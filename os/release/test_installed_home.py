@@ -38,7 +38,10 @@ class InstalledHome(unittest.TestCase):
                     self.assertRegex("Call directly\nOpen TV calls", pattern)
                 if phase == "tv-chooser":
                     self.assertNotRegex("Call directly\nOpen TV calls", pattern)
+                    # The launcher also tells the user to host a visit.
+                    self.assertNotRegex("Call directly\nOn the same network, host a visit and join with seven digits.", "(?i)" + pattern)
                     self.assertRegex("Call from TV\nDirect visit\nHost a visit", pattern)
+                    self.assertRegex("Direct visit\nHost a visit\nJoin a visit", pattern)
                 if phase == "tv-direct":
                     self.assertNotRegex("Call from TV\nDirect visit\nHost a visit", pattern)
                     self.assertRegex("Host directly\nEnter direct code", pattern)

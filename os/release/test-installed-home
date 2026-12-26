@@ -193,7 +193,7 @@ def check():
                     # No network adapter or media devices. A leading 1 cannot
                     # form an invitation, even if OK is pressed again.
                     press("down", "ret")
-                    wait_for_screen("tv-chooser", process, r"Host a visit|Join a visit", 90)
+                    wait_for_screen("tv-chooser", process, r"Call from TV|Join a visit", 90)
                     press("ret")
                     wait_for_screen("tv-direct", process, r"Host directly|Enter direct code", 45)
                     press("right", "ret")

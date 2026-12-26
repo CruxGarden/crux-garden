@@ -114,7 +114,7 @@ Item {
         property bool canCall:false
         property bool tvCalling:false
         property int launches:0
-        signal tvCallFinished(bool ok)
+        signal tvCallFinished(bool ok, int failure)
         function canCallFromTV() { return canCall }
         function callFromTV() {
             if (!canCall) return false
@@ -124,9 +124,9 @@ Item {
             tvCalling=true
             return true
         }
-        function finishCall(ok) {
+        function finishCall(ok, failure) {
             tvCalling=false
-            tvCallFinished(ok)
+            tvCallFinished(ok, failure || 0)
         }
         property bool writeFailure:false
         property bool remembered:false
@@ -2200,7 +2200,10 @@ Item {
             compare(service.rings,1)
         }
         function test_tvCall_data() {
-            return [{tag:"finished",ok:true},{tag:"failed",ok:false}]
+            return [{tag:"finished",ok:true},{tag:"failed",ok:false},
+                    {tag:"window focus",ok:false,failure:25,expected:"get focus"},
+                    {tag:"display failure",ok:false,failure:26,expected:"display stopped"},
+                    {tag:"unknown",ok:false,failure:102,expected:"couldn’t start or keep"}]
         }
         function test_tvCall(data) {
             service.canCall=true
@@ -2224,10 +2227,11 @@ Item {
             keyClick(Qt.Key_Return)
             compare(service.launches,1)
             root.active=false
-            service.finishCall(data.ok)
+            service.finishCall(data.ok, data.failure)
             root.active=true
             focused("Status")
-            compare(item("Status").Accessible.name.includes("couldn’t"),!data.ok)
+            if (data.expected) verify(item("Status").Accessible.name.includes(data.expected))
+            else compare(item("Status").Accessible.name.includes("couldn’t"),!data.ok)
             keyClick(Qt.Key_Select)
             compare(service.launches,1)
             compare(service.resumes,0)

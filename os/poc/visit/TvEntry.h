@@ -1,5 +1,6 @@
 #pragma once
 #include <QCoreApplication>
+#include <QDir>
 #include <QJsonObject>
 #include <QTimer>
 #include <QRegularExpression>
@@ -42,6 +43,12 @@ struct TvEntry {
         if (mode == ListenLookup || mode == AnswerLookup)
             return !discovery.isEmpty() && options.value("discovery").toString() == discovery;
         return mode == Listen || mode == AnswerDirect;
+    }
+
+    // The offline installer VM has a display but no render node. Keep
+    // hardware rendering on TVs that have a usable GPU.
+    static bool needsSoftware(const QDir &dri) {
+        return dri.entryList({"renderD*"}, QDir::Files | QDir::System | QDir::Readable | QDir::Writable).isEmpty();
     }
 
     static TvEntry parse(int argc, char **argv) {

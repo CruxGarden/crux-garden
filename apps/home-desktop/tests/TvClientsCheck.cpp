@@ -135,6 +135,7 @@ static bool approvals() {
 int main(int argc,char **argv) {
     QCoreApplication application(argc,argv);
     if (application.arguments().contains("--review-group")) return 42;
+    if (application.arguments().contains("--child-focus")) return 25;
     if (application.arguments().contains("--child-ok")) return 0;
     if (application.arguments().contains("--child-error")) return 1;
     if (application.arguments().contains("--mock-family") || application.arguments().contains("--mock-setup")) {
@@ -419,7 +420,7 @@ int main(int argc,char **argv) {
     // Only an explicitly reviewed trio host may reopen the pinned review.
     // Simulate closing the old process, including cancel and permission loss.
     const QStringList organizer{"--trio","group:1:"+QString(64,'a')};
-    for (const auto &which:QStringList{"review","guest","private","changed","cancel","answer","invalid","error"}) {
+    for (const auto &which:QStringList{"review","guest","private","changed","cancel","answer","invalid","error","focus"}) {
         int finished=0;
         bool success=false;
         QList<QStringList> starts;
@@ -429,7 +430,8 @@ int main(int argc,char **argv) {
         },[&](QProcess &child,const QStringList &args) {
             starts.append(args);
             child.start(QCoreApplication::applicationFilePath(),
-                        {starts.size()>1 ? "--child-ok" : which=="error" ? "--child-error" : "--review-group"});
+                        {starts.size()>1 ? "--child-ok" : which=="error" ? "--child-error" :
+                         which=="focus" ? "--child-focus" : "--review-group"});
         });
         QStringList args=organizer;
         if (which=="private") args.clear();
@@ -439,6 +441,7 @@ int main(int argc,char **argv) {
         if (!window.open(args) || !window.active() || window.open(args)) return 121;
         if (which=="cancel") window.stop();
         if (!waitFor([&]{ return finished>0; }) || finished!=1 || window.active()) return 122;
+        if (window.startupFailure()!=(which=="focus" ? 25 : 0)) return 125;
         if (which=="review") {
             if (!success || starts!=QList<QStringList>{organizer,organizer}) return 123;
         } else if (success || starts.size()!=1) return 124;
